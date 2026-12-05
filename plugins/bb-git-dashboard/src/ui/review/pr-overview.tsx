@@ -2,7 +2,7 @@ import type { PrForms } from "./pr-forms.ts";
 import { en, type MessageKey } from "../../core/i18n/dictionary.ts";
 import { ago } from "../../core/i18n/time.ts";
 import type { PrAction } from "../../core/pulls/actions.ts";
-import { branchDeletionProblem, deleteBranchLimitation } from "../../core/pulls/capabilities.ts";
+import { branchDeletionProblem, deleteBranchLimitation, updateBranchOffered } from "../../core/pulls/capabilities.ts";
 import { splitTimeline } from "../../core/pulls/detail.ts";
 import { mergeLines, type MergeLine, type Sense } from "../../core/pulls/merge-blockers.ts";
 import { useLanguage, useT } from "../i18n/use-t.tsx";
@@ -130,7 +130,7 @@ export function PrOverview({view, forms, form, act, ask, onTab}: {view: PrView; 
             {detail.autoMerge && can.autoMerge && <button type="button" className="g-btn ghost" onClick={() => act({kind: "cancelAutoMerge"}, t("pr.cancel-auto"))}>{t("pr.cancel-auto")}</button>}
           </div>
           {detail.autoMerge && <p className="g-muted">{t("pr.auto-waiting")}</p>}
-          {(detail.behind || detail.conflicts) && (can.updateBranch
+          {updateBranchOffered(detail.forge, detail) && (can.updateBranch
             ? <button type="button" className="g-btn ghost" onClick={() => act({kind: "updateBranch"}, t("pr.update-branch"))}>{t("pr.update-branch")}</button>
             : <span className="g-muted" title={limitations.updateBranch}>{t("pr.update-unsupported")}</span>)}
           {waiting.length > 0 && <p className="g-muted">{t("pr.merge-when", {what: waiting.map(line => t(("pr.w." + line.key) as MessageKey)).join(t("pr.and"))})}</p>}

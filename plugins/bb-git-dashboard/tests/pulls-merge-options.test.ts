@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { describePrAction, prAction } from "../src/core/pulls/actions.ts";
-import { branchDeletionProblem, deleteBranchLimitation, mergeMethods, mergesAtOnce, pullCapabilities, pullLimitation, updateBranchStyles } from "../src/core/pulls/capabilities.ts";
+import { branchDeletionProblem, deleteBranchLimitation, mergeMethods, mergesAtOnce, pullCapabilities, pullLimitation, updateBranchOffered, updateBranchStyles } from "../src/core/pulls/capabilities.ts";
 import { pullMutation } from "../src/core/providers.ts";
 import { agentPullAllows } from "../src/core/agent-policy.ts";
 
@@ -52,24 +52,40 @@ test("GitHub's auto-merge cannot remove the branch; the others can, at once or l
   for (const forge of ["gitlab", "gitea", "azure"] as const) assert.equal(deleteBranchLimitation(forge, "checks"), null, forge);
 });
 
-test("a branch of a fork on GitHub, a default branch or a protected name is never removed", () => {
-  const head = {fromFork: false, onDefaultBranch: false, headRefName: "retries"};
-  assert.equal(branchDeletionProblem("github", head), null);
+test("a branch of a fork on GitHub, a protected name, or a head equal to its base is never removed; an ordinary branch into main is", () => {
+  const head = {fromFork: false, headRefName: "feat/x", baseRefName: "main"};
+  for (const forge of ["github", "gitea", "gitlab", "azure"] as const) assert.equal(branchDeletionProblem(forge, head), null, forge);
   assert.equal(branchDeletionProblem("github", {...head, fromFork: true}), "fork");
   assert.equal(branchDeletionProblem("gitlab", {...head, fromFork: true}), null);
-  assert.equal(branchDeletionProblem("gitlab", {...head, onDefaultBranch: true}), "protected");
-  assert.equal(branchDeletionProblem("gitea", {...head, headRefName: "develop"}), "protected");
+  for (const name of ["main", "master", "develop", "trunk"]) assert.equal(branchDeletionProblem("gitea", {...head, headRefName: name, baseRefName: "release"}), "protected", name);
+  assert.equal(branchDeletionProblem("github", {...head, headRefName: "release/1", baseRefName: "release/1"}), "protected");
+});
+
+test("update-branch is offered when behind, and on a conflict except on GitLab, whose rebase would fail quietly", () => {
+  assert.equal(updateBranchOffered("github", {behind: true, conflicts: false}), true);
+  assert.equal(updateBranchOffered("github", {behind: false, conflicts: true}), true);
+  assert.equal(updateBranchOffered("gitea", {conflicts: true}), true);
+  assert.equal(updateBranchOffered("gitlab", {behind: true, conflicts: false}), true);
+  assert.equal(updateBranchOffered("gitlab", {behind: true, conflicts: true}), false);
+  assert.equal(updateBranchOffered("gitlab", {behind: false, conflicts: true}), false);
+  assert.equal(updateBranchOffered("github", {behind: false, conflicts: false}), false);
 });
 
 test("GitLab, Gitea and Azure may merge at once when asked to wait", () => {
   assert.deepEqual((["github", "gitlab", "gitea", "azure"] as const).map(mergesAtOnce), [false, true, true, true]);
 });
 
-test("the older merge request of the agent path takes none of the new options", () => {
+test("an agent's pull request path offers exactly the allowed kinds, and none of the owner's new ones", () => {
+  // A new kind is refused to an agent until it is listed here on purpose.
+  assert.deepEqual(pullMutation.options.map(option => option.shape.kind.value).sort(), ["comment", "create", "merge", "reopen", "review"]);
+  const allowed = new Set(["comment", "review", "merge"]);
+  for (const option of prAction.options) {
+    const kind = option.shape.kind.value as string;
+    const asked = pullMutation.safeParse({kind, number: 7, expected: "a".repeat(40), ...(kind === "comment" ? {body: "x"} : {}), ...(kind === "review" ? {reviewer: "ann"} : {})});
+    assert.equal(asked.success, allowed.has(kind), kind);
+  }
   const merge = {kind: "merge", number: 7, expected: "a".repeat(40)};
   assert.equal(pullMutation.safeParse(merge).success, true);
-  assert.equal(pullMutation.safeParse({...merge, deleteBranch: true}).success, false);
-  assert.equal(pullMutation.safeParse({...merge, when: "checks"}).success, false);
-  assert.equal(pullMutation.safeParse({kind: "updateBranch", number: 7, expected: "a".repeat(40)}).success, false);
-  assert.equal(agentPullAllows({...merge, kind: "merge"} as never), true);
+  for (const extra of [{deleteBranch: true}, {deleteBranch: false}, {when: "checks"}, {when: "now"}, {method: "squash"}]) assert.equal(pullMutation.safeParse({...merge, ...extra}).success, false, JSON.stringify(extra));
+  assert.equal(agentPullAllows(merge as never), true);
 });

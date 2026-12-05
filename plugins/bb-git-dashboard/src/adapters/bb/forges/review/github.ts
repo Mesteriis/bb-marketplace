@@ -22,6 +22,15 @@ export function githubReview(account: Account, token: string, path: string, send
     path: value.path, line: value.line, side: value.side,
     ...(value.startLine !== null && value.startLine !== value.line ? {start_line: value.startLine, start_side: value.side} : {}),
   });
+  /** Deletes the head ref. GitHub may have removed it itself: when the ref is gone after a refusal, that is a removal (the answer's text is not read). */
+  async function removeBranch(branch: string) {
+    const path = branch.split("/").map(segment).join("/");
+    try { await http(rest + "/git/refs/heads/" + path, {method: "DELETE"}); }
+    catch (error) {
+      const left = await http(rest + "/git/matching-refs/heads/" + path).then(({payload}) => array(payload).some(row => object(row).ref === "refs/heads/" + branch), () => true);
+      if (left) throw error;
+    }
+  }
   return {
     async detail(number) {
       const data = await graphql<{viewer: {login: string}; repository: {pullRequest: RawDetail | null} | null}>(PR_DETAIL_QUERY, {owner, name, number});
@@ -69,7 +78,7 @@ export function githubReview(account: Account, token: string, path: string, send
               if (object(payload).merged !== true) throw new Error("OUTCOME_UNKNOWN");
             },
             // Only after the merge is confirmed; a refusal here (a protected branch) leaves the merge done: OUTCOME_PARTIAL.
-            ...(action.deleteBranch ? [() => http(rest + "/git/refs/heads/" + current.headRefName.split("/").map(segment).join("/"), {method: "DELETE"})] : []),
+            ...(action.deleteBranch ? [() => removeBranch(current.headRefName)] : []),
           ]);
           break;
         }

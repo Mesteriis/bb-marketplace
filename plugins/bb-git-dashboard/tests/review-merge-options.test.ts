@@ -66,6 +66,22 @@ test("GitHub: a merge that went through but whose branch could not be removed is
     (error: Error & {done?: number; total?: number}) => error.message === "OUTCOME_PARTIAL" && error.done === 1 && error.total === 2);
 });
 
+test("GitHub: a branch GitHub already removed counts as removed; any other refusal is still partial", async () => {
+  const run = (deleted: Response, left: Response | null) => {
+    const {send} = forge({"PUT /repos/o/r/pulls/7/merge": () => Response.json({merged: true}), "DELETE /repos/o/r/git/refs/heads/retries": () => deleted,
+      ...(left ? {"GET /repos/o/r/git/matching-refs/heads/retries": () => left} : {})});
+    return githubReview(gh, token, "o/r", send).act(7, {kind: "merge", method: "merge", deleteBranch: true}, detail());
+  };
+  const gone = Response.json([]);
+  assert.deepEqual(await run(Response.json({message: "Reference does not exist"}, {status: 422}), gone.clone()), {outcome: "completed"});
+  assert.deepEqual(await run(Response.json({message: "Not Found"}, {status: 404}), gone.clone()), {outcome: "completed"});
+  const partial = (error: Error & {done?: number}) => error.message === "OUTCOME_PARTIAL" && error.done === 1;
+  await assert.rejects(run(Response.json({message: "protected"}, {status: 422}), Response.json([{ref: "refs/heads/retries"}])), partial);
+  // A longer name that merely starts the same is not this branch.
+  assert.deepEqual(await run(Response.json({message: "x"}, {status: 422}), Response.json([{ref: "refs/heads/retries-2"}])), {outcome: "completed"});
+  await assert.rejects(run(Response.json({message: "x"}, {status: 403}), null), partial);
+});
+
 test("GitHub: a fork's branch is not removed, and auto-merge cannot remove one", async () => {
   const {send, calls} = forge({});
   const api = githubReview(gh, token, "o/r", send);
@@ -140,9 +156,10 @@ test("Gitea: a scheduled merge is cancelled by DELETE, the branch is updated in 
 const az = acct("azure", "https://dev.azure.com", "contoso");
 const me = "11111111-1111-1111-1111-111111111111";
 const pr = "/contoso/Web/_apis/git/repositories/app/pullrequests/7";
+const zero = "00000000-0000-0000-0000-000000000000";
 const identity = {"GET /contoso/_apis/connectionData": () => Response.json({authenticatedUser: {id: me}})};
 test("Azure: auto-complete is set by the signed-in user with the strategy and branch removal; cancelling clears it", async () => {
-  const {send, shape} = forge({...identity, ["PATCH " + pr]: () => Response.json({status: "active", autoCompleteSetBy: {id: me}})});
+  const {send, shape} = forge({...identity, ["PATCH " + pr]: call => Response.json(call.body.autoCompleteSetBy.id === zero ? {status: "active", autoCompleteSetBy: {id: zero}} : {status: "active", autoCompleteSetBy: {id: me}})});
   const api = azureReview(az, token, "Web/app", send);
   assert.deepEqual(await api.act(7, {kind: "merge", method: "squash", when: "checks", deleteBranch: true}, detail()), {outcome: "accepted"});
   assert.deepEqual(await api.act(7, {kind: "cancelAutoMerge"}, detail()), {outcome: "completed"});
@@ -158,4 +175,23 @@ test("Azure: an auto-complete the forge finished at once is completed; an immedi
   assert.deepEqual(await azureReview(az, token, "Web/app", now.send).act(7, {kind: "merge", method: "rebase", deleteBranch: true}, detail()), {outcome: "accepted"});
   assert.deepEqual(now.shape(), [["PATCH", pr, {status: "completed", lastMergeSourceCommit: {commitId: head}, completionOptions: {mergeStrategy: "rebase", deleteSourceBranch: true}}]]);
   await assert.rejects(azureReview(az, token, "Web/app", now.send).act(7, {kind: "updateBranch"}, detail()), {message: "PROVIDER_UNSUPPORTED"});
+});
+
+test("Azure: a cancel the forge did not take is not reported as done", async () => {
+  const kept = forge({["PATCH " + pr]: () => Response.json({status: "active", autoCompleteSetBy: {id: me}})});
+  await assert.rejects(azureReview(az, token, "Web/app", kept.send).act(7, {kind: "cancelAutoMerge"}, detail()), {message: "OUTCOME_UNKNOWN"});
+  for (const answer of [{status: "active"}, {status: "active", autoCompleteSetBy: null}, {status: "active", autoCompleteSetBy: {id: zero}}]) {
+    const cleared = forge({["PATCH " + pr]: () => Response.json(answer)});
+    assert.deepEqual(await azureReview(az, token, "Web/app", cleared.send).act(7, {kind: "cancelAutoMerge"}, detail()), {outcome: "completed"});
+  }
+});
+
+test("Azure: the zero identity is not a waiting merge", async () => {
+  const raw = {pullRequestId: 7, title: "T", description: "", status: "active", isDraft: false, createdBy: {id: "s", displayName: "Sam"}, creationDate: "2026-11-27T00:00:00Z",
+    sourceRefName: "refs/heads/retries", targetRefName: "refs/heads/main", lastMergeSourceCommit: {commitId: head}, mergeStatus: "succeeded", reviewers: [], labels: [],
+    repository: {name: "app", project: {name: "Web"}}};
+  const read = async (autoCompleteSetBy: unknown) => (await azureReview(az, token, "Web/app", forge({...identity, ["GET " + pr]: () => Response.json({...raw, autoCompleteSetBy})}).send).detail(7)).autoMerge;
+  assert.equal(await read({id: me}), true);
+  assert.equal(await read({id: zero}), false);
+  assert.equal(await read(null), false);
 });

@@ -4,7 +4,7 @@ Git opens on an overview of what needs you, as a list or a board, by category. P
 
 ## Forge and account detection
 
-Each working copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Well-known forges are recognised by name, other servers once through their public version endpoint, asked anonymously from the copy's host. The account is chosen automatically by owner, organization or server; when two fit equally, the repository panel asks.
+Each working copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Well-known forges are recognised by name, other servers by their public version endpoint, asked anonymously from the copy's host. The account is chosen automatically by owner, organization or server; when two fit equally, it asks.
 
 ## Projects folder and catalog
 
@@ -20,11 +20,11 @@ The History tab of a working copy, also a screen of a thread's **Git** tab, draw
 
 ## My PRs
 
-**My PRs** lists the pull requests of every connected GitHub, GitLab, Gitea and Azure DevOps account by tab and repository, each with its states in words, and chips that count and filter what blocks them. Search, fold or hide repositories. Alerts on failing CI and new comments: toasts, a count, Push.
+**My PRs** lists the pull requests of every connected GitHub, GitLab, Gitea and Azure DevOps account by tab and repository, each with its states in words, and chips that count and filter what blocks them. Search, fold or hide repositories, j/k moves. Alerts on failing CI and new comments: toasts, a count, Push.
 
 ## Pull requests and issues
 
-A pull request opens with its Markdown discussion and Jira links, checks, files (list, side by side, highlighted) with line threads, and commits. Comment, reply, resolve, delete your comments, review, request reviewers, edit, close, update the branch, merge now or when checks pass (and delete the branch), each confirmed first, where the forge allows. Link it to a thread, ask or explain it; Fix with agent hands a thread or failed check to an agent. github.com PR links open here. Issues open, close, reopen and are created.
+A pull request opens with its Markdown discussion and Jira links, checks, files (list, side by side, highlighted) with line threads, and commits. Comment, reply, resolve, delete your comments, review, request reviewers, edit, close, update the branch, merge now or when checks pass (and delete the branch), each confirmed first, where the forge allows. Link it to a thread, ask or explain it; Fix with agent hands a thread or failed check to an agent; its answers wait as drafts. github.com PR links open here. Issues open, close, reopen and are created.
 
 ## CI/CD
 
@@ -32,6 +32,6 @@ A copy's and a thread's **CI/CD** tab list GitHub Actions, Gitea Actions, GitLab
 
 ## Accounts
 
-Connect GitHub, GitLab, Azure Repos or Gitea accounts in three steps; **Check** says what each token can do. Repository tabs show Code, CI/CD, issues and variables where supported. Secret and variable values stay in the provider. Clone, fetch, push and new PRs go through the account after a preview; a PR is prefilled from its branch; draft, reviewers. HTTPS Git uses the account’s macOS Keychain entry; New project adds it on macOS. API tokens go to Makosh Credential Vault when enabled, with a fallback copy in BB’s secret settings.
+Connect GitHub, GitLab, Azure Repos or Gitea accounts in three steps; **Check** says what each token can do. Repository tabs show Code, CI/CD, issues and variables where supported. Secret and variable values stay in the provider. Clone, fetch, push and new PRs go through the account after a preview; a PR is prefilled from its branch; draft, reviewers. HTTPS Git uses the account’s macOS Keychain entry, which New project adds. API tokens go to Makosh Credential Vault when enabled, else BB’s secret settings.
 
 Beside a thread, one **Git** tab sums up the copy: changes, pull request, CI, review, history. Pin a copy or a PR. Grant agents read or write.

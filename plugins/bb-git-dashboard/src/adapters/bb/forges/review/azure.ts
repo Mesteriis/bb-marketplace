@@ -9,6 +9,9 @@ import { array, client, object, segment, sha, text, type Json } from "../../prov
 import { inOrder, ownLinks, repoParts } from "./shared.ts";
 
 const version = "7.1";
+const noIdentity = "00000000-0000-0000-0000-000000000000";
+/** An auto-complete is set when it names someone: an empty or all-zero identity is none. */
+const waiting = (value: unknown) => { const id = text(object(value).id); return id !== "" && id !== noIdentity; };
 const resolvedStatuses = new Set(["fixed", "wontFix", "closed", "byDesign"]);
 const voteState: Record<number, string> = {10: "APPROVED", 5: "APPROVED_WITH_SUGGESTIONS", [-5]: "WAITING_FOR_AUTHOR", [-10]: "REJECTED"};
 const strategy = {merge: "noFastForward", squash: "squash", rebase: "rebase"} as const;
@@ -86,7 +89,7 @@ export function azureReview(account: Account, token: string, path: string, send:
         pendingReviewId: null, additions: 0, deletions: 0,
         reviewDecision: votes.includes(-10) ? "CHANGES_REQUESTED" : votes.some(vote => vote >= 5) ? "APPROVED"
           : array(raw.reviewers).some(row => object(row).isRequired === true) ? "REVIEW_REQUIRED" : null,
-        conflicts: raw.mergeStatus === "conflicts", autoMerge: !!text(object(raw.autoCompleteSetBy).id), timeline, threads: lineThreads.sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
+        conflicts: raw.mergeStatus === "conflicts", autoMerge: waiting(raw.autoCompleteSetBy), timeline, threads: lineThreads.sort((left, right) => Number(left.isResolved) - Number(right.isResolved)),
         checks: array(statuses.value).map(object).map(row => ({name: text(object(row.context).name) || "status", workflow: text(object(row.context).genre) || null,
           status: statusOf(text(row.state)), conclusion: text(row.state) || null, url: text(row.targetUrl) || null, title: text(row.description) || null, summary: null, annotations: []})),
         reviewers, labels: array(raw.labels).map(row => ({name: text(object(row).name), color: null})), body: text(raw.description), canEdit: true,
@@ -148,7 +151,12 @@ export function azureReview(account: Account, token: string, path: string, send:
           return {outcome: "accepted"};
         }
         // The all-zero identity clears the auto-complete, as the Azure CLI does.
-        case "cancelAutoMerge": await write("PATCH", pr, {autoCompleteSetBy: {id: "00000000-0000-0000-0000-000000000000"}}); break;
+        case "cancelAutoMerge": {
+          const {payload} = await write("PATCH", pr, {autoCompleteSetBy: {id: noIdentity}});
+          // The forge's answer must show it was cleared; a kept auto-complete is not "done".
+          if (waiting(object(payload).autoCompleteSetBy)) throw new Error("OUTCOME_UNKNOWN");
+          break;
+        }
         case "updateBranch": throw new Error("PROVIDER_UNSUPPORTED");
       }
       return {outcome: "completed"};

@@ -55,10 +55,19 @@ export function updateBranchStyles(forge: Forge): ("merge" | "rebase")[] {
   return forge === "github" ? ["merge"] : forge === "gitlab" ? ["rebase"] : forge === "gitea" ? ["merge", "rebase"] : [];
 }
 
-/** Why the head branch must not be removed after the merge: a fork's branch is out of reach on GitHub; a default or shared branch is not the pull request's to remove. */
-export function branchDeletionProblem(forge: Forge, head: {fromFork?: boolean; onDefaultBranch: boolean; headRefName: string}): "fork" | "protected" | null {
+/**
+ * Why the head branch must not be removed after the merge: a fork's branch is out of reach on GitHub; a shared name
+ * (`protectedBranchNames`) or a head equal to its base is not the pull request's to remove. The repository's own default
+ * branch is not read here: no forge's pull request answer carries it without another request.
+ */
+export function branchDeletionProblem(forge: Forge, head: {fromFork?: boolean; headRefName: string; baseRefName: string}): "fork" | "protected" | null {
   if (forge === "github" && head.fromFork) return "fork";
-  return head.onDefaultBranch || protectedBranchNames.has(head.headRefName) ? "protected" : null;
+  return protectedBranchNames.has(head.headRefName) || head.headRefName === head.baseRefName ? "protected" : null;
+}
+
+/** Whether the page offers Update branch: when behind, and on a conflict except on GitLab, whose rebase of a conflicting branch is accepted and then fails quietly. */
+export function updateBranchOffered(forge: Forge, state: {behind?: boolean; conflicts: boolean}): boolean {
+  return state.conflicts ? forge !== "gitlab" : !!state.behind;
 }
 
 /**

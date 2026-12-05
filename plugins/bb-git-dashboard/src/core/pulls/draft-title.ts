@@ -8,8 +8,8 @@ const typedMark = /^\s*(?:(?:WIP|Draft)\s*:|\[(?:WIP|Draft)\]|\(Draft\))\s*/i;
 
 /** The title without the forge's own draft mark. */
 export const unmarkDraft = (forge: MarkedForge, title: string) => title.replace(draftPrefix[forge], "");
-/** The title as a draft: the forge's mark once, whatever marks were typed before. */
-export const markDraft = (forge: MarkedForge, title: string) => prefix[forge] + unmarkDraft(forge, title);
+/** The title as a draft: the forge's mark once, whatever marks (of either forge) were there before. */
+export const markDraft = (forge: MarkedForge, title: string) => newDraftTitle(forge, title);
 
 /** The title of a pull request that is created as a draft: any marks already at its start are removed, then the forge's one is put. */
 export function newDraftTitle(forge: MarkedForge, title: string): string {
