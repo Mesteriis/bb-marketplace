@@ -39,8 +39,8 @@ Use `boards_list` and `tasks_list` to find a task's internal ID. Use
 Reuse that entryId for retries. Preparation only saves a draft. To log it, call
 `worklog_request_submit` with the entryId: a BB form shows the owner the exact
 duration and comment, and only an approval sends it (to Jira, or stores it
-locally). The content cannot change after you prepared it; a different content
-needs a new entryId. Never submit or cancel the form yourself. Never create an
+locally). The owner may edit the entry; the form shows, and approval sends, the
+current content. Never submit or cancel the form yourself. Never create an
 entry or send it by another route (shell, `bb plugin rpc`, Confirm): that
 impersonates the owner, and plugins cannot stop a local agent from trying. The
 journal records that the form was used, not who answered it.

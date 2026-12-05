@@ -4,7 +4,7 @@ import { createBoard, createTask } from "./board.ts";
 import { completeRun, takeIntoWork, updateTimeEntry, type LifecycleDeps } from "./lifecycle.ts";
 import { prepareWorklog } from "./manual-worklogs.ts";
 import { DomainError } from "./errors.ts";
-import { postApprovedWorklog, submitManualTimeEntry, worklogContentHash, type WorklogDeps } from "./worklog-approval.ts";
+import { markTimeEntryResolved, postApprovedWorklog, submitManualTimeEntry, worklogContentHash, type WorklogDeps } from "./worklog-approval.ts";
 import { createFakeClock, createFakeCredentials, createFakeId, createFakeLifecycleStore, createFakeProjects, createFakeRunSpawner, createFakeStore, createFakeWorklogSink, createFakeWriteLog } from "./testing/fakes.ts";
 
 const sha = (entry: { id: string; taskId: string; durationSeconds: number; comment: string }) =>
@@ -140,3 +140,24 @@ describe("a LifecycleDeps without a journal still compiles for the lifecycle its
     expect(lifecycleOnly.clock).toBeDefined();
   });
 });
+
+describe("marking a doubtful entry as logged leaves a journal entry", () => {
+  it("journals marked_posted with the hash and length, as panel_or_rpc, and sends nothing", async () => {
+    const lost = setup(new DomainError("network", "down"));
+    const entry = prepareWorklog({ taskId: lost.task.id, entryId: "a1", durationSeconds: 60, comment: "doubtful" }, lost.deps, { origin: "agent", threadId: "th1" });
+    await postApprovedWorklog({ entryId: "a1", hash: worklogContentHash(entry) }, lost.deps).catch(() => undefined);
+    const before = lost.worklogs.calls.length;
+    markTimeEntryResolved({ entryId: "a1", remoteId: "77" }, lost.deps);
+    expect(lost.deps.lifecycle.getTimeEntry("a1")!.state).toBe("submitted");
+    expect(lost.worklogs.calls).toHaveLength(before);
+    expect(lost.log.entries.map((row) => [row.outcome, row.path, row.contentHash, row.length, row.remoteId])).toEqual([["unknown", "form", sha(entry), 8, null], ["marked_posted", "panel_or_rpc", sha(entry), 8, "77"]]);
+  });
+
+  it("journals nothing when the entry does not need resolution", () => {
+    const { deps, task, log } = setup();
+    prepareWorklog({ taskId: task.id, entryId: "m1", durationSeconds: 60, comment: "x" }, deps);
+    expect(() => markTimeEntryResolved({ entryId: "m1" }, deps)).toThrowError(expect.objectContaining({ kind: "conflict" }));
+    expect(log.entries).toEqual([]);
+  });
+});
+

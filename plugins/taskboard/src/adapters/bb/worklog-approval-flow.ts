@@ -82,7 +82,7 @@ export function registerWorklogApprovalTool(bb: BbPluginApi, deps: WorklogDeps, 
   bb.agents.registerTool({
     name: "worklog_request_submit",
     instructions: "Wait for the owner to answer the BB approval form. Never submit or cancel the form on their behalf, and never log the time by any other route (shell, RPC) - only the owner's approval sends it.",
-    description: "Ask the owner to approve logging a time entry you prepared with worklog_prepare (or the entry of your finished run). The owner reviews the exact duration and comment in a BB form; only an approval sends it. The content cannot change after you prepared it: a different content needs a new entryId.",
+    description: "Ask the owner to approve logging a time entry you prepared with worklog_prepare (or the entry of your finished run). The owner reviews the exact duration and comment in a BB form; only an approval sends it. The owner may edit the entry; the form always shows, and approval sends, the current content - an edit made while the form is open cancels that approval.",
     parameters: requestSchema,
     async execute(input, ctx) {
       const parsed = requestSchema.safeParse(input);

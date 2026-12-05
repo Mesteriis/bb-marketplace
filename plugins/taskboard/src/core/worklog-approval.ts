@@ -3,7 +3,7 @@
 // form for that entry and its content hash. A manual entry typed in the panel
 // keeps the panel's Confirm, which sends only the stored content by entry id.
 import { DomainError } from "./errors.ts";
-import { submitTimeEntry, type LifecycleDeps, type TimeEntry, type WorklogRecord } from "./lifecycle.ts";
+import { resolveTimeEntry, submitTimeEntry, type LifecycleDeps, type TimeEntry, type WorklogRecord } from "./lifecycle.ts";
 import type { WriteLog } from "./ports.ts";
 import { sha256Hex } from "./sha256.ts";
 import type { WriteLogEntry } from "./write-approval.ts";
@@ -49,6 +49,14 @@ export async function postApprovedWorklog(input: { entryId: string; hash: string
   if (entry === null) throw new DomainError("not_found", "Time entry not found");
   if (worklogContentHash(entry) !== input.hash) throw new DomainError("invalid", "The approval does not match this time entry");
   return sendStored(entry, input.hash, "form", deps);
+}
+
+/** The owner confirms in Jira that a failed or doubtful entry is already logged: no request is sent, and the mark is journaled. */
+export function markTimeEntryResolved(input: { entryId: string; remoteId?: string }, deps: WorklogDeps): WorklogRecord {
+  const entry = deps.lifecycle.getTimeEntry(input.entryId);
+  const worklog = resolveTimeEntry(input, deps);
+  if (entry !== null) record(entry, worklogContentHash(entry), "marked_posted", "panel_or_rpc", input.remoteId ?? null, deps);
+  return worklog;
 }
 
 /**
