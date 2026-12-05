@@ -65,4 +65,29 @@ describe("agent task tools", () => {
     expect(() => agentMoveTask({ taskId: "nope", status: "dup" }, deps)).toThrowError(expect.objectContaining({ kind: "not_found" }));
     expect(deps.store.getTask(task.id)!.status).toBe(board.columns[0]!.id);
   });
+
+  it("never changes a local task that sits on a Jira-connected board", () => {
+    const { deps, jiraBoard } = setup();
+    const task = createTask({ boardId: jiraBoard.id, title: "Local on Jira board" }, deps);
+    expect(() => agentUpdateTask({ taskId: task.id, title: "x" }, deps)).toThrowError(expect.objectContaining({ kind: "conflict" }));
+    expect(() => agentMoveTask({ taskId: task.id, status: jiraBoard.columns[1]!.id }, deps)).toThrowError(expect.objectContaining({ kind: "conflict" }));
+    expect(deps.store.getTask(task.id)).toMatchObject({ title: "Local on Jira board", status: jiraBoard.columns[0]!.id });
+  });
+
+  it("prefers a column id over another column's name", () => {
+    const { deps, board } = setup();
+    deps.store.saveColumns(board.id, [
+      { id: "c-todo", boardId: board.id, name: "c-wip", order: 0 },
+      { id: "c-wip", boardId: board.id, name: "Doing", order: 1 },
+    ]);
+    const task = createTask({ boardId: board.id, title: "T" }, deps);
+    expect(agentMoveTask({ taskId: task.id, status: "c-wip" }, deps).status).toBe("c-wip");
+  });
+
+  it("finds a column by a mixed-case, space-padded name when creating and when its own name has padding", () => {
+    const { deps, board } = setup();
+    deps.store.saveColumns(board.id, [...board.columns, { id: "padded", boardId: board.id, name: "Review ", order: 3 }]);
+    expect(agentCreateTask({ boardId: board.id, title: "x", status: " IN PROGRESS " }, deps).status).toBe(board.columns[1]!.id);
+    expect(agentCreateTask({ boardId: board.id, title: "y", status: "review" }, deps).status).toBe("padded");
+  });
 });
