@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add human_step_request: an agent asks the owner to do a step. It becomes a local task labelled "waiting for you", linked to the agent's thread; the owner's Mark done (optional note) closes it and sends an agent-only message to that thread, which wakes it. Local only: nothing is sent to an outside system. The task list refreshes the label on the next load.
+
 - A thread knows its task: the plugin's instructions name the task of a run's thread, or of a thread bound with the new task_bind tool (task_unbind removes it), on every session start, so it survives a restart. Only identity goes into the instructions (key, title, board, status, origin, priority, due), never the description or labels, as instructions are trusted more than a tool result; the text is untrusted JSON. A run's task wins, and only for the thread that run owns.
 
 - Time logging follows the same approval rule as comments: entries made by an agent or a development run carry an immutable origin and thread and are sent only after the owner approves the BB form for that entry and its content hash (one-time, journaled). worklog_submit is replaced by worklog_request_submit; the panel's Confirm and the time_entry_submit RPC accept only an entry id, send the stored content and refuse agent and run entries. Migration note: a time entry prepared by an agent before this change cannot be told from a hand-typed one and is treated as manual (the panel's Confirm can send it); only entries created afterwards carry a trustworthy origin. Marking a doubtful entry as logged is journaled. New RPC time_entry_request_approval opens the form for an agent or run entry from the panel's Log time dialog (button Request approval).

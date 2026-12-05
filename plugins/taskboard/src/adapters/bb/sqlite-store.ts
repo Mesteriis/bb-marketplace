@@ -38,6 +38,8 @@ export const MIGRATIONS = [
   "ALTER TABLE time_entries ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'",
   "ALTER TABLE time_entries ADD COLUMN thread_id TEXT",
   "UPDATE time_entries SET origin = 'run', thread_id = (SELECT thread_id FROM runs WHERE runs.id = time_entries.run_id) WHERE run_id != id",
+  "CREATE TABLE IF NOT EXISTS human_steps (task_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, instruction TEXT NOT NULL, state TEXT NOT NULL, note TEXT, requested_at TEXT NOT NULL, done_at TEXT, notified INTEGER NOT NULL DEFAULT 0)",
+  "CREATE INDEX IF NOT EXISTS human_steps_thread_idx ON human_steps (thread_id, state)",
 ];
 
 type BoardRow = { id: string; name: string; connection_id: string | null };

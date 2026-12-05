@@ -1,5 +1,6 @@
 import { TaskComments } from "./task-comments.tsx";
 import { WriteLogList } from "./write-log.tsx";
+import { HumanStepBlock } from "./human-step-block.tsx";
 import { TaskWorklogs } from "./task-worklogs.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -163,6 +164,8 @@ export function TaskDetails({
             <span className="text-xs text-muted-foreground">Connection removed — remote moves are unavailable</span>
           )}
         </div>
+
+        <HumanStepBlock key={"step-" + task.id} taskId={task.id} api={api} notify={notify} />
 
         {isJira && task.jiraFields !== null && task.jiraFields !== undefined && <JiraFieldsBlock fields={task.jiraFields} />}
 

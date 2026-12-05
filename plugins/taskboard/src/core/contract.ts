@@ -4,6 +4,7 @@ import { jiraBoardSchema, jiraColumnSchema, jiraProjectSchema } from "./jira-kan
 import { prepareWorklogSchema } from "./manual-worklogs.ts";
 import { z } from "zod";
 import { commentDraftSchema } from "./jira-comments.ts";
+import { humanStepSchema } from "./human-steps.ts";
 import { writeLogEntrySchema } from "./write-approval.ts";
 import { taskRunSchema, timeEntrySchema, worklogSchema } from "./lifecycle.ts";
 import {
@@ -170,6 +171,14 @@ export const rpcSchemas = {
   write_log_list: {
     input: z.object({ taskId: idSchema }).strict(),
     output: z.object({ entries: z.array(writeLogEntrySchema) }).strict(),
+  },
+  human_step_get: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ step: humanStepSchema.nullable() }).strict(),
+  },
+  human_step_done: {
+    input: z.object({ taskId: idSchema, note: z.string().max(2000).optional() }).strict(),
+    output: z.object({ step: humanStepSchema, notified: z.boolean() }).strict(),
   },
   comment_discard: {
     input: z.object({ draftId: idSchema }).strict(),

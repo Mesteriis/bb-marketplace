@@ -31,31 +31,29 @@ editable columns and List/Kanban. Narrow panels show details as an overlay;
 cards support keyboard access.
 
 Cloud connects with email and API token; Server/Data Center with a personal
-access token and an HTTPS URL, context path included. Connections support add,
-edit, test, fetch and delete. Credentials are encrypted on the server and never
-returned to the frontend. Deleting a connection keeps its cached tasks.
+access token and an HTTPS URL. Connections support add, edit, test, fetch and
+delete. Credentials are encrypted on the server and never reach the frontend.
+Deleting a connection keeps its cached tasks.
 
 Deleting a Jira task removes only its local copy.
 
 ## Development workflow
 
-Take into work chooses a BB project and start/completion statuses. Taskboard
-creates an owned worktree with an issue-key branch, opens an agent thread and
-persists its association. Completion uses the thread-scoped finish_work tool or
-the Complete action. Idle or failed turns never complete a task.
+Take into work chooses a BB project and start/completion statuses, creates an
+owned worktree with an issue-key branch and opens an agent thread. Completion
+uses the thread-scoped finish_work tool or Complete; idle or failed turns never
+complete a task.
 
 Explicit completion transitions the issue and opens an editable draft of the
-thread's real working time (intervals when the agent was active; waiting for
-you is not counted). Runs with no recorded activity fall back to elapsed time.
-Time is submitted only on Confirm; ambiguous results keep recovery state, never
-blind resubmission.
+thread's real working time (when the agent was active; your waiting is not
+counted; runs without recorded activity use elapsed time). Time is submitted only
+after approval; ambiguous results are never blindly resubmitted.
 
 ## Direct time tracking and agent access
 
 Log time on any task takes seconds and a comment, with no run or status change.
 Confirm writes to Jira or local storage. Worklog history shows entries recorded
-through Taskboard, not pre-existing Jira entries.
-Failed and unknown results retain owner recovery controls.
+through Taskboard. Failed and unknown results keep owner recovery controls.
 
 Agents have boards_list, tasks_list, worklog_prepare, worklogs_list,
 time_entries_by_task and worklog_request_submit: a BB form shows you the exact
@@ -66,7 +64,7 @@ through that form; Confirm sends only entries you typed.
 and 20 newest comments; read-only, marked untrusted.
 
 `task_create`, `task_update` and `task_move` (column by id or name) record work
-such as a found bug on a local board. Jira boards and tasks are refused.
+such as a found bug on a local board; Jira boards and tasks are refused.
 
 Type `@` in the composer to mention a task by title or Jira key; the agent gets
 its key, status, board, labels and description, marked untrusted. A thread knows
@@ -76,3 +74,6 @@ Task details read Jira comments when opened. An agent proposes one with
 `jira_comment_propose`; a BB form shows the exact text and only your approval
 sends it, once. The panel lists events (hash, length, no text; not who answered).
 A doubtful result is marked for you, never resent.
+
+`human_step_request` asks you to do a step: a local task "waiting for you"; Mark
+done tells the agent's thread. Nothing leaves your machine.

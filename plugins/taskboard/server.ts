@@ -2,6 +2,8 @@ import { registerWorklogTools } from "./src/adapters/bb/worklog-tools.ts";
 import { registerWorklogApprovalTool, runWorklogApproval } from "./src/adapters/bb/worklog-approval-flow.ts";
 import { agentConfiguration } from "./src/adapters/bb/agent-config.ts";
 import { createThreadBinder, registerThreadBindingTools } from "./src/adapters/bb/thread-binding.ts";
+import { createHumanStepStore } from "./src/adapters/bb/human-step-store.ts";
+import { createThreadMessenger, registerHumanStepTools } from "./src/adapters/bb/human-step-tools.ts";
 import { createThreadLease } from "./src/adapters/bb/approval-form.ts";
 import { registerTaskMentionProvider } from "./src/adapters/bb/mention-provider.ts";
 import { registerTaskTools } from "./src/adapters/bb/task-tools.ts";
@@ -64,6 +66,8 @@ import {
   listWorklogsForTask,
   submitManualTimeEntry,
   approvalThreadFor,
+  completeHumanStep,
+  type HumanStepDeps,
   type ThreadTaskDeps,
   type WorklogDeps,
   takeIntoWork,
@@ -127,6 +131,7 @@ export default async function plugin(bb: BbPluginApi) {
     idgen,
   };
   const worklogDeps: WorklogDeps = { ...lifecycleDeps, log: writeLog };
+  const humanStepDeps: HumanStepDeps = { ...boardDeps, steps: createHumanStepStore(db), messenger: createThreadMessenger(bb) };
   const threadTaskDeps: ThreadTaskDeps = { store, lifecycle: lifecycleDeps.lifecycle, idgen, clock, binder: createThreadBinder(bb) };
   const recoveredDrafts = commentDeps.drafts.recoverSubmittingDrafts();
   if (recoveredDrafts > 0) bb.log.info("marked " + recoveredDrafts + " in-flight comment drafts as unknown");
@@ -209,6 +214,8 @@ export default async function plugin(bb: BbPluginApi) {
     time_entry_resolve: (input) => run(() => ({ worklog: markTimeEntryResolved(input, worklogDeps) })),
     jira_comments_list: ({ taskId }) => run(() => listJiraComments(taskId, syncDeps)),
     comment_drafts_list: ({ taskId }) => run(() => ({ drafts: commentDeps.drafts.listDraftsByTask(taskId) })),
+    human_step_get: ({ taskId }) => run(() => ({ step: humanStepDeps.steps.get(taskId) })),
+    human_step_done: (input) => run(() => completeHumanStep(input, humanStepDeps)),
     write_log_list: ({ taskId }) => run(() => ({ entries: commentDeps.log.listByTask(taskId) })),
     comment_resolve: (input) => run(() => ({ draft: markCommentPosted(input, commentDeps) })),
     comment_discard: (input) => run(() => { discardComment(input, commentDeps); return { ok: true as const }; }),
@@ -239,7 +246,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   registerTaskMentionProvider(bb, boardDeps);
-  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps)];
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps), ...registerHumanStepTools(bb, humanStepDeps)];
 
   bb.agents.configure((context) => agentConfiguration(context, worklogTools, threadTaskDeps));
 }

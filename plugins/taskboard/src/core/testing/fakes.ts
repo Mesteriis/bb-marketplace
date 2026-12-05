@@ -2,8 +2,9 @@
 import type { TaskRun, TimeEntry, WorklogRecord } from "../lifecycle.ts";
 import type { Board, Column, Connection, Task } from "../model.ts";
 import type { CommentDraft } from "../jira-comments.ts";
+import type { HumanStep } from "../human-steps.ts";
 import type { WriteLogEntry } from "../write-approval.ts";
-import type { Clock, CommentDraftStore, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink, WriteLog } from "../ports.ts";
+import type { Clock, CommentDraftStore, HumanStepStore, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink, WriteLog } from "../ports.ts";
 
 export function createFakeClock(start?: Date): Clock & { advance(ms: number): void } {
   let now = start ?? new Date("2026-01-01T00:00:00.000Z");
@@ -288,5 +289,21 @@ export function createFakeWriteLog(): WriteLog & { entries: WriteLogEntry[] } {
     entries,
     add: (entry) => { entries.push(entry); },
     listByTask: (taskId) => entries.filter((entry) => entry.taskId === taskId),
+  };
+}
+
+export function createFakeHumanSteps(): HumanStepStore {
+  const steps = new Map<string, HumanStep>();
+  return {
+    save: (step) => { steps.set(step.taskId, { ...step }); },
+    get: (taskId) => { const step = steps.get(taskId); return step === undefined ? null : { ...step }; },
+    countWaitingByThread: (threadId) => [...steps.values()].filter((step) => step.threadId === threadId && step.state === "waiting").length,
+    claimDone(taskId, atIso, note) {
+      const step = steps.get(taskId);
+      if (step === undefined || step.state !== "waiting") return false;
+      step.state = "done"; step.doneAtIso = atIso; step.note = note;
+      return true;
+    },
+    setNotified(taskId) { const step = steps.get(taskId); if (step !== undefined) step.notified = true; },
   };
 }

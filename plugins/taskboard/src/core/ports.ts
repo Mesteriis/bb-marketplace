@@ -3,6 +3,7 @@ import type { Board, Column, Connection, Task } from "./model.ts";
 import type { TaskRun, TimeEntry, WorklogRecord } from "./lifecycle.ts";
 import type { CommentDraft } from "./jira-comments.ts";
 import type { WriteLogEntry } from "./write-approval.ts";
+import type { HumanStep } from "./human-steps.ts";
 
 export interface Clock {
   now(): Date;
@@ -141,4 +142,19 @@ export interface CommentDraftStore {
 export interface WriteLog {
   add(entry: WriteLogEntry): void;
   listByTask(taskId: string): WriteLogEntry[];
+}
+
+/** Persists the steps agents asked the owner to do. */
+export interface HumanStepStore {
+  save(step: HumanStep): void;
+  get(taskId: string): HumanStep | null;
+  countWaitingByThread(threadId: string): number;
+  /** Durable waiting -> done claim; false when the step is not waiting. */
+  claimDone(taskId: string, atIso: string, note: string | null): boolean;
+  setNotified(taskId: string): void;
+}
+
+/** Puts a message in a BB thread (agent-only text that wakes an idle thread). */
+export interface ThreadMessenger {
+  send(threadId: string, text: string): Promise<void>;
 }
