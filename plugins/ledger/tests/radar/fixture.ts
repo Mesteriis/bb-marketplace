@@ -1,0 +1,84 @@
+// A radar profile on the fake host: a stubbed `threads.spawn` (no real agent), a stubbed push, the agents' tools
+// called as their threads would. Synthetic norms only.
+import type { TestContext } from "node:test";
+import type { SubmittedFinding } from "../../src/core/radar/model.ts";
+import { setup } from "../server/fixture.ts";
+
+export const projectId = "proj-radar";
+export const boe = (id: string, quote = "Se eleva el importe a 600 euros por unidad.") => ({
+  url: `https://www.boe.es/diario_boe/txt.php?id=${id}`, authority: "BOE", publicationId: id, publishedOn: "2026-12-10", quote });
+
+export const lowValueLaw = (over: Partial<SubmittedFinding> = {}): SubmittedFinding => ({
+  topic: "depreciation", title: "Порог escaso valor 600 € (синтетика)", summary: "Порог списания за единицу поднимается до 600 €.",
+  sources: [boe("BOE-A-2026-90001")], effect: { scope: "period", from: "2027-01-01", until: null },
+  impact: { rules: ["irpf.low-value"], text: "Средства до 600 € списываются сразу.", minor: "6000" },
+  legal: { status: "in_force", since: "2026-12-11", provisional: false }, continues: null, ...over,
+});
+export const scaleLaw = (over: Partial<SubmittedFinding> = {}): SubmittedFinding => ({
+  topic: "irpf", title: "Новая государственная шкала (синтетика)", summary: "Первая ступень 9 %.",
+  sources: [boe("BOE-A-2026-90002", "El tipo del primer tramo será del 9 por ciento.")], effect: { scope: "date", from: "2027-02-01", until: null },
+  impact: { rules: ["irpf.scale.state-2026"], text: "Cuota меньше на первой ступени.", minor: "2500" },
+  legal: { status: "published", since: "2026-12-10", provisional: false }, continues: null, ...over,
+});
+
+/** `now: null` — the clock is already mocked (a second profile in the same test). */
+export async function radarProfile(t: TestContext, now: string | null = "2026-12-15T10:00:00Z", apis: ("Date" | "setTimeout")[] = ["Date"]) {
+  if (now) t.mock.timers.enable({ apis, now: new Date(now) });
+  const { bb, harness, rpc, unlock } = await setup(t);
+  let token = await unlock();
+  const call = <T = any>(method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<T>;
+  /** After a long tick of the clock the owner's session has ended: enter again. */
+  const relogin = async () => { token = await unlock(); };
+  const spawned: { id: string; args: any }[] = [];
+  const pushes: any[] = [];
+  harness.inspection.sdk.stub("threads.spawn", ((args: any) => {
+    const id = `thread-${spawned.length + 1}`;
+    spawned.push({ id, args });
+    return { id, projectId: args.projectId };
+  }) as never);
+  harness.inspection.sdk.stub("projects.list", (() => [{ id: projectId, name: "Радар (синтетика)" }]) as never);
+  harness.inspection.sdk.stub("threads.stop", (() => ({ ok: true })) as never);
+  harness.inspection.sdk.stub("plugins.callRpc", ((args: any) => {
+    if (args.pluginId !== "push-notifications") throw new Error(`unexpected ${args.pluginId}`);
+    pushes.push(args.input);
+    return { ok: true, channels: ["web"] };
+  }) as never);
+  const storage = bb.storage.database();
+  const db = { exec: (sql: string) => storage.exec(sql),
+    prepare: (sql: string) => storage.prepare<(string | number | null | Uint8Array)[], Record<string, unknown>>(sql) };
+  const tool = (name: string, input: unknown, threadId: string, project = projectId) =>
+    harness.behavior.callAgentTool(name, input, { threadId, projectId: project });
+  const requestOf = (thread: number) => spawned[thread].args.pluginMetadata.radar.requestId as string;
+  async function configure(extra: object = {}) {
+    const { settings } = await call("radar.runs");
+    await call("radar.saveSettings", { ...settings, projectId, ...extra });
+  }
+  /** One whole run: the researcher submits, the verifier confirms everything it received. */
+  async function fullRun(findings: SubmittedFinding[]) {
+    const run = await call("radar.runNow");
+    const researcher = spawned.length - 1;
+    await tool("ledger_radar_findings", { requestId: requestOf(researcher), findings, final: true }, spawned[researcher].id);
+    const verifier = spawned.length - 1;
+    const proposals = (await call("radar.runs")).runs.find((row: any) => row.id === run.id).proposals.filter((row: any) => row.state === "proposed");
+    await tool("ledger_radar_verdicts", { requestId: requestOf(verifier), final: true, verdicts: proposals.map((row: any) => ({ proposalId: row.id,
+      verdict: "confirmed", note: "Открыл первоисточник.", sources: [{ url: findings.find(item => item.title === row.title)!.sources
+        .find(source => !source.url.includes("/buscar/act.php"))!.url,
+        opened: true, confirms: true, note: "Совпадает." }] })) }, spawned[verifier].id);
+    return run.id as string;
+  }
+  /** A version from a finding as the owner makes it: the preview first, then saving with its confirmation. */
+  async function saveRule(id: string, rule: object) {
+    const { confirmation } = await call("radar.previewRule", { id, rule });
+    return call("radar.saveRule", { id, rule, confirmation });
+  }
+  async function endRule(id: string, until: string) {
+    const { confirmation } = await call("radar.previewEnd", { id, until });
+    return call("radar.endRule", { id, until, confirmation });
+  }
+  return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun };
+}
+
+/** Every row of the radar's tables, to see that a read wrote nothing. */
+export const radarRows = (db: { prepare(sql: string): { all(): unknown[] } }) => JSON.stringify(
+  ["ledger_radar_findings", "ledger_radar_proposals", "ledger_radar_runs", "ledger_radar_journal", "ledger_radar_settings"]
+    .map(table => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()));

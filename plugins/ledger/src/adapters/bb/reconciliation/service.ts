@@ -15,6 +15,7 @@ import { budgetTablesDdl } from "../budget/schema.ts";
 import { exchangeTablesDdl } from "../personal/exchange.ts";
 import { goalTablesDdl } from "../goals/schema.ts";
 import { familyTablesDdl } from "../irpf/family.ts";
+import { radarTablesDdl } from "../radar/schema.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -87,6 +88,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${exchangeTablesDdl}
     ${goalTablesDdl}
     ${familyTablesDdl}
+    ${radarTablesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);

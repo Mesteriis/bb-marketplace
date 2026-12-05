@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { agentToolSelection, type AgentToolSelection } from "../composition/agent-tools.ts";
 import {
   telegramReport, telegramResultTool, telegramSearchTool, type TelegramSearchResult, type TelegramSearchScope,
 } from "../../../core/expenses/telegram.ts";
@@ -19,7 +20,8 @@ function refuse(): never {
   throw new experimental_PluginRpcRefusal({ code: "forbidden", message: unavailable });
 }
 
-export function createTelegramSource(bb: BbPluginApi, authorize?: AuthorizeTelegramThread) {
+/** `selection` — the plugin's shared tool selection (one `bb.agents.configure` per load); without it the source makes its own. */
+export function createTelegramSource(bb: BbPluginApi, authorize?: AuthorizeTelegramThread, selection?: AgentToolSelection) {
   const requests = new Map<string, Request>();
 
   function current(requestId: string) {
@@ -59,7 +61,7 @@ export function createTelegramSource(bb: BbPluginApi, authorize?: AuthorizeTeleg
         return "Ответ передан в Ledger.";
       },
     });
-    bb.agents.configure(() => ({ tools: [telegramResultTool], skills: [] }));
+    (selection ?? agentToolSelection(bb)).offer(telegramResultTool);
   }
 
   return {
