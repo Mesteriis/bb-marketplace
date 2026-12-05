@@ -51,7 +51,7 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "invoices.createDraft": ({ requestId, fields }) => run(() => invoices.createDraft(resolveActor(), requestId, fields)),
     "invoices.updateDraft": ({ id, expectedRevision, fields }) => run(() => invoices.updateDraft(id, expectedRevision, fields)),
     "invoices.previewIssue": ({ id }) => run(() => invoices.previewIssue(id)),
-    "invoices.issue": ({ id, confirmation }) => run(() => invoices.issue(resolveActor(), id, confirmation)),
+    "invoices.issue": ({ id, confirmation, acceptSpanishVat }) => run(() => invoices.issue(resolveActor(), id, confirmation, acceptSpanishVat === true)),
     "invoices.previewVoid": ({ id, on, reason }) => run(() => invoices.previewVoid(id, on, reason)),
     "invoices.void": ({ requestId, id, on, reason, confirmation }) => run(() => invoices.void(resolveActor(), requestId, id, on, reason, confirmation)),
     "invoices.attachFile": ({ id, name, contentBase64 }) => run(() => invoices.attachFile(resolveActor(), id, name, Buffer.from(contentBase64, "base64"))),

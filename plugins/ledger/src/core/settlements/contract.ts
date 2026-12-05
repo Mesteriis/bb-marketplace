@@ -119,8 +119,10 @@ export const settlementSchemas = {
   "invoices.updateDraft": {
     input: z.strictObject({ id: z.uuid(), expectedRevision: z.int().positive(), fields: manualInvoiceFields }), output: invoiceView,
   },
-  "invoices.previewIssue": { input: z.strictObject({ id: z.uuid() }), output: z.strictObject({ invoice: invoiceView, token: confirmation }) },
-  "invoices.issue": { input: z.strictObject({ id: z.uuid(), confirmation }), output: invoiceView },
+  "invoices.previewIssue": { input: z.strictObject({ id: z.uuid() }),
+    output: z.strictObject({ invoice: invoiceView, token: confirmation, warnings: z.array(z.string()) }) },
+  /** `acceptSpanishVat` — the owner confirms Spanish IVA for an EU business without NIF-IVA (the preview's warning). */
+  "invoices.issue": { input: z.strictObject({ id: z.uuid(), confirmation, acceptSpanishVat: z.literal(true).optional() }), output: invoiceView },
   "invoices.previewVoid": {
     input: z.strictObject({ id: z.uuid(), on: z.iso.date(), reason }), output: z.strictObject({ invoice: invoiceView, token: confirmation }),
   },

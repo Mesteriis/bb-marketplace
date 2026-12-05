@@ -65,10 +65,12 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       await refresh();
     },
     async onPreviewIssue(id) {
-      return (await rpc("invoices.previewIssue", { id: manualId(id) }, schemas["invoices.previewIssue"].output)).token;
+      const preview = await rpc("invoices.previewIssue", { id: manualId(id) }, schemas["invoices.previewIssue"].output);
+      return { token: preview.token, warnings: preview.warnings };
     },
-    async onIssue(id, confirmation) {
-      await rpc("invoices.issue", { id: manualId(id), confirmation }, schemas["invoices.issue"].output);
+    async onIssue(id, confirmation, acceptSpanishVat) {
+      await rpc("invoices.issue", { id: manualId(id), confirmation, ...acceptSpanishVat ? { acceptSpanishVat: true as const } : {} },
+        schemas["invoices.issue"].output);
       await refresh();
     },
     async onPreviewVoid(id, on, reason) {

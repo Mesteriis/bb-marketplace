@@ -145,8 +145,17 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     return { name: made.name, sha256: body.sha256, bytes };
   }
 
+  /** What the owner must confirm before the issue: an EU business without NIF-IVA billed with Spanish IVA by «по клиенту». */
+  function issueWarnings(invoice: InvoiceView) {
+    const client = record("client", invoice.clientId);
+    const euWithout = text(client?.taxKind) === "eu_business" && !text(client?.taxId)
+      || !text(client?.taxKind) && !!text(client?.country) && text(client?.country) !== "ES" && clientTreatment({ id: "", name: "",
+        country: text(client?.country) ?? undefined }).kind === "domestic";
+    return euWithout && invoice.lines.some(line => line.vat === "client") ? ["У клиента из ЕС нет NIF-IVA: счёт будет с испанским IVA 21 %."] : [];
+  }
+
   return {
-    ensure, requireIssuable, snapshot,
+    ensure, requireIssuable, snapshot, issueWarnings,
     /** Keeps the PDF when the record is printable (a series number); otherwise writes nothing. */
     keep(id: string) {
       try {

@@ -139,3 +139,20 @@ test("ревью 33: примечание в две строки не мешае
   const lines = await pdfOf(stand.call, invoice.id);
   for (const line of ["Nota: Pago a 15 días", "Gracias"]) assert.ok(shown(lines, line), line);
 });
+
+test("ревью 34: клиент-компания из ЕС без NIF-IVA — предупреждение в предпросмотре; выпуск с IVA 21 % только с подтверждением владельца", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call, scope } = stand;
+  await stand.startEmptyYear(2026);
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "DE", taxKind: "eu_business",
+    address: "Musterstraße 1, 10115 Berlin" });
+  const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...scope, issuedOn: "2026-12-01", period: null, currency: "EUR",
+    note: "", lines: [{ description: "Работы", minor: "10000", vat: "client" }] } });
+  const id = draft.id.slice("manual:".length);
+  const preview = await call("invoices.previewIssue", { id });
+  assert.deepEqual(preview.warnings, ["У клиента из ЕС нет NIF-IVA: счёт будет с испанским IVA 21 %."]);
+  await assert.rejects(call("invoices.issue", { id, confirmation: preview.token }), { code: "conflict",
+    message: "У клиента из ЕС нет NIF-IVA: счёт будет с испанским IVA 21 %. Подтвердите этот выбор при выпуске." });
+  const issued = await call("invoices.issue", { id, confirmation: preview.token, acceptSpanishVat: true });
+  assert.equal(issued.totalMinor, "12100");
+});

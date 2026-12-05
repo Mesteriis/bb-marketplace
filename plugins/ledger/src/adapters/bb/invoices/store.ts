@@ -272,9 +272,9 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       validate(invoice.fields, id);
       requireCurrentCalculation(invoice.fields);
       prints.requireIssuable(view(invoice));
-      return { invoice: view(invoice), token: issueToken(invoice) };
+      return { invoice: view(invoice), token: issueToken(invoice), warnings: prints.issueWarnings(view(invoice)) };
     },
-    issue(actor: Actor, id: string, token: string) {
+    issue(actor: Actor, id: string, token: string, acceptSpanishVat = false) {
       return registryTransaction(db, () => {
         const invoice = required(id);
         if (issueToken(invoice) !== token) throw new SettlementError("conflict", "Предпросмотр выпуска устарел: посмотрите его снова.");
@@ -283,6 +283,8 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         validate(invoice.fields, id);
         requireCurrentCalculation(invoice.fields);
         prints.requireIssuable(view(invoice));
+        const warning = prints.issueWarnings(view(invoice))[0];
+        if (warning && !acceptSpanishVat) throw new SettlementError("conflict", `${warning} Подтвердите этот выбор при выпуске.`);
         // The number is given here, in the issue's transaction, from the series' counter: a draft takes none.
         const year = Number(invoice.fields.issuedOn.slice(0, 4));
         requireIssueDay(invoice.fields.contractId, invoice.fields.issuedOn);

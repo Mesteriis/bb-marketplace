@@ -46,8 +46,9 @@ export interface SettlementsProps {
   contractId: string;
   data: Resource<SettlementsData>;
   onCreate(fields: ManualInvoiceFields): Promise<void>;
-  onPreviewIssue(id: string): Promise<string>;
-  onIssue(id: string, token: string): Promise<void>;
+  onPreviewIssue(id: string): Promise<{ token: string; warnings: string[] }>;
+  /** `acceptSpanishVat` — the owner confirmed the preview's warning (Spanish IVA for an EU business without NIF-IVA). */
+  onIssue(id: string, token: string, acceptSpanishVat: boolean): Promise<void>;
   onPreviewVoid(id: string, on: string, reason: string): Promise<string>;
   onVoid(id: string, on: string, reason: string, token: string): Promise<void>;
   onPropose(receipt: Receipt, feeMinor: string): Promise<Allocation[]>;
@@ -78,7 +79,7 @@ export type RepairPreview = { steps: RepairStep[]; moves: number; token: string 
 
 type Dialog =
   | { kind: "repair"; preview: RepairPreview; on: string; number?: { conflict: NumberConflict; choice: NumberChoice } }
-  | { kind: "issue"; invoice: InvoiceView; token: string }
+  | { kind: "issue"; invoice: InvoiceView; token: string; warnings: string[] }
   | { kind: "void"; invoice: InvoiceView }
   | { kind: "offset"; invoice: InvoiceView }
   | { kind: "rectify"; invoice: InvoiceView };
@@ -144,7 +145,7 @@ export function SettlementsScreen(props: SettlementsProps) {
           .map(kind => <Button key={kind} rank="quiet" disabled={action.busy} onClick={() => void action.run(async () =>
             `${documentText[kind]} ${await props.onCreateDocument(invoice.id, kind)} создан.`)}>{documentText[kind]}</Button>)}
         {invoice.state === "draft" && <Button rank="primary" disabled={action.busy} onClick={() => void action.run(async () => {
-          setDialog({ kind: "issue", invoice, token: await props.onPreviewIssue(invoice.id) });
+          setDialog({ kind: "issue", invoice, ...await props.onPreviewIssue(invoice.id) });
         })}>Выпустить счёт</Button>}
         {invoice.source === "manual" && invoice.state === "issued" && invoice.reference && <Button rank="quiet"
           onClick={() => void action.run(async () => { await props.onPrint(invoice.id); })}>Печать счёта</Button>}
@@ -244,16 +245,21 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
   const today = new Date().toISOString().slice(0, 10);
   const [on, setOn] = useState(dialog.kind === "repair" ? dialog.on : dialog.kind === "void" ? today : dialog.invoice.issuedOn);
   const [text, setText] = useState("");
+  const [accepted, setAccepted] = useState(false);
   if (dialog.kind === "repair") return <RepairDialog dialog={dialog} busy={busy} props={props} close={close} run={run} />;
   const { invoice } = dialog;
   if (dialog.kind === "issue") return <ConfirmDialog title="Выпустить счёт?" confirm="Выпустить" busy={busy}
+    canConfirm={!dialog.warnings.length || accepted}
     onCancel={close} onConfirm={() => void run(async () => {
-      await props.onIssue(invoice.id, dialog.token);
+      await props.onIssue(invoice.id, dialog.token, accepted);
       close();
       return "Счёт выпущен с номером серии договора и проведён.";
     })}>
     <p>{formatDay(invoice.issuedOn)} · {amount(invoice.totalMinor, invoice.currency)}. После выпуска реквизиты, строки и итог не меняются;
       исправление — только аннулированием.</p>
+    {dialog.warnings.map(warning => <Notice key={warning} tone="warning">{warning}</Notice>)}
+    {dialog.warnings.length > 0 && <label className="ledger-check"><input type="checkbox" checked={accepted}
+      onChange={event => setAccepted(event.target.checked)} /> Выпустить с испанским IVA 21 %</label>}
   </ConfirmDialog>;
   if (dialog.kind === "rectify") return <RectifyDialog invoice={invoice} busy={busy} props={props} close={close} run={run} />;
   if (dialog.kind === "void") return <ConfirmDialog title={`Аннулировать счёт № ${invoiceNumberText(invoice)}?`} confirm="Аннулировать" danger busy={busy}
