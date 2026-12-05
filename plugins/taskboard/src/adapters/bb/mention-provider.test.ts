@@ -14,6 +14,6 @@ it("registers one @ provider whose search and resolve use the core", async () =>
   const board = createBoard("Home", deps);
   const task = createTask({ boardId: board.id, title: "Fix login", description: "details" }, deps);
   expect(await registered[0]!.search({ query: "login" })).toEqual([{ id: task.id, title: "Fix login", subtitle: "Home · To do" }]);
-  expect((await registered[0]!.resolve(task.id) as { context: string }).context).toContain("Title: Fix login");
+  expect((await registered[0]!.resolve(task.id) as { context: string }).context).toContain('"title": "Fix login"');
   expect(() => registered[0]!.resolve("nope")).toThrow("Task not found");
 });
