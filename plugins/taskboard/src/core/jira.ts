@@ -12,6 +12,7 @@
 import { DomainError } from "./errors.ts";
 import {
   boundedText,
+  ESTIMATE_SECONDS_MAX,
   type JiraFields,
   DESCRIPTION_MAX,
   ID_MAX,
@@ -361,7 +362,7 @@ function parseDetails(raw: unknown, commentPages: unknown[]): JiraIssueDetails {
 }
 
 function wholeSeconds(value: unknown): number | null {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= ESTIMATE_SECONDS_MAX ? value : null;
 }
 
 function countOf(value: unknown): number {

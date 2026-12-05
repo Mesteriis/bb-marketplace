@@ -11,7 +11,8 @@ are hidden after refresh; cached records, development runs and time history
 remain intact. Jira descriptions and titles are read-only. Fetch also reads
 priority, due date, parent, subtask and link counts, original and remaining
 estimate and fix versions; task details show them and agents get them from
-`tasks_list`.
+`tasks_list`. Parent is Jira's own parent field: on Server/Data Center it is
+set for subtasks, not for stories under an Epic Link.
 
 ## Jira project Kanban
 

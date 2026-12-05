@@ -13,7 +13,7 @@ import type { BoardDeps } from "./board.ts";
 import { resolveJiraAuth } from "./connections.ts";
 import { DomainError } from "./errors.ts";
 import { createJiraClient, type FetchLike, type JiraClient, type JiraIssueSummary } from "./jira.ts";
-import { boundedText, COLUMNS_MAX, NAME_MAX, taskSchema, type Board, type Column, type Task } from "./model.ts";
+import { boundedText, COLUMNS_MAX, jiraFieldsSchema, NAME_MAX, taskSchema, type Board, type Column, type JiraFields, type Task } from "./model.ts";
 import type { CredentialStore, IdGenerator, TaskStore } from "./ports.ts";
 
 export interface SyncDeps extends BoardDeps {
@@ -92,6 +92,11 @@ function isValidTask(task: Task): boolean {
   return taskSchema.safeParse(task).success;
 }
 
+/** Jira fields that fail the schema are dropped, never the whole task. */
+function safeJiraFields(fields: JiraFields): JiraFields | null {
+  return jiraFieldsSchema.safeParse(fields).success ? fields : null;
+}
+
 function upsertFromIssue(board: Board, column: Column, issue: JiraIssueSummary, deps: SyncDeps, inScope = true): boolean {
   const title = issue.summary.trim() === "" ? issue.key : issue.summary.trim();
   if (title === "" || issue.key === "") return false;
@@ -108,7 +113,7 @@ function upsertFromIssue(board: Board, column: Column, issue: JiraIssueSummary, 
       originUrl: issue.url,
       labels: issue.labels,
       description: issue.description,
-      jiraFields: issue.jiraFields,
+      jiraFields: safeJiraFields(issue.jiraFields),
       updatedAt: now,
     };
     if (!isValidTask(next)) return false;
@@ -127,7 +132,7 @@ function upsertFromIssue(board: Board, column: Column, issue: JiraIssueSummary, 
     originKey: issue.key,
     originUrl: issue.url,
     labels: issue.labels,
-    jiraFields: issue.jiraFields,
+    jiraFields: safeJiraFields(issue.jiraFields),
     createdAt: now,
     updatedAt: now,
     sortOrder: maxOrder + 1,

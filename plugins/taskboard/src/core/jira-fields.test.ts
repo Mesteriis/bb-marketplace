@@ -85,3 +85,35 @@ describe("fetchIssues stores the fields", () => {
     expect(task.jiraFields).toMatchObject({ priority: "Low", dueDate: null });
   });
 });
+
+describe("hostile estimates never remove a task from sync", () => {
+  it.each([[1e300], [1.5], [-5], [315_360_001], ["9"], [Number.MAX_SAFE_INTEGER + 2]])("drops estimate %s", (value) => {
+    const issue = { key: "B-7", fields: { summary: "S", timetracking: { originalEstimateSeconds: value, remainingEstimateSeconds: value } } };
+    const fields = toSummary(issue, BASE)!.jiraFields;
+    expect(fields.estimateSeconds).toBeNull();
+    expect(fields.remainingSeconds).toBeNull();
+  });
+
+  it("keeps the largest allowed estimate", () => {
+    const issue = { key: "B-7", fields: { summary: "S", timetracking: { originalEstimateSeconds: 315_360_000 } } };
+    expect(toSummary(issue, BASE)!.jiraFields.estimateSeconds).toBe(315_360_000);
+  });
+
+  it("still syncs the task, new and existing, when the estimate is hostile", async () => {
+    const hostile = { ...FULL, fields: { ...FULL.fields, summary: "Renamed", timetracking: { originalEstimateSeconds: 1e300 } } };
+    let current: unknown[] = [FULL];
+    const fetchFn: FetchLike = async () => new Response(JSON.stringify({ issues: current, total: 1 }));
+    const store = createFakeStore();
+    const deps: SyncDeps = { store, credentials: createFakeCredentials(), idgen: createFakeId(), clock: createFakeClock(), fetchFn };
+    const connection = createConnection({ name: "J", edition: "server", baseUrl: BASE, projectKey: "B", jql: "", credential: "tok" }, deps);
+    current = [hostile];
+    expect((await fetchIssues(connection.id, deps)).imported).toBe(1);
+    const created = store.listTasks(store.listBoards()[0]!.id)[0]!;
+    expect(created.title).toBe("Renamed");
+    expect(created.jiraFields).toMatchObject({ priority: "High", estimateSeconds: null });
+    current = [{ ...hostile, fields: { ...hostile.fields, summary: "Again" } }];
+    await fetchIssues(connection.id, deps);
+    expect(store.listTasks(store.listBoards()[0]!.id)[0]!.title).toBe("Again");
+  });
+});
+
