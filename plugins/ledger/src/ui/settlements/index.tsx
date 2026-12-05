@@ -46,9 +46,16 @@ export interface SettlementsProps {
   onApplyPayment(receipt: Receipt, preview: PaymentPreview, allocations: Allocation[]): Promise<void>;
   onPreviewOffset(invoiceId: string, minor: string, on: string): Promise<{ advanceMinor: string; token: string }>;
   onOffset(invoiceId: string, minor: string, on: string, token: string): Promise<void>;
+  onPreviewRepair(on: string): Promise<RepairPreview>;
+  onRepair(on: string, token: string): Promise<void>;
 }
 
+export type RepairStep = { base: string; action: "post" | "storno" | "replace";
+  before: (SettlementMove & { clientId: string; contractId: string }) | null; after: (SettlementMove & { clientId: string; contractId: string }) | null };
+export type RepairPreview = { steps: RepairStep[]; moves: number; token: string };
+
 type Dialog =
+  | { kind: "repair"; preview: RepairPreview; on: string }
   | { kind: "issue"; invoice: InvoiceView; token: string }
   | { kind: "void"; invoice: InvoiceView }
   | { kind: "offset"; invoice: InvoiceView };
@@ -78,7 +85,8 @@ export function SettlementsScreen(props: SettlementsProps) {
   const value = data.value;
   const byId = new Map(value.invoices.map(row => [row.id, row]));
   const check = checkText(value.check);
-  const numberOf = (id: string | null) => id === null ? "Аванс" : `Счёт № ${byId.get(id)?.number ?? "—"}`;
+  const numberOf = (id: string | null, kind?: string) => id !== null ? `Счёт № ${byId.get(id)?.number ?? "—"}`
+    : kind === undefined || kind === "advance" || kind === "offset" ? "Аванс" : "Без счёта";
   const money = (minor: string, currency = value.currency) => amount(minor, currency);
 
   function invoiceDetail(invoice: InvoiceView) {
@@ -87,7 +95,10 @@ export function SettlementsScreen(props: SettlementsProps) {
     const rest = value.rests[invoice.id];
     return <div className="ledger-settlement-card" aria-label={`Счёт № ${invoice.number}`}>
       <ul className="ledger-settlement-list">{invoice.lines.map((line, index) =>
-        <li key={index}><span>{line.description}</span><span>{money(line.minor, invoice.currency)}</span></li>)}</ul>
+        <li key={index}><span>{line.description}{line.rate ? ` · IVA ${line.rate} %: ${money(line.vatMinor ?? "0", invoice.currency)}` : ""}</span>
+          <span>{money(line.minor, invoice.currency)}</span></li>)}
+        {invoice.baseMinor && <li><span>База {money(invoice.baseMinor, invoice.currency)} + IVA</span>
+          <strong>{money(invoice.totalMinor, invoice.currency)}</strong></li>}</ul>
       {invoice.note && <p className="ledger-settlement-muted">{invoice.note}</p>}
       {invoice.dated === "period_end" && <p className="ledger-settlement-muted">Без даты выпуска: датирован последним днём периода, как в IVA.</p>}
       {invoice.voided && <p>Аннулирован {formatDay(invoice.voided.on)}: {invoice.voided.reason}</p>}
@@ -120,7 +131,7 @@ export function SettlementsScreen(props: SettlementsProps) {
   const moveRows: TableRow[] = moves.map(move => ({
     id: move.id,
     cells: {
-      date: formatDay(move.date), kind: moveLabel(move), document: numberOf(move.invoiceId), minor: money(move.minor, move.currency),
+      date: formatDay(move.date), kind: moveLabel(move), document: numberOf(move.invoiceId, move.kind), minor: money(move.minor, move.currency),
       action: move.invoiceId && byId.has(move.invoiceId) ? <Button rank="quiet" aria-label={`К документу: ${numberOf(move.invoiceId)}`}
         onClick={() => {
           setOpened(move.invoiceId!);
@@ -138,7 +149,11 @@ export function SettlementsScreen(props: SettlementsProps) {
       </div>
     </div>
     {check.ok ? <p className="ledger-settlement-check" data-tone="success" role="status">{check.text}</p>
-      : <Notice tone="warning" label="Расхождение регистра">{check.text}</Notice>}
+      : <Notice tone="warning" label="Расхождение регистра"><p>{check.text}</p>
+        <div className="ledger-settlement-actions"><Button rank="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
+          const on = new Date().toISOString().slice(0, 10);
+          setDialog({ kind: "repair", preview: await props.onPreviewRepair(on), on });
+        })}>Провести исправление</Button></div></Notice>}
     {form === "invoice" && <InvoiceForm clientId={props.clientId} contractId={props.contractId} currency={value.currency} busy={action.busy}
       onCancel={() => setForm(undefined)} onSave={fields => void action.run(async () => {
         await props.onCreate(fields);
@@ -174,8 +189,9 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
   dialog: Dialog; busy: boolean; props: SettlementsProps; close(): void;
   run(work: () => Promise<string | void>): Promise<void>;
 }) {
-  const [on, setOn] = useState(dialog.invoice.issuedOn);
+  const [on, setOn] = useState(dialog.kind === "repair" ? dialog.on : dialog.invoice.issuedOn);
   const [text, setText] = useState("");
+  if (dialog.kind === "repair") return <RepairDialog dialog={dialog} busy={busy} props={props} close={close} run={run} />;
   const { invoice } = dialog;
   if (dialog.kind === "issue") return <ConfirmDialog title={`Выпустить счёт № ${invoice.number}?`} confirm="Выпустить" busy={busy}
     onCancel={close} onConfirm={() => void run(async () => {
@@ -210,5 +226,26 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
       <Field label="Сумма зачёта">{control => <input {...control} value={text} inputMode="decimal" placeholder="0,00" onChange={event => setText(event.target.value)} />}</Field>
       <Field label="Дата зачёта">{control => <DateField {...control} defaultValue={invoice.issuedOn} min={invoice.issuedOn} onChange={day => setOn(day ?? "")} />}</Field>
     </FieldGrid>
+  </ConfirmDialog>;
+}
+
+const actionText: Record<RepairStep["action"], string> = { post: "Провести", storno: "Сторнировать", replace: "Сторно и заново" };
+
+/** The correction a discrepancy needs, «было → станет», confirmed by the owner; nothing written before changes. */
+function RepairDialog({ dialog, busy, props, close, run }: {
+  dialog: Extract<Dialog, { kind: "repair" }>; busy: boolean; props: SettlementsProps; close(): void;
+  run(work: () => Promise<string | void>): Promise<void>;
+}) {
+  const side = (move: RepairStep["before"]) => move ? `${move.contractId} · ${formatDay(move.date)} · ${amount(move.minor, move.currency)}` : "—";
+  return <ConfirmDialog title="Провести исправление регистра?" confirm={`Провести: движений ${dialog.preview.moves}`} busy={busy}
+    canConfirm={dialog.preview.moves > 0} onCancel={close} onConfirm={() => void run(async () => {
+      await props.onRepair(dialog.on, dialog.preview.token);
+      close();
+      return `Регистр исправлен: записано движений ${dialog.preview.moves}, прежние сохранены.`;
+    })}>
+    <p>Сторно — датой {formatDay(dialog.on)}; новые движения — датой документа. Прежние строки регистра не меняются.</p>
+    <ul className="ledger-settlement-list" aria-label="Было → станет">{dialog.preview.steps.map(step =>
+      <li key={step.base}><span>{actionText[step.action]}: {moveLabel(step.after ?? step.before!)}</span>
+        <span>{side(step.before)} → {side(step.after)}</span></li>)}</ul>
   </ConfirmDialog>;
 }

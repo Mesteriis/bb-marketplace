@@ -106,6 +106,26 @@ try {
   await page.getByText("Регистр сверен с документами: движений 5.", { exact: true }).waitFor();
   await page.screenshot({ path: resolve(shots, "settlements-desktop.png"), fullPage: true });
 
+  // A domestic line asks for its IVA rate.
+  await button("Новый счёт").click();
+  await page.getByLabel("IVA", { exact: true }).selectOption("domestic");
+  await page.getByLabel("Ставка IVA", { exact: true }).selectOption("10");
+  await button("Отменить").click();
+
+  // A discrepancy: the screen says so and offers the correction «было → станет», confirmed by the owner.
+  stand.bb.storage.database().exec(`INSERT INTO ledger_settlement_moves VALUES ('stray', 'client', 'deal', 'EUR', '2026-12-01', 'invoice',
+    NULL, 'stray', '100', NULL, 'x', 'stray')`);
+  await page.evaluate(() => document.getElementById("root")?.remove());
+  await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div id="root"></div>'));
+  await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+  await page.getByText(/^Расхождение регистра и документов: документ больше не даёт движений: 1\./u).waitFor();
+  await button("Провести исправление").click();
+  const repair = page.getByRole("dialog", { name: "Провести исправление регистра?" });
+  await repair.getByRole("list", { name: "Было → станет" }).getByText(/^Сторнировать: Счёт выпущен/u).waitFor();
+  await repair.getByRole("button", { name: "Провести: движений 1", exact: true }).click();
+  await page.getByText("Регистр исправлен: записано движений 1, прежние сохранены.", { exact: true }).waitFor();
+  await page.getByText("Регистр сверен с документами: движений 7.", { exact: true }).waitFor();
+
   // Narrow pane: nothing runs off to the side.
   await page.setViewportSize({ width: 390, height: 844 });
   await button("Новый счёт").click();

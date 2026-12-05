@@ -10,14 +10,10 @@
   border-radius: var(--ledger-radius, 10px); background: var(--ledger-paper, Canvas);
 }
 .ledger-settlement-lines legend { padding: 0; margin-bottom: var(--ledger-space-2, 8px); font-weight: 600; }
-.ledger-settlement-line { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: end; gap: var(--ledger-space-2, 8px); }
-.ledger-settlement-lines .ledger-settlement-line:only-of-type,
-.ledger-settlement-lines .ledger-settlement-line:has(> :nth-child(3):last-child) { grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1.4fr); }
-.ledger-settlement-lines .ledger-settlement-line:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
-@container (max-width: 560px) {
-  .ledger-settlement-line, .ledger-settlement-lines .ledger-settlement-line:only-of-type,
-  .ledger-settlement-lines .ledger-settlement-line:has(> :nth-child(3):last-child) { grid-template-columns: minmax(0, 1fr); }
-}
+/* A line wraps its fields: the description takes the room, amount, regime and rate keep a readable width. */
+.ledger-settlement-line { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ledger-space-2, 8px); }
+.ledger-settlement-line > .ledger-field { flex: 1 1 140px; min-width: 0; }
+.ledger-settlement-line > .ledger-field:first-child { flex: 3 1 220px; }
 .ledger-settlement-preview { padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); border-radius: var(--ledger-radius, 10px);
   background: var(--ledger-surface-muted, color-mix(in srgb, CanvasText 5%, Canvas)); }
 .ledger-settlement-preview ul { margin: 0; padding-inline-start: var(--ledger-gap, 12px); }

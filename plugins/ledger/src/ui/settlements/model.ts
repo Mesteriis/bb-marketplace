@@ -48,12 +48,15 @@ export function balanceItems(balances: readonly ClientBalance[]): MetricItem[] {
 export function checkText(check: RegisterCheck) {
   const parts = [
     check.missing.length ? `не проведено движений: ${check.missing.length}` : "",
-    check.extra.length ? `лишних: ${check.extra.length}` : "",
-    check.changed.length ? `расходятся с документом: ${check.changed.length}` : "",
+    check.extra.length ? `документ больше не даёт движений: ${check.extra.length}` : "",
+    check.changed.length ? `документ изменился (сумма, клиент или договор): ${check.changed.length}` : "",
+    check.negative?.length ? `счёт оплачен сверх суммы: ${check.negative.length}` : "",
   ].filter(Boolean);
   const unassigned = check.unassigned.length ? ` Счетов без договора (не проводятся): ${check.unassigned.length}.` : "";
-  return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${unassigned}` }
-    : { ok: false, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется.${unassigned}` };
+  const withoutVat = check.withoutVat?.length ? ` Выпущены без IVA в итоге: ${check.withoutVat.length}.` : "";
+  return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${unassigned}${withoutVat}` }
+    : { ok: false, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется: посмотрите исправление — `
+      + `сторно прежних движений и движения по документам, как они есть сейчас.${unassigned}${withoutVat}` };
 }
 
 /** «7 856,00», «7856», «7856.5» → minor units of a two-place currency; null when it is not a positive sum. */

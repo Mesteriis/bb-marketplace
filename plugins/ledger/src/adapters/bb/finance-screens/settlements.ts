@@ -87,6 +87,13 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
     async onPreviewOffset(invoiceId, minor, on) {
       return rpc("settlements.previewOffset", { ...scope, invoiceId, minor, on }, schemas["settlements.previewOffset"].output);
     },
+    async onPreviewRepair(on) {
+      return rpc("settlements.previewRepair", { on }, schemas["settlements.previewRepair"].output);
+    },
+    async onRepair(on, confirmation) {
+      await rpc("settlements.repair", { requestId: uuid(), on, confirmation }, schemas["settlements.repair"].output);
+      await refresh();
+    },
     async onOffset(invoiceId, minor, on, confirmation) {
       await rpc("settlements.offset", { requestId: uuid(), ...scope, invoiceId, minor, on, confirmation }, z.unknown());
       await refresh();
