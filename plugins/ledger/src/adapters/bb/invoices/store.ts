@@ -2,7 +2,7 @@
 // document. Issuing and voiding post the settlements register in the same transaction.
 import { isDeepStrictEqual } from "node:util";
 import {
-  invoiceRectification, invoiceVoid, lineVatOf, manualInvoice, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
+  invoiceRectification, invoiceVoid, lineVatOf, minorText, manualInvoice, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
 import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
@@ -77,6 +77,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   function planRectification(invoice: ManualInvoice, on: string, reason: string, lines: { index: number; minor: string }[]) {
     if (invoice.state !== "issued") throw new SettlementError("conflict", "Исправить можно только выпущенный счёт.");
     if (voidOf(invoice.id)) throw new SettlementError("conflict", "Счёт уже аннулирован.");
+    if (view(invoice).state === "void") throw new SettlementError("conflict", "Счёт уже исправлен до нуля: исправлять нечего.");
     if (on < invoice.fields.issuedOn) throw new SettlementError("invalid", "Дата исправления раньше даты счёта.");
     requireVoidDay(invoice.fields.issuedOn, on);
     if (!reason.trim()) throw new SettlementError("invalid", "Укажите причину исправления.");
@@ -183,6 +184,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   function planVoid(invoice: ManualInvoice, on: string) {
     if (invoice.state !== "issued") throw new SettlementError("conflict", "Аннулировать можно только выпущенный счёт.");
     if (voidOf(invoice.id)) throw new SettlementError("conflict", "Счёт уже аннулирован.");
+    if (view(invoice).state === "void") throw new SettlementError("conflict", "Счёт уже исправлен до нуля: аннулировать нечего.");
     if (on < invoice.fields.issuedOn) throw new SettlementError("invalid", "Дата аннулирования раньше даты счёта.");
     requireVoidDay(invoice.fields.issuedOn, on);
     if (standingPayments(invoice.id) !== 0n) throw new SettlementError("conflict", "Счёт оплачен: сначала отвяжите оплату.");
@@ -302,8 +304,8 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         // The void is a rectifying invoice of the contract's R series: the whole total back, pointing at the invoice.
         const number = series.read(invoice.fields.contractId) ? series.takeRectification(invoice.fields.contractId, Number(on.slice(0, 4))) : undefined;
         const record = invoiceVoid.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), recordedAt: now(), recordedBy: actor.id,
-          ...number ? { number, amountMinor: `-${(BigInt(view(invoice).totalMinor) + rectificationsOf(invoice.id)
-            .reduce((sum, row) => sum + BigInt(row.amountMinor), 0n)).toString()}` } : {} });
+          ...number ? { number, amountMinor: minorText(-(BigInt(view(invoice).totalMinor) + rectificationsOf(invoice.id)
+            .reduce((sum, row) => sum + BigInt(row.amountMinor), 0n))) } : {} });
         insertVoid.run(record.id, record.invoiceId, JSON.stringify(record));
         postSettlements(db, now());
         if (record.number) prints.keep(record.id);

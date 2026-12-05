@@ -148,7 +148,9 @@ export const invoiceView = z.strictObject({
   dated: z.enum(["issued", "period_end"]), period: z.string().nullable(), currency: z.string(), totalMinor: z.string(),
   state: z.enum(["draft", "issued", "void"]), voided: z.strictObject({ id: z.string(), on: z.iso.date(), reason: z.string(),
     /** The rectifying invoice: its number (`ACME/2026/R/1`) and signed sum. */
-    reference: z.string().optional(), amountMinor: z.string().optional() }).nullable(),
+    reference: z.string().optional(), amountMinor: z.string().optional(),
+    /** Voided by rectifying invoices on parts that took the whole total (K1c): the last of them stands for the void. */
+    byRectifications: z.literal(true).optional() }).nullable(),
   /** The number as the owner reads it (`ACME/2026/7`) once the contract has a series code; absent on a draft. */
   reference: z.string().optional(),
   /**
@@ -194,6 +196,17 @@ export function periodEnd(period: string) {
   return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 }
 
+/** A sum of minor units as text; zero is «0», never «-0» (the one place a signed sum is written). */
+export const minorText = (value: bigint) => (value === 0n ? 0n : value).toString();
+
+/**
+ * Whether an invoice is rectified to zero (K1c): its rectifying invoices take its whole total. Such an invoice stands as
+ * a voided one for every consumer — the month's state, the compensations, the documents, the invoice's state.
+ */
+export function correctedToZero(totalMinor: string, rectifications: readonly { amountMinor: string }[]) {
+  return rectifications.length > 0 && BigInt(totalMinor) + rectifications.reduce((sum, row) => sum + BigInt(row.amountMinor), 0n) === 0n;
+}
+
 /** The view of a manual invoice; `voided` comes from its voiding document; `domesticClient` — a Spanish client. */
 export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, files: number, domesticClient = false,
   code: string | null = null, rectifications: readonly InvoiceRectification[] = []): InvoiceView {
@@ -205,14 +218,17 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
   const vat = lineVatOf(invoice, domesticClient);
   const base = BigInt(invoiceTotal(fields.lines));
   const iva = vat.reduce((sum, line) => sum + BigInt(line.vatMinor), 0n);
+  const last = !voided && invoice.state === "issued" && correctedToZero((base + iva).toString(), rectifications) ? rectifications.at(-1)! : null;
   return {
     id: `manual:${invoice.id}`, source: "manual", clientId: fields.clientId, contractId: fields.contractId, number,
     ...reference ? { reference } : {},
     year: Number(fields.issuedOn.slice(0, 4)), issuedOn: fields.issuedOn, dated: "issued", period: fields.period, currency: fields.currency,
-    totalMinor: (base + iva).toString(), state: voided ? "void" : invoice.state,
+    totalMinor: (base + iva).toString(), state: voided || last ? "void" : invoice.state,
     voided: voided ? { id: voided.id, on: voided.on, reason: voided.reason,
       ...voided.number ? { reference: formatInvoiceNumber({ ...voided.number, rectification: true }) } : {},
-      ...voided.amountMinor ? { amountMinor: voided.amountMinor } : {} } : null,
+      ...voided.amountMinor ? { amountMinor: voided.amountMinor } : {} }
+      : last ? { id: last.id, on: last.on, reason: last.reason, reference: formatInvoiceNumber({ ...last.number, rectification: true }),
+        amountMinor: last.amountMinor, byRectifications: true } : null,
     lines: fields.lines.map((line, index) => ({ kind: lineKindOf(line), description: line.description, minor: line.minor, vat: line.vat,
       ...line.calculation ? { calculation: line.calculation } : {},
       ...vat[index].rate ? { rate: vat[index].rate, vatMinor: vat[index].vatMinor } : {} })),

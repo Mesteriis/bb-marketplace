@@ -78,7 +78,9 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
     if (!scope) unassigned.push(invoice.id);
     const replaced = numbers.replaced.get(invoice.id);
     const held = numbers.held.get(invoice.id);
-    const voided = replaced ? { id: replaced.by, on: replaced.on } : invoice.voided ? { id: invoice.voided.id, on: invoice.voided.on } : undefined;
+    // Rectified to zero (K1c): its corrections already took the whole total — no void move beside them.
+    const voided = replaced ? { id: replaced.by, on: replaced.on } : invoice.voided && !invoice.voided.byRectifications
+      ? { id: invoice.voided.id, on: invoice.voided.on } : undefined;
     const replacedBy = replaced?.by ?? held ?? invoice.replacedBy;
     const corrections = (invoice.rectifications ?? []).map(row => ({ id: row.id, on: row.on, minor: row.amountMinor }));
     documents.push({ kind: "invoice", id: invoice.id, scope, date: invoice.issuedOn, totalMinor: invoice.totalMinor,
