@@ -136,6 +136,7 @@ test("K1c на стенде: конфликт и «не сверены», сер
   await look("серия-диалог");
   await press(dialog.getByRole("button", { name: "Подтвердить", exact: true }));
   await series.getByText("Серия счетов: DEAL.", { exact: true }).waitFor();
+  await series.locator(".ledger-series-facts").getByText(`DEAL/${year}/3`, { exact: true }).waitFor();
   assert.deepEqual(await facts(), [["Код серии", "DEAL"], ["Последний номер до Ledger", `${year} — № 2`], ["Следующий номер", `DEAL/${year}/3`]]);
 
   // «Счета»: an invoice of two lines with kinds, its documents, a rectifying invoice on a part, the print.
@@ -161,6 +162,10 @@ test("K1c на стенде: конфликт и «не сверены», сер
   const table = settlements.getByRole("table", { name: "Счета договора" });
   await table.getByText(`DEAL/${year}/3`, { exact: true }).waitFor();
   await press(button("Акт выполненных работ", settlements));
+  const documentDialog = page.getByRole("dialog", { name: `Создать акт выполненных работ № DEAL/${year}/3/1?` });
+  await documentDialog.getByRole("list", { name: "Содержание документа" }).getByText("Консультации, ноябрь", { exact: true }).waitFor();
+  await look("документ-диалог");
+  await press(documentDialog.getByRole("button", { name: "Создать", exact: true }));
   await settlements.getByText(`Акт выполненных работ DEAL/${year}/3/1 создан.`, { exact: true }).waitFor();
   const download = page.waitForEvent("download");
   await press(button("Печать счёта", settlements));

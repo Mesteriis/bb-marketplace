@@ -76,7 +76,12 @@ export interface SettlementsProps {
     totalAfterMinor: string; token: string }>;
   onRectify(id: string, on: string, reason: string, lines: { index: number; minor: string }[], token: string): Promise<void>;
   onPrint(id: string): Promise<void>;
-  onCreateDocument(invoiceId: string, kind: "time_report" | "act" | "compensations"): Promise<string>;
+  /** The document as it would be made (number, content), before the owner confirms. */
+  onPreviewDocument(invoiceId: string, kind: "time_report" | "act" | "compensations", on: string): Promise<{ number: string; content: unknown; token: string }>;
+  onCreateDocument(invoiceId: string, kind: "time_report" | "act" | "compensations", on: string, token: string): Promise<string>;
+  /** A payment unlinked from the invoice's card: the reversals it posts, then the unlink. */
+  onPreviewUnlink(paymentId: string, on: string, reason: string): Promise<{ moves: { date: string; kind: string; minor: string; currency: string }[]; token: string }>;
+  onUnlink(paymentId: string, on: string, reason: string, token: string): Promise<void>;
 }
 export type NumberChoice = "ledger" | "imported" | "both";
 const choiceText: Record<NumberChoice, string> = {
@@ -92,7 +97,9 @@ type Dialog =
   | { kind: "issue"; invoice: InvoiceView; token: string; warnings: string[] }
   | { kind: "void"; invoice: InvoiceView }
   | { kind: "offset"; invoice: InvoiceView }
-  | { kind: "rectify"; invoice: InvoiceView };
+  | { kind: "rectify"; invoice: InvoiceView }
+  | { kind: "document"; invoice: InvoiceView; document: "time_report" | "act" | "compensations"; on: string; number: string; content: unknown; token: string }
+  | { kind: "unlink"; invoice: InvoiceView; paymentId: string; date: string };
 
 const invoiceColumns = [
   { key: "number", label: "Номер" }, { key: "date", label: "Дата" }, { key: "amount", label: "Сумма", align: "end" as const },
@@ -124,6 +131,17 @@ export function SettlementsScreen(props: SettlementsProps) {
   const numberOf = (id: string | null, kind?: string) => id !== null ? `Счёт № ${(() => { const found = byId.get(id); return found ? invoiceNumberText(found) : "—"; })()}`
     : kind === undefined || kind === "advance" || kind === "offset" ? "Аванс" : "Без счёта";
   const money = (minor: string, currency = value.currency) => amount(minor, currency);
+
+  /** Payments linked by the distribution standing on the invoice (their own moves, not reversed): what the card unlinks. */
+  const paymentsOf = (invoiceId: string) => {
+    const reversed = new Set(value.moves.flatMap(move => move.reverses ? [move.reverses] : []));
+    const seen = new Map<string, { id: string; date: string }>();
+    for (const move of value.moves) {
+      if (move.invoiceId !== invoiceId || move.kind !== "payment" || move.reverses || reversed.has(move.id) || move.document.startsWith("[")) continue;
+      if (!seen.has(move.document)) seen.set(move.document, { id: move.document, date: move.date });
+    }
+    return [...seen.values()];
+  };
 
   function invoiceDetail(invoice: InvoiceView) {
     if (opened !== invoice.id) return undefined;
@@ -161,8 +179,13 @@ export function SettlementsScreen(props: SettlementsProps) {
         {invoice.state === "issued" && invoice.reference && (["time_report", "act", "compensations"] as const)
           .filter(kind => kind !== "time_report" || invoice.lines.some(line => line.kind === "calculation"))
           .filter(kind => kind !== "compensations" || invoice.lines.some(line => line.kind === "compensation"))
-          .map(kind => <Button key={kind} rank="quiet" disabled={action.busy} onClick={() => void action.run(async () =>
-            `${documentText[kind]} ${await props.onCreateDocument(invoice.id, kind)} создан.`)}>{documentText[kind]}</Button>)}
+          .map(kind => <Button key={kind} rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
+            const on = new Date().toISOString().slice(0, 10);
+            setDialog({ kind: "document", invoice, document: kind, on, ...await props.onPreviewDocument(invoice.id, kind, on) });
+          })}>{documentText[kind]}</Button>)}
+        {invoice.state === "issued" && paymentsOf(invoice.id).map(payment => <Button key={payment.id} rank="quiet"
+          onClick={() => setDialog({ kind: "unlink", invoice, paymentId: payment.id, date: payment.date })}>
+          Отвязать оплату от {formatDay(payment.date)}</Button>)}
         {invoice.state === "draft" && <Button rank="secondary" aria-expanded={editing === invoice.id}
           onClick={() => setEditing(current => current === invoice.id ? undefined : invoice.id)}>Изменить черновик</Button>}
         {invoice.state === "draft" && <Button rank="primary" disabled={action.busy} onClick={() => void action.run(async () => {
@@ -308,6 +331,22 @@ function SettlementDialog({ dialog, busy, props, close, run }: {
       onChange={event => setAccepted(event.target.checked)} /> Выпустить с испанским IVA 21 %</label>}
   </ConfirmDialog>;
   if (dialog.kind === "rectify") return <RectifyDialog invoice={invoice} busy={busy} props={props} close={close} run={run} />;
+  if (dialog.kind === "document") {
+    const content = (dialog.content ?? {}) as { totalMinor?: string; lines?: { description: string; minor: string }[]; month?: string; version?: number };
+    return <ConfirmDialog title={`Создать ${documentText[dialog.document].toLowerCase()} № ${dialog.number}?`} confirm="Создать" busy={busy}
+      onCancel={close} onConfirm={() => void run(async () => {
+        await props.onCreateDocument(invoice.id, dialog.document, dialog.on, dialog.token);
+        close();
+        return `${documentText[dialog.document]} ${dialog.number} создан.`;
+      })}>
+      <p>Номер {dialog.number}, дата {formatDay(dialog.on)}, к счёту № {invoiceNumberText(invoice)}. Документ с номером не удаляется и не меняется.</p>
+      {content.lines && <ul className="ledger-settlement-list" aria-label="Содержание документа">{content.lines.map((line, index) =>
+        <li key={index}><span>{line.description}</span><span>{amount(line.minor, invoice.currency)}</span></li>)}</ul>}
+      {content.totalMinor && <p>Итого: {amount(content.totalMinor, invoice.currency)}</p>}
+      {content.month && <p>Расчёт месяца {content.month} · версия {content.version}</p>}
+    </ConfirmDialog>;
+  }
+  if (dialog.kind === "unlink") return <UnlinkDialog dialog={dialog} busy={busy} props={props} close={close} run={run} />;
   if (dialog.kind === "void") return <ConfirmDialog title={`Аннулировать счёт № ${invoiceNumberText(invoice)}?`} confirm="Аннулировать" danger busy={busy}
     canConfirm={Boolean(on && text.trim())} onCancel={close} onConfirm={() => void run(async () => {
       const token = await props.onPreviewVoid(invoice.id, on, text);
@@ -398,5 +437,32 @@ function RectifyDialog({ invoice, busy, props, close, run }: { invoice: InvoiceV
     </FieldGrid>
     {preview && <p role="status">{preview.reference}: {amount(preview.amountMinor, invoice.currency)}, итог счёта после исправления —
       {" "}{amount(preview.totalAfterMinor, invoice.currency)}. Дата — сегодня.</p>}
+  </ConfirmDialog>;
+}
+
+/** Unlinking a payment from the invoice's card: the reason, the reversals it posts, then the owner's confirmation. */
+function UnlinkDialog({ dialog, busy, props, close, run }: {
+  dialog: Extract<Dialog, { kind: "unlink" }>; busy: boolean; props: SettlementsProps; close(): void;
+  run(work: () => Promise<string | void>): Promise<void>;
+}) {
+  // An unlink is dated today, never before the payment it undoes.
+  const now = new Date().toISOString().slice(0, 10);
+  const today = now < dialog.date ? dialog.date : now;
+  const [reason, setReason] = useState("");
+  const [preview, setPreview] = useState<{ moves: { date: string; kind: string; minor: string; currency: string }[]; token: string }>();
+  return <ConfirmDialog title={`Отвязать оплату от ${formatDay(dialog.date)}?`} confirm={preview ? "Отвязать" : "Показать сторно"} danger busy={busy}
+    canConfirm={Boolean(reason.trim())} onCancel={close} onConfirm={() => void run(async () => {
+      if (!preview) {
+        setPreview(await props.onPreviewUnlink(dialog.paymentId, today, reason));
+        return;
+      }
+      await props.onUnlink(dialog.paymentId, today, reason, preview.token);
+      close();
+      return "Оплата отвязана: доли сторнированы, поступление можно распределить заново.";
+    })}>
+    <Field label="Причина">{control => <input {...control} value={reason} maxLength={2000} onChange={event => { setReason(event.target.value); setPreview(undefined); }} />}</Field>
+    {preview && <ul className="ledger-settlement-list" aria-label="Сторно отвязки">{preview.moves.map((move, index) =>
+      <li key={index}><span>{formatDay(move.date)} · {move.kind}</span><span>{amount(move.minor, move.currency)}</span></li>)}</ul>}
+    <p>Квитанции остаются с отметкой об отвязке.</p>
   </ConfirmDialog>;
 }

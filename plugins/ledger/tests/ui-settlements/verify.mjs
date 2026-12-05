@@ -100,6 +100,8 @@ try {
   const documents = table.getByRole("list", { name: "Документы при счёте" });
   await documents.getByText("DEAL/2026/2/1 · Квитанция об оплате", { exact: true }).waitFor();
   await table.getByRole("button", { name: "Акт выполненных работ", exact: true }).click();
+  // A document with a number is made through its preview: the number, the date, the content, then «Создать».
+  await page.getByRole("dialog", { name: "Создать акт выполненных работ № DEAL/2026/2/2?" }).getByRole("button", { name: "Создать", exact: true }).click();
   await page.getByText("Акт выполненных работ DEAL/2026/2/2 создан.", { exact: true }).waitFor();
   await table.getByRole("list", { name: "Документы при счёте" }).getByText("DEAL/2026/2/2 · Акт выполненных работ", { exact: true }).waitFor();
   await table.getByText("Зачесть аванс", { exact: true }).waitFor();
@@ -113,6 +115,16 @@ try {
   await voiding.getByRole("button", { name: "Отмена", exact: true }).click();
   await page.getByText("Регистр сверен с документами: движений 5.", { exact: true }).waitFor();
   await page.screenshot({ path: resolve(shots, "settlements-desktop.png"), fullPage: true });
+  // The payment unlinked from the card (K1 audit): the reason, the reversals shown, then the confirmation; from the keyboard.
+  await table.getByRole("button", { name: "Отвязать оплату от 10.12.2026", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const unlinking = page.getByRole("dialog", { name: "Отвязать оплату от 10.12.2026?" });
+  await unlinking.getByLabel("Причина", { exact: true }).fill("Платёж по другому договору");
+  await unlinking.getByRole("button", { name: "Показать сторно", exact: true }).click();
+  await unlinking.getByRole("list", { name: "Сторно отвязки" }).waitFor();
+  await unlinking.getByRole("button", { name: "Отвязать", exact: true }).click();
+  await page.getByText("Оплата отвязана: доли сторнированы, поступление можно распределить заново.", { exact: true }).waitFor();
+  await table.getByRole("list", { name: "Документы при счёте" }).getByText(/оплата отвязана/u).first().waitFor();
 
   // A domestic line asks for its IVA rate.
   await button("Новый счёт").click();
@@ -132,7 +144,8 @@ try {
   await repair.getByRole("list", { name: "Было → станет" }).getByText(/^Сторнировать: Счёт выпущен/u).waitFor();
   await repair.getByRole("button", { name: "Провести: движений 1", exact: true }).click();
   await page.getByText("Регистр исправлен: записано движений 1, прежние сохранены.", { exact: true }).waitFor();
-  await page.getByText("Регистр сверен с документами: движений 7.", { exact: true }).waitFor();
+  // 5 moves, 3 reversals of the unlinked payment, the stray one and its reversal.
+  await page.getByText("Регистр сверен с документами: движений 10.", { exact: true }).waitFor();
 
   // Narrow pane: nothing runs off to the side.
   await page.setViewportSize({ width: 390, height: 844 });

@@ -135,12 +135,22 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       const file = await rpc("invoices.print", { id }, schemas["invoices.print"].output);
       downloadFinanceFile(file.name, file.contentBase64, "application/pdf");
     },
-    async onCreateDocument(invoiceId, kind) {
-      const on = new Date().toISOString().slice(0, 10);
+    async onPreviewDocument(invoiceId, kind, on) {
       const preview = await rpc("invoices.previewDocument", { invoiceId, kind, on }, schemas["invoices.previewDocument"].output);
-      await rpc("invoices.createDocument", { requestId: uuid(), invoiceId, kind, on, confirmation: preview.token }, schemas["invoices.createDocument"].output);
+      return { number: preview.number, content: preview.content, token: preview.token };
+    },
+    async onCreateDocument(invoiceId, kind, on, confirmation) {
+      const made = await rpc("invoices.createDocument", { requestId: uuid(), invoiceId, kind, on, confirmation }, schemas["invoices.createDocument"].output);
       await refresh();
-      return preview.number;
+      return made.id;
+    },
+    async onPreviewUnlink(paymentId, on, reason) {
+      const preview = await rpc("settlements.previewUnlink", { paymentId, on, reason }, schemas["settlements.previewUnlink"].output);
+      return { moves: preview.moves.map(move => ({ date: move.date, kind: move.kind, minor: move.minor, currency: move.currency })), token: preview.token };
+    },
+    async onUnlink(paymentId, on, reason, confirmation) {
+      await rpc("settlements.unlink", { requestId: uuid(), paymentId, on, reason, confirmation }, z.unknown());
+      await refresh();
     },
     async onOffset(invoiceId, minor, on, confirmation) {
       await rpc("settlements.offset", { requestId: uuid(), ...scope, invoiceId, minor, on, confirmation }, z.unknown());
