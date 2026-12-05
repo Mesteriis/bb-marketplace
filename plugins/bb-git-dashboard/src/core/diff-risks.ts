@@ -168,3 +168,14 @@ export function risksByFile(diff: string, limit = 50): string[] {
   }
   return lines;
 }
+
+/**
+ * What an agent is told about the diff it just read: `risks` as one mark for a single file's diff, or one `path: mark` line per risky
+ * file for a diff of several; nothing (an empty object) for a clean diff or an action that returns no diff.
+ */
+export function agentRisks(action: {kind: string; path?: string}, text: string | undefined): {risks?: string | string[]} {
+  if (text === undefined) return {};
+  if (action.kind === "diff" && action.path !== undefined) { const mark = riskMark(fileRisks(action.path, text)); return mark ? {risks: mark} : {}; }
+  if (action.kind === "compare") { const lines = risksByFile(text); return lines.length ? {risks: lines} : {}; }
+  return {};
+}

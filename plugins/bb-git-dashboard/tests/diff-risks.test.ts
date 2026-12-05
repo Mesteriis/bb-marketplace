@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileRisks, hasHiddenBidi, isTestPath, riskMark, risksByFile, testWeakening } from "../src/core/diff-risks.ts";
+import { agentRisks, fileRisks, hasHiddenBidi, isTestPath, riskMark, risksByFile, testWeakening } from "../src/core/diff-risks.ts";
 
 // Direction controls are written as escapes: a literal one in this file would be the very risk the tests look for.
 const RLO = "\u202E";
@@ -139,4 +139,15 @@ test("a whole diff is split by file and each file has its risks; the path in a l
   assert.equal(lines[1], "t/a.test.ts: risks: tests-weakened(−1 assertion)");
   assert.ok(!/["“”`\u202E]/.test(lines[2]!), lines[2]);
   assert.match(lines[2]!, /risks: hidden-bidi\(1\)$/);
+});
+
+
+
+test("what an agent is told about a diff it read: one mark for a file, lines for several, nothing when clean", () => {
+  const one = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+b" + RLO + "\n";
+  assert.deepEqual(agentRisks({kind: "diff", path: "a.ts"}, one), {risks: "risks: hidden-bidi(1)"});
+  assert.deepEqual(agentRisks({kind: "compare"}, one), {risks: ["a.ts: risks: hidden-bidi(1)"]});
+  assert.deepEqual(agentRisks({kind: "diff", path: "a.ts"}, "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+b\n"), {});
+  assert.deepEqual(agentRisks({kind: "status"}, one), {});
+  assert.deepEqual(agentRisks({kind: "diff", path: "a.ts"}, undefined), {});
 });
