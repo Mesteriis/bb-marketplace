@@ -30,7 +30,7 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
     for (const { index, vat, minor, rate, vatMinor } of vatSalesOf(stored, domestic(invoice.clientId ?? ""))) {
       // The number as the owner reads it: the series number when the contract has one (K1b).
       const base = { number: invoice.reference ?? invoice.number, client, currency: invoice.currency, ...vat === "client" ? {} : { treatment: vat },
-        ...rate ? { quotaMinor: vatMinor } : {} };
+        ...rate ? { quotaMinor: vatMinor, rate } : {} };
       result.push({ ...base, id: `${invoice.id}:${index}`, date: invoice.issuedOn, minor });
       // Corrections of this line: each rectifying invoice on a part (K1c), then the void of what is left.
       const parts = (invoice.rectifications ?? []).flatMap(row => row.lines.filter(line => line.index === index)

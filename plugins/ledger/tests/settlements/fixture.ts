@@ -55,7 +55,7 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
     await call("invoices.setSeries", { ...change, confirmation: token });
   }
   /** A manual invoice issued through its preview; `start` — the owner starts an empty year first (startEmptyYear). */
-  async function issue(issuedOn: string, lines: { description: string; minor: string; vat?: string; compensation?: object }[],
+  async function issue(issuedOn: string, lines: { description: string; minor: string; vat?: string; rate?: string; compensation?: object }[],
     extra: object = {}, start = true) {
     if (start) await startEmptyYear(Number(issuedOn.slice(0, 4)), (extra as { contractId?: string }).contractId ?? "deal");
     const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...scope, issuedOn, period: null,

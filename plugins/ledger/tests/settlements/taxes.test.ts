@@ -250,3 +250,16 @@ test("аудит K1-6: счёт 100 € с IVA 21 € и 100 € без IVA; с�
   assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "0");
   assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", date: "2026-12-15", minor: "10000" }]);
 });
+
+test("аудит K1-8: строки с IVA 10 % и 4 % по 100 € — 303 разносит базы и квоты по ячейкам ставок: 04–06 и 01–03, ячейки 21 % пусты", async t => {
+  const { call, issue } = await settlementStand(t, []);
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999",
+    taxKind: "es_business", address: "Calle Sintética 2, 46002 València" });
+  const invoice = await issue("2026-12-01", [{ description: "Реду", minor: "10000", vat: "domestic", rate: "10" },
+    { description: "Супер", minor: "10000", vat: "domestic", rate: "4" }]);
+  assert.equal(invoice.totalMinor, "21400");
+  const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  const box = (id: string) => fourth.boxes.find((row: any) => row.box === id);
+  assert.deepEqual(["01", "02", "03", "04", "05", "06", "07", "09", "27"].map(id => [id, box(id)?.minor ?? box(id)?.text ?? null]), [
+    ["01", "10000"], ["02", "4"], ["03", "400"], ["04", "10000"], ["05", "10"], ["06", "1000"], ["07", "0"], ["09", "0"], ["27", "1400"]]);
+});
