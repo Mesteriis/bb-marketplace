@@ -78,8 +78,8 @@ test("writes are threads, votes and pull request updates; completing is accepted
     ["POST", "PR/threads", {comments: [{parentCommentId: 0, content: "Thanks", commentType: 1}], status: "active"}],
     ["POST", "PR/threads/1/comments", {parentCommentId: 1, content: "Done", commentType: 1}],
     ["PATCH", "PR/threads/1", {status: "fixed"}],
-    ["PUT", "PR/reviewers/" + me, {vote: 10}],
-    ["PUT", "PR/reviewers/r9", {vote: 0}],
+    ["PUT", "PR/reviewers/" + me, {id: me, vote: 10}],
+    ["PUT", "PR/reviewers/r9", {id: "r9", vote: 0}],
     ["PATCH", "PR", {status: "abandoned"}],
     ["PATCH", "PR", {status: "completed", lastMergeSourceCommit: {commitId: head}, completionOptions: {mergeStrategy: "squash"}}],
   ]);

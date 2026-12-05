@@ -111,7 +111,8 @@ export function azureReview(account: Account, token: string, path: string, send:
       const pr = base(number);
       const write = (method: "POST" | "PATCH" | "PUT", target: string, body: unknown) => http(url(target), {method, body});
       const place = discussionPlace(action.kind === "deleteComment" && action.threadId === null ? action.commentId : null);
-      const vote = async (value: number) => write("PUT", pr + "/reviewers/" + segment(text((await me()).id)), {vote: value});
+      // The reference's examples send the identifier and the vote together.
+      const vote = async (value: number) => { const id = text((await me()).id); return write("PUT", pr + "/reviewers/" + segment(id), {id, vote: value}); };
       switch (action.kind) {
         case "comment": await write("POST", pr + "/threads", {comments: [{parentCommentId: 0, content: action.body, commentType: 1}], status: "active"}); break;
         case "reply": await write("POST", pr + "/threads/" + segment(action.threadId) + "/comments", {parentCommentId: 1, content: action.body, commentType: 1}); break;
@@ -130,7 +131,7 @@ export function azureReview(account: Account, token: string, path: string, send:
             ...(action.event !== "COMMENT" ? [() => vote(action.event === "APPROVE" ? 10 : -10)] : []),
           ]);
           break;
-        case "requestReviewer": await write("PUT", pr + "/reviewers/" + segment(action.reviewer), {vote: 0}); break;
+        case "requestReviewer": await write("PUT", pr + "/reviewers/" + segment(action.reviewer), {id: action.reviewer, vote: 0}); break;
         case "editTitle": await write("PATCH", pr, {title: action.title}); break;
         case "editBody":
           // Azure keeps at most 4000 characters of a description; a longer one is refused rather than cut.

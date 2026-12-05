@@ -137,8 +137,13 @@ test("Gitea: merge when the checks succeed is accepted on 201; merged on 200 is 
   const waiting = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 201})});
   assert.deepEqual(await giteaReview(gt, token, "o/r", waiting.send).act(7, {kind: "merge", method: "rebase", when: "checks", deleteBranch: true}, detail()), {outcome: "accepted"});
   assert.deepEqual(waiting.shape(), [["POST", repo + "/pulls/7/merge", {Do: "rebase", head_commit_id: head, merge_when_checks_succeed: true, delete_branch_after_merge: true}]]);
-  const now = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 200})});
+  // The API reference lists only 200 for the merge, so a 200 is not trusted to mean merged: the pull request says.
+  const now = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 200}), ["GET " + repo + "/pulls/7"]: () => Response.json({merged: true})});
   assert.deepEqual(await giteaReview(gt, token, "o/r", now.send).act(7, {kind: "merge", method: "merge", when: "checks"}, detail()), {outcome: "completed"});
+  const scheduled = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 200}), ["GET " + repo + "/pulls/7"]: () => Response.json({merged: false})});
+  assert.deepEqual(await giteaReview(gt, token, "o/r", scheduled.send).act(7, {kind: "merge", method: "merge", when: "checks"}, detail()), {outcome: "accepted"});
+  const unread = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 200})});
+  assert.deepEqual(await giteaReview(gt, token, "o/r", unread.send).act(7, {kind: "merge", method: "merge", when: "checks"}, detail()), {outcome: "accepted"});
   const plain = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 200})});
   await giteaReview(gt, token, "o/r", plain.send).act(7, {kind: "merge", method: "merge"}, detail());
   assert.deepEqual(plain.shape(), [["POST", repo + "/pulls/7/merge", {Do: "merge", head_commit_id: head}]]);

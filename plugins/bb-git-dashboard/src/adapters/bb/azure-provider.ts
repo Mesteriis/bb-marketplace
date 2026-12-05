@@ -194,7 +194,7 @@ export function azureProvider(account: Account, http: Http): Provider {
         });
       } else if (action.kind === "review") {
         if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(action.reviewer)) throw new Error("INVALID_INPUT");
-        await http(endpoint(path + "/reviewers/" + segment(action.reviewer)), {method:"PUT", body:{id:action.reviewer}});
+        await http(endpoint(path + "/reviewers/" + segment(action.reviewer)), {method:"PUT", body:{id:action.reviewer, vote:0}});
       } else if (action.kind === "reopen") {
         if (value.state !== "abandoned") throw new Error("PROVIDER_REJECTED");
         const {payload} = await http(endpoint(path), {method:"PATCH", body:{status:"active"}});

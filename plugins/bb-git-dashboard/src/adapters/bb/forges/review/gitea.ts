@@ -141,10 +141,14 @@ export function giteaReview(account: Account, token: string, path: string, send:
         case "draft": await write("PATCH", pull, {title: action.draft ? markDraft("gitea", current.title) : unmarkDraft("gitea", current.title)}); break;
         case "state": await write("PATCH", pull, {state: action.open ? "open" : "closed"}); break;
         case "merge": {
-          // 201 means the merge is scheduled for the checks; 200 that it was made (also when the checks had already passed).
           const {status} = await write("POST", pull + "/merge", {Do: action.method, head_commit_id: current.headSha,
             ...(action.when === "checks" ? {merge_when_checks_succeed: true} : {}), ...(action.deleteBranch ? {delete_branch_after_merge: true} : {})});
-          return {outcome: action.when === "checks" && status === 201 ? "accepted" : "completed"};
+          if (action.when !== "checks") return {outcome: "completed"};
+          // The API reference lists only 200 for the merge. Gitea answers 201 when it scheduled the merge, but a 200 does not
+          // tell a merge made from one scheduled, so the pull request says: merged is completed, anything else is accepted.
+          if (status === 201) return {outcome: "accepted"};
+          const merged = await http(repo + pull).then(({payload}) => object(payload).merged === true, () => false);
+          return {outcome: merged ? "completed" : "accepted"};
         }
         case "cancelAutoMerge": await write("DELETE", pull + "/merge"); break;
         case "updateBranch": await write("POST", pull + "/update?style=" + (action.style ?? "merge")); break;
