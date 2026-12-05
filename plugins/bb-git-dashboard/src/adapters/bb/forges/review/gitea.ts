@@ -148,7 +148,8 @@ export function giteaReview(account: Account, token: string, path: string, send:
           // The API reference lists only 200 for the merge. Gitea answers 201 when it scheduled the merge, but a 200 does not
           // tell a merge made from one scheduled, so the pull request says: merged is completed, anything else is accepted.
           if (status === 201) return {outcome: "accepted"};
-          const merged = await http(repo + pull).then(({payload}) => object(payload).merged === true, () => false);
+          const merged = await http(repo + pull).then(({payload}) => object(payload).merged === true, () => null);
+          if (merged === null) return {outcome: "accepted", note: "The merge is not confirmed: the pull request could not be read afterwards. Check the pull request."};
           return {outcome: merged ? "completed" : "accepted"};
         }
         case "cancelAutoMerge": await write("DELETE", pull + "/merge"); break;

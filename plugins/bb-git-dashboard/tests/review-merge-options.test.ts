@@ -143,7 +143,9 @@ test("Gitea: merge when the checks succeed is accepted on 201; merged on 200 is 
   const scheduled = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 200}), ["GET " + repo + "/pulls/7"]: () => Response.json({merged: false})});
   assert.deepEqual(await giteaReview(gt, token, "o/r", scheduled.send).act(7, {kind: "merge", method: "merge", when: "checks"}, detail()), {outcome: "accepted"});
   const unread = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 200})});
-  assert.deepEqual(await giteaReview(gt, token, "o/r", unread.send).act(7, {kind: "merge", method: "merge", when: "checks"}, detail()), {outcome: "accepted"});
+  // The pull request could not be read after the 200: scheduled or merged is not known, and the answer says so.
+  assert.deepEqual(await giteaReview(gt, token, "o/r", unread.send).act(7, {kind: "merge", method: "merge", when: "checks"}, detail()),
+    {outcome: "accepted", note: "The merge is not confirmed: the pull request could not be read afterwards. Check the pull request."});
   const plain = forge({["POST " + repo + "/pulls/7/merge"]: () => new Response(null, {status: 200})});
   await giteaReview(gt, token, "o/r", plain.send).act(7, {kind: "merge", method: "merge"}, detail());
   assert.deepEqual(plain.shape(), [["POST", repo + "/pulls/7/merge", {Do: "merge", head_commit_id: head}]]);
