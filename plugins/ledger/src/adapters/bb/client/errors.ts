@@ -21,8 +21,8 @@ export class LedgerClientError extends Error {
   readonly code: keyof typeof messages;
   readonly retryAfterSeconds?: number;
   /**
-   * The server's own refusal text for a conflict. `message` stays generic because most screens cannot tell a
-   * changed record from a refused rule; a screen that can tell them apart shows this instead. Not serialized.
+   * The server's own refusal text for a conflict or a failed check. `message` stays generic because most screens cannot
+   * tell a changed record from a refused rule; a screen that can tell them apart shows this instead. Not serialized.
    */
   readonly reason?: string;
 
@@ -54,6 +54,7 @@ export function rpcError(error: unknown): LedgerClientError {
     case "invalid_response":
       return new LedgerClientError(error.code);
     case "invalid":
+      return new LedgerClientError("invalid", undefined, error.message || undefined);
     case "invalid_input":
       return new LedgerClientError("invalid");
     default:

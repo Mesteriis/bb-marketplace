@@ -27,15 +27,19 @@ async function readStatement(file: File): Promise<AccountStatement> {
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** The server's own refusal text where it explains the conflict (a duplicate account, another account's statement). */
-async function explained<T>(request: Promise<T>) {
+/**
+ * The server's own refusal text where it explains the conflict (a duplicate account, another account's statement);
+ * for a statement also why the file was not read (another bank or account, a broken chain of balances).
+ */
+async function explained<T>(request: Promise<T>, codes: readonly LedgerClientError["code"][] = ["conflict"]) {
   try {
     return await request;
   } catch (error) {
-    if (error instanceof LedgerClientError && error.code === "conflict" && error.reason) throw new Error(error.reason);
+    if (error instanceof LedgerClientError && codes.includes(error.code) && error.reason) throw new Error(error.reason);
     throw error;
   }
 }
+const statementRefusals = ["conflict", "invalid"] as const;
 
 /** «Банковские счета»: the accounts RPC behind the screen. Requisites reach the page only on «Показать» or «Копировать». */
 export function ConnectedAccounts({ call, session }: LedgerScreenProps) {
@@ -76,10 +80,10 @@ function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProp
     },
     readStatement,
     async previewImport(id, statement) {
-      return accountsRpcSchemas["accounts.previewImport"].output.parse(await explained(call("accounts.previewImport", { id, ...statement })));
+      return accountsRpcSchemas["accounts.previewImport"].output.parse(await explained(call("accounts.previewImport", { id, ...statement }), statementRefusals));
     },
     async applyImport(id, statement, confirmation) {
-      await explained(call("accounts.applyImport", { id, ...statement, confirmation }));
+      await explained(call("accounts.applyImport", { id, ...statement, confirmation }), statementRefusals);
       await refresh();
     },
     async linkTransfer(from, to) {

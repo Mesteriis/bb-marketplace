@@ -1,6 +1,6 @@
 // «Банковские счета» against the real server: the list by country, a card with masked and revealed requisites, copying
-// for a transfer, a BBVA XLSX statement, a suggested transfer and the settlement account picked from the owner's
-// accounts. 1440 and 390 px, light and dark. Run with the native-workspace stand variables (tests/native-workspace/README.md).
+// for a transfer, a BBVA XLSX statement, a Santander XLSX statement (a broken chain refused, then read), a suggested
+// transfer and the settlement account picked from the owner's accounts. 1440 and 390 px, light and dark. Run with the native-workspace stand variables (tests/native-workspace/README.md).
 // LEDGER_ACCOUNTS_SHOTS saves screenshots into that directory.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 import { bbvaWorkbook } from "../accounts/bbva-fixture.ts";
+import { santanderRows, santanderWorkbook } from "../accounts/santander-fixture.ts";
 
 const shots = process.env.LEDGER_ACCOUNTS_SHOTS;
 const nb = "\u00a0";
@@ -29,6 +30,11 @@ async function seed(rpc, token, storage) {
   const personal = await call("accounts.create", {
     bank: "BBVA", holder: "Синтетический Владелец", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
     openedOn: "2019-04-02", requisites: { scheme: "sepa", iban, bic: "BBVAESMMXXX", bankAddress: "Учебная улица, 1" },
+  });
+  // A family member's Santander account: another holder, the same personal sphere.
+  await call("accounts.create", {
+    bank: "Santander", holder: "Синтетический член семьи", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
+    requisites: { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BSCHESMMXXX" },
   });
   const revolut = await call("accounts.create", {
     bank: "Revolut", holder: "Синтетический Владелец", country: "LT", purpose: "personal", kind: "current", currencies: ["EUR", "USD"],
@@ -152,6 +158,29 @@ test("банковские счета: список, карточка, рекв�
   // A confirmed pair leaves the suggestions: the section disappears with its last pair.
   await card.getByRole("table", { name: "Предложенные переводы" }).waitFor({ state: "detached" });
 
+  // A Santander statement: the bank is told from the file; a broken chain of balances is refused with its row.
+  await card.getByRole("button", { name: "← Все счета" }).click();
+  await list.getByRole("button", { name: "Открыть счёт Santander •• 6789" }).click();
+  const santanderFile = join(directory, "export_excel.xlsx");
+  const broken = santanderRows.map(row => [...row]);
+  broken[1][4] = "832,95";
+  await writeFile(santanderFile, santanderWorkbook({ rows: broken, iban: "ES79 2100 0813 6101 2345 6789" }));
+  await card.getByRole("button", { name: "Загрузить выписку" }).click();
+  const santanderForm = card.getByRole("form", { name: "Загрузка выписки" });
+  await santanderForm.locator("input[type=file]").setInputFiles(santanderFile);
+  await santanderForm.getByRole("button", { name: "Просмотреть выписку" }).click();
+  await santanderForm.getByText("Выписка Santander неполная или повреждена: в строке 9 остаток 832,95 EUR не равен остатку "
+    + "предыдущей операции 852,94 EUR плюс сумма −20,00 EUR.", { exact: true }).waitFor();
+  const santanderGood = join(directory, "export_excel (1).xlsx");
+  await writeFile(santanderGood, santanderWorkbook({ iban: "ES79 2100 0813 6101 2345 6789" }));
+  await santanderForm.locator("input[type=file]").setInputFiles(santanderGood);
+  await santanderForm.getByRole("button", { name: "Просмотреть выписку" }).click();
+  await santanderForm.getByText("Santander XLSX · Операций: 5 · Новые: 5 · Повторы: 0", { exact: true }).waitFor();
+  await shoot("santander-preview", ".ledger-accounts");
+  await santanderForm.getByRole("button", { name: "Импортировать выписку" }).click();
+  await card.getByRole("table", { name: "Операции счёта" }).getByText("PAGO MOVIL EN CAFE SINTETICO, TARJ. :•• 1111").waitFor();
+  await card.getByText(`812,94${nb}€ · на 05.12.2026`, { exact: true }).waitFor();
+
   // The credit card: debt and limit, requisites for a top-up.
   await card.getByRole("button", { name: "← Все счета" }).click();
   await list.getByRole("button", { name: "Открыть счёт Т-Банк •• 4321" }).click();
@@ -187,7 +216,7 @@ test("банковские счета: список, карточка, рекв�
   const choice = body.getByRole("combobox", { name: "Расчётный счёт" });
   const options = await choice.locator("option").allTextContents();
   assert.equal(options[0], "Выберите счёт владельца");
-  assert.deepEqual(new Set(options.slice(1)), new Set(["BBVA •• 1332 · EUR", "BBVA autónomo · EUR", "Revolut •• 8901 · EUR, USD",
+  assert.deepEqual(new Set(options.slice(1)), new Set(["BBVA •• 1332 · EUR", "BBVA autónomo · EUR", "Revolut •• 8901 · EUR, USD", "Santander •• 6789 · EUR",
     "Старый счёт · EUR", "Т-Банк •• 4321 · RUB"]));
   assert.equal(await choice.inputValue(), "BBVA autónomo");
   assert.ok(personal);

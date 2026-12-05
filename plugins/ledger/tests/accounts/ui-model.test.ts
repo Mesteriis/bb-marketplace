@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { balanceText, parseCurrencies, statementFormatOf } from "../../src/ui/accounts/model.ts";
+import { balanceText, formatLabels, parseCurrencies, statementFormatOf } from "../../src/ui/accounts/model.ts";
 
 const nb = " ";
 
 test("формат выписки по файлу", () => {
-  assert.equal(statementFormatOf("Movimientos.XLSX", ""), "bbva-xlsx");
+  // The bank of an XLSX statement is told by the server from the column titles.
+  assert.equal(statementFormatOf("Movimientos.XLSX", ""), "xlsx");
+  assert.equal(statementFormatOf("export_excel.xlsx", ""), "xlsx");
+  assert.deepEqual([formatLabels.xlsx, formatLabels["bbva-xlsx"], formatLabels["santander-xlsx"]], ["XLSX", "BBVA XLSX", "Santander XLSX"]);
   assert.equal(statementFormatOf("spravka.pdf", ""), "tbank-pdf");
   assert.equal(statementFormatOf("revolut.csv", "﻿Тип,Продукт,Дата начала\n"), "revolut-csv");
   assert.equal(statementFormatOf("bank.csv", "id,date,amount,currency,description\n"), "csv");

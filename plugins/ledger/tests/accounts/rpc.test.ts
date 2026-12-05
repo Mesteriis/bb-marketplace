@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setup } from "../server/fixture.ts";
 import { bbvaWorkbook } from "./bbva-fixture.ts";
+import { santanderRows, santanderWorkbook } from "./santander-fixture.ts";
 
 const contract = { clientId: "client", contractId: "deal" };
 const personal = {
@@ -90,6 +91,46 @@ test("BBVA XLSX в личный счёт: три операции, повтор 
   // A currency the account does not hold is refused.
   const usd = { id, format: "csv", content: "id,date,amount,currency,description\nu1,2026-08-01,10.00,USD,Синтетика\n" };
   await assert.rejects(call("accounts.previewImport", usd), { code: "invalid" });
+});
+
+test("Santander XLSX: формат определяется сам, повтор — 0 новых, более длинная выписка добавляет только новые строки", async t => {
+  const { call } = await profile(t);
+  const { id } = await call("accounts.create", { ...personal, bank: "Santander", holder: "Synthetic Family Member",
+    requisites: { ...personal.requisites, bic: "BSCHESMMXXX" } }) as { id: string };
+  const input = { id, format: "xlsx", content: Buffer.from(santanderWorkbook()).toString("base64") };
+  const preview = await call("accounts.previewImport", input) as { format: string; balances: unknown };
+  assert.equal(preview.format, "santander-xlsx");
+  assert.deepEqual(preview.balances, [{ currency: "EUR", product: "", on: "2026-12-05", minor: "81294" }]);
+  assert.deepEqual(await importStatement(call, input), {
+    preview: { insert: 5, same: 0, conflict: 0 }, applied: { insert: 5, same: 0, conflict: 0 },
+  });
+  assert.deepEqual((await importStatement(call, input)).preview, { insert: 0, same: 5, conflict: 0 });
+  const longer = santanderWorkbook({ rows: [
+    ["05/12/2026", "05/12/2026", "TRANSACCION CONTACTLESS EN QUIOSCO SINTETICO", "−2,94", "810,00", "EUR"],
+    ...santanderRows,
+    ["30/11/2026", "30/11/2026", "TRANSFERENCIA INMEDIATA DE OTRA PERSONA", "500,00", "2.000,00", "EUR"],
+  ], balance: "810,00 EUR" });
+  assert.deepEqual(await importStatement(call, { ...input, format: "santander-xlsx", content: Buffer.from(longer).toString("base64") }), {
+    preview: { insert: 2, same: 5, conflict: 0 }, applied: { insert: 2, same: 5, conflict: 0 },
+  });
+  const card = await call("accounts.get", { id }) as { balances: unknown; operations: { minor: string }[] };
+  assert.deepEqual(card.balances, [{ currency: "EUR", product: "", on: "2026-12-05", minor: "81000", debtMinor: null }]);
+  assert.equal(card.operations.length, 7);
+  // BBVA chosen for a Santander file, or a file of another account, is refused; the IBAN is never printed whole.
+  await assert.rejects(call("accounts.previewImport", { ...input, format: "bbva-xlsx" }),
+    { code: "invalid", message: "Это выписка Santander, а выбран формат BBVA XLSX." });
+  const other = await call("accounts.create", { ...personal, bank: "Santander",
+    requisites: { ...personal.requisites, iban: "ES7921000813610123456789" } }) as { id: string };
+  await assert.rejects(call("accounts.previewImport", { ...input, id: other.id }),
+    { code: "invalid", message: "Выписка от другого счёта: IBAN в файле оканчивается на 1332, у счёта — на 6789." });
+});
+
+test("BBVA XLSX при автоопределении читается как BBVA", async t => {
+  const { call } = await profile(t);
+  const { id } = await call("accounts.create", personal) as { id: string };
+  const preview = await call("accounts.previewImport", { id, format: "xlsx", content: Buffer.from(bbvaWorkbook()).toString("base64") }) as
+    { format: string; counts: object };
+  assert.deepEqual([preview.format, preview.counts], ["bbva-xlsx", { insert: 3, same: 0, conflict: 0 }]);
 });
 
 test("счёт клиента оплачен на личный счёт: сопоставлен, «Обзор» показывает оплату", async t => {

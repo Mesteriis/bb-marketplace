@@ -354,3 +354,19 @@ test("a conflict keeps the server refusal reason outside the message and diagnos
     return true;
   });
 });
+
+test("a server check refusal keeps its reason outside the message; an input schema refusal does not", async t => {
+  const { client, failRpc } = await setup(t);
+  await client.unlock(credential);
+  failRpc(new experimental_PluginRpcCallError({ code: "invalid", message: "В выписке Santander нет операций." }));
+  await assert.rejects(client.call("registry.read"), error => {
+    assert.equal((error as { reason?: string }).reason, "В выписке Santander нет операций.");
+    assert.deepEqual(JSON.parse(JSON.stringify(error)), { code: "invalid", message: "Данные не прошли проверку." });
+    return true;
+  });
+  failRpc(new experimental_PluginRpcCallError({ code: "invalid_input", message: "Поле content" }));
+  await assert.rejects(client.call("registry.read"), error => {
+    assert.equal((error as { reason?: string }).reason, undefined);
+    return true;
+  });
+});

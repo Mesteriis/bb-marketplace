@@ -19,7 +19,7 @@ export const transferSuggestion = z.strictObject({
 const transferRecord = z.strictObject({
   from: operationKey, to: operationKey, state: z.enum(["confirmed", "rejected"]), manual: z.boolean(), at: z.iso.datetime(),
 });
-export const statementFormat = z.enum(["csv", "bbva-xlsx", "revolut-csv", "tbank-pdf"]);
+export const statementFormat = z.enum(["csv", "xlsx", "bbva-xlsx", "santander-xlsx", "revolut-csv", "tbank-pdf"]);
 export type StatementFormat = z.output<typeof statementFormat>;
 const statement = z.strictObject({
   id: accountKey, format: statementFormat,
@@ -30,7 +30,9 @@ const importPreview = z.strictObject({
   counts: z.strictObject({ insert: z.int().nonnegative(), same: z.int().nonnegative(), conflict: z.int().nonnegative(),
     /** Rows waiting for the owner's decision on a ZenMoney operation; present when there are any. */
     pending: z.int().nonnegative().optional() }),
-  conflicts: z.array(z.string()), token: z.hash("sha256"), operations: z.int().nonnegative(),
+  conflicts: z.array(z.string()), token: z.hash("sha256"),
+  /** The format the file was read as: an XLSX statement sent as `xlsx` names its bank here. */
+  format: statementFormat, operations: z.int().nonnegative(),
   balances: z.array(z.strictObject({ currency: accountCurrency, product: z.string(), on: z.iso.date(), minor: signedMinor })),
   skipped: z.record(z.string(), z.int().nonnegative()),
 });
