@@ -68,7 +68,7 @@ export function ChangesBody({state, run, onChanged, onOpen}: {state: GitResult; 
       </li>;
     })}</ul>
     {failed !== null && <CheckFailed reason={failed} retry={retry}/>}
-    <CheckList findings={found}/>
+    <CheckList findings={found} omitted={check?.omitted ?? 0}/>
     <form className="git-panel-commit" onSubmit={event => { event.preventDefault(); if (canCommit && commit) void act(commit).then(done => { if (done) setText(""); }); }}>
       <input className="g-inp" aria-label={t("pg.message")} placeholder={t("pg.message")} maxLength={8000} value={text} onChange={event => setText(event.target.value)}/>
       <button type="submit" className="g-btn" disabled={!canCommit}>{found.length ? t("pg.commit-anyway", {kinds}) : t("pg.commit")}{staged ? " " + staged : ""}</button>

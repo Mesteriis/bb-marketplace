@@ -141,7 +141,7 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
         </details>}
         {check === null && !failed && !!state.snapshot && <p className="g-muted" role="status">{t("pg.check-reading")}</p>}
         {failed !== null && <CheckFailed reason={failed} retry={retry}/>}
-        <CheckList findings={found}/>
+        <CheckList findings={found} omitted={check?.omitted ?? 0}/>
         <div className="git-changes-commit-row">
           {state.author && !editAuthor ? <button type="button" className="git-changes-who" title={t("pg.author-edit") + " · " + state.author.email}
             onClick={() => { setAuthorName(state.author!.name); setAuthorEmail(state.author!.email); setEditAuthor(true); }}>

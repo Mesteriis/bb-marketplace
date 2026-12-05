@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { LARGE_FILE_BYTES, protectedBranchFinding, scanDiff, secretFileRule, type Finding } from "../../core/commit-check.ts";
+import { LARGE_FILE_BYTES, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../../core/commit-check.ts";
 import type { GitRun } from "./git-process.ts";
 
 /** Most files whose diff is read one by one when the whole diff does not fit or is not text; the rest are reported as unscanned (checked by name and size only). */
@@ -37,8 +37,7 @@ async function sizes(git: GitRun, oids: string[]): Promise<Map<string, number>> 
 }
 
 /**
- * The added lines of the change, as a diff: whole when it fits, file by file when it does not (a file that is not UTF-8
- * text is not scanned: it is binary for this purpose). What the per-file read could not look at is returned as findings:
+ * The added lines of the change, as a diff: whole when it fits, file by file when it does not (a text file that is not UTF-8 is reported as unscanned). What the per-file read could not look at is returned as findings:
  * files past the limit, and each file whose diff was cut.
  */
 async function addedText(git: GitRun, base: string, tree: string, files: Entry[], limit: number): Promise<{texts: string[]; unscanned: Finding[]}> {
@@ -50,7 +49,8 @@ async function addedText(git: GitRun, base: string, tree: string, files: Entry[]
   for (const file of files.slice(0, limit)) {
     const one = await git([...diffFlags, base, tree, "--", file.path], {limit: FILE_DIFF_LIMIT, truncate: true}).catch((error: unknown) =>
       error instanceof Error && error.message === "GIT_UNSUPPORTED_ENCODING" ? null : Promise.reject(error));
-    if (!one) continue;
+    // Git showed a text diff that is not UTF-8 (a real binary file shows "Binary files differ" and is left alone).
+    if (!one) { unscanned.push({kind: "unscanned", rule: "not-utf8", path: file.path}); continue; }
     texts.push(one.text);
     if (one.truncated) unscanned.push({kind: "unscanned", rule: "diff-truncated", path: file.path});
   }
@@ -84,9 +84,11 @@ export async function commitCheck(git: GitRun, args: {base: string; tree: string
     for (const found of scanDiff(text)) if (!big.has(found.path)) findings.push(found);
   }
   findings.push(...unscanned);
-  const unique = findings.filter((found, i) => findings.findIndex(other => JSON.stringify(other) === JSON.stringify(found)) === i);
+  // The hash covers every finding; only the shown ones are cut, so the confirmation cannot be had by hiding some.
+  const unique = uniqueFindings(findings);
   const hash = createHash("sha256").update(JSON.stringify([unique, args.tree, args.amend])).digest("hex");
-  return {findings: unique, hash};
+  const shown = shownFindings(unique);
+  return {findings: shown.findings, hash, ...(shown.omitted ? {omitted: shown.omitted} : {})};
 }
 
 /** The tree an empty commit starts from: Git computes it, so a SHA-256 repository gets its own. */

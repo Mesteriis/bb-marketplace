@@ -48,18 +48,18 @@ function line(finding: Finding, t: ReturnType<typeof useT>) {
     case "protected-branch": return t("pg.check.protected", {branch: finding.branch});
     case "large-file": return <>{t("pg.check.large", {mib: (finding.size / 1048576).toFixed(1)})} <span className="g-mono">{finding.path}</span></>;
     case "unscanned": return finding.rule === "too-many-files" ? t("pg.check.unscanned-files", {n: finding.count})
-      : <>{t("pg.check.unscanned-diff")} <span className="g-mono">{finding.path}</span></>;
+      : <>{t(finding.rule === "diff-truncated" ? "pg.check.unscanned-diff" : finding.rule === "not-utf8" ? "pg.check.unscanned-utf8" : "pg.check.unscanned-line")} <span className="g-mono">{finding.path}{finding.line ? ":" + finding.line : ""}</span></>;
     case "secret": return <>{t("pg.check.secret", {rule: finding.rule})} <span className="g-mono">{finding.path}{finding.line ? ":" + finding.line : ""}</span></>;
   }
 }
 
 /** The findings above the Commit button: kind, path and line; never a value. */
-export function CheckList({findings}: {findings: readonly Finding[]}) {
+export function CheckList({findings, omitted = 0}: {findings: readonly Finding[]; omitted?: number}) {
   const t = useT();
   if (!findings.length) return null;
   return <div className="g-banner warn git-check" role="status" aria-label={t("pg.check-title")}>
     <strong>{t("pg.check-title")}</strong>
     <ul>{findings.slice(0, 20).map((finding, index) => <li key={index}>{line(finding, t)}</li>)}</ul>
-    {findings.length > 20 && <span className="g-muted">{t("pg.check.more", {n: findings.length - 20})}</span>}
+    {findings.length > 20 || omitted > 0 ? <span className="g-muted">{t("pg.check.more", {n: Math.max(0, findings.length - 20) + omitted})}</span> : null}
   </div>;
 }

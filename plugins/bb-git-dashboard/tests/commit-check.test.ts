@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LARGE_FILE_BYTES, checkSummary, describeFindings, protectedBranchFinding, scanDiff, secretFileRule } from "../src/core/commit-check.ts";
+import { LARGE_FILE_BYTES, MAX_SHOWN_FINDINGS, checkSummary, describeFindings, protectedBranchFinding, scanDiff, secretFileRule, shownFindings, uniqueFindings, type Finding } from "../src/core/commit-check.ts";
 import { protectedBranchNames } from "../src/core/merge/branches.ts";
 
 // Fixture "secrets" are put together from parts: no literal in this file is a token of a real format.
@@ -120,4 +120,52 @@ test("unscanned findings are described without values and named in the summary",
   const list = [{kind: "unscanned", rule: "too-many-files", count: 5} as const, {kind: "unscanned", rule: "diff-truncated", path: "a/b.ts"} as const];
   assert.deepEqual(checkSummary(list), ["unscanned"]);
   assert.equal(describeFindings(list), "unscanned too-many-files (5 files not scanned)\nunscanned diff-truncated a/b.ts (only the first part was scanned)");
+});
+
+// Second review round: many findings, a line over the ceiling, narrower unquoted values.
+test("20 thousand findings are made unique and cut to the shown ones fast, and the omitted count is exact", () => {
+  const many: Finding[] = Array.from({length: 20_000}, (_, i) => ({kind: "secret", rule: "assignment", path: "y.yml", line: i + 1}));
+  // The best of three runs: a busy machine slows one run, a quadratic loop slows all of them (seconds).
+  let took = Infinity, unique: Finding[] = [], shown = shownFindings([]);
+  for (let run = 0; run < 3; run++) {
+    const start = performance.now();
+    unique = uniqueFindings([...many, ...many]);
+    shown = shownFindings(unique);
+    took = Math.min(took, performance.now() - start);
+  }
+  assert.ok(took < 200, "took " + Math.round(took) + " ms");
+  assert.equal(unique.length, 20_000);
+  assert.equal(shown.findings.length, MAX_SHOWN_FINDINGS);
+  assert.equal(MAX_SHOWN_FINDINGS, 200);
+  assert.equal(shown.omitted, 20_000 - 200);
+  assert.deepEqual(shown.findings[0], many[0]);
+});
+
+test("findings differ by kind, rule, path, line, branch and count", () => {
+  const a: Finding = {kind: "secret", rule: "x", path: "a", line: 1};
+  assert.equal(uniqueFindings([a, {...a}, {...a, line: 2}, {...a, rule: "y"}, {...a, path: "b"}]).length, 4);
+  assert.equal(uniqueFindings([{kind: "unscanned", rule: "too-many-files", count: 2}, {kind: "unscanned", rule: "too-many-files", count: 3}]).length, 2);
+});
+
+test("more findings than shown say how many are left, without values", () => {
+  const list: Finding[] = Array.from({length: 25}, (_, i) => ({kind: "secret", rule: "assignment", path: "a", line: i + 1}));
+  assert.match(describeFindings(list.slice(0, 20), 20, 5), /… and 5 more$/);
+  assert.match(describeFindings(list, 20, 5), /… and 10 more$/);
+});
+
+test("a line over 1,000,000 characters is not scanned and is said so, with the path and the line", () => {
+  const found = scanDiff(diffOf("min.js", ["ok", "a".repeat(1_200_000)]));
+  assert.deepEqual(found, [{kind: "unscanned", rule: "line-too-long", path: "min.js", line: 2}]);
+  assert.equal(scanDiff(diffOf("min.js", ["a".repeat(1_000_000)])).length, 0);
+});
+
+test("unquoted values that are numbers, paths, flags or git hashes are not secrets; a random mix still is", () => {
+  const sha1 = "0123456789" + "abcdef0123" + "456789abcd" + "ef01234567";
+  const sha256 = sha1 + "89abcdef01" + "23456789ab" + "cdef";
+  assert.deepEqual(scanDiff(diffOf("c.ini", ["token_ttl = 86400000000000", "secret_dir = /var/lib/secrets/dir", "secret_dir = ./secrets/dir", "--password-length=minimum-length",
+    "password-length: -123456789012", "token: " + sha1, "token: " + sha256])), []);
+  assert.deepEqual(scanDiff(diffOf("c.yml", ["token: aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY"])).map(f => f.rule), ["assignment"]);
+  assert.deepEqual(scanDiff(diffOf("c.yml", ["token: " + sha1.toUpperCase().slice(0, 20) + sha1.slice(20)])).map(f => f.rule), ["assignment"], "mixed case is not a hash");
+  // The quoted rule is unchanged.
+  assert.equal(scanDiff(diffOf("c.ts", ["password = \"86400000000000\"", "token = \"" + sha1 + "\""])).length, 2);
 });

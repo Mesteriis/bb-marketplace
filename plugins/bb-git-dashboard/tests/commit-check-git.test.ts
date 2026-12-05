@@ -70,7 +70,7 @@ test("a text file that is not UTF-8 still gets its other lines scanned file by f
   write("latin.txt", Buffer.concat([Buffer.from([0xe9, 0x0a]), Buffer.from("x\n")]));
   write("tok.txt", aws + "\n");
   git("add", "-A");
-  assert.deepEqual((await check()).findings.map(f => f.kind === "secret" && f.path), ["tok.txt"]);
+  assert.deepEqual((await check()).findings.map(f => [f.kind, f.rule]), [["secret", "aws-access-key"], ["unscanned", "not-utf8"]]);
 });
 
 test("a commit with findings is refused without the hash, and goes with the hash of exactly them", async () => {
@@ -153,7 +153,7 @@ test("files beyond the per-file limit are named as unscanned, not skipped in sil
   const run = gitRunner(root);
   const found = await commitCheck(run, { base: git("rev-parse", "HEAD^{tree}"), tree: git("write-tree"), branch: "feature/x", amend: false, perFileLimit: 2 });
   assert.deepEqual(found.findings.filter(f => f.kind === "secret").map(f => f.kind === "secret" && f.path), ["b.txt"]);
-  assert.deepEqual(found.findings.filter(f => f.kind === "unscanned"), [{ kind: "unscanned", rule: "too-many-files", count: 3 }]);
+  assert.deepEqual(found.findings.filter(f => f.kind === "unscanned"), [{ kind: "unscanned", rule: "not-utf8", path: "a-latin.txt" }, { kind: "unscanned", rule: "too-many-files", count: 3 }]);
 });
 
 test("a file whose diff is cut is an unscanned finding, and a commit of it needs the confirmation", async () => {
@@ -161,13 +161,30 @@ test("a file whose diff is cut is an unscanned finding, and a commit of it needs
   write("long.txt", "a\n".repeat(600_000) + aws + "\n");
   git("add", "-A");
   const found = (await check()).findings;
-  assert.deepEqual(found, [{ kind: "unscanned", rule: "diff-truncated", path: "long.txt" }]);
+  assert.deepEqual(found, [{ kind: "unscanned", rule: "not-utf8", path: "latin.txt" }, { kind: "unscanned", rule: "diff-truncated", path: "long.txt" }]);
   await assert.rejects(commit(), (error: Error) => error.message === "COMMIT_CHECK");
   assert.ok((await commit({ acknowledged: (await check()).hash })).head);
 });
 
-test("a non-UTF-8 file alone is not a finding", async () => {
+test("a text file that is not UTF-8 is an unscanned finding; a real binary file is not", async () => {
   write("latin.txt", Buffer.from([0xe9, 0x0a]));
+  write("image.bin", Buffer.from([0x00, 0xe9, 0x00, 0x01]));
   git("add", "-A");
-  assert.deepEqual((await check()).findings, []);
+  assert.deepEqual((await check()).findings, [{ kind: "unscanned", rule: "not-utf8", path: "latin.txt" }]);
+});
+
+test("many findings: the shown list is cut, the hash covers all of them, and a hidden one changes it", async () => {
+  // Each line is an AWS key: 250 findings.
+  write("many.txt", Array.from({ length: 250 }, () => aws).join("\n") + "\n");
+  git("add", "-A");
+  const first = await check();
+  assert.equal(first.findings.length, 200);
+  assert.equal(first.omitted, 50);
+  write("many.txt", Array.from({ length: 251 }, () => aws).join("\n") + "\n");
+  git("add", "-A");
+  const second = await check();
+  assert.deepEqual(second.findings, first.findings, "the shown part is the same");
+  assert.notEqual(second.hash, first.hash, "but the confirmation is not");
+  await assert.rejects(commit({ acknowledged: first.hash }), (error: Error) => error.message === "COMMIT_CHECK");
+  assert.ok((await commit({ acknowledged: second.hash })).head);
 });

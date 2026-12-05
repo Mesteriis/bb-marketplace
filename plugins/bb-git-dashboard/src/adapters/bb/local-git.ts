@@ -249,7 +249,7 @@ async function commitIndex(git: GitRun, root: string, message: string | undefine
     const baseCommit = amend ? parents[0] : state.head;
     const base = baseCommit ? (await git(["rev-parse", baseCommit + "^{tree}"])).text.trim() : await emptyTree(git);
     const check = await commitCheck(git, {base, tree, branch: state.branch ?? null, amend});
-    if (check.findings.length && acknowledged !== check.hash) throw new CodedError("COMMIT_CHECK", describeFindings(check.findings));
+    if (check.findings.length && acknowledged !== check.hash) throw new CodedError("COMMIT_CHECK", describeFindings(check.findings, 20, check.omitted));
     const symbolic = (await git(["symbolic-ref","--quiet","HEAD"],{codes:[0,1]})).text.trim();
     const ref = state.branch ? "refs/heads/" + state.branch : "HEAD";
     if (symbolic !== (state.branch ? ref : "")) return gitError("STALE_HEAD");

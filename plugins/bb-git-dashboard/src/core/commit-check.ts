@@ -12,11 +12,41 @@ export type Finding =
   | {kind: "secret"; rule: string; path: string; line?: number}
   | {kind: "large-file"; rule: "large-file"; path: string; size: number}
   | {kind: "protected-branch"; rule: "protected-branch"; branch: string}
-  /** Part of the change was not looked at for secrets: `count` files past the limit, or the one file whose diff was cut. */
+  /**
+   * Part of the change was not looked at for secrets: `count` files past the limit, a file whose diff was cut, a text file
+   * that is not UTF-8, or a line over `MAX_SCANNED_LINE` characters (`line` says which).
+   */
   | {kind: "unscanned"; rule: "too-many-files"; count: number}
-  | {kind: "unscanned"; rule: "diff-truncated"; path: string};
+  | {kind: "unscanned"; rule: "diff-truncated" | "not-utf8" | "line-too-long"; path: string; line?: number};
 export type FindingKind = Finding["kind"];
 export type SecretFinding = Extract<Finding, {kind: "secret"}>;
+/** What reading an added line can find: a secret, or that the line was too long to be read. */
+export type ScanFinding = SecretFinding | Extract<Finding, {kind: "unscanned"; path: string}>;
+
+/** A line longer than this many characters is not scanned (the known-format patterns are not run on it) and is reported instead. */
+export const MAX_SCANNED_LINE = 1_000_000;
+/** The findings a result shows; the rest are counted. The confirmation hash covers all of them. */
+export const MAX_SHOWN_FINDINGS = 200;
+
+const findingKey = (finding: Finding): string => {
+  switch (finding.kind) {
+    case "secret": return "s\0" + finding.rule + "\0" + finding.path + "\0" + (finding.line ?? "");
+    case "large-file": return "l\0" + finding.path + "\0" + finding.size;
+    case "protected-branch": return "b\0" + finding.branch;
+    case "unscanned": return finding.rule === "too-many-files" ? "t\0" + finding.count : "u\0" + finding.rule + "\0" + finding.path + "\0" + (finding.line ?? "");
+  }
+};
+
+/** The findings without repeats, in the order found: one pass, by key. */
+export function uniqueFindings(findings: readonly Finding[]): Finding[] {
+  const seen = new Set<string>();
+  return findings.filter(finding => { const key = findingKey(finding); if (seen.has(key)) return false; seen.add(key); return true; });
+}
+
+/** The first `max` findings to show and how many were left out. */
+export function shownFindings(findings: readonly Finding[], max = MAX_SHOWN_FINDINGS): {findings: Finding[]; omitted: number} {
+  return {findings: findings.slice(0, max), omitted: Math.max(0, findings.length - max)};
+}
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
@@ -59,6 +89,10 @@ const npmToken = /_authToken\s*=\s*(\S+)/;
 const placeholder = /^(?:changeme|change-me|x{3,}|your[-_ ].*|<.*>|\$\{.*\}|\$[A-Za-z_][A-Za-z0-9_]*|\{\{.*\}\}|process\.env.*|env\..*|examples?|placeholder)$/i;
 /** An unquoted value that is only letters, dots and underscores is a name or a property path (`required`, `this.config.password`), not a secret. */
 const identifier = /^[A-Za-z_][A-Za-z_.]*$/;
+/** Unquoted values that are not secrets: only digits, a path, a flag, or a Git hash (40 or 64 hex, not mixed case). */
+const plain = /^(?:\d+|\.{0,2}\/.*|-.*|[0-9a-f]{40}|[0-9a-f]{64}|[0-9A-F]{40}|[0-9A-F]{64})$/;
+/** The key word is the end of a command-line flag (`--password-length=…`). */
+const flagBefore = /(?:^|[^A-Za-z0-9_.-])--[A-Za-z0-9_.-]*$/;
 const looksReal = (value: string) => !placeholder.test(value.trim().replace(/^["']|["']$/g, ""));
 
 function assignmentRule(path: string, text: string): boolean {
@@ -73,12 +107,14 @@ function assignmentRule(path: string, text: string): boolean {
     const quoted = value[1] ?? value[2];
     if (quoted !== undefined) { if (looksReal(quoted)) return true; continue; }
     const bare = value[3]!;
-    if (!prose.test(path) && !identifier.test(bare) && looksReal(bare)) return true;
+    if (!prose.test(path) && !plain.test(bare) && !identifier.test(bare) && looksReal(bare)
+      && !flagBefore.test(head.slice(Math.max(0, word.index - 66), word.index))) return true;
   }
   return false;
 }
 
-function scanLine(path: string, line: number, text: string): SecretFinding[] {
+function scanLine(path: string, line: number, text: string): ScanFinding[] {
+  if (text.length > MAX_SCANNED_LINE) return [{kind: "unscanned", rule: "line-too-long", path, line}];
   const hit = tokens.find(token => token.pattern.test(text));
   if (hit) return [{kind: "secret", rule: hit.rule, path, line}];
   if (baseName(path) === ".npmrc") {
@@ -111,8 +147,8 @@ function newPath(rest: string): string | null {
 }
 
 /** The secrets in the added lines of a unified diff (`git diff-tree -p`): context and removed lines are not looked at. */
-export function scanDiff(diff: string): SecretFinding[] {
-  const found: SecretFinding[] = [];
+export function scanDiff(diff: string): ScanFinding[] {
+  const found: ScanFinding[] = [];
   let path: string | null = null;
   let line = 0;
   let inHunk = false;
@@ -134,13 +170,15 @@ export function checkSummary(findings: readonly Finding[]): FindingKind[] {
 }
 
 /** The findings as lines for an agent or a log: kind, path, line, never a value. At most `limit` lines. */
-export function describeFindings(findings: readonly Finding[], limit = 20): string {
+export function describeFindings(findings: readonly Finding[], limit = 20, omitted = 0): string {
   const line = (finding: Finding) => finding.kind === "unscanned"
-    ? "unscanned " + finding.rule + (finding.rule === "too-many-files" ? " (" + finding.count + " files not scanned)" : " " + finding.path + " (only the first part was scanned)")
+    ? "unscanned " + finding.rule + (finding.rule === "too-many-files" ? " (" + finding.count + " files not scanned)"
+      : " " + finding.path + (finding.line ? ":" + finding.line : "") + (finding.rule === "diff-truncated" ? " (only the first part was scanned)" : " (not scanned)"))
     : finding.kind === "protected-branch"
     ? "protected-branch " + finding.branch + ": commit on a branch, not on " + finding.branch
     : finding.kind === "large-file" ? "large-file " + finding.path + " (" + finding.size + " bytes)"
     : "secret/" + finding.rule + " " + finding.path + (finding.line ? ":" + finding.line : "");
   const rows = findings.slice(0, limit).map(line);
-  return rows.join("\n") + (findings.length > limit ? "\n… and " + (findings.length - limit) + " more" : "");
+  const more = Math.max(0, findings.length - limit) + omitted;
+  return rows.join("\n") + (more > 0 ? "\n… and " + more + " more" : "");
 }

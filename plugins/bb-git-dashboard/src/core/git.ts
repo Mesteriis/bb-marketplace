@@ -26,7 +26,7 @@ export const finding = z.union([
   z.object({kind: z.literal("large-file"), rule: z.literal("large-file"), path, size: z.number().int().nonnegative()}),
   z.object({kind: z.literal("protected-branch"), rule: z.literal("protected-branch"), branch: z.string().max(250)}),
   z.object({kind: z.literal("unscanned"), rule: z.literal("too-many-files"), count: z.number().int().positive()}),
-  z.object({kind: z.literal("unscanned"), rule: z.literal("diff-truncated"), path}),
+  z.object({kind: z.literal("unscanned"), rule: z.enum(["diff-truncated", "not-utf8", "line-too-long"]), path, line: z.number().int().positive().optional()}),
 ]);
 export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("status")}),
@@ -117,7 +117,7 @@ export const gitResult = z.object({
   removed: z.object({deleted: z.array(z.string()),
     skipped: z.array(z.object({branch: z.string(), reason: z.enum(["current", "occupied", "default", "protected", "stale", "not-candidate"])}))}).optional(),
   /** The commit check: the findings and the hash that confirms exactly them (of the findings, the tree to be committed and the amend flag). */
-  check: z.object({findings: z.array(finding), hash: token}).optional(),
+  check: z.object({findings: z.array(finding), hash: token, /** How many findings past the shown ones; the hash covers them too. */ omitted: z.number().int().positive().optional()}).optional(),
   /** The stash entries, newest first. */
   stashes: z.array(z.object({hash: revision, message: z.string(), date: z.string()})).optional(),
   /** What an apply or pop did: `applied` is a clean result, `kept` that the entry is still in the list (always after an apply, and after a pop that conflicted). */
