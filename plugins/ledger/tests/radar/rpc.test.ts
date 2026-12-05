@@ -288,10 +288,10 @@ test("временная норма: временная версия → convali
 test("зависший запуск треда: через 60 с прогон «сбой» с причиной, радар свободен без перезагрузки", async t => {
   const radar = await radarProfile(t, "2026-12-15T10:00:00Z", ["Date", "setTimeout"]);
   await radar.configure();
-  // The main chat is there already: the hung start is the researcher's.
-  await radar.call("radar.mainThread");
   let answer: (value: unknown) => void = () => undefined;
-  radar.harness.inspection.sdk.stub("threads.spawn", (() => new Promise(resolve => { answer = resolve; })) as never);
+  // BB opens the main chat at once; the researcher's start hangs.
+  radar.harness.inspection.sdk.stub("threads.spawn", ((args: any) => args.pluginMetadata?.radar?.role === "main" ? { id: "main-1", projectId }
+    : new Promise(resolve => { answer = resolve; })) as never);
   const started = radar.call("radar.runNow");
   await new Promise(resolve => setImmediate(resolve));
   await assert.rejects(radar.call("radar.runNow"), /Прогон радара уже идёт/u);

@@ -37,6 +37,9 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   const cleared: string[] = [];
   const archived = new Set<string>();
   const gone = new Set<string>();
+  /** Threads BB does not answer about for now, and threads whose agent is working. */
+  const flaky = new Set<string>();
+  const working = new Set<string>();
   const opened: string[] = [];
   harness.inspection.sdk.stub("threads.spawn", ((args: any) => {
     if (args.pluginMetadata?.radar?.role === "main") {
@@ -49,8 +52,9 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
     return { id, projectId: args.projectId };
   }) as never);
   harness.inspection.sdk.stub("threads.get", ((args: any) => {
-    if (gone.has(args.threadId)) throw new Error("not found");
-    return { id: args.threadId, archivedAt: archived.has(args.threadId) ? 1 : null, deletedAt: null };
+    if (gone.has(args.threadId)) throw Object.assign(new Error("Thread not found"), { code: "not_found" });
+    if (flaky.has(args.threadId)) throw new Error("BB is restarting");
+    return { id: args.threadId, status: working.has(args.threadId) ? "active" : "idle", archivedAt: archived.has(args.threadId) ? 1 : null, deletedAt: null };
   }) as never);
   harness.inspection.sdk.stub("threads.clearContext", ((args: any) => { cleared.push(args.threadId); return { ok: true }; }) as never);
   harness.inspection.sdk.stub("threads.send", ((args: any) => {
@@ -101,7 +105,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   /** Lets the main chat's summary, refreshed in the background, settle. */
   const settle = () => new Promise(resolve => setImmediate(resolve)).then(() => new Promise(resolve => setImmediate(resolve)));
   return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun, mains, sent, cleared, archived, gone,
-    opened, settle };
+    flaky, working, opened, settle };
 }
 
 /** Every row of the radar's tables, to see that a read wrote nothing. */

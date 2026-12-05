@@ -154,7 +154,7 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
         if (active()) throw conflict();
         for (const stale of runs().filter(row => activeStatuses.has(row.status))) finish(stale, "expired", ["Срок запроса истёк."]);
         const created: RadarRun = { id: crypto.randomUUID(), kind, trigger, startedAt: iso(), finishedAt: null, status: "researching",
-          researcher: request(settings.researcherModel, settings.projectId!), verifier: null, counts: emptyCounts(), rejections: [], notes: [], archived: false };
+          researcher: request(settings.researcherModel, settings.projectId!), verifier: null, counts: emptyCounts(), rejections: [], notes: [], archived: false, announced: false };
         store.putRun(created);
         store.record("radar", "radar.start", { run: created.id, kind, trigger });
         return created;
@@ -190,7 +190,7 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
   /** A scheduled run that does not start is said in the journal of runs, never swallowed. */
   function missed(status: "not_configured" | "skipped", text: string) {
     store.putRun({ id: crypto.randomUUID(), kind, trigger: "schedule", startedAt: iso(), finishedAt: iso(), status, researcher: null,
-      verifier: null, counts: emptyCounts(), rejections: [], notes: [text], archived: false });
+      verifier: null, counts: emptyCounts(), rejections: [], notes: [text], archived: false, announced: true });
     store.record("radar", `radar.${status}`, { kind });
   }
 

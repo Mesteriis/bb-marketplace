@@ -20,6 +20,8 @@ import { ruleCatalog } from "../../../core/radar/catalog.ts";
 import { openRadarStore } from "../radar/store.ts";
 import { registerRadarTools } from "../radar/tools.ts";
 import { createMainThread } from "../radar/main-thread.ts";
+import { radarHeader } from "../../../core/radar/summary.ts";
+import { madridDay } from "../../../core/radar/schedule.ts";
 import type { AgentToolSelection } from "./agent-tools.ts";
 
 /** Every hour; the run itself starts on the day and hour of the settings (Madrid). */
@@ -50,7 +52,7 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
       return { threadId: thread.id };
     },
     parent: (note: (text: string) => void) => main.parent(note),
-    settled: () => void main.refresh(),
+    settled: () => void main.announce(),
     async push(message) {
       const result = await bb.sdk.plugins.callRpc({ pluginId: "push-notifications", method: "notifications.send", input: message, outputSchema: pushed });
       if (!result.channels.length) throw new Error("Уведомление никуда не доставлено.");
@@ -65,6 +67,8 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   bb.events.on("thread.idle", async ({ thread }) => {
     await runner.threadSettled(thread.id, "idle", null);
     await opportunityRunner.threadSettled(thread.id, "idle", null);
+    // Records of finished runs wait for the main chat's agent to be idle.
+    if (main.isMain(thread.id)) await main.announce();
   });
   bb.events.on("thread.failed", async ({ thread, error }) => {
     await runner.threadSettled(thread.id, "failed", error);
@@ -72,6 +76,7 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   });
   bb.background.schedule("radar-watch", radarWatchSchedule, async () => {
     await runner.tick();
+    await main.announce();
     await main.archiveOld();
   });
   bb.background.schedule("radar-opportunity", radarWatchSchedule, () => opportunityRunner.tick());
@@ -81,21 +86,18 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   } });
   const opportunityOwner = createOpportunityOwner({ db: deps.db, store, opportunities, profiles, now: host.now,
     task: () => opportunityRunner.previewTask() });
-  const main = createMainThread({ store, now: host.now, host: {
+  const main = createMainThread({ store, now: host.now, delay: host.delay, host: {
     async get(threadId) {
       const thread = await bb.sdk.threads.get({ threadId });
-      return { archivedAt: thread.archivedAt, deletedAt: thread.deletedAt };
+      return { status: thread.status, archivedAt: thread.archivedAt, deletedAt: thread.deletedAt };
     },
     async spawn(request) {
       const thread = await bb.sdk.threads.spawn({ ...request, environment: { type: "project-default" }, pinned: true,
         pluginMetadata: { radar: { role: "main" } }, executionInputSources: { providerId: "explicit", model: "explicit" } });
       return { threadId: thread.id };
     },
-    async clearContext(threadId) {
-      await bb.sdk.threads.clearContext({ threadId });
-    },
     async send(threadId, text) {
-      // Every `@thread:<id>` of the summary is a thread mention: BB draws it as a link to the subthread.
+      // Every `@thread:<id>` of a record is a thread mention: BB draws it as a link to the subthread.
       const mentions = [...text.matchAll(/@thread:([\w-]+)/gu)].map(found => ({ start: found.index, end: found.index + found[0].length,
         resource: { kind: "thread" as const, label: found[1], threadId: found[1] } }));
       await bb.sdk.threads.send({ threadId, input: [{ type: "text", text, mentions }], mode: "queue-if-active" });
@@ -103,22 +105,30 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
     async archive(threadId) {
       await bb.sdk.threads.archive({ threadId });
     },
-  }, async data() {
+    async stop(threadId) {
+      await bb.sdk.threads.stop({ threadId });
+    },
+  }, newTitles: run => run.kind === "opportunity"
+    ? opportunities.proposals(run.id).filter(row => row.state === "verified").map(row => row.opportunity.title)
+    : store.proposals(run.id).filter(row => row.state === "verified").map(row => row.finding.title) });
+  /** The header row's data, from Ledger alone. */
+  async function header() {
     const lists = await opportunityOwner.lists();
     const latest = (kind: "watch" | "opportunity") => {
       const run = store.runs(1, kind)[0];
       return run ? (kind === "watch" ? runner.shown(run) : opportunityRunner.shown(run)) : null;
     };
-    return { runs: { watch: latest("watch"), opportunity: latest("opportunity") }, laws: radar.findings().queue.map(row => row.finding),
-      allLaws: store.findings(), opportunities: [...lists.queue, ...lists.inProgress, ...lists.missed]
-        .map(row => ({ opportunity: row.opportunity, place: row.place, match: row.match, next: row.next })) };
-  } });
-  const changed = () => void main.refresh();
-  registerOpportunityRpc(owner, opportunityOwner, opportunityRunner, deps.resolveActor, changed);
+    return radarHeader({ today: madridDay(host.now()), runs: { watch: latest("watch"), opportunity: latest("opportunity") },
+      laws: radar.findings().queue.map(row => row.finding), allLaws: store.findings(),
+      opportunities: [...lists.queue, ...lists.inProgress, ...lists.missed].map(row => ({ opportunity: row.opportunity, place: row.place, match: row.match,
+        next: row.next })) });
+  }
+  registerOpportunityRpc(owner, opportunityOwner, opportunityRunner, deps.resolveActor);
   registerRadarRpc(owner, radar, runner, deps.resolveActor, async () => {
     const projects = await bb.sdk.projects.list();
     return projects.map(project => ({ id: project.id, name: project.name })).slice(0, 200);
-  }, { ensure: () => main.ensure(), changed,
+  }, { ensure: () => main.ensure(),
+    header: async threadId => main.isMain(threadId) ? { main: true as const, today: madridDay(host.now()), header: await header() } : { main: false as const },
     async open(threadId) {
       await bb.sdk.threads.open({ threadId, file: null });
     },

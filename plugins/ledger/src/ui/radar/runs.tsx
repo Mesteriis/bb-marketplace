@@ -89,9 +89,9 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
     hour: String(settings.hour), urgentDays: String(settings.urgentDays), requestTtlMinutes: String(settings.requestTtlMinutes),
     domains: settings.domains.join(", "), opportunityWeekday: String(settings.opportunityWeekday), opportunityHour: String(settings.opportunityHour),
     opportunityUrgentDays: String(settings.opportunityUrgentDays), opportunityOpeningDays: String(settings.opportunityOpeningDays),
-    archiveAfterDays: settings.archiveAfterDays === null ? "" : String(settings.archiveAfterDays) }));
+    archiveAfterDays: settings.archiveAfterDays === null ? "" : String(settings.archiveAfterDays), announceRuns: settings.announceRuns }));
   const known = projects.some(row => row.id === draft.projectId) || !draft.projectId;
-  const set = (key: keyof typeof draft) => (value: string) => setDraft(current => ({ ...current, [key]: value }));
+  const set = (key: keyof typeof draft) => (value: string | boolean) => setDraft(current => ({ ...current, [key]: value }));
   const number = (text: string, label: string, min: number, max: number) => {
     if (!/^\d{1,3}$/u.test(text.trim()) || Number(text) < min || Number(text) > max) throw new Error(`${label}: целое от ${min} до ${max}.`);
     return Number(text);
@@ -107,7 +107,7 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
         opportunityHour: number(draft.opportunityHour, "Час поиска возможностей", 0, 23),
         opportunityUrgentDays: number(draft.opportunityUrgentDays, "Срочно до конца окна", 0, 90),
         opportunityOpeningDays: number(draft.opportunityOpeningDays, "Срочно до начала окна", 0, 30),
-        mainThreadId: settings.mainThreadId,
+        mainThreadId: settings.mainThreadId, announceRuns: draft.announceRuns,
         archiveAfterDays: draft.archiveAfterDays.trim() ? number(draft.archiveAfterDays, "Архив субтредов через", 1, 365) : null });
       return "Сохранено.";
     });
@@ -146,6 +146,10 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
       <Field label="Срок жизни запроса, минут">{control => <input {...control} value={draft.requestTtlMinutes} inputMode="numeric"
         onChange={event => set("requestTtlMinutes")(event.target.value)} />}</Field>
     </FieldGrid>
+    <label className="ledger-radar-switch">
+      <input type="checkbox" checked={draft.announceRuns} onChange={event => set("announceRuns")(event.target.checked)} />
+      Писать в ленту основного чата о завершённых прогонах
+    </label>
     <div className="ledger-radar-actions"><Button type="submit" disabled={action.busy}>Сохранить настройки</Button></div>
     {action.feedback}
   </form>;

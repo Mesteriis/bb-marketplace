@@ -1,7 +1,10 @@
-import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
-  definePluginApp, experimental_Icon as Icon, experimental_usePluginId, UrlLink, useBbNavigate, type PluginNavPanelProps,
+  definePluginApp, experimental_Icon as Icon, experimental_usePluginId, UrlLink, useBbNavigate, useSdk, type ExperimentalThreadHeaderRowProps,
+  type PluginNavPanelProps,
 } from "@get-bb/plugin-sdk/app";
+import { radarRpcSchemas } from "./src/core/radar/contract.ts";
+import { RadarHeaderRow } from "./src/ui/radar/header.tsx";
 import { useLedgerClient } from "./client.tsx";
 import { LedgerAppShell, type LedgerClient, type LedgerContext } from "./src/adapters/bb/app-shell/index.ts";
 import { ConnectedSettings } from "./src/adapters/bb/app-shell/settings.tsx";
@@ -150,7 +153,38 @@ function LedgerSettings() {
     back={<Button rank="quiet" onClick={() => navigate("overview")}>← В «Макош Расчёты»</Button>} />;
 }
 
+/** The radar's current state in the header of its main chat: read from Ledger with the owner's session, refreshed every
+ * minute, nothing for any other thread. Without a session the main chat (known by its plugin metadata) asks to sign in. */
+function RadarThreadHeader({ threadId }: ExperimentalThreadHeaderRowProps) {
+  const active = useSessionState();
+  const sdk = useSdk();
+  const [view, setView] = useState<{ main: boolean; data: ReturnType<typeof radarRpcSchemas["radar.header"]["output"]["parse"]> | null }>();
+  const session = active?.session;
+  useEffect(() => {
+    let live = true;
+    const read = async () => {
+      if (session && active) {
+        const data = radarRpcSchemas["radar.header"].output.parse(await active.client.call("radar.header", { threadId }));
+        if (live) setView({ main: data.main, data });
+        return;
+      }
+      const metadata = await sdk.threads.getPluginMetadata({ threadId });
+      const radar = (metadata as { radar?: { role?: unknown } }).radar;
+      if (live) setView({ main: radar?.role === "main", data: null });
+    };
+    const refresh = () => void read().catch(() => { if (live) setView(undefined); });
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    return () => { live = false; clearInterval(timer); };
+  }, [threadId, session, active, sdk]);
+  if (!view?.main) return null;
+  if (!view.data?.main || !active?.session) return <p className="ledger-theme text-foreground">Сводка Фискального радара — войдите в Ledger.</p>;
+  return <div className="ledger-theme"><RadarHeaderRow header={view.data.header} openThread={id => void active.client.call("radar.openThread", { threadId: id })
+    .catch(() => undefined)} /></div>;
+}
+
 export default definePluginApp(app => {
+  app.slots.experimental_threadHeaderRow({ id: "ledger-radar", component: RadarThreadHeader });
   app.slots.experimental_appOverlay({ id: "ledger-session", component: LedgerSessionOwner });
   app.slots.navPanel({
     id: panelId, path: panelId, title: "Макош Расчёты", icon: "ListTodo", component: LedgerPage,

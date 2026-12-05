@@ -1,87 +1,106 @@
-// The radar's main chat: one BB thread per Ledger, the parent of every run's subthreads, holding only the current
-// summary. BB gives a plugin no way to write into a thread without a turn, nor to replace its own earlier message
-// (`threads.editMessage` re-runs a turn and cuts what came after), so each summary is a new message: before it the
-// chat's agent context is cleared (`threads.clearContext`), the summary says the earlier ones are void, and the chat's
-// agent answers one line. A summary equal to the last one is not sent again. A main chat archived or deleted is
-// replaced by a new one, written to the radar's journal; nothing here breaks a run.
-import { madridDay } from "../../../core/radar/schedule.ts";
-import { mainChatTask, radarSummary, type SummaryInput } from "../../../core/radar/summary.ts";
+// The radar's main chat: one BB thread per Ledger, the parent of every run's subthreads. Its current state is the header
+// row (`radar.header`, read by the app's thread header; no agent turn). Into its timeline Ledger writes at most one
+// record per finished run, never while the chat's agent works (records wait for it to be idle and merge), never twice
+// (the run keeps `announced`), with the chat's rules and the texts inside a marked data block. Ledger never clears its
+// context. Only an explicit «no such thread» or an archived/deleted thread makes a new main chat; any other failure,
+// or a start BB does not answer in time, opens the run's threads without a parent, written to the journal.
+import { runRecord, mainChatTask } from "../../../core/radar/summary.ts";
+import type { RadarRun } from "../../../core/radar/contract.ts";
 import type { RadarStore } from "./store.ts";
 
 export const mainChatTitle = "Ledger · Фискальный радар";
+/** How long a start of the main chat may take before the run goes on without it. */
+export const mainThreadTimeoutMs = 20_000;
+export type MainThreadState = { status: string; archivedAt: number | null; deletedAt: number | null };
 export type MainThreadHost = {
-  /** The thread as BB knows it; `null` — not found. */
-  get(threadId: string): Promise<{ archivedAt: number | null; deletedAt: number | null } | null>;
+  /** The thread as BB knows it; throws when BB does not answer or says there is no such thread. */
+  get(threadId: string): Promise<MainThreadState>;
   spawn(request: { projectId: string; providerId: string; model: string; title: string; prompt: string }): Promise<{ threadId: string }>;
-  clearContext(threadId: string): Promise<void>;
   send(threadId: string, text: string): Promise<void>;
   archive(threadId: string): Promise<void>;
+  stop(threadId: string): Promise<void>;
 };
 
-export function createMainThread(deps: { store: RadarStore; host: MainThreadHost; now(): Date;
-  /** Ledger's data for the summary (the moment and the day are added here). */
-  data(): Promise<Omit<SummaryInput, "at" | "today">> }) {
+/** BB's «no such thread»: a not-found code or status; anything else is a passing failure. */
+export function missingThread(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const { code, status, message } = error as { code?: unknown; status?: unknown; message?: unknown };
+  return code === "not_found" || status === 404 || (typeof message === "string" && /\bnot[ _-]?found\b/iu.test(message));
+}
+const busy = new Set(["active", "starting", "pending", "stopping"]);
+
+export function createMainThread(deps: { store: RadarStore; host: MainThreadHost; now(): Date; delay(ms: number): Promise<void>;
+  /** The titles of what a run made new, for its record. */
+  newTitles(run: RadarRun): string[] }) {
   const { store } = deps;
-  let ensuring: Promise<{ threadId: string; created: boolean }> | null = null;
-  let lastSent: { threadId: string; text: string } | null = null;
-  let refreshing = Promise.resolve();
+  let ensuring: Promise<{ threadId: string | null; created: boolean }> | null = null;
+  let announcing = Promise.resolve();
+  const record = (action: string, detail: object) => {
+    try {
+      store.record("radar", action, detail);
+    } catch {
+      // the profile is closed (a reload): nothing to write to
+    }
+  };
 
-  const moment = () => new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Madrid", day: "2-digit", month: "2-digit", year: "numeric",
-    hour: "2-digit", minute: "2-digit" }).format(deps.now()).replace(",", "");
-  async function summary() {
-    return radarSummary({ ...await deps.data(), at: moment(), today: madridDay(deps.now()) });
+  async function create(note: (text: string) => void, previous: string | null): Promise<{ threadId: string | null; created: boolean }> {
+    const settings = store.settings();
+    if (!settings.projectId) return { threadId: null, created: false };
+    const started = deps.host.spawn({ projectId: settings.projectId, providerId: settings.providerId, model: settings.researcherModel,
+      title: mainChatTitle, prompt: mainChatTask });
+    const outcome = await Promise.race([started.then(value => value.threadId, () => null),
+      deps.delay(mainThreadTimeoutMs).then(() => "timeout" as const)]);
+    if (outcome === "timeout" || outcome === null) {
+      if (outcome === "timeout") void started.then(value => deps.host.stop(value.threadId), () => undefined).catch(() => undefined);
+      note("Основной чат радара не создан: тред открыт без него, следующий прогон попробует снова.");
+      record("radar.mainThread.unavailable", { reason: outcome === "timeout" ? "timeout" : "spawn failed" });
+      return { threadId: null, created: false };
+    }
+    store.saveSettings({ ...store.settings(), mainThreadId: outcome });
+    if (previous) {
+      note("Основной чат радара был удалён или в архиве: создан новый.");
+      record("radar.mainThread.replaced", { previous, threadId: outcome });
+    } else record("radar.mainThread.created", { threadId: outcome });
+    return { threadId: outcome, created: true };
   }
 
-  async function alive(threadId: string) {
-    const thread = await deps.host.get(threadId).catch(() => null);
-    return thread !== null && thread.archivedAt === null && thread.deletedAt === null;
-  }
-
-  /** The live main chat, created with the first summary when there is none (or it was archived or deleted). */
-  async function ensure(note?: (text: string) => void): Promise<{ threadId: string; created: boolean }> {
+  /** The live main chat; `null` — none now (the run goes on without a parent). */
+  function ensure(note: (text: string) => void = () => undefined): Promise<{ threadId: string | null; created: boolean }> {
     ensuring ??= (async () => {
-      const settings = store.settings();
-      if (settings.mainThreadId && await alive(settings.mainThreadId)) return { threadId: settings.mainThreadId, created: false };
-      if (!settings.projectId) throw new Error("Не выбран проект BB для тредов радара.");
-      const text = await summary();
-      const { threadId } = await deps.host.spawn({ projectId: settings.projectId, providerId: settings.providerId, model: settings.researcherModel,
-        title: mainChatTitle, prompt: `${mainChatTask}\n\n${text}` });
-      const latest = store.settings();
-      store.saveSettings({ ...latest, mainThreadId: threadId });
-      lastSent = { threadId, text };
-      if (settings.mainThreadId) {
-        const message = "Основной чат радара был удалён или в архиве: создан новый.";
-        note?.(message);
-        store.record("radar", "radar.mainThread.replaced", { previous: settings.mainThreadId, threadId });
-      } else store.record("radar", "radar.mainThread.created", { threadId });
-      return { threadId, created: true };
+      const current = store.settings().mainThreadId;
+      if (!current) return create(note, null);
+      let state: MainThreadState | null = null;
+      try {
+        state = await deps.host.get(current);
+      } catch (error) {
+        if (!missingThread(error)) {
+          note("Основной чат радара не ответил: тред открыт без него.");
+          record("radar.mainThread.unavailable", { reason: "get failed" });
+          return { threadId: null, created: false };
+        }
+      }
+      if (state && state.archivedAt === null && state.deletedAt === null) return { threadId: current, created: false };
+      return create(note, current);
     })().finally(() => { ensuring = null; });
     return ensuring;
   }
 
-  /** The current summary in the main chat; one at a time, never the same twice in a row. */
-  function refresh() {
-    refreshing = refreshing.then(async () => {
-      if (!store.settings().projectId) return;
-      const { threadId, created } = await ensure();
-      if (created) return;
-      const text = await summary();
-      // The moment line changes every minute: compare what follows it.
-      const body = (value: string) => value.split("\n").slice(1).join("\n");
-      if (lastSent && lastSent.threadId === threadId && body(lastSent.text) === body(text)) return;
-      await deps.host.clearContext(threadId).catch(() => undefined);
-      await deps.host.send(threadId, text);
-      lastSent = { threadId, text };
-      store.record("radar", "radar.mainThread.summary", { threadId });
-    }).catch(error => {
-      // The profile may be closed by now (a reload): the journal is best effort here.
-      try {
-        store.record("radar", "radar.mainThread.failed", { reason: error instanceof Error ? error.message.slice(0, 200) : "unknown" });
-      } catch {
-        // nothing to write to
-      }
-    });
-    return refreshing;
+  /** Writes one record for the finished runs not written yet, when the chat's agent is idle; otherwise they wait. */
+  function announce() {
+    announcing = announcing.then(async () => {
+      const due = store.runs(50).filter(run => !run.announced && run.finishedAt !== null).reverse();
+      if (!due.length) return;
+      const settings = store.settings();
+      const mark = () => { for (const run of due) store.putRun({ ...(store.run(run.id) ?? run), announced: true }); };
+      if (!settings.announceRuns || !settings.mainThreadId) return mark();
+      const state = await deps.host.get(settings.mainThreadId).catch(() => null);
+      if (!state || state.archivedAt !== null || state.deletedAt !== null) return;
+      if (busy.has(state.status)) return;
+      await deps.host.send(settings.mainThreadId, runRecord(due.map(run => ({ run, titles: deps.newTitles(run) }))));
+      mark();
+      record("radar.mainThread.record", { runs: due.length });
+    }).catch(error => record("radar.mainThread.failed", { reason: error instanceof Error ? error.message.slice(0, 200) : "unknown" }));
+    return announcing;
   }
 
   /** Archives the subthreads of runs finished more than the setting's days ago (by default never). */
@@ -95,6 +114,17 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
     }
   }
 
-  return { ensure, refresh, archiveOld, parent: async (note: (text: string) => void) => (await ensure(note)).threadId };
+  return {
+    ensure: async () => {
+      const notes: string[] = [];
+      const { threadId, created } = await ensure(text => notes.push(text));
+      if (!threadId) throw new Error(notes[0] ?? "Основной чат радара не создан: выберите проект BB.");
+      return { threadId, created };
+    },
+    parent: async (note: (text: string) => void) => (await ensure(note)).threadId,
+    announce, archiveOld,
+    /** Whether the thread is the current main chat (the header row shows only there). */
+    isMain: (threadId: string) => store.settings().mainThreadId === threadId,
+  };
 }
 export type MainThread = ReturnType<typeof createMainThread>;
