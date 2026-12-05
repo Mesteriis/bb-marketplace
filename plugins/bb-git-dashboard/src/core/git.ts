@@ -169,6 +169,8 @@ export const gitResult = z.object({
     inTheWay: pathList,
     /** Hard and keep: tracked files marked assume-unchanged whose local changes Git does not show (counted in `affected`), and those marked skip-worktree, which a reset leaves as they are. */
     hidden: pathList.optional(), kept: pathList.optional(),
+    /** Hard and keep: the files Git will refuse the reset over (with keep a local change the target also changes; with hard an assume-unchanged file it changes). */
+    blocked: pathList.optional(),
     /** The working copy as it is: a hard or keep reset is confirmed with it. */
     state: token,
   }).optional(),

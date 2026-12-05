@@ -325,3 +325,20 @@ test("a file marked skip-worktree is left as it is, and the preview says so", as
   await localGit(root, { kind: "reset", target: c3, mode: "hard", expected: c3, state: p.state });
   assert.equal(read("a.txt"), "mine, skipped\n");
 });
+
+test("an assume-unchanged file with a local edit that the target changes is shown as blocking, and the refusal is RESET_BLOCKED, not Git's raw one", async () => {
+  const { localGit } = await service();
+  const c4 = commitOn("a.txt", "one, changed by the target\n", "Fourth");
+  git("reset", "-q", "--hard", c3);
+  git("update-index", "--assume-unchanged", "a.txt");
+  writeFileSync(join(root, "a.txt"), "local, hidden from Git\n");
+  for (const mode of ["hard", "keep"] as const) {
+    const p = await preview(c4, mode);
+    assert.deepEqual(p.blocked!.paths, ["a.txt"], mode);
+    await assert.rejects(localGit(root, { kind: "reset", target: c4, mode, expected: c3, state: p.state }), /RESET_BLOCKED/, mode);
+  }
+  assert.equal(head(), c3);
+  assert.equal(read("a.txt"), "local, hidden from Git\n");
+  // A hard reset to a commit that leaves the file alone is not blocked.
+  assert.deepEqual((await preview(c3, "hard")).blocked!.paths, []);
+});

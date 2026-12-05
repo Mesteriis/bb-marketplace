@@ -63,10 +63,10 @@ async function copyContext(context: Context) {
 /** Goes back to the branch (or the commit) a switch left. A branch of that name wins over a hash of the same letters. */
 async function switchBack(context: Context, from: string, previous: string): Promise<GitResult> {
   const {git, root} = context;
-  const branch = /^[A-Za-z0-9_][A-Za-z0-9_.\/-]*$/.test(from)
+  // A branch of that name wins over a hash of the same letters. Git itself says whether the name is a branch name and the ref exists.
+  const branch = !from.startsWith("-") && (await git(["check-ref-format", "--branch", from], {codes: [0, 1, 128]})).code === 0
     && !!(await git(["rev-parse", "--verify", "--quiet", "--end-of-options", "refs/heads/" + from], {codes: [0, 1]})).text.trim();
   if (branch) {
-    await context.check(from);
     const held = (await context.branches()).find(tree => tree.branch === from && tree.path !== root);
     if (held) return {root, worktrees: [held], text: "BRANCH_OCCUPIED"};
     await git(["switch", "--no-guess", "--", from]);

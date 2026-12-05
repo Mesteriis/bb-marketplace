@@ -47,15 +47,6 @@ async function digest(root: string, path: string): Promise<string> {
   return hash.digest("hex");
 }
 
-/** The paths Git lists for a diff with `--name-status`, with their status letters: `A` added, `M` modified, `T` type changed, `D` deleted. */
-async function statuses(git: GitRun, args: string[]) {
-  const {text} = await git(["diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", ...args, "--"], {limit: 8 * 1024 * 1024});
-  const parts = text.split("\0");
-  const rows: {status: string; path: string}[] = [];
-  for (let at = 0; at + 1 < parts.length; at += 2) rows.push({status: parts[at]!, path: parts[at + 1]!});
-  return rows;
-}
-
 const chunks = <T,>(items: T[], size: number) => Array.from({length: Math.ceil(items.length / size)}, (_, index) => items.slice(index * size, (index + 1) * size));
 
 /**
@@ -108,25 +99,34 @@ async function stateOf(git: GitRun, root: string, head: string, mode: ResetMode,
 }
 
 /**
- * What a hard or keep reset would write over: untracked or ignored things of the working copy at the paths the target adds
- * or changes (`reset --hard` replaces them without a word). The whole list of such entries is read, without a pathspec, so a
- * file in place of a parent directory, a nested repository, a name differing in case and a link are found as well as the
- * same name; `src/core/reset-conflicts.ts` compares, the disk is probed only where the list cannot say.
+ * What a hard or keep reset could write over: untracked or ignored things of the working copy at any path the reset may
+ * write. That is not only what differs between HEAD and the target: a hard reset also puts back what the index lost
+ * (`git rm`) or the working copy lost, so the paths are every path of the target's tree and of the index. (`read-tree
+ * --reset -u` has the same hole, and `reset --keep` is the one mode where Git itself refuses.) The whole list of untracked
+ * entries is read, without a pathspec; `src/core/reset-conflicts.ts` compares, and the disk is probed where the list cannot
+ * say: under a directory listed as one entry, and for parents that are symbolic links (a link that is itself tracked is
+ * replaced by the reset like any tracked path, and is no obstacle).
  */
 export async function inTheWayOf(git: GitRun, root: string, target: string) {
-  const paths = (await statuses(git, ["HEAD", target])).filter(row => row.status === "A" || row.status === "M" || row.status === "T").map(row => row.path);
+  const list = async (args: string[]) => (await git(args, {limit: BIG})).text.split("\0").filter(Boolean);
+  const [tree, indexed] = await Promise.all([list(["ls-tree", "-r", "-z", "--name-only", target]), list(["ls-files", "-z"])]);
+  const paths = [...new Set([...tree, ...indexed])];
   if (!paths.length) return [];
+  const tracked = new Set(indexed);
   // Without --exclude-standard nothing is left out: ignored files are listed with the untracked ones; a directory with none of
   // its files tracked comes as one entry with a trailing slash.
-  const untracked = (await git(["ls-files", "--others", "--directory", "-z"], {limit: BIG})).text.split("\0").filter(Boolean);
-  const exists = async (path: string) => !!(await lstat(join(root, path)).catch(() => null));
-  const present = new Set<string>(), links = new Set<string>();
-  for (const group of chunks(probesFor(paths, untracked), 200)) for (const [index, found] of (await Promise.all(group.map(exists))).entries()) if (found) present.add(group[index]!);
-  for (const group of chunks(parentDirs(paths), 200)) {
-    const kinds = await Promise.all(group.map(async dir => (await lstat(join(root, dir)).catch(() => null))?.isSymbolicLink() ?? false));
-    kinds.forEach((link, index) => { if (link) links.add(group[index]!); });
-  }
-  return resetConflicts(paths, untracked, {present, links});
+  const untracked = await list(["ls-files", "--others", "--directory", "-z"]);
+  const kindOf = async (path: string) => {
+    const entry = await lstat(join(root, path)).catch(() => null);
+    return entry ? entry.isSymbolicLink() ? "link" as const : entry.isDirectory() ? "dir" as const : "file" as const : null;
+  };
+  const seen = new Map<string, "dir" | "link" | "file">(), links = new Set<string>(), directories = new Set<string>();
+  // A tracked file that is a directory now (listed as modified or deleted): Git's listing of untracked entries drops it (see DiskFacts).
+  // Any such path counts, not only those of the target's tree: the target may write a file higher up and replace the directory.
+  for (const group of chunks([...new Set(await list(["ls-files", "-m", "-d", "-z"]))], 200)) (await Promise.all(group.map(kindOf))).forEach((kind, index) => { if (kind === "dir") directories.add(group[index]!); });
+  for (const group of chunks(probesFor(paths, untracked), 200)) (await Promise.all(group.map(kindOf))).forEach((kind, index) => { if (kind) seen.set(group[index]!, kind); });
+  for (const group of chunks(parentDirs(paths), 200)) (await Promise.all(group.map(kindOf))).forEach((kind, index) => { if (kind === "link" && !tracked.has(group[index]!)) links.add(group[index]!); });
+  return resetConflicts(paths, untracked, {seen, links, directories});
 }
 
 /** The refusals that apply to every reset: nothing in progress, a commit to move from. */
@@ -154,10 +154,14 @@ async function inspect(context: ResetContext, state: GitResult, target: string, 
   }
   const files = mode === "hard" || mode === "keep";
   const view = files ? await localView(git, root) : undefined;
-  // Keep refuses over a file that has a local change and differs between HEAD and the target.
-  const blocked = async () => { const local = new Set(view!.changed); return (await names(git, ["HEAD", target])).filter(path => local.has(path)); };
+  // Git refuses over a file that has a local change and differs between HEAD and the target: with keep any such file, and with
+  // hard one marked assume-unchanged (its change is not in the index, so Git calls the entry "not uptodate").
+  const between = files ? await names(git, ["HEAD", target]) : [];
+  const local = new Set(view?.changed), hidden = new Set(view?.hidden);
+  const changedHere = between.filter(path => local.has(path));
+  const blocked = mode === "keep" ? changedHere : mode === "hard" ? between.filter(path => hidden.has(path)) : [];
   const affected = mode === "hard" ? {kind: "lost" as const, all: view!.changed}
-    : mode === "keep" ? {kind: "blocked" as const, all: await blocked()}
+    : mode === "keep" ? {kind: "blocked" as const, all: changedHere}
     : {kind: "unstaged" as const, all: mode === "mixed" ? await names(git, ["--cached"]) : []};
   const inWay = files ? await inTheWayOf(git, root, target) : [];
   return {inWay, preview: {
@@ -168,16 +172,16 @@ async function inspect(context: ResetContext, state: GitResult, target: string, 
       return {hash: hash!, subject: cut(visibleControls(message.join("\u001f")), 200)};
     })},
     published, gained, affected: {kind: affected.kind, ...listed(affected.all)}, inTheWay: listed(inWay, SHOWN_IN_WAY),
-    ...(view ? {hidden: listed(view.hidden.filter(path => affected.all.includes(path))), kept: listed(view.skipped)} : {}),
+    ...(view ? {hidden: listed(view.hidden), kept: listed(view.skipped), blocked: listed(blocked)} : {}),
     state: await stateOf(git, root, head, mode, view),
   }};
 }
 
-/** `git reset --<mode>` to a commit; keep is refused by Git over a local edit it would have to touch. */
+/** `git reset --<mode>` to a commit; hard and keep are refused by Git over a local change it cannot carry (an assume-unchanged file the target changes, with keep any edit in the way). */
 export async function runReset(git: GitRun, target: string, mode: ResetMode) {
   try { await git(["reset", "--" + mode, "-q", target, "--"], {timeout: 120_000}); }
   catch (error) {
-    if (mode === "keep" && error instanceof Error && error.message === "GIT_REJECTED") return fail("RESET_BLOCKED");
+    if ((mode === "keep" || mode === "hard") && error instanceof Error && error.message === "GIT_REJECTED") return fail("RESET_BLOCKED");
     throw error;
   }
 }

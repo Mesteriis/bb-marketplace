@@ -378,3 +378,13 @@ test("the fallback listing cut at its size says so", async () => {
     assert.equal(cut.entries[0]!.subject, "commit: Empty 11");
   } finally { readLimits.fallback = before; }
 });
+
+test("a branch with a letter, a plus or an at sign in its name is switched back to by name", async () => {
+  for (const name of ["\u00fc+x", "feature@1", "fix#2"]) {
+    git("switch", "-qc", name);
+    git("switch", "-q", "main");
+    await undo();
+    assert.equal(git("branch", "--show-current"), name);
+    git("switch", "-q", "main");
+  }
+});

@@ -12,7 +12,7 @@ export function resetVerdict(preview: ResetPreview): ResetVerdict {
   if (preview.branch === null) warnings.push("detached");
   const files = preview.affected.paths.length > 0;
   if (files && preview.affected.kind === "lost") warnings.push("lost-files");
-  if (files && preview.affected.kind === "blocked") warnings.push("blocked-files");
+  if ((preview.blocked?.paths.length ?? 0) > 0 || (files && preview.affected.kind === "blocked")) warnings.push("blocked-files");
   if (files && preview.affected.kind === "unstaged" && preview.mode === "mixed") warnings.push("unstaged");
   const inWay = preview.inTheWay.paths.length > 0 || preview.inTheWay.omitted > 0;
   const refusal = inWay ? "in-the-way" as const : warnings.includes("blocked-files") ? "blocked" as const

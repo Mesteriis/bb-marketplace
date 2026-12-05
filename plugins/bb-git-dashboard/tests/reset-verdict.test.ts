@@ -40,3 +40,8 @@ test("a hard reset that throws changes away must be acknowledged; a keep reset t
   const mixed = resetVerdict(preview({mode: "mixed", affected: {kind: "unstaged", paths: ["a.txt"], omitted: 0}}));
   assert.deepEqual(mixed.warnings, ["unstaged"]);
 });
+
+test("a hard reset that Git will refuse over a hidden file is not confirmable", () => {
+  const verdict = resetVerdict(preview({mode: "hard", blocked: {paths: ["a.txt"], omitted: 0}, affected: {kind: "lost", paths: ["a.txt"], omitted: 0}}));
+  assert.deepEqual({confirmable: verdict.confirmable, refusal: verdict.refusal}, {confirmable: false, refusal: "blocked"});
+});

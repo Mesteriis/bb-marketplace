@@ -163,7 +163,8 @@ test("the list in the answer shows fifty paths and counts the rest", async () =>
   assert.equal(inTheWay.omitted, 10);
 });
 
-test("ten thousand untracked files are checked in a few seconds", async () => {
+// A smoke test on a real repository; the guard against a quadratic comparison is the step count in reset-conflicts.test.ts.
+test("a repository with ten thousand untracked files is answered", async () => {
   const files: Record<string, string> = {};
   for (let dir = 0; dir < 100; dir++) { put("p" + dir + "/keep.txt", "tracked\n"); for (let n = 0; n < 10; n++) files["p" + dir + "/new" + n + ".txt"] = "t\n"; }
   git("add", "-A");
@@ -176,7 +177,81 @@ test("ten thousand untracked files are checked in a few seconds", async () => {
   const elapsed = performance.now() - started;
   console.log("ten thousand untracked files: " + Math.round(elapsed) + " ms");
   assert.deepEqual(p.inTheWay.paths, []);
-  assert.ok(elapsed < 8000, "took " + elapsed + " ms");
+  assert.ok(elapsed < 30_000, "took " + elapsed + " ms");
   put("p42/new3.txt", "mine, same name\n");
   assert.deepEqual((await preview(target, "hard")).inTheWay.paths, ["p42/new3.txt"]);
+});
+
+test("a file in place of a directory under an untracked directory that Git lists as one entry is in the way", async () => {
+  const target = targetAdding({ "u/p/f": "from target\n" });
+  put("u/p", "mine, a file where the target needs a directory\n");
+  assert.deepEqual((await preview(target, "hard")).inTheWay.paths, ["u/p"]);
+  await assert.rejects(hard(target), /UNTRACKED_IN_THE_WAY/);
+  assert.equal(head(), base);
+  assert.equal(read("u/p"), "mine, a file where the target needs a directory\n");
+});
+
+test("the same thirty directories down", async () => {
+  const deep = Array.from({ length: 30 }, (_, index) => "d" + index).join("/");
+  const target = targetAdding({ [deep + "/f"]: "from target\n" });
+  put("d0/d1/d2", "mine\n");
+  assert.deepEqual((await preview(target, "hard")).inTheWay.paths, ["d0/d1/d2"]);
+  await assert.rejects(hard(target), /UNTRACKED_IN_THE_WAY/);
+  assert.equal(read("d0/d1/d2"), "mine\n");
+});
+
+test("what the index lost is put back by a hard reset too: an untracked file where a removed directory comes back is in the way, even for a reset to HEAD", async () => {
+  put("d/f", "tracked\n");
+  git("add", "-A");
+  git("commit", "-qm", "With d");
+  base = head();
+  git("rm", "-rq", "d");
+  put("d", "mine, a file where d/f would come back\n");
+  assert.deepEqual((await preview(base, "hard")).inTheWay.paths, ["d"]);
+  await assert.rejects(hard(base), /UNTRACKED_IN_THE_WAY/);
+  assert.equal(read("d"), "mine, a file where d/f would come back\n");
+});
+
+test("an untracked directory where a removed file comes back is in the way too", async () => {
+  put("a", "tracked\n");
+  git("add", "-A");
+  git("commit", "-qm", "With a");
+  base = head();
+  git("rm", "-q", "a");
+  put("a/x", "mine, under the name of the removed file\n");
+  assert.deepEqual((await preview(base, "hard")).inTheWay.paths, ["a/"]);
+  await assert.rejects(hard(base), /UNTRACKED_IN_THE_WAY/);
+  assert.equal(read("a/x"), "mine, under the name of the removed file\n");
+});
+
+test("a tracked link that the target replaces by a directory is not an obstacle", async () => {
+  symlinkSync("a.txt", join(root, "l"));
+  git("add", "-A");
+  git("commit", "-qm", "A tracked link");
+  base = head();
+  git("switch", "-qc", "target");
+  git("rm", "-q", "l");
+  put("l/f", "from target\n");
+  git("add", "-A");
+  git("commit", "-qm", "A directory in its place");
+  const target = head();
+  git("switch", "-q", "main");
+  assert.deepEqual((await preview(target, "hard")).inTheWay, { paths: [], omitted: 0 });
+  await hard(target);
+  assert.equal(head(), target);
+  assert.equal(read("l/f"), "from target\n");
+  assert.equal(lstatSync(join(root, "l")).isDirectory(), true);
+});
+
+test("a tracked file deleted and replaced by a directory with untracked files: Git's own listing of untracked entries does not show them, the reset still must not erase them", async () => {
+  put("a", "tracked\n");
+  git("add", "-A");
+  git("commit", "-qm", "With a");
+  base = head();
+  rmSync(join(root, "a"));
+  put("a/inner", "mine, where a was\n");
+  assert.equal(git("ls-files", "--others", "--directory"), "");
+  assert.deepEqual((await preview(base, "hard")).inTheWay.paths, ["a/"]);
+  await assert.rejects(hard(base), /UNTRACKED_IN_THE_WAY/);
+  assert.equal(read("a/inner"), "mine, where a was\n");
 });
