@@ -5,6 +5,8 @@ import { useLanguage, useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
 import { message, type HistoryApi } from "./history-api.ts";
 import { PatchView } from "./patch-view.tsx";
+import { pickAvailability } from "../../core/pick-availability.ts";
+import type { GitResult } from "../../core/git.ts";
 import { PickDialog } from "./pick-dialog.tsx";
 
 const letters: Record<FileChange["status"], string> = {added: "A", conflicted: "U", copied: "C", deleted: "D", modified: "M", renamed: "R", "type-changed": "T", unknown: "?"};
@@ -28,6 +30,7 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
   const [wrap, setWrap] = useState(false);
   const [copied, setCopied] = useState("");
   const [pick, setPick] = useState<"cherryPick" | "revert" | null>(null);
+  const [local, setLocal] = useState<GitResult | null>(null);
   const [outcome, setOutcome] = useState<{text: string; stopped: boolean} | null>(null);
   useEffect(() => {
     let active = true;
@@ -35,6 +38,16 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
     if (hash) api.commit(copyId, hash).then(value => { if (active) setDetails(value); }, cause => { if (active) setError(message(cause)); });
     return () => { active = false; };
   }, [api, copyId, hash]);
+  // The copy's state decides whether a cherry-pick or revert can start; it is read with the commit and again after one.
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLocal(null);
+    if (hash && api.git) api.git(copyId, {kind: "sequence"}).then(value => { if (active) setLocal(value); }, () => { if (active) setLocal(null); });
+    return () => { active = false; };
+  }, [api, copyId, hash, again]);
+  const available = pickAvailability(local);
+  const why = available.reason && available.reason !== "unread" ? t(("hs.blocked." + available.reason) as "hs.blocked.dirty") : undefined;
   const files = hash ? details?.files : uncommitted;
   useEffect(() => {
     if (!files?.length) return;
@@ -63,8 +76,8 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
         <dt>{t("hs.f.changes")}</dt><dd>{t("hs.files", {n: details.files.length})} · <span className="g-good">+{total(details.files, "additions")}</span> <span className="g-bad">−{total(details.files, "deletions")}</span></dd>
       </dl>}
       {hash && details && api.git && <div className="git-history-actions">
-        <button type="button" className="g-btn sm" onClick={() => setPick("cherryPick")}>{t("hs.pick")}</button>
-        <button type="button" className="g-btn sm" onClick={() => setPick("revert")}>{t("hs.revert")}</button>
+        <button type="button" className="g-btn sm" disabled={!available.stage} title={why} onClick={() => setPick("cherryPick")}>{t("hs.pick")}</button>
+        <button type="button" className="g-btn sm" disabled={!available.stage} title={why} onClick={() => setPick("revert")}>{t("hs.revert")}</button>
         {outcome && <span className={outcome.stopped ? "g-warn" : "g-muted"} role="status">{outcome.text}
           {outcome.stopped && onOpenCode && <button type="button" className="g-btn ghost sm" onClick={onOpenCode}>{t("hs.open-code")}</button>}</span>}
       </div>}
@@ -72,6 +85,7 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
         const conflicts = result.sequence?.conflicts.length ?? result.files?.filter(file => file.index === "U" || file.worktree === "U").length ?? 0;
         setOutcome(conflicts ? {text: t("hs.pick-stopped", {n: conflicts}), stopped: true}
           : {text: noCommit ? t("hs.pick-staged") : t("hs.pick-done", {head: (result.head ?? "").slice(0, 7)}), stopped: false});
+        setAgain(value => value + 1);
         onChanged?.();
       }}/>}
       {hash && details?.body && <pre className="git-history-body">{details.body}</pre>}

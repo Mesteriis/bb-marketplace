@@ -1510,6 +1510,9 @@ export const en = {
   "br.kept.occupied": "in another worktree",
   "br.kept.default": "the default branch",
   "br.kept.protected": "a protected name",
+  "hs.blocked.sequence": "Finish or abort the merge, rebase, cherry-pick or revert in progress first.",
+  "hs.blocked.unmerged": "Resolve the conflicted files first.",
+  "hs.blocked.dirty": "Tracked files have uncommitted changes: the change can only be staged, not committed.",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -3023,4 +3026,7 @@ export const ru: Record<MessageKey, string> = {
   "br.kept.occupied": "в другом worktree",
   "br.kept.default": "ветка по умолчанию",
   "br.kept.protected": "защищённое имя",
+  "hs.blocked.sequence": "Сначала завершите или прервите слияние, перебазирование, cherry-pick или откат, которые идут.",
+  "hs.blocked.unmerged": "Сначала разрешите файлы с конфликтами.",
+  "hs.blocked.dirty": "В отслеживаемых файлах есть незакоммиченные изменения: изменение можно только добавить в индекс, не закоммитить.",
 };
