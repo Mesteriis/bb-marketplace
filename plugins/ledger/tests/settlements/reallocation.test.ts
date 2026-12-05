@@ -15,6 +15,8 @@ const pdf = Buffer.from("%PDF-1.4\n% synthetic invoice\n").toString("base64");
 async function monthStand(t: TestContext, receipts: { id: string; date: string; amount: string }[]) {
   const stand = await settlementStand(t, receipts, "2026-12-05T10:00:00Z");
   const { call, bb } = stand;
+  // The earlier way with a typed number: a contract without a series code (K1c).
+  (bb.storage.database() as unknown as ImportDatabase).exec("DELETE FROM ledger_invoice_series");
   for (const row of [
     { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
     { kind: "project", id: "proj", clientId: "client", name: "Синтетический проект" },

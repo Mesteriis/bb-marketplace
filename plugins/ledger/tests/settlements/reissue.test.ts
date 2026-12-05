@@ -10,6 +10,8 @@ const pdf = Buffer.from("%PDF-1.4\n% synthetic invoice\n").toString("base64");
 test("новая версия расчёта месяца и повторный выпуск через настоящие RPC: один долг, прежний счёт сторнирован, оплата перенесена", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-02", amount: "50.00" }], "2026-12-05T10:00:00Z");
   const { call, bb, pay } = stand;
+  // The earlier way with a typed number: a contract without a series code (K1c).
+  (bb.storage.database() as unknown as ImportDatabase).exec("DELETE FROM ledger_invoice_series");
   for (const row of [
     { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
     { kind: "project", id: "proj", clientId: "client", name: "Синтетический проект" },

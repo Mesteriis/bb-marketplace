@@ -48,12 +48,13 @@ export const versionKey = key.extend({ version: z.int().positive() });
 const documentName = z.string().trim().min(1).max(255).regex(/^[^/\\\x00-\x1f\x7f]+$/u);
 export const upload = versionKey.extend({
   kind: z.enum(["issued", "signed"]), name: documentName,
-  number: description, issuedOn: z.iso.date(), channel: description, reference: description,
+  /** Typed by hand only while the contract has no series code (K1c); with a code Ledger gives it. */
+  number: description.optional(), issuedOn: z.iso.date(), channel: description, reference: description,
   contentBase64: z.base64().min(4).max(4 * Math.ceil(maxOriginalBytes / 3)),
 });
 export const documentKey = versionKey.extend({ revision: z.int().positive() });
 export const document = upload.omit({ contentBase64: true }).extend({
-  revision: z.int().positive(), sha256: z.hash("sha256"), bytes: z.int().positive(),
+  number: description, revision: z.int().positive(), sha256: z.hash("sha256"), bytes: z.int().positive(),
   recordedBy: id, recordedAt: z.iso.datetime(),
 });
 

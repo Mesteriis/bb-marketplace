@@ -143,7 +143,8 @@ function InvoiceAttachment({ version, channel, issued, busy, cancel, submit }: {
       }
       const parsed = billingSchemas["billing.attach"].input.safeParse({
         ...version, channel, kind: issued ? "signed" : "issued",
-        number: issued?.number ?? fields.get("number"), issuedOn: issued?.issuedOn ?? fields.get("issuedOn"),
+        // An empty number: Ledger gives it from the contract's series code (K1c).
+        number: issued?.number ?? (String(fields.get("number") ?? "").trim() || undefined), issuedOn: issued?.issuedOn ?? fields.get("issuedOn"),
         reference: issued?.reference ?? fields.get("reference"), name: file.name, contentBase64: await readBase64(file),
       });
       if (!parsed.success) throw new Error("Проверьте реквизиты счёта и имя PDF.");
@@ -156,7 +157,8 @@ function InvoiceAttachment({ version, channel, issued, busy, cancel, submit }: {
       <p>Канал выпуска по договору — {channel}</p>
       {!issued && <p>Приложите PDF, выданный в канале выпуска по договору.</p>}
       <FieldGrid>
-        {!issued && <Field label="Номер счёта">{control => <input {...control} name="number" required maxLength={2000} />}</Field>}
+        {!issued && <Field label="Номер счёта" hint="Пусто — номер выдаст серия договора; вручную — только пока у договора нет кода серии">
+          {control => <input {...control} name="number" maxLength={2000} />}</Field>}
         {!issued && <Field label="Дата выставления">{control => <DateField {...control} name="issuedOn" required />}</Field>}
         {!issued && <Field label="Подтверждение выпуска" wide>{control => <input {...control} name="reference" required maxLength={2000} />}</Field>}
         <Field label="Оригинал счёта PDF" wide>{control => <FileField {...control} name="file" accept="application/pdf,.pdf" required />}</Field>

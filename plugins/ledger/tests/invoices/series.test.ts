@@ -75,7 +75,7 @@ test("счёт из строк: расчёт месяца 5 854,68 + надба�
   await assert.rejects(stand.call("invoices.draftFromMonth", { requestId: randomUUID(), contractId: "deal", month: "2026-11" }),
     { code: "conflict", message: "Расчёт за 11.2026 уже в другом действующем счёте." });
   // The earlier way cannot issue the same month again.
-  await assert.rejects(stand.call("billing.attach", { contractId: "deal", month: "2026-11", version: 1, kind: "issued", name: "x.pdf", number: "99",
+  await assert.rejects(stand.call("billing.attach", { contractId: "deal", month: "2026-11", version: 1, kind: "issued", name: "x.pdf",
     issuedOn: "2026-12-05", channel: "Makosh Ledger", reference: "REF", contentBase64: Buffer.from("%PDF-1.4\n%x\n").toString("base64") }),
     { code: "conflict", message: "Расчёт этого месяца уже в счёте Ledger." });
   // The calculation's line is its total: another sum is refused.
@@ -125,4 +125,34 @@ test("документы при счёте: отчёт о времени ACME/20
     ["ACME/2026/7/1", "time_report", null, null], ["ACME/2026/7/2", "act", null, null], ["ACME/2026/7/3", "receipt", ["100000", "685600"], "2026-12-21"],
   ]);
   await assert.rejects(create("compensations"), { code: "invalid", message: "В счёте нет строк компенсации расходов." });
+});
+
+test("прежний путь billing.attach: без кода серии — номер вручную (и он в серии); с кодом — номер выдаёт серия, ручной — отказ", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  // The stand's series is DEAL; a contract without a code: drop it for this check.
+  (stand.bb.storage.database() as unknown as ImportDatabase).exec("DELETE FROM ledger_invoice_series");
+  await closedMonth(stand);
+  const attach = (extra: object) => call("billing.attach", { contractId: "deal", month: "2026-11", version: 1, kind: "issued", name: "x.pdf",
+    issuedOn: "2026-12-05", channel: "Makosh Ledger", reference: "REF", contentBase64: Buffer.from("%PDF-1.4\n%x\n").toString("base64"), ...extra });
+  await assert.rejects(attach({}), { code: "invalid", message: "Укажите номер счёта." });
+  await setSeries(stand, { contractId: "deal", code: "ACME", lastBefore: { year: 2026, n: 6 } });
+  await assert.rejects(attach({ number: "7" }),
+    { code: "invalid", message: "У договора задан код серии ACME: номер счёта выдаёт Ledger, ручной номер не принимается." });
+  assert.equal((await attach({})).number, "7");
+  const issued = (await call("invoices.list", { contractId: "deal" })).find((row: any) => row.source === "issued");
+  assert.deepEqual([issued.number, issued.reference], ["7", "ACME/2026/7"]);
+  // The next Ledger invoice goes on after it.
+  assert.equal((await stand.issue("2026-12-06", lines())).reference, "ACME/2026/8");
+});
+
+test("прежний путь без кода: ручной номер принимается и потом учитывается в серии", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  (stand.bb.storage.database() as unknown as ImportDatabase).exec("DELETE FROM ledger_invoice_series");
+  await closedMonth(stand);
+  const recorded = await stand.call("billing.attach", { contractId: "deal", month: "2026-11", version: 1, kind: "issued", name: "x.pdf", number: "12",
+    issuedOn: "2026-12-05", channel: "Makosh Ledger", reference: "REF", contentBase64: Buffer.from("%PDF-1.4\n%x\n").toString("base64") });
+  assert.equal(recorded.number, "12");
+  await setSeries(stand, { contractId: "deal", code: "ACME" });
+  assert.equal((await stand.issue("2026-12-06", lines())).reference, "ACME/2026/13");
 });

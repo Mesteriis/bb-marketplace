@@ -10,6 +10,7 @@ import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { ledgerInvoicedMonths } from "./month-state.ts";
+import { openInvoiceSeries } from "../invoices/series.ts";
 
 type Version = z.infer<typeof saved>;
 type Document = z.infer<typeof document>;
@@ -123,8 +124,9 @@ export function openBillingStore(db: ImportDatabase) {
         return next;
       });
     },
-    attach(value: Omit<z.infer<typeof upload>, "contentBase64">, bytes: Uint8Array, recordedBy: string, recordedAt: string) {
+    attach(input: Omit<z.infer<typeof upload>, "contentBase64">, bytes: Uint8Array, recordedBy: string, recordedAt: string) {
       return registryTransaction(db, () => {
+        let value = input;
         const closed = version(value);
         if (!closed) throw new BillingError("not_found", "Версия расчёта не найдена.");
         if (issuanceChannel(closed.calculation) !== value.channel) {
@@ -133,12 +135,22 @@ export function openBillingStore(db: ImportDatabase) {
         if (value.kind === "issued") assertExpensesAvailable(value, closed.calculation.compensations);
         const history = documents(value);
         const issued = history.find(item => item.kind === "issued");
+        // K1c: with a series code Ledger gives the number (the next of the series and year); a typed one is refused.
+        const series = openInvoiceSeries(db, () => recordedAt);
+        const code = series.read(value.contractId)?.code;
+        if (code && value.number !== undefined && value.number !== issued?.number) {
+          throw new BillingError("invalid", `У договора задан код серии ${code}: номер счёта выдаёт Ledger, ручной номер не принимается.`);
+        }
+        if (!code && value.number === undefined && !issued) throw new BillingError("invalid", "Укажите номер счёта.");
+        const number = value.number ?? issued?.number ?? String(series.next(value.contractId, Number(value.issuedOn.slice(0, 4))).n);
+        value = { ...value, number };
         if ((!issued && value.kind === "signed") || (issued && (
           issued.number !== value.number || issued.issuedOn !== value.issuedOn || issued.reference !== value.reference))) {
           throw new BillingError("conflict", "Сведения о выпуске должны совпадать с зарегистрированным счётом.");
         }
-        if (!issued && value.kind === "issued" && annualInvoiceNumberTaken(db, {
-          year: Number(value.issuedOn.slice(0, 4)), number: reconciliationInvoiceNumber(value.number),
+        // A series number is unique within its series; a typed one keeps the earlier annual rule.
+        if (!code && !issued && value.kind === "issued" && annualInvoiceNumberTaken(db, {
+          year: Number(value.issuedOn.slice(0, 4)), number: reconciliationInvoiceNumber(number),
         }, value)) {
           throw new BillingError("conflict", "Счёт с таким номером за этот год уже зарегистрирован.");
         }

@@ -60,6 +60,7 @@ test("счёт из расчёта месяца испанскому клиен�
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
     importedArchive: legacyArchive });
   const db = bb.storage.database() as unknown as ImportDatabase;
+  db.exec("DELETE FROM ledger_invoice_series");
   seedLegacy(db, "deal", account, "mactower");
   for (const row of [
     { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
