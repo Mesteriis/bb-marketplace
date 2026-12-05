@@ -20,11 +20,11 @@ The History tab of a working copy, also a screen of a thread's **Git** tab, draw
 
 ## My PRs
 
-**My PRs** lists the pull requests of every connected GitHub, GitLab, Gitea and Azure DevOps account by tab and repository, each with its states in words, and chips that count and filter what blocks them. Search, fold or hide repositories, j/k moves. Alerts on failing CI and new comments: toasts, a count, Push.
+**My PRs** lists the pull requests of every connected GitHub, GitLab, Gitea and Azure DevOps account by tab and repository, each with its states in words, and chips that count and filter what blocks them. Search, fold or hide repositories. Alerts on failing CI and new comments: toasts, a count, Push.
 
 ## Pull requests and issues
 
-A pull request opens with its Markdown discussion and Jira links, checks, files (list, side by side, Shiki highlighting in BB's code theme) with line threads, and commits. Comment, reply, resolve, delete your comments, review, request reviewers, edit, close and merge, each confirmed first, where the forge allows. Link it to a thread, ask or explain it; Fix with agent hands a thread or failed check to an agent; its answers wait as drafts. github.com PR links open here. Issues open, close, reopen and are created.
+A pull request opens with its Markdown discussion and Jira links, checks, files (list, side by side, highlighted) with line threads, and commits. Comment, reply, resolve, delete your comments, review, request reviewers, edit, close, update the branch, merge now or when checks pass (and delete the branch), each confirmed first, where the forge allows. Link it to a thread, ask or explain it; Fix with agent hands a thread or failed check to an agent. github.com PR links open here. Issues open, close, reopen and are created.
 
 ## CI/CD
 

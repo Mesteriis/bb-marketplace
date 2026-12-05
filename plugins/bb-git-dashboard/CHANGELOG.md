@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.22.0 — 2026-12-05
+
+Merging a pull request: wait for the checks, remove the branch, update the branch. Слияние PR: после проверок, удаление ветки, обновление ветки.
+
+- **When (`merge.when`: `now` | `checks`).** `checks` asks the forge to merge once the checks pass. GitHub: GraphQL `enablePullRequestAutoMerge` (method and `expectedHeadOid` pinned to the reviewed head); GitLab: `merge_when_pipeline_succeeds` on the merge; Gitea: `merge_when_checks_succeed` (201 = scheduled, 200 = merged); Azure DevOps: `autoCompleteSetBy` (the signed-in user) with `completionOptions`. The answer is `accepted` and the page says "Merge after the checks is on", not "merged"; a forge that merged at once (Gitea 200, Azure `completed`) is `completed`.
+- **Cancel (`cancelAutoMerge`).** GitHub `disablePullRequestAutoMerge`; GitLab `POST …/cancel_merge_when_pipeline_succeeds`; Gitea `DELETE …/merge`; Azure `autoCompleteSetBy` cleared with the all-zero identity.
+- **Merging at once by mistake.** GitHub refuses auto-merge of a pull request that can merge now. GitLab, Gitea and Azure may merge at once when their conditions are already met: the preview says so, and GitLab with no pipeline running is refused before anything is sent (`NOTHING_TO_WAIT_FOR`).
+- **Delete the branch (`merge.deleteBranch`, off by default).** GitLab `should_remove_source_branch`, Gitea `delete_branch_after_merge`, Azure `completionOptions.deleteSourceBranch`, also with auto-merge. GitHub: a separate `DELETE` of the ref after the merge is confirmed (`merged: true`); if the merge went through and the removal failed (a protected branch) the result is `OUTCOME_PARTIAL`, 1 of 2. GitHub's auto-merge cannot remove the branch (the repository setting does): refused with the reason. A fork's branch on GitHub, a default branch and `main`, `master`, `develop`, `trunk` are refused at the preview (`BRANCH_NOT_REMOVABLE`); nothing is merged first and reported half-done.
+- **Update branch (`updateBranch`).** GitHub `PUT /pulls/{n}/update-branch` with `expected_head_sha` (merge; `accepted`, the forge finishes it); GitLab `PUT …/rebase` (rebase only; `accepted`); Gitea `POST /pulls/{n}/update?style=merge|rebase`; Azure DevOps has no such call (`pullLimitation`). The style is the forge's own when not chosen.
+- **Page.** The merge box has the method, "Merge now / When checks pass", the check box, Cancel the waiting merge (when the forge says one is set) and Update branch (when the branch is behind or conflicting); what a forge cannot do is off with its reason. `PrDetail` gains `behind` and `autoMerge`.
+- **Owner and agents.** All of it is the owner's, in the interface, previewed and confirmed once against the head read. An agent's pull request mutations (`pullMutation`) are unchanged and now strict: a `merge` with `when` or `deleteBranch`, or an `updateBranch`, is refused by the schema.
+- Not checked: nothing here was sent to a live forge; the forge behaviour rests on API documentation and on tests with a stand-in HTTP layer. The interface was not looked at in a browser. Azure's all-zero identity to clear auto-complete follows the Azure CLI, not the REST reference page.
+
 ## 0.21.0 — 2026-12-05
 
 Creating a pull request: values from the branch, a draft, reviewers.
