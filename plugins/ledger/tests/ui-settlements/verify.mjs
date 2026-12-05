@@ -64,7 +64,7 @@ try {
   await issue.getByRole("button", { name: "Выпустить", exact: true }).click();
   await page.getByText("Счёт выпущен с номером серии договора и проведён.", { exact: true }).waitFor();
   // K1b: Ledger gave the next number of the contract's series.
-  await page.getByText("Серия счетов: DEAL · следующий номер DEAL/2026/3", { exact: true }).waitFor();
+  await page.getByText(/^Серия счетов: DEAL · следующий номер DEAL\/2026\/3 · код и последний номер до Ledger — в карточке договора/u).waitFor();
   await page.getByRole("definition").getByText("3 500,00 €", { exact: true }).waitFor();
 
   // One receipt of 3 000,00 € over both invoices, oldest first; the edited second share leaves an advance.

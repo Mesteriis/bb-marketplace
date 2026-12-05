@@ -12,6 +12,9 @@ import { ContractForm } from "./registry-forms/index.tsx";
 import type { WorkScreensProps } from "./types.ts";
 import { DateField } from "../kit/date-field.tsx";
 import { FileField } from "../kit/file-field.tsx";
+import { useContext } from "react";
+import { ContractSeries } from "./contract-series.tsx";
+import { WorkSelection } from "./index.tsx";
 
 type RecordOf<K extends RegistryRecord["kind"]> = Extract<RegistryRecord, { kind: K }>;
 
@@ -79,6 +82,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
   const [editing, setEditing] = useState(false);
   const [opened, setOpened] = useState<Opened>();
   const { operations, canEdit, canAccessSignedFiles } = registry;
+  const seriesPort = useContext(WorkSelection)?.invoiceSeries;
   const toggle = (next: Opened) => setOpened(current => current?.what === next.what && current.id === next.id ? undefined : next);
   const isOpen = (what: Opened["what"], id?: string) => opened?.what === what && opened.id === id;
 
@@ -168,6 +172,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
         <div><dt>Основание правила</dt><dd className="ledger-contract-source">{conversion.source}</dd></div>
       </dl>}
     <Feedback mutation={mutation} />
+    {seriesPort && <ContractSeries contractId={contract.id} port={seriesPort} canEdit={canEdit} />}
 
     <div className="ledger-contract-head"><h3>Версии договора</h3>
       {canEdit && <Button aria-expanded={isOpen("version")} onClick={() => toggle({ what: "version" })}>Новая версия</Button>}</div>

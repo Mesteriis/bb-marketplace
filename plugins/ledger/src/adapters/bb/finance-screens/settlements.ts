@@ -6,7 +6,7 @@ import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { settlementSchemas as schemas } from "../../../core/settlements/contract.ts";
 import { SettlementsScreen, type SettlementsData } from "../../../ui/settlements/index.tsx";
 import { bankRpcContract } from "../composition/bank-contract.ts";
-import { FinanceBoundary, useFinanceData } from "./resource.ts";
+import { downloadFinanceFile, FinanceBoundary, useFinanceData } from "./resource.ts";
 import { requireSelection, type FinanceClient, type FinanceRpc } from "./rpc.ts";
 
 type Contract = { id: string; clientId: string };
@@ -111,11 +111,16 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
         choice, confirmation }, schemas["settlements.decideNumber"].output);
       await refresh();
     },
-    async onSetSeries(code, lastBefore) {
-      const change = { contractId: contract.id, code, ...lastBefore ? { lastBefore } : {} };
-      const { token } = await rpc("invoices.previewSeries", change, schemas["invoices.previewSeries"].output);
-      await rpc("invoices.setSeries", { ...change, confirmation: token }, schemas["invoices.setSeries"].output);
+    async onPreviewRectify(invoiceId, on, reason, lines) {
+      return rpc("invoices.previewRectify", { id: manualId(invoiceId), on, reason, lines }, schemas["invoices.previewRectify"].output);
+    },
+    async onRectify(invoiceId, on, reason, lines, confirmation) {
+      await rpc("invoices.rectify", { requestId: uuid(), id: manualId(invoiceId), on, reason, lines, confirmation }, schemas["invoices.rectify"].output);
       await refresh();
+    },
+    async onPrint(id) {
+      const file = await rpc("invoices.print", { id }, schemas["invoices.print"].output);
+      downloadFinanceFile(file.name, file.contentBase64, "application/pdf");
     },
     async onCreateDocument(invoiceId, kind) {
       const on = new Date().toISOString().slice(0, 10);
