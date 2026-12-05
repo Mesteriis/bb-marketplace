@@ -276,3 +276,52 @@ test("the target is only ever a hash: a ref with a leading dash or a path trick 
 });
 
 export type { GitResult };
+
+test("a hard or keep reset without the state it was previewed at is refused by the server itself, not only by the schema", async () => {
+  const { localGit } = await service();
+  writeFileSync(join(root, "a.txt"), "edited\n");
+  await assert.rejects(localGit(root, { kind: "reset", target: c2, mode: "hard", expected: c3 } as never), /STALE_WORKTREE/);
+  await assert.rejects(localGit(root, { kind: "reset", target: c2, mode: "keep", expected: c3 } as never), /STALE_WORKTREE/);
+  assert.equal(head(), c3);
+  assert.equal(read("a.txt"), "edited\n");
+});
+
+test("a file marked assume-unchanged and edited is counted as lost, and the state covers it", async () => {
+  const { localGit } = await service();
+  git("update-index", "--assume-unchanged", "a.txt");
+  writeFileSync(join(root, "a.txt"), "edited, and Git does not show it\n");
+  assert.equal(git("status", "--porcelain"), "");
+  const p = await preview("HEAD", "hard");
+  assert.deepEqual({ kind: p.affected.kind, paths: p.affected.paths, hidden: p.hidden!.paths }, { kind: "lost", paths: ["a.txt"], hidden: ["a.txt"] });
+  writeFileSync(join(root, "a.txt"), "edited again after the preview\n");
+  await assert.rejects(localGit(root, { kind: "reset", target: c3, mode: "hard", expected: c3, state: p.state }), /STALE_WORKTREE/);
+  assert.equal(read("a.txt"), "edited again after the preview\n");
+  const q = await preview("HEAD", "hard");
+  await localGit(root, { kind: "reset", target: c3, mode: "hard", expected: c3, state: q.state });
+  // The edit that Git did not show was thrown away, as the preview said.
+  assert.equal(read("a.txt"), "one\n");
+});
+
+test("an assume-unchanged file that is not edited is not listed, and a keep reset names it when the target changes it", async () => {
+  git("update-index", "--assume-unchanged", "a.txt");
+  const p = await preview("HEAD", "hard");
+  assert.deepEqual(p.hidden!.paths, []);
+  assert.deepEqual(p.affected.paths, []);
+  git("update-index", "--no-assume-unchanged", "a.txt");
+  commitOn("a.txt", "one, changed\n", "Fourth");
+  git("update-index", "--assume-unchanged", "a.txt");
+  writeFileSync(join(root, "a.txt"), "local\n");
+  const k = await preview(c3, "keep");
+  assert.deepEqual(k.affected, { kind: "blocked", paths: ["a.txt"], omitted: 0 });
+});
+
+test("a file marked skip-worktree is left as it is, and the preview says so", async () => {
+  const { localGit } = await service();
+  git("update-index", "--skip-worktree", "a.txt");
+  writeFileSync(join(root, "a.txt"), "mine, skipped\n");
+  const p = await preview("HEAD", "hard");
+  assert.deepEqual(p.kept!.paths, ["a.txt"]);
+  assert.deepEqual(p.affected.paths, []);
+  await localGit(root, { kind: "reset", target: c3, mode: "hard", expected: c3, state: p.state });
+  assert.equal(read("a.txt"), "mine, skipped\n");
+});

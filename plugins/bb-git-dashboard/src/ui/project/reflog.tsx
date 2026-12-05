@@ -20,13 +20,14 @@ export function Reflog({run, head, pending, revision, onChanged, onError}: {run:
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [more, setMore] = useState(false);
+  const [cut, setCut] = useState(false);
   const [asking, setAsking] = useState<Row | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   // The first page is read while the section is unfolded and again when the copy changes; a late answer is dropped.
   useEffect(() => {
     let active = true;
-    if (open) run({kind: "reflog"}).then(value => { if (active) { setRows(value.reflog?.entries ?? []); setMore(value.reflog?.more ?? false); } }, cause => { if (active) onError(cause); });
+    if (open) run({kind: "reflog"}).then(value => { if (active) { setRows(value.reflog?.entries ?? []); setMore(value.reflog?.more ?? false); setCut(value.reflog?.truncated ?? false); } }, cause => { if (active) onError(cause); });
     return () => { active = false; };
   }, [open, run, revision, onError]);
   const older = () => {
@@ -55,6 +56,7 @@ export function Reflog({run, head, pending, revision, onChanged, onError}: {run:
       </li>)}
       {!rows.length && <li className="g-muted">{t("rl.empty")}</li>}
     </ul>}
+    {cut && <p className="g-muted" role="note">{t("rl.truncated")}</p>}
     {more && <button type="button" className="g-btn ghost sm" disabled={busy} onClick={older}>{t("rl.older")}</button>}
     {asking && head && <ConfirmDialog title={t("rl.undo-title", {subject: asking.subject})} lines={lines(asking)}
       onConfirm={async () => { await run({kind: "reflogUndo", entry: asking.id, expected: head}); setDone(true); onChanged(); }}

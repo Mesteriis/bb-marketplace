@@ -64,8 +64,10 @@ export function ResetDialog({api, copyId, details, onDone, onClose}: {api: Histo
       {verdict.warnings.includes("protected") && <p className="g-warn" role="note">{t("rs.protected", {branch: preview.branch ?? ""})}</p>}
       {verdict.warnings.includes("detached") && <p className="g-muted" role="note">{t("rs.detached")}</p>}
       {verdict.warnings.includes("lost-files") && <><p className="g-bad" role="note">{t("rs.lost")}</p><Paths list={preview.affected} tone="g-bad"/></>}
+      {(preview.hidden?.paths.length ?? 0) > 0 && <><p className="g-warn" role="note">{t("rs.hidden")}</p><Paths list={preview.hidden!} tone="g-warn"/></>}
       {verdict.warnings.includes("blocked-files") && <><p className="g-bad" role="note">{t("rs.blocked")}</p><Paths list={preview.affected} tone="g-bad"/></>}
       {verdict.warnings.includes("unstaged") && <><p role="note">{t("rs.unstaged")}</p><Paths list={preview.affected} tone=""/></>}
+      {(preview.kept?.paths.length ?? 0) > 0 && <><p className="g-muted" role="note">{t("rs.kept")}</p><Paths list={preview.kept!} tone="g-muted"/></>}
       {verdict.refusal === "in-the-way" && <><p className="g-bad" role="note">{t("rs.in-the-way")}</p><Paths list={preview.inTheWay} tone="g-bad"/></>}
       {verdict.needsAcknowledge && <label className="git-dialog-check"><input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)}/>{t("rs.ack")}</label>}
     </div>}

@@ -19,6 +19,9 @@ const undo = async (index = 0, expected = head()) => {
   return localGit(root, { kind: "reflogUndo", entry: entries[index]!.id, expected });
 };
 
+/** The detail a refusal carries, for the agent and the logs. */
+const detailOf = (pattern: RegExp) => (error: unknown) => error instanceof Error && error.message === "UNDO_REFUSED" && pattern.test((error as {detail?: string}).detail ?? "");
+
 let c1: string, c2: string;
 beforeEach(async () => {
   parent = realpathSync(mkdtempSync(join(tmpdir(), "git-reflog-test-")));
@@ -44,7 +47,7 @@ test("lists the entries newest first with the full hash, a kind, an ISO time and
 test("an empty repository has an empty reflog", async () => {
   const empty = join(parent, "empty");
   execFileSync("git", ["init", "-q", "-b", "main", empty]);
-  assert.deepEqual(await reflog(0, realpathSync(empty)), { entries: [], more: false });
+  assert.deepEqual(await reflog(0, realpathSync(empty)), { entries: [], more: false, truncated: false });
 });
 
 test("a hundred entries make a page; the offset reads the rest", async () => {
@@ -310,4 +313,68 @@ test("a linked worktree has its own reflog", async () => {
   // Git also logs the worktree's creation; those entries are its own, not main's.
   assert.deepEqual(entries.slice(1).map(entry => entry.subject), ["reset: moving to HEAD", ""]);
   assert.equal(entries.every(entry => entry.subject !== "commit: Second"), true);
+});
+
+test("a branch whose name is only hex digits is a branch: the switch goes back to it, not to a detached head", async () => {
+  git("switch", "-qc", "deadbeef");
+  commitOn("x.txt", "x\n", "On deadbeef");
+  git("switch", "-q", "main");
+  const top = (await reflog()).entries[0]!;
+  assert.deepEqual({ how: top.how, switchTo: top.switchTo }, { how: "switch", switchTo: "deadbeef" });
+  await undo();
+  assert.equal(git("branch", "--show-current"), "deadbeef");
+});
+
+test("a switch away from something that is a tag, not a branch, cannot be undone, and the text says so", async () => {
+  const { localGit } = await service();
+  git("switch", "-qc", "rel");
+  git("switch", "-q", "main");
+  git("branch", "-D", "rel");
+  git("tag", "rel");
+  const top = (await reflog()).entries[0]!;
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() }), detailOf(/rel was not a branch/));
+  assert.equal(git("branch", "--show-current"), "main");
+});
+
+test("a branch that is gone says it is gone", async () => {
+  const { localGit } = await service();
+  git("switch", "-qc", "later");
+  git("switch", "-q", "main");
+  git("branch", "-D", "later");
+  const top = (await reflog()).entries[0]!;
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() }), detailOf(/later is gone/));
+});
+
+test("a log that was cut says so: the newest entries kept, and `truncated`", async () => {
+  const { readLimits } = await import("../src/adapters/bb/reflog-git.ts");
+  assert.equal((await reflog()).truncated, false);
+  for (let index = 0; index < 4; index++) git("commit", "-q", "--allow-empty", "-m", "Empty " + index);
+  const before = readLimits.kept;
+  readLimits.kept = 3;
+  try {
+    const cut = await reflog();
+    assert.equal(cut.entries.length, 3);
+    assert.equal(cut.truncated, true);
+    assert.equal(cut.entries[0]!.subject, "commit: Empty 3");
+  } finally { readLimits.kept = before; }
+});
+
+test("the fallback listing cut at its size says so", async () => {
+  const table = join(parent, "table2");
+  try { execFileSync("git", ["init", "-q", "--ref-format=reftable", "-b", "main", table]); } catch { return; }
+  const tableRoot = realpathSync(table);
+  run(tableRoot, "config", "user.name", "Fixture");
+  run(tableRoot, "config", "user.email", "fixture@example.invalid");
+  for (let index = 0; index < 12; index++) run(tableRoot, "commit", "-q", "--allow-empty", "-m", "Empty " + index);
+  const { localGit } = await service();
+  const { readLimits } = await import("../src/adapters/bb/reflog-git.ts");
+  assert.equal((await localGit(tableRoot, { kind: "reflog" })).reflog!.truncated, false);
+  const before = readLimits.fallback;
+  readLimits.fallback = 400;
+  try {
+    const cut = (await localGit(tableRoot, { kind: "reflog" })).reflog!;
+    assert.equal(cut.truncated, true);
+    assert.ok(cut.entries.length > 0 && cut.entries.length < 12);
+    assert.equal(cut.entries[0]!.subject, "commit: Empty 11");
+  } finally { readLimits.fallback = before; }
 });

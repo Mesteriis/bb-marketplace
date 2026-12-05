@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { lstat, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { visibleControls } from "../../core/bidi.ts";
+import { parentDirs, probesFor, resetConflicts } from "../../core/reset-conflicts.ts";
 import type { GitAction, GitResult } from "../../core/git.ts";
 import { protectedBranchNames } from "../../core/merge/branches.ts";
 import { CodedError } from "../../core/workspace.ts";
@@ -32,7 +33,8 @@ async function names(git: GitRun, args: string[]) {
   const {text} = await git(["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", ...args, "--"], {limit: 8 * 1024 * 1024});
   return text.split("\0").filter(Boolean).sort();
 }
-const listed = (paths: string[]) => ({paths: paths.slice(0, PATHS), omitted: Math.max(0, paths.length - PATHS)});
+const SHOWN_IN_WAY = 50;
+const listed = (paths: string[], shown = PATHS) => ({paths: paths.slice(0, shown), omitted: Math.max(0, paths.length - shown)});
 
 async function digest(root: string, path: string): Promise<string> {
   const full = join(root, path);
@@ -45,28 +47,86 @@ async function digest(root: string, path: string): Promise<string> {
   return hash.digest("hex");
 }
 
+/** The paths Git lists for a diff with `--name-status`, with their status letters: `A` added, `M` modified, `T` type changed, `D` deleted. */
+async function statuses(git: GitRun, args: string[]) {
+  const {text} = await git(["diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", ...args, "--"], {limit: 8 * 1024 * 1024});
+  const parts = text.split("\0");
+  const rows: {status: string; path: string}[] = [];
+  for (let at = 0; at + 1 < parts.length; at += 2) rows.push({status: parts[at]!, path: parts[at + 1]!});
+  return rows;
+}
+
+const chunks = <T,>(items: T[], size: number) => Array.from({length: Math.ceil(items.length / size)}, (_, index) => items.slice(index * size, (index + 1) * size));
+
+/**
+ * What the working copy holds that a plain `git diff HEAD` does not show: tracked files marked assume-unchanged whose content
+ * differs from the index (a hard reset overwrites them), and those marked skip-worktree (Git leaves them as they are).
+ */
+async function hiddenOf(git: GitRun, root: string, entries: string) {
+  const tags = (await git(["ls-files", "-v", "-z"], {limit: BIG})).text.split("\0").filter(Boolean);
+  const assumed: string[] = [], skipped: string[] = [];
+  for (const record of tags) {
+    const tag = record[0]!, path = record.slice(2);
+    if (tag === "S" || tag === "s") skipped.push(path);
+    else if (tag >= "a" && tag <= "z") assumed.push(path);
+  }
+  const blobs = new Map<string, string>();
+  if (assumed.length) for (const line of entries.split("\0")) {
+    const tab = line.indexOf("\t");
+    const [, blob, stage] = line.slice(0, tab).split(" ");
+    if (tab > 0 && stage === "0") blobs.set(line.slice(tab + 1), blob!);
+  }
+  const hidden: string[] = [];
+  for (const group of chunks(assumed, 100)) {
+    const files = (await Promise.all(group.map(async path => (await lstat(join(root, path)).catch(() => null))?.isFile() ? path : null))).filter((path): path is string => path !== null);
+    if (!files.length) continue;
+    const ids = (await git(["hash-object", "--", ...files])).text.split("\n");
+    files.forEach((path, index) => { if (ids[index] !== blobs.get(path)) hidden.push(path); });
+  }
+  return {hidden: hidden.sort(), skipped: skipped.sort()};
+}
+
+/** Tracked files whose local changes a hard reset would throw away, with those a plain diff does not show, and the files it leaves. */
+async function localView(git: GitRun, root: string) {
+  const entries = (await git(["ls-files", "-s", "-z"], {limit: BIG})).text;
+  const {hidden, skipped} = await hiddenOf(git, root, entries);
+  const shown = await names(git, ["HEAD"]);
+  return {entries, hidden, skipped, changed: [...new Set([...shown, ...hidden])].sort()};
+}
+
 /**
  * The working copy as a hard or keep reset would meet it: the head, the status, every index entry and the bytes of each
- * tracked file that differs from HEAD. A soft or mixed reset touches no file, so for them the head and the status do.
+ * tracked file that differs from HEAD (those marked assume-unchanged among them). A soft or mixed reset touches no file, so
+ * for them the head and the status do.
  */
-async function stateOf(git: GitRun, root: string, head: string, mode: ResetMode) {
+async function stateOf(git: GitRun, root: string, head: string, mode: ResetMode, view?: Awaited<ReturnType<typeof localView>>) {
   const status = (await git(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=all"], {limit: 8 * 1024 * 1024})).text;
   if (mode === "soft" || mode === "mixed") return sha(JSON.stringify([head, status]));
-  const entries = (await git(["ls-files", "-s", "-z"], {limit: BIG})).text;
-  const changed = await names(git, ["HEAD"]);
+  const {entries, changed} = view ?? await localView(git, root);
   const bytes = await Promise.all(changed.map(path => digest(root, path)));
   return sha(JSON.stringify([head, status, entries, changed, bytes]));
 }
 
-/** Untracked or ignored files at paths the reset would write: `reset --hard` overwrites them without a word. */
-export async function inTheWayOf(git: GitRun, target: string) {
-  const changed = await names(git, ["HEAD", target]);
-  const found = new Set<string>();
-  for (let at = 0; at < changed.length; at += 500) {
-    const {text} = await git(["ls-files", "--others", "-z", "--", ...changed.slice(at, at + 500)], {limit: 8 * 1024 * 1024});
-    for (const path of text.split("\0").filter(Boolean)) found.add(path);
+/**
+ * What a hard or keep reset would write over: untracked or ignored things of the working copy at the paths the target adds
+ * or changes (`reset --hard` replaces them without a word). The whole list of such entries is read, without a pathspec, so a
+ * file in place of a parent directory, a nested repository, a name differing in case and a link are found as well as the
+ * same name; `src/core/reset-conflicts.ts` compares, the disk is probed only where the list cannot say.
+ */
+export async function inTheWayOf(git: GitRun, root: string, target: string) {
+  const paths = (await statuses(git, ["HEAD", target])).filter(row => row.status === "A" || row.status === "M" || row.status === "T").map(row => row.path);
+  if (!paths.length) return [];
+  // Without --exclude-standard nothing is left out: ignored files are listed with the untracked ones; a directory with none of
+  // its files tracked comes as one entry with a trailing slash.
+  const untracked = (await git(["ls-files", "--others", "--directory", "-z"], {limit: BIG})).text.split("\0").filter(Boolean);
+  const exists = async (path: string) => !!(await lstat(join(root, path)).catch(() => null));
+  const present = new Set<string>(), links = new Set<string>();
+  for (const group of chunks(probesFor(paths, untracked), 200)) for (const [index, found] of (await Promise.all(group.map(exists))).entries()) if (found) present.add(group[index]!);
+  for (const group of chunks(parentDirs(paths), 200)) {
+    const kinds = await Promise.all(group.map(async dir => (await lstat(join(root, dir)).catch(() => null))?.isSymbolicLink() ?? false));
+    kinds.forEach((link, index) => { if (link) links.add(group[index]!); });
   }
-  return [...found].sort();
+  return resetConflicts(paths, untracked, {present, links});
 }
 
 /** The refusals that apply to every reset: nothing in progress, a commit to move from. */
@@ -77,7 +137,7 @@ async function ready(context: ResetContext) {
   return state;
 }
 
-async function inspect(context: ResetContext, state: GitResult, target: string, mode: ResetMode): Promise<Preview> {
+async function inspect(context: ResetContext, state: GitResult, target: string, mode: ResetMode): Promise<{preview: Preview; inWay: string[]}> {
   const {git, root} = context;
   const head = state.head!;
   const [subject, count, gained, rows] = await Promise.all([
@@ -92,22 +152,25 @@ async function inspect(context: ResetContext, state: GitResult, target: string, 
     const unpublished = await git(["rev-list", "--count", target + "..HEAD", "^@{upstream}"], {codes: [0, 128]});
     if (unpublished.code === 0) published = count - Number(unpublished.text.trim());
   }
+  const files = mode === "hard" || mode === "keep";
+  const view = files ? await localView(git, root) : undefined;
   // Keep refuses over a file that has a local change and differs between HEAD and the target.
-  const blocked = async () => { const local = new Set(await names(git, ["HEAD"])); return (await names(git, ["HEAD", target])).filter(path => local.has(path)); };
-  const affected = mode === "hard" ? {kind: "lost" as const, all: await names(git, ["HEAD"])}
+  const blocked = async () => { const local = new Set(view!.changed); return (await names(git, ["HEAD", target])).filter(path => local.has(path)); };
+  const affected = mode === "hard" ? {kind: "lost" as const, all: view!.changed}
     : mode === "keep" ? {kind: "blocked" as const, all: await blocked()}
     : {kind: "unstaged" as const, all: mode === "mixed" ? await names(git, ["--cached"]) : []};
-  const inWay = mode === "hard" || mode === "keep" ? await inTheWayOf(git, target) : [];
-  return {
+  const inWay = files ? await inTheWayOf(git, root, target) : [];
+  return {inWay, preview: {
     mode, head, target, targetSubject: cut(visibleControls(subject), 200), upstream: state.upstream ?? null, branch: state.branch ?? null,
     protectedBranch: !!state.branch && protectedBranchNames.has(state.branch), unchanged: target === head,
     dropped: {count, commits: rows.map(row => {
       const [hash, ...message] = row.split("\u001f");
       return {hash: hash!, subject: cut(visibleControls(message.join("\u001f")), 200)};
     })},
-    published, gained, affected: {kind: affected.kind, ...listed(affected.all)}, inTheWay: listed(inWay),
-    state: await stateOf(git, root, head, mode),
-  };
+    published, gained, affected: {kind: affected.kind, ...listed(affected.all)}, inTheWay: listed(inWay, SHOWN_IN_WAY),
+    ...(view ? {hidden: listed(view.hidden.filter(path => affected.all.includes(path))), kept: listed(view.skipped)} : {}),
+    state: await stateOf(git, root, head, mode, view),
+  }};
 }
 
 /** `git reset --<mode>` to a commit; keep is refused by Git over a local edit it would have to touch. */
@@ -119,10 +182,14 @@ export async function runReset(git: GitRun, target: string, mode: ResetMode) {
   }
 }
 
-/** Refuses while an untracked or ignored file sits where the reset would write. */
-export async function assertNothingInTheWay(git: GitRun, target: string) {
-  const files = await inTheWayOf(git, target);
-  if (files.length) throw new CodedError("UNTRACKED_IN_THE_WAY", "Files in the way: " + files.slice(0, 20).map(file => visibleControls(file)).join(", ") + (files.length > 20 ? " and " + (files.length - 20) + " more" : ""));
+/** Refuses, naming what is in the way, when there is anything. */
+export function refuseInTheWay(files: string[]) {
+  if (files.length) throw new CodedError("UNTRACKED_IN_THE_WAY", "In the way: " + files.slice(0, 20).map(file => visibleControls(file)).join(", ") + (files.length > 20 ? " and " + (files.length - 20) + " more" : ""));
+}
+
+/** Refuses while something untracked or ignored sits where the reset would write. */
+export async function assertNothingInTheWay(git: GitRun, root: string, target: string) {
+  refuseInTheWay(await inTheWayOf(git, root, target));
 }
 
 export async function resetGit(context: ResetContext, action: ResetAction): Promise<GitResult> {
@@ -130,16 +197,16 @@ export async function resetGit(context: ResetContext, action: ResetAction): Prom
   const state = await ready(context);
   if (action.kind === "resetPreview") {
     const target = await commitOf(git, action.target);
-    return {root: context.root, resetPreview: await inspect(context, state, target, action.mode)};
+    return {root: context.root, resetPreview: (await inspect(context, state, target, action.mode)).preview};
   }
   if (state.head !== action.expected) fail("STALE_HEAD");
   // The target is a commit hash and nothing else: a tag object or an abbreviation is not accepted for a write.
   const target = await commitOf(git, action.target);
   if (target !== action.target) fail("UNKNOWN_REVISION");
-  const seen = await inspect(context, state, target, action.mode);
-  if (action.state !== undefined && seen.state !== action.state) fail("STALE_WORKTREE");
+  const {preview: seen, inWay} = await inspect(context, state, target, action.mode);
   if ((action.mode === "hard" || action.mode === "keep") && action.state === undefined) fail("STALE_WORKTREE");
-  if (seen.inTheWay.paths.length) await assertNothingInTheWay(git, target);
+  if (action.state !== undefined && seen.state !== action.state) fail("STALE_WORKTREE");
+  refuseInTheWay(inWay);
   await runReset(git, target, action.mode);
   return {...await context.status(), moved: {previous: action.expected, target, how: action.mode}};
 }

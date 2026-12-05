@@ -152,7 +152,9 @@ export const gitResult = z.object({
   /** What an apply or pop did: `applied` is a clean result, `kept` that the entry is still in the list (always after an apply, and after a pop that conflicted). */
   stashOutcome: z.object({applied: z.boolean(), kept: z.boolean(), conflicts: z.array(path)}).optional(),
   /** The reflog of HEAD: a page of entries, newest first, and whether older ones follow. */
-  reflog: z.object({entries: z.array(reflogRow), more: z.boolean()}).optional(),
+  reflog: z.object({entries: z.array(reflogRow), more: z.boolean(),
+    /** The log was read only in part (a size or count cap): older entries exist that this list does not have. */
+    truncated: z.boolean().optional()}).optional(),
   /** What a reset would do: nothing is written by it. */
   resetPreview: z.object({
     mode: resetMode, head: revision, target: revision, targetSubject: z.string().max(1000), upstream: z.string().nullable(),
@@ -165,6 +167,8 @@ export const gitResult = z.object({
     affected: pathList.extend({kind: z.enum(["lost", "blocked", "unstaged"])}),
     /** Untracked or ignored files a hard or keep reset would write over: it is refused while there are any. */
     inTheWay: pathList,
+    /** Hard and keep: tracked files marked assume-unchanged whose local changes Git does not show (counted in `affected`), and those marked skip-worktree, which a reset leaves as they are. */
+    hidden: pathList.optional(), kept: pathList.optional(),
     /** The working copy as it is: a hard or keep reset is confirmed with it. */
     state: token,
   }).optional(),

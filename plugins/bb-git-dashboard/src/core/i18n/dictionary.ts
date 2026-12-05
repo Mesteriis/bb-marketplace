@@ -1631,6 +1631,9 @@ export const en = {
   "rl.undo.switch": "Switch back to {name}.",
   "rl.note.reset": "Uncommitted changes that a hard reset threw away cannot be brought back; its commits can.",
   "rl.undone": "Undone. This undo is a new entry in the reflog.",
+  "rs.hidden": "Marked assume-unchanged, so Git does not show their changes (they are thrown away too):",
+  "rs.kept": "Marked skip-worktree: a reset leaves these files as they are:",
+  "rl.truncated": "Only the newest entries were read: the log has older ones.",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -3265,4 +3268,7 @@ export const ru: Record<MessageKey, string> = {
   "rl.undo.switch": "Вернуться на {name}.",
   "rl.note.reset": "Незакоммиченные правки, которые стёр hard-сброс, не вернуть; его коммиты вернуть можно.",
   "rl.undone": "Отменено. Эта отмена — новая запись в reflog.",
+  "rs.hidden": "Помечены assume-unchanged, поэтому Git не показывает их правки (они тоже пропадут):",
+  "rs.kept": "Помечены skip-worktree: сброс оставит эти файлы как есть:",
+  "rl.truncated": "Прочитаны только новейшие записи: в журнале есть более старые.",
 };
