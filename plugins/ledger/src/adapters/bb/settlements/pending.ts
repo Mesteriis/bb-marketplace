@@ -18,8 +18,13 @@ export function pendingCount(db: ImportDatabase) {
 
 /** The warning text, or null when the register agrees with its documents. */
 export function settlementWarning(db: ImportDatabase): string | null {
-  const pending = pendingCount(db);
-  return pending ? warningText(pending) : null;
+  try {
+    const pending = pendingCount(db);
+    return pending ? warningText(pending) : null;
+  } catch {
+    // The consumer's own figures still show: the warning says the register could not be checked.
+    return "Взаиморасчёты не удалось сверить: регистр не прочитан — цифры могут быть неверны.";
+  }
 }
 
 export const warningText = (pending: number) =>

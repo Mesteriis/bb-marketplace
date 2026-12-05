@@ -27,6 +27,16 @@ export function openSettlementTables(db: ImportDatabase) {
   db.exec(settlementTablesDdl);
 }
 
+/** The month invoice a receipt of the earlier reconciliation names; a receipt that is not JSON names none. */
+function receiptIssued(value: unknown): { contractId: string; month: string; version: number } | undefined {
+  try {
+    const parsed = JSON.parse(String(value)) as { issued?: { contractId: string; month: string; version: number } } | null;
+    return parsed && typeof parsed === "object" ? parsed.issued : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A receipt number as the earlier reconciliation stored it: a whole number bound from JavaScript may read as REAL. */
 function receiptNumber(value: unknown) {
   return typeof value === "number" && Number.isInteger(value) ? String(value) : String(value);
@@ -79,7 +89,7 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
       .map(row => [`${String(row.account)}\u0000${String(row.id)}`, legacyUnlink.parse(JSON.parse(String(row.body)))]) : []);
     for (const row of db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number, p.net_minor, p.fee_minor, p.receipt, b.date
       FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id) ORDER BY p.account, p.id`).all()) {
-      const issued = (JSON.parse(String(row.receipt)) as { issued?: { contractId: string; month: string; version: number } }).issued;
+      const issued = receiptIssued(row.receipt);
       const invoiceId = issued ? issuedInvoiceId(issued)
         : importedInvoiceId({ archive: String(row.archive), year: Number(row.year), number: receiptNumber(row.number) });
       if (!byId.has(invoiceId)) continue;
