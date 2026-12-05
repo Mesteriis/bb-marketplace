@@ -180,8 +180,9 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   // The token covers what the preview showed, including the IVA the client's type gives.
   const issueToken = (invoice: ManualInvoice) => sha256(JSON.stringify(["invoice-issue-v2", invoice.id, invoice.revision, invoice.fields,
     lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId))]));
+  // The void's token covers what its preview showed: the rectifications in force and the sum it takes back (tech audit 12).
   const voidToken = (invoice: ManualInvoice, on: string, reason: string) =>
-    sha256(JSON.stringify(["invoice-void-v1", invoice.id, invoice.revision, on, reason.trim()]));
+    sha256(JSON.stringify(["invoice-void-v2", invoice.id, invoice.revision, on, reason.trim(), rectificationsOf(invoice.id).map(row => row.id)]));
 
   /** Payments, fees and offsets still standing on the invoice: a voided invoice must have none. */
   function standingPayments(id: string) {
@@ -241,7 +242,12 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     /** «Выставить счёт из месяца»: a draft with one line of the closed month's calculation; the owner adds lines before issue. */
     draftFromMonth(actor: Actor, requestId: string, contractId: string, month: string, version?: number) {
       const existing = find(requestId);
-      if (existing) return view(existing);
+      if (existing) {
+        // The same request id is the same command: a draft of this contract's month, or a conflict (tech audit 12).
+        const line = existing.fields.lines.find(row => row.calculation)?.calculation;
+        if (existing.fields.contractId === contractId && line?.month === month && (version === undefined || line.version === version)) return view(existing);
+        throw new SettlementError("conflict", "Этот запрос уже создал другой черновик.");
+      }
       if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_billing_versions'").get()) {
         throw new SettlementError("not_found", "Месяц не закрыт: расчёта нет.");
       }
@@ -358,7 +364,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         const done = db.prepare(`SELECT body FROM ${invoiceRectificationsTable} WHERE id=?`).get(requestId);
         if (done) {
           const saved = invoiceRectification.parse(JSON.parse(String(done.body)));
-          if (saved.invoiceId === id) return view(required(id));
+          if (saved.invoiceId === id && saved.on === on && saved.reason === reason.trim() && isDeepStrictEqual(saved.lines, lines)) return view(required(id));
           throw new SettlementError("conflict", "Этот запрос уже исправил другой счёт.");
         }
         const invoice = required(id);

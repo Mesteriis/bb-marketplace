@@ -122,7 +122,7 @@ export function openInvoiceDocuments(db: ImportDatabase, now: () => string) {
       const done = tableExists(db, invoiceDocumentsTable) ? db.prepare(`SELECT body FROM ${invoiceDocumentsTable} WHERE id=?`).get(requestId) : undefined;
       if (done) {
         const saved = invoiceDocument.parse(JSON.parse(String(done.body)));
-        if (saved.invoiceId === invoiceId && saved.kind === kind) return saved;
+        if (saved.invoiceId === invoiceId && saved.kind === kind && saved.on === on) return saved;
         throw new SettlementError("conflict", "Этот запрос уже создал другой документ.");
       }
       const planned = this.preview(invoiceId, kind, on);
