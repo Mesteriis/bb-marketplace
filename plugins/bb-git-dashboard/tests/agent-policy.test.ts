@@ -24,7 +24,7 @@ test("an agent is refused every write except stage, hunk and its own commit", ()
 });
 
 test("the new local actions are refused to an agent, even with write permission", () => {
-  const owners = ["stashSave", "stashApply", "stashPop", "stashDrop", "cherryPick", "revert"];
+  const owners = ["stashSave", "stashApply", "stashPop", "stashDrop", "cherryPick", "revert", "branchRename", "branchDelete", "branchCleanupDelete"];
   for (const kind of owners) assert.equal(agentAllows({kind} as GitAction, "write"), false, kind);
-  for (const kind of ["stashList", "stashShow"]) assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
+  for (const kind of ["stashList", "stashShow", "branchCleanup"]) assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
 });
