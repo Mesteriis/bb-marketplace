@@ -51,12 +51,72 @@ test("печать: счёт DEAL/2026/1 с реквизитами, исправ
   assert.equal(Number((bb.storage.database() as unknown as ImportDatabase).prepare("SELECT count(*) AS n FROM ledger_invoice_prints").get()?.n), 4);
 });
 
-test("печать: имя клиента со знаком, которого нет в шрифте, — отказ с названием знака; счёт выпущен, файл не сохранён", async t => {
+const pdfOf = async (call: any, id: string) => text(await call("invoices.print", { id }));
+
+test("режим «по клиенту» на печати — во что он разрешается: ЕС B2B — инверсия и NIF-IVA, вне ЕС — ст. 69 LIVA, Испания — ставка и квота", async t => {
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
-  const { call, bb } = stand;
-  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Cliente 漢", country: "DE", taxId: "DE999999999",
-    taxKind: "eu_business" });
-  const invoice = await stand.issue("2026-12-01", [{ description: "Consultoría", minor: "10000", vat: "eu_b2b" }]);
-  await assert.rejects(call("invoices.print", { id: invoice.id }), { message: /В документе есть знаки, которые нельзя напечатать: «漢» \(U\+6F22\)\./u });
-  assert.equal(Number((bb.storage.database() as unknown as ImportDatabase).prepare("SELECT count(*) AS n FROM ledger_invoice_prints").get()?.n), 0);
+  const { call } = stand;
+  const client = (row: object) => call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент",
+    address: "Musterstraße 1, 10115 Berlin", ...row });
+  const eu = await stand.issue("2026-12-01", [{ description: "Consultoría", minor: "10000" }]);
+  const euText = await pdfOf(call, eu.id);
+  for (const line of ["NIF/VAT: DE999999999 (DE)", "Base imponible: 100,00 EUR", "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE"]) assert.ok(shown(euText, line), line);
+  await client({ country: "US", taxId: "98-7654321", taxKind: "non_eu_business", address: "1 Main Street, Springfield" });
+  const outside = await stand.issue("2026-12-02", [{ description: "Consultoría", minor: "10000" }]);
+  assert.ok(shown(await pdfOf(call, outside.id), "Operación no sujeta al IVA español: art. 69 Ley 37/1992 (lugar de realización del servicio)"));
+  await client({ country: "ES", taxId: "B00000000", taxKind: "es_business", address: "Calle Real 1, 46001 València" });
+  const domestic = await stand.issue("2026-12-03", [{ description: "Consultoría", minor: "10000" }]);
+  const domesticText = await pdfOf(call, domestic.id);
+  for (const line of ["IVA 21 %: 21,00 EUR", "Total factura: 121,00 EUR"]) assert.ok(shown(domesticText, line), line);
+  assert.ok(!domesticText.some(line => line.includes("Sin IVA español")));
+});
+
+test("выпуск отклоняется: нет адресов сторон, NIF эмитента, режим «по клиенту» не определяется — с указанием, что заполнить", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  await call("registry.update", { kind: "business", id: "biz", name: "Синтетический предприниматель" });
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент" });
+  await assert.rejects(stand.issue("2026-12-01", [{ description: "Работы", minor: "10000" }]), { code: "invalid",
+    message: "Счёт нельзя выпустить — заполните в реестре: адрес предпринимателя «Синтетический предприниматель» (ст. 6.1.e RD 1619/2012); "
+      + "NIF предпринимателя «Синтетический предприниматель» (ст. 6.1.d); адрес клиента «Синтетический клиент» (ст. 6.1.e); "
+      + "страну или вид налогоплательщика клиента «Синтетический клиент» — без них режим IVA «по клиенту» не определяется." });
+  await call("registry.update", { kind: "business", id: "biz", name: "Синтетический предприниматель", taxId: "X1234567L", address: "Calle Falsa 1, València" });
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", address: "Musterstraße 1, Berlin" });
+  await assert.rejects(stand.issue("2026-12-01", [{ description: "Работы", minor: "10000", vat: "eu_b2b" }]), { code: "invalid",
+    message: "Счёт нельзя выпустить — заполните в реестре: NIF-IVA клиента «Синтетический клиент» — у строки с инверсией (ст. 6.1.m)." });
+});
+
+test("знаки вне шрифта: предпросмотр выпуска и выпуск отклоняются по строкам, примечанию и реестру — «漢» и эмодзи", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  await assert.rejects(stand.issue("2026-12-01", [{ description: "Работы 漢 🙂", minor: "10000" }]), { code: "invalid",
+    message: "В документе есть знаки, которые нельзя напечатать: «漢» (U+6F22), «🙂» (U+1F642)." });
+  await assert.rejects(stand.issue("2026-12-01", [{ description: "Работы", minor: "10000" }], { note: "Спасибо 🙂" }), { code: "invalid",
+    message: "В документе есть знаки, которые нельзя напечатать: «🙂» (U+1F642)." });
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Клиент 漢", country: "DE", taxId: "DE999999999",
+    taxKind: "eu_business", address: "Musterstraße 1, Berlin" });
+  // The parties come from the registry too: the client's name with a character outside the font.
+  await assert.rejects(stand.issue("2026-12-01", [{ description: "Работы", minor: "10000" }]), { code: "invalid",
+    message: "В документе есть знаки, которые нельзя напечатать: «漢» (U+6F22)." });
+  assert.deepEqual((await call("invoices.list", { contractId: "deal" })).filter((row: any) => row.state === "issued"), []);
+});
+
+test("исправительный счёт печатает по строкам базу, ставку и квоту исправления; полное аннулирование — остатки строк", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  const invoice = await stand.issue("2026-12-01", [{ description: "Soporte local", minor: "50000", vat: "domestic" },
+    { description: "Consultoría", minor: "30000", vat: "eu_b2b" }]);
+  const id = invoice.id.slice("manual:".length);
+  const input = { id, on: "2026-12-21", reason: "Descuento", lines: [{ index: 0, minor: "-10000" }, { index: 1, minor: "-5000" }] };
+  const card = await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
+  assert.deepEqual(await pdfOf(call, card.rectifications[0].id).then(lines => lines.slice(lines.indexOf("Rectificación:"))), [
+    "Rectificación:", "- Soporte local", "Base imponible: -100,00 EUR", "IVA 21 %: -21,00 EUR",
+    "- Consultoría", "Base imponible: -50,00 EUR", "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE",
+    "Base imponible de la rectificación: -150,00 EUR", "Cuota de IVA de la rectificación: -21,00 EUR", "Importe de la rectificación: -171,00 EUR"]);
+  const voiding = { id, on: "2026-12-21", reason: "Anulación" };
+  const voided = await call("invoices.void", { requestId: randomUUID(), ...voiding, confirmation: (await call("invoices.previewVoid", voiding)).token });
+  assert.deepEqual(await pdfOf(call, voided.voided.id).then(lines => lines.slice(lines.indexOf("Rectificación:"))), [
+    "Rectificación:", "- Anulación total de la factura rectificada", "- Soporte local", "Base imponible: -400,00 EUR", "IVA 21 %: -84,00 EUR",
+    "- Consultoría", "Base imponible: -250,00 EUR", "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE",
+    "Base imponible de la rectificación: -650,00 EUR", "Cuota de IVA de la rectificación: -84,00 EUR", "Importe de la rectificación: -734,00 EUR"]);
 });

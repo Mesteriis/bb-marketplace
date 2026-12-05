@@ -43,7 +43,7 @@ test("печатные формы: первая страница каждой о
   // The time report and the compensation annex: the same forms and generator on the invoice's view, synthetic contents.
   const view = readInvoiceCatalog(bb.storage.database() as unknown as ImportDatabase).invoices.find(row => row.id === invoice.id)!;
   const parties = { issuer: { name: "Synthetic Autónomo", taxId: "X1234567L", address: "València", country: "ES" },
-    recipient: { name: "ООО «Синтетические решения»", taxId: "DE999999999", address: "Berlin", country: "DE" } };
+    recipient: { name: "ООО «Синтетические решения»", taxId: "DE999999999", address: "Berlin", country: "DE" }, treatment: "eu_b2b" as const };
   files.push(["informe-tiempo", documentPdf(documentForm(view, { number: "DEAL/2026/1/3", kind: "time_report", on: "2026-12-21", content: {
     month: "2026-11", version: 2, calculation: { lines: [{ projectId: "alpha-proyecto-señal", rates: [{ seconds: 151200, rate: { minor: "4500", currency: "EUR" } }] },
       { projectId: "beta", rates: [{ seconds: 36000, rate: { minor: "5000", currency: "EUR" } }] }] } } }, parties))]);

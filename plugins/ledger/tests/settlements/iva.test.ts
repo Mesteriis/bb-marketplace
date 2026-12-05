@@ -6,7 +6,8 @@ import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
 import { settlementStand } from "./fixture.ts";
 import { legacyArchive, seedLegacy } from "./legacy-seed.ts";
 
-const spanish = { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999", taxKind: "es_business" };
+const spanish = { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999", taxKind: "es_business",
+  address: "Calle Sintética 2, 46002 València" };
 
 async function spanishStand(t: TestContext, receipts: { id: string; date: string; amount: string }[]) {
   const stand = await settlementStand(t, receipts, "2026-12-21T10:00:00Z");

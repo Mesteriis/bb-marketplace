@@ -262,6 +262,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       if (invoice.state !== "draft") throw new SettlementError("conflict", "Счёт уже выпущен.");
       validate(invoice.fields, id);
       requireCurrentCalculation(invoice.fields);
+      prints.requireIssuable(view(invoice));
       return { invoice: view(invoice), token: issueToken(invoice) };
     },
     issue(actor: Actor, id: string, token: string) {
@@ -272,6 +273,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         requireReconciled(db, { clientId: invoice.fields.clientId, contractId: invoice.fields.contractId }, now());
         validate(invoice.fields, id);
         requireCurrentCalculation(invoice.fields);
+        prints.requireIssuable(view(invoice));
         // The number is given here, in the issue's transaction, from the series' counter: a draft takes none.
         const year = Number(invoice.fields.issuedOn.slice(0, 4));
         requireIssueDay(invoice.fields.contractId, invoice.fields.issuedOn);

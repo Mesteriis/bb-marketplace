@@ -1,11 +1,12 @@
 // The printed PDF of an issued invoice, a rectifying invoice and a document at an invoice (K1c): made once, when the
 // record is written (or on the first print of a record written before), kept with its checksum; a print again gives the
 // same file. Forms: core/invoices/forms.ts; the PDF: billing/pdf.ts with the embedded DejaVu Sans subset.
-import { documentForm, invoiceForm, rectificationForm, type FormParties, type Party } from "../../../core/invoices/forms.ts";
+import { documentForm, invoiceForm, lineRegime, rectificationForm, type FormParties, type Party } from "../../../core/invoices/forms.ts";
+import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import { invoiceDocument, invoiceRectification, invoiceVoid, type InvoiceView } from "../../../core/invoices/model.ts";
 import { formatInvoiceNumber, parseInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
-import { documentPdf, UnprintableError } from "../billing/pdf.ts";
+import { documentPdf, requirePrintable, UnprintableError } from "../billing/pdf.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { readInvoiceCatalog } from "./catalog.ts";
@@ -26,7 +27,37 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     const business = record("business", text(client?.businessId));
     const party = (body: Record<string, unknown> | null, fallback: string): Party => ({ name: text(body?.legalName) ?? text(body?.name) ?? fallback,
       taxId: text(body?.taxId), address: text(body?.address), country: text(body?.country) });
-    return { issuer: party(business, "—"), recipient: party(client, "—") };
+    const treatment = clientTreatment({ id: invoice.clientId ?? "", name: "", country: text(client?.country) ?? undefined,
+      taxId: text(client?.taxId) ?? undefined, taxKind: (text(client?.taxKind) ?? undefined) as VatClient["taxKind"] }).kind;
+    return { issuer: party(business, "—"), recipient: party(client, "—"), treatment };
+  }
+
+  /**
+   * Before an issue (its preview and the issue itself): the invoice can be printed as the law asks — the parties'
+   * addresses and the issuer's NIF (RD 1619/2012 art. 6.1.d, 6.1.e), the recipient's NIF-IVA on a reverse-charge line
+   * (6.1.m), a regime «по клиенту» that resolves for the recipient — and every printed character is in the font.
+   */
+  function requireIssuable(invoice: InvoiceView) {
+    const forms = parties(invoice);
+    const client = record("client", invoice.clientId);
+    const business = record("business", text(client?.businessId));
+    const named = (body: Record<string, unknown> | null) => text(body?.legalName) ?? text(body?.name) ?? "—";
+    const missing: string[] = [];
+    if (!text(business?.address)) missing.push(`адрес предпринимателя «${named(business)}» (ст. 6.1.e RD 1619/2012)`);
+    if (!text(business?.taxId)) missing.push(`NIF предпринимателя «${named(business)}» (ст. 6.1.d)`);
+    if (!text(client?.address)) missing.push(`адрес клиента «${named(client)}» (ст. 6.1.e)`);
+    const regimes = invoice.lines.map(line => lineRegime(line, forms.treatment));
+    if (regimes.includes("eu_b2b") && !text(client?.taxId)) missing.push(`NIF-IVA клиента «${named(client)}» — у строки с инверсией (ст. 6.1.m)`);
+    if (regimes.includes("unknown")) {
+      missing.push(`страну или вид налогоплательщика клиента «${named(client)}» — без них режим IVA «по клиенту» не определяется`);
+    }
+    if (missing.length) throw new SettlementError("invalid", `Счёт нельзя выпустить — заполните в реестре: ${missing.join("; ")}.`);
+    try {
+      requirePrintable(invoiceForm(invoice, forms));
+    } catch (error) {
+      if (error instanceof UnprintableError) throw new SettlementError("invalid", error.message);
+      throw error;
+    }
   }
 
   /** The lines of the record's form and the file's name; null when the id names no printable record. */
@@ -101,7 +132,7 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
   }
 
   return {
-    ensure,
+    ensure, requireIssuable,
     /** Keeps the PDF when the record is printable (a series number); otherwise writes nothing. */
     keep(id: string) {
       try {

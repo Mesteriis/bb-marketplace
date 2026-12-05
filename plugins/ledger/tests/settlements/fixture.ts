@@ -20,8 +20,10 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
   }
   const { id: account } = await call<{ id: string }>("accounts.create", business);
   for (const row of [
-    { kind: "business", id: "biz", name: "Синтетический предприниматель" },
-    { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "DE", taxId: "DE999999999", taxKind: "eu_business" },
+    // K1c: an invoice is issued only with the parties' addresses and the issuer's NIF (RD 1619/2012 art. 6.1.d, 6.1.e).
+    { kind: "business", id: "biz", name: "Синтетический предприниматель", taxId: "X1234567L", address: "Calle Sintética 1, 46001 València" },
+    { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "DE", taxId: "DE999999999", taxKind: "eu_business",
+      address: "Musterstraße 1, 10115 Berlin" },
     { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" } },
   ]) await call("registry.add", row);
   await call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: account });

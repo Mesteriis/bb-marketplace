@@ -97,7 +97,7 @@ test("архив с оплаченным счётом 700,00 перенесён 
   postSettlements(db, "2026-12-05T10:00:00.000Z");
   const archived = `imported:${legacyArchive}:2026:3`;
   await pay("r1", [{ invoiceId: archived, minor: "70000" }]);
-  await call("registry.add", { kind: "client", id: "client2", businessId: "biz", name: "Второй клиент", country: "DE",
+  await call("registry.add", { kind: "client", id: "client2", businessId: "biz", name: "Второй клиент", country: "DE", address: "Beispielweg 2, 10117 Berlin",
     taxId: "DE888888888", taxKind: "eu_business" });
   await call("registry.add", { kind: "contract", id: "deal2", clientId: "client2", reference: "Договор 2", conversion: { kind: "none" } });
   const series = { contractId: "deal2", code: "DEAL2", lastBefore: { year: 2026, n: 0 } };

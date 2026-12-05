@@ -1,11 +1,20 @@
 // Printed forms of the invoice and the documents at it (K1c), as lines of text in Spanish — the language of the
-// documents the autónomo issues. An invoice carries what RD 1619/2012 art. 6 asks for: number and series, date of issue,
-// issuer and recipient (name, NIF/VAT number, address), the description, the base, the IVA rate and quota or the reason
-// for no IVA, the total. A rectifying invoice adds what art. 15 asks for: which invoice it corrects and why.
-import type { InvoiceView } from "./model.ts";
+// documents the autónomo issues. An invoice carries what RD 1619/2012 art. 6 asks for
+// (https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696#a6): number and series, date of issue, issuer and recipient
+// (name, NIF/VAT number, address — 6.1.d, 6.1.e), the description, the base, the IVA rate and the quota apart (6.1.f–h)
+// or the mention why there is none: «inversión del sujeto pasivo» (6.1.m) for an EU business; for a service located
+// outside Spain (no letter of 6.1 names it; art. 2.1 and 2.3.b of the same decree bring non-located operations into
+// invoicing) the place-of-supply rule, art. 69 Ley 37/1992 (https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740#a69).
+// A rectifying invoice (art. 15, https://www.boe.es/buscar/act.php?id=BOE-A-2012-14696#a15) names the invoice it
+// corrects (15.4) and states the correction itself — base, rate and quota line by line, whatever the sign (15.5).
+import { vatOf, type InvoiceView, type VatRate } from "./model.ts";
 
 export type Party = { name: string; taxId: string | null; address: string | null; country: string | null };
-export type FormParties = { issuer: Party; recipient: Party };
+/**
+ * `treatment` — what a line «по клиенту» resolves to for this recipient (core/spain-tax/clients.ts); `unknown` is
+ * never printed: the issue is refused before (invoices/prints.ts).
+ */
+export type FormParties = { issuer: Party; recipient: Party; treatment: "domestic" | "eu_b2b" | "non_eu" | "unknown" };
 
 const places = (currency: string) => currency === "JPY" ? 0 : 2;
 export function money(minor: string, currency: string) {
@@ -21,18 +30,32 @@ const party = (title: string, value: Party) => [
   ...value.address ? [`  Domicilio: ${value.address}`] : [],
 ];
 
-/** Why a line carries no Spanish IVA, as the invoice must say (art. 6.1.j RD 1619/2012). */
-const noVatReason: Record<string, string> = {
+/** Why a line carries no Spanish IVA, as the invoice must say (RD 1619/2012 art. 6.1.m; art. 69 Ley 37/1992). */
+export const noVatReason = {
   eu_b2b: "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE",
-  non_eu: "Operación no sujeta: art. 69 LIVA",
-  client: "Sin IVA español",
-};
+  non_eu: "Operación no sujeta al IVA español: art. 69 Ley 37/1992 (lugar de realización del servicio)",
+} as const;
 
-function lineRows(invoice: InvoiceView) {
+/** The regime a line prints under: its own, or for «по клиенту» what it resolves to for the recipient. */
+export function lineRegime(line: { vat: string; rate?: string | null }, treatment: FormParties["treatment"]) {
+  if (line.rate) return "domestic" as const;
+  const regime = line.vat === "client" ? treatment : line.vat;
+  return regime === "eu_b2b" || regime === "non_eu" ? regime : "unknown" as const;
+}
+
+/** The IVA row of a line: the rate and quota, or the mention why there is no Spanish IVA. */
+function vatRow(line: { vat: string; rate?: string | null }, quota: string | null, currency: string, treatment: FormParties["treatment"]) {
+  const regime = lineRegime(line, treatment);
+  if (regime === "domestic") return `  IVA ${line.rate} %: ${money(quota ?? "0", currency)}`;
+  if (regime === "unknown") throw new Error("Режим IVA строки не определён: выпуск должен был отказать.");
+  return `  ${noVatReason[regime]}`;
+}
+
+function lineRows(invoice: InvoiceView, parties: FormParties) {
   return invoice.lines.flatMap(line => [
     `- ${line.description}`,
     `  Base imponible: ${money(line.minor, invoice.currency)}`,
-    line.rate ? `  IVA ${line.rate} %: ${money(line.vatMinor ?? "0", invoice.currency)}` : `  ${noVatReason[line.vat] ?? noVatReason.client}`,
+    vatRow(line, line.vatMinor ?? null, invoice.currency, parties.treatment),
   ]);
 }
 
@@ -48,7 +71,7 @@ export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
     ...party("Destinatario", parties.recipient),
     "",
     "Conceptos:",
-    ...lineRows(invoice),
+    ...lineRows(invoice, parties),
     "",
     `Base imponible total: ${money(base, invoice.currency)}`,
     `Cuota de IVA: ${money((BigInt(invoice.totalMinor) - BigInt(base)).toString(), invoice.currency)}`,
@@ -57,9 +80,26 @@ export function invoiceForm(invoice: InvoiceView, parties: FormParties) {
   ];
 }
 
-/** A rectifying invoice: its number in the R series, the invoice it corrects (number and date), the reason, the amounts. */
+/**
+ * A rectifying invoice: its number in the R series, the invoice it corrects (number and date), the reason, and line by
+ * line the corrected base with its rate and quota (or the mention without IVA); a whole void corrects what each line
+ * has left after the earlier rectifications.
+ */
 export function rectificationForm(invoice: InvoiceView, rectification: { reference: string; on: string; reason: string; amountMinor: string;
   lines: readonly { index: number; minor: string }[] | null }, parties: FormParties) {
+  const left = (index: number) => BigInt(invoice.lines[index]?.minor ?? "0") + (invoice.rectifications ?? [])
+    .flatMap(row => row.lines ?? []).filter(row => row.index === index).reduce((sum, row) => sum + BigInt(row.minor), 0n);
+  const lines = rectification.lines ?? invoice.lines.map((_, index) => ({ index, minor: (-left(index)).toString() })).filter(row => row.minor !== "0");
+  let base = 0n;
+  let quota = 0n;
+  const rows = lines.flatMap(line => {
+    const source = invoice.lines[line.index];
+    const lineQuota = source?.rate ? vatOf(line.minor, source.rate as VatRate) : null;
+    base += BigInt(line.minor);
+    quota += BigInt(lineQuota ?? "0");
+    return [`- ${source?.description ?? `Línea ${line.index + 1}`}`, `  Base imponible: ${money(line.minor, invoice.currency)}`,
+      vatRow(source ?? { vat: "client" }, lineQuota, invoice.currency, parties.treatment)];
+  });
   return [
     "FACTURA RECTIFICATIVA",
     `Número: ${rectification.reference}`,
@@ -71,14 +111,11 @@ export function rectificationForm(invoice: InvoiceView, rectification: { referen
     ...party("Destinatario", parties.recipient),
     "",
     "Rectificación:",
-    ...rectification.lines === null
-      ? ["- Anulación total de la factura rectificada"]
-      : rectification.lines.flatMap(line => {
-        const source = invoice.lines[line.index];
-        return [`- ${source?.description ?? `Línea ${line.index + 1}`}`, `  Base imponible: ${money(line.minor, invoice.currency)}`,
-          source?.rate ? `  IVA ${source.rate} %` : `  ${noVatReason[source?.vat ?? "client"] ?? noVatReason.client}`];
-      }),
+    ...rectification.lines === null ? ["- Anulación total de la factura rectificada"] : [],
+    ...rows,
     "",
+    `Base imponible de la rectificación: ${money(base.toString(), invoice.currency)}`,
+    `Cuota de IVA de la rectificación: ${money(quota.toString(), invoice.currency)}`,
     `Importe de la rectificación: ${money(rectification.amountMinor, invoice.currency)}`,
   ];
 }

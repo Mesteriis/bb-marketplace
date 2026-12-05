@@ -230,8 +230,9 @@ test("импорт MacTower поверх выпущенного в Ledger счё
   const { rpc, unlock } = await startLedger(t, directory);
   const token = await unlock();
   for (const row of [
-    { kind: "business", id: "biz", name: "Синтетический предприниматель" },
-    { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент" },
+    { kind: "business", id: "biz", name: "Синтетический предприниматель", taxId: "X1234567L", address: "Calle Sintética 1, 46001 València" },
+    { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "US", taxId: "98-7654321", taxKind: "non_eu_business",
+      address: "1 Main Street, Springfield" },
     { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, importedArchive: "test-archive" },
   ]) await rpc("registry.add", { token, ...row });
   await rpc("registry.setSettlement", { token, clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: "bank" });
