@@ -12,7 +12,12 @@ import { Disclosure } from "../kit/disclosure.tsx";
 import { Field } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
+import { consolidatedText } from "../../core/radar/sources.ts";
 import { effectText, endDay, finalDraft, momentText, roleText, ruleDraft, topicLabels } from "./model.ts";
+
+/** The temporary version a final one replaces: the active provisional one with the highest priority. */
+const temporaryOf = (view: FindingView) => view.versions.filter(row => row.state === "active" && row.role === "provisional")
+  .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))[0] ?? { unitLimitMinor: null, annualCapMinor: null, priority: null };
 import "../irpf/irpf.css";
 
 export type Decision = "acknowledge" | "dismiss" | "snooze" | "needs_code_change";
@@ -56,8 +61,8 @@ export function FindingCard({ view, catalog, actions }: { view: FindingView; cat
       <div><dt>Влияние</dt><dd>{finding.impact.text}{view.moneyShown && finding.impact.minor !== null
         ? <> · <span className="ledger-radar-amount">{amount(finding.impact.minor, "EUR")}</span></> : null}</dd></div>
       <div><dt>Правила Ledger</dt><dd>{finding.impact.rules.length ? finding.impact.rules.map(id => catalog.get(id) ?? id).join("; ") : "—"}</dd></div>
-      {finding.versions.length > 0 && <div><dt>Версии правила</dt><dd>{finding.versions.map(row => `${roleText[row.role]}${row.ended
-        ? `, окончена по ${formatDay(row.ended.until)}` : ""} · ${momentText(row.at)}`).join("; ")}</dd></div>}
+      {view.versions.length > 0 && <div><dt>Версии правила</dt><dd>{view.versions.map(row => `${roleText[row.role]}${row.state === "ended"
+        ? `, окончена по ${formatDay(row.until ?? "")}` : row.state === "removed" ? ", убрана владельцем" : ""} · ${momentText(row.at)}`).join("; ")}</dd></div>}
       {view.state !== "verified" && last && <div><dt>Решение</dt><dd>{decisionText[last.state]}{last.until ? ` до ${formatDay(last.until)}` : ""}
         {" "}· {momentText(last.at)}</dd></div>}
     </dl>
@@ -72,6 +77,7 @@ export function FindingCard({ view, catalog, actions }: { view: FindingView; cat
           const verdict = verdictOf(source.url);
           return <li key={source.url}>
             <a href={source.url} target="_blank" rel="noreferrer noopener">{source.authority} · {source.publicationId}</a>
+            {consolidatedText(source.url) && <span className="ledger-radar-muted"> · консолидированный текст: что меняется</span>}
             <span className="ledger-radar-muted"> · {formatDay(source.publishedOn)}</span>
             <blockquote>{source.quote}</blockquote>
             <p className="ledger-radar-muted">{verdict ? `Проверяющий: ${verdict.opened ? "открыл" : "не открыл"}, ${verdict.confirms
@@ -96,7 +102,7 @@ export function FindingCard({ view, catalog, actions }: { view: FindingView; cat
       <Button disabled={action.busy || !until} onClick={() => run("snooze", until ?? null)}>Отложить</Button>
     </div>}
     {open && ruleForms.has(open) && <div className="ledger-irpf"><RuleForm key={open}
-      start={open === "finalize_rule_version" ? finalDraft(finding) : ruleDraft(finding)} previewOnly={open === "assess_impact"}
+      start={open === "finalize_rule_version" ? finalDraft(finding, temporaryOf(view)) : ruleDraft(finding)} previewOnly={open === "assess_impact"}
       label={open === "assess_impact" ? `Влияние: ${finding.title}` : open === "finalize_rule_version"
         ? `Окончательная версия порога: ${finding.title}` : `Версия порога из находки: ${finding.title}`}
       previewRule={async rule => {

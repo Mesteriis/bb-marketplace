@@ -40,3 +40,12 @@ test("тексты: действие нормы и строка прогона",
 test("суммы не переносятся внутри числа", () => {
   assert.equal(unbroken("60 000 € — 22,5 %; 300 000 € — 24,5 %"), "60\u00a0000\u00a0€ — 22,5\u00a0%; 300\u00a0000\u00a0€ — 24,5\u00a0%");
 });
+
+test("окончательная версия: суммы временной, приоритет на единицу выше, источник — публикация convalidación", async () => {
+  const { finalDraft } = await import("../../src/ui/radar/model.ts");
+  const convalidation = { ...source, url: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-90020", publicationId: "BOE-A-2027-90020" };
+  const confirmed = finding({ sources: [source, convalidation], legal: { ...finding().legal, source: convalidation.url } });
+  assert.deepEqual(finalDraft(confirmed, { unitLimitMinor: "60000", annualCapMinor: "2500000", priority: 3 }), { scope: "period", from: null,
+    until: null, fromYear: "2027", untilYear: "", source: "Радар: BOE-A-2027-90020 https://www.boe.es/diario_boe/txt.php?id=BOE-A-2027-90020",
+    basis: "convalidación: заменяет временную версию; BOE-A-2027-90020", priority: "4", unit: "600,00", cap: "25000,00" });
+});

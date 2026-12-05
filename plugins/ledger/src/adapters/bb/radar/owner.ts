@@ -48,12 +48,24 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
   const { store } = deps;
   const today = () => madridDay(deps.now());
 
+  /** The finding's versions against the thresholds in force: one the owner removed in «IRPF» no longer counts. */
+  function versionsOf(finding: Finding) {
+    const stored = new Map(deps.thresholds.versions().map(row => [row.id, row]));
+    return finding.versions.map(row => {
+      const rule = stored.get(row.versionId);
+      const state = !rule ? "removed" as const : row.ended ? "ended" as const : "active" as const;
+      return { versionId: row.versionId, role: row.role, state, at: row.at, until: rule?.until ?? row.ended?.until ?? null,
+        unitLimitMinor: rule?.unitLimitMinor ?? null, annualCapMinor: rule?.annualCapMinor ?? null, priority: rule?.priority ?? null };
+    });
+  }
+
   function view(finding: Finding): FindingView {
     const path = rulePathOf(finding.impact.rules);
-    const own = ownerView(finding, path, today());
+    const versions = versionsOf(finding);
+    const own = ownerView(finding, path, today(), versions.filter(row => row.state === "active").map(row => row.role));
     const verdicts = store.proposals().filter(row => row.findingId === finding.id && row.state !== "proposed")
       .map(row => ({ proposalId: row.id, state: row.state, legal: row.finding.legal.status, at: row.at, verdict: row.verdict }));
-    return { finding, ...own, path, rule: versionedRuleOf(finding.impact.rules), legalText: legalText(finding.legal), verdicts };
+    return { finding, ...own, path, rule: versionedRuleOf(finding.impact.rules), legalText: legalText(finding.legal), verdicts, versions };
   }
 
   function found(id: string) {
@@ -75,7 +87,11 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
       deps.thresholds.closedThrough()])).digest("hex");
   }
 
-  const active = (finding: Finding) => finding.versions.filter(row => !row.ended);
+  /** Versions made from the finding that still act in the thresholds: not ended, not removed by the owner. */
+  const active = (finding: Finding) => {
+    const stored = new Set(deps.thresholds.versions().map(row => row.id));
+    return finding.versions.filter(row => !row.ended && stored.has(row.versionId));
+  };
 
   /** A version from a finding: a versioned rule, a status that allows it, and the finding's own publication — by its exact
    * identifier — as its basis. */
@@ -173,7 +189,8 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
       if (finding.legal.status !== "repealed_or_replaced") throw new RadarError("invalid", "Окончание версии — только по отменённой или заменённой норме.");
       const ids = active(finding).map(row => row.versionId);
       if (!ids.length) {
-        if (finding.versions.length && finding.versions.every(row => row.ended?.until === until)) return { finding: view(finding), changed: false };
+        const ended = finding.versions.filter(row => row.ended);
+        if (ended.length && ended.every(row => row.ended?.until === until)) return { finding: view(finding), changed: false };
         throw new RadarError("invalid", "По этой находке нет действующих версий правила.");
       }
       if (token !== confirmation("end", finding, until)) throw new RadarError("invalid", stale);

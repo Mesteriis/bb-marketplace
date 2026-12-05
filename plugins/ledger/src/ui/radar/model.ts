@@ -8,7 +8,7 @@ export const topicLabels: Record<LawTopic, string> = { irpf: "IRPF", iva: "IVA",
 
 export const statusText: Record<RadarRun["status"], string> = { researching: "ищет", verifying: "проверка", done: "готово",
   no_result: "нет результата", no_source_access: "нет доступа к источникам", failed: "сбой", expired: "истёк срок",
-  not_configured: "не настроен проект" };
+  not_configured: "не настроен проект", skipped: "пропущен" };
 
 export const weekdayLabels = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"];
 
@@ -34,16 +34,25 @@ export function runLine(run: Pick<RadarRun, "startedAt" | "trigger" | "status" |
 }
 
 export type RuleDraft = { scope: "date" | "period"; from: string | null; until: string | null; fromYear: string; untilYear: string;
-  source: string; basis: string; priority?: string };
+  source: string; basis: string; priority?: string; unit?: string; cap?: string };
 
 /** The last day of the finding's versions after a repeal: the day before it, or the tax period before the first one the
  * repeal acts on. */
 export const endDay = (finding: Finding) => finding.effect.scope === "period"
   ? `${Number(finding.effect.from.slice(0, 4)) - 1}-12-31` : dayBefore(finding.legal.since);
 
-/** The final version after convalidación: the finding's basis without the mark, a priority above the temporary one. */
-export const finalDraft = (finding: Finding): RuleDraft => ({ ...ruleDraft(finding), priority: "2",
-  basis: `convalidación: заменяет временную версию; ${finding.sources.at(-1)!.publicationId}`.slice(0, 500) });
+const euroText = (minor: string) => `${minor.slice(0, -2) || "0"},${minor.slice(-2).padStart(2, "0")}`;
+
+/** The final version after convalidación: the temporary version's sums, a priority one above it, and as its source the
+ * publication of the convalidación (the source of the last legal status) without the mark. */
+export function finalDraft(finding: Finding, temporary: { unitLimitMinor: string | null; annualCapMinor: string | null; priority: number | null }): RuleDraft {
+  const confirmation = finding.sources.find(row => row.url === finding.legal.source) ?? finding.sources.at(-1)!;
+  return { ...ruleDraft(finding), source: `Радар: ${confirmation.publicationId} ${confirmation.url}`.slice(0, 500),
+    basis: `convalidación: заменяет временную версию; ${confirmation.publicationId}`.slice(0, 500),
+    priority: String((temporary.priority ?? 0) + 1),
+    ...temporary.unitLimitMinor ? { unit: euroText(temporary.unitLimitMinor) } : {},
+    ...temporary.annualCapMinor ? { cap: euroText(temporary.annualCapMinor) } : {} };
+}
 
 export const roleText = { created: "создана", provisional: "временная", final: "окончательная" } as const;
 

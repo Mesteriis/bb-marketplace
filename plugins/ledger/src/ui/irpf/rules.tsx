@@ -72,7 +72,7 @@ function RemoveRule({ id, from, remove }: { id: string; from: string; remove(id:
 
 /** What a form may start with: «Фискальный радар» fills it from a finding (its effect and publication as the basis). */
 export type RuleFormStart = { scope: "date" | "period"; from: string | null; until: string | null; fromYear: string; untilYear: string;
-  source: string; basis: string; priority?: string };
+  source: string; basis: string; priority?: string; unit?: string; cap?: string };
 
 /** A new threshold version: preview first, saved only by the second button. `previewOnly` — the impact of a norm not in
  * force yet: no saving. */
@@ -85,8 +85,8 @@ export function RuleForm({ previewRule, saveRule, done, start, label = "Нова
   const [fromYear, setFromYear] = useState(start?.fromYear ?? "");
   const [untilYear, setUntilYear] = useState(start?.untilYear ?? "");
   const [applied, setApplied] = useState("");
-  const [unit, setUnit] = useState("");
-  const [cap, setCap] = useState("25 000");
+  const [unit, setUnit] = useState(start?.unit ?? "");
+  const [cap, setCap] = useState(start?.cap ?? "25 000");
   const [priority, setPriority] = useState(start?.priority ?? "1");
   const [basis, setBasis] = useState(start?.basis ?? "");
   const [groups, setGroups] = useState<readonly AssetGroup[]>([]);

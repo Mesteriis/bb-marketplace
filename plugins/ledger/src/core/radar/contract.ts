@@ -44,7 +44,8 @@ export const defaultRadarSettings: RadarSettings = { projectId: null, providerId
   verifierModel: "claude-opus-5-5", weekday: 1, hour: 7, urgentDays: 21, requestTtlMinutes: 120, domains: [] };
 
 /** `not_configured` — the schedule came, but no BB project is chosen for the agents' threads. */
-export const runStatus = z.enum(["researching", "verifying", "done", "no_result", "no_source_access", "failed", "expired", "not_configured"]);
+/** `skipped` — the schedule came while another run was going. */
+export const runStatus = z.enum(["researching", "verifying", "done", "no_result", "no_source_access", "failed", "expired", "not_configured", "skipped"]);
 export type RunStatus = z.output<typeof runStatus>;
 const agentRequest = z.strictObject({
   requestId, projectId: z.string().min(1).max(256), threadId: z.string().min(1).max(256).nullable(), model: z.string(),
@@ -73,6 +74,10 @@ const action = z.enum(["acknowledge", "assess_impact", "create_rule_version", "f
 export const findingView = z.strictObject({
   finding, queued: z.boolean(), state: finding.shape.state, mode: z.string(), moneyShown: z.boolean(), actions: action.array(),
   path: z.enum(["versioned", "code", "info"]), rule: z.string().nullable(), legalText: z.string(),
+  /** The finding's versions as the thresholds hold them now: `removed` — the owner removed it in «IRPF». */
+  versions: z.strictObject({ versionId: z.string(), role: z.enum(["created", "provisional", "final"]),
+    state: z.enum(["active", "ended", "removed"]), at: z.iso.datetime(), until: day.nullable(),
+    unitLimitMinor: z.string().nullable(), annualCapMinor: z.string().nullable(), priority: z.int().nullable() }).array(),
   verdicts: z.strictObject({ proposalId: z.string(), state: proposalState, legal: legalStatus, at: z.iso.datetime(), verdict: verdict.nullable() }).array(),
 });
 export type FindingView = z.output<typeof findingView>;

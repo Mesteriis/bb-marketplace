@@ -199,3 +199,59 @@ test("расписание: день недели и час в Europe/Madrid, о
   // Summer time: 07:00 in Madrid is 05:00 UTC.
   assert.equal(watchDue(settings, new Date("2027-07-05T05:10:00Z"), "2027-06-28T05:00:00.000Z"), true);
 });
+
+const lisConsolidated = { url: "https://www.boe.es/buscar/act.php?id=BOE-A-2014-12328", authority: "BOE", publicationId: "BOE-A-2014-12328",
+  publishedOn: "2014-11-28", quote: "Ley 27/2014, del Impuesto sobre Sociedades (texto consolidado)." };
+const change = (id: string, title: string, legal: SubmittedFinding["legal"]) => submitted({ title,
+  sources: [{ ...boeSource, url: `https://www.boe.es/diario_boe/txt.php?id=${id}`, publicationId: id }, lisConsolidated], legal });
+
+test("консолидированный текст закона — не публикация изменения: три изменения LIS с общей ссылкой act.php — три находки", () => {
+  assert.equal(fingerprintOf({ url: lisConsolidated.url }), null);
+  assert.equal(fingerprintOf({ url: "https://www.boe.es/boe/dias/2026/12/24/pdfs/BOE-A-2026-24701.pdf" }), "boe:boe-a-2026-24701");
+  assert.equal(fingerprintOf({ url: "https://www.boe.es/buscar/doc.php?id=BOE-A-2026-24701" }), "boe:boe-a-2026-24701");
+  const result = screenFindings([
+    change("BOE-A-2027-00011", "Изменение A", { status: "in_force", since: "2027-01-01", provisional: false }),
+    change("BOE-A-2027-00012", "Изменение B", { status: "repealed_or_replaced", since: "2027-02-01", provisional: false }),
+    change("BOE-A-2027-00013", "Изменение C", { status: "in_force", since: "2027-03-01", provisional: false }),
+  ], [known({ id: "fa", fingerprints: ["boe:boe-a-2027-00011"], legal: { status: "in_force", provisional: false } })], [], radarDomains);
+  // A is the known one (a duplicate); B and C are their own changes, the shared consolidated link joins nothing.
+  assert.deepEqual(result.duplicates, [0]);
+  assert.deepEqual(result.accepted.map(row => [row.finding.title, row.findingId, row.relation, row.fingerprints, row.finding.sources.length]), [
+    ["Изменение B", null, "new", ["boe:boe-a-2027-00012"], 2], ["Изменение C", null, "new", ["boe:boe-a-2027-00013"], 2]]);
+  // Only the consolidated text: no publication of the change.
+  const only = screenFindings([submitted({ title: "Только act.php", sources: [lisConsolidated] }),
+    submitted({ title: "Законопроект по act.php", sources: [lisConsolidated], legal: { status: "bill", since: "2026-11-02", provisional: false } })],
+  [], [], radarDomains);
+  assert.deepEqual(only.rejected, [
+    { index: 0, title: "Только act.php", reason: "Нужна публикация изменения, а не консолидированный текст закона." },
+    { index: 1, title: "Законопроект по act.php", reason: "Нужна публикация изменения, а не консолидированный текст закона." }]);
+  // A bill rests on the parliament's document.
+  assert.deepEqual(screenFindings([submitted({ sources: [bocgSource, lisConsolidated], legal: { status: "bill", since: "2026-11-02", provisional: false } })],
+    [], [], radarDomains).accepted[0].fingerprints, ["bocg:bocg-15-a-1-1"]);
+});
+
+test("неразбираемая ссылка — отклонённый источник, а не сбой: остальные находки пачки принимаются", () => {
+  assert.equal(allowedSourceUrl("https://www.boe.es/x%E0%A4%A", radarDomains), false);
+  assert.equal(fingerprintOf({ url: "https://www.boe.es/x%E0%A4%A" }), null);
+  const result = screenFindings([submitted({ title: "Кривая", sources: [{ ...boeSource, url: "https://www.boe.es/x%E0%A4%A" }] }), submitted()],
+    [], [], radarDomains);
+  assert.deepEqual([result.rejected.map(row => row.title), result.accepted.map(row => row.finding.title)], [["Кривая"], ["Порог escaso valor 600 €"]]);
+  const ruled = applyVerdict(null, proposal(), { ...confirmed, sources: [{ url: "https://www.boe.es/x%E0%A4%A", opened: true, confirms: true, note: "" }] },
+    radarDomains, "2027-01-12T09:00:00.000Z", "f-new");
+  assert.equal(ruled.proposal.state, "rejected_by_verifier");
+});
+
+test("страница без идентификатора: один отпечаток для www и без, завершающего / и порядка параметров", () => {
+  const prints = ["https://www.agenciatributaria.gob.es/AEAT/irpf.html?b=2&a=1", "https://agenciatributaria.gob.es/AEAT/irpf.html/?a=1&b=2#x",
+    "https://WWW.AgenciaTributaria.gob.es/AEAT/irpf.html?utm_source=x&a=1&b=2"].map(url => fingerprintOf({ url }));
+  assert.deepEqual(prints, Array(3).fill("url:https://agenciatributaria.gob.es/AEAT/irpf.html?a=1&b=2"));
+});
+
+test("версия, убранная владельцем, не держит находку: снова «Создать версию», окончание — только по действующим", () => {
+  const removed = [{ rule: "irpf.low-value", versionId: "v-1", role: "created" as const, at: "2027-01-12T09:00:00.000Z", ended: null }];
+  const inForce = finding({ legal: { ...finding().legal, status: "in_force" }, state: "rule_created", versions: removed });
+  assert.deepEqual(ownerView(inForce, "versioned", "2027-01-31", []).actions, ["create_rule_version", "dismiss", "snooze"]);
+  const repealed = finding({ legal: { ...finding().legal, status: "repealed_or_replaced" }, versions: removed });
+  assert.deepEqual(ownerView(repealed, "versioned", "2027-01-31", []).actions, ["needs_code_change", "dismiss", "snooze"]);
+  assert.deepEqual(ownerView(repealed, "versioned", "2027-01-31").actions, ["end_rule_version", "dismiss", "snooze"]);
+});

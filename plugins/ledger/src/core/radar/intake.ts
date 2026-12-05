@@ -31,10 +31,16 @@ export function screenFindings(batch: readonly SubmittedFinding[], known: readon
     // Sources of a kept finding that are not on an allowed domain: never shown to the owner.
     result.droppedSources += item.sources.length - allowed.length;
     const seen = new Set<string>();
+    const key = (source: { url: string }) => fingerprintOf(source) ?? `link:${canonicalUrl(source.url)}`;
     const sources = allowed.map(source => ({ ...source, url: canonicalUrl(source.url),
       publicationId: publicationOf(source.url)?.id ?? source.publicationId }))
-      .filter(source => !seen.has(fingerprintOf(source)) && Boolean(seen.add(fingerprintOf(source))));
-    const fingerprints = sources.map(fingerprintOf);
+      .filter(source => !seen.has(key(source)) && Boolean(seen.add(key(source))));
+    // Only publications of the change identify it; the consolidated text of the law is «what changes».
+    const fingerprints = sources.flatMap(source => fingerprintOf(source) ?? []);
+    if (!fingerprints.length) {
+      result.rejected.push({ index, title: item.title, reason: "Нужна публикация изменения, а не консолидированный текст закона." });
+      return;
+    }
     const legal = { status: item.legal.status, provisional: item.legal.status === "in_force" && item.legal.provisional };
     const continues = item.continues?.trim().toLowerCase() ?? null;
     const target = known.find(row => (continues !== null && row.fingerprints.includes(continues)) || overlap(row.fingerprints, fingerprints));

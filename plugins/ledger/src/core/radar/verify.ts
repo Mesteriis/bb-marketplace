@@ -12,7 +12,7 @@ export type VerdictOutcome = { proposal: Proposal; finding: Finding | null };
 export function applyVerdict(current: Finding | null, proposal: Proposal, ruling: Verdict, domains: readonly string[], now: string,
   newId: string): VerdictOutcome {
   const backed = ruling.sources.some(source => source.opened && source.confirms && allowedSourceUrl(source.url, domains)
-    && proposal.fingerprints.includes(fingerprintOf(source)));
+    && proposal.fingerprints.includes(fingerprintOf(source) ?? ""));
   if (ruling.verdict !== "confirmed" || !backed) {
     const reason = ruling.verdict === "confirmed" ? "Проверяющий не открыл первоисточник этой находки на разрешённом домене, который её подтверждает."
       : ruling.note || "Отклонено проверяющим.";
@@ -34,8 +34,9 @@ export function applyVerdict(current: Finding | null, proposal: Proposal, ruling
   if (related ? current.legal.status !== legal.status || current.legal.provisional !== legal.provisional : !canTransition(current.legal, legal)) {
     return { proposal: { ...proposal, state: "unverified", verdict: ruling, reason: "Статус находки уже изменился: предложение не применено." }, finding: null };
   }
-  const known = new Set(current.sources.map(fingerprintOf));
-  const sources = [...current.sources, ...submitted.sources.filter(source => !known.has(fingerprintOf(source)))].slice(0, 32);
+  const key = (source: { url: string }) => fingerprintOf(source) ?? `link:${source.url}`;
+  const known = new Set(current.sources.map(key));
+  const sources = [...current.sources, ...submitted.sources.filter(source => !known.has(key(source)))].slice(0, 32);
   const fingerprints = [...new Set([...current.fingerprints, ...proposal.fingerprints])].slice(0, 32);
   const base = { ...current, sources, fingerprints, state: "verified" as const, snoozedUntil: null, version: current.version + 1, updatedAt: now };
   if (related) return { proposal: { ...verified, findingId: current.id }, finding: base };

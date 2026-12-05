@@ -273,18 +273,21 @@ export function createRadarRunner(deps: RunnerDeps) {
     const settings = store.settings();
     const last = store.runs(50).find(run => run.trigger === "schedule")?.startedAt ?? null;
     if (!watchDue(settings, deps.now(), last)) return;
+    // A scheduled run that does not start is said in the journal of runs, never swallowed.
+    const missed = (status: "not_configured" | "skipped", note: string) => {
+      store.putRun({ id: crypto.randomUUID(), trigger: "schedule", startedAt: iso(), finishedAt: iso(), status, researcher: null,
+        verifier: null, counts: { proposed: 0, verified: 0, rejected: 0, duplicates: 0, droppedSources: 0, pushed: 0 }, rejections: [], notes: [note] });
+      store.record("radar", `radar.${status}`, {});
+    };
     if (!settings.projectId) {
-      // The schedule came without a project for the agents' threads: said in the journal of runs, not swallowed.
-      store.putRun({ id: crypto.randomUUID(), trigger: "schedule", startedAt: iso(), finishedAt: iso(), status: "not_configured", researcher: null,
-        verifier: null, counts: { proposed: 0, verified: 0, rejected: 0, duplicates: 0, droppedSources: 0, pushed: 0 }, rejections: [],
-        notes: ["Не настроен проект BB для тредов радара: прогон по расписанию не запущен."] });
-      store.record("radar", "radar.notConfigured", {});
+      missed("not_configured", "Не настроен проект BB для тредов радара: прогон по расписанию не запущен.");
       return;
     }
     try {
       await start("schedule");
     } catch (error) {
       if (!(error instanceof RadarError && error.code === "conflict")) throw error;
+      missed("skipped", "Пропущено: прогон уже идёт.");
     }
   }
 

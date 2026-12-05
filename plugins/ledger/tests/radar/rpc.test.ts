@@ -333,3 +333,72 @@ test("расписание: понедельник 07:00 по Мадриду и�
   assert.equal(radar.spawned.length, 1);
   assert.deepEqual((await radar.call("radar.runs")).runs.map((row: any) => [row.trigger, row.status]), [["schedule", "done"]]);
 });
+
+const lis = { url: "https://www.boe.es/buscar/act.php?id=BOE-A-2014-12328", authority: "BOE", publicationId: "BOE-A-2014-12328",
+  publishedOn: "2014-11-28", quote: "Ley 27/2014 (texto consolidado)." };
+
+test("изменения A, B, C одного закона с общей ссылкой на консолидированный текст — три находки; окончание чужих версий не предлагается", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure();
+  await radar.fullRun([lowValueLaw({ title: "Изменение A", sources: [boe("BOE-A-2026-90001"), lis] })]);
+  const [a] = (await radar.call("radar.findings")).queue;
+  await radar.saveRule(a.finding.id, rule());
+  await radar.fullRun([lowValueLaw({ title: "Изменение B", sources: [boe("BOE-A-2027-90051"), lis],
+    legal: { status: "repealed_or_replaced", since: "2027-06-01", provisional: false } }),
+  lowValueLaw({ title: "Изменение C", sources: [boe("BOE-A-2027-90052"), lis], legal: { status: "in_force", since: "2027-03-01", provisional: false } })]);
+  const { queue, decided } = await radar.call("radar.findings");
+  const all = [...queue, ...decided];
+  assert.deepEqual(all.map((row: any) => [row.finding.title, row.finding.legal.history.length, row.actions]).sort(), [
+    ["Изменение A", 1, ["dismiss", "snooze"]],
+    ["Изменение B", 1, ["needs_code_change", "dismiss", "snooze"]],
+    ["Изменение C", 1, ["create_rule_version", "dismiss", "snooze"]]]);
+  await assert.rejects(radar.call("radar.previewEnd", { id: all.find((row: any) => row.finding.title === "Изменение B").finding.id, until: "2027-12-31" }),
+    /нет действующих версий/u);
+});
+
+test("неразбираемая ссылка не роняет вызов: остальные находки и вердикты принимаются, прогон не висит в проверке", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure();
+  await radar.call("radar.runNow");
+  const bad = "https://www.boe.es/x%E0%A4%A";
+  const answer = await radar.tool("ledger_radar_findings", { requestId: radar.requestOf(0), final: true, findings: [
+    lowValueLaw({ title: "Кривая", sources: [{ ...boe("X"), url: bad }] }), lowValueLaw(), scaleLaw()] }, radar.spawned[0].id);
+  assert.equal(answer, "Принято 2, дублей 0, отклонено 1 (№1 «Кривая»: Нет источника на разрешённом домене.).");
+  const [low, scale] = (await radar.call("radar.runs")).runs[0].proposals;
+  const ruled = await radar.tool("ledger_radar_verdicts", { requestId: radar.requestOf(1), final: true, verdicts: [
+    { proposalId: low.id, verdict: "confirmed", note: "", sources: [{ url: bad, opened: true, confirms: true, note: "" }] },
+    { proposalId: scale.id, verdict: "confirmed", note: "", sources: [{ url: scaleLaw().sources[0].url, opened: true, confirms: true, note: "" }] },
+  ] }, radar.spawned[1].id);
+  assert.equal(ruled, "Подтверждено 1, отклонено 1.");
+  const run = (await radar.call("radar.runs")).runs[0];
+  assert.deepEqual([run.status, run.proposals.map((row: any) => row.state)], ["done", ["rejected_by_verifier", "verified"]]);
+});
+
+test("версия, убранная владельцем в экране порогов: находка показывает «убрана», снова позволяет создать версию, окончание — без «не найдена»", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure();
+  await radar.fullRun([lowValueLaw()]);
+  const [{ finding }] = (await radar.call("radar.findings")).queue;
+  const first = await radar.saveRule(finding.id, rule());
+  assert.deepEqual(await radar.call("irpf.removeRule", { id: first.versionId }), { removed: true });
+  const seen = await radar.call("radar.finding", { id: finding.id });
+  assert.deepEqual([seen.versions.map((row: any) => [row.role, row.state]), seen.actions],
+    [[["created", "removed"]], ["create_rule_version", "dismiss", "snooze"]]);
+  const second = await radar.saveRule(finding.id, rule({ unitLimitMinor: "55000" }));
+  assert.deepEqual(second.finding.versions.map((row: any) => [row.role, row.state]), [["created", "removed"], ["created", "active"]]);
+  await radar.call("irpf.removeRule", { id: second.versionId });
+  await radar.fullRun([repeal()]);
+  const repealed = await radar.call("radar.finding", { id: finding.id });
+  assert.deepEqual(repealed.actions, ["needs_code_change", "dismiss", "snooze"]);
+  await assert.rejects(radar.call("radar.previewEnd", { id: finding.id, until: "2027-12-31" }), /нет действующих версий правила/u);
+  await assert.rejects(radar.call("radar.endRule", { id: finding.id, until: "2027-12-31", confirmation: "0".repeat(64) }), /нет действующих версий правила/u);
+});
+
+test("расписание, уступившее ручному запуску, пишет «пропущено: прогон уже идёт»", async t => {
+  const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
+  await radar.configure();
+  await radar.call("radar.runNow");
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.deepEqual((await radar.call("radar.runs")).runs.map((row: any) => [row.trigger, row.status, row.notes]),
+    [["schedule", "skipped", ["Пропущено: прогон уже идёт."]], ["manual", "researching", []]]);
+});
