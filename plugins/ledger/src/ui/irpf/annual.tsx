@@ -76,7 +76,8 @@ function RadarDeductions({ data }: { data: IrpfScreenProps["radarDeductions"] })
     <p className="ledger-irpf-muted">Найдены «Фискальным радаром» и в расчёт выше не входят: Ledger ничего не применяет автоматически. Учтите их с
       gestoría, если подходят.</p>
     <dl className="ledger-irpf-lines-list">{data.value.map(row => <div key={row.id}>
-      <dt><span>{row.title}</span><span className="ledger-irpf-muted">{row.state} · период {row.period}</span></dt>
+      <dt><span>{row.title}</span><span className="ledger-irpf-muted">{row.state} · период {row.period}{row.incomplete
+        ? " · условия перечислены не полностью" : ""}</span></dt>
       <dd className="ledger-irpf-muted">{row.estimate}</dd>
     </div>)}</dl>
   </section>;

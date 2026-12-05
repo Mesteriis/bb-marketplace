@@ -85,6 +85,9 @@ export const opportunityVerdict = z.strictObject({
   conditionsComplete: z.boolean().optional(),
   /** With `conditionsComplete: false`: the conditions left out, as the source says them. */
   missingConditions: z.string().trim().min(1).max(300).array().max(maxConditions).optional(),
+  /** R3: the next window is announced — the link of the announcement's publication, on an allowed domain. Without it the
+   * window is shown as an estimate «по прошлому году». */
+  nextWindowAnnounced: z.strictObject({ url: z.url().max(500) }).optional(),
   note: z.string().max(1000),
 });
 export type OpportunityVerdict = z.output<typeof opportunityVerdict>;
@@ -130,6 +133,10 @@ export const opportunity = submittedOpportunity.omit({ continues: true }).extend
   dismissal: z.strictObject({ reason: declineReason, scope: declineScope.default("this_time"), note: z.string().max(500) }).nullable(),
   /** The day the owner filed it (also after the window closed). */
   filedOn: day.nullable().default(null),
+  /** R3: the period and window it was filed for — the expected next ones when filed during a recheck. */
+  filedFor: z.strictObject({ period: z.string().regex(/^\d{4}(\/\d{4})?$/u), window }).nullable().default(null),
+  /** R3: the verifier's link to the announcement of the next window; `null` — an estimate «по прошлому году». */
+  nextWindowSource: z.string().max(500).nullable().default(null),
   /** R3: conditions of the norm the verifier said the proposal left out; empty — complete or not said. */
   missingConditions: z.string().max(300).array().max(20).default([]),
   /** The documents ticked off while in work, one per document. */

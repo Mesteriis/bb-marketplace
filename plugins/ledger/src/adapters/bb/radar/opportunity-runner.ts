@@ -6,7 +6,7 @@ import { radarLimits, type RadarRun } from "../../../core/radar/contract.ts";
 import { matchConditions, opportunityMatch } from "../../../core/radar/match.ts";
 import { readOpportunitiesArguments, readOpportunityVerdictsArguments } from "../../../core/radar/opportunity-arguments.ts";
 import { applyOpportunityVerdict, screenOpportunities, urgentOpportunity, type KnownOpportunity } from "../../../core/radar/opportunity-flow.ts";
-import { currentWindow, estimatedText, recheckDue, recheckText, superseding } from "../../../core/radar/opportunity-window.ts";
+import { currentWindow, estimatedText, recheckDue, recheckList, recheckText, superseding } from "../../../core/radar/opportunity-window.ts";
 import { declineLabels, declineScopeLabels, type Opportunity, type OpportunityProposal } from "../../../core/radar/opportunity.ts";
 import type { AgentProfile, MatchFacts } from "../../../core/radar/profile.ts";
 import { daysUntil, madridDay, opportunityDue } from "../../../core/radar/schedule.ts";
@@ -50,8 +50,7 @@ export function createOpportunityRunner(deps: OpportunityRunnerDeps) {
       .map(row => ({ program: row.program, period: row.period, reason: declineLabels[row.dismissal!.reason], scope: declineScopeLabels[row.dismissal!.scope] }));
     // Missed windows whose expected next window opens soon: the search rechecks their conditions (R3).
     const day = today();
-    const recheck = all.filter(row => row.state !== "dismissed" && row.state !== "filed" && !superseding(row, all) && recheckDue(row, day))
-      .map(row => ({ program: row.program, period: row.period, fingerprints: row.fingerprints, nextWindow: row.nextWindow! }));
+    const recheck = recheckList(all, day).map(row => ({ program: row.program, period: row.period, fingerprints: row.fingerprints, nextWindow: row.nextWindow! }));
     return opportunityResearcherTask({ requestId, today: day, profile, domains: domains(),
       known: all.map(row => ({ program: row.program, period: row.period, fingerprints: row.fingerprints })), declined, recheck });
   }

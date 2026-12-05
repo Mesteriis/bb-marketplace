@@ -5,7 +5,7 @@
 // written) and when it is urgent.
 import { conditionError, type ConditionStatus } from "./match.ts";
 import type { Opportunity, OpportunityProposal, OpportunityState, OpportunityVerdict, SubmittedOpportunity } from "./opportunity.ts";
-import { currentWindow, recheckDue } from "./opportunity-window.ts";
+import { addMonths, currentWindow, expectedEnd, plausibleMonths, recheckDue } from "./opportunity-window.ts";
 import { allowedSourceUrl, canonicalUrl, fingerprintOf, publicationOf } from "./sources.ts";
 
 /** The programme's name as an identity: lowercase, no diacritics, words only. */
@@ -44,11 +44,14 @@ export function screenOpportunities(batch: readonly SubmittedOpportunity[], know
     const { from, until } = item.window;
     if (from && until && until < from) return reject("Окно подачи: конец раньше начала.");
     // A programme that fits but whose window of this period has closed comes with the window expected next (R3): it
-    // goes to «missed» and returns before that window opens.
+    // goes to «missed» and returns before that window opens; a one-off programme comes without one. Ledger checks that
+    // the windows are plausible: the closed one at most 24 months old, the next one after it and within 24 months.
     const next = item.nextWindow;
-    if (until && until < today && !next) return reject("Окно подачи уже закрыто, а ожидаемое следующее окно (nextWindow) не указано.");
+    if (until && until < addMonths(today, -plausibleMonths)) return reject("Окно подачи закрыто больше 24 месяцев назад.");
     if (next && next.until !== null && next.until < next.from) return reject("Ожидаемое следующее окно: конец раньше начала.");
-    if (until && until < today && next && ((next.until ?? next.from) < today)) return reject("Окно подачи и ожидаемое следующее окно уже прошли.");
+    if (next && until && next.from < until) return reject("Ожидаемое следующее окно начинается раньше конца закрытого окна.");
+    if (next && until && next.from > addMonths(until, plausibleMonths)) return reject("Ожидаемое следующее окно начинается позже чем через 24 месяца после закрытого.");
+    if (until && until < today && next && expectedEnd(next) < today) return reject("Окно подачи и ожидаемое следующее окно уже прошли.");
     const program = programKey(item.program);
     const same = (row: KnownOpportunity) => row.period === item.period && (row.programKey === program || overlap(row.fingerprints, fingerprints));
     const refused = (row: KnownOpportunity) => row.declinedForever === true && row.programKey === program;
@@ -83,9 +86,12 @@ export function applyOpportunityVerdict(proposal: OpportunityProposal, ruling: O
     return { proposal: { ...proposal, state: "rejected_by_verifier", verdict: ruling, reason }, opportunity: null };
   }
   const { continues: _continues, ...submitted } = proposal.opportunity;
+  // «Announced» is the verifier's word with the announcement's link on an allowed domain; the researcher's is never taken.
+  const announcement = ruling.nextWindowAnnounced && allowedSourceUrl(ruling.nextWindowAnnounced.url, domains) ? canonicalUrl(ruling.nextWindowAnnounced.url) : null;
+  const nextWindow = submitted.nextWindow ? { ...submitted.nextWindow, estimated: announcement === null } : null;
   return {
     proposal: { ...proposal, state: "verified", verdict: ruling, reason: null, opportunityId: newId },
-    opportunity: { ...submitted, id: newId, programKey: proposal.programKey, fingerprints: proposal.fingerprints, previous: proposal.previous,
+    opportunity: { ...submitted, nextWindow, nextWindowSource: nextWindow ? announcement : null, filedFor: null, id: newId, programKey: proposal.programKey, fingerprints: proposal.fingerprints, previous: proposal.previous,
       state: "verified", snoozedUntil: null, dismissal: null, filedOn: null,
       missingConditions: ruling.conditionsComplete === false ? ruling.missingConditions?.length ? ruling.missingConditions : ["проверяющий не назвал, какие"] : [],
       checklist: submitted.documents.map(() => false), pushed: null, decisions: [],

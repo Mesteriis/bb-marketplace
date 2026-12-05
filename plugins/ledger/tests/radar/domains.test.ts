@@ -44,3 +44,19 @@ test("встроенные домены — с обоснованием у ка�
   const parse = (domains: string[]) => radarSettings.safeParse({ ...defaultRadarSettings, domains }).success;
   assert.deepEqual([parse(["xn--e1afmkfd.xn--p1ai"]), parse(["192.168.1.10"]), parse(["localhost"]), parse(["radar.localhost"])], [true, false, false, false]);
 });
+
+test("общий суффикс (gob.es, co.uk, github.io…) не принимается ни экраном, ни сервером; встроенные и gencat.cat проходят", async () => {
+  const { publicSuffix, keptOwnerDomains } = await import("../../src/core/radar/sources.ts");
+  for (const domain of ["gob.es", "com.es", "org.es", "nom.es", "edu.es", "co.uk", "org.uk", "gov.uk", "github.io", "gitlab.io", "pages.dev", "web.app", "blogspot.com"]) {
+    assert.equal(error(domain), `Это общий суффикс (${domain}): так разрешились бы все сайты под ним. Укажите домен организации.`, domain);
+  }
+  assert.equal(error("net.es"), "Это общий суффикс (net.es): так разрешились бы все сайты под ним. Укажите домен организации.");
+  assert.equal(error("cat"), "Некорректное имя домена: нужны метки через точку, например gencat.cat.");
+  assert.deepEqual([error("gencat.cat"), error("ajuntament.gob.es"), error("example.co.uk")], ["ok:gencat.cat", "ok:ajuntament.gob.es", "ok:example.co.uk"]);
+  for (const domain of radarDomains) assert.equal(publicSuffix(domain), false, domain);
+  const parse = (domains: string[]) => radarSettings.safeParse({ ...defaultRadarSettings, domains }).success;
+  assert.deepEqual([parse(["gencat.cat"]), parse(["gob.es"]), parse(["github.io"]), parse(["sede.boe.es"]), parse(["gencat.cat", "gencat.cat"]),
+    parse(["Gencat.cat"])], [true, false, false, false, false, false]);
+  // Settings stored before the check keep the rest: only the domains that no longer pass are dropped.
+  assert.deepEqual(keptOwnerDomains(["gencat.cat", "github.io", "sede.boe.es", "gencat.cat", 7]), ["gencat.cat"]);
+});

@@ -112,7 +112,7 @@ test("приём: один период одной программы — одн
     scholarship(),
     scholarship({ title: "Та же программа, другие слова", program: "BECA EQUITAT — sintètica", sources: [dogc("900099")] }),
     scholarship({ title: "Новое окно", period: "2027/2028", sources: [dogc("900002")], window: { from: "2027-09-15", until: "2027-10-30" } }),
-    scholarship({ title: "Окно прошло", program: "Ajut tancat", window: { from: "2026-01-10", until: "2026-02-10" } }),
+    scholarship({ title: "Окно прошло", program: "Ajut tancat", sources: [dogc("900005")], window: { from: "2024-01-10", until: "2024-02-10" } }),
     scholarship({ title: "Блог", program: "Ajut blog", sources: [{ ...dogc("1"), url: "https://blog.example.com/beca" }] }),
     scholarship({ title: "Чужая ссылка подачи", program: "Ajut altre", sources: [dogc("900003")], applyUrl: "https://forms.example.com/apply" }),
     scholarship({ title: "Плохое условие", program: "Ajut condició", sources: [dogc("900004")], conditions: [
@@ -124,7 +124,7 @@ test("приём: один период одной программы — одн
     [5, null, "ajut altre", ["dogc:dogc-900003"], null],
   ]);
   assert.deepEqual(screened.rejected.map(row => [row.index, row.reason]), [
-    [3, "Окно подачи уже закрыто, а ожидаемое следующее окно (nextWindow) не указано."],
+    [3, "Окно подачи закрыто больше 24 месяцев назад."],
     [4, "Нет источника на разрешённом домене."],
     [6, "Условие №1 (household_income): допустимо lte | gte, значение — евроценты строкой."],
   ]);

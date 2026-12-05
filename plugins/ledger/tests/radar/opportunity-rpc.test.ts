@@ -90,7 +90,7 @@ test("окно прошло → «упущенные» с пометкой сл�
   assert.deepEqual(radar.pushes, []);
   const lists = await radar.call("radar.opportunities");
   assert.deepEqual([lists.queue.length, lists.missed.map((row: any) => [row.opportunity.title, row.place, row.actions, row.next])], [0,
-    [["Стипендия на обучение (синтетика)", "missed", [], { from: "2027-09-15", until: "2027-10-30", estimated: false, opportunityId: null }]]]);
+    [["Стипендия на обучение (синтетика)", "missed", [], { from: "2027-09-15", until: "2027-10-30", estimated: true, opportunityId: null }]]]);
 });
 
 test("«Не подходит» с причиной → в следующем задании обезличенная причина без заметки; та же программа и период не возвращаются", async t => {
@@ -358,4 +358,21 @@ test("R3: вычеты радара в очереди и в работе не м
   assert.deepEqual([after.queue.map((row: any) => row.opportunity.kind), after.inProgress.map((row: any) => row.opportunity.kind)],
     [["deduction_regional"], ["deduction_regional"]]);
   assert.equal(await irpf(), before);
+});
+
+test("R3: «Подано» во время перепроверки — на ожидаемое окно и период, предупреждение сравнивает с ним; разовая упущенная принимается", async t => {
+  const radar = await opportunityProfile(t, "2026-12-05T10:00:00Z");
+  const nextWindow = { from: "2027-09-01", until: "2027-10-31", estimated: true };
+  await radar.search([scholarship({ window: { from: "2026-09-15", until: "2026-10-30" }, nextWindow }),
+    housing({ title: "Разовая помощь (синтетика)", program: "Ajut únic (sintètic)", window: { from: "2026-03-01", until: "2026-04-30" }, nextWindow: null })]);
+  const missed = (await radar.call("radar.opportunities")).missed;
+  assert.deepEqual(missed.map((row: any) => [row.opportunity.title, row.next]), [["Разовая помощь (синтетика)", null],
+    ["Стипендия на обучение (синтетика)", { ...nextWindow, opportunityId: null }]]);
+  t.mock.timers.tick(279 * 86_400_000); // 10.09.2027, inside the expected window
+  await radar.relogin();
+  const id = missed[1].opportunity.id;
+  await radar.call("radar.decideOpportunity", { id, decision: "take", until: null, reason: null, note: null });
+  const filed = await radar.call("radar.decideOpportunity", { id, decision: "filed", until: null, reason: null, note: null, filedOn: "2027-09-10" });
+  assert.deepEqual([filed.warning, filed.opportunity.place, filed.opportunity.opportunity.filedOn, filed.opportunity.opportunity.filedFor],
+    [null, "decided", "2027-09-10", { period: "2027/2028", window: { from: "2027-09-01", until: "2027-10-31" } }]);
 });

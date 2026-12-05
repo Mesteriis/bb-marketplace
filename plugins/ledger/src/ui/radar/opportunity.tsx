@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { OpportunityLists, OpportunityView } from "../../core/radar/opportunity-contract.ts";
 import { opportunityActionLabels, type OpportunityAction } from "../../core/radar/opportunity-flow.ts";
+import { oneOffMissed } from "../../core/radar/opportunity-window.ts";
 import { declineLabels, declineScopeLabels, type DeclineReason, type DeclineScope } from "../../core/radar/opportunity.ts";
 import { useAction } from "../expense-reconciliation/controls.ts";
 import { Button } from "../kit/button.tsx";
@@ -96,7 +97,9 @@ export function OpportunityCard({ view, actions }: { view: OpportunityView; acti
       Условия перечислены не полностью: {row.missingConditions.join("; ")}. Проверьте их сами — по профилю это не «подходит».</Notice>}
     <dl className="ledger-radar-lines">
       <div><dt>Окно подачи</dt><dd>{windowText(row.window)}</dd></div>
-      {(view.place === "missed" || view.recheck) && <div><dt>Срок прошёл</dt><dd>{nextText(view.next)}</dd></div>}
+      {(view.place === "missed" || view.recheck) && <div><dt>Срок прошёл</dt><dd>{view.next === null && oneOffMissed(row) ? "Разовая, следующего окна нет"
+        : nextText(view.next)}</dd></div>}
+      {row.state === "filed" && row.filedFor && <div><dt>Подано на</dt><dd>период {row.filedFor.period}, окно {windowText(row.filedFor.window)}</dd></div>}
       <div><dt>Выгода</dt><dd>{row.benefit.minor !== null ? <><span className="ledger-radar-amount">{amount(row.benefit.minor, "EUR")}</span>
         {" "}— оценка агента, Ledger не проверял · </> : "не оценено · "}{row.benefit.text}</dd></div>
       <div><dt>Условия</dt><dd>{matchSummary[view.match]}</dd></div>

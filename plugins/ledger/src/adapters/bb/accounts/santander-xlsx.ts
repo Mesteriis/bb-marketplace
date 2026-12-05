@@ -48,10 +48,18 @@ function day(text: string, line: number, timed = false) {
   return iso;
 }
 
-/** Card numbers keep their last four digits: the bank's «TARJETA *693836» or «TARJ. :*693836» as well as the full number. A
- * starred number elsewhere («STORE*1234567», a merchant's name) is left as it is. */
+/** Card numbers keep their last four digits: in the part of the text after «TARJETA»/«TARJ» (up to a comma or the end)
+ * every number of four digits or more, starred or grouped («TARJ. :*693836», «TARJ COMERCIO *693836», «TARJETA 4111 1111
+ * 1111 1111»), and anywhere a run of 13–19 digits. A starred number elsewhere («STORE*1234567», «REF:*99887766») is left as
+ * it is. */
 function describe(concept: string) {
-  const starred = concept.replace(/(\bTARJ(?:ETA\b|\.)\s*:?\s*|:)\*(\d{4,})\b/giu, (_, lead: string, digits: string) => `${lead}•• ${digits.slice(-4)}`);
+  const last4 = (run: string) => {
+    const digits = run.replace(/\D/gu, "");
+    return digits.length >= 4 ? `•• ${digits.slice(-4)}` : run;
+  };
+  const carded = concept.replace(/(\bTARJ(?:ETA)?\b\.?)([^,]*)/giu, (_, word: string, rest: string) =>
+    word + rest.replace(/\*?\d(?:[\d -]*\d)?/gu, last4));
+  const starred = carded.replace(/(?<!\d)\d{13,19}(?!\d)/gu, last4);
   return maskCards(starred).slice(0, 4096);
 }
 

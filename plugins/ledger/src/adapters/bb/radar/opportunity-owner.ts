@@ -6,7 +6,7 @@ import type { FamilyStatusReader } from "../../../core/irpf/family.ts";
 import { matchConditions, opportunityMatch } from "../../../core/radar/match.ts";
 import type { OpportunityView, QuestionnaireView } from "../../../core/radar/opportunity-contract.ts";
 import { actionState, opportunityActions, opportunityPlace, type OpportunityAction } from "../../../core/radar/opportunity-flow.ts";
-import { recheckDue, superseding } from "../../../core/radar/opportunity-window.ts";
+import { currentPeriod, currentWindow, recheckDue, superseding } from "../../../core/radar/opportunity-window.ts";
 import type { DeclineReason, DeclineScope, Opportunity } from "../../../core/radar/opportunity.ts";
 import { agentProfile, matchFacts, type AgentProfile, type MatchFacts, type RadarCalculations } from "../../../core/radar/profile.ts";
 import { emptyQuestionnaire, questionnaire as questionnaireSchema, type Questionnaire } from "../../../core/radar/questionnaire.ts";
@@ -123,11 +123,14 @@ export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarS
         if (same) return { row, changed: false };
         if (!opportunityActions(row, day, superseding(row, opportunities.opportunities())).includes(decision)) throw new RadarError("invalid", "Действие недоступно для этой возможности сейчас.");
         const at = deps.now().toISOString();
-        if (decision === "filed" && row.window.until !== null && filed > row.window.until) {
-          warning = `Подано ${filed.split("-").reverse().join(".")}, позже окна подачи (до ${row.window.until.split("-").reverse().join(".")}): проверьте, примут ли заявку.`;
+        // Filed during a recheck: for the expected window and its period, and the warning compares with that window.
+        const { estimated: _estimated, ...acting } = currentWindow(row, day);
+        if (decision === "filed" && acting.until !== null && filed > acting.until) {
+          warning = `Подано ${filed.split("-").reverse().join(".")}, позже окна подачи (до ${acting.until.split("-").reverse().join(".")}): проверьте, примут ли заявку.`;
         }
         const next: Opportunity = { ...row, state, snoozedUntil: decision === "snooze" ? until : null,
           filedOn: decision === "filed" ? filed : row.filedOn,
+          filedFor: decision === "filed" ? { period: currentPeriod(row, day), window: acting } : row.filedFor,
           dismissal: decision === "dismiss" ? { reason: reason!, scope: kind, note: text } : decision === "reopen" ? null : row.dismissal,
           decisions: [...row.decisions, { state, at, until: decision === "snooze" ? until : null, reason: decision === "dismiss" ? reason : null }],
           version: row.version + 1, updatedAt: at };

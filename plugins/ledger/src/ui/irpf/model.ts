@@ -98,14 +98,16 @@ export function differenceText(minor: string | null) {
 }
 
 /** A deduction the radar found that the estimate of model 100 does not count: shown, never applied. */
-export type RadarDeductionLine = { id: string; title: string; state: "в работе" | "ожидает решения"; period: string; estimate: string };
+export type RadarDeductionLine = { id: string; title: string; state: "в работе" | "ожидает решения"; period: string;
+  /** The verifier said the conditions are not all listed. */
+  incomplete: boolean; estimate: string };
 
 /** The radar's deductions taken in work and waiting in the queue, in work first; subsidies, missed and decided ones stay out. */
 export function radarDeductionLines(lists: OpportunityLists): RadarDeductionLine[] {
   const deduction = (row: OpportunityLists["queue"][number]) => row.opportunity.kind === "deduction_state" || row.opportunity.kind === "deduction_regional";
   const line = (state: RadarDeductionLine["state"]) => (row: OpportunityLists["queue"][number]): RadarDeductionLine => ({
-    id: row.opportunity.id, title: row.opportunity.title, state, period: row.opportunity.period,
-    estimate: row.opportunity.benefit.minor === null ? "не оценено" : `${amount(row.opportunity.benefit.minor, "EUR")} — оценка агента, Ledger не проверял`,
+    id: row.opportunity.id, title: row.opportunity.title, state, period: row.opportunity.period, incomplete: row.opportunity.missingConditions.length > 0,
+    estimate: row.opportunity.benefit.minor === null ? "оценка агента: не оценено, Ledger не проверял" : `${amount(row.opportunity.benefit.minor, "EUR")} — оценка агента, Ledger не проверял`,
   });
   return [...lists.inProgress.filter(deduction).map(line("в работе")), ...lists.queue.filter(deduction).map(line("ожидает решения"))];
 }

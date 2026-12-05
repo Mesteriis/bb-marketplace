@@ -244,7 +244,7 @@ test("возможности: анкета → запуск → находка �
   await irpf.getByRole("tab", { name: "Модель 100" }).click();
   const radarLine = irpf.getByRole("region", { name: "Радар: возможные вычеты, не учтённые в оценке" });
   await radarLine.getByText(deduction.title, { exact: true }).waitFor();
-  await radarLine.getByText("ожидает решения · период 2026", { exact: true }).waitFor();
+  await radarLine.getByText("ожидает решения · период 2026 · условия перечислены не полностью", { exact: true }).waitFor();
   await radarLine.getByText(`300,00${nb}€ — оценка агента, Ledger не проверял`, { exact: true }).waitFor();
   assert.equal(await radarLine.getByText(scholarship.title, { exact: true }).count(), 0);
   await widths(page, irpf, "r3-irpf");

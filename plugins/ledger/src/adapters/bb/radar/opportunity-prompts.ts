@@ -30,7 +30,9 @@ const completeConditions = "Перечисляй ВСЕ условия норм�
 
 const missedWindowRule = "Программу, подходящую профилю по существу, сдавай и тогда, когда окно текущего периода уже закрыто: с этим окном (оно уйдёт к владельцу в «упущенные») "
   + "и с ожидаемым следующим окном nextWindow — даты, если объявлены (estimated: false), иначе месяцы прошлогоднего окна: from — первое число первого месяца, "
-  + "until — последнее число последнего, estimated: true (Ledger покажет «обычно сентябрь–октябрь, по прошлому году»). Закрытое окно без nextWindow не принимается. Пример ниже — такой случай.";
+  + "until — последнее число последнего, estimated: true (Ledger покажет «обычно сентябрь–октябрь, по прошлому году»; объявленным окно считает, только если проверяющий даст ссылку на объявление). "
+  + "Разовую программу без следующего окна сдавай с nextWindow: null (Ledger покажет «разовая, следующего окна нет»). Окно, закрытое больше 24 месяцев назад, и следующее окно раньше конца закрытого "
+  + "или позже чем через 24 месяца после него не принимаются. Пример ниже — случай с закрытым окном.";
 
 const monthEnd = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
 const monthStart = (year: number, month: number) => `${year}-${String(month).padStart(2, "0")}-01`;
@@ -94,9 +96,10 @@ export function opportunityVerifierTask(input: { requestId: string; today: strin
     "Сверь перечень условий с нормой: перечислены ли ВСЕ её условия, включая формальные (документы, регистрация, залог, пороги, сроки, несовместимость с другими льготами). "
       + "Обязательно укажи conditionsComplete: true | false; при false — missingConditions: пропущенные условия словами источника. Неполный перечень сам по себе не повод для rejected: "
       + "Ledger примет находку с пометкой «условия перечислены не полностью» и не покажет её как подходящую.",
-    "Закрытое окно текущего периода допустимо, если указано ожидаемое следующее окно (nextWindow): проверь, что оно следует из нормы или прошлогоднего окна.",
+    "Закрытое окно текущего периода допустимо: проверь, что ожидаемое следующее окно (nextWindow) следует из нормы или прошлогоднего окна. "
+      + "Если следующее окно официально объявлено, укажи nextWindowAnnounced: { url } — ссылку на публикацию объявления на разрешённом домене; без неё Ledger покажет окно как оценку по прошлому году.",
     "Сдай вердикты по всем возможностям; последний вызов — с final: true.",
-    `Аргументы ${opportunityVerdictsTool}: requestId — строка из задания; verdicts — массив объектов (JSON-массив, не строка) { proposalId (из списка ниже), verdict (confirmed | rejected), sources — массив до 8 из { url, opened (true/false), confirms (true/false), note }, conditions — массив { index (номер условия с 0), confirms (true/false), note } по каждому условию, conditionsComplete (true/false), missingConditions — массив строк (пустой при true), note }; final — логическое true/false, не строка. Все поля обязательны.`,
+    `Аргументы ${opportunityVerdictsTool}: requestId — строка из задания; verdicts — массив объектов (JSON-массив, не строка) { proposalId (из списка ниже), verdict (confirmed | rejected), sources — массив до 8 из { url, opened (true/false), confirms (true/false), note }, conditions — массив { index (номер условия с 0), confirms (true/false), note } по каждому условию, conditionsComplete (true/false), missingConditions — массив строк (пустой при true), nextWindowAnnounced ({ url } — только если следующее окно объявлено; иначе не указывай), note }; final — логическое true/false, не строка. Все поля обязательны.`,
     noAccessRule("verdicts"),
     `Пример вызова: ${JSON.stringify({ requestId: input.requestId, verdicts: [{ proposalId: input.proposals[0]?.id ?? "proposal-id", verdict: "confirmed",
       sources: [{ url: "https://dogc.gencat.cat/ca/document-del-dogc/?documentId=000000", opened: true, confirms: true, note: "Цитата совпадает." }],

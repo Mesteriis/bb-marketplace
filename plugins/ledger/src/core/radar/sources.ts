@@ -35,6 +35,18 @@ export const maxOwnerDomains = 20;
 
 const within = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 
+/** Suffixes under which anyone registers a site: allowing one would let in every site under it. */
+const publicSuffixes = ["gob.es", "com.es", "org.es", "nom.es", "edu.es", "co.uk", "org.uk", "gov.uk", "github.io", "gitlab.io", "pages.dev", "web.app",
+  "blogspot.com", "cat"];
+/** Second-level labels that are a public suffix under a country code («com.es», «co.uk»). */
+const genericLabels = ["com", "org", "net", "gob", "gov", "edu", "nom", "co", "ac", "int", "mil"];
+
+/** The name is a public suffix itself, not an organisation's domain. */
+export function publicSuffix(host: string) {
+  const labels = host.split(".");
+  return publicSuffixes.includes(host) || labels.length < 2 || (labels.length === 2 && genericLabels.includes(labels[0]));
+}
+
 /** The owner's typed domain read as one allowed name, or why not. IDN becomes punycode, the case and a final dot go. */
 export function readOwnerDomain(input: string, owned: readonly string[]): { ok: true; domain: string } | { ok: false; error: string } {
   const text = input.trim();
@@ -54,11 +66,21 @@ export function readOwnerDomain(input: string, owned: readonly string[]): { ok: 
   if (/^\d{1,3}(\.\d{1,3}){3}$/u.test(host) || host.startsWith("[")) return refuse("IP-адрес нельзя: только имя домена.");
   if (within(host, "localhost")) return refuse("localhost нельзя: только публичный домен.");
   if (!domainPattern.test(host)) return refuse("Некорректное имя домена: нужны метки через точку, например gencat.cat.");
+  if (publicSuffix(host)) return refuse(`Это общий суффикс (${host}): так разрешились бы все сайты под ним. Укажите домен организации.`);
   const builtin = radarDomains.find(domain => within(host, domain));
   if (builtin) return refuse(builtin === host ? `Уже разрешён: встроенный домен ${host}.` : `Уже разрешён: входит во встроенный домен ${builtin}.`);
   if (owned.includes(host)) return refuse("Уже добавлен.");
   if (owned.length >= maxOwnerDomains) return refuse(`Не больше ${maxOwnerDomains} своих доменов.`);
   return { ok: true, domain: host };
+}
+
+/** The owner's stored domains that still pass the check, each once: settings stored before a stricter check keep the rest. */
+export function keptOwnerDomains(stored: readonly unknown[]) {
+  return stored.reduce<string[]>((kept, item) => {
+    if (typeof item !== "string") return kept;
+    const read = readOwnerDomain(item, kept);
+    return read.ok && read.domain === item ? [...kept, item] : kept;
+  }, []).slice(0, maxOwnerDomains);
 }
 
 /** The addresses a domain lets in: itself and its subdomains, https on the standard port. */

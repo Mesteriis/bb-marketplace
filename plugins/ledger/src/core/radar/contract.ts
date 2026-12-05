@@ -3,7 +3,7 @@ import { z } from "zod";
 import { rulePreview } from "../irpf/contract.ts";
 import { lowValueRuleWire } from "../irpf/low-value.ts";
 import { finding, legalStatus, proposalState, submittedFinding, verdict } from "./model.ts";
-import { domainPattern } from "./sources.ts";
+import { domainPattern, keptOwnerDomains } from "./sources.ts";
 
 const day = z.iso.date();
 const requestId = z.uuidv4();
@@ -52,7 +52,9 @@ export const radarSettings = z.strictObject({
   /** How long an agent's request stays valid. */
   requestTtlMinutes: z.int().min(10).max(720),
   /** Domains the owner added to the official ones. */
-  domains: z.string().regex(domainPattern).array().max(20),
+  /** Checked as the screen checks them: a bare, normalized name, not a public suffix, not within a built-in one, once each. */
+  domains: z.string().regex(domainPattern).array().max(20)
+    .refine(list => keptOwnerDomains(list).length === list.length, { message: "Свой домен не прошёл проверку: только имя домена организации, без повторов." }),
   /** The weekly search of opportunities (R2): its own day and hour in Madrid. */
   opportunityWeekday: z.int().min(1).max(7),
   opportunityHour: z.int().min(0).max(23),

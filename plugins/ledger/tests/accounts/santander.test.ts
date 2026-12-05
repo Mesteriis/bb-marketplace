@@ -94,19 +94,29 @@ test("Santander XLSX: идентификаторы операций прежне
   ]);
 });
 
-test("Santander XLSX: маскируется только номер карты после TARJETA/TARJ. и «:*», название магазина со звёздочкой остаётся", () => {
+test("Santander XLSX: номер карты скрыт во всех формах после TARJETA/TARJ и в 13–19 цифрах подряд; «:*NNNN» и «STORE*1234567» вне карты остаются", () => {
   const rows: SantanderRow[] = [
-    ["04/12/2026", "04/12/2026", "COMPRA EN STORE*1234567 , TARJETA 4111111111111111 , COMISION 0,00", "−20,00", "80,00", "EUR"],
-    ["03/12/2026", "03/12/2026", "COMPRA EN SHOP*7654321, TARJETA *9876543", "−10,00", "100,00", "EUR"],
-    ["02/12/2026", "02/12/2026", "PAGO MOVIL EN KIOSK*2345678, TARJ. :*111111", "−10,00", "110,00", "EUR"],
+    ["07/12/2026", "07/12/2026", "COMPRA EN STORE*1234567 , TARJETA 4111111111111111 , COMISION 0,00", "−20,00", "50,00", "EUR"],
+    ["06/12/2026", "06/12/2026", "COMPRA EN SHOP*7654321, TARJETA *9876543", "−10,00", "70,00", "EUR"],
+    ["05/12/2026", "05/12/2026", "PAGO MOVIL EN KIOSK*2345678, TARJ. :*111111", "−10,00", "80,00", "EUR"],
+    ["04/12/2026", "04/12/2026", "PAGO TARJ COMERCIO *693836", "−10,00", "90,00", "EUR"],
+    ["03/12/2026", "03/12/2026", "COMPRA TARJETA 4111 1111 1111 1111, REF:*99887766", "−10,00", "100,00", "EUR"],
+    ["02/12/2026", "02/12/2026", "TRANSFERENCIA REF:*99887766 CUENTA 4111111111111111", "−10,00", "110,00", "EUR"],
     ["01/12/2026", "01/12/2026", "TRANSFERENCIA DE PERSONA SINTETICA", "120,00", "120,00", "EUR"],
   ];
-  assert.deepEqual(parseSantanderWorkbook("santander", santanderWorkbook({ rows, balance: "80,00 EUR" })).operations.map(row => row.description), [
+  const statement = parseSantanderWorkbook("santander", santanderWorkbook({ rows, balance: "50,00 EUR" }));
+  assert.deepEqual(statement.operations.map(row => row.description), [
     "COMPRA EN STORE*1234567 , TARJETA •• 1111 , COMISION 0,00",
     "COMPRA EN SHOP*7654321, TARJETA •• 6543",
     "PAGO MOVIL EN KIOSK*2345678, TARJ. :•• 1111",
+    "PAGO TARJ COMERCIO •• 3836",
+    "COMPRA TARJETA •• 1111, REF:*99887766",
+    "TRANSFERENCIA REF:*99887766 CUENTA •• 1111",
     "TRANSFERENCIA DE PERSONA SINTETICA",
   ]);
+  // The identity reads the bank's own text: the masking never changes it.
+  assert.deepEqual(parseSantanderWorkbook("santander", santanderWorkbook()).operations.map(row => row.description).slice(2, 4), [
+    "PAGO MOVIL EN CAFE SINTETICO, TARJ. :•• 1111", "COMPRA TIENDA SINTETICA, TARJETA •• 1111 , COMISION 0,00"]);
 });
 
 test("Santander XLSX: в отказе по сумме и дате ячейка усечена до 40 знаков, длинные цифры скрыты", () => {
