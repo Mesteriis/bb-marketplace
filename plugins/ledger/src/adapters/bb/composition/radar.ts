@@ -19,6 +19,7 @@ import { registerOpportunityTools } from "../radar/opportunity-tools.ts";
 import { ruleCatalog } from "../../../core/radar/catalog.ts";
 import { openRadarStore } from "../radar/store.ts";
 import { registerRadarTools } from "../radar/tools.ts";
+import { createMainThread } from "../radar/main-thread.ts";
 import type { AgentToolSelection } from "./agent-tools.ts";
 
 /** Every hour; the run itself starts on the day and hour of the settings (Madrid). */
@@ -42,9 +43,14 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
         environment: { type: "project-default" }, pluginMetadata: { radar: { role: request.role, requestId: request.requestId } },
         // Without a provenance the server drops the provider and model and takes the project's defaults.
         executionInputSources: { providerId: "explicit", model: "explicit" },
+        // A subthread of the main chat for history; its outcomes never wake the main chat, and it keeps its own lifecycle
+        // (a lifecycle owner would stop a running search whenever the owner stops the main chat's turn).
+        ...request.parentThreadId ? { parentThreadId: request.parentThreadId, parentNotifications: "off" as const } : {},
       });
       return { threadId: thread.id };
     },
+    parent: (note: (text: string) => void) => main.parent(note),
+    settled: () => void main.refresh(),
     async push(message) {
       const result = await bb.sdk.plugins.callRpc({ pluginId: "push-notifications", method: "notifications.send", input: message, outputSchema: pushed });
       if (!result.channels.length) throw new Error("Уведомление никуда не доставлено.");
@@ -64,17 +70,58 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
     await runner.threadSettled(thread.id, "failed", error);
     await opportunityRunner.threadSettled(thread.id, "failed", error);
   });
-  bb.background.schedule("radar-watch", radarWatchSchedule, () => runner.tick());
+  bb.background.schedule("radar-watch", radarWatchSchedule, async () => {
+    await runner.tick();
+    await main.archiveOld();
+  });
   bb.background.schedule("radar-opportunity", radarWatchSchedule, () => opportunityRunner.tick());
   const radar = createRadarOwner({ db: deps.db, store, runner, thresholds: deps.thresholds, now: () => new Date(), opportunityRuns: {
     active: opportunityRunner.active, shown: opportunityRunner.shown,
     proposals: runId => opportunities.proposals(runId).map(row => ({ id: row.id, title: row.opportunity.title, state: row.state, reason: row.reason })),
   } });
   const opportunityOwner = createOpportunityOwner({ db: deps.db, store, opportunities, profiles, now: host.now });
-  registerOpportunityRpc(owner, opportunityOwner, opportunityRunner, deps.resolveActor);
+  const main = createMainThread({ store, now: host.now, host: {
+    async get(threadId) {
+      const thread = await bb.sdk.threads.get({ threadId });
+      return { archivedAt: thread.archivedAt, deletedAt: thread.deletedAt };
+    },
+    async spawn(request) {
+      const thread = await bb.sdk.threads.spawn({ ...request, environment: { type: "project-default" }, pinned: true,
+        pluginMetadata: { radar: { role: "main" } }, executionInputSources: { providerId: "explicit", model: "explicit" } });
+      return { threadId: thread.id };
+    },
+    async clearContext(threadId) {
+      await bb.sdk.threads.clearContext({ threadId });
+    },
+    async send(threadId, text) {
+      // Every `@thread:<id>` of the summary is a thread mention: BB draws it as a link to the subthread.
+      const mentions = [...text.matchAll(/@thread:([\w-]+)/gu)].map(found => ({ start: found.index, end: found.index + found[0].length,
+        resource: { kind: "thread" as const, label: found[1], threadId: found[1] } }));
+      await bb.sdk.threads.send({ threadId, input: [{ type: "text", text, mentions }], mode: "queue-if-active" });
+    },
+    async archive(threadId) {
+      await bb.sdk.threads.archive({ threadId });
+    },
+  }, async data() {
+    const lists = await opportunityOwner.lists();
+    const latest = (kind: "watch" | "opportunity") => {
+      const run = store.runs(1, kind)[0];
+      return run ? (kind === "watch" ? runner.shown(run) : opportunityRunner.shown(run)) : null;
+    };
+    return { runs: { watch: latest("watch"), opportunity: latest("opportunity") }, laws: radar.findings().queue.map(row => row.finding),
+      allLaws: store.findings(), opportunities: [...lists.queue, ...lists.inProgress, ...lists.missed]
+        .map(row => ({ opportunity: row.opportunity, place: row.place, match: row.match, next: row.next })) };
+  } });
+  const changed = () => void main.refresh();
+  registerOpportunityRpc(owner, opportunityOwner, opportunityRunner, deps.resolveActor, changed);
   registerRadarRpc(owner, radar, runner, deps.resolveActor, async () => {
     const projects = await bb.sdk.projects.list();
     return projects.map(project => ({ id: project.id, name: project.name })).slice(0, 200);
-  });
+  }, { ensure: () => main.ensure(), changed,
+    async open(threadId) {
+      await bb.sdk.threads.open({ threadId, file: null });
+    },
+    known: () => new Set([store.settings().mainThreadId, ...store.runs(200).flatMap(run => [run.researcher?.threadId, run.verifier?.threadId])]
+      .filter((id): id is string => typeof id === "string")) });
   return { runner, owner: radar, opportunityRunner, opportunityOwner };
 }

@@ -60,11 +60,16 @@ export const radarSettings = z.strictObject({
   opportunityUrgentDays: z.int().min(0).max(90),
   /** …or whose window opens within this many days. */
   opportunityOpeningDays: z.int().min(0).max(30),
+  /** The main chat of the radar: every run's threads are its subthreads; it holds only the current summary. Set by Ledger
+   * (a saved form never changes it). */
+  mainThreadId: z.string().min(1).max(256).nullable(),
+  /** Archive a run's subthreads this many days after it finished; `null` — keep them (the default). */
+  archiveAfterDays: z.int().min(1).max(365).nullable(),
 });
 export type RadarSettings = z.output<typeof radarSettings>;
 export const defaultRadarSettings: RadarSettings = { projectId: null, providerId: "claude-code", researcherModel: "claude-sonnet-5-5",
   verifierModel: "claude-opus-5-5", weekday: 1, hour: 7, urgentDays: 21, requestTtlMinutes: 120, domains: [],
-  opportunityWeekday: 4, opportunityHour: 7, opportunityUrgentDays: 21, opportunityOpeningDays: 7 };
+  opportunityWeekday: 4, opportunityHour: 7, opportunityUrgentDays: 21, opportunityOpeningDays: 7, mainThreadId: null, archiveAfterDays: null };
 
 /** `not_configured` — the schedule came, but no BB project is chosen for the agents' threads. */
 /** `skipped` — the schedule came while another run was going. */
@@ -99,6 +104,8 @@ export const radarRun = z.strictObject({
   /** Refused by the tool, with the reason. */
   rejections: z.strictObject({ title: z.string(), reason: z.string() }).array().max(100),
   notes: z.string().max(500).array().max(20),
+  /** Its subthreads were archived by the radar's setting. */
+  archived: z.boolean().default(false),
 });
 export type RadarRun = z.output<typeof radarRun>;
 
@@ -160,6 +167,10 @@ export const radarRpcSchemas = {
       /** BB projects to choose from for the agents' threads; empty when BB does not answer. */
       projects: z.strictObject({ id: z.string(), name: z.string() }).array() }),
   },
+  /** Opens a radar thread (the main chat or a run's subthread) in BB. */
+  "radar.openThread": { input: z.strictObject({ threadId: z.string().min(1).max(256) }), output: z.strictObject({ ok: z.boolean() }) },
+  /** Creates the main chat now (or confirms the live one). */
+  "radar.mainThread": { input: z.strictObject({}), output: z.strictObject({ threadId: z.string(), created: z.boolean() }) },
   /** Start the watch now; refused while one runs. */
   "radar.runNow": { input: z.strictObject({}), output: radarRun },
   "radar.saveSettings": { input: radarSettings, output: z.strictObject({ settings: radarSettings, changed: z.boolean() }) },

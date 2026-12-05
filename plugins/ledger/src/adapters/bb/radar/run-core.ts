@@ -3,6 +3,7 @@
 // and project, refused calls counted apart from refused items, one run of each kind at a time, an expired run read as
 // expired and written so only by the next start, a scheduled run that cannot start written to the journal.
 import { maxRefusalStreak, type AgentRequest, type RadarRun, type RunKind } from "../../../core/radar/contract.ts";
+import { madridDay } from "../../../core/radar/schedule.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { RadarStore } from "./store.ts";
@@ -18,7 +19,9 @@ export class RadarError extends Error {
 export type Role = "researcher" | "verifier";
 /** The role in the thread's plugin metadata: it decides which tool the thread is offered. */
 export type ThreadRole = Role | "opportunity_researcher" | "opportunity_verifier";
-export type SpawnRequest = { projectId: string; providerId: string; model: string; title: string; prompt: string; role: ThreadRole; requestId: string };
+/** `parentThreadId` — the radar's main chat: every run's thread is its subthread; `null` — none could be had. */
+export type SpawnRequest = { projectId: string; providerId: string; model: string; title: string; prompt: string; role: ThreadRole; requestId: string;
+  parentThreadId: string | null };
 export type RunCoreDeps = {
   db: ImportDatabase; store: RadarStore;
   spawn(request: SpawnRequest): Promise<{ threadId: string }>;
@@ -27,6 +30,10 @@ export type RunCoreDeps = {
   /** Resolves after `ms`: how long a start waits for BB to open a thread. */
   delay(ms: number): Promise<void>;
   now(): Date;
+  /** The main chat the run's threads open under (created when missing); a failure opens them without a parent. */
+  parent?(note: (text: string) => void): Promise<string | null>;
+  /** A run finished: the main chat's summary is refreshed. */
+  settled?(run: RadarRun): void;
 };
 export type ToolContext = { threadId: string; projectId: string };
 export type ToolAnswer = { ok: boolean; text: string };
@@ -43,7 +50,10 @@ export const requestIdOf = (input: unknown) => input !== null && typeof input ==
 export const refusedArguments = (error: string) => `Аргументы не приняты: ${error.replace(/\.$/u, "")}. Исправьте и вызовите инструмент снова.`;
 export const emptyCounts = () => ({ proposed: 0, verified: 0, rejected: 0, duplicates: 0, droppedSources: 0, pushed: 0 });
 
-export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<Role, { title: string; role: ThreadRole }>, items: string) {
+const roleWords: Record<Role, string> = { researcher: "исследователь", verifier: "проверяющий" };
+
+/** `label` — the kind in the subthreads' titles («Радар · законы · исследователь · 05.12.2026»). */
+export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<Role, { role: ThreadRole }>, items: string, label: string) {
   const { store } = deps;
   let starting = false;
   const iso = () => deps.now().toISOString();
@@ -67,6 +77,7 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
       researcher: closeRequest(run.researcher), verifier: closeRequest(run.verifier) };
     store.putRun(done);
     store.record("radar", "radar.finish", { run: run.id, kind, status });
+    deps.settled?.(done);
     return done;
   }
 
@@ -76,13 +87,23 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
     const settings = store.settings();
     const own = (role === "researcher" ? run.researcher : run.verifier)!;
     const who = role === "researcher" ? "исследователя" : "проверяющего";
-    const started = deps.spawn({ projectId: own.projectId, providerId: settings.providerId, model: own.model, prompt, role: threads[role].role,
-      requestId: own.requestId, title: threads[role].title });
+    // The main chat (made when missing) and the thread start share one window: a hung BB never holds the radar.
+    const notes: string[] = [];
+    const started = (async () => {
+      const parentThreadId = deps.parent ? await deps.parent(text => notes.push(text)).catch(() => {
+        notes.push("Основной чат радара недоступен: тред открыт без него.");
+        return null;
+      }) : null;
+      return deps.spawn({ projectId: own.projectId, providerId: settings.providerId, model: own.model, prompt, role: threads[role].role,
+        requestId: own.requestId, parentThreadId,
+        title: `Радар · ${label} · ${roleWords[role]} · ${madridDay(deps.now()).split("-").reverse().join(".")}` });
+    })();
     const outcome = await Promise.race([
       started.then(value => ({ kind: "thread" as const, threadId: value.threadId }), () => ({ kind: "failed" as const })),
       deps.delay(spawnTimeoutMs).then(() => ({ kind: "timeout" as const })),
     ]);
-    const latest = store.run(run.id) ?? run;
+    const stored = store.run(run.id) ?? run;
+    const latest = notes.length ? { ...stored, notes: [...stored.notes, ...notes.map(note)].slice(-20) } : stored;
     if (outcome.kind === "timeout") {
       void started.then(value => deps.stop(value.threadId), () => undefined).catch(() => undefined);
       return finish(latest, "failed", [`BB не ответил на запуск треда ${who} за ${spawnTimeoutMs / 1000} с.`]);
@@ -133,7 +154,7 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
         if (active()) throw conflict();
         for (const stale of runs().filter(row => activeStatuses.has(row.status))) finish(stale, "expired", ["Срок запроса истёк."]);
         const created: RadarRun = { id: crypto.randomUUID(), kind, trigger, startedAt: iso(), finishedAt: null, status: "researching",
-          researcher: request(settings.researcherModel, settings.projectId!), verifier: null, counts: emptyCounts(), rejections: [], notes: [] };
+          researcher: request(settings.researcherModel, settings.projectId!), verifier: null, counts: emptyCounts(), rejections: [], notes: [], archived: false };
         store.putRun(created);
         store.record("radar", "radar.start", { run: created.id, kind, trigger });
         return created;
@@ -169,7 +190,7 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
   /** A scheduled run that does not start is said in the journal of runs, never swallowed. */
   function missed(status: "not_configured" | "skipped", text: string) {
     store.putRun({ id: crypto.randomUUID(), kind, trigger: "schedule", startedAt: iso(), finishedAt: iso(), status, researcher: null,
-      verifier: null, counts: emptyCounts(), rejections: [], notes: [text] });
+      verifier: null, counts: emptyCounts(), rejections: [], notes: [text], archived: false });
     store.record("radar", `radar.${status}`, { kind });
   }
 

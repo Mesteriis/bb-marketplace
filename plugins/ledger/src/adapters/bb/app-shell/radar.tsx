@@ -32,6 +32,13 @@ function RadarData({ call }: Pick<LedgerScreenProps, "call">) {
     opportunitySchemas["radar.questionnaire"].output.parse(await call("radar.questionnaire", {})));
   const refreshAll = () => Promise.all([refreshFindings(), refreshRuns(), refreshOpportunities()]);
   return <RadarScreen findings={findings} runs={runs} opportunities={opportunities} questionnaire={questionnaire}
+    openThread={async threadId => {
+      await explained(call("radar.openThread", { threadId }));
+    }}
+    mainThread={async () => {
+      await explained(call("radar.mainThread", {}));
+      await refreshRuns();
+    }}
     decideOpportunity={async (id, decision, until, reason, note) => {
       await explained(call("radar.decideOpportunity", { id, decision, until, reason, note }));
       await refreshOpportunities();

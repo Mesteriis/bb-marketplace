@@ -44,8 +44,9 @@ test("поиск: анкета → исследователь (Sonnet) с про
   const radar = await opportunityProfile(t);
   const { answer, verdict, researcher } = await radar.search([scholarship({ window: { from: "2026-09-15", until: "2026-10-30" } }), housing()]);
   const spawn = radar.spawned[researcher].args;
-  assert.deepEqual([spawn.projectId, spawn.model, spawn.pluginMetadata.radar.role, spawn.executionInputSources, spawn.title],
-    [projectId, "claude-sonnet-5-5", "opportunity_researcher", { providerId: "explicit", model: "explicit" }, "Ledger · радар: возможности"]);
+  assert.deepEqual([spawn.projectId, spawn.model, spawn.pluginMetadata.radar.role, spawn.executionInputSources, spawn.title, spawn.parentThreadId,
+    spawn.parentNotifications, spawn.lifecycleOwnerThreadId], [projectId, "claude-sonnet-5-5", "opportunity_researcher",
+    { providerId: "explicit", model: "explicit" }, "Радар · возможности · исследователь · 20.10.2026", "main-1", "off", undefined]);
   assert.equal(answer, "Принято 2, дублей 0, отклонено 0.");
   assert.deepEqual([radar.spawned[1].args.model, radar.spawned[1].args.pluginMetadata.radar.role], ["claude-opus-5-5", "opportunity_verifier"]);
   assert.match(radar.spawned[1].args.prompt, /каждое условие действительно стоит в норме/u);

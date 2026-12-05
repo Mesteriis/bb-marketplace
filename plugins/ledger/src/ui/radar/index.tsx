@@ -24,6 +24,10 @@ export interface RadarScreenProps extends FindingActions, OpportunityActions {
   questionnaire: Data<QuestionnaireView>;
   runOpportunities(): Promise<void>;
   saveQuestionnaire(form: Questionnaire): Promise<void>;
+  /** Opens a radar thread in BB. */
+  openThread(threadId: string): Promise<void>;
+  /** Creates the main chat now. */
+  mainThread(): Promise<void>;
 }
 
 const tabs = [{ id: "laws", label: "Изменения законов" }, { id: "opportunities", label: "Возможности" }, { id: "profile", label: "Профиль" },
@@ -64,7 +68,8 @@ export function RadarScreen(props: RadarScreenProps) {
       {tab === "runs" && <>
         {props.runs.status === "loading" && <p role="status">Загрузка запусков…</p>}
         {props.runs.status === "error" && <Notice tone="error">{props.runs.message}</Notice>}
-        {props.runs.status === "ready" && <RunsBlock data={props.runs.value} runNow={props.runNow} saveSettings={props.saveSettings} />}
+        {props.runs.status === "ready" && <RunsBlock data={props.runs.value} runNow={props.runNow} saveSettings={props.saveSettings}
+          openThread={props.openThread} mainThread={props.mainThread} />}
       </>}
     </Tabs>
   </section>;

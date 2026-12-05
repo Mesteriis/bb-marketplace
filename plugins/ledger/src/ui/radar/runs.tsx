@@ -14,25 +14,34 @@ import { momentText, runLine, unbroken, weekdayLabels } from "./model.ts";
 const proposalText = { proposed: "ждёт проверки", verified: "подтверждено", rejected_by_verifier: "отклонено проверяющим", unverified: "не проверено" };
 
 /** «Запуски и источники»: run now, the journal of runs, the settings, the allowed sources and the rules watched. */
-export function RunsBlock({ data, runNow, saveSettings }: { data: RunsData } & Pick<RadarScreenProps, "runNow" | "saveSettings">) {
+export function RunsBlock({ data, runNow, saveSettings, openThread, mainThread }: { data: RunsData }
+  & Pick<RadarScreenProps, "runNow" | "saveSettings" | "openThread" | "mainThread">) {
   const action = useAction();
+  const open = (threadId: string) => void action.run(() => openThread(threadId));
   return <div className="ledger-radar-block">
     <section className="ledger-radar-block" aria-label="Запуски">
       <h2>Запуски</h2>
       <p className="ledger-radar-muted">Исследователь ищет изменения по реестру правил на разрешённых источниках, независимый проверяющий
-        открывает первоисточники; вам показываются только подтверждённые находки. По расписанию —
+        открывает первоисточники; вам показываются только подтверждённые находки. Каждый прогон — субтреды основного чата радара, где всегда
+        одна свежая сводка. По расписанию —
         {" "}{weekdayLabels[data.settings.weekday - 1]}, {String(data.settings.hour).padStart(2, "0")}:00 (Мадрид).</p>
       <div className="ledger-radar-actions">
         <Button rank="primary" disabled={action.busy || data.active || !data.settings.projectId}
           onClick={() => void action.run(async () => { await runNow(); return "Прогон запущен."; })}>Запустить сейчас</Button>
+        {data.settings.mainThreadId
+          ? <Button disabled={action.busy} onClick={() => open(data.settings.mainThreadId!)}>Основной чат</Button>
+          : <Button disabled={action.busy || !data.settings.projectId}
+            onClick={() => void action.run(async () => { await mainThread(); return "Основной чат создан."; })}>Создать основной чат</Button>}
         {data.active && <span className="ledger-radar-muted">Прогон идёт.</span>}
         {!data.settings.projectId && <span className="ledger-radar-muted">Укажите проект BB в настройках.</span>}
       </div>
       {action.feedback}
       {data.runs.length ? <div className="ledger-radar-runs">{data.runs.map(run => <Disclosure key={run.id} label={runLine(run)}>
         <dl className="ledger-radar-lines">
-          {run.researcher && <div><dt>Исследователь</dt><dd>{run.researcher.model}{run.researcher.threadId ? ` · тред ${run.researcher.threadId}` : ""}</dd></div>}
-          {run.verifier && <div><dt>Проверяющий</dt><dd>{run.verifier.model}{run.verifier.threadId ? ` · тред ${run.verifier.threadId}` : ""}</dd></div>}
+          <div><dt>Вид</dt><dd>{run.kind === "opportunity" ? "возможности" : "изменения законов"}</dd></div>
+          {([["Исследователь", run.researcher], ["Проверяющий", run.verifier]] as const).map(([who, request]) => request && <div key={who}>
+            <dt>{who}</dt><dd className="ledger-radar-actions">{request.model}{request.threadId && <Button disabled={action.busy}
+              aria-label={`Субтред: ${who.toLowerCase()}, ${runLine(run)}`} onClick={() => open(request.threadId!)}>Открыть субтред</Button>}</dd></div>)}
           <div><dt>Дубли и чужие источники</dt><dd>дублей {run.counts.duplicates}, отброшено источников {run.counts.droppedSources}</dd></div>
           <div><dt>Срочные уведомления</dt><dd>{run.counts.pushed}</dd></div>
           {run.finishedAt && <div><dt>Завершён</dt><dd>{momentText(run.finishedAt)}</dd></div>}
@@ -79,7 +88,8 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
   const [draft, setDraft] = useState(() => ({ ...settings, projectId: settings.projectId ?? "", weekday: String(settings.weekday),
     hour: String(settings.hour), urgentDays: String(settings.urgentDays), requestTtlMinutes: String(settings.requestTtlMinutes),
     domains: settings.domains.join(", "), opportunityWeekday: String(settings.opportunityWeekday), opportunityHour: String(settings.opportunityHour),
-    opportunityUrgentDays: String(settings.opportunityUrgentDays), opportunityOpeningDays: String(settings.opportunityOpeningDays) }));
+    opportunityUrgentDays: String(settings.opportunityUrgentDays), opportunityOpeningDays: String(settings.opportunityOpeningDays),
+    archiveAfterDays: settings.archiveAfterDays === null ? "" : String(settings.archiveAfterDays) }));
   const known = projects.some(row => row.id === draft.projectId) || !draft.projectId;
   const set = (key: keyof typeof draft) => (value: string) => setDraft(current => ({ ...current, [key]: value }));
   const number = (text: string, label: string, min: number, max: number) => {
@@ -96,7 +106,9 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
         opportunityWeekday: number(draft.opportunityWeekday, "День поиска возможностей", 1, 7),
         opportunityHour: number(draft.opportunityHour, "Час поиска возможностей", 0, 23),
         opportunityUrgentDays: number(draft.opportunityUrgentDays, "Срочно до конца окна", 0, 90),
-        opportunityOpeningDays: number(draft.opportunityOpeningDays, "Срочно до начала окна", 0, 30) });
+        opportunityOpeningDays: number(draft.opportunityOpeningDays, "Срочно до начала окна", 0, 30),
+        mainThreadId: settings.mainThreadId,
+        archiveAfterDays: draft.archiveAfterDays.trim() ? number(draft.archiveAfterDays, "Архив субтредов через", 1, 365) : null });
       return "Сохранено.";
     });
   }}>
@@ -127,6 +139,8 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
         inputMode="numeric" onChange={event => set("opportunityUrgentDays")(event.target.value)} />}</Field>
       <Field label="Срочно, если окно подачи открывается через, дней">{control => <input {...control} value={draft.opportunityOpeningDays}
         inputMode="numeric" onChange={event => set("opportunityOpeningDays")(event.target.value)} />}</Field>
+      <Field label="Архивировать субтреды прогонов через, дней" hint="Пусто — не архивировать: субтреды остаются для истории">{control =>
+        <input {...control} value={draft.archiveAfterDays} inputMode="numeric" onChange={event => set("archiveAfterDays")(event.target.value)} />}</Field>
       <Field label="Свои домены источников" wide hint="Через запятую, например gencat.cat; к официальным добавляются">{control =>
         <input {...control} value={draft.domains} onChange={event => set("domains")(event.target.value)} />}</Field>
       <Field label="Срок жизни запроса, минут">{control => <input {...control} value={draft.requestTtlMinutes} inputMode="numeric"

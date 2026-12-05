@@ -26,10 +26,7 @@ const accessWas = { researcher: "Доступ был: сдайте находк�
 
 export function createRadarRunner(deps: RunnerDeps) {
   const { store } = deps;
-  const core = createRunCore(deps, "watch", {
-    researcher: { title: "Ledger · радар: изменения законов", role: "researcher" },
-    verifier: { title: "Ledger · радар: проверка находок", role: "verifier" },
-  }, "находки");
+  const core = createRunCore(deps, "watch", { researcher: { role: "researcher" }, verifier: { role: "verifier" } }, "находки", "законы");
   const { iso, finish, refuse, accepted, refusedBefore, own } = core;
 
   const domains = () => [...radarDomains, ...store.settings().domains];

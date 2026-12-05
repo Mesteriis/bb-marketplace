@@ -31,10 +31,8 @@ const waiting = (rows: readonly OpportunityProposal[]): KnownOpportunity[] => ro
 
 export function createOpportunityRunner(deps: OpportunityRunnerDeps) {
   const { store, opportunities } = deps;
-  const core = createRunCore(deps, "opportunity", {
-    researcher: { title: "Ledger · радар: возможности", role: "opportunity_researcher" },
-    verifier: { title: "Ledger · радар: проверка возможностей", role: "opportunity_verifier" },
-  }, "возможности");
+  const core = createRunCore(deps, "opportunity", { researcher: { role: "opportunity_researcher" }, verifier: { role: "opportunity_verifier" } },
+    "возможности", "возможности");
   const { iso, finish, refuse, accepted, refusedBefore, own } = core;
   const domains = () => [...radarDomains, ...store.settings().domains];
   const today = () => madridDay(deps.now());

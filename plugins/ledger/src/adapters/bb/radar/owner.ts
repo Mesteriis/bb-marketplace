@@ -222,7 +222,8 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
     },
 
     saveSettings(actor: Actor, value: RadarSettings) {
-      const settings = radarSettings.parse(value);
+      // The main chat is Ledger's to set: a saved form never moves it.
+      const settings = radarSettings.parse({ ...value, mainThreadId: store.settings().mainThreadId });
       const stored = store.saveSettings(settings);
       if (stored) store.record(actor.id, "radar.saveSettings", { ...settings, projectId: settings.projectId ? "set" : null });
       return { settings, changed: stored };
