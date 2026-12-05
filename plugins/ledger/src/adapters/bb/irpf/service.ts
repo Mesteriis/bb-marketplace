@@ -26,6 +26,7 @@ import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import type { ClosedYear, ClosedYears } from "./closed-years.ts";
+import { taxJournalDetail } from "../registry/journal-privacy.ts";
 import { openFiledPeriods } from "../spain-tax/filed-periods.ts";
 import { applyFiledDeductions } from "../../../core/irpf/filed-period.ts";
 import { filingFor, type FamilyStatus, type FamilyStatusReader, type FilingKind } from "../../../core/irpf/family.ts";
@@ -523,8 +524,10 @@ export function createIrpf(deps: IrpfDeps) {
       if (!deps.family) throw new IrpfError("invalid", "Анкета семьи недоступна.");
       const family = deps.family;
       return registryTransaction(db, () => {
+        const before = family.familyStatus();
         const changed = family.save(actor.id, value);
-        if (changed) store.record(actor.id, "irpf.saveFamily", value);
+        // The journal says which fields changed and who changed them, never their values.
+        if (changed) store.record(actor.id, "irpf.saveFamily", taxJournalDetail("irpf.saveFamily", before, value));
         return { family: value, changed };
       });
     },
@@ -556,8 +559,9 @@ export function createIrpf(deps: IrpfDeps) {
           if (JSON.stringify(irpfYearSettings.parse(own)) !== JSON.stringify(settings)) refuseLocked(settings.year, "решения года (подача, удержания, ставка, Россия)");
           return { settings, changed: false, warnings: [] as string[], closing: false };
         }
+        const previous = store.years.all().find(row => row.year === settings.year) ?? null;
         const changed = store.years.save(settings);
-        if (changed) store.record(actor.id, "irpf.saveSettings", settings);
+        if (changed) store.record(actor.id, "irpf.saveSettings", taxJournalDetail("irpf.saveSettings", previous, settings));
         // «Год закрыт» is a closing event: assets in a conflict of versions are frozen by the table — said back; what the
         // year is counted from is fixed.
         const warnings = settings.closed ? freezeNow(actor.id) : [];
@@ -584,7 +588,7 @@ export function createIrpf(deps: IrpfDeps) {
         const before = deps.residence.all().find(row => row.year === residence.year);
         if (JSON.stringify(before ?? null) !== JSON.stringify(residence)) refuseLocked(residence.year, "резидентство года");
         const changed = deps.residence.save(residence);
-        if (changed) store.record(actor.id, "irpf.saveResidence", residence);
+        if (changed) store.record(actor.id, "irpf.saveResidence", taxJournalDetail("irpf.saveResidence", before ?? null, residence));
         return { residence, changed };
       });
     },

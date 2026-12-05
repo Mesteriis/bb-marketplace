@@ -145,6 +145,8 @@ export const originalResponse = z.strictObject({ contentBase64: z.base64() });
 export const journalEntry = z.strictObject({
   sequence: z.number().int().positive(), actorId: id, at: z.iso.datetime(), kind: z.enum([...recordKind.options, "employmentDocument"]),
   recordId: id, action: z.enum(["add", "update", "closeRate", "setSettlement"]), before: registryRecord.nullable(), after: registryRecord,
+  /** Personal fields this entry changed: the journal keeps their names, never their values. */
+  changedPersonal: z.string().array().optional(),
 });
 export type JournalEntry = z.infer<typeof journalEntry>;
 export type Actor = { id: string; role: "owner" | "editor" | "reader" };
