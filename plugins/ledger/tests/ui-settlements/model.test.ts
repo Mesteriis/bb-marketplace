@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { InvoiceView } from "../../src/core/invoices/model.ts";
+import { balanceItems, checkText, invoiceState, moveLabel, movesOf, parseAmount } from "../../src/ui/settlements/model.ts";
+
+const invoice: InvoiceView = { id: "manual:x", source: "manual", clientId: "c", contractId: "d", number: "7", year: 2026, issuedOn: "2026-12-04",
+  dated: "issued", period: null, currency: "EUR", totalMinor: "785600", state: "issued", voided: null, lines: [], note: null, files: 0,
+  revision: 2 };
+
+test("состояние счёта по остатку регистра", () => {
+  assert.deepEqual([invoiceState(invoice, "785600"), invoiceState(invoice, "285600"), invoiceState(invoice, "0"),
+    invoiceState({ ...invoice, state: "draft" }, null), invoiceState({ ...invoice, state: "void" }, "0"), invoiceState(invoice, null)],
+  ["Не оплачен", "Частично", "Оплачен", "Черновик", "Аннулирован", "Не проведён"]);
+});
+
+test("названия движений и сторно", () => {
+  assert.deepEqual([moveLabel({ kind: "payment", reverses: null }), moveLabel({ kind: "payment", reverses: "x" }),
+    moveLabel({ kind: "void", reverses: "x" }), moveLabel({ kind: "offset", reverses: null })],
+  ["Оплата", "Сторно: оплата", "Аннулирование", "Зачёт аванса"]);
+});
+
+test("остаток по валютам: долг, аванс, пусто", () => {
+  assert.deepEqual(balanceItems([{ currency: "EUR", minor: "285600", advanceMinor: "0" }, { currency: "RUB", minor: "-500000", advanceMinor: "500000" }]), [
+    { id: "EUR", label: "Долг клиента · EUR", value: "2\u00a0856,00\u00a0€" },
+    { id: "RUB", label: "Аванс клиента · RUB", value: "5\u00a0000,00\u00a0₽", tone: "warning" },
+  ]);
+  assert.deepEqual(balanceItems([]), [{ id: "none", label: "Долг клиента", value: "0", note: "Счетов и оплат нет" }]);
+});
+
+test("сверка регистра: сверен или расхождение", () => {
+  assert.deepEqual(checkText({ ok: true, missing: [], extra: [], changed: [], unassigned: [], moves: 13 }),
+    { ok: true, text: "Регистр сверен с документами: движений 13." });
+  assert.deepEqual(checkText({ ok: false, missing: ["a"], extra: [], changed: ["b", "c"], unassigned: ["x"], moves: 14 }),
+    { ok: false, text: "Расхождение регистра и документов: не проведено движений: 1, расходятся с документом: 2. Само не исправляется. Счетов без договора (не проводятся): 1." });
+});
+
+test("сумма из поля: запятая, точка, пробелы; ноль и мусор — нет", () => {
+  assert.deepEqual(["7 856,00", "7856", "7856.5", "0", "abc", "1,234"].map(parseAmount), ["785600", "785600", "785650", null, null, null]);
+});
+
+test("движения периода включительно", () => {
+  const moves = ["2026-11-30", "2026-12-01", "2026-12-31", "2027-01-01"].map((date, index) =>
+    ({ id: String(index), date, kind: "payment" as const, invoiceId: null, document: "p", minor: "-1", currency: "EUR", reverses: null }));
+  assert.deepEqual(movesOf(moves, "2026-12-01", "2026-12-31").map(row => row.date), ["2026-12-01", "2026-12-31"]);
+  assert.equal(movesOf(moves, "", "").length, 4);
+});

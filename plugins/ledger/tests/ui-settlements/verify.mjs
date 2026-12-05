@@ -1,0 +1,128 @@
+// «Документы и взаиморасчёты» in a real browser over the plugin's own server (fake BB host, synthetic data): a manual
+// invoice from the form, its issue through the preview, one receipt over two invoices with an advance, the void of a
+// paid invoice refused and the register check; then the same screen at a narrow width.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { settlementStand } from "../settlements/fixture.ts";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+// Screenshots stay out of the repository.
+const shots = process.env.LEDGER_SCREENSHOTS ?? tmpdir();
+const require = createRequire(import.meta.url);
+const modules = resolve(process.env.UI_NODE_MODULES);
+const { build } = require(resolve(modules, "esbuild"));
+const { chromium } = require(resolve(modules, "playwright-core"));
+const bundle = await build({
+  entryPoints: [resolve(here, "stand.mjs")], bundle: true, write: false, outdir: "out", platform: "browser",
+  alias: { react: resolve(modules, "react"), "react-dom": resolve(modules, "react-dom") },
+});
+const cleanup = [];
+const t = { mock: { timers: { enable() {} } }, after: fn => cleanup.push(fn) };
+const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "3000.00" }]);
+const earlier = await stand.issue("100", "2026-11-30", [{ description: "Работы, ноябрь", minor: "100000" }]);
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const errors = [];
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", error => errors.push(error.message));
+  await page.exposeFunction("ledgerRpc", (method, input) => stand.call(method, input));
+  await page.setContent('<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>');
+  await page.evaluate(account => {
+    window.ledgerSession = { scopes: ["archive", "registry", "time", "expenses"], expiresAt: Date.now() + 3_600_000 };
+    window.ledgerAccount = account;
+  }, stand.account);
+  await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
+  await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+  const button = name => page.getByRole("button", { name, exact: true });
+  const label = name => page.getByLabel(name, { exact: true });
+
+  await page.getByText("Регистр сверен с документами: движений 1.", { exact: true }).waitFor();
+  await page.getByRole("definition").getByText("1 000,00 €", { exact: true }).waitFor();
+
+  // A manual invoice on any amount: two lines, saved as a draft, issued through the preview.
+  await button("Новый счёт").click();
+  await label("Номер счёта").fill("101");
+  await label("Дата выпуска").fill("04.12.2026");
+  await label("Описание строки 1").fill("Консультации, декабрь");
+  await label("Сумма").fill("2 000,00");
+  await button("Добавить строку").click();
+  await label("Описание строки 2").fill("Командировка");
+  await page.getByLabel("Сумма", { exact: true }).nth(1).fill("500");
+  await button("Сохранить черновик").click();
+  await page.getByText("Черновик счёта сохранён: проверьте его и выпустите.", { exact: true }).waitFor();
+  const table = page.getByRole("table", { name: "Счета договора" });
+  await table.getByRole("row").filter({ hasText: "Черновик" }).waitFor();
+  await button("Карточка счёта № 101").click();
+  await page.getByText("Черновик не проведён: движений нет.", { exact: true }).waitFor();
+  await button("Выпустить счёт").click();
+  const issue = page.getByRole("dialog", { name: "Выпустить счёт № 101?" });
+  await issue.getByText(/04\.12\.2026 · 2 500,00 €/u).waitFor();
+  await issue.getByRole("button", { name: "Выпустить", exact: true }).click();
+  await page.getByText("Счёт № 101 выпущен и проведён.", { exact: true }).waitFor();
+  await page.getByRole("definition").getByText("3 500,00 €", { exact: true }).waitFor();
+
+  // One receipt of 3 000,00 € over both invoices, oldest first; the edited second share leaves an advance.
+  await button("Привязать поступление").click();
+  await button("Предложить по старшим счетам").click();
+  const share = page.getByLabel(/^Счёт № 101 от 04\.12\.2026/u);
+  for (let attempt = 0; attempt < 50 && await share.inputValue() !== "2000,00"; attempt++) await page.waitForTimeout(100);
+  assert.equal(await share.inputValue(), "2000,00");
+  assert.equal(await page.getByLabel(/^Счёт № 100 от 30\.11\.2026/u).inputValue(), "1000,00");
+  await share.fill("1500");
+  await button("Показать распределение").click();
+  const preview = page.getByRole("status", { name: "Предпросмотр распределения" });
+  await preview.getByText("Аванс клиента: 500,00 € — можно зачесть в следующий счёт.", { exact: true }).waitFor();
+  await button("Связать поступление").click();
+  await page.getByText("Поступление связано со счетами.", { exact: true }).waitFor();
+  // 3 500,00 € invoiced, 3 000,00 € received: 1 000,00 € still open on № 101 less the 500,00 € advance not set off yet.
+  await page.getByRole("definition").getByText("500,00\u00a0€", { exact: true }).waitFor();
+  await page.getByText("учтён аванс 500,00\u00a0€, ещё не зачтённый в счёт", { exact: true }).waitFor();
+  const moves = page.getByRole("table", { name: "Движения взаиморасчётов" });
+  assert.deepEqual(await moves.locator("tbody tr").evaluateAll(rows => rows.map(row => [...row.cells].slice(0, 4).map(cell => cell.textContent))), [
+    ["30.11.2026", "Счёт выпущен", "Счёт № 100", "1 000,00 €"],
+    ["04.12.2026", "Счёт выпущен", "Счёт № 101", "2 500,00 €"],
+    ["10.12.2026", "Оплата", "Счёт № 100", "−1 000,00 €"],
+    ["10.12.2026", "Оплата", "Счёт № 101", "−1 500,00 €"],
+    ["10.12.2026", "Аванс", "Аванс", "−500,00 €"],
+  ]);
+  // The period filter and the way to the document.
+  await label("С").fill("01.12.2026");
+  assert.equal(await moves.locator("tbody tr").count(), 4);
+  await moves.getByRole("button", { name: "К документу: Счёт № 101" }).first().click();
+  await table.getByText("Консультации, декабрь", { exact: true }).waitFor();
+  await table.getByText("Зачесть аванс", { exact: true }).waitFor();
+
+  // A paid invoice is not voided while its payment stands.
+  await button("Аннулировать").click();
+  const voiding = page.getByRole("dialog", { name: "Аннулировать счёт № 101?" });
+  await voiding.getByLabel("Причина", { exact: true }).fill("Ошибка в реквизитах");
+  await voiding.getByRole("button", { name: "Аннулировать", exact: true }).click();
+  await page.getByText("Счёт оплачен: сначала отвяжите оплату.", { exact: true }).waitFor();
+  await voiding.getByRole("button", { name: "Отмена", exact: true }).click();
+  await page.getByText("Регистр сверен с документами: движений 5.", { exact: true }).waitFor();
+  await page.screenshot({ path: resolve(shots, "settlements-desktop.png"), fullPage: true });
+
+  // Narrow pane: nothing runs off to the side.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("Новый счёт").click();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px`);
+  await page.screenshot({ path: resolve(shots, "settlements-mobile.png"), fullPage: true });
+  assert.deepEqual(errors, []);
+  assert.ok(earlier.id.startsWith("manual:"));
+  console.log("ui-settlements: ok");
+} catch (error) {
+  const page = browser.contexts()[0]?.pages()[0];
+  if (page) {
+    await page.screenshot({ path: resolve(shots, "settlements-failure.png"), fullPage: true });
+    console.error("Видимые ошибки:", await page.locator("[role=alert], .ledger-feedback").allTextContents());
+  }
+  throw error;
+} finally {
+  await browser.close();
+  for (const fn of cleanup.reverse()) await fn();
+}

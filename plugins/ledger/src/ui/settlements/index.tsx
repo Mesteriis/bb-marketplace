@@ -1,0 +1,214 @@
+import { useState } from "react";
+import type { InvoiceView, ManualInvoiceFields } from "../../core/invoices/model.ts";
+import { accessStatus, useScreenAction, type Access, type Resource } from "../billing-archive/controls.ts";
+import { Button } from "../kit/button.tsx";
+import { DataTable, type TableRow } from "../kit/data-table.tsx";
+import { DateField } from "../kit/date-field.tsx";
+import { ConfirmDialog } from "../kit/dialog.tsx";
+import { EmptyState } from "../kit/empty-state.tsx";
+import { Field, FieldGrid } from "../kit/field.tsx";
+import { Metrics } from "../kit/metrics.tsx";
+import { amount } from "../kit/money.ts";
+import { formatDay } from "../kit/dates.ts";
+import { Notice } from "../kit/notice.tsx";
+import { InvoiceForm } from "./invoice-form.tsx";
+import {
+  balanceItems, checkText, invoiceState, moveLabel, movesOf, parseAmount, sourceLabel,
+  type ClientBalance, type RegisterCheck, type SettlementMove,
+} from "./model.ts";
+import { PaymentForm, type Allocation, type OpenInvoice, type PaymentPreview, type Receipt } from "./payment-form.tsx";
+import "./settlements.css";
+
+export interface SettlementsData {
+  invoices: readonly InvoiceView[];
+  /** Each invoice's rest in the register; null for a draft. */
+  rests: Readonly<Record<string, string | null>>;
+  moves: readonly SettlementMove[];
+  balances: readonly ClientBalance[];
+  check: RegisterCheck;
+  receipts: readonly Receipt[];
+  open: readonly OpenInvoice[];
+  currency: string;
+}
+
+export interface SettlementsProps {
+  access: Access;
+  clientId: string;
+  contractId: string;
+  data: Resource<SettlementsData>;
+  onCreate(fields: ManualInvoiceFields): Promise<void>;
+  onPreviewIssue(id: string): Promise<string>;
+  onIssue(id: string, token: string): Promise<void>;
+  onPreviewVoid(id: string, on: string, reason: string): Promise<string>;
+  onVoid(id: string, on: string, reason: string, token: string): Promise<void>;
+  onPropose(receipt: Receipt, feeMinor: string): Promise<Allocation[]>;
+  onPreviewPayment(receipt: Receipt, feeMinor: string, allocations: Allocation[]): Promise<PaymentPreview>;
+  onApplyPayment(receipt: Receipt, preview: PaymentPreview, allocations: Allocation[]): Promise<void>;
+  onPreviewOffset(invoiceId: string, minor: string, on: string): Promise<{ advanceMinor: string; token: string }>;
+  onOffset(invoiceId: string, minor: string, on: string, token: string): Promise<void>;
+}
+
+type Dialog =
+  | { kind: "issue"; invoice: InvoiceView; token: string }
+  | { kind: "void"; invoice: InvoiceView }
+  | { kind: "offset"; invoice: InvoiceView };
+
+const invoiceColumns = [
+  { key: "number", label: "Номер" }, { key: "date", label: "Дата" }, { key: "amount", label: "Сумма", align: "end" as const },
+  { key: "rest", label: "Остаток", align: "end" as const }, { key: "state", label: "Состояние" }, { key: "source", label: "Источник" },
+  { key: "action", label: "Действия", align: "end" as const },
+];
+const moveColumns = [
+  { key: "date", label: "Дата" }, { key: "kind", label: "Движение" }, { key: "document", label: "Документ" },
+  { key: "minor", label: "Сумма", align: "end" as const }, { key: "action", label: "", align: "end" as const },
+];
+
+/** «Документы и взаиморасчёты» of a contract: the balance, invoices of every source, payments over invoices, the register. */
+export function SettlementsScreen(props: SettlementsProps) {
+  const { access, data } = props;
+  const action = useScreenAction();
+  const [form, setForm] = useState<"invoice" | "payment">();
+  const [opened, setOpened] = useState<string>();
+  const [dialog, setDialog] = useState<Dialog>();
+  const [period, setPeriod] = useState({ from: "", through: "", reset: 0 });
+  if (access !== "allowed") return accessStatus(access);
+  if (action.denied) return accessStatus("denied");
+  if (data.status === "loading") return <p role="status">Загрузка взаиморасчётов…</p>;
+  if (data.status === "error") return <Notice tone="error">{data.message}</Notice>;
+  const value = data.value;
+  const byId = new Map(value.invoices.map(row => [row.id, row]));
+  const check = checkText(value.check);
+  const numberOf = (id: string | null) => id === null ? "Аванс" : `Счёт № ${byId.get(id)?.number ?? "—"}`;
+  const money = (minor: string, currency = value.currency) => amount(minor, currency);
+
+  function invoiceDetail(invoice: InvoiceView) {
+    if (opened !== invoice.id) return undefined;
+    const moves = value.moves.filter(move => move.invoiceId === invoice.id);
+    const rest = value.rests[invoice.id];
+    return <div className="ledger-settlement-card" aria-label={`Счёт № ${invoice.number}`}>
+      <ul className="ledger-settlement-list">{invoice.lines.map((line, index) =>
+        <li key={index}><span>{line.description}</span><span>{money(line.minor, invoice.currency)}</span></li>)}</ul>
+      {invoice.note && <p className="ledger-settlement-muted">{invoice.note}</p>}
+      {invoice.dated === "period_end" && <p className="ledger-settlement-muted">Без даты выпуска: датирован последним днём периода, как в IVA.</p>}
+      {invoice.voided && <p>Аннулирован {formatDay(invoice.voided.on)}: {invoice.voided.reason}</p>}
+      {moves.length ? <ul className="ledger-settlement-list" aria-label="Движения счёта">{moves.map(move =>
+        <li key={move.id}><span>{formatDay(move.date)} · {moveLabel(move)}</span><span>{money(move.minor, move.currency)}</span></li>)}</ul>
+        : <p className="ledger-settlement-muted">{invoice.state === "draft" ? "Черновик не проведён: движений нет." : "Движений нет."}</p>}
+      <div className="ledger-settlement-actions">
+        {invoice.state === "draft" && <Button rank="primary" disabled={action.busy} onClick={() => void action.run(async () => {
+          setDialog({ kind: "issue", invoice, token: await props.onPreviewIssue(invoice.id) });
+        })}>Выпустить счёт</Button>}
+        {invoice.source === "manual" && invoice.state === "issued" && <Button rank="secondary" onClick={() => setDialog({ kind: "void", invoice })}>Аннулировать</Button>}
+        {invoice.state === "issued" && rest !== null && BigInt(rest ?? "0") > 0n && value.balances.some(row => BigInt(row.advanceMinor) > 0n) &&
+          <Button rank="secondary" onClick={() => setDialog({ kind: "offset", invoice })}>Зачесть аванс</Button>}
+      </div>
+    </div>;
+  }
+
+  const invoiceRows: TableRow[] = value.invoices.map(invoice => ({
+    id: invoice.id, muted: invoice.state === "void",
+    cells: {
+      number: invoice.number, date: formatDay(invoice.issuedOn), amount: money(invoice.totalMinor, invoice.currency),
+      rest: value.rests[invoice.id] === null || value.rests[invoice.id] === undefined ? "—" : money(value.rests[invoice.id]!, invoice.currency),
+      state: invoiceState(invoice, value.rests[invoice.id] ?? null), source: sourceLabel(invoice),
+      action: <Button rank="quiet" aria-expanded={opened === invoice.id} aria-label={`Карточка счёта № ${invoice.number}`}
+        onClick={() => setOpened(current => current === invoice.id ? undefined : invoice.id)}>{opened === invoice.id ? "Свернуть" : "Карточка"}</Button>,
+    },
+    detail: invoiceDetail(invoice),
+  }));
+  const moves = movesOf(value.moves, period.from, period.through);
+  const moveRows: TableRow[] = moves.map(move => ({
+    id: move.id,
+    cells: {
+      date: formatDay(move.date), kind: moveLabel(move), document: numberOf(move.invoiceId), minor: money(move.minor, move.currency),
+      action: move.invoiceId && byId.has(move.invoiceId) ? <Button rank="quiet" aria-label={`К документу: ${numberOf(move.invoiceId)}`}
+        onClick={() => {
+          setOpened(move.invoiceId!);
+          document.getElementById("ledger-settlement-documents")?.scrollIntoView({ block: "start" });
+        }}>К документу</Button> : null,
+    },
+  }));
+
+  return <section className="ledger-settlements" aria-label="Документы и взаиморасчёты">
+    <div className="ledger-settlement-head">
+      <Metrics label="Остаток по договору" items={balanceItems(value.balances)} />
+      <div className="ledger-settlement-actions">
+        <Button rank="primary" aria-expanded={form === "invoice"} onClick={() => setForm(current => current === "invoice" ? undefined : "invoice")}>Новый счёт</Button>
+        <Button rank="secondary" aria-expanded={form === "payment"} onClick={() => setForm(current => current === "payment" ? undefined : "payment")}>Привязать поступление</Button>
+      </div>
+    </div>
+    {check.ok ? <p className="ledger-settlement-check" data-tone="success" role="status">{check.text}</p>
+      : <Notice tone="warning" label="Расхождение регистра">{check.text}</Notice>}
+    {form === "invoice" && <InvoiceForm clientId={props.clientId} contractId={props.contractId} currency={value.currency} busy={action.busy}
+      onCancel={() => setForm(undefined)} onSave={fields => void action.run(async () => {
+        await props.onCreate(fields);
+        setForm(undefined);
+        return "Черновик счёта сохранён: проверьте его и выпустите.";
+      })} />}
+    {form === "payment" && <PaymentForm receipts={value.receipts} open={value.open} busy={action.busy} onCancel={() => setForm(undefined)}
+      onPropose={props.onPropose} onPreview={props.onPreviewPayment}
+      onApply={(receipt, preview, allocations) => action.run(async () => {
+        await props.onApplyPayment(receipt, preview, allocations);
+        setForm(undefined);
+        return "Поступление связано со счетами.";
+      })} />}
+    {action.feedback}
+    <h3 id="ledger-settlement-documents" className="ledger-settlement-title">Счета договора</h3>
+    {invoiceRows.length ? <DataTable label="Счета договора" columns={invoiceColumns} groups={[{ id: "invoices", rows: invoiceRows }]} />
+      : <EmptyState>Счетов по договору нет. «Новый счёт» заводит счёт на любую сумму.</EmptyState>}
+    <h3 className="ledger-settlement-title">Взаиморасчёты</h3>
+    <div className="ledger-settlement-period" key={period.reset}>
+      <FieldGrid>
+        <Field label="С">{control => <DateField {...control} onChange={from => setPeriod(current => ({ ...current, from: from ?? "" }))} />}</Field>
+        <Field label="По">{control => <DateField {...control} onChange={through => setPeriod(current => ({ ...current, through: through ?? "" }))} />}</Field>
+      </FieldGrid>
+      {(period.from || period.through) && <Button rank="quiet" onClick={() => setPeriod(current => ({ from: "", through: "", reset: current.reset + 1 }))}>Весь срок</Button>}
+    </div>
+    {moveRows.length ? <DataTable label="Движения взаиморасчётов" columns={moveColumns} groups={[{ id: "moves", rows: moveRows }]} />
+      : <EmptyState>{value.moves.length ? "За выбранный период движений нет." : "Движений нет: они появятся после выпуска счёта или оплаты."}</EmptyState>}
+    {dialog && <SettlementDialog dialog={dialog} busy={action.busy} props={props} close={() => setDialog(undefined)} run={action.run} />}
+  </section>;
+}
+
+function SettlementDialog({ dialog, busy, props, close, run }: {
+  dialog: Dialog; busy: boolean; props: SettlementsProps; close(): void;
+  run(work: () => Promise<string | void>): Promise<void>;
+}) {
+  const [on, setOn] = useState(dialog.invoice.issuedOn);
+  const [text, setText] = useState("");
+  const { invoice } = dialog;
+  if (dialog.kind === "issue") return <ConfirmDialog title={`Выпустить счёт № ${invoice.number}?`} confirm="Выпустить" busy={busy}
+    onCancel={close} onConfirm={() => void run(async () => {
+      await props.onIssue(invoice.id, dialog.token);
+      close();
+      return `Счёт № ${invoice.number} выпущен и проведён.`;
+    })}>
+    <p>{formatDay(invoice.issuedOn)} · {amount(invoice.totalMinor, invoice.currency)}. После выпуска реквизиты, строки и итог не меняются;
+      исправление — только аннулированием.</p>
+  </ConfirmDialog>;
+  if (dialog.kind === "void") return <ConfirmDialog title={`Аннулировать счёт № ${invoice.number}?`} confirm="Аннулировать" danger busy={busy}
+    canConfirm={Boolean(on && text.trim())} onCancel={close} onConfirm={() => void run(async () => {
+      const token = await props.onPreviewVoid(invoice.id, on, text);
+      await props.onVoid(invoice.id, on, text, token);
+      close();
+      return `Счёт № ${invoice.number} аннулирован: исходный документ сохранён, в регистре сторно.`;
+    })}>
+    <FieldGrid>
+      <Field label="Дата аннулирования">{control => <DateField {...control} defaultValue={invoice.issuedOn} min={invoice.issuedOn} onChange={day => setOn(day ?? "")} />}</Field>
+      <Field label="Причина" wide>{control => <input {...control} value={text} maxLength={2000} onChange={event => setText(event.target.value)} />}</Field>
+    </FieldGrid>
+  </ConfirmDialog>;
+  const minor = parseAmount(text);
+  return <ConfirmDialog title={`Зачесть аванс в счёт № ${invoice.number}`} confirm="Зачесть" busy={busy} canConfirm={Boolean(minor && on)}
+    onCancel={close} onConfirm={() => void run(async () => {
+      const { token } = await props.onPreviewOffset(invoice.id, minor!, on);
+      await props.onOffset(invoice.id, minor!, on, token);
+      close();
+      return "Аванс зачтён.";
+    })}>
+    <FieldGrid>
+      <Field label="Сумма зачёта">{control => <input {...control} value={text} inputMode="decimal" placeholder="0,00" onChange={event => setText(event.target.value)} />}</Field>
+      <Field label="Дата зачёта">{control => <DateField {...control} defaultValue={invoice.issuedOn} min={invoice.issuedOn} onChange={day => setOn(day ?? "")} />}</Field>
+    </FieldGrid>
+  </ConfirmDialog>;
+}

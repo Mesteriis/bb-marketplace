@@ -1,4 +1,5 @@
 import { createElement as h, Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { settlementSchemas } from "../../../core/settlements/contract.ts";
 import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
 import { accountTitle } from "../../../ui/accounts/model.ts";
 import { WorkSelection } from "../../../ui/work/index.tsx";
@@ -104,6 +105,17 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     return response;
   }, [call, sessionIsCurrent]);
 
+  const clientBalances = useCallback(async (clientId: string, signal: AbortSignal) => {
+    const rows = settlementSchemas["settlements.balances"].output.parse(await employmentCall("settlements.balances", { clientId }, signal));
+    // Contracts together, per currency: the card shows the client, the contract's own rest is in «Счета».
+    const totals = new Map<string, { minor: bigint; advance: bigint }>();
+    for (const row of rows.filter(item => item.clientId === clientId)) {
+      const total = totals.get(row.currency) ?? { minor: 0n, advance: 0n };
+      totals.set(row.currency, { minor: total.minor + BigInt(row.minor), advance: total.advance + BigInt(row.advanceMinor) });
+    }
+    return [...totals].map(([currency, total]) => ({ currency, minor: total.minor.toString(), advanceMinor: total.advance.toString() }));
+  }, [employmentCall]);
+
   let screen;
   if (isWorkSection(section)) {
     const registry = session.scopes.includes("registry");
@@ -122,6 +134,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       month: context.period?.id,
       employmentCall: registry ? employmentCall : undefined,
       accountChoices: canReadAccounts ? accountChoices : undefined,
+      clientBalances: canReadAccounts ? clientBalances : undefined,
       contractId: context.contract?.id,
       timeTab: context.timeTab,
       clearTimeTab: () => setContext(current => current.timeTab ? { ...current, timeTab: undefined } : current),
