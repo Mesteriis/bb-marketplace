@@ -11,7 +11,8 @@ import { allowedSourceUrl, canonicalUrl, fingerprintOf, publicationOf } from "./
 export const programKey = (program: string) => program.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 160) || "-";
 
-export type KnownOpportunity = { id: string; programKey: string; period: string; fingerprints: readonly string[] };
+/** `declinedForever` — the owner said the programme does not fit at all: no period of it returns. */
+export type KnownOpportunity = { id: string; programKey: string; period: string; fingerprints: readonly string[]; declinedForever?: boolean };
 export type ScreenedOpportunities = {
   accepted: { index: number; previous: string | null; programKey: string; fingerprints: string[]; opportunity: SubmittedOpportunity }[];
   rejected: { index: number; title: string; reason: string }[];
@@ -44,7 +45,8 @@ export function screenOpportunities(batch: readonly SubmittedOpportunity[], know
     if (until && until < today) return reject("Окно подачи уже закрыто.");
     const program = programKey(item.program);
     const same = (row: KnownOpportunity) => row.period === item.period && (row.programKey === program || overlap(row.fingerprints, fingerprints));
-    if (known.some(same) || pending.some(same)) {
+    const refused = (row: KnownOpportunity) => row.declinedForever === true && row.programKey === program;
+    if (known.some(same) || known.some(refused) || pending.some(same)) {
       result.duplicates.push(index);
       return;
     }
@@ -78,7 +80,7 @@ export function applyOpportunityVerdict(proposal: OpportunityProposal, ruling: O
   return {
     proposal: { ...proposal, state: "verified", verdict: ruling, reason: null, opportunityId: newId },
     opportunity: { ...submitted, id: newId, programKey: proposal.programKey, fingerprints: proposal.fingerprints, previous: proposal.previous,
-      state: "verified", snoozedUntil: null, dismissal: null, checklist: submitted.documents.map(() => false), pushed: null, decisions: [],
+      state: "verified", snoozedUntil: null, dismissal: null, filedOn: null, checklist: submitted.documents.map(() => false), pushed: null, decisions: [],
       version: 1, createdAt: now, updatedAt: now },
   };
 }
@@ -102,7 +104,8 @@ export function opportunityActions(row: Pick<Opportunity, "state" | "snoozedUnti
   switch (opportunityPlace(row, today)) {
     case "queue": return ["take", "dismiss", "snooze"];
     case "in_progress": return ["filed", "dismiss"];
-    case "missed": return [];
+    // Taken in work, it may still be marked filed after the window (with its day).
+    case "missed": return row.state === "in_progress" ? ["filed"] : [];
     case "decided": return row.state === "filed" ? [] : ["reopen"];
   }
 }

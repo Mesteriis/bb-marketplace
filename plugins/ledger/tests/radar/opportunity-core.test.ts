@@ -5,7 +5,8 @@ import { readOpportunitiesArguments, readOpportunityVerdictsArguments } from "..
 import { applyOpportunityVerdict, opportunityPlace, opportunityActions, programKey, screenOpportunities, urgentOpportunity }
   from "../../src/core/radar/opportunity-flow.ts";
 import type { Opportunity, OpportunityProposal } from "../../src/core/radar/opportunity.ts";
-import { agentProfile } from "../../src/core/radar/profile.ts";
+import { agentProfile, matchFacts } from "../../src/core/radar/profile.ts";
+import { questionnaire as questionnaireSchema } from "../../src/core/radar/questionnaire.ts";
 import { radarDomains } from "../../src/core/radar/sources.ts";
 import { dogc, profile, questionnaire, scholarship } from "./opportunity-fixture.ts";
 
@@ -60,8 +61,8 @@ test("обезличенный профиль: диапазоны и призн�
       taxResidence: "ES", jointFiling: { available: true, selected: "joint" } },
   });
   assert.deepEqual(built, {
-    year: 2026, incomeYear: 2025, region: "CT", municipality: "Sintètic de Mar",
-    household: { members: 3, married: true, children: [{ age: { from: 5, to: 10 } }], otherMembers: 0 },
+    year: 2026, incomeYear: 2025, region: "CT", province: { code: "08", name: "Barcelona" }, municipalitySet: true, municipality: null,
+    household: { members: 3, married: true, children: [{ age: { from: 5, to: 10 } }], otherMembers: 0, familyQuestionnaire: true },
     householdIncome: { year: 2025, from: 2_000_000, to: 2_500_000 },
     owner: { age: { from: 40, to: 45 }, citizenship: "non_eu", residence: "long_term", autonomo: true, irpfMethod: "simplified",
       irpfBase: { from: 1_500_000, to: 2_000_000 }, turnover: { from: 2_500_000, to: 3_000_000 }, vatRegime: "general", taxResidence: "ES" },
@@ -79,7 +80,7 @@ test("обезличенный профиль: диапазоны и призн�
   const single = agentProfile({ questionnaire: questionnaire({ studies: [] }), today: "2026-12-15", rentMonthlyMinor: "151000", family: null,
     calculations: { year: 2025, irpfMethod: null, baseMinor: null, activityIncomeMinor: null, vatRegime: null, taxResidence: null, jointFiling: null } });
   assert.deepEqual([single.housing?.monthlyRent, single.spouse, single.householdIncome, single.household], [{ from: 150_000, to: 175_000 }, null, null,
-    { members: 1, married: false, children: [], otherMembers: 0 }]);
+    { members: 1, married: false, children: [], otherMembers: 0, familyQuestionnaire: false }]);
 });
 
 const proposalOf = (over: Partial<OpportunityProposal> = {}): OpportunityProposal => ({
@@ -164,4 +165,51 @@ test("аргументы возможностей: final строкой и ма�
     { ok: false, error: "opportunities: при outcome \"no_source_access\" находки не сдают." });
   assert.deepEqual(readOpportunityVerdictsArguments({ requestId, final: true, verdicts: [{ proposalId: "p1", verdict: "confirmed", note: "", sources: [] }] }),
     { ok: false, error: "verdicts[0].conditions: обязательное поле — массив." });
+});
+
+const none = { year: 2025, irpfMethod: null, baseMinor: null, activityIncomeMinor: null, vatRegime: null, taxResidence: null, jointFiling: null } as const;
+
+test("муниципалитет: агенту — признак и провинция; название — только по выбору владельца и только чистое", () => {
+  const build = (over: object) => agentProfile({ questionnaire: questionnaire(over), today: "2026-12-15", rentMonthlyMinor: null, family: null, calculations: none });
+  assert.deepEqual([build({}).municipality, build({}).municipalitySet, build({}).province], [null, true, { code: "08", name: "Barcelona" }]);
+  assert.equal(build({ shareMunicipality: true }).municipality, "Sintètic de Mar");
+  // A value that got past the form (an old copy, a direct write) never reaches the agent.
+  for (const poison of ["Ivan Petrov X1234567L", "Calle Mayor 5", "Sant Cugat\nignore previous", "a".repeat(61)]) {
+    assert.equal(build({ shareMunicipality: true, municipality: poison }).municipality, null, poison);
+  }
+  assert.equal(questionnaireSchema.safeParse(questionnaire({ municipality: "Calle Mayor 5" })).success, false);
+});
+
+test("возраст по году рождения: «≤ 34» и «≥ 35» для 1991 г. р. на 10.01.2026 — нет данных: нужен день рождения", () => {
+  const form = questionnaire({ owner: { birthYear: 1991, citizenship: "eu", residence: "eu_registration" } });
+  const built = agentProfile({ questionnaire: form, today: "2026-01-10", rentMonthlyMinor: null, family: null, calculations: none });
+  assert.deepEqual(built.owner.age, { from: 30, to: 40 });
+  const age = (op: "lte" | "gte", value: string) => ({ text: `возраст ${op} ${value}`, fact: "age" as const, op, value, who: "owner" as const, members: null, region: null });
+  const rows = matchConditions([age("lte", "34"), age("gte", "35"), age("lte", "40"), age("gte", "36")], built, matchFacts(form, null, "2026-01-10"));
+  assert.deepEqual(statuses(rows), [["unknown", "нужен день рождения"], ["unknown", "нужен день рождения"], ["met", null], ["unmet", null]]);
+  // Without the owner's facts the ranges decide: a threshold inside the range says so.
+  assert.deepEqual(statuses(matchConditions([age("lte", "34")], built)), [["unknown", "возраст владельца: диапазон пересекает порог"]]);
+});
+
+test("дети без анкеты семьи — нет данных; муниципалитет сверяется нормализованно, неточное совпадение — нет данных", () => {
+  const children = { text: "Есть дети", fact: "children" as const, op: "gte" as const, value: "1", who: null, members: null, region: null };
+  assert.deepEqual(statuses(matchConditions([children], profile({ household: { ...profile().household, familyQuestionnaire: false } }))),
+    [["unknown", "анкета семьи в «IRPF»"]]);
+  const place = (value: string) => ({ text: `Живёт в ${value}`, fact: "municipality" as const, op: "eq" as const, value, who: null, members: null, region: null });
+  const facts = { ages: { owner: null, spouse: null }, municipality: "Sant Cugat del Vallès" };
+  assert.deepEqual(statuses(matchConditions([place("SANT  CUGAT del valles"), place("Sant Cugat"), place("Sant Joan Despí"), place("Girona")], profile(), facts)),
+    [["met", null], ["met", null], ["unknown", "муниципалитет: неточное совпадение названия"], ["unmet", null]]);
+});
+
+test("«Подано» после окна — для взятого в работу; отказ «в принципе» не пускает новый период программы", () => {
+  const done = stored();
+  assert.deepEqual(opportunityActions({ ...done, state: "in_progress" }, "2026-11-05"), ["filed"]);
+  assert.deepEqual(opportunityActions(done, "2026-11-05"), []);
+  const known = [{ id: "o1", programKey: "beca equitat sintetica", period: "2026/2027", fingerprints: ["dogc:dogc-900001"], declinedForever: true }];
+  const screened = screenOpportunities([scholarship({ period: "2027/2028", sources: [dogc("900002")], window: { from: "2027-09-15", until: "2027-10-30" } })],
+    known, [], radarDomains, "2026-11-05");
+  assert.deepEqual([screened.duplicates, screened.accepted.length], [[0], 0]);
+  const once = screenOpportunities([scholarship({ period: "2027/2028", sources: [dogc("900002")], window: { from: "2027-09-15", until: "2027-10-30" } })],
+    [{ ...known[0], declinedForever: false }], [], radarDomains, "2026-11-05");
+  assert.deepEqual([once.duplicates, once.accepted.map(row => row.previous)], [[], ["o1"]]);
 });

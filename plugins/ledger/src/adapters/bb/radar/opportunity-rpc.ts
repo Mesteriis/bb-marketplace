@@ -22,8 +22,8 @@ export function registerOpportunityRpc(bb: BbPluginApi, owner: OpportunityOwner,
   bb.rpc.register(defineRpcContract(opportunityRpcSchemas), {
     "radar.opportunities": () => run(() => owner.lists()),
     "radar.opportunity": ({ id }) => run(() => owner.one(id)),
-    "radar.decideOpportunity": ({ id, decision, until, reason, note }) => run(async actor => {
-      const result = await owner.decide(actor, id, decision, until, reason, note);
+    "radar.decideOpportunity": ({ id, decision, until, reason, note, scope, filedOn }) => run(async actor => {
+      const result = await owner.decide(actor, id, decision, until, reason, note, scope, filedOn);
       if (result.changed) changed();
       return result;
     }),

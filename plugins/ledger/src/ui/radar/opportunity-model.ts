@@ -53,7 +53,8 @@ const person = (value: AgentProfileView["owner"] | NonNullable<AgentProfileView[
 export function profileLines(profile: AgentProfileView): [string, string][] {
   const { household, owner, housing } = profile;
   return [
-    ["Регион", `${region(profile.region)}${profile.municipality ? `, ${profile.municipality}` : ""}`],
+    ["Регион", `${region(profile.region)}${profile.province ? `, провинция ${profile.province.name}` : ""}${profile.municipality
+      ? `, ${profile.municipality}` : profile.municipalitySet ? ", муниципалитет задан (название не передаётся)" : ""}`],
     ["Домохозяйство", `${household.members} чел.${household.married ? ", в браке" : ""}${household.children.length
       ? `, дети: ${household.children.map(child => yearRange(child.age)).join(", ")} лет` : ""}${household.otherMembers ? `, другие: ${household.otherMembers}` : ""}`],
     ["Доход семьи", profile.householdIncome ? `${moneyRange(profile.householdIncome)} за ${profile.householdIncome.year}` : "не посчитан"],

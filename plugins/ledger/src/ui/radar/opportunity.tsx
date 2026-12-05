@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { OpportunityLists, OpportunityView } from "../../core/radar/opportunity-contract.ts";
 import { opportunityActionLabels, type OpportunityAction } from "../../core/radar/opportunity-flow.ts";
-import { declineLabels, type DeclineReason } from "../../core/radar/opportunity.ts";
+import { declineLabels, declineScopeLabels, type DeclineReason, type DeclineScope } from "../../core/radar/opportunity.ts";
 import { useAction } from "../expense-reconciliation/controls.ts";
 import { Button } from "../kit/button.tsx";
 import { DateField } from "../kit/date-field.tsx";
@@ -15,7 +15,9 @@ import { momentText } from "./model.ts";
 import { beneficiaryLabels, kindLabels, matchLabels, matchMarks, matchSummary, nextText, stateText, windowText } from "./opportunity-model.ts";
 
 export interface OpportunityActions {
-  decideOpportunity(id: string, decision: OpportunityAction, until: string | null, reason: DeclineReason | null, note: string | null): Promise<void>;
+  /** Resolves with the server's warning (filed after the window), if any. */
+  decideOpportunity(id: string, decision: OpportunityAction, until: string | null, reason: DeclineReason | null, note: string | null,
+    scope: DeclineScope | null, filedOn: string | null): Promise<string | null>;
   checkDocument(id: string, index: number, done: boolean): Promise<void>;
 }
 export type Loaded<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -61,17 +63,22 @@ const reasons = Object.entries(declineLabels) as [DeclineReason, string][];
  * with the verifier's word, and the owner's actions. */
 export function OpportunityCard({ view, actions }: { view: OpportunityView; actions: OpportunityActions }) {
   const { opportunity: row } = view;
-  const [open, setOpen] = useState<"dismiss" | "snooze" | null>(null);
+  const [open, setOpen] = useState<"dismiss" | "snooze" | "filed" | null>(null);
+  const [scope, setScope] = useState<DeclineScope>("this_time");
+  const [filedOn, setFiledOn] = useState<string>();
   const [until, setUntil] = useState<string>();
   const [reason, setReason] = useState<DeclineReason | "">("");
   const [note, setNote] = useState("");
   const action = useAction();
   const verdict = view.verdicts.at(-1)?.verdict ?? null;
-  const decide = (decision: OpportunityAction, day: string | null = null, why: DeclineReason | null = null, text: string | null = null) =>
+  const decide = (decision: OpportunityAction, day: string | null = null, why: DeclineReason | null = null, text: string | null = null,
+    kind: DeclineScope | null = null, filed: string | null = null) =>
     void action.run(async () => {
-      await actions.decideOpportunity(row.id, decision, day, why, text);
+      const warning = await actions.decideOpportunity(row.id, decision, day, why, text, kind, filed);
       setOpen(null);
+      return warning ?? undefined;
     });
+  const opens = (id: OpportunityAction) => id === "dismiss" || id === "snooze" || (id === "filed" && view.place === "missed");
   const last = row.decisions.at(-1);
   return <article className="ledger-radar-finding" aria-label={row.title}>
     <header className="ledger-radar-head">
@@ -82,8 +89,8 @@ export function OpportunityCard({ view, actions }: { view: OpportunityView; acti
     <dl className="ledger-radar-lines">
       <div><dt>Окно подачи</dt><dd>{windowText(row.window)}</dd></div>
       {view.place === "missed" && <div><dt>Срок прошёл</dt><dd>{nextText(view.next)}</dd></div>}
-      <div><dt>Выгода</dt><dd>{row.benefit.minor !== null ? <><span className="ledger-radar-amount">{amount(row.benefit.minor, "EUR")}</span> · </>
-        : "не оценено · "}{row.benefit.text}</dd></div>
+      <div><dt>Выгода</dt><dd>{row.benefit.minor !== null ? <><span className="ledger-radar-amount">{amount(row.benefit.minor, "EUR")}</span>
+        {" "}— оценка агента, Ledger не проверял · </> : "не оценено · "}{row.benefit.text}</dd></div>
       <div><dt>Условия</dt><dd>{matchSummary[view.match]}</dd></div>
       {row.applyUrl && <div><dt>Подача</dt><dd><a href={row.applyUrl} target="_blank" rel="noreferrer noopener">{new URL(row.applyUrl).hostname}</a></dd></div>}
       {(view.place === "decided" || view.place === "missed") && last && <div><dt>Решение</dt><dd>{stateText[last.state]}
@@ -126,18 +133,25 @@ export function OpportunityCard({ view, actions }: { view: OpportunityView; acti
     </Disclosure>
     {view.actions.length > 0 && <div className="ledger-radar-actions">
       {view.actions.map(id => <Button key={id} rank={id === "take" || id === "filed" ? "primary" : "secondary"} disabled={action.busy}
-        aria-expanded={id === "dismiss" || id === "snooze" ? open === id : undefined}
-        onClick={() => id === "dismiss" || id === "snooze" ? setOpen(current => current === id ? null : id) : decide(id)}>
+        aria-expanded={opens(id) ? open === id : undefined}
+        onClick={() => opens(id) ? setOpen(current => current === id ? null : id as "dismiss" | "snooze" | "filed") : decide(id)}>
         {opportunityActionLabels[id]}</Button>)}
     </div>}
     {open === "snooze" && <div className="ledger-radar-snooze">
       <Field label="Отложить до">{control => <DateField {...control} onChange={setUntil} />}</Field>
       <Button disabled={action.busy || !until} onClick={() => decide("snooze", until ?? null)}>Отложить</Button>
     </div>}
+    {open === "filed" && <div className="ledger-radar-snooze">
+      <Field label="Дата подачи" hint="Окно уже закрыто: Ledger отметит подачу и предупредит">{control => <DateField {...control} onChange={setFiledOn} />}</Field>
+      <Button disabled={action.busy || !filedOn} onClick={() => decide("filed", null, null, null, null, filedOn ?? null)}>Подано</Button>
+    </div>}
     {open === "dismiss" && <form className="ledger-radar-snooze" aria-label={`Не подходит: ${row.title}`} onSubmit={event => {
       event.preventDefault();
-      if (reason) decide("dismiss", null, reason, note.trim() || null);
+      if (reason) decide("dismiss", null, reason, note.trim() || null, scope);
     }}>
+      <Field label="Не подходит">{control => <select {...control} value={scope} onChange={event => setScope(event.target.value as DeclineScope)}>
+        {(Object.entries(declineScopeLabels) as [DeclineScope, string][]).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>}</Field>
       <Field label="Причина" hint="Уйдёт в следующий поиск без вашей заметки">{control => <select {...control} value={reason}
         onChange={event => setReason(event.target.value as DeclineReason | "")}>
         <option value="">выберите</option>

@@ -2,7 +2,7 @@
 // threshold only when it lies wholly on one side: «20 000–25 000 € ≤ 25 293 €» is met, «25 000–30 000 €» crosses it and
 // says so, never «met». A fact the profile lacks is named, so the owner knows what to fill in.
 import type { Condition } from "./opportunity.ts";
-import type { AgentProfile, Range } from "./profile.ts";
+import type { AgentProfile, MatchFacts, Range } from "./profile.ts";
 
 export type ConditionStatus = "met" | "unmet" | "unknown";
 export type ConditionMatch = { status: ConditionStatus; missing: string | null };
@@ -60,7 +60,25 @@ function personOf(profile: AgentProfile, who: Condition["who"]) {
   return profile.owner;
 }
 
-function one(row: Condition, profile: AgentProfile): ConditionMatch {
+/** Lowercase, no diacritics, single spaces, words only. */
+const placeKey = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Equal or one holds the other's full name word by word — met; a shared word only — no data; nothing shared — unmet. */
+function municipality(own: string, wanted: string): ConditionMatch {
+  const a = placeKey(own);
+  const b = placeKey(wanted);
+  if (a === b || ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `)) return met;
+  const words = new Set(a.split(" "));
+  return b.split(" ").some(word => word.length > 2 && words.has(word)) ? unknown("муниципалитет: неточное совпадение названия") : unmet;
+}
+
+/** Both possible ages this year decide, or the birthday is needed. */
+function exactAge(ages: [number, number], op: Condition["op"], value: number): ConditionMatch {
+  const fits = ages.map(item => op === "lte" ? item <= value : item >= value);
+  return fits.every(Boolean) ? met : fits.some(Boolean) ? unknown("нужен день рождения") : unmet;
+}
+
+function one(row: Condition, profile: AgentProfile, facts: MatchFacts | null): ConditionMatch {
   const number = Number(row.value);
   const who = row.who ?? "owner";
   switch (row.fact) {
@@ -74,13 +92,18 @@ function one(row: Condition, profile: AgentProfile): ConditionMatch {
     case "rent_monthly": return threshold(profile.housing?.monthlyRent, row.op, number, "платёж за аренду");
     case "rent_contract_year": return threshold(profile.housing?.contractYears, row.op, number, "год договора аренды");
     case "age": {
+      const ages = facts && (row.who === "spouse" ? facts.ages.spouse : row.who === null || row.who === "owner" ? facts.ages.owner : null);
+      if (ages) return exactAge(ages, row.op, number);
       const person = personOf(profile, row.who);
       return threshold(person?.age, row.op, number, `возраст ${whose[who]}`);
     }
-    case "children": return count(profile.household.children.length, row.op, number);
+    case "children":
+      return profile.household.familyQuestionnaire ? count(profile.household.children.length, row.op, number) : unknown("анкета семьи в «IRPF»");
     case "region": return profile.region === null ? unknown("CCAA") : whether(profile.region === row.value);
-    case "municipality": return profile.municipality === null ? unknown("муниципалитет")
-      : whether(profile.municipality.toLocaleLowerCase("es") === row.value.toLocaleLowerCase("es"));
+    case "municipality": {
+      const own = facts?.municipality ?? profile.municipality;
+      return own === null ? unknown("муниципалитет") : municipality(own, row.value);
+    }
     case "housing": return profile.housing === null ? unknown("жильё") : whether(profile.housing.tenure === row.value);
     case "study_institution":
     case "study_level": {
@@ -107,8 +130,9 @@ function one(row: Condition, profile: AgentProfile): ConditionMatch {
   }
 }
 
-export function matchConditions(conditions: readonly Condition[], profile: AgentProfile): ConditionMatch[] {
-  return conditions.map(row => one(row, profile));
+/** `facts` — the owner's own facts in Ledger (both possible ages, the municipality); without them only the ranges decide. */
+export function matchConditions(conditions: readonly Condition[], profile: AgentProfile, facts: MatchFacts | null = null): ConditionMatch[] {
+  return conditions.map(row => one(row, profile, facts));
 }
 
 /** Unmet when any is, unknown when any is, met otherwise. */

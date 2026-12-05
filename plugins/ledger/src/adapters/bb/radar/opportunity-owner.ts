@@ -6,8 +6,8 @@ import type { FamilyStatusReader } from "../../../core/irpf/family.ts";
 import { matchConditions, overallMatch } from "../../../core/radar/match.ts";
 import type { OpportunityView, QuestionnaireView } from "../../../core/radar/opportunity-contract.ts";
 import { actionState, opportunityActions, opportunityPlace, type OpportunityAction } from "../../../core/radar/opportunity-flow.ts";
-import type { DeclineReason, Opportunity } from "../../../core/radar/opportunity.ts";
-import { agentProfile, type AgentProfile, type RadarCalculations } from "../../../core/radar/profile.ts";
+import type { DeclineReason, DeclineScope, Opportunity } from "../../../core/radar/opportunity.ts";
+import { agentProfile, matchFacts, type AgentProfile, type MatchFacts, type RadarCalculations } from "../../../core/radar/profile.ts";
 import { emptyQuestionnaire, questionnaire as questionnaireSchema, type Questionnaire } from "../../../core/radar/questionnaire.ts";
 import { madridDay } from "../../../core/radar/schedule.ts";
 import type { Actor } from "../../../core/registry/model.ts";
@@ -38,27 +38,36 @@ export function createProfileSource(deps: ProfileSourceDeps) {
     const payments = await deps.payments().catch(() => []);
     const rent = form.housing.subscriptionId ? payments.find(row => row.id === form.housing.subscriptionId) ?? null : null;
     const family = deps.family.familyStatus();
-    return { family, payments, profile: agentProfile({ questionnaire: form, family, calculations, rentMonthlyMinor: rent?.expectedMinor ?? null, today }) };
+    return { family, payments, profile: agentProfile({ questionnaire: form, family, calculations, rentMonthlyMinor: rent?.expectedMinor ?? null, today }),
+      facts: matchFacts(form, family, today) };
   }
   return {
     profile: async (): Promise<AgentProfile> => (await build(deps.opportunities.questionnaire() ?? emptyQuestionnaire)).profile,
-    async view(): Promise<QuestionnaireView> {
+    /** The profile and the owner's own facts conditions are matched with. */
+    matching: async () => {
+      const built = await build(deps.opportunities.questionnaire() ?? emptyQuestionnaire);
+      return { profile: built.profile, facts: built.facts };
+    },
+    async view(): Promise<Omit<QuestionnaireView, "task">> {
       const stored = deps.opportunities.questionnaire();
       const form = stored ?? emptyQuestionnaire;
-      return { questionnaire: form, stored: stored !== null, ...await build(form) };
+      const { facts: _facts, ...built } = await build(form);
+      return { questionnaire: form, stored: stored !== null, ...built };
     },
   };
 }
 export type ProfileSource = ReturnType<typeof createProfileSource>;
 
 export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarStore; opportunities: OpportunityStore; profiles: ProfileSource;
-  now(): Date }) {
+  now(): Date;
+  /** The researcher's whole task as it would go now (the owner's preview). */
+  task(): Promise<string> }) {
   const { opportunities, store } = deps;
   const today = () => madridDay(deps.now());
 
-  function view(row: Opportunity, profile: AgentProfile, all: readonly Opportunity[]): OpportunityView {
+  function view(row: Opportunity, profile: AgentProfile, facts: MatchFacts, all: readonly Opportunity[]): OpportunityView {
     const day = today();
-    const matches = matchConditions(row.conditions, profile);
+    const matches = matchConditions(row.conditions, profile, facts);
     const successor = all.filter(item => item.previous === row.id && item.window.from !== null).at(0);
     const next = successor ? { from: successor.window.from!, until: successor.window.until, opportunityId: successor.id }
       : row.nextWindow ? { ...row.nextWindow, opportunityId: null } : null;
@@ -73,14 +82,15 @@ export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarS
     return row;
   }
   async function shown(row: Opportunity) {
-    return view(row, await deps.profiles.profile(), opportunities.opportunities());
+    const { profile, facts } = await deps.profiles.matching();
+    return view(row, profile, facts, opportunities.opportunities());
   }
 
   return {
     async lists() {
-      const profile = await deps.profiles.profile();
+      const { profile, facts } = await deps.profiles.matching();
       const all = opportunities.opportunities();
-      const views = all.map(row => view(row, profile, all));
+      const views = all.map(row => view(row, profile, facts, all));
       // The nearest deadline first in the queue and in work.
       const byDeadline = (a: OpportunityView, b: OpportunityView) => (a.opportunity.window.until ?? "9999").localeCompare(b.opportunity.window.until ?? "9999");
       return { queue: views.filter(row => row.place === "queue").sort(byDeadline), inProgress: views.filter(row => row.place === "in_progress").sort(byDeadline),
@@ -88,28 +98,37 @@ export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarS
     },
     one: (id: string) => shown(found(id)),
 
-    async decide(actor: Actor, id: string, decision: OpportunityAction, until: string | null, reason: DeclineReason | null, note: string | null) {
+    async decide(actor: Actor, id: string, decision: OpportunityAction, until: string | null, reason: DeclineReason | null, note: string | null,
+      scope: DeclineScope | null = null, filedOn: string | null = null) {
       const day = today();
+      let warning: string | null = null;
       const result = registryTransaction(deps.db, () => {
         const row = found(id);
         const state = actionState[decision];
         if (decision === "snooze" && (!until || until <= day)) throw new RadarError("invalid", "Отложить можно до дня позже сегодняшнего.");
         if (decision === "dismiss" && !reason) throw new RadarError("invalid", "Выберите причину «Не подходит».");
         const text = note?.trim().slice(0, 500) ?? "";
+        const kind = scope ?? "this_time";
+        const filed = filedOn ?? day;
+        if (decision === "filed" && filed > day) throw new RadarError("invalid", "Дата подачи не может быть позже сегодняшней.");
         const same = row.state === state && (decision !== "snooze" || row.snoozedUntil === until)
-          && (decision !== "dismiss" || (row.dismissal?.reason === reason && row.dismissal.note === text));
+          && (decision !== "dismiss" || (row.dismissal?.reason === reason && row.dismissal.note === text && row.dismissal.scope === kind));
         if (same) return { row, changed: false };
         if (!opportunityActions(row, day).includes(decision)) throw new RadarError("invalid", "Действие недоступно для этой возможности сейчас.");
         const at = deps.now().toISOString();
+        if (decision === "filed" && row.window.until !== null && filed > row.window.until) {
+          warning = `Подано ${filed.split("-").reverse().join(".")}, позже окна подачи (до ${row.window.until.split("-").reverse().join(".")}): проверьте, примут ли заявку.`;
+        }
         const next: Opportunity = { ...row, state, snoozedUntil: decision === "snooze" ? until : null,
-          dismissal: decision === "dismiss" ? { reason: reason!, note: text } : decision === "reopen" ? null : row.dismissal,
+          filedOn: decision === "filed" ? filed : row.filedOn,
+          dismissal: decision === "dismiss" ? { reason: reason!, scope: kind, note: text } : decision === "reopen" ? null : row.dismissal,
           decisions: [...row.decisions, { state, at, until: decision === "snooze" ? until : null, reason: decision === "dismiss" ? reason : null }],
           version: row.version + 1, updatedAt: at };
         opportunities.putOpportunity(next);
-        store.record(actor.id, "radar.decideOpportunity", { id, decision, until, reason });
+        store.record(actor.id, "radar.decideOpportunity", { id, decision, until, reason, scope: decision === "dismiss" ? kind : null });
         return { row: next, changed: true };
       });
-      return { opportunity: await shown(result.row), changed: result.changed };
+      return { opportunity: await shown(result.row), changed: result.changed, warning: result.changed ? warning : null };
     },
 
     async checkDocument(actor: Actor, id: string, index: number, done: boolean) {
@@ -128,7 +147,7 @@ export function createOpportunityOwner(deps: { db: ImportDatabase; store: RadarS
       return { opportunity: await shown(result.row), changed: result.changed };
     },
 
-    questionnaire: () => deps.profiles.view(),
+    questionnaire: async () => ({ ...await deps.profiles.view(), task: await deps.task() }),
 
     saveQuestionnaire(actor: Actor, value: Questionnaire) {
       const form = questionnaireSchema.parse(value);

@@ -59,7 +59,7 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   const runner = createRadarRunner({ ...host, catalog: () => ruleCatalog(deps.thresholds.versions()) });
   const opportunities = openOpportunityStore(deps.db);
   const profiles = createProfileSource({ opportunities, family: deps.family, calculations: deps.calculations, payments: deps.payments, now: host.now });
-  const opportunityRunner = createOpportunityRunner({ ...host, opportunities, profile: profiles.profile });
+  const opportunityRunner = createOpportunityRunner({ ...host, opportunities, profile: profiles.profile, matching: profiles.matching });
   registerRadarTools(bb, runner, deps.agentTools);
   registerOpportunityTools(bb, opportunityRunner, deps.agentTools);
   bb.events.on("thread.idle", async ({ thread }) => {
@@ -79,7 +79,8 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
     active: opportunityRunner.active, shown: opportunityRunner.shown,
     proposals: runId => opportunities.proposals(runId).map(row => ({ id: row.id, title: row.opportunity.title, state: row.state, reason: row.reason })),
   } });
-  const opportunityOwner = createOpportunityOwner({ db: deps.db, store, opportunities, profiles, now: host.now });
+  const opportunityOwner = createOpportunityOwner({ db: deps.db, store, opportunities, profiles, now: host.now,
+    task: () => opportunityRunner.previewTask() });
   const main = createMainThread({ store, now: host.now, host: {
     async get(threadId) {
       const thread = await bb.sdk.threads.get({ threadId });

@@ -25,8 +25,8 @@ export const scholarship = (over: Partial<SubmittedOpportunity> = {}): Submitted
 
 /** A profile as `agentProfile` returns it: a family of two, the spouse studying at a public university of Catalonia. */
 export const profile = (over: Partial<AgentProfile> = {}): AgentProfile => ({
-  year: 2026, incomeYear: 2025, region: "CT", municipality: "Sintètic de Mar",
-  household: { members: 2, married: true, children: [], otherMembers: 0 },
+  year: 2026, incomeYear: 2025, region: "CT", province: { code: "08", name: "Barcelona" }, municipalitySet: true, municipality: null,
+  household: { members: 2, married: true, children: [], otherMembers: 0, familyQuestionnaire: true },
   householdIncome: { year: 2025, from: 2_000_000, to: 2_500_000 },
   owner: { age: { from: 40, to: 45 }, citizenship: "non_eu", residence: "long_term", autonomo: true, irpfMethod: "simplified",
     irpfBase: { from: 1_500_000, to: 2_000_000 }, turnover: { from: 2_500_000, to: 3_000_000 }, vatRegime: "general", taxResidence: "ES" },
@@ -38,7 +38,7 @@ export const profile = (over: Partial<AgentProfile> = {}): AgentProfile => ({
 });
 
 export const questionnaire = (over: Partial<Questionnaire> = {}): Questionnaire => ({
-  region: "CT", municipality: "Sintètic de Mar",
+  region: "CT", province: "08", municipality: "Sintètic de Mar", shareMunicipality: false,
   owner: { birthYear: 1984, citizenship: "non_eu", residence: "long_term" },
   spouse: { birthYear: 1989, citizenship: "eu", residence: "eu_registration" },
   otherMembers: 0,

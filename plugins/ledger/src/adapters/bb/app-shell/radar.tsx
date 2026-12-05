@@ -39,9 +39,11 @@ function RadarData({ call }: Pick<LedgerScreenProps, "call">) {
       await explained(call("radar.mainThread", {}));
       await refreshRuns();
     }}
-    decideOpportunity={async (id, decision, until, reason, note) => {
-      await explained(call("radar.decideOpportunity", { id, decision, until, reason, note }));
+    decideOpportunity={async (id, decision, until, reason, note, scope, filedOn) => {
+      const result = opportunitySchemas["radar.decideOpportunity"].output.parse(await explained(call("radar.decideOpportunity",
+        { id, decision, until, reason, note, scope, filedOn })));
       await refreshOpportunities();
+      return result.warning;
     }}
     checkDocument={async (id, index, done) => {
       await explained(call("radar.checkDocument", { id, index, done }));

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { familyStatus } from "../irpf/family.ts";
 import { radarLimits, radarRun } from "./contract.ts";
-import { declineReason, opportunity, opportunityProposal, opportunityVerdict, submittedOpportunity } from "./opportunity.ts";
+import { declineReason, declineScope, opportunity, opportunityProposal, opportunityVerdict, submittedOpportunity } from "./opportunity.ts";
 import { questionnaire } from "./questionnaire.ts";
 
 const day = z.iso.date();
@@ -40,8 +40,10 @@ const person = z.strictObject({ age: range.nullable(), citizenship: z.enum(["eu"
   residence: z.enum(["none", "eu_registration", "temporary", "long_term"]).nullable() });
 /** The anonymized profile, as the agent and the owner see it. */
 export const agentProfileView = z.strictObject({
-  year: z.int(), incomeYear: z.int(), region: z.string().nullable(), municipality: z.string().nullable(),
-  household: z.strictObject({ members: z.int(), married: z.boolean(), children: z.strictObject({ age: range }).array(), otherMembers: z.int() }),
+  year: z.int(), incomeYear: z.int(), region: z.string().nullable(),
+  province: z.strictObject({ code: z.string(), name: z.string() }).nullable(), municipalitySet: z.boolean(), municipality: z.string().nullable(),
+  household: z.strictObject({ members: z.int(), married: z.boolean(), children: z.strictObject({ age: range }).array(), otherMembers: z.int(),
+    familyQuestionnaire: z.boolean() }),
   householdIncome: range.extend({ year: z.int() }).nullable(),
   owner: person.extend({ autonomo: z.boolean().nullable(), irpfMethod: z.enum(["normal", "simplified"]).nullable(), irpfBase: range.nullable(),
     turnover: range.nullable(), vatRegime: z.literal("general").nullable(), taxResidence: z.enum(["ES", "RU"]).nullable() }),
@@ -77,8 +79,9 @@ export const questionnaireView = z.strictObject({
   family: familyStatus.nullable(),
   /** Monthly regular payments the rent may be read from. */
   payments: z.strictObject({ id: z.string(), title: z.string(), expectedMinor: z.string(), currency: z.string() }).array(),
-  /** What the agent will see. */
+  /** What the agent will see: the profile, and the researcher's whole task as it would go now. */
   profile: agentProfileView,
+  task: z.string(),
 });
 export type QuestionnaireView = z.output<typeof questionnaireView>;
 
@@ -88,8 +91,13 @@ export const opportunityRpcSchemas = {
   "radar.opportunity": { input: z.strictObject({ id }), output: opportunityView },
   /** The owner's word; the same again changes nothing. `dismiss` needs a reason; its note stays in Ledger. */
   "radar.decideOpportunity": {
-    input: z.strictObject({ id, decision: action, until: day.nullable(), reason: declineReason.nullable(), note: z.string().max(500).nullable() }),
-    output: z.strictObject({ opportunity: opportunityView, changed: z.boolean() }),
+    input: z.strictObject({ id, decision: action, until: day.nullable(), reason: declineReason.nullable(), note: z.string().max(500).nullable(),
+      /** For `dismiss`: this period or the programme at all. */
+      scope: declineScope.nullable().default(null),
+      /** For `filed`: the day it was filed, today by default. */
+      filedOn: day.nullable().default(null) }),
+    /** `warning` — filed after the window closed: taken, but said. */
+    output: z.strictObject({ opportunity: opportunityView, changed: z.boolean(), warning: z.string().nullable() }),
   },
   /** A document of the checklist ticked or not, while in work. */
   "radar.checkDocument": {

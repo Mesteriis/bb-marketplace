@@ -4,7 +4,7 @@
 // `[from, to)`: money in EUR cents by 5 000 € (rent by 250 €, fees by 1 000 €), ages by 5 years, years by 5.
 import type { FamilyStatus } from "../irpf/family.ts";
 import type { OpportunityTopic } from "./opportunity.ts";
-import type { Ccaa, Questionnaire, StudyLevel } from "./questionnaire.ts";
+import { provinceLabels, safePlaceName, type Ccaa, type Province, type Questionnaire, type StudyLevel } from "./questionnaire.ts";
 
 export type Range = { from: number; to: number };
 
@@ -27,8 +27,13 @@ export type AgentProfile = {
   year: number;
   incomeYear: number;
   region: Ccaa | null;
+  province: { code: Province; name: string } | null;
+  /** The owner set a municipality (its name stays in Ledger unless the owner shares it). */
+  municipalitySet: boolean;
+  /** Only when the owner chose to share it, and only a clean place name. */
   municipality: string | null;
-  household: { members: number; married: boolean; children: { age: Range }[]; otherMembers: number };
+  /** `familyQuestionnaire: false` — the family questionnaire of «IRPF» is not filled: children and marriage unknown. */
+  household: { members: number; married: boolean; children: { age: Range }[]; otherMembers: number; familyQuestionnaire: boolean };
   householdIncome: (Range & { year: number }) | null;
   owner: Person & { autonomo: boolean | null; irpfMethod: RadarCalculations["irpfMethod"]; irpfBase: Range | null; turnover: Range | null;
     vatRegime: RadarCalculations["vatRegime"]; taxResidence: RadarCalculations["taxResidence"] };
@@ -49,7 +54,22 @@ function bucket(value: bigint, step: number): Range {
 }
 const money = (minor: string | null, stepEuro: number) => minor === null ? null : bucket(BigInt(minor), stepEuro * euro);
 const years = (value: number) => bucket(BigInt(value), 5);
-const age = (birthYear: number | null, year: number) => birthYear === null ? null : years(year - birthYear);
+/** From a birth year the age this year is one of two (before or after the birthday): the range covers both. */
+const age = (birthYear: number | null, year: number): Range | null => {
+  if (birthYear === null) return null;
+  const [younger, older] = possibleAges(birthYear, year);
+  return { from: years(younger).from, to: years(older).to };
+};
+export const possibleAges = (birthYear: number, year: number): [number, number] => [year - birthYear - 1, year - birthYear];
+
+/** The owner's own facts Ledger matches with where the agent's ranges cannot decide: both possible ages, the municipality. */
+export type MatchFacts = { ages: { owner: [number, number] | null; spouse: [number, number] | null }; municipality: string | null };
+export function matchFacts(form: Questionnaire, family: FamilyStatus | null, today: string): MatchFacts {
+  const year = Number(today.slice(0, 4));
+  const married = family?.marriedOn != null && family.marriedOn <= today;
+  const of = (birthYear: number | null) => birthYear === null ? null : possibleAges(birthYear, year);
+  return { ages: { owner: of(form.owner.birthYear), spouse: married ? of(form.spouse.birthYear) : null }, municipality: form.municipality };
+}
 const person = (value: Questionnaire["owner"], year: number): Person =>
   ({ age: age(value.birthYear, year), citizenship: value.citizenship, residence: value.residence });
 
@@ -59,7 +79,7 @@ export function agentProfile(input: { questionnaire: Questionnaire; family: Fami
   const { questionnaire: form, family, calculations } = input;
   const year = Number(input.today.slice(0, 4));
   const married = family?.marriedOn != null && family.marriedOn <= input.today;
-  const children = (family?.children ?? []).map(child => ({ age: years(year - child.birthYear) }));
+  const children = (family?.children ?? []).map(child => ({ age: age(child.birthYear, year)! }));
   const income = calculations.baseMinor === null ? null
     : BigInt(calculations.baseMinor) + (married ? BigInt(family?.spouseIncomeMinor ?? "0") : 0n);
   const rent = input.rentMonthlyMinor ?? form.housing.monthlyMinor;
@@ -75,8 +95,11 @@ export function agentProfile(input: { questionnaire: Questionnaire; family: Fami
       level: row.level, since: `${row.since}/${row.since + 1}`, feeYear: money(row.feeMinor, 1000) }];
   });
   return {
-    year, incomeYear: calculations.year, region: form.region, municipality: form.municipality,
-    household: { members: 1 + (married ? 1 : 0) + children.length + form.otherMembers, married, children, otherMembers: form.otherMembers },
+    year, incomeYear: calculations.year, region: form.region,
+    province: form.province ? { code: form.province, name: provinceLabels[form.province] } : null,
+    municipalitySet: form.municipality !== null, municipality: form.shareMunicipality ? safePlaceName(form.municipality) : null,
+    household: { members: 1 + (married ? 1 : 0) + children.length + form.otherMembers, married, children, otherMembers: form.otherMembers,
+      familyQuestionnaire: family !== null },
     householdIncome: income === null ? null : { year: calculations.year, ...bucket(income, 5000 * euro) },
     owner: { ...person(form.owner, year),
       autonomo: calculations.activityIncomeMinor === null ? null : BigInt(calculations.activityIncomeMinor) > 0n,

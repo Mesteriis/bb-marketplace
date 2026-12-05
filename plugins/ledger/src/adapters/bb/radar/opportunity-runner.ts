@@ -6,8 +6,8 @@ import { radarLimits, type RadarRun } from "../../../core/radar/contract.ts";
 import { matchConditions, overallMatch } from "../../../core/radar/match.ts";
 import { readOpportunitiesArguments, readOpportunityVerdictsArguments } from "../../../core/radar/opportunity-arguments.ts";
 import { applyOpportunityVerdict, screenOpportunities, urgentOpportunity, type KnownOpportunity } from "../../../core/radar/opportunity-flow.ts";
-import { declineLabels, type Opportunity, type OpportunityProposal } from "../../../core/radar/opportunity.ts";
-import type { AgentProfile } from "../../../core/radar/profile.ts";
+import { declineLabels, declineScopeLabels, type Opportunity, type OpportunityProposal } from "../../../core/radar/opportunity.ts";
+import type { AgentProfile, MatchFacts } from "../../../core/radar/profile.ts";
 import { daysUntil, madridDay, opportunityDue } from "../../../core/radar/schedule.ts";
 import { radarDomains } from "../../../core/radar/sources.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -19,13 +19,17 @@ export type OpportunityRunnerDeps = RunCoreDeps & {
   opportunities: OpportunityStore;
   /** The anonymized profile of today. */
   profile(): Promise<AgentProfile>;
+  /** The profile and the owner's own facts the conditions are matched with. */
+  matching(): Promise<{ profile: AgentProfile; facts: MatchFacts }>;
   push(message: { title: string; body: string }): Promise<void>;
   newId(): string;
 };
 const note = (text: string) => text.slice(0, 500);
+/** The request id the owner's preview of the task shows; a real run puts its own in its place. */
+export const previewRequestId = "00000000-0000-4000-8000-000000000000";
 const accessWas = { researcher: "Доступ был: сдайте возможности или пустую пачку с final: true.", verifier: "Доступ был: сдайте вердикты с final: true." };
 const known = (rows: readonly Opportunity[]): KnownOpportunity[] => rows.map(row => ({ id: row.id, programKey: row.programKey, period: row.period,
-  fingerprints: row.fingerprints }));
+  fingerprints: row.fingerprints, declinedForever: row.state === "dismissed" && row.dismissal?.scope === "forever" }));
 const waiting = (rows: readonly OpportunityProposal[]): KnownOpportunity[] => rows.filter(row => row.state === "proposed")
   .map(row => ({ id: row.id, programKey: row.programKey, period: row.opportunity.period, fingerprints: row.fingerprints }));
 
@@ -37,14 +41,21 @@ export function createOpportunityRunner(deps: OpportunityRunnerDeps) {
   const domains = () => [...radarDomains, ...store.settings().domains];
   const today = () => madridDay(deps.now());
 
+  /** The researcher's whole task for a request: nothing about the owner but the profile, the known programmes and the
+   * labels of the declines. */
+  async function taskFor(requestId: string, profile: AgentProfile) {
+    const all = opportunities.opportunities();
+    const declined = all.filter(row => row.state === "dismissed" && row.dismissal)
+      .map(row => ({ program: row.program, period: row.period, reason: declineLabels[row.dismissal!.reason], scope: declineScopeLabels[row.dismissal!.scope] }));
+    return opportunityResearcherTask({ requestId, today: today(), profile, domains: domains(),
+      known: all.map(row => ({ program: row.program, period: row.period, fingerprints: row.fingerprints })), declined });
+  }
+
   async function start(trigger: RadarRun["trigger"]): Promise<RadarRun> {
     // The profile is read before the run exists: a run never starts on half a task.
     const profile = await deps.profile();
-    const all = opportunities.opportunities();
-    const declined = all.filter(row => row.state === "dismissed" && row.dismissal)
-      .map(row => ({ program: row.program, period: row.period, reason: declineLabels[row.dismissal!.reason] }));
-    return core.begin(trigger, requestId => opportunityResearcherTask({ requestId, today: today(), profile, domains: domains(),
-      known: all.map(row => ({ program: row.program, period: row.period, fingerprints: row.fingerprints })), declined }));
+    const task = await taskFor(previewRequestId, profile);
+    return core.begin(trigger, requestId => task.replaceAll(previewRequestId, requestId));
   }
 
   async function verify(run: RadarRun): Promise<RadarRun> {
@@ -99,11 +110,11 @@ export function createOpportunityRunner(deps: OpportunityRunnerDeps) {
     const day = today();
     const rows = opportunities.opportunities();
     if (!rows.length) return;
-    const profile = await deps.profile();
+    const { profile, facts } = await deps.matching();
     let pushed = 0;
     const notes: string[] = [];
     for (const row of rows) {
-      const when = urgentOpportunity(row, overallMatch(matchConditions(row.conditions, profile)), day,
+      const when = urgentOpportunity(row, overallMatch(matchConditions(row.conditions, profile, facts)), day,
         { urgentDays: settings.opportunityUrgentDays, openingDays: settings.opportunityOpeningDays });
       if (!when) continue;
       const days = daysUntil(day, when === "opens" ? row.window.from! : row.window.until!);
@@ -204,7 +215,7 @@ export function createOpportunityRunner(deps: OpportunityRunnerDeps) {
     await core.scheduled(() => start("schedule"));
   }
 
-  return { start, submitOpportunities, submitVerdicts, threadSettled, tick, pushUrgent, shown: core.shown, active: () => core.active() !== null };
+  return { start, previewTask: async () => taskFor(previewRequestId, await deps.profile()), submitOpportunities, submitVerdicts, threadSettled, tick, pushUrgent, shown: core.shown, active: () => core.active() !== null };
 }
 
 export type OpportunityRunner = ReturnType<typeof createOpportunityRunner>;

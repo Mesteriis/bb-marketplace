@@ -36,13 +36,13 @@ const exampleOpportunity = (): SubmittedOpportunity => ({
 
 export function opportunityResearcherTask(input: { requestId: string; today: string; profile: AgentProfile; domains: readonly string[];
   known: readonly { program: string; period: string; fingerprints: readonly string[] }[];
-  declined: readonly { program: string; period: string; reason: string }[] }) {
+  declined: readonly { program: string; period: string; reason: string; scope: string }[] }) {
   return [
     "Ledger · Фискальный радар · законные возможности: вычеты IRPF (государственные и Каталонии), субсидии, стипендии, программы поддержки autónomos и семьи, льготы по взносам RETA, программы ЕС.",
     `Сегодня ${input.today}. Найди действующие или открывающиеся возможности, подходящие профилю ниже. Профиль обезличен: суммы — евроценты, диапазоны [from, to); возраст и годы — диапазоны [from, to).`,
     ...rules,
     "Каждая возможность: вид, тема, заголовок, суть, кому (owner | spouse | family), программа и период (год 2026 или учебный год 2026/2027), условия из нормы — каждое на один факт профиля, выгода в евроцентах с объяснением или null, окно подачи, следующее ожидаемое окно, если известно, документы, ссылка на подачу, источники с точной цитатой.",
-    "Известные возможности (программа и период) повторно не сдавай; новое окно известной программы сдай как новую возможность с continues = её отпечаток. Программы и периоды, которые владелец отклонил, не предлагай — причины в declined.",
+    "Известные возможности (программа и период) повторно не сдавай; новое окно известной программы сдай как новую возможность с continues = её отпечаток. Программы и периоды, которые владелец отклонил, не предлагай — причины в declined; при scope «в принципе» не предлагай и другие периоды этой программы.",
     `Сдавай пачками до ${radarLimits.perCall}, всего не больше ${radarLimits.perRun}; последнюю пачку — с final: true (пустую, если ничего не найдено).`,
     `Аргументы ${opportunitiesTool}: requestId — строка из задания; opportunities — массив объектов (JSON-массив, не строка), пустой массив — ничего не найдено; final — логическое true/false, не строка. `
       + "Поля возможности: kind (deduction_state | deduction_regional | subsidy | scholarship | support_program | contribution_relief), topic (deduction | subsidy | housing | family | education | autonomo | eu), "

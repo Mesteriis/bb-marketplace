@@ -103,7 +103,7 @@ test("«Не подходит» с причиной → в следующем з
 
   const again = await radar.search([housing({ title: "Та же помощь другими словами", program: "AJUT LLOGUER — sintètic", sources: [dogc("900011")] })]);
   const task = radar.spawned[again.researcher].args.prompt;
-  assert.deepEqual(dataOf(task).declined, [{ program: "Ajut lloguer (sintètic)", period: "2026", reason: "уже получаю" }]);
+  assert.deepEqual(dataOf(task).declined, [{ program: "Ajut lloguer (sintètic)", period: "2026", reason: "уже получаю", scope: "в этот раз" }]);
   assert.equal(task.includes("Ayuntamiento"), false);
   assert.equal(task.includes("4471"), false);
   assert.equal(again.answer, "Принято 0, дублей 1, отклонено 0.");
@@ -187,4 +187,34 @@ test("расчётные RPC не меняются от анкеты, прого
   await radar.call("radar.runs");
   assert.equal(rows(), stored);
   assert.equal((await radar.call("radar.saveQuestionnaire", questionnaire({ municipality: "Altre Sintètic" }))).changed, false);
+});
+
+test("взятое в работу можно отметить «Подано» после окна: с датой подачи, предупреждение, не отказ; дата в будущем — отказ", async t => {
+  const radar = await opportunityProfile(t);
+  await radar.search([scholarship({ window: { from: "2026-09-15", until: "2026-10-30" } })]);
+  const [row] = (await radar.call("radar.opportunities")).queue;
+  await radar.call("radar.decideOpportunity", { id: row.opportunity.id, decision: "take", until: null, reason: null, note: null });
+  t.mock.timers.tick(14 * 86_400_000);
+  await radar.relogin();
+  const missed = (await radar.call("radar.opportunities")).missed;
+  assert.deepEqual(missed.map((item: any) => [item.place, item.actions]), [["missed", ["filed"]]]);
+  await assert.rejects(radar.call("radar.decideOpportunity", { id: row.opportunity.id, decision: "filed", until: null, reason: null, note: null,
+    filedOn: "2026-11-20" }), /позже сегодняшней/u);
+  const filed = await radar.call("radar.decideOpportunity", { id: row.opportunity.id, decision: "filed", until: null, reason: null, note: null,
+    filedOn: "2026-11-02" });
+  assert.deepEqual([filed.changed, filed.warning, filed.opportunity.place, filed.opportunity.opportunity.filedOn], [true,
+    "Подано 02.11.2026, позже окна подачи (до 30.10.2026): проверьте, примут ли заявку.", "decided", "2026-11-02"]);
+});
+
+test("отказ «в принципе»: новый период программы не возвращается в очередь, в задании — метка", async t => {
+  const radar = await opportunityProfile(t);
+  await radar.search([housing()]);
+  const [row] = (await radar.call("radar.opportunities")).queue;
+  await radar.call("radar.decideOpportunity", { id: row.opportunity.id, decision: "dismiss", until: null, reason: "not_eligible", note: null, scope: "forever" });
+  const next = await radar.search([housing({ title: "Помощь на аренду 2027 (синтетика)", period: "2027", sources: [dogc("900012")],
+    window: { from: "2027-10-01", until: "2027-11-29" } })]);
+  assert.deepEqual(dataOf(radar.spawned[next.researcher].args.prompt).declined, [{ program: "Ajut lloguer (sintètic)", period: "2026",
+    reason: "не подхожу по условиям", scope: "в принципе" }]);
+  assert.equal(next.answer, "Принято 0, дублей 1, отклонено 0.");
+  assert.deepEqual((await radar.call("radar.opportunities")).queue, []);
 });

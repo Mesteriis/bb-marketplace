@@ -98,6 +98,10 @@ export type DeclineReason = z.output<typeof declineReason>;
 export const declineLabels: Record<DeclineReason, string> = { not_eligible: "не подхожу по условиям", already_received: "уже получаю",
   not_interested: "не интересно", too_small: "выгода мала", too_complex: "сложно оформить", other: "другое" };
 
+export const declineScope = z.enum(["this_time", "forever"]);
+export type DeclineScope = z.output<typeof declineScope>;
+export const declineScopeLabels: Record<DeclineScope, string> = { this_time: "в этот раз", forever: "в принципе" };
+
 export const opportunityState = z.enum(["verified", "in_progress", "dismissed", "snoozed", "filed"]);
 export type OpportunityState = z.output<typeof opportunityState>;
 
@@ -109,7 +113,10 @@ export const opportunity = submittedOpportunity.omit({ continues: true }).extend
   /** `verified` — in the owner's queue; the rest are the owner's decisions. «Missed» is read, never stored. */
   state: opportunityState,
   snoozedUntil: day.nullable(),
-  dismissal: z.strictObject({ reason: declineReason, note: z.string().max(500) }).nullable(),
+  /** `scope`: `this_time` — this period does not fit; `forever` — the programme does not fit at all (its new periods stay out). */
+  dismissal: z.strictObject({ reason: declineReason, scope: declineScope.default("this_time"), note: z.string().max(500) }).nullable(),
+  /** The day the owner filed it (also after the window closed). */
+  filedOn: day.nullable().default(null),
   /** The documents ticked off while in work, one per document. */
   checklist: z.boolean().array().max(15),
   /** The urgent push already sent, for this window. */
