@@ -1,6 +1,7 @@
 // Manual invoices: a draft the owner edits, issued once with a preview token, voided only by a separate voiding
 // document. Issuing and voiding post the settlements register in the same transaction.
 import { isDeepStrictEqual } from "node:util";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import {
   invoiceRectification, invoiceVoid, lineVatOf, minorText, manualInvoice, manualInvoiceFields, manualView, rectificationAmount, type InvoiceView, type ManualInvoice, type ManualInvoiceFields,
 } from "../../../core/invoices/model.ts";
@@ -70,7 +71,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
    * numbers and the dates of a year run in one order).
    */
   function requireIssueDay(contractId: string, issuedOn: string) {
-    const today = now().slice(0, 10);
+    const today = ledgerDay(now());
     if (issuedOn > today) throw new SettlementError("invalid", `Дата выпуска позже сегодняшней (${dayText(today)}).`);
     // A filed quarter is never recomputed (K1 audit): an invoice is dated in the open period.
     const year = Number(issuedOn.slice(0, 4));
@@ -195,7 +196,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
    * in the AEAT archive) that holds the invoice's date or comes after it — the filed one is corrected in the void's.
    */
   function requireVoidDay(issuedOn: string, on: string) {
-    const today = now().slice(0, 10);
+    const today = ledgerDay(now());
     if (on < today) throw new SettlementError("invalid", `Дата аннулирования раньше сегодняшнего дня (${dayText(today)}): прошедший период задним числом не меняется.`);
     // A correction counts from its own date: one dated later would take the debt off before it (K1 audit).
     if (on > today) throw new SettlementError("invalid", `Дата аннулирования позже сегодняшней (${dayText(today)}).`);
@@ -258,7 +259,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         .get(contractId)?.client;
       if (typeof client !== "string") throw new SettlementError("not_found", "Договор не найден.");
       const total = calculationTotal(saved.calculation);
-      const fields = manualInvoiceFields.parse({ clientId: client, contractId, issuedOn: now().slice(0, 10), period: month, currency: total.currency,
+      const fields = manualInvoiceFields.parse({ clientId: client, contractId, issuedOn: ledgerDay(now()), period: month, currency: total.currency,
         note: "", lines: [{ kind: "calculation", description: `Расчёт за ${month.slice(5, 7)}.${month.slice(0, 4)}`, minor: total.minor,
           vat: "client", calculation: { month, version: saved.version } }] });
       return this.createDraft(actor, requestId, fields);

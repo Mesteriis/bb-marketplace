@@ -12,6 +12,7 @@ import type { openSettlementPayments } from "./payments.ts";
 import { monthStates } from "../billing/month-state.ts";
 import { openExpenseMarks } from "../expenses/marks.ts";
 import { manualInvoiceClaim } from "../invoices/claims.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { pendingCount, warningText } from "./pending.ts";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
@@ -20,7 +21,8 @@ import {
 } from "./register.ts";
 
 /** Today's date of the posting clock (UTC, as every `postedAt`). */
-const today = () => new Date().toISOString().slice(0, 10);
+// «Today» of K1 in Ledger's time zone (tech audit 13).
+const today = () => ledgerDay();
 
 type Actor = { id: string };
 /** A move as the wire shows it: the base is the register's own bookkeeping. */

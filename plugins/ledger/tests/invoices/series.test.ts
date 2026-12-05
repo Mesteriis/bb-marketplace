@@ -311,3 +311,10 @@ test("подтверждено 2 при перенесённых № 1–2; по
   assert.deepEqual(imported, [["1", "DEAL/2026/1", false], ["2", "DEAL/2026/2", false], ["3", null, true]]);
   assert.deepEqual((await call("settlements.check")).conflicts, []);
 });
+
+test("аудит тех-13: 31.12 23:30 UTC — в Мадриде уже 01.01.2027: счёт от 01.01.2027 принимается, от 02.01 — «позже сегодняшней (01.01.2027)»", async t => {
+  const stand = await settlementStand(t, [], "2026-12-31T23:30:00Z");
+  await assert.rejects(stand.issue("2027-01-02", lines()), { code: "invalid", message: "Дата выпуска позже сегодняшней (01.01.2027)." });
+  assert.equal((await stand.issue("2027-01-01", lines())).reference, "DEAL/2027/1");
+  assert.equal((await stand.call("invoices.series", { contractId: "deal" })).next.year, 2027);
+});
