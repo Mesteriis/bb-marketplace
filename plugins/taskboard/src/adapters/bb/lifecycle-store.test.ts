@@ -57,3 +57,24 @@ describe("sqlite LifecycleStore", () => {
     expect(store.listActivity("other")).toEqual([]);
   });
 });
+
+it("migrates old time entries: a run's entry becomes run with the run's thread, the rest manual; origin never changes on update", () => {
+  const db = new Database(":memory:");
+  const originStart = MIGRATIONS.findIndex((statement) => statement.includes("ALTER TABLE time_entries ADD COLUMN origin"));
+  expect(originStart).toBeGreaterThan(0);
+  for (const migration of MIGRATIONS.slice(0, originStart)) db.exec(migration);
+  db.prepare("INSERT INTO runs (id, task_id, project_id, environment_id, thread_id, branch_name, start_status_id, next_status_id, state, started_at) VALUES ('run1', 't1', 'p', NULL, 'th-run', NULL, 'c1', 'c2', 'completed', 'x')").run();
+  const insert = db.prepare("INSERT INTO time_entries (id, run_id, task_id, state, duration_seconds, comment, created_at) VALUES (?, ?, 't1', 'pending', 60, 'c', 'x')");
+  insert.run("entry-of-run", "run1");
+  insert.run("standalone", "standalone");
+  for (const migration of MIGRATIONS.slice(originStart)) db.exec(migration);
+  const store = createLifecycleStore(db);
+  expect(store.getTimeEntry("entry-of-run")).toMatchObject({ origin: "run", threadId: "th-run" });
+  expect(store.getTimeEntry("standalone")).toMatchObject({ origin: "manual", threadId: null });
+  db.prepare("UPDATE time_entries SET origin = 'surprise' WHERE id = 'standalone'").run();
+  expect(store.getTimeEntry("standalone")!.origin).toBe("agent");
+  db.prepare("UPDATE time_entries SET origin = 'agent' WHERE id = 'standalone'").run();
+  store.saveTimeEntry({ ...store.getTimeEntry("standalone")!, origin: "manual", threadId: "forged", durationSeconds: 90 });
+  expect(store.getTimeEntry("standalone")).toMatchObject({ origin: "agent", threadId: null, durationSeconds: 90 });
+});
+

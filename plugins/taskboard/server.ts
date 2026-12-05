@@ -185,6 +185,7 @@ export default async function plugin(bb: BbPluginApi) {
     time_entry_submit: ({ entryId }) => run(() => submitManualTimeEntry({ entryId }, worklogDeps).then((worklog) => ({ worklog }))),
     time_entry_request_approval: ({ entryId }) => run(() => {
       const threadId = approvalThreadFor(entryId, worklogDeps);
+      if (approvalLease.isBusy(threadId)) throw new DomainError("conflict", "This thread already has a Taskboard approval pending; answer it first");
       // The owner answers in the thread; the panel does not wait for it.
       void runWorklogApproval(bb, worklogDeps, approvalLease, entryId, new AbortController().signal, null)
         .then((text) => bb.log.info("time log approval: " + text))

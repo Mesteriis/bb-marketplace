@@ -4,11 +4,12 @@ import { WRITE_APPROVAL_RENDERER, WRITE_APPROVAL_TIMEOUT_MS, type ApprovalPayloa
 /** One approval form per thread: the composer shows a single pending form. */
 export function createThreadLease() {
   const busy = new Set<string>();
-  return (threadId: string): (() => void) | undefined => {
+  const acquire = (threadId: string): (() => void) | undefined => {
     if (busy.has(threadId)) return undefined;
     busy.add(threadId);
     return () => { busy.delete(threadId); };
   };
+  return Object.assign(acquire, { isBusy: (threadId: string) => busy.has(threadId) });
 }
 export type ThreadLease = ReturnType<typeof createThreadLease>;
 
