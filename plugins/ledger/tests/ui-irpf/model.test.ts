@@ -32,3 +32,22 @@ test("итог 100: к доплате, к возврату, не считает�
   assert.deepEqual(annualResult({ resultMinor: null, status: "non_resident" } as never),
     { value: "не считается", note: "не резидент Испании", tone: "warning" });
 });
+
+test("модель 100: строка радара — взятые в работу и ожидающие вычеты, оценка агента; субсидии, упущенные и решённые — нет", async () => {
+  const { radarDeductionLines } = await import("../../src/ui/irpf/model.ts");
+  const view = (title: string, kind: string, place: string, minor: string | null, period = "2026") =>
+    ({ place, opportunity: { id: title, title, kind, period, benefit: { minor, text: "по профилю" }, missingConditions: title.includes("аренду") ? ["Залог"] : [] } });
+  const lists = {
+    queue: [view("Вычет за аренду (синтетика)", "deduction_regional", "queue", "30000"), view("Субсидия (синтетика)", "subsidy", "queue", "90000")],
+    inProgress: [view("Вычет за учёбу (синтетика)", "deduction_state", "in_progress", null)],
+    missed: [view("Вычет прошлый (синтетика)", "deduction_state", "missed", "10000", "2025")],
+    decided: [view("Вычет решённый (синтетика)", "deduction_state", "decided", "10000")],
+  };
+  const nb = "\u00a0";
+  assert.deepEqual(radarDeductionLines(lists as never), [
+    { id: "Вычет за учёбу (синтетика)", title: "Вычет за учёбу (синтетика)", state: "в работе", period: "2026", incomplete: false,
+      estimate: "оценка агента: не оценено, Ledger не проверял" },
+    { id: "Вычет за аренду (синтетика)", title: "Вычет за аренду (синтетика)", state: "ожидает решения", period: "2026", incomplete: true,
+      estimate: `300,00${nb}€ — оценка агента, Ledger не проверял` },
+  ]);
+});

@@ -71,8 +71,10 @@ export const opportunityView = z.strictObject({
   /** The conditions against the profile of today, one per condition, and the whole. */
   matches: match.array(), match: match.shape.status,
   actions: action.array(),
-  /** The next window: the one the norm expects, or a newer opportunity of the programme. */
-  next: z.strictObject({ from: day, until: day.nullable(), opportunityId: z.string().nullable() }).nullable(),
+  /** The next window: the one the norm expects (`estimated` — read from last year), or a newer opportunity of the programme. */
+  next: z.strictObject({ from: day, until: day.nullable(), estimated: z.boolean(), opportunityId: z.string().nullable() }).nullable(),
+  /** R3: a missed window back in the queue before the expected next one: recheck the conditions. */
+  recheck: z.boolean(),
   verdicts: z.strictObject({ proposalId: z.string(), state: opportunityProposal.shape.state, at: z.iso.datetime(), verdict: opportunityVerdict.nullable() }).array(),
 });
 export type OpportunityView = z.output<typeof opportunityView>;

@@ -3,9 +3,10 @@
 // and every condition at the first source; confirmed ones reach the owner's queue. Urgent windows are pushed once per
 // opportunity and window, after the verdicts and at every hourly tick. Nothing is filed or applied.
 import { radarLimits, type RadarRun } from "../../../core/radar/contract.ts";
-import { matchConditions, overallMatch } from "../../../core/radar/match.ts";
+import { matchConditions, opportunityMatch } from "../../../core/radar/match.ts";
 import { readOpportunitiesArguments, readOpportunityVerdictsArguments } from "../../../core/radar/opportunity-arguments.ts";
 import { applyOpportunityVerdict, screenOpportunities, urgentOpportunity, type KnownOpportunity } from "../../../core/radar/opportunity-flow.ts";
+import { currentWindow, estimatedText, recheckDue, recheckList, recheckText, superseding } from "../../../core/radar/opportunity-window.ts";
 import { declineLabels, declineScopeLabels, type Opportunity, type OpportunityProposal } from "../../../core/radar/opportunity.ts";
 import type { AgentProfile, MatchFacts } from "../../../core/radar/profile.ts";
 import { daysUntil, madridDay, opportunityDue } from "../../../core/radar/schedule.ts";
@@ -47,8 +48,11 @@ export function createOpportunityRunner(deps: OpportunityRunnerDeps) {
     const all = opportunities.opportunities();
     const declined = all.filter(row => row.state === "dismissed" && row.dismissal)
       .map(row => ({ program: row.program, period: row.period, reason: declineLabels[row.dismissal!.reason], scope: declineScopeLabels[row.dismissal!.scope] }));
-    return opportunityResearcherTask({ requestId, today: today(), profile, domains: domains(),
-      known: all.map(row => ({ program: row.program, period: row.period, fingerprints: row.fingerprints })), declined });
+    // Missed windows whose expected next window opens soon: the search rechecks their conditions (R3).
+    const day = today();
+    const recheck = recheckList(all, day).map(row => ({ program: row.program, period: row.period, fingerprints: row.fingerprints, nextWindow: row.nextWindow! }));
+    return opportunityResearcherTask({ requestId, today: day, profile, domains: domains(),
+      known: all.map(row => ({ program: row.program, period: row.period, fingerprints: row.fingerprints })), declined, recheck });
   }
 
   async function start(trigger: RadarRun["trigger"]): Promise<RadarRun> {
@@ -114,15 +118,20 @@ export function createOpportunityRunner(deps: OpportunityRunnerDeps) {
     let pushed = 0;
     const notes: string[] = [];
     for (const row of rows) {
-      const when = urgentOpportunity(row, overallMatch(matchConditions(row.conditions, profile, facts)), day,
-        { urgentDays: settings.opportunityUrgentDays, openingDays: settings.opportunityOpeningDays });
+      const superseded = superseding(row, rows);
+      const when = urgentOpportunity(row, opportunityMatch(row, matchConditions(row.conditions, profile, facts)), day,
+        { urgentDays: settings.opportunityUrgentDays, openingDays: settings.opportunityOpeningDays }, superseded);
       if (!when) continue;
-      const days = daysUntil(day, when === "opens" ? row.window.from! : row.window.until!);
+      // The expected next window of a missed one while it is due (R3), else its own.
+      const { estimated, ...window } = currentWindow(row, day);
+      const recheck = recheckDue(row, day);
+      const days = daysUntil(day, when === "opens" ? window.from! : window.until!);
       const timing = days === 0 ? "сегодня" : `через ${days} дн.`;
       try {
-        await deps.push({ title: `Радар: окно подачи ${when === "opens" ? "открывается" : "закрывается"} ${timing}`, body: row.title });
+        await deps.push({ title: `Радар: окно подачи ${when === "opens" ? "открывается" : "закрывается"} ${timing}${estimated ? ` (${estimatedText})` : ""}`,
+          body: recheck ? `${row.title} — ${recheckText}` : row.title });
         const latest = opportunities.opportunity(row.id);
-        if (latest) opportunities.putOpportunity({ ...latest, pushed: { ...row.window } });
+        if (latest) opportunities.putOpportunity({ ...latest, pushed: window });
         pushed += 1;
       } catch {
         notes.push(`Срочное уведомление не отправлено: «${row.title}».`);

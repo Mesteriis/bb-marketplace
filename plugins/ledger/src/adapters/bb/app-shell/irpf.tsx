@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { irpfRpcSchemas as schemas } from "../../../core/irpf/contract.ts";
+import { opportunityRpcSchemas } from "../../../core/radar/opportunity-contract.ts";
 import { russiaTaxRpcSchemas } from "../../../core/russia-tax/contract.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { IrpfScreen } from "../../../ui/irpf/index.tsx";
+import { radarDeductionLines } from "../../../ui/irpf/model.ts";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { LedgerClientError } from "../client/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -40,15 +42,18 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
     russiaTaxRpcSchemas["russiaTax.year"].output.parse(await call("russiaTax.year", { year })));
   const { data: family, refresh: refreshFamily } = useFinanceData(async () =>
     schemas["irpf.family"].output.parse(await call("irpf.family", {})));
+  // The radar's deductions beside the estimate: read from radar.opportunities, the irpf.* answers stay as they are.
+  const { data: radarDeductions, refresh: refreshRadar } = useFinanceData(async () =>
+    radarDeductionLines(opportunityRpcSchemas["radar.opportunities"].output.parse(await call("radar.opportunities", {}))));
   const refreshAll = () => Promise.all([refreshDeductions(), refreshAnnual(), refreshSettings(), refreshResidence(), refreshRules(), refreshRussia(),
-    refreshFamily()]);
+    refreshFamily(), refreshRadar()]);
   const shown = useRef(year);
   useEffect(() => {
     if (shown.current !== year) void refreshAll();
     shown.current = year;
   }, [year]);
 
-  return <IrpfScreen year={year} setYear={setYear} deductions={deductions} annual={annual} settings={settings} residence={residence} russia={russia} rules={rules}
+  return <IrpfScreen year={year} setYear={setYear} radarDeductions={radarDeductions} deductions={deductions} annual={annual} settings={settings} residence={residence} russia={russia} rules={rules}
     previewRule={async rule => schemas["irpf.previewRule"].output.parse(await explained(call("irpf.previewRule", rule)))}
     saveRule={async rule => {
       await explained(call("irpf.saveRule", rule));

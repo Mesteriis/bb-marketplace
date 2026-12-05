@@ -1,5 +1,6 @@
 // Persistence of «Фискальный радар»: findings and proposals are rewritten whole (their history lives inside them and
 // in the journal), runs keep their own record, nothing is ever deleted.
+import { keptOwnerDomains } from "../../../core/radar/sources.ts";
 import { defaultRadarSettings, radarRun, radarSettings, type RadarRun, type RadarSettings, type RunKind } from "../../../core/radar/contract.ts";
 import { finding, proposal, type Finding, type Proposal } from "../../../core/radar/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -99,7 +100,9 @@ export function openRadarStore(db: ImportDatabase) {
         const { projectId: _projectId, ...defaults } = defaultRadarSettings;
         const stored = JSON.parse(String(row.body));
         const hidden = stored && typeof stored === "object" && !("showThreads" in stored) ? { announceRuns: false, showThreads: false } : {};
-        return radarSettings.safeParse({ ...defaults, ...stored, ...hidden }).data ?? defaultRadarSettings;
+        // Domains stored before the stricter check (a public suffix, a subdomain of a built-in one) are dropped, the rest kept.
+        const domains = stored && typeof stored === "object" && Array.isArray(stored.domains) ? { domains: keptOwnerDomains(stored.domains) } : {};
+        return radarSettings.safeParse({ ...defaults, ...stored, ...hidden, ...domains }).data ?? defaultRadarSettings;
       } catch {
         return defaultRadarSettings;
       }

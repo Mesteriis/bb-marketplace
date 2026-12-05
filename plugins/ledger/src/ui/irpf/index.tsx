@@ -8,6 +8,7 @@ import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
 import { YearSwitcher } from "../kit/year-switcher.tsx";
 import { AnnualBlock } from "./annual.tsx";
+import type { RadarDeductionLine } from "./model.ts";
 import type { FilingActions } from "./filing.tsx";
 import { AssetsBlock } from "./assets.tsx";
 import { DeductionsBlock } from "./deductions.tsx";
@@ -37,6 +38,8 @@ export interface IrpfScreenProps extends FilingActions {
   previewRule(rule: LowValueRuleInput): Promise<RulePreview>;
   saveRule(rule: LowValueRuleInput): Promise<void>;
   removeRule(id: string): Promise<void>;
+  /** The radar's deductions in work and waiting that the estimate does not count; shown only, never applied. */
+  radarDeductions?: Data<readonly RadarDeductionLine[]>;
 }
 
 const tabs = [

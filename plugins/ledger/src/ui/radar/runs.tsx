@@ -8,6 +8,7 @@ import { Disclosure } from "../kit/disclosure.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { statusLabels } from "../../core/radar/status.ts";
+import { DomainsBlock } from "./domains.tsx";
 import type { RadarScreenProps, RunsData } from "./index.tsx";
 import { momentText, runLine, unbroken, weekdayLabels } from "./model.ts";
 
@@ -63,11 +64,7 @@ export function RunsBlock({ data, runNow, saveSettings, openThread, mainThread }
       </Disclosure>)}</div> : <EmptyState>Прогонов ещё не было.</EmptyState>}
     </section>
     <SettingsForm settings={data.settings} projects={data.projects} save={saveSettings} />
-    <section className="ledger-radar-block" aria-label="Разрешённые источники">
-      <h2>Разрешённые источники</h2>
-      <p className="ledger-radar-muted">Находка без ссылки на один из этих доменов отклоняется; ссылки на другие домены отбрасываются.</p>
-      <p>{data.domains.join(", ")}</p>
-    </section>
+    <DomainsBlock settings={data.settings} save={saveSettings} />
     <section className="ledger-radar-block" aria-label="Реестр правил">
       <h2>Реестр правил</h2>
       <DataTable label="Правила, которые сторожит радар" columns={[
@@ -87,7 +84,7 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
   const action = useAction();
   const [draft, setDraft] = useState(() => ({ ...settings, projectId: settings.projectId ?? "", weekday: String(settings.weekday),
     hour: String(settings.hour), urgentDays: String(settings.urgentDays), requestTtlMinutes: String(settings.requestTtlMinutes),
-    domains: settings.domains.join(", "), opportunityWeekday: String(settings.opportunityWeekday), opportunityHour: String(settings.opportunityHour),
+    opportunityWeekday: String(settings.opportunityWeekday), opportunityHour: String(settings.opportunityHour),
     opportunityUrgentDays: String(settings.opportunityUrgentDays), opportunityOpeningDays: String(settings.opportunityOpeningDays),
     archiveAfterDays: settings.archiveAfterDays === null ? "" : String(settings.archiveAfterDays), announceRuns: settings.announceRuns,
     showThreads: settings.showThreads }));
@@ -103,7 +100,8 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
       const visibility = await save({ projectId: draft.projectId.trim() || null, providerId: draft.providerId.trim(), researcherModel: draft.researcherModel.trim(),
         verifierModel: draft.verifierModel.trim(), weekday: number(draft.weekday, "День", 1, 7), hour: number(draft.hour, "Час", 0, 23),
         urgentDays: number(draft.urgentDays, "Порог срочности", 0, 90), requestTtlMinutes: number(draft.requestTtlMinutes, "Срок запроса", 10, 720),
-        domains: draft.domains.split(/[\s,]+/u).map(item => item.trim().toLowerCase()).filter(Boolean),
+        // The domains are kept in their own block, saved at once: the latest list goes as is.
+        domains: settings.domains,
         opportunityWeekday: number(draft.opportunityWeekday, "День поиска возможностей", 1, 7),
         opportunityHour: number(draft.opportunityHour, "Час поиска возможностей", 0, 23),
         opportunityUrgentDays: number(draft.opportunityUrgentDays, "Срочно до конца окна", 0, 90),
@@ -143,8 +141,6 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
         inputMode="numeric" onChange={event => set("opportunityOpeningDays")(event.target.value)} />}</Field>
       <Field label="Архивировать субтреды прогонов через, дней" hint="Пусто — не архивировать: субтреды остаются для истории">{control =>
         <input {...control} value={draft.archiveAfterDays} inputMode="numeric" onChange={event => set("archiveAfterDays")(event.target.value)} />}</Field>
-      <Field label="Свои домены источников" wide hint="Через запятую, например gencat.cat; к официальным добавляются">{control =>
-        <input {...control} value={draft.domains} onChange={event => set("domains")(event.target.value)} />}</Field>
       <Field label="Срок жизни запроса, минут">{control => <input {...control} value={draft.requestTtlMinutes} inputMode="numeric"
         onChange={event => set("requestTtlMinutes")(event.target.value)} />}</Field>
     </FieldGrid>
