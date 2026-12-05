@@ -38,7 +38,7 @@ export function RunsBlock({ data, runNow, saveSettings }: { data: RunsData } & P
           {run.finishedAt && <div><dt>Завершён</dt><dd>{momentText(run.finishedAt)}</dd></div>}
         </dl>
         {run.proposals.length > 0 && <ul className="ledger-radar-list" aria-label="Предложения прогона">
-          {run.proposals.map(row => <li key={row.id}>{row.title} — {statusLabels[row.legal]}, {proposalText[row.state]}
+          {run.proposals.map(row => <li key={row.id}>{row.title} — {row.legal ? `${statusLabels[row.legal]}, ` : ""}{proposalText[row.state]}
             {row.reason ? `: ${row.reason}` : ""}</li>)}
         </ul>}
         {run.rejections.length > 0 && <ul className="ledger-radar-list" aria-label="Отклонено инструментом">
@@ -78,7 +78,8 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
   const action = useAction();
   const [draft, setDraft] = useState(() => ({ ...settings, projectId: settings.projectId ?? "", weekday: String(settings.weekday),
     hour: String(settings.hour), urgentDays: String(settings.urgentDays), requestTtlMinutes: String(settings.requestTtlMinutes),
-    domains: settings.domains.join(", ") }));
+    domains: settings.domains.join(", "), opportunityWeekday: String(settings.opportunityWeekday), opportunityHour: String(settings.opportunityHour),
+    opportunityUrgentDays: String(settings.opportunityUrgentDays), opportunityOpeningDays: String(settings.opportunityOpeningDays) }));
   const known = projects.some(row => row.id === draft.projectId) || !draft.projectId;
   const set = (key: keyof typeof draft) => (value: string) => setDraft(current => ({ ...current, [key]: value }));
   const number = (text: string, label: string, min: number, max: number) => {
@@ -91,7 +92,11 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
       await save({ projectId: draft.projectId.trim() || null, providerId: draft.providerId.trim(), researcherModel: draft.researcherModel.trim(),
         verifierModel: draft.verifierModel.trim(), weekday: number(draft.weekday, "День", 1, 7), hour: number(draft.hour, "Час", 0, 23),
         urgentDays: number(draft.urgentDays, "Порог срочности", 0, 90), requestTtlMinutes: number(draft.requestTtlMinutes, "Срок запроса", 10, 720),
-        domains: draft.domains.split(/[\s,]+/u).map(item => item.trim().toLowerCase()).filter(Boolean) });
+        domains: draft.domains.split(/[\s,]+/u).map(item => item.trim().toLowerCase()).filter(Boolean),
+        opportunityWeekday: number(draft.opportunityWeekday, "День поиска возможностей", 1, 7),
+        opportunityHour: number(draft.opportunityHour, "Час поиска возможностей", 0, 23),
+        opportunityUrgentDays: number(draft.opportunityUrgentDays, "Срочно до конца окна", 0, 90),
+        opportunityOpeningDays: number(draft.opportunityOpeningDays, "Срочно до начала окна", 0, 30) });
       return "Сохранено.";
     });
   }}>
@@ -113,6 +118,15 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
         onChange={event => set("hour")(event.target.value)} />}</Field>
       <Field label="Срочно, если до вступления в силу, дней">{control => <input {...control} value={draft.urgentDays} inputMode="numeric"
         onChange={event => set("urgentDays")(event.target.value)} />}</Field>
+      <Field label="День поиска возможностей">{control => <select {...control} value={draft.opportunityWeekday}
+        onChange={event => set("opportunityWeekday")(event.target.value)}>
+        {weekdayLabels.map((label, index) => <option key={label} value={String(index + 1)}>{label}</option>)}</select>}</Field>
+      <Field label="Час поиска возможностей (Мадрид)">{control => <input {...control} value={draft.opportunityHour} inputMode="numeric"
+        onChange={event => set("opportunityHour")(event.target.value)} />}</Field>
+      <Field label="Срочно, если окно подачи закрывается через, дней">{control => <input {...control} value={draft.opportunityUrgentDays}
+        inputMode="numeric" onChange={event => set("opportunityUrgentDays")(event.target.value)} />}</Field>
+      <Field label="Срочно, если окно подачи открывается через, дней">{control => <input {...control} value={draft.opportunityOpeningDays}
+        inputMode="numeric" onChange={event => set("opportunityOpeningDays")(event.target.value)} />}</Field>
       <Field label="Свои домены источников" wide hint="Через запятую, например gencat.cat; к официальным добавляются">{control =>
         <input {...control} value={draft.domains} onChange={event => set("domains")(event.target.value)} />}</Field>
       <Field label="Срок жизни запроса, минут">{control => <input {...control} value={draft.requestTtlMinutes} inputMode="numeric"

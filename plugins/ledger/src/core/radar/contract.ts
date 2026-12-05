@@ -53,10 +53,18 @@ export const radarSettings = z.strictObject({
   requestTtlMinutes: z.int().min(10).max(720),
   /** Domains the owner added to the official ones. */
   domains: z.string().regex(domainPattern).array().max(20),
+  /** The weekly search of opportunities (R2): its own day and hour in Madrid. */
+  opportunityWeekday: z.int().min(1).max(7),
+  opportunityHour: z.int().min(0).max(23),
+  /** An opportunity whose window closes within this many days is pushed. */
+  opportunityUrgentDays: z.int().min(0).max(90),
+  /** …or whose window opens within this many days. */
+  opportunityOpeningDays: z.int().min(0).max(30),
 });
 export type RadarSettings = z.output<typeof radarSettings>;
 export const defaultRadarSettings: RadarSettings = { projectId: null, providerId: "claude-code", researcherModel: "claude-sonnet-5-5",
-  verifierModel: "claude-opus-5-5", weekday: 1, hour: 7, urgentDays: 21, requestTtlMinutes: 120, domains: [] };
+  verifierModel: "claude-opus-5-5", weekday: 1, hour: 7, urgentDays: 21, requestTtlMinutes: 120, domains: [],
+  opportunityWeekday: 4, opportunityHour: 7, opportunityUrgentDays: 21, opportunityOpeningDays: 7 };
 
 /** `not_configured` — the schedule came, but no BB project is chosen for the agents' threads. */
 /** `skipped` — the schedule came while another run was going. */
@@ -73,8 +81,12 @@ const agentRequest = z.strictObject({
 /** Refused calls in a row after which the request closes and the run fails. */
 export const maxRefusalStreak = 20;
 export type AgentRequest = z.output<typeof agentRequest>;
+/** `watch` — changes of the law (R1); `opportunity` — the search of opportunities (R2). Runs stored before R2 are watches. */
+export const runKind = z.enum(["watch", "opportunity"]);
+export type RunKind = z.output<typeof runKind>;
 export const radarRun = z.strictObject({
   id: z.uuidv4(),
+  kind: runKind.default("watch"),
   trigger: z.enum(["schedule", "manual"]),
   startedAt: z.iso.datetime(),
   finishedAt: z.iso.datetime().nullable(),
@@ -105,7 +117,8 @@ export type FindingView = z.output<typeof findingView>;
 
 const catalogRow = z.strictObject({ id: z.string(), module: z.string(), quantity: z.string(), value: z.string(),
   sources: z.strictObject({ label: z.string(), url: z.string() }).array(), reviewedOn: day.nullable(), path: z.enum(["versioned", "code", "info"]) });
-const proposalRow = z.strictObject({ id: z.string(), title: z.string(), state: proposalState, legal: legalStatus, reason: z.string().nullable() });
+/** `legal: null` — a proposal of an opportunity (R2). */
+const proposalRow = z.strictObject({ id: z.string(), title: z.string(), state: proposalState, legal: legalStatus.nullable(), reason: z.string().nullable() });
 export const runView = radarRun.extend({ proposals: proposalRow.array() });
 
 const id = z.string().min(1).max(80);

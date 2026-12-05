@@ -20,7 +20,7 @@ import { budgetTables, verifyBudgetRows } from "../budget/schema.ts";
 import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
-import { radarTables, verifyRadarRows } from "../radar/schema.ts";
+import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -64,8 +64,10 @@ const beforeBudget = [...beforeLowValueRules, irpfRulesTable] as const;
 const beforeGoals = [...beforeBudget, ...cashTables, ...budgetTables, ...exchangeTables] as const;
 // Savings goals and the family questionnaire came after 8efa84d1.
 const beforeRadar = [...beforeGoals, ...goalTables, ...familyTables] as const;
-// «Фискальный радар» (findings, proposals with verdicts, runs, journal) came after dc216800; its settings stay out.
-const tables = [...beforeRadar, ...radarTables] as const;
+// «Фискальный радар» (findings, proposals with verdicts, runs, journal, settings) came after dc216800.
+const beforeOpportunities = [...beforeRadar, ...radarWatchTables] as const;
+// Its opportunities, their proposals and the owner's questionnaire came after ec626479.
+const tables = [...beforeOpportunities, ...radarOpportunityTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -109,7 +111,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
