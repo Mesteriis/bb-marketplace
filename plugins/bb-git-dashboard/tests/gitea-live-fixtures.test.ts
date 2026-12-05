@@ -105,3 +105,21 @@ test("Gitea's update-branch on a conflicting branch is 409 and is a conflict, ne
   await assert.rejects(api.act(7, {kind: "updateBranch", style: "merge"}, detailOf()), {message: "PROVIDER_CONFLICT"});
   await assert.rejects(api.act(7, {kind: "cancelAutoMerge"}, detailOf()), {message: "PROVIDER_DENIED"});
 });
+
+// ---- a failed re-read must neither drop the detail nor turn a conflict into "clean"
+
+test("a re-read of mergeable that fails keeps the first answer: still a conflict, and the detail is returned", async () => {
+  for (const failure of ["network", 500, 429] as const) {
+    const waits: number[] = [];
+    const routes = readRoutes((_call, nth) => {
+      if (nth === 1) return Response.json(pullBody({mergeable: false}));
+      if (failure === "network") throw new TypeError("fetch failed");
+      return Response.json({message: "later"}, {status: failure});
+    });
+    const stand = forge(routes);
+    const detail = await giteaReview(account, token, "o/r", stand.send, async ms => { waits.push(ms); }).detail(7);
+    assert.equal(detail.conflicts, true, String(failure));
+    assert.equal(detail.number, 7, String(failure));
+    assert.equal(waits.length, 1, "the re-reads stop at the first failure: " + failure);
+  }
+});

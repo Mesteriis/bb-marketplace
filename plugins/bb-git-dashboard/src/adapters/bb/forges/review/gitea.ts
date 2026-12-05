@@ -62,7 +62,11 @@ export function giteaReview(account: Account, token: string, path: string, send:
       for (const pause of checkingRecheck) {
         if (raw.mergeable !== false || raw.merged === true || raw.state !== "open") break;
         await wait(pause);
-        raw = await get("/pulls/" + number).then(object);
+        // A re-read that fails (network, 5xx, 429) keeps the last answer that came, still false: neither the detail nor the
+        // conflict is lost, and a failure never reads as clean.
+        const again = await get("/pulls/" + number).then(object, () => null);
+        if (!again) break;
+        raw = again;
       }
       const head = sha(object(raw.head).sha);
       const author = text(object(raw.user).login) || "ghost";
