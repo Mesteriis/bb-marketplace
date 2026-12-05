@@ -28,8 +28,8 @@ export const sourceLabel = (invoice: InvoiceView) => sources[invoice.source];
 
 /** The number as the owner reads it: the series number (`ACME/2026/7`, made by the server), the bare number of an
  * invoice without a series, «будет присвоен при выпуске» for a draft. */
-export const invoiceNumberText = (invoice: Pick<InvoiceView, "state" | "number" | "reference">) =>
-  invoice.state === "draft" ? "будет присвоен при выпуске" : invoice.reference ?? invoice.number;
+export const invoiceNumberText = (invoice: Pick<InvoiceView, "state" | "number" | "reference" | "outOfSeries">) =>
+  invoice.state === "draft" ? "будет присвоен при выпуске" : invoice.outOfSeries ? `${invoice.number} · вне серии` : invoice.reference ?? invoice.number;
 
 /** «Оплачен», «Частично», «Не оплачен», «Черновик», «Аннулирован» — by the invoice's rest in the register. */
 export function invoiceState(invoice: InvoiceView, rest: string | null) {

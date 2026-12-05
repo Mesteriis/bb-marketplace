@@ -151,6 +151,11 @@ export const invoiceView = z.strictObject({
     reference: z.string().optional(), amountMinor: z.string().optional() }).nullable(),
   /** The number as the owner reads it (`ACME/2026/7`) once the contract has a series code; absent on a draft. */
   reference: z.string().optional(),
+  /**
+   * A carried-over invoice of a year the contract's series had started, numbered above the confirmed start: it stays
+   * the contract's document (debt, reconciliation) with its earlier number, outside the series (K1c).
+   */
+  outOfSeries: z.literal(true).optional(),
   /** Rectifying invoices on a part of the sum, beside the invoice (K1c). */
   rectifications: z.array(z.strictObject({ id: z.string(), reference: z.string(), on: z.iso.date(), reason: z.string(), amountMinor: z.string(),
     lines: z.array(z.strictObject({ index: z.int(), minor: z.string() })) })).optional(),

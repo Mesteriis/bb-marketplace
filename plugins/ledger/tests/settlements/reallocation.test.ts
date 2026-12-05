@@ -100,7 +100,7 @@ test("архив с оплаченным счётом 700,00 перенесён 
   await call("registry.add", { kind: "client", id: "client2", businessId: "biz", name: "Второй клиент", country: "DE",
     taxId: "DE888888888", taxKind: "eu_business" });
   await call("registry.add", { kind: "contract", id: "deal2", clientId: "client2", reference: "Договор 2", conversion: { kind: "none" } });
-  const series = { contractId: "deal2", code: "DEAL2" };
+  const series = { contractId: "deal2", code: "DEAL2", lastBefore: { year: 2026, n: 0 } };
   await call("invoices.setSeries", { ...series, confirmation: (await call("invoices.previewSeries", series)).token });
   const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: "client2", contractId: "deal2", 
     issuedOn: "2026-12-01", period: null, currency: "EUR", note: "", lines: [{ description: "Работы", minor: "50000", vat: "client" }] } });

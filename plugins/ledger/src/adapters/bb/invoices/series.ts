@@ -1,7 +1,8 @@
 // A contract's invoice series (K1b, K1c): the code the owner sets once and the series' own counters — the last invoice
 // number and the last rectifying number given, by year. A number is taken only from them, inside the issue's
-// transaction. A year starts by the owner's word: until «the last number before Ledger» is confirmed for it, no invoice
-// of that year is issued — unless the contract has no earlier document of that year at all (then it starts from 1).
+// transaction. A year starts by the owner's word only: until «the last number before Ledger» (0 included) is confirmed
+// for it, no invoice of that year is issued. After the start the series owns the year's numbers above it: carried-over
+// invoices of that year numbered above the start stay outside the series (catalog.ts).
 // Which numbers count as taken (carried-over MacTower invoices of the contract's archive, invoices issued the earlier
 // way) is only the preview's suggestion: the counter never reads them again.
 import {
@@ -94,16 +95,15 @@ export function openInvoiceSeries(db: ImportDatabase, now: () => string) {
     return [...new Set(numbers)].sort((a, b) => a - b);
   }
 
-  /** Whether a year of the series may give numbers: started by the owner's word, already giving, or with no earlier document. */
+  /** Whether a year of the series may give numbers: started by the owner's word, or already giving (a series of K1b). */
   function started(series: InvoiceSeries, year: number) {
-    return series.lastBefore[String(year)] !== undefined || counters(series).issued[String(year)] !== undefined
-      || !earlier(series.contractId, year).length;
+    return series.lastBefore[String(year)] !== undefined || counters(series).issued[String(year)] !== undefined;
   }
   function requireStarted(series: InvoiceSeries, year: number) {
     if (started(series, year)) return;
     const taken = earlier(series.contractId, year);
     throw new SettlementError("conflict", `Серия ${series.code} за ${year} год не начата: в карточке договора подтвердите последний номер до Ledger `
-      + `(предложено ${max(taken)}; заняты №№ ${taken.join(", ")}).`);
+      + `(предложено ${max(taken)}${taken.length ? `; заняты №№ ${taken.join(", ")}` : ""}).`);
   }
 
   /** The next invoice number without taking it (a preview). */

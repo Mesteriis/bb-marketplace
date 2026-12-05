@@ -11,6 +11,7 @@ import { closedMonth, draftOfMonth } from "./stand.ts";
 
 test("месяц закрыт → черновик счёта Ledger со строкой расчёта → выпущен: «Обзор», ожидаемые счета, пакет квартала, состояние месяца", async t => {
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.startEmptyYear(2026);
   const { call, bb } = stand;
   const db = bb.storage.database() as unknown as ImportDatabase;
   await closedMonth(stand);

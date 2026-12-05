@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { postSettlements } from "../../src/adapters/bb/settlements/register.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 import { legacyArchive, seedInvoices } from "../settlements/legacy-seed.ts";
 
@@ -74,4 +75,48 @@ test("фаззинг серии: номера каждой серии подря
     assert.deepEqual(rectifying, rectifying.map((_, index) => index + 1), `seed ${seed}: R ${rectifying}`);
   });
   assert.ok(issued > 30, `выпущено ${issued}`);
+});
+
+test("фаззинг серии: архив с №№ 1–3 закрепляется и снимается до и после выпусков — конфликтов со счётом серии и двойных номеров нет ни в одном состоянии", { timeout: 600_000 }, async t => {
+  let states = 0;
+  let outside = 0;
+  for (let seed = 1; seed <= 12; seed++) await t.test(`seed ${seed}`, async st => {
+    const next = random(1000 + seed);
+    const stand = await settlementStand(st, [], "2026-12-21T10:00:00Z");
+    const { call, bb, account } = stand;
+    const db = bb.storage.database() as unknown as ImportDatabase;
+    seedInvoices(db, "deal", account, "mactower", { issued: [], imported: [1, 2, 3].map(number => ({ number, period: `2026-0${number}`, minor: "10000" })),
+      payments: [] });
+    const attach = (archive: boolean) => call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор",
+      conversion: { kind: "none" }, ...archive ? { importedArchive: legacyArchive } : {} });
+    let attached = next() < 0.5;
+    await attach(attached);
+    // The owner's start: the suggestion of the card (3 with the archive attached, 0 without).
+    await stand.startSeries();
+    let day = 1;
+    for (let step = 0; step < 10; step++) {
+      if (next() < 0.55) {
+        day = Math.min(20, day + 1);
+        await stand.issue(`2026-12-${String(day).padStart(2, "0")}`, [{ description: "Работы", minor: String(10000 + Math.floor(next() * 3) * 5000) }]);
+      } else {
+        attached = !attached;
+        await attach(attached);
+      }
+      postSettlements(db, "2026-12-21T10:00:00.000Z");
+      const list = await call("invoices.list", { contractId: "deal" });
+      const references = list.filter((row: any) => row.reference).map((row: any) => row.reference);
+      assert.deepEqual(references, [...new Set(references)], `seed ${seed}, шаг ${step}: двойной номер`);
+      const series = new Set(list.filter((row: any) => row.source === "manual" && row.reference).map((row: any) => row.id));
+      const check = await call("settlements.check");
+      assert.deepEqual(check.conflicts.filter((row: any) => series.has(row.ledger.id)), [], `seed ${seed}, шаг ${step}: конфликт`);
+      assert.deepEqual(check.negative, [], `seed ${seed}, шаг ${step}: отрицательный остаток`);
+      outside += list.filter((row: any) => row.outOfSeries).length;
+      states++;
+    }
+    const numbers = db.prepare("SELECT json_extract(body, '$.number.n') AS n FROM ledger_invoices WHERE state='issued' ORDER BY n").all().map(row => Number(row.n));
+    const start = Number((await call("invoices.series", { contractId: "deal" })).lastBefore["2026"]);
+    assert.deepEqual(numbers, numbers.map((_, index) => start + index + 1), `seed ${seed}: ${numbers}`);
+  });
+  assert.equal(states, 120);
+  assert.ok(outside > 0, "ни одного состояния «вне серии»");
 });

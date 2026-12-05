@@ -69,7 +69,8 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
     return positions.get(JSON.stringify(["invoice", id])) ?? null;
   };
   const numbers = numberIdentity(catalog.invoices.filter(row => row.state === "issued").map(row => ({ id: row.id, source: row.source,
-    contractId: row.contractId, year: row.year, number: row.number, currency: row.currency, totalMinor: row.totalMinor, issuedOn: row.issuedOn })),
+    contractId: row.contractId, year: row.year, number: row.number, currency: row.currency, totalMinor: row.totalMinor, issuedOn: row.issuedOn,
+    series: row.source !== "imported" && row.reference !== undefined, outOfSeries: row.outOfSeries === true })),
   choices, postedAt);
   for (const invoice of catalog.invoices) {
     if (invoice.state === "draft") continue;

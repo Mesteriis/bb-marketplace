@@ -61,6 +61,37 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
   // K1b: each contract's series code; a whole number of the contract and year reads as `<code>/<year>/<n>`.
   const codes = new Map(tableExists(db, invoiceSeriesTable)
     ? db.prepare(`SELECT contract_id, code FROM ${invoiceSeriesTable}`).all().map(row => [String(row.contract_id), String(row.code)]) : []);
+  // K1c: where each contract's series stands by year — started (the owner's start, or numbers given) and the start.
+  const starts = new Map<string, Map<number, number>>();
+  const startAt = (contractId: string, year: number, n: number) => {
+    const years = starts.get(contractId) ?? new Map<number, number>();
+    years.set(year, Math.min(years.get(year) ?? n, n));
+    starts.set(contractId, years);
+  };
+  if (tableExists(db, invoiceSeriesTable)) {
+    for (const row of db.prepare(`SELECT contract_id, body FROM ${invoiceSeriesTable}`).all()) {
+      const body = JSON.parse(String(row.body)) as { lastBefore?: Record<string, number>; issued?: Record<string, number> };
+      for (const [year, n] of Object.entries(body.lastBefore ?? {})) startAt(String(row.contract_id), Number(year), n);
+      for (const year of Object.keys(body.issued ?? {})) if (body.lastBefore?.[year] === undefined) startAt(String(row.contract_id), Number(year), 0);
+    }
+  }
+  if (tableExists(db, invoicesTable)) {
+    for (const row of db.prepare(`SELECT json_extract(body, '$.fields.contractId') AS contract, json_extract(body, '$.number.year') AS year
+      FROM ${invoicesTable} WHERE json_extract(body, '$.number') IS NOT NULL`).all()) {
+      if (starts.get(String(row.contract))?.get(Number(row.year)) === undefined) startAt(String(row.contract), Number(row.year), 0);
+    }
+  }
+  if (tableExists(db, "ledger_billing_documents")) {
+    for (const row of db.prepare(`SELECT contract_id, substr(json_extract(body, '$.issuedOn'), 1, 4) AS year FROM ledger_billing_documents
+      WHERE json_extract(body, '$.numbered')='series'`).all()) {
+      if (starts.get(String(row.contract_id))?.get(Number(row.year)) === undefined) startAt(String(row.contract_id), Number(row.year), 0);
+    }
+  }
+  /** A carried-over number above the started year's start is outside the series: it keeps its earlier number. */
+  const outOfSeries = (contractId: string | null, year: number, number: string) => {
+    const start = contractId ? starts.get(contractId)?.get(year) : undefined;
+    return start !== undefined && Number(number) > start;
+  };
   const referenceOf = (contractId: string | null, year: number, number: string) => {
     const code = contractId ? codes.get(contractId) : undefined;
     return code && /^[1-9][0-9]{0,5}$/u.test(number) ? { reference: formatInvoiceNumber({ code, year, n: Number(number) }) } : {};
@@ -105,7 +136,8 @@ export function readInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
       const period = String(row.period);
       invoices.push({ id: importedInvoiceId({ archive: String(row.archive), year: Number(row.year), number: Number(row.number) }),
         source: "imported", clientId: contractId && registry.clientOf(contractId), contractId, number: String(row.number), year: Number(row.year),
-        ...referenceOf(contractId, Number(row.year), String(row.number)),
+        ...outOfSeries(contractId, Number(row.year), String(row.number)) ? { outOfSeries: true as const }
+          : referenceOf(contractId, Number(row.year), String(row.number)),
         issuedOn: periodEnd(period), dated: "period_end", period, currency: String(row.currency), totalMinor: String(row.minor), state: "issued",
         voided: null, lines: [{ description: `Счёт MacTower за ${monthText(period)}`, minor: String(row.minor), vat: "client" }],
         note: null, files: 1, revision: 0 });

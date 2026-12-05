@@ -14,6 +14,8 @@ export const numberChoices = ["ledger", "imported", "both"] as const;
 export type NumberedInvoice = {
   id: string; source: "issued" | "manual" | "imported"; contractId: string | null; year: number; number: string;
   currency: string; totalMinor: string; issuedOn: string;
+  /** A Ledger invoice numbered by the contract's series / a carried-over one outside it (K1c): the same document or two, never a conflict. */
+  series?: boolean; outOfSeries?: boolean;
 };
 
 export type NumberConflict = {
@@ -51,6 +53,8 @@ export function numberIdentity(invoices: readonly NumberedInvoice[], decisions: 
       duplicates.push(imported.id);
       continue;
     }
+    // Outside the series (K1c): a different carried-over invoice of a number the series gave is its own document.
+    if (own.series && imported.outOfSeries) continue;
     const choice = decisions.get(key) ?? null;
     conflicts.push({ contractId: imported.contractId, year: imported.year, number: own.number, choice,
       ledger: { id: own.id, currency: own.currency, totalMinor: own.totalMinor },

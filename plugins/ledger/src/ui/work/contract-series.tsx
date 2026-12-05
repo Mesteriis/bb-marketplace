@@ -1,5 +1,5 @@
 // The contract's invoice series in its card (K1c): the code, the last numbers before Ledger by year, the next number —
-// or, while the year is not started, the suggestion and the numbers taken. Setting the code or the last number goes
+// or, while the year is not started (a year starts only by the owner's word, 0 included), the suggestion and the numbers taken. Setting the code or the last number goes
 // through a preview dialog that says what changes and what cannot be undone after the first issued invoice.
 import { useEffect, useState } from "react";
 import { Button } from "../kit/button.tsx";
@@ -63,9 +63,9 @@ export function ContractSeries({ contractId, port, canEdit }: { contractId: stri
       <div><dt>Последний номер до Ledger</dt><dd>{years(series.lastBefore) || "Не задан"}</dd></div>
       <div><dt>Следующий номер</dt><dd>{series.nextReference ?? (series.code ? "серия года не начата" : "—")}</dd></div>
     </dl>
-    {series.start && <Notice tone="warning" label="Серия года не начата"><p>За {series.start.year} год у договора есть прежние счета
-      (№№ {series.start.taken.join(", ")}). Подтвердите последний номер до Ledger — предложено {series.start.suggested}; до этого счёт по серии
-      в этом году не выпускается.</p></Notice>}
+    {series.code && series.start && <Notice tone="warning" label="Серия года не начата"><p>{series.start.taken.length
+      ? `За ${series.start.year} год у договора есть прежние счета (№№ ${series.start.taken.join(", ")}). Подтвердите последний номер до Ledger — предложено ${series.start.suggested}; до этого счёт по серии в этом году не выпускается.`
+      : `Серия ${series.start.year} года не начата: подтвердите последний номер до Ledger — 0, если счетов этого года до Ledger не было. До этого счёт по серии не выпускается; перенесённые позже счета с номерами выше старта будут «вне серии».`}</p></Notice>}
     {message && <Notice tone={message.tone}>{message.text}</Notice>}
     {canEdit && editing && <form className="ledger-settlement-form" aria-label="Изменение серии" onSubmit={event => {
       event.preventDefault();

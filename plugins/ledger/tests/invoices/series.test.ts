@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { postSettlements } from "../../src/adapters/bb/settlements/register.ts";
 import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 import { legacyArchive, seedInvoices } from "../settlements/legacy-seed.ts";
@@ -33,14 +34,14 @@ test("серия ACME, последний до Ledger за 2026 — 6: ACME/2026
   assert.equal((await issue("2026-12-02", lines())).reference, "ACME/2026/8");
   const both = await Promise.all([issue("2026-12-03", lines()), issue("2026-12-03", lines())]);
   assert.deepEqual(both.map(row => row.reference).sort(), ["ACME/2026/10", "ACME/2026/9"]);
-  // A new year without earlier documents starts from 1; a 2026 invoice dated after the last of 2026 still goes in 2026.
+  // A new year starts by the owner's 0 (the stand's helper confirms it as the card would); a 2026 invoice dated after the last of 2026 still goes in 2026.
   await stand.travel("2027-01-05");
   assert.equal((await issue("2027-01-04", lines())).reference, "ACME/2027/1");
   assert.equal((await issue("2026-12-30", lines())).reference, "ACME/2026/11");
   await assert.rejects(issue("2026-12-02", lines()),
     { code: "invalid", message: "Дата выпуска раньше последнего счёта серии за этот год (30.12.2026): номера и даты идут в одном порядке." });
   await assert.rejects(issue("2027-02-01", lines()), { code: "invalid", message: "Дата выпуска позже сегодняшней (05.01.2027)." });
-  assert.deepEqual(await call("invoices.series", { contractId: "deal" }), { contractId: "deal", code: "ACME", lastBefore: { 2026: 6 },
+  assert.deepEqual(await call("invoices.series", { contractId: "deal" }), { contractId: "deal", code: "ACME", lastBefore: { 2026: 6, 2027: 0 },
     fixed: true, next: { code: "ACME", year: 2027, n: 2 }, start: null });
 });
 
@@ -194,7 +195,7 @@ test("номер в формате серии вручную — отказ вс
     { code: "invalid", message: "У договора задан код серии DEAL: номер счёта выдаёт Ledger, ручной номер не принимается." });
 });
 
-test("конфликт номеров со счётом серии: «действует перенесённый» недоступно, «Ledger» и «оба» — можно", async t => {
+test("перенесённый № 7 другой суммы после того, как серия выдала № 7: «вне серии», конфликта нет, оба — долг договора", async t => {
   const stand = await acme(t);
   const { call, bb } = stand;
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
@@ -202,16 +203,18 @@ test("конфликт номеров со счётом серии: «дейст
   await stand.issue("2026-12-01", lines("50000"));
   // A carried-over № 7 of another amount appears later (an export of the earlier system after the series took № 7).
   (bb.storage.database() as unknown as ImportDatabase).exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 7, '2026-11', 'EUR', '40000', X'7B7D', 'x', X'25', 'y')`);
-  assert.equal((await call("settlements.check")).conflicts[0].ledger.totalMinor, "50000");
-  await assert.rejects(call("settlements.previewNumber", { contractId: "deal", year: 2026, number: "7", choice: "imported" }),
-    { code: "conflict", message: "Счёт ACME/2026/7 выпущен по серии Ledger: перенесённый его не заменяет — исправление только исправительным счётом." });
-  const word = { contractId: "deal", year: 2026, number: "7", choice: "ledger" };
-  await call("settlements.decideNumber", { requestId: randomUUID(), ...word, confirmation: (await call("settlements.previewNumber", word)).token });
-  assert.equal((await call("settlements.check")).ok, true);
+  // The new carried-over invoice is the contract's debt beside the series' one; the register posts it.
+  assert.equal(postSettlements(bb.storage.database() as unknown as ImportDatabase, "2026-12-21T10:00:00.000Z"), 1);
+  assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "90000", advanceMinor: "0" }]);
+  const check = await call("settlements.check");
+  assert.deepEqual([check.ok, check.conflicts], [true, []]);
+  const rows = (await call("invoices.list", { contractId: "deal" })).map((row: any) => [row.source, row.number, row.reference ?? null, row.outOfSeries ?? false]).sort();
+  assert.deepEqual(rows, [["imported", "7", null, true], ["manual", "7", "ACME/2026/7", false]]);
 });
 
 test("черновик со строкой расчёта v1 90,00, действует v2 135,00: выпуск отклонён, после обновления строки — 135,00", async t => {
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.startEmptyYear(2026);
   const { call, bb } = stand;
   for (const row of [
     { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
@@ -255,4 +258,52 @@ test("к аннулированному счёту нельзя создать �
   assert.deepEqual((await call("invoices.documents", { invoiceId: invoice.id })).map((row: any) => [row.number, row.kind, row.unlinked?.on ?? null]),
     [["ACME/2026/7/1", "receipt", "2026-12-21"]]);
   await assert.rejects(call("invoices.previewRectify", { ...input, lines: [{ index: 0, minor: "-100" }] }), { code: "conflict", message: "Счёт уже аннулирован." });
+});
+
+test("старт года всегда по слову владельца: без прежних документов выпуск до подтверждения отклонён, подтверждено 0 → DEAL/2026/1", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  await assert.rejects(stand.issue("2026-12-01", lines(), {}, false), { code: "conflict", message: "Серия DEAL за 2026 год не начата: в карточке договора "
+    + "подтвердите последний номер до Ledger (предложено 0)." });
+  assert.deepEqual((await call("invoices.series", { contractId: "deal" })).start, { year: 2026, suggested: 0, taken: [] });
+  await setSeries(stand, { contractId: "deal", code: "DEAL", lastBefore: { year: 2026, n: 0 } });
+  assert.equal((await call("invoices.series", { contractId: "deal" })).start, null);
+  assert.equal((await stand.issue("2026-12-01", lines())).reference, "DEAL/2026/1");
+});
+
+test("архив закреплён после старта: перенесённые №№ 1–3 2026 года — «вне серии» со своим номером, конфликтов и двойных номеров нет", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call, bb, account } = stand;
+  seedInvoices(bb.storage.database() as unknown as ImportDatabase, "deal", account, "mactower", { issued: [],
+    imported: [1, 2, 3].map(number => ({ number, period: `2026-0${number}`, minor: "10000" })), payments: [] });
+  await setSeries(stand, { contractId: "deal", code: "DEAL", lastBefore: { year: 2026, n: 0 } });
+  assert.equal((await stand.issue("2026-12-01", lines())).reference, "DEAL/2026/1");
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  assert.equal((await stand.issue("2026-12-02", lines())).reference, "DEAL/2026/2");
+  const rows = (await call("invoices.list", { contractId: "deal" })).map((row: any) => [row.source, row.number, row.reference ?? null, row.outOfSeries ?? false])
+    .sort((a: any, b: any) => `${a[0]}${a[1]}`.localeCompare(`${b[0]}${b[1]}`));
+  assert.deepEqual(rows, [
+    ["imported", "1", null, true], ["imported", "2", null, true], ["imported", "3", null, true],
+    ["manual", "1", "DEAL/2026/1", false], ["manual", "2", "DEAL/2026/2", false],
+  ]);
+  assert.deepEqual((await call("settlements.check")).conflicts, []);
+  // The carried-over invoices stay the contract's debt.
+  assert.equal((await call("bank.balance", { clientId: "client", contractId: "deal", archive: legacyArchive, year: 2026, number: 3 })).remainingMinor, "10000");
+});
+
+test("подтверждено 2 при перенесённых № 1–2; позже экспорт принёс № 3: № 1–2 в серии, № 3 — «вне серии»", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call, bb, account } = stand;
+  const db = bb.storage.database() as unknown as ImportDatabase;
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" },
+    importedArchive: legacyArchive });
+  seedInvoices(db, "deal", account, "mactower", { issued: [], imported: [1, 2].map(number => ({ number, period: `2026-0${number}`, minor: "10000" })), payments: [] });
+  await setSeries(stand, { contractId: "deal", code: "DEAL", lastBefore: { year: 2026, n: 2 } });
+  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 3, '2026-03', 'EUR', '10000', X'7B7D', 'x', X'25', 'y')`);
+  assert.equal((await stand.issue("2026-12-01", lines())).reference, "DEAL/2026/3");
+  const imported = (await call("invoices.list", { contractId: "deal" })).filter((row: any) => row.source === "imported")
+    .map((row: any) => [row.number, row.reference ?? null, row.outOfSeries ?? false]).sort();
+  assert.deepEqual(imported, [["1", "DEAL/2026/1", false], ["2", "DEAL/2026/2", false], ["3", null, true]]);
+  assert.deepEqual((await call("settlements.check")).conflicts, []);
 });

@@ -36,9 +36,26 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
   }
   const scope = { clientId: "client", contractId: "deal" };
 
-  /** A manual invoice issued through its preview. */
+  /**
+   * The owner starts a year with 0 as the card does when the contract has no earlier document of that year (K1c: no
+   * year starts by itself). A year already started, giving numbers, or with earlier documents is left as it is.
+   */
+  async function startEmptyYear(year: number, contractId = "deal") {
+    const view = await call<{ code: string | null }>("invoices.series", { contractId });
+    if (!view.code) return;
+    const change = { contractId, code: view.code, lastBefore: { year, n: 0 } };
+    let token: string;
+    try {
+      token = (await call<{ token: string; taken: number[] }>("invoices.previewSeries", change)).token;
+    } catch {
+      return;
+    }
+    await call("invoices.setSeries", { ...change, confirmation: token });
+  }
+  /** A manual invoice issued through its preview; `start` — the owner starts an empty year first (startEmptyYear). */
   async function issue(issuedOn: string, lines: { description: string; minor: string; vat?: string; compensation?: object }[],
-    extra: object = {}) {
+    extra: object = {}, start = true) {
+    if (start) await startEmptyYear(Number(issuedOn.slice(0, 4)), (extra as { contractId?: string }).contractId ?? "deal");
     const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...scope, issuedOn, period: null,
       currency: "EUR", note: "", lines: lines.map(line => ({ vat: "client", ...line })), ...extra } });
     const id = draft.id.slice("manual:".length);
@@ -58,5 +75,5 @@ export async function settlementStand(t: TestContext, receipts: { id: string; da
     const change = { contractId, code: view.code, lastBefore: { year: view.start.year, n: view.start.suggested } };
     await call("invoices.setSeries", { ...change, confirmation: (await call<{ token: string }>("invoices.previewSeries", change)).token });
   }
-  return { ...host, call, token, account, scope, issue, pay, travel, startSeries };
+  return { ...host, call, token, account, scope, issue, pay, travel, startSeries, startEmptyYear };
 }
