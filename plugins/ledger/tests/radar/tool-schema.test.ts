@@ -1,0 +1,43 @@
+// The radar's agent tools as a provider sees them: BB's Claude Code provider (`normalizeInputSchema`) sends the model
+// an object-rooted JSON Schema as is and replaces any other root with an empty `{ type: "object" }`.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { radarProfile } from "./fixture.ts";
+
+const findingKeys = ["topic", "title", "summary", "sources", "effect", "impact", "legal", "continues"];
+const sourceKeys = ["url", "authority", "publicationId", "publishedOn", "quote"];
+const verdictKeys = ["proposalId", "verdict", "sources", "note"];
+const sourceVerdictKeys = ["url", "opened", "confirms", "note"];
+
+/** What BB's Claude Code provider sends the model (`normalizeInputSchema`: an object root or an empty object). */
+const asProviderSees = (schema: any) => schema !== null && typeof schema === "object" && schema.type === "object" ? schema : { type: "object" };
+const items = (schema: any) => schema.items ?? schema.anyOf?.find((row: any) => row.type === "array")?.items;
+
+test("схема каждого инструмента плагина — объект с непустыми properties и required, как его увидит провайдер", async t => {
+  const radar = await radarProfile(t);
+  const tools = radar.harness.inspection.registrations.agentTools;
+  assert.ok(tools.length >= 3);
+  for (const tool of tools) {
+    const schema = asProviderSees(tool.inputSchema);
+    assert.equal(schema.type, "object", tool.name);
+    assert.ok(Object.keys(schema.properties ?? {}).length > 0, `${tool.name}: properties`);
+    assert.ok((schema.required ?? []).length > 0, `${tool.name}: required`);
+  }
+  const findings = asProviderSees(tools.find(tool => tool.name === "ledger_radar_findings")!.inputSchema);
+  assert.deepEqual(Object.keys(findings.properties).sort(), ["final", "findings", "note", "outcome", "requestId"]);
+  assert.deepEqual(findings.required, ["requestId"]);
+  const finding = items(findings.properties.findings);
+  assert.deepEqual(Object.keys(finding.properties).sort(), [...findingKeys].sort());
+  assert.deepEqual([...finding.required].sort(), [...findingKeys].sort());
+  assert.deepEqual(Object.keys(items(finding.properties.sources).properties).sort(), [...sourceKeys].sort());
+  assert.deepEqual(findings.properties.final.type, "boolean");
+  assert.deepEqual(findings.properties.outcome.enum, ["findings", "no_source_access"]);
+
+  const verdicts = asProviderSees(tools.find(tool => tool.name === "ledger_radar_verdicts")!.inputSchema);
+  assert.deepEqual(Object.keys(verdicts.properties).sort(), ["final", "note", "outcome", "requestId", "verdicts"]);
+  assert.deepEqual(verdicts.required, ["requestId"]);
+  const verdict = items(verdicts.properties.verdicts);
+  assert.deepEqual(Object.keys(verdict.properties).sort(), [...verdictKeys].sort());
+  assert.deepEqual(Object.keys(items(verdict.properties.sources).properties).sort(), [...sourceVerdictKeys].sort());
+});
+

@@ -13,15 +13,30 @@ export const verdictsTool = "ledger_radar_verdicts";
 /** At most per call and per run: a batch never floods the owner or the verifier. */
 export const radarLimits = { perCall: 20, perRun: 50 } as const;
 
-const noAccess = z.strictObject({ requestId, outcome: z.literal("no_source_access"), note: z.string().max(500) });
-export const findingsReport = z.union([
-  z.strictObject({ requestId, findings: submittedFinding.array().max(radarLimits.perCall), final: z.boolean() }),
-  noAccess,
-]);
-export const verdictsReport = z.union([
-  z.strictObject({ requestId, verdicts: verdict.array().max(radarLimits.perRun), final: z.boolean() }),
-  noAccess,
-]);
+/** The arguments of the researcher's tool as the provider sees them: one object (BB's Claude Code provider sends a
+ * non-object root as an empty schema). Which fields go together is checked by `readFindingsArguments`, not here. */
+export const findingsArguments = z.strictObject({
+  requestId: requestId.describe("requestId из задания Ledger."),
+  outcome: z.enum(["findings", "no_source_access"]).optional()
+    .describe("findings (по умолчанию) — сдать пачку находок; no_source_access — только если у тебя нет инструментов веб-поиска или чтения страниц."),
+  findings: submittedFinding.array().max(radarLimits.perCall)
+    .describe(`Пачка находок (массив объектов, не строка), до ${radarLimits.perCall}; пустой массив — изменений нет. Обязательно при outcome findings.`).optional(),
+  final: z.boolean().describe("true — последняя пачка прогона (логическое значение, не строка). Обязательно при outcome findings.").optional(),
+  note: z.string().max(500).describe("При no_source_access: каких инструментов нет (не короче 20 знаков).").optional(),
+});
+/** The arguments of the verifier's tool, in the same shape. */
+export const verdictsArguments = z.strictObject({
+  requestId: requestId.describe("requestId из задания Ledger."),
+  outcome: z.enum(["verdicts", "no_source_access"]).optional()
+    .describe("verdicts (по умолчанию) — сдать вердикты; no_source_access — только если у тебя нет инструментов веб-поиска или чтения страниц."),
+  verdicts: verdict.array().max(radarLimits.perRun)
+    .describe("Вердикты (массив объектов, не строка). Обязательно при outcome verdicts.").optional(),
+  final: z.boolean().describe("true — последний вызов (логическое значение, не строка). Обязательно при outcome verdicts.").optional(),
+  note: z.string().max(500).describe("При no_source_access: каких инструментов нет (не короче 20 знаков).").optional(),
+});
+/** The JSON Schemas the tools are registered with: the handler reads the arguments itself, with errors an agent can act on. */
+export const findingsToolSchema = z.toJSONSchema(findingsArguments, { io: "input" }) as Record<string, unknown>;
+export const verdictsToolSchema = z.toJSONSchema(verdictsArguments, { io: "input" }) as Record<string, unknown>;
 
 export const radarSettings = z.strictObject({
   /** The BB project the agents' threads open in; `null` — not chosen, nothing runs. */

@@ -1,10 +1,11 @@
 // A run of the weekly watch: a request with its lifetime, a researcher's thread, the proposals it submits, a verifier's
 // thread on the batch, the verdicts applied to the owner's findings. One run at a time; an expired run reads as
 // expired and is written so only by the next start. Nothing here writes into rules or calculations.
+import { readFindingsArguments, readVerdictsArguments } from "../../../core/radar/arguments.ts";
 import { radarLimits, type AgentRequest, type RadarRun } from "../../../core/radar/contract.ts";
 import type { CatalogEntry } from "../../../core/radar/catalog.ts";
 import { screenFindings } from "../../../core/radar/intake.ts";
-import type { Finding, Proposal, SubmittedFinding, Verdict } from "../../../core/radar/model.ts";
+import type { Finding, Proposal } from "../../../core/radar/model.ts";
 import { daysUntil, madridDay, urgentPush, watchDue } from "../../../core/radar/schedule.ts";
 import { radarDomains } from "../../../core/radar/sources.ts";
 import { applyVerdict } from "../../../core/radar/verify.ts";
@@ -45,6 +46,12 @@ const activeStatuses = new Set<RadarRun["status"]>(["researching", "verifying"])
 const note = (text: string) => text.slice(0, 500);
 const requestOf = (run: RadarRun) => run.status === "verifying" ? run.verifier : run.researcher;
 const closeRequest = (request: AgentRequest | null) => request && { ...request, closed: true };
+/** The titles of a run's rejections that are refused calls of an agent's tool, not refused findings. */
+export const argumentRejection = { researcher: "Аргументы исследователя", verifier: "Аргументы проверяющего" } as const;
+const requestIdOf = (input: unknown) => input !== null && typeof input === "object" && "requestId" in input
+  && typeof input.requestId === "string" ? input.requestId : null;
+const refusedArguments = (error: string) => `Аргументы не приняты: ${error.replace(/\.$/u, "")}. Исправьте и вызовите инструмент снова.`;
+const accessWas = { researcher: "Доступ был: сдайте находки или пустую пачку с final: true.", verifier: "Доступ был: сдайте вердикты с final: true." };
 
 export function createRadarRunner(deps: RunnerDeps) {
   const { store } = deps;
@@ -95,6 +102,15 @@ export function createRadarRunner(deps: RunnerDeps) {
 
   const domains = () => [...radarDomains, ...store.settings().domains];
 
+  /** A refused call of an agent's tool, kept in the run's journal: it also means the agent did reach its sources. */
+  function refuse(run: RadarRun, role: "researcher" | "verifier", reason: string, text: string): ToolAnswer {
+    const latest = store.run(run.id) ?? run;
+    store.putRun({ ...latest, rejections: [...latest.rejections, { title: argumentRejection[role], reason: reason.slice(0, 1000) }].slice(-100) });
+    store.record("radar", "radar.refused", { run: run.id, role });
+    return { ok: false, text };
+  }
+  const refusedBefore = (run: RadarRun, role: "researcher" | "verifier") => run.rejections.some(row => row.title === argumentRejection[role]);
+
   async function start(trigger: RadarRun["trigger"]): Promise<RadarRun> {
     if (starting || active()) throw new RadarError("conflict", "Прогон радара уже идёт: дождитесь его завершения.");
     const settings = store.settings();
@@ -139,12 +155,19 @@ export function createRadarRunner(deps: RunnerDeps) {
       proposals: waiting }));
   }
 
-  async function submitFindings(context: ToolContext, report: { requestId: string } & ({ findings: SubmittedFinding[]; final: boolean }
-    | { outcome: "no_source_access"; note: string })): Promise<ToolAnswer> {
-    const run = own(report.requestId, "researcher", context);
-    if (!run) return { ok: false, text: unavailableRequest };
-    if ("outcome" in report) {
-      finish(run, "no_source_access", ["Нет доступа к источникам: агент не может открыть веб."]);
+  async function submitFindings(context: ToolContext, input: unknown): Promise<ToolAnswer> {
+    const read = readFindingsArguments(input);
+    const id = requestIdOf(input);
+    const run = id && own(id, "researcher", context);
+    if (!run) return { ok: false, text: read.ok ? unavailableRequest : refusedArguments(read.error) };
+    if (!read.ok) return refuse(run, "researcher", read.error, refusedArguments(read.error));
+    const report = read.value;
+    if (report.kind === "no_source_access") {
+      // A probe after refused batches, or after findings were taken, is not «no access»: the run stays open.
+      if (refusedBefore(run, "researcher") || run.counts.proposed || run.counts.rejected || run.counts.duplicates) {
+        return refuse(run, "researcher", `no_source_access после отклонённой попытки: ${accessWas.researcher}`, accessWas.researcher);
+      }
+      finish(run, "no_source_access", ["Нет доступа к источникам: агент не может открыть веб.", `Агент: ${report.note}`]);
       return { ok: true, text: "Принято: нет доступа к источникам." };
     }
     const result = registryTransaction(deps.db, () => {
@@ -198,16 +221,22 @@ export function createRadarRunner(deps: RunnerDeps) {
     store.putRun({ ...latest, counts: { ...latest.counts, pushed: latest.counts.pushed + pushed }, notes: [...latest.notes, ...notes.map(note)].slice(-20) });
   }
 
-  async function submitVerdicts(context: ToolContext, report: { requestId: string } & ({ verdicts: Verdict[]; final: boolean }
-    | { outcome: "no_source_access"; note: string })): Promise<ToolAnswer> {
-    const run = own(report.requestId, "verifier", context);
-    if (!run) return { ok: false, text: unavailableRequest };
-    if ("outcome" in report) {
+  async function submitVerdicts(context: ToolContext, input: unknown): Promise<ToolAnswer> {
+    const read = readVerdictsArguments(input);
+    const id = requestIdOf(input);
+    const run = id && own(id, "verifier", context);
+    if (!run) return { ok: false, text: read.ok ? unavailableRequest : refusedArguments(read.error) };
+    if (!read.ok) return refuse(run, "verifier", read.error, refusedArguments(read.error));
+    const report = read.value;
+    if (report.kind === "no_source_access") {
+      if (refusedBefore(run, "verifier") || run.counts.verified) {
+        return refuse(run, "verifier", `no_source_access после отклонённой попытки: ${accessWas.verifier}`, accessWas.verifier);
+      }
       registryTransaction(deps.db, () => {
         for (const row of store.proposals(run.id).filter(item => item.state === "proposed")) {
           store.putProposal({ ...row, state: "unverified", reason: "Проверяющий без доступа к источникам." });
         }
-        finish(run, "no_source_access", ["Нет доступа к источникам у проверяющего: находки не проверены и владельцу не показаны."]);
+        finish(run, "no_source_access", ["Нет доступа к источникам у проверяющего: находки не проверены и владельцу не показаны.", `Агент: ${report.note}`]);
       });
       return { ok: true, text: "Принято: нет доступа к источникам." };
     }
