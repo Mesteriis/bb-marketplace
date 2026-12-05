@@ -28,6 +28,8 @@ export const closedYear = z.strictObject({
   }),
   /** The model 100 estimate as it was at the closing (the `irpf.annual` view); `null` — counted from the inputs above. */
   view: z.unknown().nullable(),
+  /** The year's deductions as they were at the closing (the `irpf.deductions` view); absent — fixed with the estimate. */
+  deductions: z.unknown().nullable().optional(),
 });
 export type ClosedYear = z.output<typeof closedYear>;
 

@@ -128,6 +128,15 @@ export function createIrpf(deps: IrpfDeps) {
   /** The year's deductions; the quarters whose 130 is filed keep the rows they were filed with (what changed is listed apart). */
   async function deductionsOf(year: number, cash?: CashflowInput):
     Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
+    // A closed year keeps the deductions it was closed with (later expenses, compensations and decisions do not reach it).
+    const closedYear = frozenOf(year);
+    if (closedYear?.deductions) {
+      const live = await deps.spainTax.purchases(cash);
+      const frozen = closedYear.deductions as DeductionsView;
+      return { view: { ...frozen, issues: [`Год ${year} закрыт: вычеты зафиксированы ${dayText(closedYear.at.slice(0, 10))}${closedYear.reason === "migration"
+        ? " при обновлении Ledger по данным на ту дату" : " при закрытии"} — позднейшие записи их не меняют.`, ...frozen.issues] },
+        titles: live.accountTitles, activityFrom: live.activityFrom };
+    }
     const live = await liveDeductionsOf(year, cash);
     const filed = filedPeriods.all("130").filter(row => row.year === year)
       .map(row => ({ quarter: row.quarter, rows: row.value as DeductionsView["rows"], reason: row.reason, at: row.at }));
@@ -248,10 +257,12 @@ export function createIrpf(deps: IrpfDeps) {
   async function fixView(actor: Actor, year: number) {
     const fixed = deps.closedYears?.get(year);
     if (!fixed || fixed.view !== null) return;
+    // The deductions first (as they are now), then the estimate counted from them and the fixed inputs.
+    const deductions = (await deductionsOf(year)).view;
     const view = await count(actor, year, undefined, false);
     registryTransaction(db, () => {
       const current = deps.closedYears!.get(year);
-      if (current && current.at === fixed.at && current.view === null) deps.closedYears!.save({ ...current, view });
+      if (current && current.at === fixed.at && current.view === null) deps.closedYears!.save({ ...current, view, deductions });
     });
   }
 
