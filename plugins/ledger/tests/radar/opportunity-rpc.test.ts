@@ -218,3 +218,30 @@ test("отказ «в принципе»: новый период програм
   assert.equal(next.answer, "Принято 0, дублей 1, отклонено 0.");
   assert.deepEqual((await radar.call("radar.opportunities")).queue, []);
 });
+
+test("ядовитый профиль: ФИО, NIE и улица в каждом текстовом поле — ни в задании, ни в шапке, ни в заголовках субтредов, ни в push, ни в журнале", async t => {
+  const radar = await opportunityProfile(t);
+  const poison = ["Ivan Petrov", "X1234567L", "Calle Mayor 5"];
+  // The form refuses it; a value that got past it (a copy, a direct write) is never sent.
+  await assert.rejects(radar.call("radar.saveQuestionnaire", questionnaire({ municipality: "Ivan Petrov X1234567L Calle Mayor 5" })), /не прошли проверку/u);
+  radar.db.exec(`UPDATE ledger_radar_questionnaire SET body=json_set(body, '$.municipality', 'Ivan Petrov X1234567L Calle Mayor 5',
+    '$.shareMunicipality', json('true'))`);
+  await radar.search([housing()]);
+  const [row] = (await radar.call("radar.opportunities")).queue;
+  await radar.call("radar.decideOpportunity", { id: row.opportunity.id, decision: "dismiss", until: null, reason: "other",
+    note: "Ivan Petrov X1234567L Calle Mayor 5", scope: "this_time" });
+  await radar.search([scholarship({ window: { from: "2026-09-15", until: "2026-10-30" } })]);
+  const preview = await radar.call("radar.questionnaire");
+  const header = await radar.call("radar.header", { threadId: radar.mains[0].id });
+  const journal = JSON.stringify(radar.db.prepare("SELECT action, detail FROM ledger_radar_journal").all());
+  const places = { tasks: radar.spawned.map(item => item.args.prompt).join("\n"), titles: radar.spawned.map(item => item.args.title).join("\n"),
+    main: radar.mains.map(item => item.args.prompt).join("\n"), records: radar.sent.map(item => item.text).join("\n"), pushes: JSON.stringify(radar.pushes),
+    header: JSON.stringify(header), preview: preview.task + JSON.stringify(preview.profile), journal };
+  for (const [place, text] of Object.entries(places)) for (const word of poison) assert.equal(text.includes(word), false, `${place}: ${word}`);
+  // A stored answer that fails the questionnaire's check is not read at all.
+  assert.deepEqual([preview.profile.municipality, preview.profile.municipalitySet, preview.stored], [null, false, false]);
+  // The preview shows the whole task: the known programmes and the labels of the declines.
+  assert.deepEqual(dataOf(preview.task).knownOpportunities.map((item: any) => [item.program, item.period]).sort(),
+    [["Ajut lloguer (sintètic)", "2026"], ["Beca Equitat (sintètica)", "2026/2027"]]);
+  assert.match(preview.task, /"declined":\[\{"program":"Ajut lloguer \(sintètic\)","period":"2026","reason":"другое","scope":"в этот раз"\}\]/u);
+});
