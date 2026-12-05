@@ -89,7 +89,8 @@ export function createQuarterExport(db: ImportDatabase, sources: QuarterSources,
         }
         const version = Number(latest.get(projectId, taxpayerId, year, quarter)?.version ?? 0) + 1;
         const issuedAt = new Date().toISOString();
-        const { issued, readiness } = quarterBilling(sources.billing, request);
+        const { issued, readiness, difference } = quarterBilling(sources.billing, request);
+        if (difference) throw new QuarterExportError("conflict", difference);
         if (!readiness.ready) throw new QuarterExportError("conflict", "Для выпуска пакета требуется выставленный счёт и отсутствие ожидаемых счетов.");
         if (!acceptsTaxpayer(request)) {
           throw new QuarterExportError("invalid", "Выберите налогоплательщика расчётного договора.");

@@ -83,4 +83,6 @@ export const quarterRpcSchemas = {
 export interface BillingExportPort {
   readExpected(query: { projectId: string; from: string; until: string }): Iterable<z.infer<typeof expectedInvoice>>;
   readIssued(query: { projectId: string; from: string; until: string }): Iterable<IssuedInvoice>;
+  /** The package against the IVA register (K1 audit): a text explaining the difference, or null when they agree. */
+  check?(query: { projectId: string; from: string; until: string }): string | null;
 }

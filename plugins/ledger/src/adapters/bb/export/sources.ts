@@ -64,14 +64,15 @@ export function quarterBilling(billing: BillingExportPort, scope: QuarterScope) 
   if (invoicesById.size !== issued.length) throw new Error("Источник вернул повторяющиеся версии выставленного счёта.");
   const expected = [...billing.readExpected(query)].map(row => expectedInvoice.parse(row))
     .filter(row => inWindow(`${row.month}-01`) && !invoicesById.has(row.id));
+  const difference = billing.check?.(query) ?? null;
   const readiness = quarterReadiness.parse({
-    ready: issued.length > 0 && expected.length === 0,
+    ready: issued.length > 0 && expected.length === 0 && difference === null,
     invoices: [
       ...issued.map(({ id, number, documentOn }) => ({ status: "issued", id, number, issuedOn: documentOn })),
       ...expected.map(row => ({ status: "expected", ...row })),
     ],
   });
-  return { issued, readiness };
+  return { issued, readiness, difference };
 }
 
 export function quarterSnapshot(db: ImportDatabase, sources: QuarterSources, actor: Actor, request: QuarterRequest,
