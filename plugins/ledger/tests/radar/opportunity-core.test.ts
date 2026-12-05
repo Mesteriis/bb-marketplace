@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { matchConditions, overallMatch } from "../../src/core/radar/match.ts";
+import { readOpportunitiesArguments, readOpportunityVerdictsArguments } from "../../src/core/radar/opportunity-arguments.ts";
 import { applyOpportunityVerdict, opportunityPlace, opportunityActions, programKey, screenOpportunities, urgentOpportunity }
   from "../../src/core/radar/opportunity-flow.ts";
 import type { Opportunity, OpportunityProposal } from "../../src/core/radar/opportunity.ts";
@@ -82,7 +83,7 @@ test("обезличенный профиль: диапазоны и призн�
 });
 
 const proposalOf = (over: Partial<OpportunityProposal> = {}): OpportunityProposal => ({
-  id: "p1", runId: "run-1", previous: null, state: "proposed", fingerprints: ["dogc:dogc-900001"], programKey: "beca equitat sintetica",
+  id: "p1", runId: "run-1", previous: null, opportunityId: null, state: "proposed", fingerprints: ["dogc:dogc-900001"], programKey: "beca equitat sintetica",
   opportunity: scholarship(), verdict: null, reason: null, at: "2026-09-01T08:00:00.000Z", ...over,
 });
 const confirmed = { proposalId: "p1", verdict: "confirmed" as const, note: "", sources: [{ url: dogc("900001").url, opened: true, confirms: true,
@@ -150,4 +151,17 @@ test("срок прошёл → упущенные, не очередь, без 
   assert.equal(opportunityPlace({ ...open, state: "snoozed", snoozedUntil: "2026-09-20" }, "2026-09-20"), "queue");
   assert.deepEqual(opportunityActions({ ...open, state: "in_progress" }, "2026-09-20"), ["filed", "dismiss"]);
   assert.deepEqual(opportunityActions({ ...open, state: "dismissed" }, "2026-09-20"), ["reopen"]);
+});
+
+test("аргументы возможностей: final строкой и массив JSON-строкой приводятся; ошибки с путём поля; no_source_access с пачкой — отказ", () => {
+  const requestId = "0b6f3c1e-8d1a-4c1e-9b7a-2f6d5e4c3b2a";
+  const read = readOpportunitiesArguments({ requestId, final: "true", opportunities: JSON.stringify([scholarship()]) });
+  assert.deepEqual(read.ok && read.value.kind === "opportunities" && [read.value.final, read.value.opportunities.length], [true, 1]);
+  const broken = scholarship({ conditions: [{ ...scholarship().conditions[0], op: "lt" as never }], window: { from: "15.09.2026", until: null } });
+  assert.deepEqual(readOpportunitiesArguments({ requestId, final: true, opportunities: [broken] }), { ok: false,
+    error: "opportunities[0].conditions[0].op: допустимо: lte | gte | eq; opportunities[0].window.from: дата в формате ГГГГ-ММ-ДД." });
+  assert.deepEqual(readOpportunitiesArguments({ requestId, outcome: "no_source_access", opportunities: [], note: "Нет веб-поиска и чтения страниц." }),
+    { ok: false, error: "opportunities: при outcome \"no_source_access\" находки не сдают." });
+  assert.deepEqual(readOpportunityVerdictsArguments({ requestId, final: true, verdicts: [{ proposalId: "p1", verdict: "confirmed", note: "", sources: [] }] }),
+    { ok: false, error: "verdicts[0].conditions: обязательное поле — массив." });
 });

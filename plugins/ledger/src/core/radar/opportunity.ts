@@ -80,6 +80,8 @@ export const opportunityProposal = z.strictObject({
   id, runId: id,
   /** The opportunity of an earlier period of the same programme. */
   previous: id.nullable(),
+  /** The opportunity it became once verified. */
+  opportunityId: id.nullable(),
   state: z.enum(["proposed", "verified", "rejected_by_verifier", "unverified"]),
   fingerprints: z.string().array().min(1).max(8),
   programKey: z.string().min(1).max(160),

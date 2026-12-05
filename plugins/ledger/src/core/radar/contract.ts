@@ -153,7 +153,9 @@ export const radarRpcSchemas = {
   },
   "radar.runs": {
     input: z.strictObject({}),
-    output: z.strictObject({ runs: runView.array(), active: z.boolean(), settings: radarSettings, domains: z.string().array(),
+    output: z.strictObject({ runs: runView.array(), active: z.boolean(),
+      /** A search of opportunities is running (R2). */
+      opportunityActive: z.boolean(), settings: radarSettings, domains: z.string().array(),
       catalog: catalogRow.array(),
       /** BB projects to choose from for the agents' threads; empty when BB does not answer. */
       projects: z.strictObject({ id: z.string(), name: z.string() }).array() }),

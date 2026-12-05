@@ -76,7 +76,7 @@ export function applyOpportunityVerdict(proposal: OpportunityProposal, ruling: O
   }
   const { continues: _continues, ...submitted } = proposal.opportunity;
   return {
-    proposal: { ...proposal, state: "verified", verdict: ruling, reason: null },
+    proposal: { ...proposal, state: "verified", verdict: ruling, reason: null, opportunityId: newId },
     opportunity: { ...submitted, id: newId, programKey: proposal.programKey, fingerprints: proposal.fingerprints, previous: proposal.previous,
       state: "verified", snoozedUntil: null, dismissal: null, checklist: submitted.documents.map(() => false), pushed: null, decisions: [],
       version: 1, createdAt: now, updatedAt: now },
