@@ -2,7 +2,7 @@
 // threshold only when it lies wholly on one side: «20 000–25 000 € ≤ 25 293 €» is met, «25 000–30 000 €» crosses it and
 // says so, never «met». A fact the profile lacks is named, so the owner knows what to fill in.
 import type { Condition } from "./opportunity.ts";
-import type { AgentProfile, MatchFacts, Range, YearIncome } from "./profile.ts";
+import type { AgentProfile, MatchFacts, Money, YearIncome } from "./profile.ts";
 
 export type ConditionStatus = "met" | "unmet" | "unknown";
 export type ConditionMatch = { status: ConditionStatus; missing: string | null };
@@ -40,12 +40,13 @@ export function conditionError(row: Condition, index: number) {
   return `Условие №${index + 1} (${row.fact}): допустимо ${form.ops.join(" | ")}, значение — ${form.hint}.`;
 }
 
-/** A range against a threshold: `[from, to)`, whole units. */
-function threshold(range: Range | null | undefined, op: Condition["op"], value: number, label: string): ConditionMatch {
+/** A range against a threshold: `[from, to)`, whole units; `from: null` — anything below `to`. */
+function threshold(range: Money | null | undefined, op: Condition["op"], value: number, label: string): ConditionMatch {
   if (!range) return unknown(label);
   const last = range.to - 1;
-  if (op === "lte") return last <= value ? met : range.from > value ? unmet : unknown(`${label}: диапазон пересекает порог`);
-  return range.from >= value ? met : last < value ? unmet : unknown(`${label}: диапазон пересекает порог`);
+  const crossing = unknown(`${label}: диапазон пересекает порог`);
+  if (op === "lte") return last <= value ? met : range.from !== null && range.from > value ? unmet : crossing;
+  return range.from !== null && range.from >= value ? met : last < value ? unmet : crossing;
 }
 const count = (actual: number, op: Condition["op"], value: number) => whether(op === "lte" ? actual <= value : op === "gte" ? actual >= value : actual === value);
 
@@ -63,12 +64,28 @@ function income(row: Condition & { fact: keyof typeof incomeLabels }, profile: A
   if (!range) {
     return unknown(row.fact === "household_income" ? `доход семьи за ${year.year} год введите в анкете` : `${label} за ${year.year} год: ${year.missing ?? "нет расчёта"}`);
   }
-  const fromLedger = row.fact !== "household_income" || year.householdIncome?.source === "ledger";
-  if (row.fact !== "turnover" && fromLedger && year.foreignNotIncluded) return unknown("зарубежный доход не учтён");
+  const gap = incomeGap(row.fact, year, profile);
+  if (gap) return unknown(gap);
   const result = threshold(range, row.op, Number(row.value), label);
   // To date only the turnover cannot fall: «at least» on it holds; anything else waits for the year's end.
   const settled = row.fact === "turnover" && row.op === "gte";
   return year.state === "estimate" && result.status === "met" && !settled ? unknown(`${label} за ${year.year} год — оценка: год не завершён`) : result;
+}
+
+/**
+ * What of the year's income is not known, for a fact: a threshold is «met» only when every part of the income is known —
+ * Ledger's own figures, income from abroad absent or included with its figures, the spouse's income (the family
+ * questionnaire) and no disagreement between the owner's word and Ledger. The turnover is the activity's alone.
+ */
+export function incomeGap(fact: keyof typeof incomeLabels, year: YearIncome, profile: AgentProfile): string | null {
+  if (fact === "turnover") return null;
+  const fromLedger = fact !== "household_income" || year.householdIncome?.source === "ledger";
+  if (!fromLedger) return null;
+  if (year.foreign === "excluded" || year.foreign === "missing") return "зарубежный доход не учтён";
+  if (year.foreign === "incomplete") return "зарубежный доход учтён не полностью";
+  if (year.discrepancy) return "расхождение анкеты и расчёта";
+  if (fact === "household_income" && !profile.household.familyQuestionnaire) return "доход супруга(и) неизвестен: анкета семьи в «IRPF»";
+  return null;
 }
 
 const whose = { owner: "владельца", spouse: "супруга(и)", student: "учащегося" } as const;

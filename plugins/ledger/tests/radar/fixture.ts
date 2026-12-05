@@ -52,6 +52,8 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
     else hidden.delete(args.threadId);
     return { id: args.threadId };
   }) as never);
+  const unpinned: string[] = [];
+  harness.inspection.sdk.stub("threads.unpin", ((args: any) => { unpinned.push(args.threadId); return { id: args.threadId }; }) as never);
   harness.inspection.sdk.stub("threads.spawn", ((args: any) => {
     if (args.pluginMetadata?.radar?.role === "main") {
       const id = `main-${mains.length + 1}`;
@@ -117,7 +119,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   /** Lets the main chat's summary, refreshed in the background, settle. */
   const settle = () => new Promise(resolve => setImmediate(resolve)).then(() => new Promise(resolve => setImmediate(resolve)));
   return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun, mains, sent, cleared, archived, gone,
-    hidden, updates, refuseUpdate,
+    hidden, updates, refuseUpdate, unpinned,
     flaky, working, opened, settle };
 }
 

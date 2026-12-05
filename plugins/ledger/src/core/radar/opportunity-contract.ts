@@ -36,27 +36,30 @@ export const opportunitiesToolSchema = z.toJSONSchema(opportunitiesArguments, { 
 export const opportunityVerdictsToolSchema = z.toJSONSchema(opportunityVerdictsArguments, { io: "input" }) as Record<string, unknown>;
 
 const range = z.strictObject({ from: z.number(), to: z.number() });
+/** A money range; `from: null` — below `to` (a loss). */
+const money = z.strictObject({ from: z.number().nullable(), to: z.number() });
 const person = z.strictObject({ age: range.nullable(), citizenship: z.enum(["eu", "non_eu"]).nullable(),
   residence: z.enum(["none", "eu_registration", "temporary", "long_term"]).nullable() });
 /** The anonymized profile, as the agent and the owner see it. */
 const yearIncome = z.strictObject({ year: z.int(), state: z.enum(["complete", "estimate"]),
-  householdIncome: range.extend({ source: z.enum(["ledger", "owner"]) }).nullable(), irpfBase: range.nullable(), turnover: range.nullable(),
-  missing: z.string().nullable(), foreignNotIncluded: z.boolean() });
+  householdIncome: money.extend({ source: z.enum(["ledger", "owner"]) }).nullable(), irpfBase: money.nullable(), turnover: money.nullable(),
+  missing: z.string().nullable(), foreign: z.enum(["none", "included", "incomplete", "excluded", "missing"]), ownerFigure: money.nullable(),
+  discrepancy: z.boolean() });
 export const agentProfileView = z.strictObject({
   year: z.int(), region: z.string().nullable(),
   province: z.strictObject({ code: z.string(), name: z.string() }).nullable(), municipalitySet: z.boolean(), municipality: z.string().nullable(),
   household: z.strictObject({ members: z.int(), married: z.boolean(), children: z.strictObject({ age: range }).array(), otherMembers: z.int(),
     familyQuestionnaire: z.boolean() }),
   income: z.strictObject({ previous: yearIncome, current: yearIncome }),
-  owner: person.extend({ autonomo: z.boolean().nullable(), autonomoSince: z.int().nullable(), irpfMethod: z.enum(["normal", "simplified"]).nullable(),
+  owner: person.extend({ autonomo: z.boolean().nullable(), autonomoSince: z.int().nullable(), autonomoEndedIn: z.int().nullable(), irpfMethod: z.enum(["normal", "simplified"]).nullable(),
     vatRegime: z.enum(["general", "cash", "simplified", "group"]).nullable(), taxResidence: z.enum(["ES", "RU"]).nullable(),
     previousYear: z.strictObject({ year: z.int(), autonomo: z.boolean().nullable(), regime: z.enum(["ordinary", "article93"]),
       taxResidence: z.enum(["ES", "RU"]).nullable() }).nullable() }),
   spouse: person.nullable(),
   jointFiling: z.strictObject({ year: z.int(), available: z.boolean(), selected: z.enum(["individual", "joint"]) }).nullable(),
-  housing: z.strictObject({ tenure: z.enum(["rent", "own", "other"]), contractYears: range.nullable(), monthlyRent: range.nullable() }).nullable(),
+  housing: z.strictObject({ tenure: z.enum(["rent", "own", "other"]), contractYears: range.nullable(), monthlyRent: money.nullable() }).nullable(),
   studies: z.strictObject({ who: z.string(), institution: z.enum(["public", "private"]), region: z.string().nullable(), level: z.string(),
-    since: z.string(), feeYear: range.nullable() }).array(),
+    since: z.string(), feeYear: money.nullable() }).array(),
   topics: z.string().array(),
 });
 

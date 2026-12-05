@@ -81,7 +81,9 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
     await opportunityRunner.threadSettled(thread.id, "failed", error);
   });
   bb.background.schedule("radar-watch", radarWatchSchedule, async () => {
-    await hideEarlierThreads(store, updateVisibility).catch(() => null);
+    await hideEarlierThreads(store, updateVisibility, async threadId => {
+      await bb.sdk.threads.unpin({ threadId });
+    }).catch(() => null);
     await runner.tick();
     await main.announce();
     await main.archiveOld();

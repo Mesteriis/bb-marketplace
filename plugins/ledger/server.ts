@@ -323,8 +323,7 @@ export default function plugin(bb: BbPluginApi) {
     // R2: the opportunities read the family questionnaire, the previous and today's year of «IRPF», the IRPF and VAT
     // profiles and the monthly payments. A year Ledger does not count gives no figures, never a zero.
     family: openFamilyStore(db),
-    calculations: radarCalculations({ db, today: () => civilDay(new Date(), timeZone), annual: year => irpf.annual(actor, year),
-      regime: async () => (await cashflow()).input.regime }),
+    calculations: radarCalculations({ db, today: () => civilDay(new Date(), timeZone), annual: year => irpf.annual(actor, year) }),
     payments: async () => (await subscriptions.full()).subscriptions.filter(row => row.period === "month" && row.currency === "EUR"
       && !row.hidden && row.state === "active").map(row => ({ id: row.id, title: row.title, expectedMinor: row.expectedMinor, currency: row.currency })),
   });

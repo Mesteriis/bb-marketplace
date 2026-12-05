@@ -18,7 +18,8 @@ export const tenureLabels = { rent: "аренда", own: "собственнос
 const nb = " ";
 const euros = (cents: number) => `${Math.round(cents / 100).toLocaleString("ru-RU").replace(/\s/gu, nb)}`;
 /** «20 000–25 000 €» for money ranges in cents; «40–44» for years and ages. */
-export const moneyRange = (range: { from: number; to: number }) => `${euros(range.from)}–${euros(range.to)}${nb}€`;
+export const moneyRange = (range: { from: number | null; to: number }) => range.from === null ? `ниже ${euros(range.to)}${nb}€`
+  : `${euros(range.from)}–${euros(range.to)}${nb}€`;
 export const yearRange = (range: { from: number; to: number }) => `${range.from}–${range.to - 1}`;
 
 /** «с 15.09.2026 по 30.10.2026», «до 30.10.2026», «сроки не указаны». */
@@ -54,6 +55,9 @@ const residenceCountry = (country: "ES" | "RU") => `резидент ${country =
 /** «2025: особый режим…» → «особый режим…». */
 const why = (missing: string) => missing.replace(/^\d{4}: /u, "");
 
+const foreignText = { none: null, included: "с зарубежным доходом", incomplete: "зарубежный доход учтён не полностью",
+  excluded: "есть зарубежный доход, в расчёт не включён", missing: "зарубежный доход включён, но его цифры не введены" } as const;
+
 /** A line of the profile: what the agent sees and where it comes from (Ledger's calculation of a year, a questionnaire,
  * nothing), so the owner sees the gaps before a search. */
 export type ProfileLine = { label: string; text: string; source: string };
@@ -65,7 +69,9 @@ function yearLine(row: AgentProfileView["income"]["previous"]): ProfileLine {
     row.irpfBase ? `база IRPF ${moneyRange(row.irpfBase)}` : null,
     row.turnover ? `оборот ${moneyRange(row.turnover)}` : null,
     row.missing ? `${household ? "расчёта Ledger нет" : "нет данных"} — ${why(row.missing)}` : null,
-    row.foreignNotIncluded ? "есть зарубежный доход, в расчёт не включён" : null,
+    foreignText[row.foreign],
+    row.ownerFigure && household ? `в анкете указано ${moneyRange(row.ownerFigure)}, Ledger считает ${moneyRange(household)} — используется расчёт Ledger${
+      row.discrepancy ? " (расхождение больше 5 000 €: условия по доходу — нет данных)" : ""}` : null,
     row.missing === null && row.state === "estimate" ? "оценка на сегодня, год не завершён" : null,
   ].filter(Boolean);
   const source = household?.source === "owner" ? "анкета" : row.missing === null ? `расчёт Ledger за ${row.year}` : "нет данных";
@@ -75,7 +81,8 @@ function yearLine(row: AgentProfileView["income"]["previous"]): ProfileLine {
 function activityText(owner: AgentProfileView["owner"]) {
   const before = owner.previousYear;
   return [
-    owner.autonomo === null ? "autónomo: нет данных (профиль IRPF не заведён)" : owner.autonomo ? `autónomo с ${owner.autonomoSince}` : "не autónomo",
+    owner.autonomo === null ? "autónomo: нет данных (профиль IRPF не заведён)" : owner.autonomo ? `autónomo с ${owner.autonomoSince}`
+      : owner.autonomoEndedIn !== null ? `не autónomo: деятельность прекращена в ${owner.autonomoEndedIn}` : "не autónomo",
     owner.irpfMethod ? `IRPF: ${owner.irpfMethod === "simplified" ? "упрощённая прямая оценка" : "нормальная прямая оценка"}` : null,
     owner.vatRegime ? vatLabels[owner.vatRegime] : "IVA: нет данных",
     owner.taxResidence ? residenceCountry(owner.taxResidence) : null,
@@ -114,7 +121,9 @@ export function profileLines(profile: AgentProfileView): ProfileLine[] {
 
 /** The key facts the profile lacks: conditions on them read «no data». */
 export function profileGaps(profile: AgentProfileView): string[] {
-  return [
+  const late = [profile.income.previous, profile.income.current].filter(row => row.missing?.endsWith("расчёт года не ответил"))
+    .map(row => `расчёт ${row.year} года (не ответил)`);
+  return [...late,
     profile.income.previous.householdIncome ? null : `доход семьи за ${profile.income.previous.year} год`,
     profile.owner.citizenship === null ? "гражданство" : null,
     profile.owner.residence === null ? "вид резидентства" : null,

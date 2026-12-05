@@ -40,9 +40,9 @@ test("год без расчёта Ledger: доход со слов владел
   const view = profile({
     income: {
       previous: { year: 2025, state: "complete", householdIncome: { from: 2_500_000, to: 3_000_000, source: "owner" }, irpfBase: null, turnover: null,
-        missing: "2025: особый режим ст. 93 LIRPF (модель 151), расчёта в Ledger нет", foreignNotIncluded: false },
+        missing: "2025: особый режим ст. 93 LIRPF (модель 151), расчёта в Ledger нет", foreign: "none", ownerFigure: null, discrepancy: false },
       current: { year: 2026, state: "estimate", householdIncome: { from: 2_000_000, to: 2_500_000, source: "ledger" }, irpfBase: { from: 2_000_000, to: 2_500_000 },
-        turnover: { from: 3_000_000, to: 3_500_000 }, missing: null, foreignNotIncluded: true },
+        turnover: { from: 3_000_000, to: 3_500_000 }, missing: null, foreign: "excluded", ownerFigure: null, discrepancy: false },
     },
     owner: { ...base.owner, autonomoSince: 2026, vatRegime: null, previousYear: { year: 2025, autonomo: false, regime: "article93", taxResidence: "ES" } },
   });

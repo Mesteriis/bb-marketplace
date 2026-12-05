@@ -141,9 +141,9 @@ test("задание исследователю: только профиль, и
   // 2025 — the art. 93 regime, 2026 — no operation yet: no figure of Ledger, the owner's word for 2025, never 0–5 000 €.
   assert.deepEqual(data.profile.income, {
     previous: { year: 2025, state: "complete", householdIncome: { from: 2_000_000, to: 2_500_000, source: "owner" }, irpfBase: null, turnover: null,
-      missing: "2025: особый режим ст. 93 LIRPF (модель 151), расчёта в Ledger нет", foreignNotIncluded: false },
+      missing: "2025: особый режим ст. 93 LIRPF (модель 151), расчёта в Ledger нет", foreign: "none", ownerFigure: null, discrepancy: false },
     current: { year: 2026, state: "estimate", householdIncome: null, irpfBase: null, turnover: null, missing: "2026: операций года в Ledger нет",
-      foreignNotIncluded: false },
+      foreign: "none", ownerFigure: null, discrepancy: false },
   });
   // No IRPF or VAT profile in «Налоговое планирование»: autónomo and VAT unknown, not «no».
   assert.deepEqual([data.profile.owner.autonomo, data.profile.owner.irpfMethod, data.profile.owner.vatRegime, data.profile.owner.previousYear,

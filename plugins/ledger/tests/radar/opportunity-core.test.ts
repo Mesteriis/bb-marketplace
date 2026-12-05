@@ -62,9 +62,9 @@ test("обезличенный профиль: диапазоны и призн�
   const built = agentProfile({
     questionnaire: questionnaire(), today: "2026-12-15", rentMonthlyMinor: null,
     family: { marriedOn: "2025-05-10", spouseResident: true, spouseIncomeMinor: "812345", children: [{ birthYear: 2019 }] },
-    calculations: { activity: { startsOn: "2022-03-01", method: "simplified" }, vatRegime: "general",
+    calculations: { activity: { startsOn: "2022-03-01", method: "simplified", endsBefore: null }, vatRegime: "general",
       previous: { year: 2025, article93: false, taxResidence: "ES", jointFiling: { available: true, selected: "joint" }, reason: null,
-        figures: { baseMinor: "1654321", ownBaseMinor: "1654321", activityIncomeMinor: "2765432", foreignNotIncluded: false } },
+        figures: { baseMinor: "1654321", ownBaseMinor: "1654321", activityIncomeMinor: "2765432", foreign: "none" } },
       current: { year: 2026, article93: false, taxResidence: "ES", jointFiling: { available: true, selected: "joint" }, reason: "2026: данных года в Ledger нет",
         figures: null } },
   });
@@ -73,11 +73,11 @@ test("обезличенный профиль: диапазоны и призн�
     household: { members: 3, married: true, children: [{ age: { from: 5, to: 10 } }], otherMembers: 0, familyQuestionnaire: true },
     income: {
       previous: { year: 2025, state: "complete", householdIncome: { from: 2_000_000, to: 2_500_000, source: "ledger" }, irpfBase: { from: 1_500_000, to: 2_000_000 },
-        turnover: { from: 2_500_000, to: 3_000_000 }, missing: null, foreignNotIncluded: false },
+        turnover: { from: 2_500_000, to: 3_000_000 }, missing: null, foreign: "none", ownerFigure: null, discrepancy: false },
       current: { year: 2026, state: "estimate", householdIncome: null, irpfBase: null, turnover: null, missing: "2026: данных года в Ledger нет",
-        foreignNotIncluded: false },
+        foreign: "none", ownerFigure: null, discrepancy: false },
     },
-    owner: { age: { from: 40, to: 45 }, citizenship: "non_eu", residence: "long_term", autonomo: true, autonomoSince: 2022, irpfMethod: "simplified",
+    owner: { age: { from: 40, to: 45 }, citizenship: "non_eu", residence: "long_term", autonomo: true, autonomoSince: 2022, autonomoEndedIn: null, irpfMethod: "simplified",
       vatRegime: "general", taxResidence: "ES", previousYear: null },
     spouse: { age: { from: 35, to: 40 }, citizenship: "eu", residence: "eu_registration" },
     jointFiling: { year: 2026, available: true, selected: "joint" },

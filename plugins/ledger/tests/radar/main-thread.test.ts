@@ -236,3 +236,46 @@ test("настройки до скрытых тредов: старые тред
   assert.equal(radar.updates.length, before);
   assert.ok(journal(radar.db).includes("radar.threadsHidden"));
 });
+
+/** Settings as the form before hidden threads stored them: no «showThreads», records on. */
+const asEarlierForm = (radar: Awaited<ReturnType<typeof radarProfile>>) =>
+  radar.db.exec("UPDATE ledger_radar_settings SET body=json_set(json_remove(body, '$.showThreads'), '$.announceRuns', json('true'))");
+
+test("старые треды скрываются и после сохранения формы до первого такта, и после нового основного чата; старый основной чат откреплён", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure({ showThreads: true });
+  await radar.fullRun([lowValueLaw()]);
+  asEarlierForm(radar);
+  // The owner saves the form (it reads showThreads false), then the old main chat is archived and a new one made.
+  const { settings } = await radar.call("radar.runs");
+  assert.deepEqual((await radar.call("radar.saveSettings", { ...settings, hour: 9 })).visibility, null);
+  radar.archived.add("main-1");
+  assert.deepEqual(await radar.call("radar.mainThread"), { threadId: "main-2", created: true });
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.deepEqual(radar.updates, [{ threadId: "main-1", visibility: "hidden" }, { threadId: "thread-1", visibility: "hidden" },
+    { threadId: "thread-2", visibility: "hidden" }]);
+  assert.deepEqual(radar.unpinned, ["main-1"]);
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.equal(radar.updates.length, 3);
+});
+
+test("постоянный отказ BB: не больше трёх попыток на тред, затем запись в журнал и остановка", async t => {
+  const radar = await radarProfile(t);
+  await radar.configure({ showThreads: true });
+  await radar.fullRun([lowValueLaw()]);
+  asEarlierForm(radar);
+  radar.refuseUpdate.add("thread-2");
+  const tried = () => radar.updates.length;
+  for (let tick = 0; tick < 5; tick++) await radar.harness.behavior.runSchedule("radar-watch");
+  // main-1 and thread-1 once; thread-2 refused three times, then given up.
+  assert.equal(tried(), 2);
+  const rows = radar.db.prepare("SELECT action, detail FROM ledger_radar_journal WHERE action IN ('radar.threadsHidePending', 'radar.threadsHidden') ORDER BY sequence").all() as
+    { action: string; detail: string }[];
+  assert.deepEqual(rows.map(row => [row.action, JSON.parse(row.detail)]), [
+    ["radar.threadsHidePending", { main: "main-1", threads: ["main-1", "thread-1", "thread-2"] }],
+    ["radar.threadsHidden", { hidden: 2, gaveUp: ["thread-2"] }],
+  ]);
+  const attempts = radar.db.prepare("SELECT detail FROM ledger_radar_journal WHERE action='radar.threadsHideAttempt' ORDER BY sequence").all() as { detail: string }[];
+  assert.deepEqual(attempts.map(row => JSON.parse(row.detail)), [{ hidden: ["main-1", "thread-1"], failed: ["thread-2"] },
+    { hidden: [], failed: ["thread-2"] }, { hidden: [], failed: ["thread-2"] }]);
+});
