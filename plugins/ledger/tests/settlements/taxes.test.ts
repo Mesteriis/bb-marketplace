@@ -226,3 +226,16 @@ test("аудит K1-1: два договора клиента — 100 € и 5 0
   const income = forecast.ES.base.rows.flatMap((row: any) => row.sources.income.map((source: any) => [row.month, source.minor]));
   assert.ok(income.every(([, minor]: string[]) => minor !== "500000" && minor !== "505000"), JSON.stringify(income));
 });
+
+test("аудит K1-3: поданный III квартал не пересчитывается — счёт датой 12.09 после подачи отклонён; смена страны клиента не трогает 349 и ячейку 59", async t => {
+  const { call, issue } = await settlementStand(t, []);
+  await issue("2026-09-10", [{ description: "Услуги", minor: "10000" }]);
+  await file(call, 2026, 3, ["303", "349"]);
+  await assert.rejects(issue("2026-09-12", [{ description: "Услуги", minor: "20000" }]), { code: "invalid",
+    message: "III квартал 2026 подан (303 и 349): счёт выпускается датой открытого периода — не раньше 01.10.2026." });
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "US", taxId: "98-7654321",
+    taxKind: "non_eu_business", address: "1 Main Street, Springfield" });
+  const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
+  assert.deepEqual(third.form349.rows.map((row: any) => [row.country, row.vatNumber, row.baseMinor]), [["DE", "DE999999999", "10000"]]);
+  assert.deepEqual(sales(third), [["2026-09-10", "eu_b2b", "10000", "0", null]]);
+});

@@ -3,7 +3,7 @@
 // same file. Forms: core/invoices/forms.ts; the PDF: billing/pdf.ts with the embedded DejaVu Sans subset.
 import { documentForm, invoiceForm, lineRegime, rectificationForm, type FormParties, type Party } from "../../../core/invoices/forms.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
-import { invoiceDocument, invoiceRectification, invoiceVoid, type InvoiceView } from "../../../core/invoices/model.ts";
+import { invoiceDocument, invoiceRectification, invoiceVoid, type InvoiceParties, type InvoiceView } from "../../../core/invoices/model.ts";
 import { formatInvoiceNumber, parseInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
 import { documentPdf, requirePrintable, UnprintableError } from "../billing/pdf.ts";
@@ -22,7 +22,21 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     return row ? JSON.parse(String(row.body)) as Record<string, unknown> : null;
   }
   const text = (value: unknown) => typeof value === "string" && value ? value : null;
+  /** The parties as they stand in the registry now (an issue fixes them in the invoice: `snapshot`). */
+  function snapshot(invoice: InvoiceView): InvoiceParties {
+    const client = record("client", invoice.clientId);
+    const business = record("business", text(client?.businessId));
+    const party = (body: Record<string, unknown> | null): Party => ({ name: text(body?.legalName) ?? text(body?.name) ?? "—",
+      taxId: text(body?.taxId), address: text(body?.address), country: text(body?.country) });
+    const optional = (value: unknown) => text(value) ?? undefined;
+    return { issuer: party(business), recipient: party(client), client: { id: invoice.clientId ?? "", name: text(client?.legalName) ?? text(client?.name) ?? "",
+      ...optional(client?.country) ? { country: optional(client?.country) } : {}, ...optional(client?.taxId) ? { taxId: optional(client?.taxId) } : {},
+      ...optional(client?.taxKind) ? { taxKind: optional(client?.taxKind) as VatClient["taxKind"] } : {} } };
+  }
+  /** The parties of a form: the invoice's snapshot when it has one, the registry otherwise (an invoice issued before). */
   function parties(invoice: InvoiceView): FormParties {
+    const fixed = invoice.source === "manual" ? readInvoiceCatalog(db).manual.get(invoice.id)?.parties : undefined;
+    if (fixed) return { issuer: fixed.issuer, recipient: fixed.recipient, treatment: clientTreatment(fixed.client).kind };
     const client = record("client", invoice.clientId);
     const business = record("business", text(client?.businessId));
     const party = (body: Record<string, unknown> | null, fallback: string): Party => ({ name: text(body?.legalName) ?? text(body?.name) ?? fallback,
@@ -132,7 +146,7 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
   }
 
   return {
-    ensure, requireIssuable,
+    ensure, requireIssuable, snapshot,
     /** Keeps the PDF when the record is printable (a series number); otherwise writes nothing. */
     keep(id: string) {
       try {

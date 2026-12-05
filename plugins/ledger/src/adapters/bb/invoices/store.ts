@@ -67,6 +67,15 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   function requireIssueDay(contractId: string, issuedOn: string) {
     const today = now().slice(0, 10);
     if (issuedOn > today) throw new SettlementError("invalid", `Дата выпуска позже сегодняшней (${dayText(today)}).`);
+    // A filed quarter is never recomputed (K1 audit): an invoice is dated in the open period.
+    const year = Number(issuedOn.slice(0, 4));
+    const quarter = Math.floor((Number(issuedOn.slice(5, 7)) - 1) / 3) + 1;
+    const filed = [...new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.year === year && row.quarter === quarter)
+      .map(row => row.model))].sort();
+    if (filed.length) {
+      throw new SettlementError("invalid", `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} подан (${filed.join(" и ")}): счёт выпускается датой `
+        + `открытого периода — не раньше ${dayText(nextDay(quarterEnd(year, quarter)))}.`);
+    }
     const last = series.lastIssuedOn(contractId, Number(issuedOn.slice(0, 4)));
     if (last && issuedOn < last) {
       throw new SettlementError("invalid", `Дата выпуска раньше последнего счёта серии за этот год (${dayText(last)}): номера и даты идут в одном порядке.`);
@@ -279,12 +288,13 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         requireIssueDay(invoice.fields.contractId, invoice.fields.issuedOn);
         const number = series.take(invoice.fields.contractId, year);
         // The IVA of each line is fixed now: a later change of the client's type does not touch an issued invoice.
+        // The parties are fixed now too (K1 audit): the forms and the IVA quarters read them, never the registry later.
         const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id, number,
-          vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)) });
+          vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)), parties: prints.snapshot(view(invoice)) });
         rewrite.run(issued.state, JSON.stringify(issued), id);
         postSettlements(db, now());
-        // K1c: the printed invoice is made now and kept with its checksum.
-        prints.keep(manualInvoiceId(id));
+        // K1c: the printed invoice is made now, in the issue's transaction: if it cannot be made, nothing is issued.
+        prints.ensure(manualInvoiceId(id));
         return view(issued);
       });
     },

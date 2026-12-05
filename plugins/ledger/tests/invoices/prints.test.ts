@@ -120,3 +120,15 @@ test("исправительный счёт печатает по строкам
     "- Consultoría", "Base imponible: -250,00 EUR", "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE",
     "Base imponible de la rectificación: -650,00 EUR", "Cuota de IVA de la rectificación: -84,00 EUR", "Importe de la rectificación: -734,00 EUR"]);
 });
+
+test("аудит K1-тех-10: печать берёт снимок реквизитов на выпуске — позже изменённый клиент на счёте не появляется", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call, bb } = stand;
+  const invoice = await stand.issue("2026-12-01", [{ description: "Consultoría", minor: "10000" }]);
+  (bb.storage.database() as unknown as ImportDatabase).exec("DELETE FROM ledger_invoice_prints");
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Другое имя", country: "US", taxId: "98-7654321",
+    taxKind: "non_eu_business", address: "1 Main Street, Springfield" });
+  const lines = await pdfOf(call, invoice.id);
+  for (const line of ["Destinatario: Синтетический клиент", "NIF/VAT: DE999999999 (DE)", "Domicilio: Musterstraße 1, 10115 Berlin",
+    "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE"]) assert.ok(shown(lines, line), line);
+});

@@ -24,7 +24,8 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
   for (const invoice of catalog.invoices) {
     const stored = catalog.manual.get(invoice.id);
     if (!stored || invoice.state === "draft" || !invoice.contractId) continue;
-    const client = clientOf(invoice.contractId);
+    // The client as the invoice was issued with it (K1 audit); the registry only for an invoice issued before.
+    const client = stored.parties?.client ?? clientOf(invoice.contractId);
     const issued = quarterOf(invoice.issuedOn);
     for (const { index, vat, minor, rate, vatMinor } of vatSalesOf(stored, domestic(invoice.clientId ?? ""))) {
       // The number as the owner reads it: the series number when the contract has one (K1b).

@@ -88,6 +88,18 @@ export type SeriesNumber = z.output<typeof seriesNumber>;
 export const lineVat = z.strictObject({ rate: vatRate.nullable(), vatMinor: z.string().regex(/^(0|[1-9][0-9]{0,10})$/) });
 export type LineVat = z.output<typeof lineVat>;
 
+const snapshotParty = z.strictObject({ name: z.string(), taxId: z.string().nullable(), address: z.string().nullable(), country: z.string().nullable() });
+/**
+ * The parties as the invoice was issued with them (K1 audit): what prints (issuer, recipient) and what the IVA forms
+ * read of the client (country, NIF-IVA, kind). A later change of the registry never reaches an issued invoice.
+ */
+export const invoiceParties = z.strictObject({
+  issuer: snapshotParty, recipient: snapshotParty,
+  client: z.strictObject({ id: z.string(), name: z.string(), country: z.string().optional(), taxId: z.string().optional(),
+    taxKind: z.enum(["es_business", "es_individual", "eu_business", "eu_individual", "non_eu_business"]).optional() }),
+});
+export type InvoiceParties = z.output<typeof invoiceParties>;
+
 export const manualInvoice = z.strictObject({
   id: z.uuid(), state: z.enum(["draft", "issued"]), revision: z.int().positive(), fields: storedInvoiceFields,
   /** The number Ledger gave at issue (K1b); absent on a draft and on an invoice of K1. */
@@ -95,6 +107,8 @@ export const manualInvoice = z.strictObject({
   createdAt: z.iso.datetime(), createdBy: id, issuedAt: z.iso.datetime().nullable(), issuedBy: id.nullable(),
   /** Set at issue, one per line; absent on a draft. */
   vat: z.array(lineVat).max(100).optional(),
+  /** The parties at issue (K1 audit); absent on a draft and on an invoice issued before. */
+  parties: invoiceParties.optional(),
 }).refine(value => value.state === "draft" || value.vat?.length === value.fields.lines.length, { message: "У выпущенного счёта нет IVA строк." });
 export type ManualInvoice = z.output<typeof manualInvoice>;
 
