@@ -20,3 +20,13 @@ GenUI may call threadChanges with the reply thread ID and a branch,
 uncommitted or commit target. The server accepts only the host-authenticated
 genui plugin caller and resolves the working directory and host through BB.
 The operation reads the same diff as Review and never attaches a copy.
+
+## Local actions (0.19)
+
+`git` (RPC and host) takes the actions of `src/core/git.ts`. The reads are in `reads`; every other action is a write that goes through the operation journal, and an agent runs only `agentAllows` of `src/core/agent-policy.ts`: reads, `hunk`, `stage` and its own `commit` (no author, no `amend`).
+
+- Stash: `stashList`, `stashShow` (reads); `stashSave`, `stashApply`, `stashPop`, `stashDrop`. An entry is the hash of its commit.
+- `cherryPick`, `revert`: `commit`, `expected` (the head seen), `noCommit`, `mainline` (merge commits only).
+- `commit` with `amend`: the answer's `amended` carries the replaced commit and whether it was in the upstream. `push` with `lease`: the hash the remote branch must be at; the account push (`remoteAction` push) carries it too.
+- `branchRename`, `branchDelete` (`force` is `-D`), `branchCleanup` (read), `branchCleanupDelete`: each branch with the tip seen. Remote branches are not touched.
+

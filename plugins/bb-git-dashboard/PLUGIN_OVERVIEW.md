@@ -1,6 +1,6 @@
 ## Git in BB
 
-Git opens on an overview of what needs you, as a list or a board, by category. Projects is one table of the attached copies with views, fetch and pull. Attach copies from project sources, environments or a trusted path. Stage files and hunks, commit, push after a dialog, and manage branches and worktrees. Merge or rebase after a preview of the conflicts, then resolve them in an editor.
+Git opens on an overview of what needs you, as a list or a board, by category. Projects is one table of the attached copies with views, fetch and pull. Attach copies from sources, environments or a path. Stage hunks, commit or amend, stash, cherry-pick, revert, push after a dialog, tidy branches and worktrees. Merge or rebase after a preview of the conflicts, then resolve them in an editor.
 
 ## Forge and account detection
 
@@ -34,4 +34,4 @@ A copy's and a thread's **CI/CD** tab list GitHub Actions, Gitea Actions, GitLab
 
 Connect GitHub, GitLab, Azure Repos or Gitea accounts in three steps; **Check** says what each token can do. Repository tabs show Code, CI/CD, issues and variables where supported. Secret and variable values stay in the provider. Clone, fetch, push and new PRs go through the account after a preview. HTTPS Git uses the account’s macOS Keychain entry; New project adds it on macOS. API tokens go to Makosh Credential Vault when enabled, with a fallback copy in BB’s secret settings.
 
-Beside a thread, one **Git** tab sums up the copy: changes, pull request, CI, review, history, each opening in the panel. Pin a copy or a PR. Grant agents read or write access.
+Beside a thread, one **Git** tab sums up the copy: changes, pull request, CI, review, history, each opening in the panel. Pin a copy or a PR. Grant agents read or write.
