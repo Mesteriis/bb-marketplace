@@ -36,11 +36,11 @@ export function DomainsBlock({ settings, save }: { settings: RadarSettings;
       if (!read?.ok) return;
       void store([...settings.domains, read.domain], `Домен ${read.domain} добавлен.`).then(() => setText(""));
     }}>
-      <Field label="Добавить домен" hint={`Только имя, например gencat.cat: без https://, пути и порта; до ${maxOwnerDomains}`}
-        error={read && !read.ok ? read.error : undefined}>{control =>
+      <Field label="Добавить домен" error={read && !read.ok ? read.error : undefined}>{control =>
         <input {...control} value={text} spellCheck={false} autoCapitalize="none" maxLength={253} onChange={event => setText(event.target.value)} />}</Field>
       <Button type="submit" disabled={action.busy || !read?.ok}>Добавить</Button>
     </form>
+    <p className="ledger-radar-muted">Только имя, например gencat.cat: без https://, пути и порта; до {maxOwnerDomains} доменов.</p>
     {read?.ok && <p className="ledger-radar-muted" role="status" aria-label="Будут приниматься">Будут приниматься: {domainPreview(read.domain).join(" и ")}
       {read.domain !== text.trim().toLowerCase() ? ` (сохранится как ${read.domain})` : ""}.</p>}
     {action.feedback}
