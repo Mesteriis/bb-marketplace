@@ -95,7 +95,7 @@ describe("Jira comments in task details", () => {
     await open(fakeApi({ listJiraComments: async () => comments, listCommentDrafts: async () => [], listWriteLog: async () => entries }));
     const log = await screen.findByLabelText("Sent to Jira");
     expect(Array.from(log.querySelectorAll("p")).map((row) => row.textContent)).toEqual([
-      "2026-12-01T09:00:00.000Z · Comment posted · 17 characters · approved in the BB form",
+      "2026-12-01T09:00:00.000Z · Comment posted · 17 characters · via the BB form",
       "2026-12-02T09:00:00.000Z · Marked as posted · 5 characters · recorded in Taskboard, not tied to the BB form",
     ]);
   });

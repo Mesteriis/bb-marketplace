@@ -12,7 +12,7 @@ const OUTCOME_TEXT: Record<WriteLogEntry["outcome"], string> = {
   declined: "Approval declined or expired",
   mismatch: "Approval answer did not match",
 };
-const PATH_TEXT: Record<WriteLogEntry["path"], string> = { form: "approved in the BB form", panel_or_rpc: "recorded in Taskboard, not tied to the BB form" };
+const PATH_TEXT: Record<WriteLogEntry["path"], string> = { form: "via the BB form", panel_or_rpc: "recorded in Taskboard, not tied to the BB form" };
 
 /**
  * Jira comments of one task, read live when opened. Nothing here sends a
