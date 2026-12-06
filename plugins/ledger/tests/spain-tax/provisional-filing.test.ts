@@ -121,9 +121,9 @@ test("проверка 4, 1–2: 349 III в архиве — поздняя пр
     { key: "S", country: "DE", vatNumber: "DE999999999", name: "Kunde Synthese GmbH", year: 2026, period: "3T", baseMinor: "100000" },
   ]);
   assert.deepEqual(next.notes.filter((note: string) => note.startsWith("Не вошло")), ["Не вошло в поданную 349 за 3T 2026 — «Synthtools SL», ключ I, база 300,00 €: подаётся complementaria за тот период "
-    + "(ст. 80 RIVA), в сумму этого квартала не входит.",
+    + "(ст. 78–81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит.",
   "Не вошло в поданную 349 за 3T 2026 — «Kunde Synthese GmbH», ключ S, база 1 000,00 €: подаётся complementaria за тот период "
-    + "(ст. 80 RIVA), в сумму этого квартала не входит."]);
+    + "(ст. 78–81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит."]);
 });
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/archive-late-b38d3f11.json", import.meta.url), "utf8")) as { figures: Record<string, unknown> };

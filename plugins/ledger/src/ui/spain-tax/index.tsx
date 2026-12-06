@@ -147,7 +147,7 @@ function Form349Block({ view }: { view: VatQuarterView }) {
       <ul className="ledger-spain-tax-list" aria-label="Complementaria 349">{form349.complementary.map(row =>
         <li key={`${row.year}:${row.period}:${row.key}:${row.vatNumber ?? row.name}`}>{row.period} {row.year} · {row.name} ({row.key}
           {row.vatNumber ? `, ${row.vatNumber}` : ""}): база {amount(row.baseMinor, "EUR")}</li>)}</ul>
-      <p>Эти операции не вошли в поданную 349 своего периода: подаётся complementaria за тот период (ст. 80 RIVA).
+      <p>Эти операции не вошли в поданную 349 своего периода: подаётся complementaria за тот период (ст. 78–81 RIVA, Orden EHA/769/2010).
         В строки этого квартала они не входят.</p>
     </Notice>}
     {form349.notes.filter(note => !note.startsWith("Не вошло в поданную 349")).map(note => <p key={note} className="ledger-spain-tax-muted">{note}</p>)}

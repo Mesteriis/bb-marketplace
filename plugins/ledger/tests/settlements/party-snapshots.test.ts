@@ -85,7 +85,7 @@ test("проверка 3: счета до K1 (5 выпущенных, 3 пере
   db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 9, '2026-08', 'EUR', '25000', X'7B7D', 'x', X'25', 'y')`);
   assert.equal(fixMissingParties(db, "2026-12-05", "import"), 1);
   // Not in the filed 349's list (review 3 of the K1 audit): III stays as filed. Never declared, it is no rectification but
-  // a complementaria of III, apart from IV's sum (review 4, RIVA art. 80).
+  // a complementaria of III, apart from IV's sum (review 4, RIVA arts. 78–81, Orden EHA/769/2010).
   assert.deepEqual(await third(), ["330000"]);
   const fourth = (await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349;
   assert.deepEqual([fourth.rows.map((row: any) => row.baseMinor), fourth.rectifications, fourth.complementary.map((row: any) => [row.key, row.period, row.year, row.baseMinor])],

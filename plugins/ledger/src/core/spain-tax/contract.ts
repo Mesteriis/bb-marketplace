@@ -38,7 +38,7 @@ export const vatRow = z.strictObject({
   form: z.enum(["303", "349"]).optional(),
   /**
    * An operation of a filed 349's period that its list does not hold (review 4 of the K1 audit): no line of this
-   * quarter's 349 but a complementaria of that period (RIVA art. 80).
+   * quarter's 349 but a complementaria of that period (RIVA arts. 78–81, Orden EHA/769/2010).
    */
   late: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4) }).optional(),
   /**
