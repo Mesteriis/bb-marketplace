@@ -148,13 +148,14 @@ export function createSpainTax(deps: SpainTaxDeps) {
         + "квартал считается открытым — запишите подачу (дата на форме и состав) в «Налогах Испании».";
       if (!quarterNotes.some(note => note.text === text)) quarterNotes.push({ year: row.year, quarter: row.quarter, text });
     }
-    // A filed quarter with an invoice whose client was never fixed (review of the K1 audit, 3): said, not silently recounted.
+    // A filed quarter with an invoice whose client was never fixed (review of the K1 audit, 3): said, not silently recounted —
+    // in that quarter (review 5, 4).
     for (const sale of result) {
       const catalogId = catalogIdOf(sale.id);
       const models = (["303", "349"] as const).filter(model => filedQuarter(model, sale.date));
       if (models.length && !fixed.get(catalogId)?.client) {
-        problems.push(`Квартал счёта № ${sale.number} от ${sale.date.split("-").reverse().join(".")} подан (${models.join(" и ")}), а реквизиты клиента `
-          + "у счёта не зафиксированы: 303 и 349 считают его по нынешней карточке клиента.");
+        quarterNotes.push({ ...quarterOf(sale.date), text: `Квартал счёта № ${sale.number} от ${sale.date.split("-").reverse().join(".")} подан (${models.join(" и ")}), `
+          + "а реквизиты клиента у счёта не зафиксированы: 303 и 349 считают его по нынешней карточке клиента." });
       }
     }
     // One document counts once (tax audit 15): the register's word on numbers — a duplicate, the side not chosen in a

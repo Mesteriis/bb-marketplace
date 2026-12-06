@@ -95,6 +95,11 @@ test("проверка 3: счета до K1 (5 выпущенных, 3 пере
   db.prepare("DELETE FROM ledger_invoice_parties WHERE invoice_id=?").run("ledger:deal:2026-07:1");
   const issues = (await call("spainTax.quarter", { year: 2026, quarter: 3 })).issues.filter((issue: string) => issue.startsWith("Квартал счёта"));
   assert.deepEqual(issues, ["Квартал счёта № 5 от 03.08.2026 подан (349), а реквизиты клиента у счёта не зафиксированы: 303 и 349 считают его по нынешней карточке клиента."]);
+  // Said in the invoice's quarter only (review 5 of the K1 audit, 4), not in every quarter of the year.
+  for (const quarter of [1, 2, 4]) {
+    const other = (await call("spainTax.quarter", { year: 2026, quarter })).issues.filter((issue: string) => issue.startsWith("Квартал счёта"));
+    assert.deepEqual(other, [], `квартал ${quarter}`);
+  }
 });
 
 test("проверка 3: копия 3e82031c восстанавливается — реквизиты её 8 счетов сняты при восстановлении с пометкой", async t => {
