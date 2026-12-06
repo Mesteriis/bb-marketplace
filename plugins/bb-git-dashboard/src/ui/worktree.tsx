@@ -8,6 +8,7 @@ import { ConflictEditor } from "./merge/conflict-editor.tsx";
 import { RaceNotice, SequenceBar, type Sequence } from "./merge/merge-actions.tsx";
 import { Activity } from "./project/activity.tsx";
 import { Branches } from "./project/branches.tsx";
+import type { AccountSync } from "./project/account-sync.tsx";
 import { Changes } from "./project/changes.tsx";
 import { PushDialog } from "./project/project-head.tsx";
 import { leaseFor } from "./project/push-lease.ts";
@@ -19,7 +20,9 @@ type View = "changes" | "branches" | "worktrees" | "activity";
 const views: View[] = ["changes", "branches", "worktrees", "activity"];
 
 /** A copy's Code: Changes, Branches, Worktrees and Activity as tabs, with the copy's machine and path; a merge or rebase in progress above them. */
-export function Worktree({copy, host, run, refresh, loadOperations, attach, pin, openReview, initialPath}: {
+export function Worktree({copy, host, run, refresh, loadOperations, attach, pin, openReview, initialPath, sync}: {
+  /** The copy's linked account, for pushing a tag to a network origin. */
+  sync?: AccountSync;
   /** The changed file to show first. */
   initialPath?: string;
   copy: Copy;
@@ -136,7 +139,7 @@ export function Worktree({copy, host, run, refresh, loadOperations, attach, pin,
       onChanged={reread} onClose={() => setResolving(null)}/>}
     <div role="tabpanel" id={id + "panel"} aria-labelledby={id + view} className="git-code-panel">
       {!state ? <p className="g-muted" role="status">{t("pg.reading")}</p>
-        : view === "changes" ? <Changes initialPath={initialPath} state={state} sequence={sequence} run={run} pending={pending} revision={revision + refresh} act={act} actAll={actAll}
+        : view === "changes" ? <Changes initialPath={initialPath} sync={sync} copyId={copy.id} state={state} sequence={sequence} run={run} pending={pending} revision={revision + refresh} act={act} actAll={actAll}
           onResolve={setResolving} onError={report} onChanged={reread} openReview={openReview} canPush={canPush} onCommitted={pushToo => { if (pushToo) void askPush(); }}/>
         : view === "branches" ? (detail?.text !== undefined
           ? <Branches text={detail.text} state={state} sequence={sequence} run={run} pending={pending} act={act} onError={report} creating={creating} onCreating={setCreating}

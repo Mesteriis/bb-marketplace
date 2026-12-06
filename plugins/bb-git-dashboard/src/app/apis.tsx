@@ -54,6 +54,8 @@ export function historyApi(client: Client): HistoryApi {
     page: async (copyId, offset) => okValue(await client.call("historyPage", {copyId, offset})).value,
     revision: async copyId => okValue(await client.call("historyRevision", {copyId})).revision,
     commit: async (copyId, hash) => okValue(await client.call("historyCommit", {copyId, hash})).value,
+    fileHistory: async (copyId, path, offset, revision) => okValue(await client.call("historyFile", {copyId, path, offset, ...(revision ? {revision} : {})})).value,
+    fileBlame: async (copyId, path, revision) => okValue(await client.call("historyBlame", {copyId, path, ...(revision ? {revision} : {})})).value,
     patch: async (copyId, hash, path) => okValue(await client.call("historyPatch", {copyId, hash, path})),
     git: async (copyId, action) => {
       const result = await client.call("git", {copyId, action});

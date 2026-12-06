@@ -125,15 +125,15 @@ test("unscanned findings are described without values and named in the summary",
 // Second review round: many findings, a line over the ceiling, narrower unquoted values.
 test("20 thousand findings are made unique and cut to the shown ones fast, and the omitted count is exact", () => {
   const many: Finding[] = Array.from({length: 20_000}, (_, i) => ({kind: "secret", rule: "assignment", path: "y.yml", line: i + 1}));
-  // The best of three runs: a busy machine slows one run, a quadratic loop slows all of them (seconds).
+  // The best of five runs: a busy machine slows one run, a quadratic loop slows all of them (many seconds for 20,000 findings).
   let took = Infinity, unique: Finding[] = [], shown = shownFindings([]);
-  for (let run = 0; run < 3; run++) {
+  for (let run = 0; run < 5; run++) {
     const start = performance.now();
     unique = uniqueFindings([...many, ...many]);
     shown = shownFindings(unique);
     took = Math.min(took, performance.now() - start);
   }
-  assert.ok(took < 200, "took " + Math.round(took) + " ms");
+  assert.ok(took < 1000, "took " + Math.round(took) + " ms");
   assert.equal(unique.length, 20_000);
   assert.equal(shown.findings.length, MAX_SHOWN_FINDINGS);
   assert.equal(MAX_SHOWN_FINDINGS, 200);

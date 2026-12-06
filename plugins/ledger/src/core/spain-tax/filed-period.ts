@@ -102,7 +102,7 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   const own = `${romanQuarter[filed.view.quarter - 1]} квартал ${filed.view.year}`;
   const carried = carryAfterFiling(filed.view, live);
   const issues = [...filed.view.issues.filter(issue => !(carried && issue === carryUnknownIssue)),
-    ...difference ? [`${own}: ${difference}`] : [], ...carried ? [`${own}: ${carried.issue}`] : []];
+    ...difference ? [`${own}: ${difference}`] : [], ...carried?.issue ? [`${own}: ${carried.issue}`] : []];
   return { ...filed.view, ...carried ? { carry: { ...filed.view.carry, note: carried.note } } : {}, issues, afterFiling: { filedAt: filed.at, basis: filed.reason, filedResultMinor: filed.filedResultMinor, rows,
     baseMinor: base.toString(), vatMinor: vat.toString(), note, ...filed.provisional ? { unconfirmed: true as const } : {} } };
 }
@@ -115,6 +115,8 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
 function carryAfterFiling(fixed: VatQuarterView, live: VatQuarterView) {
   const wasUnknown = fixed.issues.includes(carryUnknownIssue);
   if (live.issues.includes(carryUnknownIssue) || (!wasUnknown && live.carry.inMinor === fixed.carry.inMinor)) return null;
+  // The late result carries what was fixed (nothing, say): nothing to check — the result's own note, no issue.
+  if (live.carry.inMinor === fixed.carry.inMinor) return { note: live.carry.note, issue: null };
   const previous = fixed.quarter === 1 ? { year: fixed.year - 1, quarter: 4 } : { year: fixed.year, quarter: fixed.quarter - 1 };
   const name = `${romanQuarter[previous.quarter - 1]} квартал ${previous.year}`;
   const at = `${romanQuarter[previous.quarter - 1]} квартала ${previous.year}`;

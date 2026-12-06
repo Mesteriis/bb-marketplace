@@ -171,12 +171,14 @@ export function ContractForm({ clientId, ...props }: FormProps<"contract"> & { c
   return <RegistryForm {...props} kind="contract" nameField="reference" label="Сохранить договор" fields={data => {
     const term = fieldValue(data, "paymentTermDays");
     const retention = fieldValue(data, "irpfRetention");
+    const language = fieldValue(data, "documentLanguage");
     const source = readText(data, "source");
     const previousSource = previous?.kind === "cbr_surcharge" ? previous.source : undefined;
     return {
       clientId: value?.clientId ?? clientId, reference: readText(data, "reference", value?.reference),
       paymentTermDays: term === "" ? undefined : Number(term),
       irpfRetention: retention === "15" || retention === "7" ? retention : undefined,
+      documentLanguage: language === "en" || language === "es" ? language : undefined,
       conversion: conversion === "cbr_surcharge"
         ? {
           kind: conversion, surcharge: fieldValue(data, "surcharge"),
@@ -192,6 +194,13 @@ export function ContractForm({ clientId, ...props }: FormProps<"contract"> & { c
         <option value="">Не задано</option>
         <option value="15">15 %</option>
         <option value="7">7 % (первые годы деятельности)</option>
+      </select>
+    </label>
+    <label>Язык счетов и документов
+      <select name="documentLanguage" defaultValue={value?.documentLanguage ?? ""}>
+        <option value="">По клиенту: испанский для Испании, английский для остальных</option>
+        <option value="es">Испанский</option>
+        <option value="en">Английский (реквизиты — и по-испански)</option>
       </select>
     </label>
     <label>Правило пересчёта

@@ -51,4 +51,13 @@ describe("wire schemas", () => {
     });
     expect(result.success).toBe(false);
   });
+
+  it("has no RPC that sends a comment or accepts comment text: the BB approval form is the only way out", () => {
+    const methods = Object.keys(rpcSchemas);
+    expect(methods.filter((name) => /comment|write/.test(name)).sort()).toEqual(["comment_discard", "comment_drafts_list", "comment_resolve", "jira_comments_list", "write_log_list"]);
+    for (const name of ["comment_discard", "comment_resolve"] as const) {
+      expect(rpcSchemas[name].input.safeParse({ draftId: "d1", body: "text" }).success).toBe(false);
+    }
+  });
 });
+

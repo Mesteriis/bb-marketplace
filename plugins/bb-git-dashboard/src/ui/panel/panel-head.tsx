@@ -4,6 +4,7 @@ import type { Copy } from "../../core/workspace.ts";
 import { useT } from "../i18n/use-t.tsx";
 import { PushDialog } from "../project/project-head.tsx";
 import { leaseFor } from "../project/push-lease.ts";
+import { PullDialog } from "../project/pull-dialog.tsx";
 import { Icon } from "../system/icon.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
@@ -22,6 +23,7 @@ export function PanelHead({copy, state, forge, base, run, onChanged, note}: {cop
   const t = useT();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [pulling, setPulling] = useState(false);
   const [push, setPush] = useState<{head: string; branch: string; origin: string; lease: string | null} | null>(null);
   const act = useCallback(async (action: GitAction, quiet = false) => {
     setPending(true); setError("");
@@ -49,7 +51,7 @@ export function PanelHead({copy, state, forge, base, run, onChanged, note}: {cop
       {forge && <span className="g-chip line">{forge}</span>}
       <span className="git-panel-actions">
         <button type="button" className="g-btn sm" disabled={pending || !state?.upstream} title={state?.upstream ? t("pg.pull-hint", {upstream: state.upstream}) : t("pg.no-pull")}
-          onClick={() => void act({kind: "fastForward"}).catch(() => {})}><Icon name="ArrowDown" small/>{t("pg.pull")}</button>
+          onClick={() => { setError(""); setPulling(true); }}><Icon name="ArrowDown" small/>{t("pg.pull")}</button>
         <button type="button" className="g-btn pri sm" disabled={pending || !state?.head || !state.branch} onClick={() => void askPush()}>
           <Icon name="ArrowUp" small/>{t("pg.push")}{ahead ? " " + ahead : ""}</button>
       </span>
@@ -64,6 +66,7 @@ export function PanelHead({copy, state, forge, base, run, onChanged, note}: {cop
       </> : <span className="g-muted" role="status">{t("pg.reading")}</span>}
     </div>
     {error && <p className="g-bad git-panel-error" role="alert">{error}</p>}
+    {pulling && state?.upstream && <PullDialog run={run} upstream={state.upstream} dirty={!!state.files?.length} onClose={() => setPulling(false)} onDone={() => onChanged()}/>}
     {push && <PushDialog {...push} ahead={ahead} behind={behind} onConfirm={force => act({kind: "push", expected: push.head, branch: push.branch, destination: push.origin, ...(force ? {lease: force} : {})}, true)}
       onClose={() => setPush(null)}/>}
   </header>;

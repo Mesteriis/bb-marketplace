@@ -3,6 +3,11 @@ import { jiraBoardSchema, jiraColumnSchema, jiraProjectSchema } from "./jira-kan
 // another host wraps the same schemas for its own transport.
 import { prepareWorklogSchema } from "./manual-worklogs.ts";
 import { z } from "zod";
+import { commentDraftSchema } from "./jira-comments.ts";
+import { humanStepSchema } from "./human-steps.ts";
+import { RUN_THREAD_STATES } from "./run-status.ts";
+import { FEED_KINDS } from "./feed.ts";
+import { writeLogEntrySchema } from "./write-approval.ts";
 import { taskRunSchema, timeEntrySchema, worklogSchema } from "./lifecycle.ts";
 import {
   boardCreateInputSchema,
@@ -120,8 +125,14 @@ export const rpcSchemas = {
     output: z.object({ timeEntry: timeEntrySchema }).strict(),
   },
   time_entry_submit: {
-    input: z.object({ entryId: idSchema, durationSeconds: z.number().int().min(1).max(31_536_000), comment: z.string().max(4000) }).strict(),
+    // Manual entries only, by id: the stored content is sent. Agent and run entries need the BB form.
+    input: z.object({ entryId: idSchema }).strict(),
     output: z.object({ worklog: worklogSchema }).strict(),
+  },
+  time_entry_request_approval: {
+    // Opens the approval form in the entry's thread (agent and run entries); the answer is given there.
+    input: z.object({ entryId: idSchema }).strict(),
+    output: z.object({ threadId: idSchema }).strict(),
   },
   time_entries_pending: {
     input: z.object({}).strict(),
@@ -146,6 +157,57 @@ export const rpcSchemas = {
   time_entry_resolve: {
     input: z.object({ entryId: idSchema, remoteId: z.string().max(200).optional() }).strict(),
     output: z.object({ worklog: worklogSchema }).strict(),
+  },
+  jira_comments_list: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ comments: z.array(z.object({ id: z.string(), author: z.string(), createdAt: z.string(), body: z.string() }).strict()), total: z.number().int().min(0) }).strict(),
+  },
+  comment_drafts_list: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ drafts: z.array(commentDraftSchema) }).strict(),
+  },
+  comment_resolve: {
+    input: z.object({ draftId: idSchema, remoteId: z.string().max(200).optional() }).strict(),
+    output: z.object({ draft: commentDraftSchema }).strict(),
+  },
+  write_log_list: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ entries: z.array(writeLogEntrySchema) }).strict(),
+  },
+  time_report: {
+    input: z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), utcOffsetMinutes: z.number().int().min(-840).max(840) }).strict(),
+    output: z.object({
+      totalSeconds: z.number().int().min(0),
+      byDay: z.array(z.object({ day: z.string(), seconds: z.number().int() }).strict()),
+      byWeek: z.array(z.object({ weekStart: z.string(), seconds: z.number().int() }).strict()),
+      byProject: z.array(z.object({ project: z.string(), seconds: z.number().int() }).strict()),
+      rows: z.array(z.object({ day: z.string(), project: z.string(), key: z.string(), title: z.string(), seconds: z.number().int(), comment: z.string(), remote: z.boolean() }).strict()).max(5000),
+      rowsTruncated: z.boolean(),
+    }).strict(),
+  },
+  feed_get: {
+    input: z.object({ today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict(),
+    output: z.object({ items: z.array(z.object({ kind: z.enum(FEED_KINDS), taskId: idSchema, boardId: idSchema, key: z.string(), title: z.string(), dueDate: z.string().nullable(), atIso: z.string().nullable() }).strict()) }).strict(),
+  },
+  feed_mark_seen: {
+    input: z.object({}).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
+  },
+  task_run_status: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ status: z.object({ taskId: idSchema, runId: idSchema, threadId: z.string().max(200), branchName: z.string().max(200).nullable(), thread: z.enum(RUN_THREAD_STATES), hint: z.string().nullable() }).strict().nullable() }).strict(),
+  },
+  human_step_get: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ step: humanStepSchema.nullable() }).strict(),
+  },
+  human_step_done: {
+    input: z.object({ taskId: idSchema, note: z.string().max(2000).optional() }).strict(),
+    output: z.object({ step: humanStepSchema, notified: z.boolean() }).strict(),
+  },
+  comment_discard: {
+    input: z.object({ draftId: idSchema }).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
   },
   run_cancel: {
     input: z.object({ runId: idSchema }).strict(),

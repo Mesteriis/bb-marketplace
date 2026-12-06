@@ -53,6 +53,16 @@ const pullTab = pinnedPullTab;
 
 
 
+/** A network origin goes through the account the copy is linked to (CI/CD tab), after the server's preview. */
+function useAccountSync(client: Client, copyId: string) {
+  return useMemo<AccountSync>(() => ({
+    target: async () => { const result = await client.call("repositoryLink", {copyId}); return result.ok ? result.target : failed(result); },
+    forge: async accountId => { const result = await client.call("accounts"); return result.ok ? result.items.find(row => row.id === accountId)?.kind ?? null : failed(result); },
+    prepare: async (target, action) => { const result = await client.call("prepare", {...target, action}); return result.ok ? result.value : failed(result); },
+    publish: async previewId => { const result = await client.call("publish", {previewId}); return result.ok ? result.value : failed(result); },
+  }), [client, copyId]);
+}
+
 function BoundWorktree({copy, client, host, attach, pin, openReview}: {
   copy: Copy; client: Client; host?: string; attach?(path: string): Promise<void>; pin?(): void; openReview?(path: string): void;
 }) {
@@ -65,7 +75,8 @@ function BoundWorktree({copy, client, host, attach, pin, openReview}: {
     return result.value;
   }, [client, copy.id]);
   const operations = useCallback(() => client.call("operations", {copyId:copy.id}), [client, copy.id]);
-  return <Worktree copy={copy} host={host ?? ""} run={run} refresh={revision} loadOperations={operations} attach={attach} pin={pin} openReview={openReview}/>;
+  const sync = useAccountSync(client, copy.id);
+  return <Worktree copy={copy} host={host ?? ""} sync={sync} run={run} refresh={revision} loadOperations={operations} attach={attach} pin={pin} openReview={openReview}/>;
 }
 
 function BoundHead({copy, client, onFiles}: {copy: Copy; client: Client; onFiles(count: number): void}) {
@@ -78,13 +89,7 @@ function BoundHead({copy, client, onFiles}: {copy: Copy; client: Client; onFiles
     return result.value;
   }, [client, copy.id]);
   const onState = useCallback((state: import("./src/core/git.ts").GitResult) => onFiles(state.files?.length ?? 0), [onFiles]);
-  // A network origin goes through the account the copy is linked to (CI/CD tab), after the server's preview.
-  const sync = useMemo<AccountSync>(() => ({
-    target: async () => { const result = await client.call("repositoryLink", {copyId: copy.id}); return result.ok ? result.target : failed(result); },
-    forge: async accountId => { const result = await client.call("accounts"); return result.ok ? result.items.find(row => row.id === accountId)?.kind ?? null : failed(result); },
-    prepare: async (target, action) => { const result = await client.call("prepare", {...target, action}); return result.ok ? result.value : failed(result); },
-    publish: async previewId => { const result = await client.call("publish", {previewId}); return result.ok ? result.value : failed(result); },
-  }), [client, copy.id]);
+  const sync = useAccountSync(client, copy.id);
   return <ProjectHead copy={copy} run={run} refresh={revision} onChanged={changed} onState={onState} sync={sync}/>;
 }
 

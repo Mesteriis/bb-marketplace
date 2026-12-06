@@ -10,6 +10,7 @@ import type { AnnualView } from "./contract.ts";
 import { cuotaIntegra, cuotaOf, scalesFor, type Scale } from "./scales.ts";
 import { filingFor, jointReduction, type FamilyStatus, type FilingKind } from "./family.ts";
 import type { IrpfYearSettings } from "./settings.ts";
+import { russiaIncludedWarning, russiaIncomeDecision } from "../russia-tax/decision.ts";
 
 export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string;
   /** What is left to pay of the quarter (filed or estimated); absent in older callers. Filed, paid and owed are three facts. */
@@ -60,7 +61,7 @@ export const annualAssumptions = [
   "Шкалы 2026: государственная (ст. 63 LIRPF) и Cataluña (ст. 611-1 libro sexto Codi tributari, Decret-llei 5/2025).",
   "Авансы — поданные 130 года из архива AEAT (сумма платежей); неподанные кварталы не вычитаются.",
   "Удержания — поле владельца (по умолчанию 0: клиенты не удерживают IRPF).",
-  "Доход из России: справочные итоги с зачётом ст. 80 LIRPF и без него; основной итог меняется только при «Учитывать в расчётах» года с выбранным вариантом. Зачёт под вопросом: договор Испания–Россия (ст. 15) облагает такую зарплату только в Испании, Россия приостановила статьи договора (Указ № 585) — ждёт юристов.",
+  russiaIncomeDecision,
 ];
 
 const zeroScale = (label: string) => ({ label, scaleMinor: "0", minimumScaleMinor: "0", cuotaMinor: "0" });
@@ -229,13 +230,14 @@ export function annualEstimate(input: AnnualInput): AnnualView {
           { key: "foreign", label: "Rendimientos del trabajo del extranjero (Rusia), cuota adicional", minor: (cuotaWith - cuota).toString(),
             note: "Учтено владельцем («Учитывать в расчётах»)." },
           { key: "credit", label: "Deducción por doble imposición internacional (art. 80 LIRPF)", minor: counted.toString(),
-            note: variant === "art80" ? "Вариант владельца: с зачётом — ждёт юристов (договор Испания–Россия, Указ № 585)."
-              : "Вариант владельца: без зачёта — налог России может не приниматься к зачёту (договор, ст. 15)." });
+            note: variant === "art80" ? "Вариант владельца: с зачётом по ст. 80 LIRPF." : "Вариант владельца: без зачёта." });
         lines[lines.length - 1] = { key: "result", label: main < 0n ? "Resultado: a devolver" : "Resultado: a ingresar", minor: main.toString(),
           note: "С учётом дохода из России." };
         if (!figures.complete) notes.push("Доход из России учтён не полностью (нет листков или курса) — итог неполный.");
       }
     }
   }
+  // On for this year (with figures or not): never turned off silently — the owner decides (decision of 06.12.2026).
+  if (residence.includeForeign) notes.push(russiaIncludedWarning(input.year));
   return { ...common, status: "estimated", state, region, cuotaMinor: cuota.toString(), resultMinor: main.toString(), lines, foreign, notes };
 }

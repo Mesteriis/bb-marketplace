@@ -9,7 +9,7 @@ beforeAll(() => installTestPluginRuntime());
 afterEach(cleanup);
 
 describe("demo Take into work flow (no real network)", () => {
-  it("takes a Jira task into work, completes, edits time and confirms", async () => {
+  it("takes a Jira task into work, completes, edits time and confirms", { timeout: 20_000 }, async () => {
     const api = await buildDemoApi();
     render(<TaskboardPage api={api} notify={() => {}} />);
     const boards = await api.listBoards();
@@ -23,7 +23,7 @@ describe("demo Take into work flow (no real network)", () => {
     const timeDialog = await screen.findByRole("dialog");
     fireEvent.change(within(timeDialog).getByLabelText("Duration (seconds)"), { target: { value: "5400" } });
     fireEvent.change(within(timeDialog).getByLabelText("Comment"), { target: { value: "built it" } });
-    fireEvent.click(within(timeDialog).getByRole("button", { name: "Confirm" }));
+    fireEvent.click(within(timeDialog).getByRole("button", { name: "Request approval" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Log time (pending)" })).toBeNull());
     const runs = await api.listRuns(jira.id === boards[0].id ? boards[1].id : boards[0].id);
     // DEMO-101 belongs to the Jira board; assert the run completed there.

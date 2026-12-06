@@ -1,3 +1,5 @@
+import { UpdatesPanel } from "./updates-panel.tsx";
+import { TimeSummary } from "./time-summary.tsx";
 import { JiraProjectKanban } from "./jira-project-kanban.tsx";
 import { groupTasksByProject, projectKeyForTask } from "../core/projects.ts";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -31,6 +33,7 @@ export function TaskboardPage({ api, notify = noNotify, openThread }: TaskboardP
   const [tasksLoading, setTasksLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tasksVersion, setTasksVersion] = useState(0);
+  const [timeSummaryOpen, setTimeSummaryOpen] = useState(false);
   const [view, setView] = useState<ViewMode>("list");
   const [detailsTaskId, setDetailsTaskId] = useState<string | null>(null);
   const [taskForm, setTaskForm] = useState<{ task: Task | null } | null>(null);
@@ -407,6 +410,7 @@ export function TaskboardPage({ api, notify = noNotify, openThread }: TaskboardP
         onSave={saveTask}
       />
       <ConnectionForm open={connectionForm !== null} onOpenChange={(open) => { if (!open) setConnectionForm(null); }} initial={connectionForm?.connection ?? null} notify={notify} onSave={saveConnection} />
+      <TimeSummary api={api} notify={notify} open={timeSummaryOpen} onOpenChange={setTimeSummaryOpen} />
       <ConnectionsManager
         open={manageConnections}
         onOpenChange={setManageConnections}
@@ -488,6 +492,8 @@ export function TaskboardPage({ api, notify = noNotify, openThread }: TaskboardP
               {busyConnectionId === activeBoard.connectionId ? "Fetching…" : "Fetch issues"}
             </Button>
           )}
+          {api.getTimeReport && <Button size="sm" variant="outline" onClick={() => setTimeSummaryOpen(true)}>Time</Button>}
+          <UpdatesPanel api={api} notify={notify} refreshKey={tasksVersion} onOpenTask={(item) => { setActiveBoardId(item.boardId); setDetailsTaskId(item.taskId); }} />
           <Button size="sm" variant="outline" onClick={() => setManageConnections(true)}>Connections</Button>
         </div>
       </header>

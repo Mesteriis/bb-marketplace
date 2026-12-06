@@ -6,7 +6,12 @@ import { Icon } from "../system/icon.tsx";
 import { RiskChips } from "../diff-risks.tsx";
 import type { Sequence } from "../merge/merge-actions.tsx";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
+import { Tags } from "./tags.tsx";
+import type { AccountSync } from "./account-sync.tsx";
 import { Stash } from "./stash.tsx";
+import { Reflog } from "./reflog.tsx";
+import { FileHistoryDialog } from "../history/file-history-dialog.tsx";
+import { filePathProblem } from "../../core/history/file.ts";
 import { CheckFailed, CheckList, useCommitCheck, useKindWords } from "./commit-check.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
@@ -18,7 +23,9 @@ const tones: Record<string, string> = {M: "g-warn", A: "g-good", D: "g-bad", R: 
  * Changes: the staged and not staged files (a check box stages one, the group's action all of them), the outgoing
  * commits and the commit at the bottom of the column; the chosen file's diff beside them, each hunk's action under it.
  */
-export function Changes({state, sequence, run, pending, revision, act, actAll, onResolve, onError, onChanged, openReview, canPush, onCommitted, initialPath}: {
+export function Changes({state, sequence, run, pending, revision, act, actAll, onResolve, onError, onChanged, openReview, canPush, onCommitted, initialPath, sync, copyId}: {
+  /** The copy's linked account, for pushing a tag to a network origin. */
+  sync?: AccountSync | undefined; copyId?: string | undefined;
   /** The file to show first (a file chosen in the panel's summary); the first listed one otherwise. */
   initialPath?: string;
   state: GitResult; sequence: Sequence | null; run: RunGit; pending: boolean; revision: number;
@@ -42,6 +49,7 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
   const [outgoingOpen, setOutgoingOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [amend, setAmend] = useState(false);
+  const [fileLog, setFileLog] = useState<string | null>(null);
   const [askAmend, setAskAmend] = useState<{push: boolean} | null>(null);
   const [editAuthor, setEditAuthor] = useState(false);
   const [authorName, setAuthorName] = useState("");
@@ -131,6 +139,8 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
             : <p className="g-muted" role="status">{t("pg.reading")}</p>}
         </details>}
         <Stash run={run} pending={pending} revision={revision} onChanged={onChanged} onResolve={onResolve} onError={onError}/>
+        <Tags run={run} pending={pending} revision={revision} sync={sync} copyId={copyId} onChanged={onChanged} onError={onError}/>
+        <Reflog run={run} head={state.head ?? null} pending={pending} revision={revision} onChanged={onChanged} onError={onError}/>
       </div>
       <form className="git-changes-commit" onSubmit={event => { event.preventDefault(); void commit(false); }}>
         <textarea aria-label={t("pg.message")} placeholder={t(amend ? "pg.amend-message" : "pg.message")} maxLength={8000} value={message} onChange={event => setMessage(event.target.value)}/>
@@ -151,13 +161,19 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
           <button type="button" className="g-btn pri" disabled={!canCommit || !state.branch} onClick={() => void commit(true)}>{t(found.length ? "pg.commit-push-anyway" : "pg.commit-push")}</button>
         </div>
       </form>
+      {fileLog !== null && <FileHistoryDialog path={fileLog} scope={copyId ?? ""} revision={undefined} onClose={() => setFileLog(null)} source={{
+        history: (path, offset, revision) => run({kind: "fileHistory", path, offset, ...(revision ? {revision} : {})}).then(result => result.fileHistory!),
+        blame: (path, revision) => run({kind: "fileBlame", path, ...(revision ? {revision} : {})}).then(result => result.fileBlame!),
+      }}/>}
       {askAmend && <ConfirmDialog title={t("pg.amend-title")} lines={[t("pg.amend-published", {upstream: state.upstream ?? ""}), t("pg.amend-effect")]}
         onConfirm={() => perform(askAmend.push)} onClose={() => setAskAmend(null)}/>}
     </div>
     {selected ? <section className="git-changes-diff" aria-label={t("pg.diff")}>
       <header><Icon name="FileDiff" small/><strong className="g-mono">{selected.path}</strong>
         <span className="g-muted">{selected.staged ? t("pg.staged") : t("pg.unstaged")}</span>
-        <RiskChips path={selected.path} patch={diff?.text}/></header>
+        <RiskChips path={selected.path} patch={diff?.text}/>
+        <button type="button" className="g-btn ghost sm" disabled={filePathProblem(selected.path) !== null} title={filePathProblem(selected.path) !== null ? t("fh.odd-name") : undefined}
+          onClick={() => setFileLog(selected.path)}>{t("fh.open")}</button></header>
       {!diff ? <p className="g-muted" role="status">{t("pg.reading-diff")}</p> : diff.hunks?.length ? <>
         {diff.hunks.map(hunk => <article className="git-changes-hunk" key={hunk.token}>
           <HunkLines patch={hunk.text}/>

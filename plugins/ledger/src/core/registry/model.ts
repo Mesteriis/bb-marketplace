@@ -58,6 +58,8 @@ const contract = z.strictObject({
   paymentTermDays: z.int().min(0).max(365).optional(),
   /** The client's IRPF retention on the fees (tax audit 24): 15 % or 7 %; absent — not set, no retention. */
   irpfRetention: z.enum(["15", "7"]).optional(),
+  /** The language of its printed invoices and documents (en / es); absent — Spanish for a Spanish client, English otherwise. */
+  documentLanguage: z.enum(["en", "es"]).optional(),
   importedArchive: id.optional(),
   conversion: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("none") }),

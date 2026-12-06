@@ -52,4 +52,21 @@ describe("sqlite TaskStore", () => {
     expect(connection?.baseUrl).toBe("https://jira.example.com/jira");
     expect(connection?.hasCredential).toBe(true);
   });
+
+  it("round-trips Jira fields and reads legacy and corrupt rows as none", () => {
+    const db = new Database(":memory:");
+    for (const migration of MIGRATIONS) db.exec(migration);
+    const store = createSqliteStore(db);
+    store.saveBoard({ id: "b1", name: "Board", connectionId: null });
+    const base = { boardId: "b1", title: "T", description: "", status: "c1", origin: "jira" as const, originKey: "B-1", originUrl: null, labels: [], createdAt: "x", updatedAt: "x", sortOrder: 0 };
+    const jiraFields = { priority: "High", dueDate: "2026-12-31", parent: { key: "B-0", summary: "Epic" }, subtaskCount: 2, linkCount: 1, estimateSeconds: 3600, remainingSeconds: null, fixVersions: ["1.0"] };
+    store.saveTask({ ...base, id: "with", jiraFields });
+    store.saveTask({ ...base, id: "without" });
+    expect(store.getTask("with")?.jiraFields).toEqual(jiraFields);
+    expect(store.getTask("without")?.jiraFields).toBeNull();
+    db.prepare("UPDATE tasks SET jira_meta = ? WHERE id = 'with'").run("{not json");
+    expect(store.getTask("with")?.jiraFields).toBeNull();
+    db.prepare("UPDATE tasks SET jira_meta = ? WHERE id = 'with'").run(JSON.stringify({ priority: 5 }));
+    expect(store.getTask("with")?.jiraFields).toBeNull();
+  });
 });

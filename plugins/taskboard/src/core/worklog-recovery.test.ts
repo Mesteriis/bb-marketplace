@@ -19,7 +19,7 @@ function seedJiraEntry(deps: LifecycleDeps): TimeEntry {
   const task = createTask({ boardId: board.id, title: "T", status: board.columns[0].id }, deps);
   deps.store.saveTask({ ...task, origin: "jira", originKey: "B-1" });
   deps.store.saveBoard({ ...board, connectionId: "conn1" });
-  const entry: TimeEntry = { id: "e1", runId: "r1", taskId: task.id, state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null };
+  const entry: TimeEntry = { id: "e1", runId: "r1", taskId: task.id, state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null };
   deps.lifecycle.saveTimeEntry(entry);
   return entry;
 }
@@ -63,7 +63,7 @@ describe("worklog failure classification", () => {
     const board = createBoard("B", deps);
     const task = createTask({ boardId: board.id, title: "T", status: board.columns[0].id }, deps);
     deps.store.saveTask({ ...task, origin: "jira", originKey: "B-1" });
-    const entry: TimeEntry = { id: "e1", runId: "r1", taskId: task.id, state: "unknown", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null };
+    const entry: TimeEntry = { id: "e1", runId: "r1", taskId: task.id, state: "unknown", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null };
     lifecycle.saveTimeEntry(entry);
     const worklog = resolveTimeEntry({ entryId: "e1", remoteId: "10001" }, deps);
     expect(worklog.remoteId).toBe("10001");
