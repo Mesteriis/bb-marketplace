@@ -139,12 +139,12 @@ function bySupplier(row: Draft, input: Purchases, amount: string, unclassified: 
   if (!decision || decision.place === "unknown") return { ...row, treatment: "unclassified", note: unclassified };
   const regime: InvoiceRegime = decision.place === "es" ? "no_invoice" : decision.place === "eu" ? "eu_reverse" : "foreign_reverse";
   const counted = regimeRow({ ...row, basis: "supplier", country: decision.country, vatNumber: decision.vatNumber }, regime, amount, null);
-  // Art. 97 LIVA: the deduction needs the invoice. Without one the self-assessed IVA is due, the deduction is not claimed.
+  // Art. 97 LIVA asks for the invoice, but for a reverse charge the CJEU does not refuse the deduction for its lack alone
+  // (C-90/02 Bockemühl, C-95/07 Ecotrade): disputed, so the figure stays as before and the accountant is asked.
   if (counted.deductibleMinor === "0") return counted;
-  return { ...counted, deductibleMinor: "0", boxes: counted.boxes.filter(box => box !== "36" && box !== "37" && box !== "28" && box !== "29"),
-    note: [counted.note, noInvoiceDeduction].filter(Boolean).join(" ") };
+  return { ...counted, note: [counted.note, noInvoiceDeduction].filter(Boolean).join(" ") };
 }
-export const noInvoiceDeduction = "Без счёта — вычет не заявляется (ст. 97 LIVA): приложите счёт поставщика.";
+export const noInvoiceDeduction = "Счёта поставщика нет: право на вычет — вопрос бухгалтеру (ст. 97 LIVA; C-90/02 Bockemühl, C-95/07 Ecotrade). Ledger считает как раньше.";
 
 const bankRate = "База в EUR по курсу банка из списания, не по курсу продажи Banco de España на дату devengo (ст. 79.Once LIVA) — ждёт PBA.";
 const reimbursedNote = "Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт PBA.";
@@ -340,7 +340,7 @@ export function vatQuarter(input: Input): VatQuarterView {
   const issues = [
     ...unclassified ? [`Не классифицированы поставщики: ${unclassified}.`] : [],
     ...hinted ? [`Режим IVA счёта не подтверждён: ${hinted}.`] : [],
-    ...bySupplier ? [`Без счёта, по классификации поставщика: ${bySupplier}.`] : [],
+    ...bySupplier ? [`Без счёта, по классификации поставщика: ${bySupplier} — право на вычет без счёта — вопрос бухгалтеру.`] : [],
     ...missingVat ? [`Счета с IVA без суммы IVA в расходе: ${missingVat}.`] : [],
     ...charged ? [`IVA начислен поставщиком ЕС без вашего NIF-IVA: ${charged} — к вычету нельзя, попросите исправленный счёт.`] : [],
     ...stateless ? [`Контрагенты ЕС без страны для 349: ${stateless}.`] : [],

@@ -34,13 +34,16 @@ test("без даты получения и доли — прежний расч
   assert.ok(q3.issues.some(issue => /Доля делового использования не задана: 1/u.test(issue)));
 });
 
-test("поставщик ЕС по классификации, есть только списание 100 € — начислено 21 €, вычет не заявляется", () => {
+// Review 1 of the second queue, finding 3: the right to deduct a reverse charge without the invoice is disputed (C-90/02
+// Bockemühl, C-95/07 Ecotrade): the figure stays as before, the accountant is asked.
+test("поставщик ЕС по классификации, есть только списание 100 € — начислено и к вычету 21 €, как раньше; заметка «вопрос бухгалтеру»", () => {
   const result = vatQuarter({ year: 2026, quarter: 4, sales: [], expenses: [], invoices: new Map(),
     debits: [{ account: "acc", id: "d1", date: "2026-11-10", minor: "-10000", currency: "EUR", description: "SYNTHMIND IRELAND LTD", reason: "subscription" }],
     decisions: new Map([["synthmind", { key: "synthmind", place: "eu", country: "IE", vatNumber: "IE9999999X" }]]),
     filed: [{ year: 2026, quarter: 3, resultMinor: "0", pendingMinor: "0" }] });
-  assert.deepEqual(result.rows.map(row => [row.basis, row.outputMinor, row.deductibleMinor]), [["supplier", "2100", "0"]]);
-  assert.match(result.rows[0].note ?? "", /Без счёта — вычет не заявляется/u);
+  assert.deepEqual(result.rows.map(row => [row.basis, row.outputMinor, row.deductibleMinor]), [["supplier", "2100", "2100"]]);
+  assert.equal(result.rows[0].note, "Счёта поставщика нет: право на вычет — вопрос бухгалтеру (ст. 97 LIVA; C-90/02 Bockemühl, C-95/07 Ecotrade). Ledger считает как раньше.");
+  assert.ok(result.issues.includes("Без счёта, по классификации поставщика: 1 — право на вычет без счёта — вопрос бухгалтеру."));
 });
 
 test("услуга из США 100 USD: курс на devengo 0,90 — база 90 €, начислено и к вычету 18,90 € (а не 110 € из списания)", () => {

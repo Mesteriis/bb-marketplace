@@ -67,11 +67,10 @@ test("G: возврат поставщика уменьшает базу и вы
       { account: "a", id: "r1", date: "2026-10-20", minor: "5000", currency: "EUR", description: "SYNTHCLOUD INC refund", reason: "business" },
     ] });
   assert.deepEqual(view.rows.map(row => [row.id, row.baseMinor, row.outputMinor, row.deductibleMinor]),
-    [["d1", "20000", "4200", "0"], ["r1", "-5000", "-1050", "0"]]);
-  // Without the supplier's invoice the deduction is not claimed (art. 97 LIVA): the self-assessed IVA is due.
-  assert.deepEqual(["12", "13", "28", "29", "46"].map(code => box(view, code)), ["15000", "3150", "0", "0", "3150"]);
-  assert.equal(view.rows[0].note, "Без счёта — вычет не заявляется (ст. 97 LIVA): приложите счёт поставщика. Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт PBA.");
-  assert.deepEqual(view.issues, ["Без счёта, по классификации поставщика: 2.", "Возмещаемые клиентом расходы: 1 — IVA как обычный расход, ждёт PBA."]);
+    [["d1", "20000", "4200", "4200"], ["r1", "-5000", "-1050", "-1050"]]);
+  assert.deepEqual(["12", "13", "28", "29", "46"].map(code => box(view, code)), ["15000", "3150", "15000", "3150", "0"]);
+  assert.equal(view.rows[0].note, "Счёта поставщика нет: право на вычет — вопрос бухгалтеру (ст. 97 LIVA; C-90/02 Bockemühl, C-95/07 Ecotrade). Ledger считает как раньше. Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт PBA.");
+  assert.deepEqual(view.issues, ["Без счёта, по классификации поставщика: 2 — право на вычет без счёта — вопрос бухгалтеру.", "Возмещаемые клиентом расходы: 1 — IVA как обычный расход, ждёт PBA."]);
 });
 
 const operation = (extra: Partial<CashOperation>): CashOperation => ({ account: "acc", id: "o", date: "2026-11-05", minor: "5000", currency: "EUR",

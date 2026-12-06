@@ -88,11 +88,9 @@ test("налоги Испании: 303 по casillas, классификация
   await invoiceForm.getByRole("button", { name: "Сохранить режим" }).click();
   // The row's text, not the same words of the form's <option> still on screen while it closes.
   await invoices.getByText("3 · ЕС начислил IVA без NIF-IVA", { exact: true }).and(invoices.locator(":not(option)")).waitFor();
-  // The US cloud service has no invoice: its self-assessed IVA (42 €) is accrued, its deduction is not claimed without the
-  // invoice (art. 97 LIVA, tax audit № 3–4).
-  await summary.locator(".ledger-metric").nth(0).getByText(`42,00${nb}€`, { exact: true }).waitFor();
+  await summary.locator(".ledger-metric").nth(1).getByText(`42,00${nb}€`, { exact: true }).waitFor();
   assert.deepEqual(await metrics(summary), [
-    ["Начислено (27)", `42,00${nb}€`], ["К вычету (45)", `0,00${nb}€`], ["Результат (71)", `42,00${nb}€`], ["Данные квартала", "неполные"],
+    ["Начислено (27)", `42,00${nb}€`], ["К вычету (45)", `42,00${nb}€`], ["Результат (71)", `0,00${nb}€`], ["Данные квартала", "неполные"],
   ]);
 
   // Sources and 349.
@@ -111,9 +109,8 @@ test("налоги Испании: 303 по casillas, классификация
   await filedForm.getByRole("button", { name: "Сохранить результат" }).click();
   await reconcile.getByText("Результат поданной декларации (casilla 71), внесён владельцем", { exact: true }).waitFor();
   await screen.getByText("Из поданной 303 за III квартал 2026: −14,11 € a compensar.", { exact: false }).waitFor();
-  // The −14,11 € a compensar of the III quarter is carried (casilla 78): 42,00 − 14,11 = 27,89 €.
   assert.deepEqual(await metrics(summary), [
-    ["Начислено (27)", `42,00${nb}€`], ["К вычету (45)", `0,00${nb}€`], ["Результат (71)", `27,89${nb}€`], ["Данные квартала", "неполные"],
+    ["Начислено (27)", `42,00${nb}€`], ["К вычету (45)", `42,00${nb}€`], ["Результат (71)", `0,00${nb}€`], ["Данные квартала", "неполные"],
   ]);
 
   for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1163, "light"], [390, "light"], [390, "dark"]]) {
