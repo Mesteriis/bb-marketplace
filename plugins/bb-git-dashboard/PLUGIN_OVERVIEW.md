@@ -1,6 +1,6 @@
 ## Git in BB
 
-Git opens on an overview of what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull. Attach copies from sources or a trusted path. Stage files or hunks, commit (checked for secrets, hidden text direction) or amend, stash, tag, pick, revert, reset, undo from the reflog, pull by merge or rebase, carry changes over a switch, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in an editor. Your own setup can prepare new worktrees.
+Git opens on what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull. Attach copies from sources or a trusted path. Stage files or hunks, commit (checked for secrets, hidden text direction) or amend, stash, tag, pick, revert, reset, undo from the reflog, pull by merge or rebase, carry changes over a switch, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in an editor. Your setup (no shell, hash-gated) prepares worktrees; not for agents.
 
 ## Forge and account detection
 
