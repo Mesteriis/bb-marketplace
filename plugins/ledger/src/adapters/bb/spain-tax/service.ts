@@ -22,7 +22,8 @@ import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourc
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
-import { manualSales, withDeclaredBases } from "./manual-sales.ts";
+import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
+import { filingDays, undatedFiling } from "./filings.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
@@ -52,6 +53,7 @@ const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
 const abs = (minor: string) => minor.startsWith("-") ? minor.slice(1) : minor;
 const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
+const quarterOf = (day: string) => ({ year: Number(day.slice(0, 4)), quarter: Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1 });
 const lastDay = (month: string) => {
   const [year, index] = month.split("-").map(Number);
   return new Date(Date.UTC(year, index, 0)).toISOString().slice(0, 10);
@@ -76,7 +78,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
   }
 
   /** Invoices to clients: issued in Ledger (by the issue date) and carried over from MacTower (the period's last day). */
-  function sales(): { sales: VatSale[]; problems: string[] } {
+  function sales(): { sales: VatSale[]; problems: string[]; quarterNotes: { year: number; quarter: number; text: string }[] } {
     const clients = new Map(registry("client").map(({ id, body }): [string, VatClient] => [id, {
       id, name: text(body.legalName) ?? text(body.name) ?? id, country: text(body.country), taxId: text(body.taxId),
       taxKind: text(body.taxKind) as VatClient["taxKind"],
@@ -122,24 +124,31 @@ export function createSpainTax(deps: SpainTaxDeps) {
         }
       }
     }
-    // Manual invoices (K1): by their date and each line's regime; a voided one by the rules of manual-sales.ts.
-    // «Filed» per model: a 303 of the quarter for 303, a 349 for 349.
-    const filedQuarters = new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
-      .map(row => `${row.model}:${row.year}:${row.quarter}`));
-    result.push(...manualSales(db, clientOf, (model, year, quarter) => filedQuarters.has(`${model}:${year}:${quarter}`)));
+    // Manual invoices (K1): by their date and each line's regime; a correction by the rules of manual-sales.ts, filed
+    // per model by the day of the filing (review 2 of the K1 audit, 1).
+    const filed = filingDays(db);
+    const manual = manualTaxRows(db, clientOf, filed);
+    result.push(...manual.map(row => row.sale));
+    // A quarter filed without a date: said in it and in the quarter its corrections went to.
+    const quarterNotes: { year: number; quarter: number; text: string }[] = [];
+    for (const row of manual) {
+      if (!row.undated) continue;
+      const text = undatedFiling(row.undated.model, row.undated.year, row.undated.quarter);
+      for (const at of [row.undated, quarterOf(row.sale.date)]) {
+        if (!quarterNotes.some(note => note.text === text && note.year === at.year && note.quarter === at.quarter)) quarterNotes.push({ year: at.year, quarter: at.quarter, text });
+      }
+    }
     // A filed quarter with an invoice whose client was never fixed (review of the K1 audit, 3): said, not silently recounted.
     const filedModels = (date: string) => {
-      const year = Number(date.slice(0, 4));
-      const quarter = Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1;
-      return ["303", "349"].filter(model => filedQuarters.has(`${model}:${year}:${quarter}`));
+      const { year, quarter } = quarterOf(date);
+      return (["303", "349"] as const).filter(model => filed(model, year, quarter) !== undefined);
     };
-    // The day each quarter's 303/349 was filed (its document's date in the AEAT archive).
-    const filedOn = new Map<string, string>(tableExists(db, "ledger_tax_archive") ? db.prepare(`SELECT json_extract(d.body, '$.model') AS model,
-        json_extract(per.body, '$.year') AS year, json_extract(per.body, '$.code') AS code, json_extract(doc.body, '$.issuedOn') AS filed
-      FROM ledger_tax_archive d JOIN ledger_tax_archive per ON per.id = d.period_id AND per.kind = 'period'
-      LEFT JOIN ledger_tax_archive doc ON doc.id = json_extract(d.body, '$.documentId')
-      WHERE d.kind = 'declaration'`).all().flatMap(row => /^[1-4]T$/u.test(String(row.code)) && typeof row.filed === "string"
-        ? [[`${String(row.model)}:${Number(row.year)}:${String(row.code)[0]}`, row.filed] as [string, string]] : []) : []);
+    const filedOn = new Map<string, string>();
+    for (const model of ["303", "349"] as const) for (const sale of result) {
+      const { year, quarter } = quarterOf(sale.date);
+      const on = filed(model, year, quarter)?.on;
+      if (typeof on === "string") filedOn.set(`${model}:${year}:${quarter}`, on);
+    }
     for (const sale of result) {
       const catalogId = catalogIdOf(sale.id);
       if (catalogId.startsWith("manual:")) continue;
@@ -165,7 +174,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     // conflict, the held side of an undecided one — keeps the same invoice out of 303 and 349.
     const outOfDebt = invoicesOutOfDebt(db);
     const counted = result.filter(sale => !outOfDebt.has(catalogIdOf(sale.id)));
-    return { sales: withDeclaredBases(counted), problems };
+    return { sales: withDeclaredBases(counted), problems, quarterNotes };
   }
 
   /**
@@ -229,7 +238,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
     const advances = advancesWithVatIn(db, `${year}-${months[0]}-01`, lastDay(`${year}-${months[1]}`));
-    const problems = [...ctx.problems, ...advances];
+    const problems = [...ctx.problems, ...advances, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text)];
     const monthly = monthly349(ctx, year, quarter);
     const withProblems = problems.length ? { ...view, complete: false, issues: [...view.issues, ...problems] } : view;
     return monthly ? { ...withProblems, issues: [...withProblems.issues, monthly] } : withProblems;

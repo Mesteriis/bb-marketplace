@@ -12,11 +12,11 @@ import type { VatSale } from "../../../core/spain-tax/quarter.ts";
 import type { ImportDatabase } from "../import.ts";
 import { domesticClients, readInvoiceCatalog } from "../invoices/catalog.ts";
 import { partySnapshots } from "../invoices/parties.ts";
+import type { FiledOn } from "./filings.ts";
 
 const quarterOf = (day: string) => ({ year: Number(day.slice(0, 4)), quarter: Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1 });
 
-export function manualSales(db: ImportDatabase, clientOf: (contractId: string) => VatClient | null,
-  filed: (model: "303" | "349", year: number, quarter: number) => boolean): VatSale[] {
+export function manualSales(db: ImportDatabase, clientOf: (contractId: string) => VatClient | null, filed: FiledOn): VatSale[] {
   return manualTaxRows(db, clientOf, filed).map(row => row.sale);
 }
 
@@ -26,14 +26,21 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
  * package (with its check) all read the period from here: an invoice by its operation's date, a correction by the
  * rules above.
  */
-export type ManualTaxRow = { sale: VatSale; document: string; contractId: string };
-export function manualTaxRows(db: ImportDatabase, clientOf: (contractId: string) => VatClient | null,
-  filed: (model: "303" | "349", year: number, quarter: number) => boolean): ManualTaxRow[] {
+export type ManualTaxRow = { sale: VatSale; document: string; contractId: string;
+  /** The original quarter's model was filed without a date: the correction is placed as made after it (not guessed). */
+  undated?: { model: "303" | "349"; year: number; quarter: number } };
+export function manualTaxRows(db: ImportDatabase, clientOf: (contractId: string) => VatClient | null, filed: FiledOn): ManualTaxRow[] {
   if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_invoices'").get()
     || !db.prepare("SELECT 1 FROM ledger_invoices WHERE state='issued' LIMIT 1").get()) return [];
   const catalog = readInvoiceCatalog(db);
   const domestic = domesticClients(db);
   const fixed = partySnapshots(db);
+  // When each correction was written: on the filing day it orders the correction against the filing.
+  const recorded = new Map<string, string>();
+  for (const table of ["ledger_invoice_rectifications", "ledger_invoice_voids"]) {
+    if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(table)) continue;
+    for (const row of db.prepare(`SELECT id, json_extract(body, '$.recordedAt') AS at FROM ${table}`).all()) recorded.set(String(row.id), String(row.at));
+  }
   const result: ManualTaxRow[] = [];
   for (const invoice of catalog.invoices) {
     const stored = catalog.manual.get(invoice.id);
@@ -48,7 +55,8 @@ export function manualTaxRows(db: ImportDatabase, clientOf: (contractId: string)
       const base = { number: invoice.reference ?? invoice.number, client, currency: invoice.currency, ...vat === "client" ? {} : { treatment: vat },
         ...rate ? { quotaMinor: vatMinor, rate } : {} };
       const contractId = invoice.contractId;
-      const push = (document: string, ...sales: VatSale[]) => result.push(...sales.map(sale => ({ sale, document, contractId })));
+      let undated: ManualTaxRow["undated"];
+      const push = (document: string, ...sales: VatSale[]) => result.push(...sales.map(sale => ({ sale, document, contractId, ...undated ? { undated } : {} })));
       push(invoice.id, { ...base, id: `${invoice.id}:${index}`, date: devengo, minor });
       // Corrections of this line: each rectifying invoice on a part (K1c), then the void of what is left.
       const parts = (invoice.rectifications ?? []).flatMap(row => row.lines.filter(line => line.index === index)
@@ -65,8 +73,23 @@ export function manualTaxRows(db: ImportDatabase, clientOf: (contractId: string)
         const reversal = { ...base, minor: `-${correction.minor}`, ...rate ? { quotaMinor: quota === "0" ? "0" : `-${quota}` } : {} };
         const voided = quarterOf(correction.on);
         const sameQuarter = voided.year === issued.year && voided.quarter === issued.quarter;
-        const filed303 = !sameQuarter && filed("303", issued.year, issued.quarter);
-        const filed349 = !sameQuarter && filed("349", issued.year, issued.quarter);
+        // Filed by the day of the correction (review 2 of the K1 audit, 1): a correction made by the filing day is in the
+        // filed form and stays in the original quarter; one made after it goes to its own period. Placed once, it
+        // never moves when the quarter is filed later.
+        // On the filing day itself the order of writing decides: written before the filing, it was in the figures filed.
+        const filedBefore = (model: "303" | "349") => {
+          if (sameQuarter) return false;
+          const filing = filed(model, issued.year, issued.quarter);
+          if (!filing) return false;
+          if (filing.on === null) {
+            undated ??= { model, year: issued.year, quarter: issued.quarter };
+            return true;
+          }
+          return correction.on > filing.on || (correction.on === filing.on && (recorded.get(correction.document) ?? "") >= filing.at);
+        };
+        undated = undefined;
+        const filed303 = filedBefore("303");
+        const filed349 = filedBefore("349");
         const placed = (corrects: boolean) => ({ date: sameQuarter || corrects ? correction.on : devengo,
           ...corrects ? { rectifies: { ...issued, declaredMinor: "0" } } : {} });
         const intraEu = (vat === "client" ? client ? clientTreatment(client).kind : null : vat) === "eu_b2b";

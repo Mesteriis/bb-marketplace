@@ -12,7 +12,7 @@ import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceOriginals } from "../invoices/originals.ts";
 import { openInvoicePrints } from "../invoices/prints.ts";
 import { manualTaxRows } from "../spain-tax/manual-sales.ts";
-import { archiveDeclarations } from "../cashflow/source.ts";
+import { filingDays } from "../spain-tax/filings.ts";
 /** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
 const byNumber = new Intl.Collator("ru", { numeric: true }).compare;
 
@@ -95,8 +95,7 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
 
 /** 303/349 rows of Ledger documents with their document, as the IVA forms place them (spain-tax/manual-sales.ts). */
 function taxRows(db: ImportDatabase) {
-  return manualTaxRows(db, () => null, (model, year, quarter) => archiveDeclarations(db)
-    .some(row => row.model === model && row.year === year && row.quarter === quarter));
+  return manualTaxRows(db, () => null, filingDays(db));
 }
 
 /**
@@ -114,10 +113,12 @@ function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, u
     }
   };
   // Per document: the day of its 303 rows, the base and the quota they carry.
-  const placed = new Map<string, { day: string; base: bigint; quota: bigint }>();
+  const placed = new Map<string, { day: string; base: bigint; quota: bigint; note?: string }>();
   for (const row of taxRows(db)) {
     if (row.contractId !== contractId || row.sale.form === "349") continue;
-    const entry = placed.get(row.document) ?? { day: row.sale.date, base: 0n, quota: 0n };
+    const note = row.undated ? `No consta la fecha de presentación del ${row.undated.model} del ${row.undated.quarter}T ${row.undated.year}: `
+      + "confirmar el trimestre en que se declara esta rectificación." : undefined;
+    const entry = placed.get(row.document) ?? { day: row.sale.date, base: 0n, quota: 0n, ...note ? { note } : {} };
     entry.base += BigInt(row.sale.minor);
     entry.quota += BigInt(row.sale.quotaMinor ?? "0");
     placed.set(row.document, entry);
@@ -140,7 +141,8 @@ function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, u
       const part = placed.get(row.id) ?? { day: row.on, base: 0n, quota: 0n };
       if (!inWindow(part.day)) continue;
       rows.push({ id: row.id, number: row.reference, documentOn: row.on, operationOn: part.day, currency: invoice.currency, minor: row.amountMinor,
-        taxableBaseMinor: part.base.toString(), vatMinor: part.quota.toString(), tax: null, contractRate: null, originals: pdf(row.id) });
+        taxableBaseMinor: part.base.toString(), vatMinor: part.quota.toString(), tax: null, contractRate: null, originals: pdf(row.id),
+        ...part.note ? { note: part.note } : {} });
     }
   }
   return rows.sort((a, b) => a.documentOn.localeCompare(b.documentOn) || byNumber(a.number, b.number));

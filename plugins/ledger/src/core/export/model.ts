@@ -50,6 +50,8 @@ export const issuedInvoice = z.strictObject({
   currency, minor: money, taxableBaseMinor: money.nullable(), vatMinor: money.nullable(),
   tax: taxValue.nullable(), contractRate: exchangeRate.nullable(),
   originals: z.array(exportOriginal),
+  /** A question to the gestoría on this document (review 2 of the K1 audit, 1: a quarter filed without a date). */
+  note: z.string().trim().min(1).max(2000).optional(),
 });
 
 export type ExportOriginal = z.infer<typeof exportOriginal>;

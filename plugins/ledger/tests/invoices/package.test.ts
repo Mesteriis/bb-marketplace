@@ -71,8 +71,14 @@ test("проверка 1: счёт 6 400 € от 05.12.2026 и 100 € от 05.
 });
 
 test("проверка 1, свойство: для любого набора счетов, дат операции и исправлений пакет каждого квартала сходится с 303/349", { timeout: 300_000 }, async t => {
+  // mulberry32: a fixed seed, every bit usable (a plain LCG modulo 2^31 repeats its low bits: n % 4 stuck at 0).
   let seed = 20261206;
-  const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const next = (n: number) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) % n;
+  };
   for (let round = 0; round < 8; round++) await t.test(`раунд ${round}`, async t => {
     const stand = await settlementStand(t, [], "2026-07-01T10:00:00Z");
     const issued: { id: string }[] = [];
