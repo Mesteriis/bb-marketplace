@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { irpfOfYear, reconcile349, reconcileIrpfYear, reconcileVat, type Ambiguity, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Ambiguity, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -144,25 +144,28 @@ export function createBooks(deps: BooksDeps) {
       const years: number[] = [];
       for (let year = Math.min(thisYear, ...bookYears); year <= thisYear; year++) years.push(year);
       const estimates = running.map(row => ({ year: row.period.year, minor: row.minor }));
-      const ambiguous: Ambiguity[] = [];
+      // Each calculation over all its years at once: a year shift counts as an ambiguity only where both its years agree.
+      const collected: Parameters<typeof reconcileIrpfYears>[0][number][] = [];
+      const annuals: Parameters<typeof reconcileIrpfYears>[0][number][] = [];
       for (const year of years) {
         const book = irpfOfYear(lines, year, estimates, today);
         const live = await deps.yearTotals(year);
-        const collected = reconcileIrpfYear(book, live, year, "сбор года модели 130", shifts);
-        differences.push(...collected.differences);
-        ambiguous.push(...collected.ambiguous);
+        collected.push({ year, book, calc: live });
         const annual = await deps.annual(year);
         // Model 100 is compared only for a year it counts (in January it may still count the last one).
-        if (annual.comparable) {
-          const model = reconcileIrpfYear(book, annual, year, "модель 100", shifts, annual.closedOn ? { on: annual.closedOn, live } : null);
-          differences.push(...model.differences);
-          ambiguous.push(...model.ambiguous);
-        }
+        if (annual.comparable) annuals.push({ year, book, calc: annual, closed: annual.closedOn ? { on: annual.closedOn, live } : null });
+      }
+      const ambiguous: Ambiguity[] = [];
+      for (const [rows, source] of [[collected, "сбор года модели 130"], [annuals, "модель 100"]] as const) {
+        const result = reconcileIrpfYears(rows, source, shifts);
+        differences.push(...result.differences);
+        ambiguous.push(...result.ambiguous);
       }
       const outside = lines.filter(line => line.outside && line.foreign).map(line => ({ document: line.document, title: line.title, period: line.period,
         currency: line.foreign!.currency, minor: line.foreign!.minor }));
-      // One line per document: the same one may explain both calculations and both its years.
-      const unique = [...new Map(ambiguous.map(row => [row.document, row])).values()];
+      // One line per document: the same one may explain both calculations and both its years. The collection of 130 compares
+      // every year, model 100 only a year it counts: the first line (130, what both years say) stays.
+      const unique = ambiguous.filter((row, index) => ambiguous.findIndex(other => other.document === row.document) === index);
       return { ok: guard.ok && differences.every(row => row.explained !== null), check: guard, differences, outside, ambiguous: unique };
     },
     async export(input: { year: number; book: Exclude<BookKind, "provisions"> | "provisions" }) {

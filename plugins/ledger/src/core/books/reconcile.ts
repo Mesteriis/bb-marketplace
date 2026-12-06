@@ -169,24 +169,58 @@ export function reconcileIrpf(book: { incomeMinor: string; expensesMinor: string
 
 /** A document counted in different years by the books and the calculation, where the norm reads both ways. */
 export type Ambiguity = { document: string; number: string; title: string; bookYear: number; calcYear: number; minor: string; text: string };
-const ambiguityText = (shift: YearShift) => shift.kind === "correction"
-  ? `Исправление счёта: книга — в году исправления (${shift.bookYear}), расчёт — в году счёта (${shift.calcYear}). Ошибка относится к году операции, скидка, данная позже, — к году, когда дана (ст. 80.Dos LIVA; NRV 14ª PGC): вопрос бухгалтеру.`
-  : `Счёт подан поздно: книга — в году операции (${shift.bookYear}), расчёт — в году периода IVA, куда его поставило размещение (${shift.calcYear}). По ст. 14.1.a LIRPF доход — по дате операции; вопрос бухгалтеру.`;
+const ambiguityText = (shift: YearShift, twice: boolean) => {
+  // The calculation counts it in the book's year too (its compared year agrees without the move): said as its defect.
+  const counted = twice ? `расчёт считает его дважды — в ${shift.bookYear} и ещё раз в ${shift.calcYear} (дефект расчёта по начислению, исправляется отдельно)` : null;
+  return shift.kind === "correction"
+    ? `Исправление счёта: книга — в году исправления (${shift.bookYear}), ${counted ?? `расчёт — в году счёта (${shift.calcYear})`}. Ошибка относится к году операции, скидка, данная позже, — к году, когда дана (ст. 80.Dos LIVA; NRV 14ª PGC): вопрос бухгалтеру.`
+    : `Счёт подан поздно: книга — в году операции (${shift.bookYear}), ${counted ?? `расчёт — в году периода IVA, куда его поставило размещение (${shift.calcYear})`}. По ст. 14.1.a LIRPF доход — по дате операции; вопрос бухгалтеру.`;
+};
+
+/** The shifts touching a year whose move makes the books' income equal the calculation's — the fewest of them; `null` — none. */
+function movesOf(year: number, bookIncome: bigint, calcIncome: bigint, own: readonly YearShift[]): YearShift[] | null {
+  const delta = (shift: YearShift) => (shift.calcYear === year ? BigInt(shift.minor) : 0n) - (shift.bookYear === year ? BigInt(shift.minor) : 0n);
+  // A year holds a handful of such documents; beyond 12 the search is not tried and the difference stays red.
+  if (own.length > 12) return null;
+  let best: YearShift[] | null = null;
+  for (let mask = 1; mask < 1 << own.length; mask++) {
+    const picked = own.filter((_, index) => mask & (1 << index));
+    if (best && picked.length >= best.length) continue;
+    if (bookIncome + picked.reduce((sum, shift) => sum + delta(shift), 0n) === calcIncome) best = picked;
+  }
+  return best;
+}
 
 /**
- * The IRPF of a year where the books and the calculation may place some documents in different years (devengo): when the
- * books with those documents moved to the calculation's years equal the calculation exactly, the difference is not a
- * discrepancy but an ambiguity of the norm — named with its documents and amounts, apart, never red. Otherwise as usual.
+ * The IRPF of the years where the books and the calculation may place some documents in different years (devengo: a
+ * correction in the next year, a late import). Where the books' income with some of those documents moved to the
+ * calculation's year equals the calculation's exactly, the income difference is an ambiguity of the norm — named with its
+ * documents and amounts, apart, never red (review 2 of K2a, 4). A document the calculation counts in both years (moved in
+ * its calculation's year, while its book's year, compared and settled, agrees without the move) is named as the
+ * calculation's defect.
+ * Costs are compared as usual.
  */
-export function reconcileIrpfYear(book: { incomeMinor: string; expensesMinor: string }, calc: { incomeMinor: string; expensesMinor: string }, year: number,
-  source: string, shifts: readonly YearShift[], closed: Parameters<typeof reconcileIrpf>[4] = null) {
-  const differences = reconcileIrpf(book, calc, year, source, closed);
-  const own = shifts.filter(shift => shift.bookYear === year || shift.calcYear === year);
-  if (!differences.some(row => row.explained === null) || !own.length) return { differences, ambiguous: [] as Ambiguity[] };
-  const moved = own.reduce((sum, shift) => sum + (shift.calcYear === year ? BigInt(shift.minor) : 0n) - (shift.bookYear === year ? BigInt(shift.minor) : 0n), 0n);
-  const alternative = { ...book, incomeMinor: (BigInt(book.incomeMinor) + moved).toString() };
-  if (reconcileIrpf(alternative, calc, year, source, closed).some(row => row.explained === null)) return { differences, ambiguous: [] as Ambiguity[] };
-  return { differences: differences.filter(row => row.explained !== null && !row.title.startsWith("доход")),
-    ambiguous: own.map(shift => ({ document: shift.document, number: shift.number, title: shift.title, bookYear: shift.bookYear, calcYear: shift.calcYear, minor: shift.minor,
-      text: ambiguityText(shift) })) };
+export function reconcileIrpfYears(rows: readonly { year: number; book: { incomeMinor: string; expensesMinor: string }; calc: { incomeMinor: string; expensesMinor: string };
+  closed?: Parameters<typeof reconcileIrpf>[4] }[], source: string, shifts: readonly YearShift[]) {
+  const differences: Difference[] = [];
+  const used = new Map<number, { moves: YearShift[]; settled: boolean }>();
+  for (const row of rows) {
+    const plain = reconcileIrpf(row.book, row.calc, row.year, source, row.closed ?? null);
+    const open = plain.some(item => item.explained === null && item.title.startsWith("доход"));
+    const moves = open ? movesOf(row.year, BigInt(row.book.incomeMinor), BigInt(row.calc.incomeMinor), shifts.filter(shift => shift.bookYear === row.year || shift.calcYear === row.year)) : null;
+    // A year whose income is settled — equal, or equal with its moves — can say a document was not moved in it.
+    used.set(row.year, { moves: moves ?? [], settled: !open || moves !== null });
+    differences.push(...moves ? plain.filter(item => !item.title.startsWith("доход")) : plain);
+  }
+  const ambiguous: Ambiguity[] = [];
+  for (const { moves } of used.values()) {
+    for (const shift of moves) {
+      if (ambiguous.some(item => item.document === shift.document && item.calcYear === shift.calcYear)) continue;
+      const own = used.get(shift.bookYear);
+      const twice = Boolean(own?.settled && !own.moves.includes(shift));
+      ambiguous.push({ document: shift.document, number: shift.number, title: shift.title, bookYear: shift.bookYear, calcYear: shift.calcYear, minor: shift.minor,
+        text: ambiguityText(shift, twice) });
+    }
+  }
+  return { differences, ambiguous };
 }

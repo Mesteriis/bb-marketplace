@@ -82,11 +82,15 @@ export function buildBooks(sources: BookSources) {
   // calculation may count it in different years: that is said, never chosen silently (shifts).
   const shifts: YearShift[] = [];
   for (const sale of sources.sales) {
-    const placedYear = Number((sale.placed.date303 ?? sale.date).slice(0, 4));
+    // The calculation counts it by devengo in the year of each row placement gives it — 303's date and the 349 period (a
+    // document held by a provisional 303 has the 349 row only); the books, in the year of the operation.
     const ownYear = Number(sale.date.slice(0, 4));
-    if (sale.currency === "EUR" && placedYear !== ownYear && criterion(sale.date) === "accrual" && sources.criteria.get(placedYear) === "accrual") {
-      shifts.push({ document: sale.key, number: sale.number, title: sale.client?.name ?? `Счёт № ${sale.number}`, bookYear: ownYear, calcYear: placedYear,
-        minor: sale.baseMinor, kind: sale.origin ? "correction" : "late" });
+    const calcYears = new Set([...sale.placed.date303 ? [Number(sale.placed.date303.slice(0, 4))] : [], ...sale.placed.in349 ? [sale.placed.in349.period.year] : []]);
+    for (const calcYear of calcYears) {
+      if (sale.currency === "EUR" && calcYear !== ownYear && criterion(sale.date) === "accrual" && sources.criteria.get(calcYear) === "accrual") {
+        shifts.push({ document: sale.key, number: sale.number, title: sale.client?.name ?? `Счёт № ${sale.number}`, bookYear: ownYear, calcYear,
+          minor: sale.baseMinor, kind: sale.origin ? "correction" : "late" });
+      }
     }
     const accrual = sale.currency === "EUR" && criterion(sale.date) === "accrual";
     lines.push(saleLine(sale, accrual ? { minor: sale.baseMinor, date: sale.date,
