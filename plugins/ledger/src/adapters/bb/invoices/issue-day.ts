@@ -48,7 +48,11 @@ export function requireOperationDay(db: ImportDatabase, operationOn: string | nu
   const quarter = Math.floor((Number(operationOn.slice(5, 7)) - 1) / 3) + 1;
   const filed = filedModels(db, year, quarter);
   if (filed.length) {
-    throw new SettlementError("invalid", `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} подан (${filed.join(" и ")}): дата операции `
-      + `${dayText(operationOn)} в поданном периоде — счёт за неё оформляется исправлением поданной декларации, Ledger его не выпускает.`);
+    // The invoice must be issued (RD 1619/2012) — not by Ledger into a filed period; the refusal says how it gets counted
+    // (review 7 of the K1 audit, 5): issued in MacTower and brought in, it goes to that period's rectificativa.
+    const period = `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}`;
+    throw new SettlementError("invalid", `${period} подан (${filed.join(" и ")}): дата операции ${dayText(operationOn)} в поданном периоде. `
+      + "Счёт за неё выставить нужно (RD 1619/2012), но Ledger не выпускает его в поданный период: выставьте его в MacTower и внесите через «Перенос MacTower» — "
+      + `он пойдёт в autoliquidación rectificativa за ${period} (обязательство в бюджете; «Налоги Испании» → «Исправление поданных деклараций», запись «подана»).`);
   }
 }

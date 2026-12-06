@@ -225,5 +225,5 @@ test("налоговый аудит 20: дата операции в подан�
   const filed = await call("invoices.createDraft", { requestId: randomUUID(), fields: { ...fields, operationOn: "2026-09-30" } });
   const id = filed.id.slice("manual:".length);
   await assert.rejects(call("invoices.previewIssue", { id }), { code: "invalid",
-    message: "III квартал 2026 подан (303): дата операции 30.09.2026 в поданном периоде — счёт за неё оформляется исправлением поданной декларации, Ledger его не выпускает." });
+    message: "III квартал 2026 подан (303): дата операции 30.09.2026 в поданном периоде. Счёт за неё выставить нужно (RD 1619/2012), но Ledger не выпускает его в поданный период: выставьте его в MacTower и внесите через «Перенос MacTower» — он пойдёт в autoliquidación rectificativa за III квартал 2026 (обязательство в бюджете; «Налоги Испании» → «Исправление поданных деклараций», запись «подана»)." });
 });
