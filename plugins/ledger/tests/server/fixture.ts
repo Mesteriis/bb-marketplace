@@ -3,26 +3,20 @@ import { createHash } from "node:crypto";
 import type { TestContext } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin from "../../server.ts";
+import { isolatePluginEnv, type PluginEnvName } from "../support/plugin-env.ts";
 
 const credential = "A".repeat(43);
 
-export async function setup(t: TestContext, dataDir?: string, configPath?: string, beforeStart?: (bb: ReturnType<typeof createFakePluginHost>["bb"]) => void) {
-  const previous = process.env.LEDGER_OWNER_VERIFIER_SHA256;
-  const config = process.env.LEDGER_AUTONAME_CONFIG;
-  if (configPath === undefined) delete process.env.LEDGER_AUTONAME_CONFIG;
-  else process.env.LEDGER_AUTONAME_CONFIG = configPath;
-  process.env.LEDGER_OWNER_VERIFIER_SHA256 = createHash("sha256").update(credential).digest("hex");
+export async function setup(t: TestContext, dataDir?: string, configPath?: string, beforeStart?: (bb: ReturnType<typeof createFakePluginHost>["bb"]) => void,
+  /** More of the plugin's environment for this stand (LEDGER_GITHUB_BACKUP…); everything else of it is cleared. */
+  env: Partial<Record<PluginEnvName, string>> = {}) {
+  // The plugin's own environment only (never the live plugin's from the shell), for the whole test.
+  t.after(isolatePluginEnv({ LEDGER_OWNER_VERIFIER_SHA256: createHash("sha256").update(credential).digest("hex"),
+    ...configPath === undefined ? {} : { LEDGER_AUTONAME_CONFIG: configPath }, ...env }));
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger", dataDir });
   t.after(() => harness.lifecycle.dispose());
-  try {
-    beforeStart?.(bb);
-    await plugin(bb);
-  } finally {
-    if (config === undefined) delete process.env.LEDGER_AUTONAME_CONFIG;
-    else process.env.LEDGER_AUTONAME_CONFIG = config;
-    if (previous === undefined) delete process.env.LEDGER_OWNER_VERIFIER_SHA256;
-    else process.env.LEDGER_OWNER_VERIFIER_SHA256 = previous;
-  }
+  beforeStart?.(bb);
+  await plugin(bb);
   const post = (path: string, value: string) => harness.behavior.fetchHttp("POST", path, {
     headers: { authorization: `Bearer ${value}`, "content-type": "application/json" }, body: "{}",
   });

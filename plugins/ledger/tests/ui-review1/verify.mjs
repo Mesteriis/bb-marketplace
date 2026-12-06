@@ -219,10 +219,8 @@ test("налоги Испании: счёт, не вошедший в подан
 
 test("резервные копии: сбой ночной копии показывает причину словами", { timeout: 120_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:00:00Z") });
-  const previous = process.env.LEDGER_GITHUB_BACKUP;
-  process.env.LEDGER_GITHUB_BACKUP = "1";
-  t.after(() => { if (previous === undefined) delete process.env.LEDGER_GITHUB_BACKUP; else process.env.LEDGER_GITHUB_BACKUP = previous; });
-  const host = await setup(t);
+  // The GitHub copy on; its CLI is the stand's missing one (tests/support/plugin-env.ts), never the real gh.
+  const host = await setup(t, undefined, undefined, undefined, { LEDGER_GITHUB_BACKUP: "1" });
   await host.bb.storage.kv.set("github-backup-history", [{ id: "8d3f1c2e-4b5a-4c6d-8e7f-9a0b1c2d3e4f", startedAt: "2026-12-15T03:00:00.000Z",
     status: "upload_failed", reason: { code: "too_large", sizeBytes: 67108865 } }]);
   const { body, go, errors } = await enter(t, host, "2026-12-15T10:00:00Z");

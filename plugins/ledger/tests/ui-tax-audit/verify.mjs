@@ -150,10 +150,8 @@ test("Налоги Испании → «Чего Ledger не считает»: �
 
 test("Резервные копии: копия — выпуск GitHub; правило хранения по UTC; сбой очистки виден; прежняя запись с коммитом — как раньше", { timeout: 120_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:00:00Z") });
-  const previous = process.env.LEDGER_GITHUB_BACKUP;
-  process.env.LEDGER_GITHUB_BACKUP = "1";
-  t.after(() => { if (previous === undefined) delete process.env.LEDGER_GITHUB_BACKUP; else process.env.LEDGER_GITHUB_BACKUP = previous; });
-  const host = await setup(t);
+  // The GitHub copy on; its CLI is the stand's missing one (tests/support/plugin-env.ts), never the real gh.
+  const host = await setup(t, undefined, undefined, undefined, { LEDGER_GITHUB_BACKUP: "1" });
   const tag = "ledger-auto-20261215T030000Z-0b0c7a51-8a39-4c71-9d0b-3b7b4f3f9a01";
   await host.bb.storage.kv.set("github-backup-history", [
     { id: "0b0c7a51-8a39-4c71-9d0b-3b7b4f3f9a01", startedAt: "2026-12-15T03:00:00.000Z", status: "uploaded", release: { tag, sizeBytes: 8192 },

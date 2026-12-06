@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { statementPdf } from "./statement-fixture.ts";
 import { encryptedPdf } from "./pdf-fixture.ts";
+import { isolatePluginEnv } from "../support/plugin-env.ts";
 
 test("собранный dist без unpdf в node_modules разбирает справку и отказывает PDF под паролем", async t => {
   const directory = await mkdtemp(join(tmpdir(), "ledger-dist-"));
@@ -22,7 +23,7 @@ test("собранный dist без unpdf в node_modules разбирает с
   await symlink(sdk, join(directory, "node_modules", "@get-bb", "plugin-sdk"));
   assert.deepEqual((await readdir(directory)).sort(), ["dist", "node_modules"]);
   assert.deepEqual(await readdir(join(directory, "node_modules")), ["@get-bb"]);
-  process.env.LEDGER_OWNER_VERIFIER_SHA256 = createHash("sha256").update("A".repeat(43)).digest("hex");
+  t.after(isolatePluginEnv({ LEDGER_OWNER_VERIFIER_SHA256: createHash("sha256").update("A".repeat(43)).digest("hex") }));
   const { default: plugin } = await import(pathToFileURL(join(directory, "dist", "server.js")).href);
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger", dataDir: directory });
   t.after(() => harness.lifecycle.dispose());

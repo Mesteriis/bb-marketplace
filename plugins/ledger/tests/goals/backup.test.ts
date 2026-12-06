@@ -8,6 +8,7 @@ import type { GoalsListView } from "../../src/core/goals/contract.ts";
 import type { AnnualView } from "../../src/core/irpf/contract.ts";
 import plugin from "../../server.ts";
 import { setup } from "../server/fixture.ts";
+import { isolatePluginEnv } from "../support/plugin-env.ts";
 
 // Captured with the snapshot code of 8efa84d1 from a synthetic profile: a personal BBVA account (EUR) with a balance of
 // 5 000,00 € on 01.12.2026, a debit of 45,00 € without a category, a grocery limit of 400 € from November and IRPF settings of 2026
@@ -71,7 +72,7 @@ test("миграция: база 8efa84d1 (без таблиц целей и а�
   const db = bb.storage.database();
   // The tables of 8efa84d1: drop what F2 added.
   db.exec("DROP TABLE ledger_goals; DROP TABLE ledger_goals_journal; DROP TABLE ledger_family_status");
-  process.env.LEDGER_OWNER_VERIFIER_SHA256 = createHash("sha256").update("A".repeat(43)).digest("hex");
+  const end = isolatePluginEnv({ LEDGER_OWNER_VERIFIER_SHA256: createHash("sha256").update("A".repeat(43)).digest("hex") });
   let next: typeof bb | undefined;
   let replaced;
   try {
@@ -80,7 +81,7 @@ test("миграция: база 8efa84d1 (без таблиц целей и а�
       await plugin(host);
     });
   } finally {
-    delete process.env.LEDGER_OWNER_VERIFIER_SHA256;
+    end();
   }
   const response = await replaced.harness.behavior.fetchHttp("POST", "/owner/unlock", {
     headers: { authorization: `Bearer ${"A".repeat(43)}`, "content-type": "application/json" }, body: "{}" });

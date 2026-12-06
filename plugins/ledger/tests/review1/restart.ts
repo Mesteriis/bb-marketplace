@@ -1,6 +1,7 @@
 // Restarting the plugin on the same host and database: what an update to this version does on the owner's BB.
 import { createHash } from "node:crypto";
 import plugin from "../../server.ts";
+import { isolatePluginEnv } from "../support/plugin-env.ts";
 
 type Harness = { behavior: { fetchHttp: Function; callRpc: Function }; lifecycle: { reload: Function } };
 export async function connect(harness: Harness, bb: { storage: { database(): any } }) {
@@ -11,10 +12,14 @@ export async function connect(harness: Harness, bb: { storage: { database(): any
     call: <T = any>(method: string, input: object = {}) => harness.behavior.callRpc(method, { token, ...input }) as Promise<T> };
 }
 export async function restart(harness: Harness) {
-  process.env.LEDGER_OWNER_VERIFIER_SHA256 = createHash("sha256").update("A".repeat(43)).digest("hex");
+  const end = isolatePluginEnv({ LEDGER_OWNER_VERIFIER_SHA256: createHash("sha256").update("A".repeat(43)).digest("hex") });
   let next: any;
-  const replaced = await harness.lifecycle.reload(async (host: any) => { next = host; await plugin(host); });
-  return connect(replaced.harness, next);
+  try {
+    const replaced = await harness.lifecycle.reload(async (host: any) => { next = host; await plugin(host); });
+    return connect(replaced.harness, next);
+  } finally {
+    end();
+  }
 }
 /** Lets the start-up work (the fixing of periods filed before) finish. */
 export async function settle(db: { prepare(sql: string): { get(): unknown } }, table: string) {
