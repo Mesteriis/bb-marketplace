@@ -122,6 +122,30 @@ test("a folder swapped for a link out of the worktree after the check: refused, 
   } finally { f.done(); }
 });
 
+test("a folder swapped out and back around the creation: nothing is written outside and nothing foreign is deleted", async () => {
+  const f = fixture();
+  try {
+    f.make();
+    const outside = join(f.base, "outside");
+    mkdirSync(outside);
+    mkdirSync(join(f.source, "conf"));
+    writeFileSync(join(f.source, "conf", "app.env"), secret);
+    const conf = join(f.target, "conf");
+    const away = async (destination: string) => { if (destination === conf) { rmSync(conf, {recursive: true, force: true}); symlinkSync(outside, conf); } };
+    const back = async (destination: string) => {
+      if (destination !== conf) return;
+      rmSync(conf, {force: true});
+      mkdirSync(conf);
+      writeFileSync(join(conf, "app.env"), "decoy");
+    };
+    const report = await f.go(f.setup({copy: ["conf/app.env"]}), {beforeCreate: away, afterCreate: back});
+    assert.deepEqual(report.copy.map(row => [row.path, row.status, row.code]), [["conf/app.env", "rejected", "DESTINATION_LINK"]]);
+    const leaked = join(outside, "app.env");
+    assert.equal(existsSync(leaked) ? readFileSync(leaked, "utf8") : "", "");
+    assert.equal(readFileSync(join(conf, "app.env"), "utf8"), "decoy");
+  } finally { f.done(); }
+});
+
 test("a dangling link at the destination is not followed", async () => {
   const f = fixture();
   try {
