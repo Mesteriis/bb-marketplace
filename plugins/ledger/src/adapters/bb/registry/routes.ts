@@ -39,7 +39,8 @@ export const registryRpcContract = defineRpcContract({
 // Resolve only from trusted host policy. The SDK client caller has no user identity.
 export type ResolveRegistryActor = (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
 
-export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveRegistryActor) {
+/** `added` — after a record is added through `registry.add` (the contract review queues a signed file's assessment). */
+export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveRegistryActor, hooks: { added?(record: z.infer<typeof registryRecord>): void } = {}) {
   const storage = bb.storage.database();
   const db: ImportDatabase = {
     exec: sql => storage.exec(sql),
@@ -77,7 +78,16 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
   }
 
   bb.rpc.register(registryRpcContract, {
-    "registry.add": (input, context) => run(context, actor => registry.add(actor, input)),
+    "registry.add": (input, context) => run(context, actor => {
+      const record = registry.add(actor, input);
+      // The record stands whatever the hook does: a failure there is the hook's own (the review says it in its journal).
+      try {
+        hooks.added?.(record);
+      } catch {
+        // nothing: the registry's answer is the record
+      }
+      return record;
+    }),
     "registry.update": (input, context) => run(context, actor =>
       "record" in input ? registry.update(actor, input.record, input.expected) : registry.update(actor, input)),
     "registry.closeRate": (input, context) => run(context, actor => registry.closeRate(actor, input)),

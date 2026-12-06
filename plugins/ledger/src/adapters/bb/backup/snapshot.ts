@@ -25,6 +25,7 @@ import { filedPeriodsTables, verifyFiledPeriodRows } from "../spain-tax/filed-pe
 import { journalFieldsTables, redactJournals } from "../registry/journal-privacy.ts";
 import { taxLinksTables, verifyTaxLinkRows } from "../taxes/links.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
+import { contractReviewTables, verifyContractReviewRows } from "../contract-review/schema.ts";
 import { invoiceNumberingTables, invoicePartiesTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
 import { fixMissingParties } from "../invoices/parties.ts";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
@@ -88,7 +89,10 @@ const beforeK1 = [...beforeTaxLinks, ...taxLinksTables] as const;
 // «Учётное ядро» K1 (manual invoices, payments over invoices, the settlements register), K1b (series codes, documents
 // at an invoice) and the parties fixed for invoices not issued by the new path came on their branch, merged after the
 // installed version's audit fixes (b38d3f11): a copy of that branch's c78f004f is restored by column names (history.ts).
-const tables = [...beforeK1, ...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables] as const;
+const beforeContractReview = [...beforeK1, ...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables] as const;
+// «Юридическая оценка договора» (settings, profiles, masked texts, runs, assessments with verdicts and the owner's decisions,
+// journal) came after 914ec73d.
+const tables = [...beforeContractReview, ...contractReviewTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -132,7 +136,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -217,6 +221,7 @@ function verify(db: ImportDatabase) {
   verifyFiledPeriodRows(db);
   verifyTaxLinkRows(db);
   verifyRadarRows(db);
+  verifyContractReviewRows(db);
   verifyInvoiceRows(db);
   verifySettlementRows(db);
   verifyAccountRows(db, row => {
@@ -347,7 +352,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           filedPeriodsTables.some(table => table === row.tbl_name) || journalFieldsTables.some(table => table === row.tbl_name) ||
           taxLinksTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
           invoiceNumberingTables.some(table => table === row.tbl_name) || invoicePartiesTables.some(table => table === row.tbl_name) ||
-          settlementTables.some(table => table === row.tbl_name) ||
+          settlementTables.some(table => table === row.tbl_name) || contractReviewTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

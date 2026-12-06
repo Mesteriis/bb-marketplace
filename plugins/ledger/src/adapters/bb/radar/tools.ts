@@ -5,14 +5,12 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { findingsTool, findingsToolSchema, verdictsTool, verdictsToolSchema } from "../../../core/radar/contract.ts";
 import type { AgentToolSelection } from "../composition/agent-tools.ts";
-import type { RadarRunner, ToolAnswer } from "./runner.ts";
+import { metadataRole, toolResult } from "../agent-run/spawn.ts";
+import type { RadarRunner } from "./runner.ts";
 
-const answer = ({ ok, text }: ToolAnswer) => ok ? text : { isError: true, content: [{ type: "text" as const, text }] };
+const answer = toolResult;
 /** The role a thread was spawned for (its plugin metadata — untrusted, it only decides which tool is offered). */
-export const roleOf = (metadata: { readonly [key: string]: unknown }) => {
-  const radar = metadata.radar;
-  return radar && typeof radar === "object" && "role" in radar ? (radar as { role: unknown }).role : null;
-};
+export const roleOf = (metadata: { readonly [key: string]: unknown }) => metadataRole(metadata, "radar");
 
 export function registerRadarTools(bb: BbPluginApi, runner: RadarRunner, selection: AgentToolSelection) {
   bb.agents.registerTool({

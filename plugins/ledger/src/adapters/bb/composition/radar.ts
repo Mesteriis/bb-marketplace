@@ -24,6 +24,7 @@ import { hideEarlierThreads, spawnVisibility, type VisibilityUpdate } from "../r
 import { radarHeader } from "../../../core/radar/summary.ts";
 import { madridDay } from "../../../core/radar/schedule.ts";
 import type { AgentToolSelection } from "./agent-tools.ts";
+import { spawnAgentThread } from "../agent-run/spawn.ts";
 
 /** Every hour; the run itself starts on the day and hour of the settings (Madrid). */
 export const radarWatchSchedule = "0 * * * *";
@@ -44,18 +45,12 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
       await bb.sdk.threads.stop({ threadId });
     },
     async spawn(request) {
-      const thread = await bb.sdk.threads.spawn({
-        projectId: request.projectId, providerId: request.providerId, model: request.model, prompt: request.prompt, title: request.title,
-        environment: { type: "project-default" }, pluginMetadata: { radar: { role: request.role, requestId: request.requestId } },
-        // Hidden from BB's list unless «show the threads» is on: the owner reads the radar in Ledger.
-        visibility: spawnVisibility(store),
-        // Without a provenance the server drops the provider and model and takes the project's defaults.
-        executionInputSources: { providerId: "explicit", model: "explicit" },
-        // A subthread of the main chat for history; its outcomes never wake the main chat, and it keeps its own lifecycle
-        // (a lifecycle owner would stop a running search whenever the owner stops the main chat's turn).
-        ...request.parentThreadId ? { parentThreadId: request.parentThreadId, parentNotifications: "off" as const } : {},
-      });
-      return { threadId: thread.id };
+      // Hidden from BB's list unless «show the threads» is on: the owner reads the radar in Ledger. A subthread of the main
+      // chat for history; its outcomes never wake the main chat, and it keeps its own lifecycle (a lifecycle owner would
+      // stop a running search whenever the owner stops the main chat's turn).
+      return spawnAgentThread(bb.sdk, { projectId: request.projectId, providerId: request.providerId, model: request.model, prompt: request.prompt,
+        title: request.title, hidden: spawnVisibility(store) === "hidden", pluginMetadata: { radar: { role: request.role, requestId: request.requestId } },
+        parentThreadId: request.parentThreadId });
     },
     parent: (note: (text: string) => void) => main.parent(note),
     settled: () => void main.announce(),
