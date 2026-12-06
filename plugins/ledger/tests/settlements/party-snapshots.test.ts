@@ -100,3 +100,30 @@ test("проверка 3: копия 3e82031c восстанавливается
   assert.deepEqual([...new Set(invoices.map((row: any) => JSON.stringify(row.partiesFixed)))], [JSON.stringify({ on: "2026-12-05", source: "upgrade" })]);
   assert.equal(fixMissingParties(db, "2026-12-06"), 0);
 });
+
+test("проверка 2, 2: договор с «:» в id (a:b) — счёт прежнего пути находит свой снимок, ложного предупреждения в поданном квартале нет", async t => {
+  const stand = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  const { call, bb } = stand;
+  const db = bb.storage.database() as unknown as ImportDatabase;
+  db.exec("DELETE FROM ledger_invoice_series");
+  const { id: account } = await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current",
+    currencies: ["EUR"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  await call("registry.add", { kind: "contract", id: "a:b", clientId: "client", reference: "Договор a:b", conversion: { kind: "none" } });
+  await call("registry.setSettlement", { clientId: "client", contractId: "a:b", contour: "autonomo", currency: "EUR", accountId: account });
+  for (const row of [
+    { kind: "contractVersion", id: "ab-v1", contractId: "a:b", version: 1, startsOn: "2026-10-01", source: "Синтетические условия" },
+    { kind: "project", id: "proj", clientId: "client", name: "Синтетический проект" },
+    { kind: "rate", id: "rate", contractId: "a:b", projectId: "proj", minor: "4500", currency: "EUR", unit: "hour",
+      source: "Синтетическая ставка", startsOn: "2026-10-01", endsBefore: null },
+  ]) await call("registry.add", row);
+  createTimeStore(db).insert({ id: "w1", source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: "proj", contractId: "a:b", taskId: "task", jira: null }, startedAt: "2026-10-12T08:00:00Z", seconds: 3600, comment: "" });
+  const preview = await call("billing.preview", { contractId: "a:b", month: "2026-10", compensations: [] });
+  const saved = await call("billing.close", { contractId: "a:b", month: "2026-10", compensations: [], expectedVersion: 0, expectedDigest: preview.digest });
+  await call("billing.attach", { contractId: "a:b", month: "2026-10", version: saved.version, kind: "issued", name: "46.pdf", number: "46",
+    issuedOn: "2026-11-02", channel: "Makosh Ledger", reference: "REF-46", contentBase64: pdf });
+  await file(call, 2026, 4, "349");
+  const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(fourth.form349.rows.map((row: any) => row.baseMinor), ["4500"]);
+  assert.deepEqual(fourth.issues.filter((issue: string) => issue.startsWith("Квартал счёта")), []);
+});

@@ -59,15 +59,6 @@ const lastDay = (month: string) => {
   return new Date(Date.UTC(year, index, 0)).toISOString().slice(0, 10);
 };
 
-/** The catalog's id of a sale: `ledger:` a month's invoice, `imported:` a carried-over one, `manual:` a line of a Ledger invoice. */
-function catalogIdOf(saleId: string) {
-  const parts = saleId.split(":");
-  // A Ledger invoice's sale is `manual:<id>:<line>…`: the line and the correction come after its id.
-  if (parts[0] === "manual") return `manual:${parts[1]}`;
-  if (parts.length === 3 && /^\d{4}-\d{2}$/u.test(parts[1])) return `ledger:${saleId}`;
-  return `imported:${saleId}`;
-}
-
 export function createSpainTax(deps: SpainTaxDeps) {
   const { db, store } = deps;
 
@@ -90,6 +81,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const clientAt = (invoiceId: string, contractId: string) => fixed.get(invoiceId)?.client ?? clientOf(contractId);
     const result: VatSale[] = [];
     const problems: string[] = [];
+    // The catalog's id of each sale, set where the sale is made (review 2 of the K1 audit, 2): never parsed back from the
+    // sale's id, which a «:» in a contract's id would split wrong.
+    const catalogIds = new Map<string, string>();
     if (tableExists(db, "ledger_billing_documents")) {
       const seen = new Set<string>();
       for (const row of db.prepare(`SELECT contract_id, month, version, body FROM ledger_billing_documents
@@ -111,6 +105,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
           problems.push(`Счёт за ${key.month} по договору ${key.contractId}: нет суммы или даты выпуска.`);
           continue;
         }
+        catalogIds.set(id, `ledger:${id}`);
         result.push({ id, number: text(body.number) ?? id, date: issuedOn, client: clientAt(`ledger:${id}`, key.contractId), currency: total.currency, minor: total.minor });
       }
     }
@@ -119,6 +114,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
         if (!contract.archive) continue;
         for (const row of db.prepare("SELECT year, number, period, currency, minor FROM imported_invoices WHERE archive=? ORDER BY year, number")
           .all(contract.archive)) {
+          catalogIds.set(`${contract.archive}:${row.year}:${row.number}`, `imported:${contract.archive}:${row.year}:${row.number}`);
           result.push({ id: `${contract.archive}:${row.year}:${row.number}`, number: String(row.number), date: lastDay(String(row.period)),
             client: clientAt(`imported:${contract.archive}:${row.year}:${row.number}`, contractId), currency: String(row.currency), minor: String(row.minor) });
         }
@@ -128,7 +124,12 @@ export function createSpainTax(deps: SpainTaxDeps) {
     // per model by the day of the filing (review 2 of the K1 audit, 1).
     const filed = filingDays(db);
     const manual = manualTaxRows(db, clientOf, filed);
-    result.push(...manual.map(row => row.sale));
+    for (const row of manual) {
+      // A Ledger invoice's sales are `<catalog id>:<line>…`; its own id is the invoice's (a correction's document is another).
+      catalogIds.set(row.sale.id, row.document.startsWith("manual:") ? row.document : `manual:${row.sale.id.split(":")[1]}`);
+      result.push(row.sale);
+    }
+    const catalogIdOf = (saleId: string) => catalogIds.get(saleId) ?? saleId;
     // A quarter filed without a date: said in it and in the quarter its corrections went to.
     const quarterNotes: { year: number; quarter: number; text: string }[] = [];
     for (const row of manual) {
