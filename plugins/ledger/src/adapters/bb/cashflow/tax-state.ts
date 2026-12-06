@@ -33,7 +33,9 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
   const target = targetYear(input.today);
   const plain = { today: input.today, operations: input.operations, subscriptions: new Map(input.subscriptions.map(row => [row.id, row])),
     archivePayments: input.archivePayments, archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions,
-    advanceRates: input.advanceRates };
+    advanceRates: input.advanceRates,
+    // The owner's facts of the year count the 130 the same way as the target does (criterion of imputation, casillas 06, 13).
+    ...input.incomeRecognition ? { incomeRecognition: input.incomeRecognition } : {}, ...input.advanceFacts ? { advanceFacts: input.advanceFacts } : {} };
   const obligations: TaxObligationView[] = advanceObligations(plain).map(row => ({ ...row, note: null,
     labels: [`Модель 130 · ${romanQuarter[row.quarter! - 1]} квартал${row.year === target ? "" : ` ${row.year}`}`] }));
   const open = deps.vatQuarters?.(input) ?? [];
