@@ -151,15 +151,21 @@ function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, u
     }
   };
   // Per document: the day of its 303 rows, the base and the quota they carry.
-  const placed = new Map<string, { day: string; base: bigint; quota: bigint }>();
+  const placed = new Map<string, { day: string; base: bigint; quota: bigint; amends?: { model: "303"; year: number; quarter: number } }>();
   const { rows: counted, held } = taxRows(db);
   for (const row of counted) {
     if (row.contractId !== contractId) continue;
     const entry = placed.get(row.document) ?? { day: row.sale.date, base: 0n, quota: 0n };
     entry.base += BigInt(row.sale.minor);
     entry.quota += BigInt(row.sale.quotaMinor ?? "0");
+    // Outside the filed 303 of its period (review 6): that period's rectificativa, named as such in the package.
+    if (row.sale.late303) entry.amends = { model: "303", year: row.sale.late303.year, quarter: row.sale.late303.quarter };
     placed.set(row.document, entry);
   }
+  const amendment = (entry: { base: bigint; quota: bigint; amends?: { year: number; quarter: number } }) => entry.amends ? {
+    amends: { model: "303" as const, year: entry.amends.year, quarter: entry.amends.quarter },
+    note: `Se declara en la autoliquidación rectificativa del ${entry.amends.quarter}T ${entry.amends.year}, no en este trimestre: `
+      + `base ${euros(entry.base)}, cuota ${euros(entry.quota)}.` } : {};
   const inWindow = (day: string) => day >= from && day < until;
   const rows = [];
   for (const invoice of readInvoiceCatalog(db).invoices) {
@@ -169,6 +175,7 @@ function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, u
     if (inWindow(own.day) && !held.has(invoice.id)) {
       rows.push({ id: invoice.id, number: invoice.reference ?? invoice.number, documentOn: invoice.issuedOn, operationOn: own.day,
         currency: invoice.currency, minor: invoice.totalMinor, taxableBaseMinor: own.base.toString(), vatMinor: own.quota.toString(), tax: null, contractRate: null,
+        ...amendment(own),
         originals: [...invoiceOriginals(db, invoice.id).map(file => ({ ...file, mediaType: "application/pdf" })), ...pdf(invoice.id)] });
     }
     const corrections = [...(invoice.rectifications ?? []).map(row => ({ id: row.id, reference: row.reference, on: row.on, amountMinor: row.amountMinor })),
@@ -178,11 +185,17 @@ function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, u
       const part = placed.get(row.id) ?? { day: row.on, base: 0n, quota: 0n };
       if (!inWindow(part.day) || held.has(row.id)) continue;
       rows.push({ id: row.id, number: row.reference, documentOn: row.on, operationOn: part.day, currency: invoice.currency, minor: row.amountMinor,
-        taxableBaseMinor: part.base.toString(), vatMinor: part.quota.toString(), tax: null, contractRate: null, originals: pdf(row.id) });
+        taxableBaseMinor: part.base.toString(), vatMinor: part.quota.toString(), tax: null, contractRate: null, ...amendment(part), originals: pdf(row.id) });
     }
   }
   return rows.sort((a, b) => a.documentOn.localeCompare(b.documentOn) || byNumber(a.number, b.number));
 }
+
+/** Euros in the package's Spanish: 250,00 €. */
+const euros = (minor: bigint) => {
+  const digits = (minor < 0n ? -minor : minor).toString().padStart(3, "0");
+  return `${minor < 0n ? "-" : ""}${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, ".")},${digits.slice(-2)} €`;
+};
 
 const money = (minor: string, currency: string) => {
   const negative = minor.startsWith("-");
