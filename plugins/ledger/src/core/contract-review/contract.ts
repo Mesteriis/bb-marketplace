@@ -183,7 +183,7 @@ export type Discrepancy = z.output<typeof discrepancy>;
 
 const protocolRow = z.strictObject({ itemId: z.string(), clause: z.string(), counterparty: z.string(), proposed: z.string(), proposedRu: z.string(),
   modelProposed: z.string(), reason: z.string(), state: decisionState, own: z.boolean(),
-  verdict: storedVerdict.nullable() });
+  verdict: storedVerdict.nullable(), clauseUnconfirmed: z.boolean() });
 const runView = reviewRun.omit({ assessor: true, reviewer: true }).extend({ fileName: z.string().nullable() });
 const assessmentView = z.strictObject({
   id: z.uuidv4(), version: z.int().positive(), createdAt: at, fileName: z.string().nullable(), sha256: z.hash("sha256"), model: z.string(),

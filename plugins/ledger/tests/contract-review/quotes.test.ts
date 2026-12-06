@@ -62,3 +62,34 @@ test("перенос строки в PDF посреди пункта: продо
   const wrapped = "1. Fees\n1.1 Invoices are payable within\n60 days of receipt by the Client.\n2. Law\n2.1 Spanish law applies to this agreement.";
   assert.equal(checkClause(wrapped, "1.1", "payable within 60 days of receipt"), "ok");
 });
+
+test("проверка 2: «CLÁUSULA PRIMERA…» распознаются; «CLÁUSULA QUINTA», «QUINTA», «Cláusula 5», «5» при подпункте 5.1 — не отклоняются", () => {
+  const es = ["CONTRATO", "CLÁUSULA PRIMERA. Objeto.", "1.1 El PROFESIONAL prestará servicios de desarrollo de software para el cliente.", "CLÁUSULA SEGUNDA. Precio.",
+    "2.1 El precio total asciende a cuarenta y ocho mil euros anuales.", "CLÁUSULA QUINTA. Penalizaciones.", "5.1 Por cada día de retraso se abonará el medio por ciento del importe."].join("\n");
+  const quote = "Por cada día de retraso se abonará el medio";
+  for (const clause of ["CLÁUSULA QUINTA", "Cláusula quinta", "QUINTA", "5", "5.1", "Cláusula 5"]) assert.equal(checkClause(es, clause, quote), "ok", clause);
+  assert.equal(checkClause(es, "SEGUNDA", quote), "elsewhere");
+  // Only sub-clauses (no heading «5» at all): «5» stands for its sub-clauses.
+  const subs = ["1.1 El PROFESIONAL prestará servicios de desarrollo de software.", "2.1 El precio total asciende a cuarenta y ocho mil euros.",
+    "5.1 Por cada día de retraso se abonará el medio por ciento del importe."].join("\n");
+  assert.equal(checkClause(subs, "5", quote), "ok");
+  assert.equal(checkClause(subs, "2", quote), "elsewhere");
+  // Headings with no sub-clauses: «CLÁUSULA PRIMERA.- OBJETO».
+  const flat = ["CLÁUSULA PRIMERA.- OBJETO", "El objeto es el desarrollo de software para el cliente.", "CLÁUSULA QUINTA.- PENALIZACIONES",
+    "Por cada día de retraso se abonará el medio por ciento del importe."].join("\n");
+  assert.equal(checkClause(flat, "QUINTA", quote), "ok");
+  assert.equal(checkClause(flat, "PRIMERA", quote), "elsewhere");
+  // «Статья 5», «Article 5», «Section 5», roman and letter numbering.
+  const ru = ["Статья 1. Предмет", "Исполнитель оказывает услуги по разработке программ.", "Статья 5. Ответственность", "За каждый день просрочки платится пеня в размере процента."].join("\n");
+  assert.equal(checkClause(ru, "Статья 5", "За каждый день просрочки платится пеня"), "ok");
+  assert.equal(checkClause(ru, "5", "За каждый день просрочки платится пеня"), "ok");
+  const en = ["Article 1 Services", "The Contractor provides software development services.", "Section 5 Liability", "Liability is capped at the fees of one month."].join("\n");
+  assert.equal(checkClause(en, "Article 5", "Liability is capped at the fees"), "ok");
+  assert.equal(checkClause(en, "Section 1", "Liability is capped at the fees"), "elsewhere");
+  const roman = ["I. Objeto", "El objeto es el desarrollo de software.", "V. Penalizaciones", "Por cada día de retraso se abonará el medio por ciento."].join("\n");
+  assert.equal(checkClause(roman, "V", quote), "ok");
+  assert.equal(checkClause(roman, "5", quote), "ok");
+  const letters = ["a) El objeto es el desarrollo de software para el cliente.", "b) Por cada día de retraso se abonará el medio por ciento."].join("\n");
+  assert.equal(checkClause(letters, "b)", quote), "ok");
+  assert.equal(checkClause(letters, "a)", quote), "elsewhere");
+});

@@ -3,7 +3,12 @@
 import type { AssessmentBody, StoredDecision, StoredVerdict } from "./contract.ts";
 
 export type ProtocolItem = { itemId: string; clause: string; counterparty: string; proposed: string; proposedRu: string; modelProposed: string;
-  reason: string; state: "include" | "exclude"; own: boolean; verdict: StoredVerdict | null };
+  reason: string; state: "include" | "exclude"; own: boolean; verdict: StoredVerdict | null;
+  /** The text has no recognizable numbering: the clause is the model's word, not tied to the quote by the code. */
+  clauseUnconfirmed: boolean };
+
+/** The footnote of a clause the code could not confirm (screen, PDF, XLSX). */
+export const unconfirmedNote = "* номер пункта указан моделью, сверьте";
 
 export function protocolItems(assessment: AssessmentBody, decisions: readonly Pick<StoredDecision, "itemId" | "state" | "ownerText">[],
   verdicts: Readonly<Record<string, StoredVerdict>>): ProtocolItem[] {
@@ -12,7 +17,8 @@ export function protocolItems(assessment: AssessmentBody, decisions: readonly Pi
     const decision = decided.get(row.id);
     const own = decision?.ownerText ?? null;
     return { itemId: row.id, clause: row.clause, counterparty: row.quote, proposed: own ?? row.proposed, proposedRu: own === null ? row.proposedRu : "",
-      modelProposed: row.proposed, reason: row.reason, state: decision?.state ?? "include", own: own !== null, verdict: verdicts[row.id] ?? null };
+      modelProposed: row.proposed, reason: row.reason, state: decision?.state ?? "include", own: own !== null, verdict: verdicts[row.id] ?? null,
+      clauseUnconfirmed: row.clauseUnconfirmed === true };
   });
 }
 

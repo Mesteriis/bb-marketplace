@@ -12,7 +12,8 @@ const projectId = "proj-review";
 const sha = (n: number) => String(n).repeat(64).slice(0, 64);
 
 /** One process of the plugin: its runner over the shared database; `hang` — BB never answers its thread starts. */
-function process(db: DatabaseSync, spawned: { id: string; role: string; requestId: string }[], hang = false) {
+function process(db: DatabaseSync, spawned: { id: string; role: string; requestId: string }[], hang = false,
+  threadState?: RunnerDeps["threadState"]) {
   const store = openContractReviewStore(db as never);
   const deps: RunnerDeps = {
     db: db as never, store,
@@ -29,6 +30,7 @@ function process(db: DatabaseSync, spawned: { id: string; role: string; requestI
       return { threadId: id };
     }),
     stop: async () => undefined,
+    threadState,
     delay: () => new Promise(() => undefined),
     now: () => new Date("2026-12-06T10:00:00Z"),
   };
@@ -109,5 +111,25 @@ test("перезапуск в «проверяется» без оценки и�
   await settle(second.runner);
   assert.equal(status(db, "c1"), "failed");
   assert.equal(second.runner.isFailed(second.store.runs("c1")[0]), true);
+  assert.equal(status(db, "c2"), "assessing");
+});
+
+test("проверка 2: тред, закончившийся, пока плагин был выключен, не держит очередь — при старте его конец читается сразу", async () => {
+  const db = new DatabaseSync(":memory:");
+  const spawned: { id: string; role: string; requestId: string }[] = [];
+  const first = process(db, spawned);
+  first.runner.enqueue("c1", "upload");
+  first.runner.enqueue("c2", "upload");
+  await settle(first.runner);
+  assert.deepEqual([status(db, "c1"), status(db, "c2")], ["assessing", "queued"]);
+  // The plugin was off while the assessor's thread went idle without an answer; BB says so at the start.
+  const second = process(db, spawned, false, async threadId => threadId === spawned[0].id ? "ended" : "working");
+  await settle(second.runner);
+  assert.equal(status(db, "c1"), "failed");
+  assert.match(second.store.runs("c1")[0].notes.join(" "), /Тред оценщика завершил работу, не сдав оценку/u);
+  assert.equal(status(db, "c2"), "assessing");
+  // A thread BB still runs stays bound.
+  const third = process(db, spawned, false, async () => "working");
+  await settle(third.runner);
   assert.equal(status(db, "c2"), "assessing");
 });

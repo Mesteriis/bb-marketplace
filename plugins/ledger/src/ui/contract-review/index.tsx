@@ -14,6 +14,7 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { disclaimer, limitations, modelSees, modelSeesAll, paragraphs, statusLabels, statusLine } from "./model.ts";
 import { ConfirmDialog } from "../kit/dialog.tsx";
+import { unconfirmedNote } from "../../core/contract-review/protocol.ts";
 import "./contract-review.css";
 
 export type ReviewExport = { name: string; contentType: string; contentBase64: string };
@@ -58,7 +59,7 @@ function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(item.own ? item.proposed : item.modelProposed);
   return <li className="ledger-review-item" data-state={item.state}>
-    <div className="ledger-contract-head"><h4>Пункт {item.clause}</h4>
+    <div className="ledger-contract-head"><h4>Пункт {item.clause}{item.clauseUnconfirmed ? "*" : ""}</h4>
       <label className="ledger-review-switch"><input type="checkbox" checked={item.state === "include"} disabled={busy}
         onChange={event => onDecide(event.target.checked ? "include" : "exclude", item.own ? item.proposed : null)} />Включить в протокол</label></div>
     <dl className="ledger-review-lines">
@@ -68,6 +69,7 @@ function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol
       {item.proposedRu && <div><dt>Перевод</dt><dd>{item.proposedRu}</dd></div>}
       <div><dt>Обоснование</dt><dd>{item.reason}</dd></div>
     </dl>
+    {item.clauseUnconfirmed && <p className="ledger-review-muted">{unconfirmedNote}</p>}
     <Verdict verdict={item.verdict} missing={false} />
     <div className="ledger-review-actions">
       <Button rank="quiet" aria-expanded={editing} disabled={busy} onClick={() => setEditing(open => !open)}>Поправить редакцию</Button>

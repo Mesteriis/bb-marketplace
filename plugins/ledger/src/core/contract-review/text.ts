@@ -43,30 +43,48 @@ export function quoteLongEnough(quote: string) {
   return plain.length >= quoteLimits.minChars && words.length >= quoteLimits.minWords;
 }
 
-const ordinals = ["PRIMERA", "PRIMERO", "SEGUNDA", "SEGUNDO", "TERCERA", "TERCERO", "CUARTA", "CUARTO", "QUINTA", "QUINTO", "SEXTA", "SEXTO",
-  "SEPTIMA", "SEPTIMO", "OCTAVA", "OCTAVO", "NOVENA", "NOVENO", "DECIMA", "DECIMO", "UNDECIMA", "DUODECIMA", "VIGESIMA"];
+/** Spanish ordinal words of clauses and their numbers (accents and gender dropped). */
+const ordinalNumbers: Record<string, number> = { PRIMER: 1, PRIMERA: 1, PRIMERO: 1, SEGUNDA: 2, SEGUNDO: 2, TERCERA: 3, TERCERO: 3, TERCER: 3, CUARTA: 4,
+  CUARTO: 4, QUINTA: 5, QUINTO: 5, SEXTA: 6, SEXTO: 6, SEPTIMA: 7, SEPTIMO: 7, OCTAVA: 8, OCTAVO: 8, NOVENA: 9, NOVENO: 9, DECIMA: 10, DECIMO: 10,
+  UNDECIMA: 11, UNDECIMO: 11, DUODECIMA: 12, DUODECIMO: 12, DECIMOTERCERA: 13, DECIMOCUARTA: 14, DECIMOQUINTA: 15, DECIMOSEXTA: 16,
+  DECIMOSEPTIMA: 17, DECIMOCTAVA: 18, DECIMONOVENA: 19, VIGESIMA: 20, VIGESIMO: 20 };
 const plainWord = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase();
-const headingWords = "(?:cl[aá]usula|clause|section|secci[oó]n|art[ií]culo|article|art\\.|статья|пункт|п\\.)";
+const romanNumber = (value: string) => {
+  const digits: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100 };
+  let total = 0;
+  for (let index = 0; index < value.length; index++) {
+    const current = digits[value[index]];
+    const next = digits[value[index + 1]] ?? 0;
+    total += current < next ? -current : current;
+  }
+  return total;
+};
+const headingWords = "(?:cl[aá]usula|clause|section|secci[oó]n|art[ií]culo|article|art\\.|статья|пункт|п\\.|раздел)";
 const headingPrefix = new RegExp(`^\\s*${headingWords}\\s+`, "iu");
 /** No `i` flag here: `\p{Lu}` must stay upper case (a wrapped line «60 days of receipt» is not a clause). */
-const numberHeading = /^\s*(\d{1,3}(?:\.\d{1,3})*)\.?(?:\s+(?=[\p{Lu}"«“[(])|\s*$)/u;
-const wordHeading = /^\s*(\p{L}+(?:\s\p{L}+)?)\s*[.:\-–—]/u;
-const romanHeading = /^\s*([IVXLC]{1,6})[.)]\s/u;
+const numberHeading = /^\s*(\d{1,3}(?:\.\d{1,3})*)\.?(?:\s+(?=[\p{Lu}"«“[(])|\s*[.:\-–—]|\s*$)/u;
+const ordinalHeading = /^\s*(\p{L}+)\s*(?:[.:\-–—]|$)/u;
+const romanHeading = /^\s*([IVXLC]{1,6})[.)]\s*(?:[-–—]\s*)?(?=\p{Lu})/u;
+const letterHeading = /^\s*([a-zа-я])\)\s/u;
 
 type Section = { id: string; line: number; title: string };
-/** The clauses of a text by its numbering: «2.2 …», «Cláusula 3», «TERCERA. …», «IV. …» at the start of a line. A line
- * that starts with a number but goes on in lower case («60 days of receipt») is a wrapped line, not a clause. */
+/** The clauses of a text by its numbering at the start of a line: «2.2 …», «Cláusula 3», «CLÁUSULA QUINTA. …», «QUINTA.-»,
+ * «Статья 5», «Article 5», «Section 5», «IV. …», «b) …». Ordinals and roman numerals are read as numbers («QUINTA» = 5). */
 export function clauseSections(text: string) {
   const lines = text.split("\n");
   const sections: Section[] = [];
   lines.forEach((line, index) => {
-    const number = numberHeading.exec(line.replace(headingPrefix, ""));
+    const prefixed = headingPrefix.test(line);
+    const rest = line.replace(headingPrefix, "");
+    const number = numberHeading.exec(rest);
     if (number) return sections.push({ id: number[1], line: index, title: line });
-    const word = wordHeading.exec(line);
-    const ordinal = word && plainWord(word[1]).split(" ")[0];
-    if (ordinal && ordinals.includes(ordinal) && word![1] === word![1].toUpperCase()) return sections.push({ id: ordinal, line: index, title: line });
-    const roman = romanHeading.exec(line);
-    if (roman) sections.push({ id: roman[1], line: index, title: line });
+    const word = ordinalHeading.exec(rest);
+    const ordinal = word && ordinalNumbers[plainWord(word[1])];
+    if (ordinal && (prefixed || word![1] === word![1].toUpperCase())) return sections.push({ id: String(ordinal), line: index, title: line });
+    const roman = romanHeading.exec(rest);
+    if (roman) return sections.push({ id: String(romanNumber(roman[1])), line: index, title: line });
+    const letter = letterHeading.exec(line);
+    if (letter) sections.push({ id: letter[1], line: index, title: line });
   });
   const within = (id: string, other: string) => other === id || other.startsWith(`${id}.`);
   return {
@@ -79,29 +97,34 @@ export function clauseSections(text: string) {
   };
 }
 
-/** The clause's own identifier: its number, its ordinal word or its roman numeral; `null` — words only. */
+/** The clause's own identifier: a number, an ordinal word or a roman numeral as a number, or a letter; `null` — words only. */
 function clauseId(clause: string) {
-  const number = /\d+(?:\.\d+)*/u.exec(clause)?.[0];
+  const rest = normalizeForQuote(clause).replace(headingPrefix, "");
+  const number = /\d+(?:\.\d+)*/u.exec(rest)?.[0];
   if (number) return number;
-  const words = plainWord(clause).match(/\p{L}+/gu) ?? [];
-  const ordinal = words.find(word => ordinals.includes(word));
-  if (ordinal) return ordinal;
-  return words.find(word => /^[IVXLC]{1,6}$/u.test(word)) ?? null;
+  const words = plainWord(rest).match(/\p{L}+/gu) ?? [];
+  const ordinal = words.map(word => ordinalNumbers[word]).find(Boolean);
+  if (ordinal) return String(ordinal);
+  const roman = rest.match(/(?<![\p{L}])[IVXLC]{1,6}(?![\p{L}])/u)?.[0];
+  if (roman) return String(romanNumber(roman));
+  return /^\s*([a-zа-я])\)?\s*$/u.exec(rest)?.[1] ?? null;
 }
 
 export type ClauseCheck = "ok" | "unconfirmed" | "not_found" | "elsewhere";
 /**
- * The clause and the quote together: the quote must lie in the text of the clause it names (or of its sub-clauses).
- * Without a recognizable numbering (fewer than two headings) the clause cannot be confirmed: «unconfirmed». A clause
- * named by words («Governing Law») is the clause whose heading line holds them.
+ * The clause and the quote together: the quote must lie in the text of the clause it names (or of its sub-clauses; a
+ * clause known only by its sub-clauses — «5» with «5.1», «5.2» — is their union). Without a recognizable numbering (fewer
+ * than two headings) the clause cannot be confirmed: «unconfirmed». A clause named by words («Governing Law») is the
+ * clause whose heading line holds them.
  */
 export function checkClause(text: string, clause: string, quote: string): ClauseCheck {
   const parsed = clauseSections(text);
   if (parsed.sections.length < 2) return "unconfirmed";
   const id = clauseId(clause);
-  const words = normalizeForQuote(clause).replace(new RegExp(`^${headingWords}\\s*`, "iu"), "").toLowerCase();
-  const candidates = id ? parsed.sections.filter(row => row.id === id)
+  const words = normalizeForQuote(clause).replace(headingPrefix, "").toLowerCase();
+  let candidates = id ? parsed.sections.filter(row => row.id === id)
     : words.length > 3 ? parsed.sections.filter(row => normalizeForQuote(row.title).toLowerCase().includes(words)) : [];
+  if (!candidates.length && id) candidates = parsed.sections.filter(row => row.id.startsWith(`${id}.`));
   if (!candidates.length) return "not_found";
   return candidates.some(row => containsQuote(parsed.textOf(row), quote)) ? "ok" : "elsewhere";
 }
