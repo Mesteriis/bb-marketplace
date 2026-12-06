@@ -22,8 +22,10 @@ function sources(dir: string): string[] {
 }
 
 test("каждая переменная LEDGER_*, которую читает плагин, изолируется стендами", () => {
+  // Direct reads (process.env.LEDGER_X) and names written as a string, read through a constant (process.env[childFlag] —
+  // review after 4e9d8002, finding 2).
   const read = new Set([join(root, "server.ts"), ...sources(join(root, "src"))]
-    .flatMap(path => [...readFileSync(path, "utf8").matchAll(/process\.env\.(LEDGER_[A-Z0-9_]+)/gu)].map(match => match[1])));
+    .flatMap(path => [...readFileSync(path, "utf8").matchAll(/process\.env\.(LEDGER_[A-Z0-9_]+)|["'`](LEDGER_[A-Z0-9_]+)["'`]/gu)].map(match => match[1] ?? match[2])));
   assert.deepEqual([...read].sort(), [...pluginEnvNames].sort());
 });
 
@@ -36,7 +38,7 @@ test("стенды с переменными живого плагина в ок
     chmodSync(gh, 0o700);
     const hostile = { LEDGER_TRUST_LOCAL_BB: "1", LEDGER_GITHUB_BACKUP: "1", LEDGER_BACKUP_GH: gh, LEDGER_OWNER_VERIFIER_SHA256: "0".repeat(64),
       LEDGER_AUTONAME_CONFIG: join(dir, "missing.json"), LEDGER_BACKUP_KEY: "x", LEDGER_BACKUP_GIT_DIR: join(dir, "git"),
-      LEDGER_BACKUP_PRIVATE_GIT_DIR: join(dir, "private"), LEDGER_RESTORE_PROFILE: "x" };
+      LEDGER_BACKUP_PRIVATE_GIT_DIR: join(dir, "private"), LEDGER_RESTORE_PROFILE: "x", LEDGER_PDF_TEXT_CHILD: "1" };
     assert.deepEqual(Object.keys(hostile).sort(), [...pluginEnvNames].sort());
     // Every kind of stand: the fixture, a restart, the backup with its own host, a migration, the load, the GitHub copy.
     const files = ["tests/review-tax3/duplicate-id.test.ts", "tests/review-tax1/received-after-filing.test.ts", "tests/settlements/restart.test.ts",

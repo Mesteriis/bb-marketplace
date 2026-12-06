@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { path, revision } from "./git.ts";
+import { path, revision, tagName } from "./git.ts";
 import { id } from "./workspace.ts";
 import { account, branch, pullMutation, repo } from "./providers.ts";
 
@@ -9,6 +9,8 @@ export const remoteAction = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("fetch"),copyId:id}),
   /** `lease`: the hash the remote branch must still be at; the push then replaces it. */
   z.object({kind:z.literal("push"),copyId:id,lease:revision.optional()}),
+  /** One tag, never forced: it goes only while the server has no other tag of that name. */
+  z.object({kind:z.literal("pushTag"),copyId:id,name:tagName}),
   z.object({kind:z.literal("pull"),action:pullMutation}),
   /** A rendered CI template: the file in a new branch from the default branch's head, then a pull request of it. */
   z.object({kind:z.literal("ciFile"),copyId:id,template:z.string().min(1).max(200),path:z.string().min(1).max(200),
@@ -21,7 +23,7 @@ export const preview = z.object({
 });
 export type Preview = z.infer<typeof preview>;
 export const remoteOutcome = z.object({
-  id, kind:z.enum(["clone","fetch","push","pull","ciFile","repository"]),
+  id, kind:z.enum(["clone","fetch","push","pushTag","pull","ciFile","repository"]),
   target:remoteTarget, at:z.string(), status:z.enum(["pending","completed","accepted","failed","unknown"]),
   actor:z.string(), summary:z.array(z.string()), code:z.string().optional(),
   pullNumber:z.number().optional(), copyId:id.optional(),

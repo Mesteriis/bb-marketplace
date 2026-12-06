@@ -6,25 +6,26 @@ import type { GitAction, GitResult } from "../../core/git.ts";
 import { hasMarkers, mergeMessage } from "../../core/merge/conflicts.ts";
 import type { GitRun } from "./git-process.ts";
 import { readReviewFile, writeReviewFile } from "./review-files.ts";
-import { CodedError } from "../../core/workspace.ts";
+import { gitPath, sequenceActive } from "./sequence-state.ts";
+import { assertAbortSafe, assertMergeSafe } from "./write-guard-git.ts";
+import { mergeConfig } from "./merge-config.ts";
+
+export { sequenceActive };
 
 type Sequence = NonNullable<GitResult["sequence"]>;
 type Conflict = Sequence["conflicts"][number];
 export type MergeAction = Extract<GitAction, {kind: "sequence" | "mergePreview" | "conflict" | "merge" | "rebase" | "abort" | "continue" | "skip" | "resolve" | "take" | "undo"}>;
 /** What the merge work needs of the worktree: its Git, its root, a status read, and a checked literal path. */
-type Context = {git: GitRun; root: string; status(): Promise<GitResult>; filePath(path: string): Promise<string>};
+type Context = {git: GitRun; root: string; status(): Promise<GitResult>; filePath(path: string): Promise<string>;
+  /** Refuses (throws) a step back to this commit that would write over an ignored file, an untracked one or a submodule. */
+  guard?(target: string): Promise<void>};
 
 const fail = (code: string): never => { throw new Error(code); };
 const states: Record<string, Conflict["state"]> = {UU: "both modified", AA: "both added", DD: "both deleted", AU: "added by us", UA: "added by them",
   DU: "deleted by us", UD: "deleted by them"};
-// Markers are written with the base between the sides, so an editor outside Makosh Git sees it too.
-const zdiff3 = ["-c", "merge.conflictStyle=zdiff3"];
 // Replaying commits may take minutes on a large branch: a cut-off run would leave the sequence half done.
 const long = 10 * 60_000;
 
-async function gitPath(git: GitRun, name: string) {
-  return (await git(["rev-parse", "--path-format=absolute", "--git-path", name])).text.replace(/\n$/, "");
-}
 const readText = (path: string) => readFile(path, "utf8").then(text => text.trim(), () => null);
 
 /** The merge, rebase, cherry-pick or revert in progress, with the files still in conflict; null when none is. */
@@ -72,35 +73,24 @@ async function preview(git: GitRun, ref: string, target: string): Promise<NonNul
   const [upToDate, fastForward, incoming, outgoing] = await Promise.all([ancestor(target, "HEAD"), ancestor("HEAD", target), count("HEAD.." + target), count(target + "..HEAD")]);
   // merge-tree merges in memory: the tree, the index and HEAD stay as they are.
   const merged = upToDate || fastForward ? {code: 0, text: ""} :
-    await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD", target], {codes: [0, 1], limit: 8 * 1024 * 1024});
+    await git([...mergeConfig, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD", target], {codes: [0, 1], limit: 8 * 1024 * 1024});
   const conflicts = merged.code === 1 ? [...new Set(merged.text.split("\0").slice(1).filter(Boolean))] : [];
   return {incoming, outgoing, conflicts, fastForward: fastForward && !upToDate, upToDate};
 }
 
 /**
  * The worktree may start a merge or rebase: no operation of any kind in progress, nothing uncommitted, still at the
- * head that was shown, and no ignored file where the other side has one (Git would overwrite it without a word).
+ * head that was shown, and nothing ignored, of another kind or of another spelling where Git would write (`assertMergeSafe`:
+ * the tree of the other side, the index and, for a rebase, every path the replayed commits touch).
  */
-async function ready(context: Context, expected: string, target: string) {
+async function ready(context: Context, expected: string, target: string, replay: boolean) {
   const {git} = context;
   if (await sequenceActive(git)) fail("GIT_SEQUENCE_ACTIVE");
   const state = await context.status();
   if (state.head !== expected) fail("STALE_HEAD");
   if (state.files?.length) fail("DIRTY_WORKTREE");
-  const changed = (await git(["diff", "--name-only", "-z", "--no-renames", "HEAD", target], {limit: 8 * 1024 * 1024})).text.split("\0").filter(Boolean);
-  if (changed.length) {
-    const ignored = (await git(["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ...changed], {limit: 8 * 1024 * 1024})).text.split("\0").filter(Boolean);
-    if (ignored.length) throw new CodedError("IGNORED_IN_THE_WAY", "Ignored files the other side tracks: " + ignored.slice(0, 20).join(", ") + (ignored.length > 20 ? " and " + (ignored.length - 20) + " more" : ""));
-  }
+  await assertMergeSafe(git, context.root, target, replay);
   return state;
-}
-
-/** Whether a merge, rebase, cherry-pick, revert or their sequencer state is in the way of a new one. */
-export async function sequenceActive(git: GitRun) {
-  for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]) {
-    if (await lstat(await gitPath(git, marker)).then(() => true, () => false)) return true;
-  }
-  return false;
 }
 
 /** The hash of a file's bytes as it is now; null when it is missing. A link or folder in its place is refused. */
@@ -185,9 +175,9 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
     case "conflict": return {root: context.root, conflict: await conflict(context, action.path)};
     case "merge": {
       await verifiedRef(git, action.ref, action.target);
-      const state = await ready(context, action.expected, action.target);
+      const state = await ready(context, action.expected, action.target, false);
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
-      const merged = await git([...zdiff3, "merge", "--no-autostash", "--no-verify-signatures", "--no-edit", action.fastForward ? "--ff" : "--no-ff",
+      const merged = await git([...mergeConfig, "merge", "--no-autostash", "--no-verify-signatures", "--no-edit", action.fastForward ? "--ff" : "--no-ff",
         "-m", mergeMessage(action.ref, state.branch ?? null), action.target], {codes: [0, 1], author: identity, timeout: long});
       const result = await answer();
       // A refusal (an untracked file in the way) leaves no merge behind: report it rather than a silent no-op.
@@ -196,15 +186,16 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
     }
     case "rebase": {
       await verifiedRef(git, action.ref, action.target);
-      const state = await ready(context, action.expected, action.target);
+      const state = await ready(context, action.expected, action.target, true);
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
-      const rebased = await git([...zdiff3, "rebase", "--no-autostash", "--no-autosquash", "--no-update-refs", action.target], {codes: [0, 1], committer: identity, timeout: long});
+      const rebased = await git([...mergeConfig, "rebase", "--no-autostash", "--no-autosquash", "--no-update-refs", action.target], {codes: [0, 1], committer: identity, timeout: long});
       const result = await answer();
       if (rebased.code === 1 && !result.sequence) fail("GIT_REJECTED");
       return {...result, ...await racedFrom(git, action.expected)};
     }
     case "abort": {
       const current = await sequenceOf(git) ?? fail("NO_SEQUENCE");
+      await assertAbortSafe(git, context.root, current.kind, current.head);
       await git([current.kind, "--abort"], {timeout: long});
       return answer();
     }
@@ -215,14 +206,14 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
       // A merge or revert commit is the user's own; a rebase or cherry-pick keeps each commit's author.
       const own = current.kind === "merge" || current.kind === "revert";
-      const went = await git([...zdiff3, current.kind, "--continue"], {codes: [0, 1], timeout: long, ...(own ? {author: identity} : {committer: identity})});
+      const went = await git([...mergeConfig, current.kind, "--continue"], {codes: [0, 1], timeout: long, ...(own ? {author: identity} : {committer: identity})});
       return stopped(went.code, await answer());
     }
     case "skip": {
       const current = await sequenceOf(git) ?? fail("NO_SEQUENCE");
       if (current.kind === "merge" || current.kind === "revert") fail("INVALID_INPUT");
       const state = await context.status();
-      const went = await git([...zdiff3, current.kind, "--skip"], {codes: [0, 1], timeout: long, ...(state.author ? {committer: state.author} : {})});
+      const went = await git([...mergeConfig, current.kind, "--skip"], {codes: [0, 1], timeout: long, ...(state.author ? {committer: state.author} : {})});
       return stopped(went.code, await answer());
     }
     case "resolve": {
@@ -236,7 +227,8 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
       if (await sequenceOf(git)) fail("GIT_SEQUENCE_ACTIVE");
       const [head, orig] = await Promise.all(["HEAD", "ORIG_HEAD"].map(async name => (await git(["rev-parse", "--verify", "--quiet", name], {codes: [0, 1]})).text.trim()));
       if (head !== action.expected || orig !== action.to) fail("STALE_HEAD");
-      // --keep refuses rather than drops a local change the reset would touch.
+      // --keep refuses rather than drops a local change the reset would touch, but not an ignored file, a submodule or a name twin.
+      await context.guard?.(action.to);
       await git(["reset", "--keep", action.to]);
       return answer();
     }

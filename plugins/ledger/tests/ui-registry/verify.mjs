@@ -111,7 +111,7 @@ test("реестр и документы: колонки, форматы, дей
   await open("Договоры");
   const contract = body.getByRole("region", { name: "Договор Договор проверки" });
   assert.deepEqual(await contract.locator(".ledger-contract-facts div").evaluateAll(rows => rows.map(row => [row.querySelector("dt").textContent, row.querySelector("dd").textContent])), [
-    ["Номер", "Договор проверки"], ["Срок оплаты", "15 дн."], ["Удержание IRPF", "Не задано"], ["Правило пересчёта", "Курс ЦБ РФ с надбавкой 2 ₽ за евро"], ["Основание правила", "Пункт 4 договора"],
+    ["Номер", "Договор проверки"], ["Срок оплаты", "15 дн."], ["Удержание IRPF", "Не задано"], ["Язык счетов", "По клиенту"], ["Правило пересчёта", "Курс ЦБ РФ с надбавкой 2 ₽ за евро"], ["Основание правила", "Пункт 4 договора"],
   ]);
   const versions = contract.getByRole("table", { name: "Версии договора" });
   assert.deepEqual(await versions.locator("thead th").allTextContents(), ["Номер", "Дата начала", "Основание", "Подписанный файл", "Действия"]);

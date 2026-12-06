@@ -7,4 +7,8 @@ export default defineConfig({
   resolve: {
     alias: [{ find: /^@\//, replacement: pluginRoot }],
   },
+  test: {
+    testTimeout: 15_000,
+    setupFiles: ["./tests/setup.ts"],
+  },
 });

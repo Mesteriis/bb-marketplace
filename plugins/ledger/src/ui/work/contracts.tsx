@@ -169,6 +169,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
         <div><dt>Номер</dt><dd>{contract.reference}</dd></div>
         <div><dt>Срок оплаты</dt><dd>{contract.paymentTermDays === undefined ? "Не указан" : `${contract.paymentTermDays} дн.`}</dd></div>
         <div><dt>Удержание IRPF</dt><dd>{contract.irpfRetention ? `${contract.irpfRetention} %` : "Не задано"}</dd></div>
+        <div><dt>Язык счетов</dt><dd>{contract.documentLanguage === "es" ? "Испанский" : contract.documentLanguage === "en" ? "Английский" : "По клиенту"}</dd></div>
         <div><dt>Правило пересчёта</dt><dd>{conversion.rule}</dd></div>
         <div><dt>Основание правила</dt><dd className="ledger-contract-source">{conversion.source}</dd></div>
       </dl>}

@@ -17,7 +17,9 @@ import type { ExperimentalHostRpcContext } from "@get-bb/plugin-sdk/host";
 import { walkProjects } from "./src/adapters/bb/project-walk.ts";
 import { maxDepth } from "./src/core/catalog/project-scan.ts";
 import { isAbsolute } from "node:path";
-import { assertWorktree, originUrl, cloneHttps, cloneLocal, exchangeHttps, localGit, worktreeIdentity } from "./src/adapters/bb/local-git.ts";
+import { assertWorktree, filePath, originUrl, cloneHttps, cloneLocal, exchangeHttps, localGit, worktreeIdentity } from "./src/adapters/bb/local-git.ts";
+import { fileBlame, fileHistory } from "./src/adapters/bb/file-history-git.ts";
+import { gitRunner } from "./src/adapters/bb/git-process.ts";
 
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
@@ -221,6 +223,20 @@ export default experimental_defineHostEntry({
     async reviewWrite({root, identity, path, expected, text}, {signal}) {
       try { await assertWorktree(root,identity,signal); return {ok:true as const, ...await writeReviewFile(root,path,expected,text)}; }
       catch (error) { return failureFor(error,"OUTCOME_UNKNOWN"); }
+    },
+    async historyFile({root, identity, path, revision, offset, limit}, {signal}) {
+      try {
+        await assertWorktree(root,identity,signal);
+        return {ok:true as const, value:await fileHistory({git:gitRunner(root,signal), root, filePath:file => filePath(root,file)}, {path, revision, offset, limit})};
+      }
+      catch (error) { return failureFor(error,"GIT_REJECTED"); }
+    },
+    async historyBlame({root, identity, path, revision}, {signal}) {
+      try {
+        await assertWorktree(root,identity,signal);
+        return {ok:true as const, value:await fileBlame({git:gitRunner(root,signal), root, filePath:file => filePath(root,file)}, {path, revision})};
+      }
+      catch (error) { return failureFor(error,"GIT_REJECTED"); }
     },
     async historyPatch({root, identity, hash, path}, {signal}) {
       try {

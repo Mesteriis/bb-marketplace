@@ -9,6 +9,9 @@ import { PatchView } from "./patch-view.tsx";
 import { pickAvailability } from "../../core/pick-availability.ts";
 import type { GitResult } from "../../core/git.ts";
 import { PickDialog } from "./pick-dialog.tsx";
+import { ResetDialog } from "./reset-dialog.tsx";
+import { FileHistoryDialog } from "./file-history-dialog.tsx";
+import { fileRevisionOf } from "../../core/history/file.ts";
 
 const letters: Record<FileChange["status"], string> = {added: "A", conflicted: "U", copied: "C", deleted: "D", modified: "M", renamed: "R", "type-changed": "T", unknown: "?"};
 const total = (files: FileChange[], key: "additions" | "deletions") => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
@@ -31,11 +34,13 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
   const [wrap, setWrap] = useState(false);
   const [copied, setCopied] = useState("");
   const [pick, setPick] = useState<"cherryPick" | "revert" | null>(null);
+  const [reset, setReset] = useState(false);
+  const [fileLog, setFileLog] = useState<string | null>(null);
   const [local, setLocal] = useState<GitResult | null>(null);
   const [outcome, setOutcome] = useState<{text: string; stopped: boolean} | null>(null);
   useEffect(() => {
     let active = true;
-    setDetails(undefined); setPath(null); setError(""); setCopied(""); setPick(null); setOutcome(null);
+    setDetails(undefined); setPath(null); setError(""); setCopied(""); setPick(null); setReset(false); setOutcome(null);
     if (hash) api.commit(copyId, hash).then(value => { if (active) setDetails(value); }, cause => { if (active) setError(message(cause)); });
     return () => { active = false; };
   }, [api, copyId, hash]);
@@ -79,6 +84,7 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
       {hash && details && api.git && <div className="git-history-actions">
         <button type="button" className="g-btn sm" disabled={!available.stage} title={why} onClick={() => setPick("cherryPick")}>{t("hs.pick")}</button>
         <button type="button" className="g-btn sm" disabled={!available.stage} title={why} onClick={() => setPick("revert")}>{t("hs.revert")}</button>
+        <button type="button" className="g-btn sm" disabled={!!local?.sequence || !local?.head} title={local?.sequence ? t("hs.blocked.sequence") : undefined} onClick={() => setReset(true)}>{t("hs.reset")}</button>
         {outcome && <span className={outcome.stopped ? "g-warn" : "g-muted"} role="status">{outcome.text}
           {outcome.stopped && onOpenCode && <button type="button" className="g-btn ghost sm" onClick={onOpenCode}>{t("hs.open-code")}</button>}</span>}
       </div>}
@@ -86,6 +92,11 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
         const conflicts = result.sequence?.conflicts.length ?? result.files?.filter(file => file.index === "U" || file.worktree === "U").length ?? 0;
         setOutcome(conflicts ? {text: t("hs.pick-stopped", {n: conflicts}), stopped: true}
           : {text: noCommit ? t("hs.pick-staged") : t("hs.pick-done", {head: (result.head ?? "").slice(0, 7)}), stopped: false});
+        setAgain(value => value + 1);
+        onChanged?.();
+      }}/>}
+      {reset && details && <ResetDialog api={api} copyId={copyId} details={details} onClose={() => setReset(false)} onDone={(_, from, to) => {
+        setOutcome({text: t("rs.done", {from: from.slice(0, 7), to: to.slice(0, 7)}), stopped: false});
         setAgain(value => value + 1);
         onChanged?.();
       }}/>}
@@ -107,9 +118,15 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
     {path && <div className="git-history-file">
       <div className="git-history-file-head"><Icon name="FileDiff" small/><strong title={path}>{name(path)}</strong>
         <RiskChips path={path} patch={patch?.text}/>
+        {api.fileHistory && <button type="button" className="g-btn ghost sm" onClick={() => setFileLog(path)}>{t("fh.open")}</button>}
         <button type="button" className="g-btn ghost sm" aria-pressed={wrap} onClick={() => setWrap(value => !value)}><Icon name="TextWrap" small/>{t("pr.wrap")}</button></div>
       {patch === undefined ? !error && <p className="g-state-page" role="status">{t("hs.loading-patch")}</p>
         : <PatchView text={patch.text} path={path} wrap={wrap} truncated={patch.truncated} label={t("hs.patch-of", {path})}/>}
     </div>}
+    {fileLog !== null && api.fileHistory && <FileHistoryDialog path={fileLog} scope={copyId} revision={fileRevisionOf(hash)} onClose={() => setFileLog(null)} source={{
+      history: (file, offset, revision) => api.fileHistory!(copyId, file, offset, revision),
+      ...(api.fileBlame ? {blame: (file: string, revision: string | undefined) => api.fileBlame!(copyId, file, revision)} : {}),
+      patch: (commit, file) => api.patch(copyId, commit, file),
+    }}/>}
   </section>;
 }

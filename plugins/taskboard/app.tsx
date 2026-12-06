@@ -7,11 +7,13 @@ import { useTaskboardApi } from "./src/adapters/bb/use-taskboard-api.ts";
 // is the BB adapter: it binds RPC into a plain TaskboardApi and hands it to
 // the host-agnostic page in src/ui, which never calls the host.
 import { useMemo } from "react";
-import { definePluginApp, useBbNavigate, useRpc, type PluginMessageDirectiveProps, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, useBbNavigate, useRpc, type PluginMessageDirectiveProps, type PluginNavPanelProps, type PluginPendingInteractionProps } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import type { rpcContract } from "./server.ts";
 import type { Notify } from "./src/ui/api.ts";
 import { TaskboardPage } from "./src/ui/taskboard-page.tsx";
+import { WRITE_APPROVAL_RENDERER } from "./src/core/write-approval.ts";
+import { WriteApproval } from "./src/ui/write-approval.tsx";
 
 function TaskboardPanel(_props: PluginNavPanelProps) {
   const rpc = useRpc<typeof rpcContract>();
@@ -33,7 +35,12 @@ function TaskboardDirective({ attributes }: PluginMessageDirectiveProps) {
   return attributes.board ? <ChatBoard key={attributes.board} boardId={attributes.board} api={api} /> : <p>Доска не указана.</p>;
 }
 
+function PendingWriteApproval({ interaction, submit, cancel }: PluginPendingInteractionProps) {
+  return <WriteApproval key={interaction.id} payload={interaction.payload} submit={submit} cancel={cancel} />;
+}
+
 export default definePluginApp((app) => {
+  app.slots.pendingInteraction({ id: WRITE_APPROVAL_RENDERER, component: PendingWriteApproval });
   app.slots.messageDirective({ id: "taskboard", component: TaskboardDirective });
   app.slots.navPanel({
     id: "taskboard",

@@ -31,7 +31,7 @@ function fakeApi(overrides: Partial<TaskboardApi>): TaskboardApi {
 }
 
 function entry(state: TimeEntry["state"]): TimeEntry {
-  return { id: "e1", runId: "r1", taskId: "t", state, durationSeconds: 1200, comment: "edited", createdAtIso: "x", submittedAtIso: null };
+  return { id: "e1", runId: "r1", taskId: "t", state, durationSeconds: 1200, comment: "edited", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null };
 }
 
 describe("time recovery UI", () => {
@@ -55,3 +55,32 @@ describe("time recovery UI", () => {
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ entryId: "e1" }));
   });
 });
+
+describe("Jira fields in task details", () => {
+  it("shows priority, due date, parent, estimate and counts for a Jira task", async () => {
+    const jiraTask = { ...task, origin: "jira" as const, originKey: "B-7", originUrl: "https://j/browse/B-7", jiraFields: { priority: "High", dueDate: "2026-12-31", parent: { key: "B-1", summary: "Epic auth" }, subtaskCount: 2, linkCount: 3, estimateSeconds: 28800, remainingSeconds: 7200, fixVersions: ["1.2"] } };
+    render(<TaskboardPage api={fakeApi({ listTasks: async () => ({ columns, tasks: [jiraTask] }) })} />);
+    fireEvent.click(await screen.findByText("Task"));
+    const block = await screen.findByLabelText("Jira fields");
+    const rows = Array.from(block.querySelectorAll("div")).map((row) => row.textContent);
+    expect(rows).toEqual(["PriorityHigh", "Due2026-12-31", "ParentB-1 Epic auth", "Estimate8h", "Remaining2h", "Subtasks2 subtasks", "Links3 links", "Fix versions1.2"]);
+  });
+
+  it("shows no Jira fields block for a local task", async () => {
+    render(<TaskboardPage api={fakeApi({})} />);
+    fireEvent.click(await screen.findByText("Task"));
+    await screen.findByText("Local task");
+    expect(screen.queryByLabelText("Jira fields")).toBeNull();
+  });
+});
+
+describe("duration text in Jira fields", () => {
+  it("never shows 60 minutes", async () => {
+    const jiraTask = { ...task, origin: "jira" as const, originKey: "B-7", originUrl: "https://j/browse/B-7", jiraFields: { priority: null, dueDate: null, parent: null, subtaskCount: 0, linkCount: 0, estimateSeconds: 3599, remainingSeconds: 7170, fixVersions: [] } };
+    render(<TaskboardPage api={fakeApi({ listTasks: async () => ({ columns, tasks: [jiraTask] }) })} />);
+    fireEvent.click(await screen.findByText("Task"));
+    const block = await screen.findByLabelText("Jira fields");
+    expect(Array.from(block.querySelectorAll("div")).map((row) => row.textContent)).toEqual(["Estimate1h", "Remaining2h"]);
+  });
+});
+
