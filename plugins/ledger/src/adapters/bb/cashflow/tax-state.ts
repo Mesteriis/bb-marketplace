@@ -38,7 +38,11 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
     labels: [`Модель 130 · ${romanQuarter[row.quarter! - 1]} квартал${row.year === target ? "" : ` ${row.year}`}`] }));
   const open = deps.vatQuarters?.(input) ?? [];
   for (const row of open) {
-    if (!row.minor || row.minor === "0") continue;
+    if (!row.minor || row.minor === "0" || row.noteOnly) {
+      // No line to pay, yet documents a provisional list holds may come to this quarter (review 6): said in the notes.
+      if (row.held) notes.push(`IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}: ${row.held} — строки к уплате нет; после записи подачи она может появиться.`);
+      continue;
+    }
     const opensOn = filingDeadline(periodFor(row.year, row.quarter * 3, "quarterly"), "quarterly").opensOn ?? row.dueOn;
     obligations.push({ key: `303:${row.year}:${row.quarter}`, model: "303", year: row.year, quarter: row.quarter, filed: row.filed, note: row.label,
       // What the quarter's line says of a provisional list (review 4–5) goes with it to the budget, the cash flow and the forecast.

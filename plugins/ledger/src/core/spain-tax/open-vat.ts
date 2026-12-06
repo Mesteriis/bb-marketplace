@@ -26,6 +26,8 @@ export type OpenVat = {
   label: string; filed: boolean;
   /** Counted by a provisional list / lacking what one holds: said with the line wherever it is shown. */
   unconfirmed?: boolean; held?: string;
+  /** Nothing to pay, kept only to say what a provisional list holds for the quarter (review 6): no line of «Налоги». */
+  noteOnly?: true;
 };
 
 /** The quarter of a day and the `count` quarters before it, oldest first. */
@@ -53,7 +55,11 @@ export function openVat(input: { today: string; quarters: readonly VatQuarterFig
     const current = row.year === now.year && row.quarter === now.quarter;
     const dueOn = vatDueOn(row.year, row.quarter);
     const flags = { ...row.unconfirmed ? { unconfirmed: true } : {}, ...row.held ? { held: row.held } : {} };
+    // Nothing to pay, but documents held for it: kept to be said where the quarter's line would be (review 6).
+    const noteOnly = () => result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: "0", filed: false, ...flags, noteOnly: true,
+      label: `IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}` });
     if (current) {
+      if (!row.estimate && row.held) noteOnly();
       if (row.estimate) result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, filed: false, ...flags,
         label: row.held ? `${row.estimate.label} · ${row.held}` : row.estimate.label });
       continue;
@@ -67,7 +73,10 @@ export function openVat(input: { today: string; quarters: readonly VatQuarterFig
         label: `${name} · подано ${euro(row.filedMinor)}, срок ${dayText(dueOn)}` });
       continue;
     }
-    if (!row.estimate || row.estimate.minor === "0") continue;
+    if (!row.estimate || row.estimate.minor === "0") {
+      if (row.held) noteOnly();
+      continue;
+    }
     result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, filed: false, ...flags,
       label: `${name} · ${row.estimate.minor === null ? row.estimate.label : "оценка"}, срок ${dayText(dueOn)}` });
   }
@@ -79,7 +88,7 @@ export function openVat(input: { today: string; quarters: readonly VatQuarterFig
  * own line, as before.
  */
 export function openVatLine(open: readonly (OpenVat & { status?: string })[]): { minor: string | null; label: string } | null {
-  const left = open.filter(row => row.status !== "paid");
+  const left = open.filter(row => row.status !== "paid" && !row.noteOnly);
   if (!left.length) return null;
   if (left.length === 1 && left[0].current) return { minor: left[0].minor, label: left[0].label };
   // A quarter that cannot be counted does not hide the known debts beside it: they are summed, the label says what is not.

@@ -67,3 +67,18 @@ test("проверка 5, 1–2: день документа архива неи
   assert.deepEqual(pack(stand, "2027-01-01", "2027-04-01"), [["DEAL/2027/1", "100000", "21000"], ["DEAL/2027/R/1", "-4532", "-952"]]);
   assert.equal(port(stand).check!({ projectId: "proj", from: "2027-01-01", until: "2027-04-01" }), null);
 });
+
+test("проверка 6, 4: удержанная покупка (чек 15.12 внесён после документа архива 20.01) — подпись в бюджете апреля и в прогнозе, хотя строки IVA I нет (результат 0)", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
+  await stand.travel("2027-01-20");
+  await archive(stand, 2026, 4, "303", "2027-01-20");
+  await stand.travel("2027-01-25");
+  await stand.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "late", supplier: "SYNTHTOOLS SL", category: "other",
+    date: "2026-12-15", minor: "24200", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
+  await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
+    vatNumber: null, reference: "ST-LATE" });
+  const note = "IVA 303 · I квартал 2027: без 1 документа, удержанного до записи подачи 303 за IV квартал 2026 — строки к уплате нет; после записи подачи она может появиться.";
+  assert.ok((await stand.call("budget.month", { month: "2027-04" })).notes.includes(note));
+  assert.ok((await stand.call("forecast.view")).notes.includes(note));
+});
