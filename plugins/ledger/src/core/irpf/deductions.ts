@@ -67,16 +67,19 @@ function rowOf(vat: VatRow, reason: DeductionRow["reason"], reimbursed: boolean,
 }
 
 /**
- * A purchase used for the activity in part is its expense only in that part (small slice 5, item 3): art. 28.1 LIRPF → art.
- * 10.3 LIS, and art. 22.3 RIRPF — «la afectación se entenderá limitada a aquella parte de los mismos que realmente se utilice en
- * la actividad». A Spanish invoice (es_vat) has its base cut by the share already (art. 95 LIVA, in 303); any other regime —
- * a reverse charge, an EU supplier's IVA, no invoice — carried the whole sum. Half a cent away from zero, as 303 cuts it.
+ * A purchase used for the activity in part (small slice 5, item 3; review of it, finding 1). For a service or a supply (a
+ * subscription) the share of business use is the owner's estimate — no article settles it for IRPF, the accountant
+ * confirms; it is taken alike for every IVA regime (a Spanish invoice has its base cut by the share already, art. 95 LIVA).
+ * A fixed asset is not cut: art. 29.2 LIRPF / 22.3 RIRPF — «En ningún caso serán susceptibles de afectación parcial elementos
+ * patrimoniales indivisibles» — so the whole sum is kept beside it (`wholeMinor`) and an asset made of the expense takes that,
+ * as before the slice. Half a cent away from zero, as 303 cuts it.
  */
 function businessShare(row: DeductionRow, percent: number | undefined): DeductionRow {
-  if (percent === undefined || row.treatment === "es_vat" || row.irpfMinor === null) return row;
+  if (percent === undefined || row.treatment === "es_vat" || row.irpfMinor === null || row.assetId !== null) return row;
   const minor = BigInt(row.irpfMinor);
   const part = (minor < 0n ? -((-minor * BigInt(percent) + 50n) / 100n) : (minor * BigInt(percent) + 50n) / 100n).toString();
-  return { ...row, irpfMinor: part, note: [row.note, `Расход IRPF — доля делового использования ${percent} % (ст. 22.3 RIRPF).`].filter(Boolean).join(" ") };
+  return { ...row, irpfMinor: part, wholeMinor: row.irpfMinor,
+    note: [row.note, `Расход IRPF — доля делового использования ${percent} %: оценка владельца, требует подтверждения бухгалтера.`].filter(Boolean).join(" ") };
 }
 
 export function irpfDeductions(input: DeductionsInput): DeductionsView {

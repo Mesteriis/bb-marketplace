@@ -237,11 +237,13 @@ export function createIrpf(deps: IrpfDeps) {
       const row = view.rows.find(item => item.expense && invoiceId(item.expense) === invoiceId(source));
       if (!row) throw new IrpfError("not_found", "Расход не найден среди вычетов IRPF года.");
       if (row.irpfMinor === null || BigInt(row.irpfMinor) <= 0n) throw new IrpfError("invalid", "У расхода нет суммы IRPF в EUR: сначала свяжите его со списанием в EUR.");
+      // An indivisible asset is never partly afecto (art. 29.2 LIRPF): the cost before the owner's share of business use.
+      const cost = row.wholeMinor ?? row.irpfMinor;
       const own = existing.find(item => item.source && invoiceId(item.source) === invoiceId(source));
       const id = input.id ?? own?.id ?? `expense:${source.projectId}:${source.expenseId}`;
-      const asset = parse({ id, title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: row.irpfMinor, isNew: input.isNew,
+      const asset = parse({ id, title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: cost, isNew: input.isNew,
         ...input.intangible ? { intangible: true } : {}, source, review: "needs_review" });
-      return { asset, expenseMinor: BigInt(row.irpfMinor), expenseYear: year, warning: null };
+      return { asset, expenseMinor: BigInt(cost), expenseYear: year, warning: null };
     }
     if (!input.costMinor) throw new IrpfError("invalid", "Укажите стоимость без IVA, вычтенного в 303.");
     // The same manual asset again (name, day, cost) is the one stored: a repeated request makes no second one.

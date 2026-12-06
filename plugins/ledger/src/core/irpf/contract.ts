@@ -27,6 +27,11 @@ export const deductionRow = z.strictObject({
   paidMinor: signedMinor, vatDeductedMinor: signedMinor,
   /** The IRPF expense; `null` — not counted (no EUR amount); negative — a supplier's refund. */
   irpfMinor: signedMinor.nullable(),
+  /**
+   * The IRPF expense before the owner's share of business use (review of small slice 5): a fixed asset made of it takes this
+   * whole — an indivisible element is never partly afecto (art. 29.2 LIRPF). Absent — no share was taken.
+   */
+  wholeMinor: signedMinor.optional(),
   /** The fixed asset this expense became: it is depreciated instead. */
   assetId: z.string().nullable(),
   /** Looks like equipment: a hint to depreciate it, never applied by itself. */

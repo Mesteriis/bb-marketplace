@@ -1,9 +1,9 @@
 // Calculation defects found by the books (small slice 5), item 3: a purchase with a share of business use is an expense of
-// the activity only in that share — whatever its IVA regime (art. 28.1 LIRPF → art. 10.3 LIS; art. 22.3 RIRPF: «la
-// afectación se entenderá limitada a aquella parte de los mismos que realmente se utilice en la actividad»). Before, only
-// a Spanish invoice (es_vat) took the share into the IRPF expense; a reverse charge (EU, third countries), an EU supplier's IVA
-// and a purchase without an invoice went whole. 303 does not change: the self-assessment is whole, the deduction by the share
-// (art. 95 LIVA). Synthetic data only.
+// the activity only in that share — whatever its IVA regime. For a service or a supply this is the owner's estimate, the
+// accountant confirms (review of the slice, finding 1: art. 22.3 RIRPF speaks of elements, and forbids it for indivisible
+// ones — a fixed asset keeps its whole cost, business-share-assets.test.ts). Before, only a Spanish invoice (es_vat) took the
+// share into the IRPF expense; a reverse charge (EU, third countries), an EU supplier's IVA and a purchase without an invoice
+// went whole. 303 does not change: the self-assessment is whole, the deduction by the share (art. 95 LIVA). Synthetic data only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { settlementStand } from "../settlements/fixture.ts";
