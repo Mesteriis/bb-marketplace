@@ -28,7 +28,7 @@ type BackupDependencies = Parameters<typeof createLedgerBackup>[0] & {
 class DestinationUnavailable extends Error {}
 
 function safeStatus(status: BackupStatus): SafeBackupStatus {
-  return status.state === "saved" ? { state: "saved", snapshotId: status.snapshotId, ...status.notes?.length ? { notes: status.notes } : {} } : status;
+  return status.state === "saved" ? { state: "saved", snapshotId: status.snapshotId } : status;
 }
 
 function refuse(code: "invalid" | "not_found" | "conflict", message: string): never {

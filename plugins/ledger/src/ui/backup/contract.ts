@@ -20,7 +20,7 @@ export type BackupScreenProps = { access: Exclude<Access, "allowed"> } | {
   access: "allowed";
   /** Снимки в порядке от новых к старым. */
   snapshots: SnapshotList;
-  status: Exclude<BackupStatus, { state: "saved" }> | Pick<Extract<BackupStatus, { state: "saved" }>, "state" | "snapshotId" | "notes">;
+  status: Exclude<BackupStatus, { state: "saved" }> | Pick<Extract<BackupStatus, { state: "saved" }>, "state" | "snapshotId">;
   git: GitStatus;
   /** Хост допускает только отдельный от рабочего профиль и проверяет его пустоту при записи. */
   target: RestoreTarget;

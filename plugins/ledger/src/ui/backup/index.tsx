@@ -161,7 +161,6 @@ function BackupCards({
         ]} />
         {saving && <p role="status">Сохранение зашифрованной копии…</p>}
         {status.state === "saved" && <p role="status">Зашифрованная копия сохранена локально.</p>}
-        {status.state === "saved" && status.notes?.map(note => <Notice key={note} tone="warning">{note}</Notice>)}
         {status.state === "failed" && <Notice tone="error">{saveErrors[status.code]}</Notice>}
         {snapshots.status === "loading" && <p role="status">Загрузка списка снимков…</p>}
         {snapshots.status === "error" && <Notice tone="error">Не удалось загрузить список снимков.</Notice>}
