@@ -16,11 +16,23 @@ const quarterOf = (day: string) => ({ year: Number(day.slice(0, 4)), quarter: Ma
 
 export function manualSales(db: ImportDatabase, clientOf: (contractId: string) => VatClient | null,
   filed: (model: "303" | "349", year: number, quarter: number) => boolean): VatSale[] {
+  return manualTaxRows(db, clientOf, filed).map(row => row.sale);
+}
+
+/**
+ * The one rule of a Ledger document's tax period (review of the K1 audit, 1): each sale of 303/349 with the document it
+ * comes from — the invoice (its catalog id, `manual:<id>`), a rectifying invoice (its id) or a void (its id). 303, 349 and the quarter's
+ * package (with its check) all read the period from here: an invoice by its operation's date, a correction by the
+ * rules above.
+ */
+export type ManualTaxRow = { sale: VatSale; document: string; contractId: string };
+export function manualTaxRows(db: ImportDatabase, clientOf: (contractId: string) => VatClient | null,
+  filed: (model: "303" | "349", year: number, quarter: number) => boolean): ManualTaxRow[] {
   if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_invoices'").get()
     || !db.prepare("SELECT 1 FROM ledger_invoices WHERE state='issued' LIMIT 1").get()) return [];
   const catalog = readInvoiceCatalog(db);
   const domestic = domesticClients(db);
-  const result: VatSale[] = [];
+  const result: ManualTaxRow[] = [];
   for (const invoice of catalog.invoices) {
     const stored = catalog.manual.get(invoice.id);
     if (!stored || invoice.state === "draft" || !invoice.contractId) continue;
@@ -33,12 +45,14 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
       // The number as the owner reads it: the series number when the contract has one (K1b).
       const base = { number: invoice.reference ?? invoice.number, client, currency: invoice.currency, ...vat === "client" ? {} : { treatment: vat },
         ...rate ? { quotaMinor: vatMinor, rate } : {} };
-      result.push({ ...base, id: `${invoice.id}:${index}`, date: devengo, minor });
+      const contractId = invoice.contractId;
+      const push = (document: string, ...sales: VatSale[]) => result.push(...sales.map(sale => ({ sale, document, contractId })));
+      push(invoice.id, { ...base, id: `${invoice.id}:${index}`, date: devengo, minor });
       // Corrections of this line: each rectifying invoice on a part (K1c), then the void of what is left.
       const parts = (invoice.rectifications ?? []).flatMap(row => row.lines.filter(line => line.index === index)
-        .map((line, at) => ({ id: `${invoice.id}:${index}:rect:${row.id}:${at}`, on: row.on, minor: line.minor.slice(1) })));
+        .map((line, at) => ({ id: `${invoice.id}:${index}:rect:${row.id}:${at}`, document: row.id, on: row.on, minor: line.minor.slice(1) })));
       const left = BigInt(minor) - parts.reduce((sum, part) => sum + BigInt(part.minor), 0n);
-      const corrections = [...parts, ...invoice.voided && left > 0n ? [{ id: `${invoice.id}:${index}:void`, on: invoice.voided.on, minor: left.toString() }] : []];
+      const corrections = [...parts, ...invoice.voided && left > 0n ? [{ id: `${invoice.id}:${index}:void`, document: invoice.voided.id, on: invoice.voided.on, minor: left.toString() }] : []];
       // Each correction takes off the difference of the line's accumulated quotas (K1 audit), as the rectifying invoice did.
       const fixed = { rate: rate ?? null, vatMinor: vatMinor ?? "0" };
       let current = BigInt(minor);
@@ -56,15 +70,15 @@ export function manualSales(db: ImportDatabase, clientOf: (contractId: string) =
         const intraEu = (vat === "client" ? client ? clientTreatment(client).kind : null : vat) === "eu_b2b";
         if (!intraEu) {
           // 349 has no line for a sale outside the EU: 303 alone decides, and there is nothing to rectify.
-          result.push({ ...reversal, id: correction.id, date: placed(filed303).date });
+          push(correction.document, { ...reversal, id: correction.id, date: placed(filed303).date });
           continue;
         }
         if (filed303 === filed349) {
-          result.push({ ...reversal, id: correction.id, ...placed(filed303) });
+          push(correction.document, { ...reversal, id: correction.id, ...placed(filed303) });
           continue;
         }
         const { rectifies: _none, ...for303 } = { ...reversal, ...placed(filed303) };
-        result.push({ ...for303, id: `${correction.id}:303`, form: "303" }, { ...reversal, id: `${correction.id}:349`, ...placed(filed349), form: "349" });
+        push(correction.document, { ...for303, id: `${correction.id}:303`, form: "303" }, { ...reversal, id: `${correction.id}:349`, ...placed(filed349), form: "349" });
       }
     }
   }

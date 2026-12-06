@@ -38,10 +38,66 @@ test("аудит K1-4: 6 000 € и 400 €, исправительный −45,
   assert.equal(billing.check!(query), null);
 });
 
-test("аудит K1-4: исправление в IV квартале счёта неподанного III — 303 относит его к III, пакет IV — к IV: расхождение, отказ с объяснением", async t => {
+test("аудит K1-4 и проверка 1: исправление в IV квартале счёта неподанного III — и 303, и пакет относят его к III; пакет IV без него, сверки сходятся", async t => {
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
   const a = await stand.issue("2026-09-10", [{ description: "Работы", minor: "10000" }]);
-  await rectify(stand, a.id, "2026-12-21", [{ index: 0, minor: "-3000" }]);
-  assert.equal(port(stand).check!({ projectId: "proj", from: "2026-10-01", until: "2027-01-01" }),
-    "Пакет расходится с налоговым регистром: в пакете база -30,00 EUR, в 303/349 квартала 0,00 EUR. Подайте или пересчитайте квартал до выпуска пакета.");
+  const card = await rectify(stand, a.id, "2026-12-21", [{ index: 0, minor: "-3000" }]);
+  const billing = port(stand);
+  const third = { projectId: "proj", from: "2026-07-01", until: "2026-10-01" };
+  const fourth = { projectId: "proj", from: "2026-10-01", until: "2027-01-01" };
+  assert.deepEqual([...billing.readIssued(third)].map(row => [row.id, row.documentOn, row.operationOn, row.taxableBaseMinor]),
+    [[a.id, "2026-09-10", "2026-09-10", "10000"], [card.rectifications[0].id, "2026-12-21", "2026-09-10", "-3000"]]);
+  assert.deepEqual([...billing.readIssued(fourth)], []);
+  assert.equal(billing.check!(third), null);
+  assert.equal(billing.check!(fourth), null);
+});
+
+test("проверка 1: счёт 6 400 € от 05.12.2026 и 100 € от 05.01.2027 с датой операции 20.12.2026 — пакет IV 6 500 €, I пуст; исправление −45,32 € в январе — в IV", async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const december = await stand.issue("2026-12-05", [{ description: "Работы", minor: "640000" }]);
+  await stand.travel("2027-01-05");
+  await stand.issue("2027-01-05", [{ description: "Работы декабря", minor: "10000" }], { operationOn: "2026-12-20" });
+  const billing = port(stand);
+  const fourth = { projectId: "proj", from: "2026-10-01", until: "2027-01-01" };
+  const first = { projectId: "proj", from: "2027-01-01", until: "2027-04-01" };
+  const base = (query: typeof fourth) => [...billing.readIssued(query)].reduce((sum, row) => sum + BigInt(row.taxableBaseMinor ?? row.minor), 0n);
+  assert.deepEqual([base(fourth), base(first)], [650000n, 0n]);
+  assert.deepEqual([billing.check!(fourth), billing.check!(first)], [null, null]);
+  await rectify(stand, december.id, "2027-01-05", [{ index: 0, minor: "-4532" }]);
+  assert.deepEqual([base(fourth), base(first)], [645468n, 0n]);
+  assert.deepEqual([billing.check!(fourth), billing.check!(first)], [null, null]);
+  const q4 = await stand.call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.equal(q4.form349.rows[0].baseMinor, "645468");
+});
+
+test("проверка 1, свойство: для любого набора счетов, дат операции и исправлений пакет каждого квартала сходится с 303/349", { timeout: 300_000 }, async t => {
+  let seed = 20261206;
+  const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let round = 0; round < 8; round++) await t.test(`раунд ${round}`, async t => {
+    const stand = await settlementStand(t, [], "2026-07-01T10:00:00Z");
+    const issued: { id: string }[] = [];
+    let corrections = 0;
+    let day = Date.parse("2026-07-01T00:00:00Z");
+    for (let index = 0; index < 4; index++) {
+      day += (5 + next(60)) * 86_400_000;
+      const on = new Date(day).toISOString().slice(0, 10);
+      await stand.travel(on);
+      const back = next(3) === 0 ? new Date(day - next(40) * 86_400_000).toISOString().slice(0, 10) : null;
+      const invoice = await stand.issue(on, [{ description: "Работы", minor: String(1000 + next(90000)) }],
+        back && back >= "2026-07-01" ? { operationOn: back } : {}, index === 0 || on.slice(0, 4) !== new Date(day - 70 * 86_400_000).toISOString().slice(0, 4));
+      issued.push(invoice);
+      if (next(2) === 0) {
+        const target = issued[next(issued.length)];
+        await rectify(stand, target.id, on, [{ index: 0, minor: "-" + String(1 + next(500)) }]);
+        corrections++;
+      }
+    }
+    const billing = port(stand);
+    const quarters = [["2026-07-01", "2026-10-01"], ["2026-10-01", "2027-01-01"], ["2027-01-01", "2027-04-01"], ["2027-04-01", "2027-07-01"]];
+    // Every document lands in exactly one quarter's package.
+    assert.equal(quarters.reduce((sum, [from, until]) => sum + [...billing.readIssued({ projectId: "proj", from, until })].length, 0), 4 + corrections);
+    for (const [from, until] of quarters) {
+      assert.equal(billing.check!({ projectId: "proj", from, until }), null, `раунд ${round}, ${from}`);
+    }
+  });
 });

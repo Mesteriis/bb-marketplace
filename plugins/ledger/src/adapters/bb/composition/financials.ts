@@ -11,7 +11,7 @@ import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceOriginals } from "../invoices/originals.ts";
 import { openInvoicePrints } from "../invoices/prints.ts";
-import { manualSales } from "../spain-tax/manual-sales.ts";
+import { manualTaxRows } from "../spain-tax/manual-sales.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 /** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
 const byNumber = new Intl.Collator("ru", { numeric: true }).compare;
@@ -70,26 +70,39 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
      */
     check({ from, until }) {
       if (!db) return null;
+      // The same rows 303/349 count, per document: the package and the register cannot place a document apart; what
+      // still differs is named with its document.
       const documents = ledgerDocuments(db, quarterContractId, from, until);
-      const register = manualSales(db, () => null, (model, year, quarter) => archiveDeclarations(db)
-        .some(row => row.model === model && row.year === year && row.quarter === quarter))
-        .filter(sale => sale.date >= from && sale.date < until && readInvoiceCatalog(db).invoices
-          .some(row => row.contractId === quarterContractId && sale.id.startsWith(`${row.id}:`)) && sale.form !== "349");
-      const currencies = [...new Set([...documents.map(row => row.currency), ...register.map(row => row.currency)])];
-      for (const currency of currencies) {
-        const inPackage = documents.filter(row => row.currency === currency).reduce((sum, row) => sum + BigInt(row.taxableBaseMinor ?? row.minor), 0n);
-        const inRegister = register.filter(row => row.currency === currency).reduce((sum, row) => sum + BigInt(row.minor), 0n);
+      const register = new Map<string, bigint>();
+      for (const row of taxRows(db)) {
+        if (row.contractId !== quarterContractId || row.sale.form === "349" || row.sale.date < from || row.sale.date >= until) continue;
+        register.set(row.document, (register.get(row.document) ?? 0n) + BigInt(row.sale.minor));
+      }
+      for (const document of documents) {
+        const inPackage = BigInt(document.taxableBaseMinor ?? document.minor);
+        const inRegister = register.get(document.id) ?? 0n;
+        register.delete(document.id);
         if (inPackage !== inRegister) {
-          return `Пакет расходится с налоговым регистром: в пакете база ${money(inPackage.toString(), currency)}, в 303/349 квартала `
-            + `${money(inRegister.toString(), currency)}. Подайте или пересчитайте квартал до выпуска пакета.`;
+          return `Пакет расходится с налоговым регистром по документу ${document.number}: в пакете база ${money(inPackage.toString(), document.currency)}, `
+            + `в 303/349 квартала ${money(inRegister.toString(), document.currency)}.`;
         }
       }
-      return null;
+      const missing = [...register].find(([, minor]) => minor !== 0n);
+      return missing ? `В 303/349 квартала есть документ ${missing[0]}, которого нет в пакете (база ${missing[1].toString()}).` : null;
     },
   };
 }
 
-/** The contract's Ledger documents dated in [from, until): issued invoices, rectifying invoices, numbered voids. */
+/** 303/349 rows of Ledger documents with their document, as the IVA forms place them (spain-tax/manual-sales.ts). */
+function taxRows(db: ImportDatabase) {
+  return manualTaxRows(db, () => null, (model, year, quarter) => archiveDeclarations(db)
+    .some(row => row.model === model && row.year === year && row.quarter === quarter));
+}
+
+/**
+ * The contract's Ledger documents of the quarter [from, until): issued invoices, rectifying invoices and numbered voids,
+ * each in the period 303/349 give it (review of the K1 audit, 1) — `operationOn` is that day, `documentOn` its own date.
+ */
 function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, until: string) {
   const prints = openInvoicePrints(db, () => new Date().toISOString());
   const pdf = (id: string) => {
@@ -100,27 +113,34 @@ function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, u
       return [];
     }
   };
+  // Per document: the day of its 303 rows, the base and the quota they carry.
+  const placed = new Map<string, { day: string; base: bigint; quota: bigint }>();
+  for (const row of taxRows(db)) {
+    if (row.contractId !== contractId || row.sale.form === "349") continue;
+    const entry = placed.get(row.document) ?? { day: row.sale.date, base: 0n, quota: 0n };
+    entry.base += BigInt(row.sale.minor);
+    entry.quota += BigInt(row.sale.quotaMinor ?? "0");
+    placed.set(row.document, entry);
+  }
   const inWindow = (day: string) => day >= from && day < until;
   const rows = [];
   for (const invoice of readInvoiceCatalog(db).invoices) {
     if (invoice.source !== "manual" || invoice.state === "draft" || invoice.contractId !== contractId) continue;
-    if (inWindow(invoice.issuedOn)) {
-      rows.push({ id: invoice.id, number: invoice.reference ?? invoice.number, documentOn: invoice.issuedOn, operationOn: invoice.issuedOn,
-        currency: invoice.currency, minor: invoice.totalMinor, taxableBaseMinor: invoice.baseMinor ?? invoice.totalMinor,
-        vatMinor: invoice.baseMinor ? (BigInt(invoice.totalMinor) - BigInt(invoice.baseMinor)).toString() : "0", tax: null, contractRate: null,
+    // An invoice with no sale (suplidos only) still is a document of its operation's period.
+    const own = placed.get(invoice.id) ?? { day: invoice.operationOn ?? invoice.issuedOn, base: 0n, quota: 0n };
+    if (inWindow(own.day)) {
+      rows.push({ id: invoice.id, number: invoice.reference ?? invoice.number, documentOn: invoice.issuedOn, operationOn: own.day,
+        currency: invoice.currency, minor: invoice.totalMinor, taxableBaseMinor: own.base.toString(), vatMinor: own.quota.toString(), tax: null, contractRate: null,
         originals: [...invoiceOriginals(db, invoice.id).map(file => ({ ...file, mediaType: "application/pdf" })), ...pdf(invoice.id)] });
     }
-    const corrections = [...(invoice.rectifications ?? []).map(row => ({ id: row.id, reference: row.reference, on: row.on, amountMinor: row.amountMinor,
-      lines: row.lines as readonly { index: number; minor: string }[] | null })),
+    const corrections = [...(invoice.rectifications ?? []).map(row => ({ id: row.id, reference: row.reference, on: row.on, amountMinor: row.amountMinor })),
       ...invoice.voided?.reference && invoice.voided.amountMinor && !invoice.voided.byRectifications
-        ? [{ id: invoice.voided.id, reference: invoice.voided.reference, on: invoice.voided.on, amountMinor: invoice.voided.amountMinor, lines: null }] : []];
+        ? [{ id: invoice.voided.id, reference: invoice.voided.reference, on: invoice.voided.on, amountMinor: invoice.voided.amountMinor }] : []];
     for (const row of corrections) {
-      if (!inWindow(row.on)) continue;
-      const base = row.lines ? row.lines.reduce((sum, line) => sum + BigInt(line.minor), 0n)
-        : -invoice.lines.reduce((sum, line, index) => sum + BigInt(line.minor) + (invoice.rectifications ?? []).flatMap(item => item.lines ?? [])
-          .filter(item => item.index === index).reduce((part, item) => part + BigInt(item.minor), 0n), 0n);
-      rows.push({ id: row.id, number: row.reference, documentOn: row.on, operationOn: row.on, currency: invoice.currency, minor: row.amountMinor,
-        taxableBaseMinor: base.toString(), vatMinor: (BigInt(row.amountMinor) - base).toString(), tax: null, contractRate: null, originals: pdf(row.id) });
+      const part = placed.get(row.id) ?? { day: row.on, base: 0n, quota: 0n };
+      if (!inWindow(part.day)) continue;
+      rows.push({ id: row.id, number: row.reference, documentOn: row.on, operationOn: part.day, currency: invoice.currency, minor: row.amountMinor,
+        taxableBaseMinor: part.base.toString(), vatMinor: part.quota.toString(), tax: null, contractRate: null, originals: pdf(row.id) });
     }
   }
   return rows.sort((a, b) => a.documentOn.localeCompare(b.documentOn) || byNumber(a.number, b.number));

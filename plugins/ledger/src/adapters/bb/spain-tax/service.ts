@@ -59,8 +59,8 @@ const lastDay = (month: string) => {
 /** The catalog's id of a sale: `ledger:` a month's invoice, `imported:` a carried-over one, `manual:` a line of a Ledger invoice. */
 function catalogIdOf(saleId: string) {
   const parts = saleId.split(":");
-  // A Ledger invoice's id is a UUID; its sales add the line and the correction after it.
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(parts[0])) return `manual:${parts[0]}`;
+  // A Ledger invoice's sale is `manual:<id>:<line>…`: the line and the correction come after its id.
+  if (parts[0] === "manual") return `manual:${parts[1]}`;
   if (parts.length === 3 && /^\d{4}-\d{2}$/u.test(parts[1])) return `ledger:${saleId}`;
   return `imported:${saleId}`;
 }
