@@ -1,7 +1,7 @@
 import type { GitAction, GitResult } from "../../core/git.ts";
 import type { GitRun } from "./git-process.ts";
 import { conflictsOf, sequenceActive } from "./merge-git.ts";
-import { assertStashSafe } from "./reset-git.ts";
+import { assertStashSafe, refuseIntentToAdd } from "./reset-git.ts";
 
 export type StashAction = Extract<GitAction, {kind: "stashList" | "stashShow" | "stashSave" | "stashApply" | "stashPop" | "stashDrop"}>;
 /** What the stash work needs of the worktree: its Git, its root and a status read. */
@@ -68,6 +68,7 @@ export async function stashGit(context: Context, action: StashAction): Promise<G
       if (!has) fail("NOTHING_TO_STASH");
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
       // `git stash push` resets the tree to HEAD, which writes a file the index lost (`git rm`) back over an untracked or ignored one of the same name.
+      refuseIntentToAdd(state.files);
       if (state.head) await assertStashSafe(git, root, state.head);
       await git(["stash", "push", ...(action.mode === "untracked" ? ["--include-untracked"] : []), ...(action.mode === "staged" ? ["--staged"] : []),
         ...(action.message ? ["-m", action.message] : [])], {author: identity, magicPathspecs: true});

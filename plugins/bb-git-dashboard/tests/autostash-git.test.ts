@@ -147,6 +147,18 @@ test("an edit of a file marked assume-unchanged is not overwritten by the stash:
   assert.deepEqual(stashes(), []);
 });
 
+test("an intent-to-add entry with an edit is refused with a clear code by the switch and the stash", async () => {
+  write("n.txt", "new\n");
+  git("add", "-N", "n.txt");
+  write("n.txt", "new, edited\n");
+  write("a.txt", "one\ntwo\nA2\n");
+  await assert.rejects(localGit(root, {kind: "switch", branch: "other", autostash: true}), {message: "RESET_BLOCKED"});
+  for (const mode of ["all", "untracked"] as const) await assert.rejects(localGit(root, {kind: "stashSave", mode}), {message: "RESET_BLOCKED"}, mode);
+  assert.equal(read("n.txt"), "new, edited\n");
+  assert.equal(read("a.txt"), "one\ntwo\nA2\n");
+  assert.deepEqual(stashes(), []);
+});
+
 test("control: the flag without an edit of the file is no reason to refuse", async () => {
   git("update-index", "--assume-unchanged", "b.txt");
   write("a.txt", "one\ntwo\nA2\n");

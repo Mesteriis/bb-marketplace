@@ -2,7 +2,7 @@ import type { GitResult } from "../../core/git.ts";
 import { CodedError } from "../../core/workspace.ts";
 import type { GitRun } from "./git-process.ts";
 import { conflictsOf, sequenceActive } from "./merge-git.ts";
-import { assertKeepSafe, assertStashSafe, commitOf } from "./reset-git.ts";
+import { assertKeepSafe, assertStashSafe, commitOf, refuseIntentToAdd } from "./reset-git.ts";
 import { dropEntry, entries } from "./stash-git.ts";
 
 /** What the switch needs of the worktree: its Git, its root and a status read. */
@@ -51,6 +51,7 @@ export async function switchCarrying(context: Context, branch: string): Promise<
     return {...await context.status(), autostash: {outcome: "none", stash: null, conflicts: []}};
   };
   if (!state.files?.some(file => file.index !== "?") || !state.head) return none();
+  refuseIntentToAdd(state.files);
   const identity = state.author ?? fail("AUTHOR_REQUIRED");
   // The stash resets the tree to HEAD first: what that would write over (an untracked or ignored file, an edit Git does not see) must not be there.
   await assertStashSafe(git, context.root, state.head);

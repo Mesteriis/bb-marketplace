@@ -301,6 +301,13 @@ export async function assertNothingInTheWay(git: GitRun, root: string, target: s
  * (the index lost it) would be written over, and an edit of a file marked assume-unchanged, which Git neither saves nor sees, would
  * be overwritten by HEAD's content. Refused before anything is changed. (A skip-worktree file is left as it is by the reset.)
  */
+export function refuseIntentToAdd(files: NonNullable<GitResult["files"]> | undefined) {
+  const added = (files ?? []).filter(file => file.index === "." && file.worktree === "A").map(file => file.path);
+  if (added.length) {
+    throw new CodedError("RESET_BLOCKED", "A file has an intent-to-add entry (git add -N): run git add or git reset for it first. Files: " + added.slice(0, 20).map(path => visibleControls(path)).join(", "));
+  }
+}
+
 export async function assertStashSafe(git: GitRun, root: string, head: string) {
   await assertNothingInTheWay(git, root, head);
   const {hidden} = await hiddenOf(git, root, await indexInfo(git));
