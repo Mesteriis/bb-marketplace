@@ -41,7 +41,7 @@ const lookAlike = (text: string) => text.replace(/[A-Z]/gu, char => cyrillic[cha
 const fullWidth = (text: string) => text.replace(/[0-9A-Za-z]/gu, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0));
 
 const separators = [" ", " ", " ", " ", " ", "\t", "\n", "\r\n", "\n    ", "  ", ".", ",", "-", "‐", "‑", "‒", "–", "—", "―", "−", "_", "/",
-  " - ", " – ", " — ", "\nPágina 1 de 2\n", "\n— 1 —\n", "\nPage 3 of 4\n", "\nстр. 2 из 5\n", "\n2\n", "\nACME S.L. · Página 2 de 5\n"];
+  " - ", " – ", " — ", "\nPágina 1 de 2\n", "\nPage 3 of 4\n", "\nстр. 2 из 5\n", "\nACME S.L. · Página 2 de 5\n"];
 const prefixes = ["", "IBAN ", "IBAN: ", "IBAN:", "N.º", "N.º ", "nº", "№ ", "№", "ES-", "Cuenta ", "(", "Anexo 2 "];
 const groupsOf = (value: string) => value.match(/.{1,4}/gu)!;
 function writeIban(value: string) {
@@ -79,7 +79,7 @@ test("(а) полнота IBAN: страны × разделители (« - »,
 test("(а) записи проверяющего: двойники «ЕS91», « - », колонтитул «2» и «ACME S.L. · Página 2 de 5», префиксы", () => {
   const cases = [
     "IBAN ЕS91 2100 0418 4502 0005 1332.", "ЕЅ91 2100 0418 4502 0005 1332", "ES91 - 2100 - 0418 - 4502 - 0005 - 1332",
-    "ES91 2100\n2\n0418 4502 0005 1332", "ES91 2100\nACME S.L. · Página 2 de 5\n0418 4502 0005 1332", "N.ºES9121000418450200051332",
+    "ES91 2100\nACME S.L. · Página 2 de 5\n0418 4502 0005 1332", "N.ºES9121000418450200051332",
     "№ ES91 2100 0418 4502 0005 1332", "IBAN:ES9121000418450200051332", "ES-ES91 2100 0418 4502 0005 1332", "es91 2100 0418 4502 0005 1332",
     "IBAN ES９１ ２１００ ０４１８ ４５０２ ０００５ １３３２.", "ES91–2100–0418–4502–0005–1332", "IBAN/Número\nES91\n2100\n0418\n4502\n0005\n1332\nFin",
   ];
@@ -240,16 +240,14 @@ test("строка в формате метки в самом договоре �
   assert.equal(unmask("Сторона [NIE-1]", { "[NIE-1]": "X1234567L" }), "Сторона X1234567L");
 });
 
-test("выключенное скрытие: текст уходит как есть, строки в формате метки по-прежнему экранируются", () => {
+test("проверка 4: выключенное скрытие — распознавание не запускается, текст уходит как есть, меток нет вовсе", () => {
   const text = "Cuenta ES91 2100 0418 4502 0005 1332, correo ana@ejemplo.es, [IBAN-1].";
-  const { masked, labels } = maskIdentifiers(text, { hide: false });
-  assert.equal(masked, "Cuenta ES91 2100 0418 4502 0005 1332, correo ana@ejemplo.es, [ТЕКСТ-1].");
-  assert.equal(unmask(masked, labels), text);
+  assert.deepEqual(maskIdentifiers(text, { hide: false }), { masked: text, labels: {} });
 });
 
 test("задание объясняет действительные метки: только IBAN, почта и экранированная строка", async () => {
   const { assessorTask } = await import("../../src/core/contract-review/prompts.ts");
-  const task = assessorTask({ requestId: "00000000-0000-4000-8000-000000000001", text: maskIdentifiers(servicesText).masked,
+  const task = assessorTask({ requestId: "00000000-0000-4000-8000-000000000001", text: maskIdentifiers(servicesText).masked, hidden: true,
     context: { ownerRole: "provider", counterpartyKind: "company", country: "ES", status: "autonomo", language: "ru" } });
   const explained = new Set([...task.matchAll(/\[([A-ZА-ЯЁ]+)-n\]/gu)].map(found => found[1]));
   assert.deepEqual([...explained].sort(), ["EMAIL", "IBAN", "ТЕКСТ"].sort());
@@ -260,4 +258,80 @@ test("задание объясняет действительные метки:
 test("почта в конце предложения перед переносом не забирает слово следующей строки", () => {
   assert.equal(maskIdentifiers("Correo: ana@ejemplo.es.\nFin del anexo.").masked, "Correo: [EMAIL-1].\nFin del anexo.");
   assert.equal(maskIdentifiers("Correo: ana@ejemplo.\nes, para avisos.").masked, "Correo: [EMAIL-1], para avisos.");
+});
+
+// Review 4: a code «CCdd» followed by a column of numbers (a PDF or DOCX table, a cell per line) is no IBAN, and the search
+// is linear — the reviewer's generator (fp-columns.ts) and timing (perf2.ts), verbatim.
+test("проверка 4: «AT20/ES21/DE44/NL18 + столбец чисел» — ни одной ложной метки IBAN", () => {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const labelled: string[] = [];
+  const run = (head: string, n: number, cell: () => string, trials: number) => {
+    for (let k = 0; k < trials; k++) {
+      const text = `ANEXO I. Equipos\nModelo\nUds.\n${head}\n` + Array.from({ length: n }, cell).join("\n") + "\nTotal unidades según pedido.";
+      const { labels } = maskIdentifiers(text, { hide: true });
+      if (Object.keys(labels).some(label => label.startsWith("[IBAN"))) labelled.push(JSON.stringify(labels));
+    }
+  };
+  run("Router AT20", 20, () => String(1 + Math.floor(rnd() * 9)), 200);
+  run("Ref. ES21", 30, () => String(1 + Math.floor(rnd() * 9)), 100);
+  run("Serie DE44", 15, () => String(10 + Math.floor(rnd() * 90)), 200);
+  run("Lote NL18", 12, () => String(1 + Math.floor(rnd() * 20)), 200);
+  assert.deepEqual(labelled.slice(0, 5), []);
+});
+
+test("проверка 4: «ES12 + столбец «1»» на 200 строк — меньше 100 мс при включённом и выключенном скрытии", () => {
+  for (const kind of ["one", "rows", "spread"] as const) {
+    const column = Array.from({ length: 200 }, (_, i) => kind === "one" ? "1" : kind === "rows" ? String(i + 1) : String(100 + (i * 37) % 900)).join("\n");
+    const text = `Cuenta ES12\n${column}\nFin del anexo.`;
+    for (const hide of [true, false]) {
+      const started = performance.now();
+      maskIdentifiers(text, { hide });
+      assert.ok(performance.now() - started < 100, `${kind} hide=${hide}: ${(performance.now() - started).toFixed(0)} ms`);
+    }
+  }
+  // Ten thousand lines of a column stay linear too.
+  const big = `Cuenta ES12\n${Array.from({ length: 10_000 }, () => "1").join("\n")}\nFin.`;
+  const started = performance.now();
+  maskIdentifiers(big, { hide: true });
+  assert.ok(performance.now() - started < 1000, `${(performance.now() - started).toFixed(0)} ms`);
+});
+
+test("проверка 4: голый номер страницы пропускается только на границе страницы PDF; «Página N de M» — везде", () => {
+  // Lines: 0 «Cuenta ES91 2100», 1 «2» (the footer, last line of page 1), 2 «0418 …» (page 2).
+  const text = "Cuenta ES91 2100\n2\n0418 4502 0005 1332 fin.";
+  assert.equal(maskIdentifiers(text, { hide: true, pageStarts: [2] }).masked, "Cuenta [IBAN-1] fin.");
+  assert.equal(maskIdentifiers("Cuenta ES91 2100\n— 2 —\n0418 4502 0005 1332 fin.", { hide: true, pageStarts: [1] }).masked, "Cuenta [IBAN-1] fin.");
+  // The same bare number inside a page is text, not a footer.
+  assert.equal(maskIdentifiers(text, { hide: true }).masked, text);
+  assert.equal(maskIdentifiers(text, { hide: true, pageStarts: [5] }).masked, text);
+  for (const footer of ["Página 2 de 5", "Page 3 of 9", "ACME S.L. · Página 2 de 5", "стр. 2 из 5"]) {
+    assert.equal(maskIdentifiers(`Cuenta ES91 2100\n${footer}\n0418 4502 0005 1332 fin.`, { hide: true }).masked, "Cuenta [IBAN-1] fin.", footer);
+  }
+  // A header and a footer between two pages.
+  assert.equal(maskIdentifiers("Cuenta ES91 2100 0418\n7\nACME S.L. · Página 8 de 9\n4502 0005 1332 fin.", { hide: true, pageStarts: [2] }).masked, "Cuenta [IBAN-1] fin.");
+});
+
+test("проверка 4: экранируются только метки Ledger; почта с punycode-доменом; «(at)» без «@» — не почта", () => {
+  for (const text of ["Según [RD-1619] y [ISO-9001], ver [ANEXO-1].", "Payment (at) sight.Delivery in 30 days."]) {
+    assert.deepEqual(maskIdentifiers(text, { hide: true }), { masked: text, labels: {} }, text);
+  }
+  assert.equal(maskIdentifiers("Texto [IBAN-7] y [NIF-2].", { hide: true }).masked, "Texto [ТЕКСТ-1] y [ТЕКСТ-2].");
+  assert.equal(maskIdentifiers("почта: ivan@xn--e1afmkfd.xn--p1ai.", { hide: true }).masked, "почта: [EMAIL-1].");
+  assert.equal(maskIdentifiers("почта: ivan@пример.рф", { hide: true }).masked, "почта: [EMAIL-1]");
+});
+
+test("проверка 4: при выключенном скрытии задания не говорят модели о метках; текст договора — как есть", async () => {
+  const { assessorTask, reviewerTask } = await import("../../src/core/contract-review/prompts.ts");
+  const text = maskIdentifiers(servicesText, { hide: false }).masked;
+  const task = assessorTask({ requestId: "00000000-0000-4000-8000-000000000001", text, hidden: false,
+    context: { ownerRole: "provider", counterpartyKind: "company", country: "ES", status: "autonomo", language: "ru" } });
+  const review = reviewerTask({ requestId: "00000000-0000-4000-8000-000000000002", text, hidden: false,
+    assessment: { summary: "x", parties: { items: [], law: null, court: null }, terms: [], risks: [], missing: [], disagreements: [],
+      questions: { counterparty: [], advisor: [] }, norms: [] } as never });
+  for (const prompt of [task, review]) {
+    assert.equal(/метк/iu.test(prompt.split("\n").slice(0, -1).join("\n")), false);
+    assert.equal(/\[(?:IBAN|EMAIL|ТЕКСТ)-n\]/u.test(prompt), false);
+    assert.ok(prompt.includes("ES91 2100 0418 4502 0005 1332") && prompt.includes("contractor@example.com"));
+  }
 });

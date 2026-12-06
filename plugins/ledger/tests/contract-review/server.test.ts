@@ -343,4 +343,11 @@ test("решение владельца 06.12.2026: по умолчанию ск
   for (const value of ["ES91 2100 0418 4502 0005 1332", "contractor@example.com", "NIE X1234567L"]) assert.ok(task.includes(value), value);
   assert.equal(/\[(?:IBAN|EMAIL)-\d+\]/u.test(task), false);
   assert.equal((await view(profile, "c1")).current.unmasked, true);
+  // Review 4: the task says nothing about labels; a label the model writes anyway is shown as it is, never substituted.
+  assert.equal(/заменены метками/u.test(profile.spawned[0].args.prompt), false);
+  await profile.tool("ledger_contract_assessment", honestAssessment(profile.requestOf(0)), profile.spawned[0].id);
+  await profile.thread(2);
+  assert.equal(/заменены метками/u.test(profile.spawned[1].args.prompt), false);
+  await profile.tool("ledger_contract_assessment_review", { requestId: profile.requestOf(1), verdicts: [] }, profile.spawned[1].id);
+  assert.equal((await view(profile, "c1")).assessment.body.parties.items[1].label, "Juan Ejemplo Ficticio ([EMAIL-1])");
 });

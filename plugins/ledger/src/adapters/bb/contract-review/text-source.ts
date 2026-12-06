@@ -2,11 +2,12 @@
 // time, bounded), a DOCX through the bounded ZIP reader and an XML tree of `word/document.xml` (docx-xml.ts) — a
 // document it cannot read reliably is said so («сохраните как PDF»), never read in part. Anything else is not a contract file.
 import { readZip } from "../accounts/zip-reader.ts";
-import { pdfLines, PdfTextError } from "../payroll/pdf-text.ts";
+import { pdfPages, PdfTextError } from "../payroll/pdf-text.ts";
 import { blockLines, DocxReadError, hasStructuredMath, hasTrackedChanges, noteLines, parseXml } from "./docx-xml.ts";
 
-/** `notices` — what the owner must know about the reading (tracked changes, footnotes); Ledger's own words. */
-export type FileLines = { kind: "lines"; lines: string[]; notices?: string[] } | { kind: "unsupported"; reason: string } | { kind: "failed"; reason: string; lasting: boolean };
+/** `notices` — what the owner must know about the reading (tracked changes, footnotes); Ledger's own words.
+ * `pageStarts` — for a PDF, the lines that start its pages 2, 3… */
+export type FileLines = { kind: "lines"; lines: string[]; notices?: string[]; pageStarts?: number[] } | { kind: "unsupported"; reason: string } | { kind: "failed"; reason: string; lasting: boolean };
 
 /** The paragraphs of a WordprocessingML part as lines, read as a tree (see docx-xml.ts). */
 export function docxLines(document: string): string[] {
@@ -32,7 +33,9 @@ const isZip = (bytes: Uint8Array) => bytes.length > 4 && bytes[0] === 0x50 && by
 export async function fileLines(bytes: Uint8Array): Promise<FileLines> {
   if (isPdf(bytes)) {
     try {
-      return { kind: "lines", lines: await pdfLines(bytes) };
+      const pages = await pdfPages(bytes);
+      const pageStarts = pages.slice(0, -1).reduce<number[]>((starts, page) => [...starts, (starts.at(-1) ?? 0) + page.length], []);
+      return { kind: "lines", lines: pages.flat(), pageStarts };
     } catch (error) {
       if (error instanceof PdfTextError) return { kind: "failed", reason: error.message, lasting: error.lasting };
       throw error;

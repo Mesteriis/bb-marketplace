@@ -160,7 +160,9 @@ export function createReviewRunner(deps: RunnerDeps) {
       return finish(run, "too_long", [`Текст договора не поместился: ${read.chars} знаков при пределе ${read.max}. Оценка куска не делается.`]);
     }
     const hide = store.settings().maskNumbers;
-    const text = maskIdentifiers(read.text, { hide });
+    // Page boundaries of a PDF hold for the text when it keeps the reader's lines one for one (a PDF has no empty lines).
+    const pageStarts = lines.pageStarts && read.text.split("\n").length === lines.lines.length ? lines.pageStarts : [];
+    const text = maskIdentifiers(read.text, { hide, pageStarts });
     if (!hide) {
       run = { ...run, unmasked: true, notes: [...run.notes, "IBAN и почта не скрывались: настройка «Скрывать IBAN и почту» выключена."].slice(-20) };
       store.putRun(run);
@@ -170,7 +172,7 @@ export function createReviewRunner(deps: RunnerDeps) {
     if (!probe.ok) return finish(run, "model_unavailable", [`Модель оценки ${settings.model} (${settings.providerId}) недоступна: ${probe.reason}`]);
     run = { ...run, assessor: request(settings.model, projectId) };
     store.putRun(run);
-    const prompt = assessorTask({ requestId: run.assessor!.requestId, text: text.masked,
+    const prompt = assessorTask({ requestId: run.assessor!.requestId, text: text.masked, hidden: hide,
       context: { ...deps.profile(run.contractId), country: "ES", status: "autonomo", language: "ru" } });
     await spawnFor(run, "assessor", prompt);
   }
@@ -273,7 +275,7 @@ export function createReviewRunner(deps: RunnerDeps) {
       finish(store.run(run.id) ?? run, "done", ["Проверять нечего: нет рисков и пунктов протокола."]);
       return;
     }
-    await spawnFor(store.run(run.id) ?? run, "reviewer", reviewerTask({ requestId: run.reviewer!.requestId, text: masked, assessment: stored.body }));
+    await spawnFor(store.run(run.id) ?? run, "reviewer", reviewerTask({ requestId: run.reviewer!.requestId, text: masked, hidden: !run.unmasked, assessment: stored.body }));
   }
 
   async function submitReview(context: ToolContext, input: unknown): Promise<ToolAnswer> {

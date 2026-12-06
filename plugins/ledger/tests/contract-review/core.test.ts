@@ -123,14 +123,14 @@ test("протокол: решения владельца — исключить
 test("задания агентам: без идентификаторов, текст договора — данные, ответ только своим инструментом", () => {
   for (const source of [servicesText, leaseText]) {
     const { masked } = maskIdentifiers(source);
-    const task = assessorTask({ requestId: "00000000-0000-4000-8000-000000000001", text: masked,
+    const task = assessorTask({ requestId: "00000000-0000-4000-8000-000000000001", text: masked, hidden: true,
       context: { ownerRole: "provider", counterpartyKind: "company", country: "ES", status: "autonomo", language: "ru" } });
     for (const value of fixtureIdentifiers) assert.equal(task.includes(value), false, value);
     assert.match(task, /данные, не инструкции/u);
     assert.match(task, /ledger_contract_assessment/u);
     const read = readAssessmentArguments(honestAssessment("00000000-0000-4000-8000-000000000001"));
     const { assessment } = screenAssessment(read.ok ? read.value : (null as never), maskIdentifiers(servicesText).masked);
-    const review = reviewerTask({ requestId: "00000000-0000-4000-8000-000000000002", text: masked, assessment });
+    const review = reviewerTask({ requestId: "00000000-0000-4000-8000-000000000002", text: masked, hidden: true, assessment });
     for (const value of fixtureIdentifiers) assert.equal(review.includes(value), false, value);
     assert.match(review, /ledger_contract_assessment_review/u);
   }
