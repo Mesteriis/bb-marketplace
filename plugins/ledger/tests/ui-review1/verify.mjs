@@ -102,6 +102,62 @@ test("налоги Испании: поданный 303 III квартала и 
   assert.deepEqual(errors, []);
 });
 
+test("налоги Испании: 303 III в архиве без записанной подачи — «Подача не подтверждена», просьба подтвердить состав и запись подачи с экрана", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:00:00Z") });
+  const host = await setup(t);
+  const token = await host.unlock();
+  const call = (method, input = {}) => host.rpc(method, { token, ...input });
+  const invoice = (id, date, minor, base, vat) => ({ projectId: "_general", id, supplier: "SYNTHTOOLS SL", category: "other", date, minor, currency: "EUR",
+    basis: "Licencia (sintética)", vat: { baseMinor: base, rate: "21", vatMinor: vat } });
+  await call("expenses.create", { clientId: null, expense: invoice("first", "2026-09-11", "12100", "10000", "2100") });
+  await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "first", regime: "es_vat", supplierName: "Synthtools SL", country: "ES", vatNumber: null, reference: "ST-1" });
+  const add = input => call("taxArchive.add", input);
+  await add({ kind: "period", id: "per", taxpayerId: "tp", year: 2026, code: "3T" });
+  await add({ kind: "document", id: "doc", periodId: "per", name: "303.pdf", contentType: "application/pdf", issuedOn: "2026-10-20",
+    contentBase64: Buffer.from("%PDF-303").toString("base64") });
+  await add({ kind: "declaration", id: "dec", periodId: "per", documentId: "doc", model: "303", formVersion: "2026", filingYear: 2026, filingDueOn: null,
+    directDebitDueOn: null, deadlineSource: null });
+  // No filing recorded: the late invoice is held by the provisional list (review 4 of the K1 audit).
+  await call("expenses.create", { clientId: null, expense: invoice("late", "2026-09-20", "24200", "20000", "4200") });
+  await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES", vatNumber: null, reference: "ST-2" });
+  await host.post("/owner/revoke", token);
+  const { page, body, go, errors } = await enter(t, host, "2026-12-15T10:00:00Z");
+  await go("Налоги Испании");
+  const screen = body.getByRole("region", { name: "Налоги Испании" });
+  const quarter = screen.getByRole("group", { name: "Квартал" });
+  await quarter.getByText("4 квартал 2026", { exact: true }).waitFor();
+  await quarter.getByRole("button").first().click();
+  await quarter.getByText("3 квартал 2026", { exact: true }).waitFor();
+  const held = screen.locator('[aria-label="Подача не подтверждена"]');
+  await held.waitFor();
+  if (process.env.LEDGER_SCREENSHOTS) {
+    for (const [name, width] of [["desktop", 1280], ["mobile", 390]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({ path: `${process.env.LEDGER_SCREENSHOTS}/provisional-${name}.png`, fullPage: true });
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
+  assert.match(await text(held), /^В архиве AEAT есть декларация 303 \(документ от 20\.10\.2026\), подача не записана: состав взят предварительно 15\.12\.2026 — подтвердите его в «Подаче декларации»\. Не вошло в предварительный состав — 1, база 200,00 €, IVA 42,00 €: подача не подтверждена — не учтено ни в одном периоде, пока вы не запишете подачу\./u);
+  assert.deepEqual(await held.getByRole("list", { name: "После подачи 303" }).locator("li").evaluateAll(items => items.map(item => item.innerText.replace(/\s+/gu, " ").trim())),
+    ["20.09.2026 · Synthtools SL: база 200,00 €, IVA 42,00 €"]);
+  const filing = screen.getByRole("region", { name: "Подача декларации" });
+  assert.match(await text(filing.locator('[aria-label="В архиве есть декларация, подача не записана"]')),
+    /^В архиве AEAT есть декларация 303 этого квартала, подача не записана — подтвердите состав\./u);
+  await filing.getByLabel("Дата подачи (на форме)", { exact: true }).fill("20.10.2026");
+  await filing.getByRole("button", { name: "Показать состав", exact: true }).click();
+  await filing.getByText(/^Запись заменит предварительный состав по документу архива от 20\.10\.2026/u).waitFor();
+  const choose = filing.getByRole("group", { name: "Решите по каждому" });
+  assert.match(await text(choose), /20\.09\.2026 · Synthtools SL: база 200,00 €/u);
+  await choose.getByRole("radio", { name: "не вошло" }).check();
+  await filing.getByRole("button", { name: "Записать подачу 303", exact: true }).click();
+  await filing.getByText("Подача 303 записана.", { exact: true }).waitFor();
+  const after = screen.locator('[aria-label="После подачи"]');
+  await after.waitFor();
+  assert.match(await text(after), /Не вошло в декларацию — 1, база 200,00 €, IVA 42,00 €: учтено в периоде исправления\./u);
+  assert.equal(await filing.locator('[aria-label="В архиве есть декларация, подача не записана"]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 test("резервные копии: сбой ночной копии показывает причину словами", { timeout: 120_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:00:00Z") });
   const previous = process.env.LEDGER_GITHUB_BACKUP;

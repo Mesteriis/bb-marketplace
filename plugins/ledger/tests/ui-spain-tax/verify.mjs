@@ -139,8 +139,10 @@ test("налоги Испании: 303 по casillas, классификация
   await screen.getByRole("button", { name: "Предыдущий квартал" }).click();
   await screen.getByRole("region", { name: "Модель 303 · 3 квартал 2026" }).waitFor();
   // The filing of the III quarter's 303 (review 3 of the K1 audit): the day on the form, its composition, then the record.
-  await screen.getByText(/^303 за III квартал 2026 есть в архиве AEAT, а подача в Ledger не записана/u).waitFor();
+  // The declaration in the archive without a recorded filing: a provisional list holds the quarter (review 4), the screen asks.
+  await screen.getByText("303 за III квартал 2026: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».", { exact: true }).waitFor();
   const filing = screen.getByRole("region", { name: "Подача декларации" });
+  await filing.locator('[aria-label="В архиве есть декларация, подача не записана"]').waitFor();
   await filing.getByLabel("Дата подачи (на форме)", { exact: true }).fill("20.10.2026");
   await filing.getByRole("button", { name: "Показать состав", exact: true }).click();
   await filing.getByRole("region", { name: "Вошло", exact: true }).waitFor();
