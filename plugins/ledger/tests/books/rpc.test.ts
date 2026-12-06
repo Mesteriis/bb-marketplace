@@ -6,6 +6,7 @@ import { workbookRows } from "../../src/adapters/bb/accounts/xlsx-reader.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 import { recordFiling, rectify } from "../settlements/filing.ts";
+import { omittedSale } from "../spain-tax/omitted-sale.ts";
 
 type Stand = Awaited<ReturnType<typeof settlementStand>>;
 async function purchase(stand: Stand, id: string, date: string) {
@@ -107,4 +108,33 @@ test("K2a: выгрузка года — XLSX формата AEAT, лист EXPE
   const data = rows[7];
   assert.deepEqual([data[0], data[1], data[8], data[11], data[16], data[21], data[22], data[23]],
     ["2026", "4T", "05/12/2026", "DEAL/2026/1", "Синтетический клиент", "6400", "21", "1344"]);
+});
+
+test("K2a: 303 IV в архиве без записи подачи, 349 не подана; исправление −3,00 € счёта ЕС 28.01 — в 303 удержано, в 349 IV учтено: книга держит его в IV с отметкой", async t => {
+  const stand = await settlementStand(t, [], "2026-11-11T10:00:00Z");
+  const invoice = await stand.issue("2026-11-11", [{ description: "Работы", minor: "152894", vat: "eu_b2b" }]);
+  await stand.travel("2027-01-20");
+  await stand.call("taxArchive.add", { kind: "period", id: "p4", taxpayerId: "biz", year: 2026, code: "4T" });
+  await stand.call("taxArchive.add", { kind: "document", id: "d4", periodId: "p4", name: "303-4T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
+  await stand.call("taxArchive.add", { kind: "declaration", id: "decl4", periodId: "p4", model: "303", formVersion: "2026", documentId: "d4", filingYear: 2026,
+    filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  await stand.travel("2027-01-28");
+  await rectify(stand, invoice.id, "2027-01-28", "-300");
+  await stand.call("books.post");
+  const fourth = await stand.call("books.view", { book: "issued", year: 2026, quarter: 4 });
+  const correction = fourth.entries.find((row: any) => row.document.includes(":rect:"));
+  assert.deepEqual([correction.period, correction.vat.baseMinor, correction.vat.held303, correction.vat.form349.period], [{ year: 2026, quarter: 4 }, "-300", true, { year: 2026, quarter: 4 }]);
+  assert.equal(fourth.totals.at(-1).baseMinor, "152894");
+  assert.deepEqual(await stand.call("books.reconcile"), { ok: true, check: { ok: true, problems: [] }, differences: [] });
+});
+
+test("K2a: счёт MacTower за ноябрь 250,00 € импортирован после подачи 303 IV — книга держит его в IV (rectificativa), расчёт IV — поданные цифры: расхождение объяснено", async t => {
+  const { call } = await omittedSale(t, "ES");
+  await call("books.post");
+  const fourth = await call("books.view", { book: "issued", year: 2026, quarter: 4 });
+  const late = fourth.entries.find((row: any) => row.document === "sale:arch:2026:2");
+  assert.deepEqual([late.period, late.vat.baseMinor, late.vat.quotaMinor, late.vat.amends, late.operationOn], [{ year: 2026, quarter: 4 }, "25000", "5250", { year: 2026, quarter: 4 }, "2026-11-30"]);
+  assert.deepEqual(await call("books.reconcile"), { ok: true, check: { ok: true, problems: [] }, differences: [{ area: "303", period: "IV квартал 2026",
+    document: "sale:arch:2026:2", title: "Cliente Síntesis", book: "база 250,00 €, IVA 52,50 €", calc: "нет",
+    explained: "не вошло в поданную 303 — autoliquidación rectificativa за этот период" }] });
 });

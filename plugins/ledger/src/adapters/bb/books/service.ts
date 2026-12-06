@@ -65,8 +65,10 @@ export function createBooks(deps: BooksDeps) {
       const wanted = await lines();
       const own = entries.filter(row => row.book === input.book && row.period.year === input.year && (input.quarter === null || row.period.quarter === input.quarter));
       const sum = (rows: readonly BookEntry[], field: (row: BookEntry) => string | undefined) => rows.reduce((total, row) => total + BigInt(field(row) ?? "0"), 0n).toString();
-      const total = (rows: readonly BookEntry[], quarter: number | null) => ({ quarter, baseMinor: sum(rows, row => row.vat?.baseMinor), vatMinor: sum(rows, row => row.vat?.quotaMinor),
-        deductibleMinor: sum(rows, row => row.vat?.deductibleMinor), irpfMinor: sum(rows, row => row.irpf?.minor), outside: rows.filter(row => row.outside).length });
+      // IVA totals are 303's: an entry held for 303 by a provisional list is not in them.
+      const in303 = (row: BookEntry) => row.vat && !row.vat.held303 ? row.vat : undefined;
+      const total = (rows: readonly BookEntry[], quarter: number | null) => ({ quarter, baseMinor: sum(rows, row => in303(row)?.baseMinor), vatMinor: sum(rows, row => in303(row)?.quotaMinor),
+        deductibleMinor: sum(rows, row => in303(row)?.deductibleMinor), irpfMinor: sum(rows, row => row.irpf?.minor), outside: rows.filter(row => row.outside).length });
       const yearRows = entries.filter(row => row.book === input.book && row.period.year === input.year);
       const totals = [...[1, 2, 3, 4].map(quarter => total(yearRows.filter(row => row.period.quarter === quarter), quarter)), total(yearRows, null)];
       const years = [...new Set([...entries, ...wanted].map(row => row.period.year))].sort();
@@ -83,6 +85,14 @@ export function createBooks(deps: BooksDeps) {
       const periods = [...new Set([...entries, ...wanted].flatMap(row => !row.vat ? [] : [`${row.period.year}:${row.period.quarter}`,
         ...row.vat.form349 ? [`${row.vat.form349.period.year}:${row.vat.form349.period.quarter}`] : []]))]
         .map(key => key.split(":").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      // Every quarter from the first to today's: a later quarter lists apart what a filed 303 did not hold, even with no
+      // document of its own.
+      const today = deps.today();
+      const now = [Number(today.slice(0, 4)), Math.floor((Number(today.slice(5, 7)) - 1) / 3) + 1];
+      for (let at = periods[0] ? [...periods[0]] : now; at[0] < now[0] || (at[0] === now[0] && at[1] <= now[1]); at = at[1] === 4 ? [at[0] + 1, 1] : [at[0], at[1] + 1]) {
+        if (!periods.some(([year, quarter]) => year === at[0] && quarter === at[1])) periods.push([at[0], at[1]]);
+      }
+      periods.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
       const views = await Promise.all(periods.map(async ([year, quarter]) => ({ year, quarter, view: await deps.quarter(year, quarter) })));
       // Sales a filed 303 did not hold: shown in later quarters, the rectificativa of their own period.
       const apart = new Map<string, VatCalc["apart"][number][]>();

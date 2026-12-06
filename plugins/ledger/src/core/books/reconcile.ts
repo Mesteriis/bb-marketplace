@@ -37,7 +37,8 @@ const amountsText = (value: Amounts | null) => value === null ? "нет"
 export function vatNets(entries: readonly BookEntry[]) {
   const nets = new Map<string, Map<string, { title: string; amounts: Amounts }>>();
   for (const row of entries) {
-    if (!row.vat) continue;
+    // Held for 303 by a provisional list: no part of 303 until the filing is recorded (349 counts it).
+    if (!row.vat || row.vat.held303) continue;
     const period = `${row.period.year}:${row.period.quarter}`;
     const own = nets.get(period) ?? new Map<string, { title: string; amounts: Amounts }>();
     const was = own.get(row.document)?.amounts ?? { baseMinor: "0", vatMinor: "0", deductibleMinor: "0" };
@@ -72,9 +73,10 @@ export function reconcileVat(entries: readonly BookEntry[], calcs: readonly VatC
       const amended = !counted && calc?.amended.has(document);
       result.push({ area: "303", period: periodText(period), document, title: own?.title ?? counted?.title ?? document,
         book: amountsText(own?.amounts ?? null), calc: amountsText(counted ?? null),
-        explained: changed ? "изменилось после подачи — поданная форма держит прежние цифры, изменение показано в «После подачи»"
+        // A document the filed form never had is the rectificativa's (filed or still to file), not a change of a filed one.
+        explained: amended ? "rectificativa подана — документ в составе периода после неё"
           : apart ? "не вошло в поданную 303 — autoliquidación rectificativa за этот период"
-          : amended ? "rectificativa подана — документ в составе периода после неё"
+          : changed ? "изменилось после подачи — поданная форма держит прежние цифры, изменение показано в «После подачи»"
           : null });
     }
   }

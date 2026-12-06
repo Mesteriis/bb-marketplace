@@ -26,6 +26,11 @@ export const vatPart = z.strictObject({
     rectifies: bookPeriod.nullable(), complementary: bookPeriod.nullable() }).optional(),
   /** A sale its filed 303 did not hold: declared by the rectificativa of this period (the entry's period). */
   amends: bookPeriod.optional(),
+  /**
+   * Held for 303 by a provisional list (the filing of its period not recorded) while 349 counts it: the entry stands in
+   * the period of 349 and is no part of 303 until the filing is recorded (then it is reversed and posted where 303 puts it).
+   */
+  held303: z.literal(true).optional(),
 });
 export type VatPart = z.output<typeof vatPart>;
 /** The IRPF part: the amount counted for IRPF (income or deductible expense) and its own day. */

@@ -22,10 +22,12 @@ function rateOf(row: VatRow) {
 export function vatLines(documents: BookDocuments): BookLine[] {
   // Where 349 counts each intra-EU document (its own period when its filing places it apart from 303).
   const in349 = new Map<string, NonNullable<NonNullable<BookLine["vat"]>["form349"]>>();
+  const rows349 = new Map<string, VatRow>();
   for (const quarter of documents.quarters) {
     for (const row of quarter.rows349) {
       const key = row.treatment === "eu_b2b" ? "S" as const : row.treatment === "eu_services" ? "I" as const : null;
       if (!key || row.form === "303") continue;
+      rows349.set(`${row.kind}:${row.id.replace(/:349$/u, "")}`, row);
       in349.set(`${row.kind}:${row.id.replace(/:349$/u, "")}`, { key, country: row.country ?? "", vatNumber: row.vatNumber,
         period: { year: quarter.year, quarter: quarter.quarter }, rectifies: row.rectifies ? { year: row.rectifies.year, quarter: row.rectifies.quarter } : null,
         complementary: row.late ? { year: row.late.year, quarter: row.late.quarter } : null });
@@ -36,19 +38,29 @@ export function vatLines(documents: BookDocuments): BookLine[] {
     for (const row of quarter.rows) {
       if (row.form === "349") continue;
       const document = `${row.kind}:${row.id}`;
-      // A sale its filed 303 did not hold is the rectificativa's: in the books of its own period (RIVA art. 69–70).
-      const period = row.late303 ? { year: row.late303.year, quarter: row.late303.quarter } : { year: quarter.year, quarter: quarter.quarter };
-      const foreign = row.treatment === "foreign_currency";
-      const form349 = in349.get(document);
-      lines.push({ book: row.kind === "sale" ? "issued" : "received", document, number: row.reference, title: row.title,
-        counterparty: { name: row.title, taxId: row.vatNumber }, operationOn: documents.own.get(document) ?? row.late303?.date ?? row.date, period,
-        currency: foreign ? /\b([A-Z]{3})\b/u.exec(row.note ?? "")?.[1] ?? "XXX" : "EUR",
-        vat: foreign ? null : { treatment: row.treatment, baseMinor: row.baseMinor, rate: rateOf(row), quotaMinor: row.outputMinor, deductibleMinor: row.deductibleMinor,
-          boxes: [...row.boxes], ...form349 ? { form349 } : {}, ...row.late303 ? { amends: period } : {} },
-        irpf: null, ...foreign ? { outside: "no_rate" as const } : {} });
+      lines.push(line(row, document, quarter, false));
     }
   }
+  // Counted by 349 while a provisional list holds it for 303: in the books in the period of 349, no part of 303.
+  const posted = new Set(lines.map(row => row.document));
+  for (const [document, row] of rows349) {
+    const form349 = in349.get(document)!;
+    if (!posted.has(document)) lines.push(line({ ...row, id: row.id.replace(/:349$/u, ""), late303: undefined }, document, form349.period, true));
+  }
   return lines;
+
+  function line(row: VatRow, document: string, quarter: BookPeriod, held: boolean): BookLine {
+    // A sale its filed 303 did not hold is the rectificativa's: in the books of its own period (RIVA art. 69–70).
+    const period = row.late303 ? { year: row.late303.year, quarter: row.late303.quarter } : { year: quarter.year, quarter: quarter.quarter };
+    const foreign = row.treatment === "foreign_currency";
+    const form349 = in349.get(document);
+    return { book: row.kind === "sale" ? "issued" : "received", document, number: row.reference, title: row.title,
+      counterparty: { name: row.title, taxId: row.vatNumber }, operationOn: documents.own.get(document) ?? row.late303?.date ?? row.date, period,
+      currency: foreign ? /\b([A-Z]{3})\b/u.exec(row.note ?? "")?.[1] ?? "XXX" : "EUR",
+      vat: foreign ? null : { treatment: row.treatment, baseMinor: row.baseMinor, rate: rateOf(row), quotaMinor: row.outputMinor, deductibleMinor: row.deductibleMinor,
+        boxes: [...row.boxes], ...form349 ? { form349 } : {}, ...row.late303 ? { amends: period } : {}, ...held ? { held303: true as const } : {} },
+      irpf: null, ...foreign ? { outside: "no_rate" as const } : {} };
+  }
 }
 
 export function irpfLines(years: readonly YearRows[]): BookLine[] {
