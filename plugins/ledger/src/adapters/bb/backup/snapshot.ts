@@ -21,7 +21,9 @@ import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
-import { invoiceNumberingTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
+import { invoiceNumberingTables, invoicePartiesTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
+import { fixMissingParties } from "../invoices/parties.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { settlementTables, verifySettlementRows } from "../settlements/schema.ts";
 import { storedMoves, postSettlements } from "../settlements/register.ts";
 import { randomUUID } from "node:crypto";
@@ -76,7 +78,9 @@ const beforeSettlements = [...beforeOpportunities, ...radarOpportunityTables] as
 // «Учётное ядро» K1 (manual invoices, payments over invoices, the settlements register) came after 3e82031c.
 const beforeNumbering = [...beforeSettlements, ...invoiceTables, ...settlementTables] as const;
 // K1b (series codes, documents at an invoice) came after K1's top (c78f004f).
-const tables = [...beforeNumbering, ...invoiceNumberingTables] as const;
+const beforeParties = [...beforeNumbering, ...invoiceNumberingTables] as const;
+// The parties fixed for invoices not issued by the new path came after the K1 audit (010a35a5).
+const tables = [...beforeParties, ...invoicePartiesTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -120,7 +124,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeNumbering, beforeSettlements, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeParties, beforeNumbering, beforeSettlements, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -270,6 +274,8 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
     // The same procedure as the plugin's start (tech audit 18): receipts of the earlier reconciliation's links at
     // invoices with a series number, once each — the restored profile is ready when restore returns.
     openInvoiceDocuments(db, () => new Date().toISOString()).legacyReceipts({ id: "ledger" }, () => storedMoves(db), randomUUID);
+    // The restored invoices without fixed parties take them from the restored card, marked (review of the K1 audit, 3).
+    fixMissingParties(db, ledgerDay());
   });
 }
 

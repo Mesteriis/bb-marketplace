@@ -14,6 +14,9 @@ import { openInvoiceSeries } from "../invoices/series.ts";
 import { requireIssueDay } from "../invoices/issue-day.ts";
 import { postSettlements, requireReconciled } from "../settlements/register.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
+import { fixParties } from "../invoices/parties.ts";
+import { issuedInvoiceId } from "../invoices/catalog.ts";
 
 type Version = z.infer<typeof saved>;
 type Document = z.infer<typeof document>;
@@ -194,7 +197,11 @@ export function openBillingStore(db: ImportDatabase) {
         });
         addDocument.run(value.contractId, value.month, value.version, metadata.revision, JSON.stringify(metadata), bytes);
         // The document and its moves in one transaction (tech audit 14): a failure leaves neither.
-        if (metadata.kind === "issued") postSettlements(db, recordedAt);
+        if (metadata.kind === "issued") {
+          postSettlements(db, recordedAt);
+          // The client's parties at issue, as the new path keeps them (review of the K1 audit, 2): IVA never reads a later card.
+          fixParties(db, issuedInvoiceId(value), value.contractId, "issue", ledgerDay(recordedAt));
+        }
         return metadata;
       });
     },

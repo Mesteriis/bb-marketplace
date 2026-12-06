@@ -11,6 +11,7 @@ import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients
 import type { VatSale } from "../../../core/spain-tax/quarter.ts";
 import type { ImportDatabase } from "../import.ts";
 import { domesticClients, readInvoiceCatalog } from "../invoices/catalog.ts";
+import { partySnapshots } from "../invoices/parties.ts";
 
 const quarterOf = (day: string) => ({ year: Number(day.slice(0, 4)), quarter: Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1 });
 
@@ -32,12 +33,13 @@ export function manualTaxRows(db: ImportDatabase, clientOf: (contractId: string)
     || !db.prepare("SELECT 1 FROM ledger_invoices WHERE state='issued' LIMIT 1").get()) return [];
   const catalog = readInvoiceCatalog(db);
   const domestic = domesticClients(db);
+  const fixed = partySnapshots(db);
   const result: ManualTaxRow[] = [];
   for (const invoice of catalog.invoices) {
     const stored = catalog.manual.get(invoice.id);
     if (!stored || invoice.state === "draft" || !invoice.contractId) continue;
     // The client as the invoice was issued with it (K1 audit); the registry only for an invoice issued before.
-    const client = stored.parties?.client ?? clientOf(invoice.contractId);
+    const client = stored.parties?.client ?? fixed.get(invoice.id)?.client ?? clientOf(invoice.contractId);
     // The period of IVA is the operation's (devengo, tax audit 20): its own date when the invoice names one.
     const devengo = invoice.operationOn ?? invoice.issuedOn;
     const issued = quarterOf(devengo);

@@ -1,6 +1,6 @@
 // Tables of the invoice document (manual invoices, their originals, voiding documents). Kept verbatim: backups
 // fingerprint this DDL.
-import { invoiceDocument, invoiceRectification, invoiceSeries, invoiceVoid, manualInvoice } from "../../../core/invoices/model.ts";
+import { invoiceDocument, invoiceRectification, invoiceSeries, invoiceVoid, manualInvoice, partySnapshot } from "../../../core/invoices/model.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -19,6 +19,9 @@ export const invoiceRectificationsTable = "ledger_invoice_rectifications";
 /** K1c: the PDF printed once for each issued invoice, rectifying invoice and document at an invoice. */
 export const invoicePrintsTable = "ledger_invoice_prints";
 export const invoiceNumberingTables = [invoiceSeriesTable, invoiceDocumentsTable, invoiceRectificationsTable, invoicePrintsTable] as const;
+/** The client's parties fixed for invoices not issued by the new path (review of the K1 audit, 2–3), by catalog id. */
+export const invoicePartiesTable = "ledger_invoice_parties";
+export const invoicePartiesTables = [invoicePartiesTable] as const;
 
 export const invoiceTablesDdl = `
   CREATE TABLE IF NOT EXISTS ${invoicesTable} (
@@ -46,10 +49,16 @@ export const invoiceTablesDdl = `
   CREATE TABLE IF NOT EXISTS ${invoiceRectificationsTable} (
     id TEXT PRIMARY KEY NOT NULL, invoice_id TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)),
     FOREIGN KEY (invoice_id) REFERENCES ${invoicesTable}(id)
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS ${invoicePartiesTable} (
+    invoice_id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body))
   ) STRICT;`;
 
 /** Backup check: every row reads as what it is and carries its own key; an original matches its checksum. */
 export function verifyInvoiceRows(db: ImportDatabase) {
+  if (db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(invoicePartiesTable)) {
+    for (const row of db.prepare(`SELECT body FROM main.${invoicePartiesTable}`).all()) requireIntegrity(partySnapshot.safeParse(parseJson(row.body)).success);
+  }
   for (const row of db.prepare(`SELECT id, state, body FROM main.${invoicesTable}`).all()) {
     const parsed = manualInvoice.safeParse(parseJson(row.body)).data;
     requireIntegrity(parsed?.id === row.id && parsed?.state === row.state);

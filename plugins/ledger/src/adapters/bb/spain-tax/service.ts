@@ -24,6 +24,7 @@ import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualSales, withDeclaredBases } from "./manual-sales.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
+import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
 
 export class SpainTaxError extends Error {
@@ -82,6 +83,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
     }]));
     const contracts = new Map(registry("contract").map(({ id, body }) => [id, { clientId: text(body.clientId), archive: text(body.importedArchive) }]));
     const clientOf = (contractId: string) => clients.get(contracts.get(contractId)?.clientId ?? "") ?? null;
+    // The client as each invoice was issued with it (review of the K1 audit, 2–3), today's card only without a snapshot.
+    const fixed = partySnapshots(db);
+    const clientAt = (invoiceId: string, contractId: string) => fixed.get(invoiceId)?.client ?? clientOf(contractId);
     const result: VatSale[] = [];
     const problems: string[] = [];
     if (tableExists(db, "ledger_billing_documents")) {
@@ -105,7 +109,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
           problems.push(`Счёт за ${key.month} по договору ${key.contractId}: нет суммы или даты выпуска.`);
           continue;
         }
-        result.push({ id, number: text(body.number) ?? id, date: issuedOn, client: clientOf(key.contractId), currency: total.currency, minor: total.minor });
+        result.push({ id, number: text(body.number) ?? id, date: issuedOn, client: clientAt(`ledger:${id}`, key.contractId), currency: total.currency, minor: total.minor });
       }
     }
     if (tableExists(db, "imported_invoices")) {
@@ -114,7 +118,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
         for (const row of db.prepare("SELECT year, number, period, currency, minor FROM imported_invoices WHERE archive=? ORDER BY year, number")
           .all(contract.archive)) {
           result.push({ id: `${contract.archive}:${row.year}:${row.number}`, number: String(row.number), date: lastDay(String(row.period)),
-            client: clientOf(contractId), currency: String(row.currency), minor: String(row.minor) });
+            client: clientAt(`imported:${contract.archive}:${row.year}:${row.number}`, contractId), currency: String(row.currency), minor: String(row.minor) });
         }
       }
     }
@@ -123,6 +127,40 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const filedQuarters = new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
       .map(row => `${row.model}:${row.year}:${row.quarter}`));
     result.push(...manualSales(db, clientOf, (model, year, quarter) => filedQuarters.has(`${model}:${year}:${quarter}`)));
+    // A filed quarter with an invoice whose client was never fixed (review of the K1 audit, 3): said, not silently recounted.
+    const filedModels = (date: string) => {
+      const year = Number(date.slice(0, 4));
+      const quarter = Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1;
+      return ["303", "349"].filter(model => filedQuarters.has(`${model}:${year}:${quarter}`));
+    };
+    // The day each quarter's 303/349 was filed (its document's date in the AEAT archive).
+    const filedOn = new Map<string, string>(tableExists(db, "ledger_tax_archive") ? db.prepare(`SELECT json_extract(d.body, '$.model') AS model,
+        json_extract(per.body, '$.year') AS year, json_extract(per.body, '$.code') AS code, json_extract(doc.body, '$.issuedOn') AS filed
+      FROM ledger_tax_archive d JOIN ledger_tax_archive per ON per.id = d.period_id AND per.kind = 'period'
+      LEFT JOIN ledger_tax_archive doc ON doc.id = json_extract(d.body, '$.documentId')
+      WHERE d.kind = 'declaration'`).all().flatMap(row => /^[1-4]T$/u.test(String(row.code)) && typeof row.filed === "string"
+        ? [[`${String(row.model)}:${Number(row.year)}:${String(row.code)[0]}`, row.filed] as [string, string]] : []) : []);
+    for (const sale of result) {
+      const catalogId = catalogIdOf(sale.id);
+      if (catalogId.startsWith("manual:")) continue;
+      const models = filedModels(sale.date);
+      const snapshot = fixed.get(catalogId);
+      // Carried over from MacTower after the quarter was filed (review of the K1 audit, 6): the filed form lacks it.
+      const late = snapshot?.source === "import" ? models.filter(model => {
+        const year = Number(sale.date.slice(0, 4));
+        const quarter = Math.floor((Number(sale.date.slice(5, 7)) - 1) / 3) + 1;
+        const on = filedOn.get(`${model}:${year}:${quarter}`);
+        return on !== undefined && snapshot.fixedOn > on;
+      }) : [];
+      if (late.length) {
+        problems.push(`Счёт № ${sale.number} перенесён из MacTower ${snapshot!.fixedOn.split("-").reverse().join(".")}, после подачи ${late.join(" и ")} `
+          + "за его квартал: в поданной декларации его нет — сверьте с gestoría (complementaria).");
+      }
+      if (models.length && !snapshot?.client) {
+        problems.push(`Квартал счёта № ${sale.number} от ${sale.date.split("-").reverse().join(".")} подан (${models.join(" и ")}), а реквизиты клиента `
+          + "у счёта не зафиксированы: 303 и 349 считают его по нынешней карточке клиента.");
+      }
+    }
     // One document counts once (tax audit 15): the register's word on numbers — a duplicate, the side not chosen in a
     // conflict, the held side of an undecided one — keeps the same invoice out of 303 and 349.
     const outOfDebt = invoicesOutOfDebt(db);

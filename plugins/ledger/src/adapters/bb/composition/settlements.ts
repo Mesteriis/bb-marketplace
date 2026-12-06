@@ -10,6 +10,8 @@ import { openSettlementPayments } from "../settlements/payments.ts";
 import { postSettlements, storedMoves } from "../settlements/register.ts";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
 import { randomUUID } from "node:crypto";
+import { fixMissingParties } from "../invoices/parties.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { registerSettlementRpc } from "../settlements/rpc.ts";
 
 export function openSettlements(bb: BbPluginApi, deps: {
@@ -26,6 +28,8 @@ export function openSettlements(bb: BbPluginApi, deps: {
         postSettlements(deps.db, now());
         // K1c: receipts of the earlier reconciliation's links at invoices with a series number, once each.
         documents.legacyReceipts({ id: "ledger" }, () => storedMoves(deps.db), randomUUID);
+        // Invoices without fixed parties (before the update, carried over) take them from the card once, marked.
+        fixMissingParties(deps.db, ledgerDay());
       });
     } catch (error) {
       deps.warn(`Регистр взаиморасчётов не проведён: ${error instanceof Error ? error.message : String(error)}`);

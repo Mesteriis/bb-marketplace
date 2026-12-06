@@ -144,6 +144,18 @@ export function retentionOf(baseMinor: string, rate: (typeof retentionRates)[num
   return ((BigInt(baseMinor) * BigInt(rate) + 50n) / 100n).toString();
 }
 
+/**
+ * The client as an invoice not issued by the new path carries it for IVA (review of the K1 audit, 2–3): fixed at
+ * `billing.attach` (`issue`), at a MacTower import (`import`), or taken from the card at the update for an invoice that
+ * existed before (`upgrade`) — the date says when.
+ */
+export const partySnapshot = z.strictObject({
+  client: z.strictObject({ id: z.string(), name: z.string(), country: z.string().optional(), taxId: z.string().optional(),
+    taxKind: z.enum(["es_business", "es_individual", "eu_business", "eu_individual", "non_eu_business"]).optional() }).nullable(),
+  fixedOn: z.iso.date(), source: z.enum(["issue", "import", "upgrade"]),
+});
+export type PartySnapshot = z.output<typeof partySnapshot>;
+
 export const manualInvoice = z.strictObject({
   id: z.uuid(), state: z.enum(["draft", "issued"]), revision: z.int().positive(), fields: storedInvoiceFields,
   /** The number Ledger gave at issue (K1b); absent on a draft and on an invoice of K1. */
@@ -232,6 +244,8 @@ export const invoiceView = z.strictObject({
     ground: rectificationGround.optional(), type: z.enum(["R1", "R2", "R3", "R4"]).optional() })).optional(),
   /** The invoice's type (K2): F1 for an invoice issued with it. */
   type: z.literal("F1").optional(),
+  /** When and how the client's parties were fixed for an invoice not issued by the new path (review of the K1 audit, 3). */
+  partiesFixed: z.strictObject({ on: z.iso.date(), source: z.enum(["issue", "import", "upgrade"]) }).optional(),
   lines: z.array(z.strictObject({ kind: invoiceLineKind.optional(), description: z.string(), minor: z.string(), vat: invoiceVat,
     /** A line of the month's calculation: its month and version. */
     calculation: z.strictObject({ month: z.string(), version: z.int() }).optional(),

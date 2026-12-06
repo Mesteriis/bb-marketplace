@@ -157,6 +157,9 @@ export function SettlementsScreen(props: SettlementsProps) {
           <strong>{money(invoice.totalMinor, invoice.currency)}</strong></li>}</ul>
       {invoice.note && <p className="ledger-settlement-muted">{invoice.note}</p>}
       {invoice.dated === "period_end" && <p className="ledger-settlement-muted">Без даты выпуска: датирован последним днём периода, как в IVA.</p>}
+      {invoice.partiesFixed && invoice.partiesFixed.source !== "issue" && <p className="ledger-settlement-muted">
+        Реквизиты клиента зафиксированы {invoice.partiesFixed.source === "import" ? "при импорте" : "при обновлении"} {formatDay(invoice.partiesFixed.on)}:
+        {" "}303 и 349 читают их, а не нынешнюю карточку.</p>}
       {invoice.voided && <p>Аннулирован {formatDay(invoice.voided.on)}{invoice.voided.reference
         ? ` исправительным счётом ${invoice.voided.reference}${invoice.voided.amountMinor ? ` на ${money(invoice.voided.amountMinor, invoice.currency)}` : ""}` : ""}: {invoice.voided.reason}</p>}
       {moves.length ? <ul className="ledger-settlement-list" aria-label="Движения счёта">{moves.map(move =>

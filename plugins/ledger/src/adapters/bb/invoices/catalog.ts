@@ -3,13 +3,13 @@
 // only; a missing table is no data.
 import { calculationTotal } from "../../../core/billing/calculation.ts";
 import {
-  invoiceRectification, invoiceVoid, manualInvoice, manualView, periodEnd, type InvoiceRectification, type InvoiceView, type ManualInvoice,
+  invoiceRectification, invoiceVoid, manualInvoice, manualView, partySnapshot, periodEnd, type InvoiceRectification, type InvoiceView, type ManualInvoice,
 } from "../../../core/invoices/model.ts";
 import { openBillingStore } from "../billing/store.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { ImportDatabase } from "../import.ts";
 import { dataVersion } from "../data-version.ts";
-import { invoiceFilesTable, invoiceRectificationsTable, invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
+import { invoiceFilesTable, invoicePartiesTable, invoiceRectificationsTable, invoiceSeriesTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { parseBody } from "../parsed-body.ts";
 /** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
@@ -185,5 +185,14 @@ function buildInvoiceCatalog(db: ImportDatabase): InvoiceCatalog {
     }
   }
   invoices.sort((a, b) => b.issuedOn.localeCompare(a.issuedOn) || byNumber(b.number, a.number) || a.id.localeCompare(b.id));
+  // When the client's parties were fixed for an invoice not issued by the new path (review of the K1 audit, 3): the card says so.
+  if (tableExists(db, invoicePartiesTable)) {
+    const fixed = new Map(db.prepare(`SELECT invoice_id, body FROM ${invoicePartiesTable}`).all()
+      .map(row => [String(row.invoice_id), parseBody(partySnapshot, row.body)]));
+    for (const [index, invoice] of invoices.entries()) {
+      const snapshot = fixed.get(invoice.id);
+      if (snapshot) invoices[index] = { ...invoice, partiesFixed: { on: snapshot.fixedOn, source: snapshot.source } };
+    }
+  }
   return { invoices, manual };
 }
