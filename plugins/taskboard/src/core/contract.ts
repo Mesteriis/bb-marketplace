@@ -6,6 +6,7 @@ import { z } from "zod";
 import { commentDraftSchema } from "./jira-comments.ts";
 import { humanStepSchema } from "./human-steps.ts";
 import { RUN_THREAD_STATES } from "./run-status.ts";
+import { FEED_KINDS } from "./feed.ts";
 import { writeLogEntrySchema } from "./write-approval.ts";
 import { taskRunSchema, timeEntrySchema, worklogSchema } from "./lifecycle.ts";
 import {
@@ -172,6 +173,14 @@ export const rpcSchemas = {
   write_log_list: {
     input: z.object({ taskId: idSchema }).strict(),
     output: z.object({ entries: z.array(writeLogEntrySchema) }).strict(),
+  },
+  feed_get: {
+    input: z.object({}).strict(),
+    output: z.object({ items: z.array(z.object({ kind: z.enum(FEED_KINDS), taskId: idSchema, boardId: idSchema, key: z.string(), title: z.string(), dueDate: z.string().nullable(), atIso: z.string().nullable() }).strict()) }).strict(),
+  },
+  feed_mark_seen: {
+    input: z.object({}).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
   },
   task_run_status: {
     input: z.object({ taskId: idSchema }).strict(),

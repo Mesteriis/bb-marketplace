@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updates: a button in the panel lists Jira tasks assigned since the owner last looked, and Jira tasks overdue or due within two days (tasks in a board's last column are left out; days are UTC). Computed from the tasks when asked: no background process, no outside call. Mentions in Jira and system notifications are not included.
+
 - Task details show the state of the agent thread of an active run (working, waiting, failed, archived, unknown; read from the host) with the branch, and a hint when it waits that the work may be ready for review. Read-only: nothing is completed or moved automatically. Pull request state is not shown yet.
 
 - Add human_step_request: an agent asks the owner to do a step. It becomes a local task labelled "waiting for you", linked to the agent's thread; the owner's Mark done (optional note) closes it and sends an agent-only message to that thread, which wakes it. Nothing is sent to Jira or other outside systems; a local agent with shell access could mark a step done itself (named in SKILL). If the thread could not be reached, the owner can Notify again. A step whose task was deleted stops counting against its thread's limit of 10. The task list refreshes the label on the next load.

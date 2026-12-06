@@ -6,7 +6,8 @@ issues, development threads and time tracking.
 List is the default view across Jira projects. Fetch loads
 all issues assigned to the authenticated user, paging through the full result.
 No project or JQL is needed at connection time.
-Search and filters cover project, origin, status and labels. Reassigned issues
+Search and filters cover project, origin, status and labels. Updates lists new
+assignments and overdue or soon-due Jira tasks. Reassigned issues
 are hidden after refresh; cached records, runs and time history stay intact. Jira descriptions and titles are read-only. Fetch also reads
 priority, due date, parent, subtask and link counts, estimates and fix
 versions, shown in task details and returned by `tasks_list`. Parent is Jira's
@@ -25,15 +26,14 @@ Drag a card or pick a column, then choose an available Jira transition.
 
 ## Local tasks and connections
 
-Local tasks support create, edit, move and confirmed delete. Local boards keep
+Local tasks support create, edit, move and confirmed delete; deleting a Jira task
+removes only its local copy. Local boards keep
 editable columns and List/Kanban. Narrow panels show details as an overlay.
 
 Cloud connects with email and API token; Server/Data Center with a personal
 access token and an HTTPS URL. Connections can be added, edited, tested, fetched
-and deleted. Credentials are encrypted and never reach the frontend. Deleting a
-connection keeps its cached tasks.
-
-Deleting a Jira task removes only its local copy.
+and deleted. Credentials stay encrypted on the server. Deleting a connection
+keeps its cached tasks.
 
 ## Development workflow
 
@@ -51,7 +51,7 @@ after approval; ambiguous results are never blindly resubmitted.
 
 Log time on any task takes seconds and a comment, with no run or status change.
 Confirm writes to Jira or local storage. Worklog history shows entries recorded
-through Taskboard. Failed or unknown results keep recovery controls.
+through Taskboard; failed or unknown ones keep recovery controls.
 
 Agents have boards_list, tasks_list, worklog_prepare, worklogs_list,
 time_entries_by_task and worklog_request_submit: a BB form shows you the exact
@@ -61,8 +61,8 @@ through that form; Confirm sends only entries you typed.
 `jira_issue` reads a task's parent, subtasks, links, attachment metadata and 20
 newest comments; read-only, marked untrusted.
 
-`task_create`, `task_update` and `task_move` (column by id or name) record work
-such as a found bug on a local board; Jira boards and tasks are refused.
+`task_create`, `task_update` and `task_move` record work such as a found bug on
+a local board; Jira boards and tasks are refused.
 
 Type `@` in the composer to mention a task by title or Jira key; the agent gets
 its key, status, board, labels and description, marked untrusted. A thread knows

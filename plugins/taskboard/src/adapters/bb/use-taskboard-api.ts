@@ -13,6 +13,8 @@ export function useTaskboardApi(rpc: TaskboardRpc): TaskboardApi {
   const api: TaskboardApi = useMemo<TaskboardApi>(() => ({
     listJiraComments: (taskId) => rpcRef.current.call("jira_comments_list", { taskId }),
     listCommentDrafts: (taskId) => rpcRef.current.call("comment_drafts_list", { taskId }).then((result) => result.drafts),
+    getFeed: () => rpcRef.current.call("feed_get", {}).then((result) => result.items),
+    markFeedSeen: () => rpcRef.current.call("feed_mark_seen", {}).then(() => undefined),
     getRunStatus: (taskId) => rpcRef.current.call("task_run_status", { taskId }).then((result) => result.status),
     getHumanStep: (taskId) => rpcRef.current.call("human_step_get", { taskId }).then((result) => result.step),
     completeHumanStep: (input) => rpcRef.current.call("human_step_done", input),

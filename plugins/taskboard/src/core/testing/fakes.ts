@@ -4,7 +4,7 @@ import type { Board, Column, Connection, Task } from "../model.ts";
 import type { CommentDraft } from "../jira-comments.ts";
 import type { HumanStep } from "../human-steps.ts";
 import type { WriteLogEntry } from "../write-approval.ts";
-import type { Clock, CommentDraftStore, HumanStepStore, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink, WriteLog } from "../ports.ts";
+import type { Clock, CommentDraftStore, HumanStepStore, StateStore, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink, WriteLog } from "../ports.ts";
 
 export function createFakeClock(start?: Date): Clock & { advance(ms: number): void } {
   let now = start ?? new Date("2026-01-01T00:00:00.000Z");
@@ -306,4 +306,9 @@ export function createFakeHumanSteps(): HumanStepStore {
     },
     setNotified(taskId) { const step = steps.get(taskId); if (step !== undefined) step.notified = true; },
   };
+}
+
+export function createFakeStateStore(): StateStore {
+  const values = new Map<string, string>();
+  return { get: (key) => values.get(key) ?? null, set: (key, value) => { values.set(key, value); } };
 }

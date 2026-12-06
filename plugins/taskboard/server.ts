@@ -2,6 +2,7 @@ import { registerWorklogTools } from "./src/adapters/bb/worklog-tools.ts";
 import { registerWorklogApprovalTool, runWorklogApproval } from "./src/adapters/bb/worklog-approval-flow.ts";
 import { agentConfiguration } from "./src/adapters/bb/agent-config.ts";
 import { createThreadBinder, registerThreadBindingTools } from "./src/adapters/bb/thread-binding.ts";
+import { createStateStore } from "./src/adapters/bb/state-store.ts";
 import { createHumanStepStore } from "./src/adapters/bb/human-step-store.ts";
 import { createThreadMessenger, registerHumanStepTools } from "./src/adapters/bb/human-step-tools.ts";
 import { createThreadLease } from "./src/adapters/bb/approval-form.ts";
@@ -67,6 +68,9 @@ import {
   submitManualTimeEntry,
   approvalThreadFor,
   completeHumanStep,
+  getFeed,
+  markFeedSeen,
+  type FeedDeps,
   taskRunStatus,
   type RunStatusDeps,
   type HumanStepDeps,
@@ -134,6 +138,7 @@ export default async function plugin(bb: BbPluginApi) {
   };
   const worklogDeps: WorklogDeps = { ...lifecycleDeps, log: writeLog };
   const runStatusDeps: RunStatusDeps = { ...boardDeps, lifecycle: lifecycleDeps.lifecycle, threads: createThreadStatusReader(bb) };
+  const feedDeps: FeedDeps = { ...boardDeps, state: createStateStore(db) };
   const humanStepDeps: HumanStepDeps = { ...boardDeps, steps: createHumanStepStore(db), messenger: createThreadMessenger(bb) };
   const threadTaskDeps: ThreadTaskDeps = { store, lifecycle: lifecycleDeps.lifecycle, idgen, clock, binder: createThreadBinder(bb) };
   const recoveredDrafts = commentDeps.drafts.recoverSubmittingDrafts();
@@ -217,6 +222,8 @@ export default async function plugin(bb: BbPluginApi) {
     time_entry_resolve: (input) => run(() => ({ worklog: markTimeEntryResolved(input, worklogDeps) })),
     jira_comments_list: ({ taskId }) => run(() => listJiraComments(taskId, syncDeps)),
     comment_drafts_list: ({ taskId }) => run(() => ({ drafts: commentDeps.drafts.listDraftsByTask(taskId) })),
+    feed_get: () => run(() => ({ items: getFeed(feedDeps) })),
+    feed_mark_seen: () => run(() => { markFeedSeen(feedDeps); return { ok: true as const }; }),
     task_run_status: ({ taskId }) => run(async () => ({ status: await taskRunStatus(taskId, runStatusDeps) })),
     human_step_get: ({ taskId }) => run(() => ({ step: humanStepDeps.steps.get(taskId) })),
     human_step_done: (input) => run(() => completeHumanStep(input, humanStepDeps)),

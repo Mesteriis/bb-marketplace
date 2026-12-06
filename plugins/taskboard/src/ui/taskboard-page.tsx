@@ -1,3 +1,4 @@
+import { UpdatesPanel } from "./updates-panel.tsx";
 import { JiraProjectKanban } from "./jira-project-kanban.tsx";
 import { groupTasksByProject, projectKeyForTask } from "../core/projects.ts";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -488,6 +489,7 @@ export function TaskboardPage({ api, notify = noNotify, openThread }: TaskboardP
               {busyConnectionId === activeBoard.connectionId ? "Fetching…" : "Fetch issues"}
             </Button>
           )}
+          <UpdatesPanel api={api} notify={notify} refreshKey={tasksVersion} onOpenTask={(item) => { setActiveBoardId(item.boardId); setDetailsTaskId(item.taskId); }} />
           <Button size="sm" variant="outline" onClick={() => setManageConnections(true)}>Connections</Button>
         </div>
       </header>

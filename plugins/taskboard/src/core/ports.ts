@@ -158,3 +158,9 @@ export interface HumanStepStore {
 export interface ThreadMessenger {
   send(threadId: string, text: string): Promise<void>;
 }
+
+/** Small key-value state of the plugin (for example when the owner last looked at the updates). */
+export interface StateStore {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+}
