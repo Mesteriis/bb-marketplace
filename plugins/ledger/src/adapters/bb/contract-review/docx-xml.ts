@@ -21,7 +21,11 @@ function decode(value: string) {
 
 const token = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[A-Za-z_][\w.:-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>|([^<]+)/gyu;
 
-/** The XML as a tree; an error for anything that is not well-formed. */
+/** Deeper than this no real document goes (tables in tables, content controls take a few dozen levels); a deeper file is
+ * refused as unreliable instead of exhausting the reader (review 3). */
+const maxDepth = 1000;
+
+/** The XML as a tree; an error for anything that is not well-formed or nested deeper than `maxDepth`. */
 export function parseXml(xml: string): XmlNode {
   const root: XmlNode = { name: "#root", attrs: {}, children: [] };
   const stack: XmlNode[] = [root];
@@ -46,6 +50,7 @@ export function parseXml(xml: string): XmlNode {
       const node: XmlNode = { name, attrs, children: [] };
       top.children.push(node);
       if (!self) stack.push(node);
+      if (stack.length > maxDepth) throw new DocxReadError("nested too deep");
     }
     void whole;
   }
@@ -68,17 +73,27 @@ const skipped = new Set(["w:pPr", "w:sectPr", "w:rPr", "w:tblPr", "w:trPr", "w:t
 
 type Collected = { line: string; boxes: string[] };
 
+/** Parts of an Office Math structure (a numerator, a denominator, an exponent, a radicand…): one space between them. */
+const mathParts = new Set(["m:num", "m:den", "m:sup", "m:sub", "m:deg", "m:e", "m:lim", "m:fName"]);
+/** Office Math structures whose meaning the plain text loses (fractions, powers, roots, sums, matrices). */
+const mathStructures = new Set(["m:f", "m:rad", "m:sSup", "m:sSub", "m:sSubSup", "m:sPre", "m:nary", "m:d", "m:func", "m:limLow", "m:limUpp",
+  "m:acc", "m:bar", "m:groupChr", "m:m", "m:eqArr", "m:borderBox", "m:box", "m:phant"]);
+
 function collect(node: XmlNode, into: Collected) {
   for (const child of node.children) {
     if (typeof child === "string") continue;
     if (skipped.has(child.name)) continue;
     if (child.name === "w:r" && hiddenRun(child)) continue;
-    if (child.name === "w:t") into.line += child.children.filter((part): part is string => typeof part === "string").join("");
+    if (child.name === "w:t" || child.name === "m:t") into.line += child.children.filter((part): part is string => typeof part === "string").join("");
+    else if (child.name === "w:noBreakHyphen") into.line += "‑";
     else if (child.name === "w:tab" || child.name === "w:ptab") into.line += "\t";
     else if (child.name === "w:br" || child.name === "w:cr") into.line += "\n";
     else if (child.name === "w:txbxContent") into.boxes.push(...blockLines(child));
     else if (child.name === "w:p") into.boxes.push(...paragraphLines(child));
-    else collect(child, into);
+    else {
+      if (mathParts.has(child.name) && into.line && !/\s$/u.test(into.line)) into.line += " ";
+      collect(child, into);
+    }
   }
 }
 
@@ -112,6 +127,12 @@ export function noteLines(root: XmlNode): string[] {
   };
   walk(root);
   return notes.flatMap(note => blockLines(note));
+}
+
+/** Office Math with a structure (a fraction, a power, a root…) anywhere in the part: its text is read flat. */
+export function hasStructuredMath(root: XmlNode): boolean {
+  const walk = (node: XmlNode): boolean => elements(node).some(child => mathStructures.has(child.name) || walk(child));
+  return walk(root);
 }
 
 /** Tracked changes anywhere in the part (insertions, deletions, moves — ranges or marks). */

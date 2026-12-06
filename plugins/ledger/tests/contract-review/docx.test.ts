@@ -117,3 +117,36 @@ test("проверка 2: свойство — без правок текст р
     assert.deepEqual(docxLines(`<w:document ${W}><w:body>${xml.join("")}</w:body></w:document>`), expected, `round ${round}`);
   }
 });
+
+const M = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+const docx3 = (inner: string) => writeZip([
+  { path: "[Content_Types].xml", bytes: Buffer.from("<Types/>") },
+  { path: "word/document.xml", bytes: Buffer.from(`<w:document ${W} ${M}><w:body>${inner}</w:body></w:document>`) },
+]);
+const run3 = (text: string) => `<w:r><w:t xml:space="preserve">${text}</w:t></w:r>`;
+
+test("проверка 3: мягкий перенос не виден, неразрывный дефис — видимый «‑», табуляция и пробелы целы (литерал зонда)", async () => {
+  const inner = `<w:p>${run3("contra")}<w:r><w:softHyphen/></w:r>${run3("parte ")}${run3("e")}<w:r><w:noBreakHyphen/></w:r>${run3("mail ")}`
+    + `<w:r><w:sym w:font="Symbol" w:char="F0B7"/></w:r>${run3(" punto")}<w:r><w:tab/></w:r><w:r><w:t>  dos espacios</w:t></w:r></w:p>`;
+  assert.deepEqual(await fileLines(docx3(inner)), { kind: "lines", notices: [], lines: ["contraparte e‑mail  punto\t  dos espacios"] });
+});
+
+test("проверка 3: формула Office Math читается текстом; формула со структурой — сказано владельцу", async () => {
+  const plain = `<w:p>${run3("Penalización = ")}<m:oMath><m:r><m:t>0,5 % × días × importe</m:t></m:r></m:oMath>${run3(" por retraso.")}</w:p>`;
+  assert.deepEqual(await fileLines(docx3(plain)), { kind: "lines", notices: [], lines: ["Penalización = 0,5 % × días × importe por retraso."] });
+  const fraction = `<w:p>${run3("Índice = ")}<m:oMathPara><m:oMath><m:f><m:num><m:r><m:t>IPC</m:t></m:r></m:num><m:den><m:r><m:t>100</m:t></m:r></m:den></m:f></m:oMath></m:oMathPara></w:p>`;
+  const read = await fileLines(docx3(fraction));
+  assert.equal(read.kind, "lines");
+  if (read.kind !== "lines") return;
+  assert.deepEqual(read.lines, ["Índice = IPC 100"]);
+  assert.deepEqual(read.notices, ["В договоре есть формулы с дробями, степенями или корнями: их текст прочитан без структуры — сверьте формулы с файлом."]);
+});
+
+test("проверка 3: глубокая вложенность (200 000 уровней) — честный статус «сохраните как PDF», не падение", async () => {
+  const depth = 200_000;
+  const inner = "<w:sdt><w:sdtContent>".repeat(depth) + `<w:p>${run3("hondo")}</w:p>` + "</w:sdtContent></w:sdt>".repeat(depth);
+  assert.deepEqual(await fileLines(docx3(inner)), { kind: "failed", reason: "Не удалось надёжно прочитать DOCX: сохраните договор как PDF и приложите снова.", lasting: true });
+  // A usual depth (tables in tables, content controls) still reads.
+  const nested = "<w:sdt><w:sdtContent>".repeat(40) + `<w:p>${run3("normal")}</w:p>` + "</w:sdtContent></w:sdt>".repeat(40);
+  assert.deepEqual(await fileLines(docx3(nested)), { kind: "lines", notices: [], lines: ["normal"] });
+});

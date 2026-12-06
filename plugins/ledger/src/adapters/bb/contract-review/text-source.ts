@@ -3,7 +3,7 @@
 // document it cannot read reliably is said so («сохраните как PDF»), never read in part. Anything else is not a contract file.
 import { readZip } from "../accounts/zip-reader.ts";
 import { pdfLines, PdfTextError } from "../payroll/pdf-text.ts";
-import { blockLines, DocxReadError, hasTrackedChanges, noteLines, parseXml } from "./docx-xml.ts";
+import { blockLines, DocxReadError, hasStructuredMath, hasTrackedChanges, noteLines, parseXml } from "./docx-xml.ts";
 
 /** `notices` — what the owner must know about the reading (tracked changes, footnotes); Ledger's own words. */
 export type FileLines = { kind: "lines"; lines: string[]; notices?: string[] } | { kind: "unsupported"; reason: string } | { kind: "failed"; reason: string; lasting: boolean };
@@ -53,6 +53,7 @@ export async function fileLines(bytes: Uint8Array): Promise<FileLines> {
       const notices = [
         ...(hasTrackedChanges(tree) ? ["В DOCX есть отслеживаемые правки: вставки и перемещения оценены как принятые, удалённый текст не оценивался."] : []),
         ...(footnotes.length || margins.length ? ["Сноски и колонтитулы DOCX прочитаны и добавлены в конец текста договора."] : []),
+        ...(hasStructuredMath(tree) ? ["В договоре есть формулы с дробями, степенями или корнями: их текст прочитан без структуры — сверьте формулы с файлом."] : []),
       ];
       return { kind: "lines", notices, lines: [...blockLines(tree), ...footnotes.length ? ["[Сноски]", ...footnotes] : [],
         ...margins.length ? ["[Колонтитулы]", ...margins] : []] };
