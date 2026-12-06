@@ -67,3 +67,17 @@ export async function until(check: () => Promise<boolean> | boolean, what: strin
     await new Promise(resolve => setTimeout(resolve, 5));
   }
 }
+
+/** The task as the model reads it: the JSON data line parsed (a line break in the contract is a real line break here). */
+export function taskOf(prompt: string): { contractText: string; [key: string]: unknown } {
+  return JSON.parse(prompt.trim().split("\n").at(-1)!);
+}
+/** Values and windows of 7 digits of identifiers found in a text (separators ignored). */
+export function leaked(text: string, identifiers: readonly string[]) {
+  const plain = text.replace(/[\s.\-/()\u00a0]/gu, "");
+  return identifiers.filter(value => {
+    const digits = value.replace(/\D/gu, "");
+    const windows = digits.length < 7 ? [] : Array.from({ length: digits.length - 6 }, (_, index) => digits.slice(index, index + 7));
+    return text.includes(value) || windows.some(window => plain.includes(window));
+  });
+}

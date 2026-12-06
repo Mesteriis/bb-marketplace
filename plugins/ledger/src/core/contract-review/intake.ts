@@ -6,7 +6,8 @@ import { readBase, type Read } from "../agent-arguments.ts";
 import {
   assessmentArguments, normMark, reviewArguments, type AssessmentArguments, type AssessmentBody, type RejectedItem, type ReviewArguments,
 } from "./contract.ts";
-import { clauseFound, containsQuote } from "./text.ts";
+import { onlyLabels } from "./masking.ts";
+import { checkClause, containsQuote, quoteLongEnough } from "./text.ts";
 
 const lists = ["terms", "risks", "missing", "disagreements", "norms"];
 const objects = ["parties", "questions"];
@@ -25,11 +26,15 @@ const noClause = (clause: string) => !clause.trim() || /^[-—–]+$/u.test(clau
 export function screenAssessment(input: AssessmentArguments, text: string): { assessment: AssessmentBody; rejected: RejectedItem[] } {
   const rejected: RejectedItem[] = [];
   function keep<T extends { clause: string; quote: string }>(kind: RejectedItem["kind"], rows: readonly T[], prefix: string, clauseOptional = false) {
-    const kept: (T & { id: string })[] = [];
+    const kept: (T & { id: string; clauseUnconfirmed?: true })[] = [];
     rows.forEach((row, index) => {
-      if (!containsQuote(text, row.quote)) rejected.push({ kind, index, reason: "цитата не найдена" });
-      else if (!(clauseOptional && noClause(row.clause)) && !clauseFound(text, row.clause)) rejected.push({ kind, index, reason: "пункт не найден" });
-      else kept.push({ ...row, id: `${prefix}-${kept.length + 1}` });
+      if (!quoteLongEnough(row.quote) || onlyLabels(row.quote)) return rejected.push({ kind, index, reason: "цитата слишком короткая" });
+      if (!containsQuote(text, row.quote)) return rejected.push({ kind, index, reason: "цитата не найдена" });
+      if (clauseOptional && noClause(row.clause)) return kept.push({ ...row, id: `${prefix}-${kept.length + 1}` });
+      const check = checkClause(text, row.clause, row.quote);
+      if (check === "not_found") return rejected.push({ kind, index, reason: "пункт не найден" });
+      if (check === "elsewhere") return rejected.push({ kind, index, reason: "цитата не из этого пункта" });
+      kept.push({ ...row, id: `${prefix}-${kept.length + 1}`, ...check === "unconfirmed" ? { clauseUnconfirmed: true as const } : {} });
     });
     return kept;
   }

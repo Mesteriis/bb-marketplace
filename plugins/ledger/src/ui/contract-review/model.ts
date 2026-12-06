@@ -24,7 +24,7 @@ export function statusLine(view: ContractReviewView): StatusLine | null {
     case "reviewing": return { label, tone: "info", working: true, text: "Оценка готова и передана независимому проверяющему." };
     case "done": return { label, tone: "info", working: false, text: run.reviewMissing ? "Готово, но проверка не состоялась: вердиктов проверяющего нет." : "Оценка и проверка готовы." };
     case "no_text": return { label, tone: "warning", working: false, text: "В файле нет текста: загрузите распознанную копию (PDF с текстовым слоем или DOCX)." };
-    case "too_long": return { label, tone: "warning", working: false, text: run.notes[0] ?? "Текст договора больше предела оценки." };
+    case "too_long": return { label, tone: "warning", working: false, text: run.notes.at(-1) ?? "Текст договора больше предела оценки." };
     case "model_unavailable": return { label, tone: "warning", working: false, text: run.notes.at(-1) ?? "Модель оценки недоступна." };
     case "not_configured": return { label, tone: "warning", working: false, text: "Выберите проект BB для тредов оценки в настройках оценки договоров (или радара)." };
     case "unsupported": return { label, tone: "warning", working: false, text: "Оценка читает PDF с текстовым слоем и DOCX." };

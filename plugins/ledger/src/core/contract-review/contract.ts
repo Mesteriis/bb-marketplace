@@ -95,16 +95,17 @@ export const reviewToolSchema = z.toJSONSchema(reviewArguments, { io: "input" })
 export const assessmentBody = z.strictObject({
   summary: z.string(),
   parties: assessmentArguments.shape.parties,
-  terms: submittedTerm.extend({ id: z.string() }).array(),
-  risks: submittedRisk.extend({ id: z.string() }).array(),
+  /** `clauseUnconfirmed` — the text has no recognizable numbering: the clause could not be tied to the quote. */
+  terms: submittedTerm.extend({ id: z.string(), clauseUnconfirmed: z.literal(true).optional() }).array(),
+  risks: submittedRisk.extend({ id: z.string(), clauseUnconfirmed: z.literal(true).optional() }).array(),
   missing: submittedMissing.array(),
-  disagreements: submittedDisagreement.extend({ id: z.string() }).array(),
+  disagreements: submittedDisagreement.extend({ id: z.string(), clauseUnconfirmed: z.literal(true).optional() }).array(),
   questions: assessmentArguments.shape.questions,
   norms: submittedNorm.extend({ mark: z.literal(normMark) }).array(),
 });
 export type AssessmentBody = z.output<typeof assessmentBody>;
 export const rejectedItem = z.strictObject({ kind: z.enum(["terms", "risks", "disagreements"]), index: z.int().nonnegative(),
-  reason: z.enum(["цитата не найдена", "пункт не найден"]) });
+  reason: z.enum(["цитата не найдена", "пункт не найден", "цитата слишком короткая", "цитата не из этого пункта"]) });
 export type RejectedItem = z.output<typeof rejectedItem>;
 
 const day = z.iso.date();

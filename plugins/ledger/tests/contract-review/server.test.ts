@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { readZip } from "../../src/adapters/bb/accounts/zip-reader.ts";
 import { pdfLines } from "../../src/adapters/bb/payroll/pdf-text.ts";
 import { docxOf, fixtureIdentifiers, honestAssessment, leaseText, pdfOf, scanPdf, servicesText } from "./fixtures.ts";
-import { projectId, reviewProfile, until } from "./fixture.ts";
+import { leaked, projectId, reviewProfile, taskOf, until } from "./fixture.ts";
 
 const pdf = "application/pdf";
 const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -35,8 +35,13 @@ test("загрузка договора → оценщик → проверка 
   assert.equal(assessor.pluginMetadata.contractReview.role, "assessor");
   assert.equal(assessor.projectId, projectId);
   // What leaves Ledger: the masked text, no identifier, no name of the client or the contract.
-  for (const value of [...fixtureIdentifiers, "Д-c1", "Учебный клиент c1", "Учебное дело"]) assert.equal(assessor.prompt.includes(value), false, value);
-  assert.match(assessor.prompt, /\[NIE-1\]/u);
+  // The parsed task (the PDF wraps line 2.2 inside the IBAN — review 1): no identifier, no window of 7 of its digits.
+  const task = taskOf(assessor.prompt);
+  assert.deepEqual(leaked(task.contractText, fixtureIdentifiers), []);
+  assert.deepEqual(leaked(assessor.prompt, fixtureIdentifiers), []);
+  for (const value of ["Д-c1", "Учебный клиент c1", "Учебное дело"]) assert.equal(assessor.prompt.includes(value), false, value);
+  assert.match(task.contractText, /\[NIE-1\]/u);
+  assert.match(task.contractText, /IBAN \[IBAN-1\]/u);
   assert.match(assessor.title, /^Ledger · оценка договора · оценщик · 06\.12\.2026$/u);
   assert.equal((await view(profile, "c1")).current.status, "assessing");
 
@@ -48,7 +53,7 @@ test("загрузка договора → оценщик → проверка 
   const reviewer = profile.spawned[1].args;
   assert.equal(reviewer.model, "claude-opus-5-5");
   assert.equal(reviewer.pluginMetadata.contractReview.role, "reviewer");
-  for (const value of fixtureIdentifiers) assert.equal(reviewer.prompt.includes(value), false, value);
+  assert.deepEqual(leaked(taskOf(reviewer.prompt).contractText, fixtureIdentifiers), []);
   // A second answer of the assessor is no longer taken.
   assert.match(said(await profile.tool("ledger_contract_assessment", answer, profile.spawned[0].id)), /недоступен/u);
   assert.equal((await view(profile, "c1")).current.status, "reviewing");
@@ -145,8 +150,8 @@ test("модель недоступна — статус без пустой о�
   await profile.call("contractReview.retry", { contractId: "c1" });
   await profile.thread(1);
   // The Spanish lease reached the agent masked.
-  for (const value of ["B12345674", "12345678Z", "Calle Inventada 7"]) assert.equal(profile.spawned[0].args.prompt.includes(value), false, value);
-  assert.match(profile.spawned[0].args.prompt, /CIF \[NIF-1\]/u);
+  assert.deepEqual(leaked(taskOf(profile.spawned[0].args.prompt).contractText, ["B12345674", "12345678Z", "Calle Inventada 7", "08002 Barcelona"]), []);
+  assert.match(taskOf(profile.spawned[0].args.prompt).contractText, /CIF \[NIF-1\]/u);
 });
 
 test("инструмент: чужой тред, проект, запрос — отказ; неверные аргументы — понятная ошибка; тред без ответа — сбой; одна оценка за раз", { timeout: 60_000 }, async t => {

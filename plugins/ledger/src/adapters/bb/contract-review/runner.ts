@@ -56,10 +56,6 @@ export function createReviewRunner(deps: RunnerDeps) {
   let chain: Promise<void> = Promise.resolve();
   let working = false;
 
-  // A start interrupted by a restart (no thread yet) goes back to the queue.
-  for (const run of store.open().filter(row => row.status === "assessing" && !row.assessor?.threadId)) {
-    store.putRun({ ...run, status: "queued", assessor: null, startedAt: null });
-  }
 
   const requestOf = (run: ReviewRun, role: ReviewRole) => role === "assessor" ? run.assessor : run.reviewer;
   const live = (request: AgentRequest | null, at = iso()) => !!request && !request.closed && request.expiresAt > at;
@@ -141,25 +137,27 @@ export function createReviewRunner(deps: RunnerDeps) {
     store.record("contract-review", "contractReview.start", { run: run.id, contract: run.contractId });
     const projectId = settings.projectId ?? deps.fallbackProjectId();
     if (!projectId) return finish(run, "not_configured", ["Не выбран проект BB для тредов оценки (настройки оценки или радара)."]);
-    let text = store.text(run.sha256);
-    if (!text) {
-      let lines: FileLines;
-      try {
-        lines = await deps.extract(deps.readFile(run.fileId));
-      } catch {
-        return finish(run, "failed", ["Файл договора не прочитан на сервере."]);
-      }
-      if (lines.kind === "unsupported") return finish(run, "unsupported", [lines.reason]);
-      if (lines.kind === "failed") return finish(run, "failed", [lines.reason]);
-      const read = readContractText(lines.lines);
-      if (read.kind === "no_text") return finish(run, "no_text", ["В файле нет текста: загрузите распознанную копию."]);
-      if (read.kind === "too_long") {
-        return finish(run, "too_long", [`Текст договора не поместился: ${read.chars} знаков при пределе ${read.max}. Оценка куска не делается.`]);
-      }
-      const masked = maskIdentifiers(read.text);
-      store.putText(run.sha256, masked.masked, masked.labels);
-      text = masked;
+    // The file is read at every run (the owner's notices about it are said each time); the masking is deterministic,
+    // so the labels of earlier versions stay the same.
+    let lines: FileLines;
+    try {
+      lines = await deps.extract(deps.readFile(run.fileId));
+    } catch {
+      return finish(run, "failed", ["Файл договора не прочитан на сервере."]);
     }
+    if (lines.kind === "unsupported") return finish(run, "unsupported", [lines.reason]);
+    if (lines.kind === "failed") return finish(run, "failed", [lines.reason]);
+    if (lines.notices?.length) {
+      run = { ...run, notes: [...run.notes, ...lines.notices.map(note)].slice(-20) };
+      store.putRun(run);
+    }
+    const read = readContractText(lines.lines);
+    if (read.kind === "no_text") return finish(run, "no_text", ["В файле нет текста: загрузите распознанную копию."]);
+    if (read.kind === "too_long") {
+      return finish(run, "too_long", [`Текст договора не поместился: ${read.chars} знаков при пределе ${read.max}. Оценка куска не делается.`]);
+    }
+    const text = maskIdentifiers(read.text);
+    store.putText(run.sha256, text.masked, text.labels);
     const probe = await deps.probe(projectId, settings.providerId, settings.model).catch(() => ({ ok: false as const, reason: "BB не ответил о моделях провайдера." }));
     if (!probe.ok) return finish(run, "model_unavailable", [`Модель оценки ${settings.model} (${settings.providerId}) недоступна: ${probe.reason}`]);
     run = { ...run, assessor: request(settings.model, projectId) };
@@ -280,6 +278,32 @@ export function createReviewRunner(deps: RunnerDeps) {
     if (run.status === "assessing") finish(run, "failed", [`Тред оценщика ${why}, не сдав оценку.`]);
     else finish(run, "done", [`Тред проверяющего ${why}, не сдав вердиктов: проверка не состоялась.`], { reviewMissing: true });
   }
+
+  /**
+   * After a restart nothing waits for a request's lifetime: a start without its thread goes back to the queue; a run
+   * that was handing its assessment to the reviewer starts the reviewer again, or — the assessment or the text gone —
+   * fails honestly (the owner may «Повторить»). A run whose thread lives stays: its thread answers this process.
+   */
+  async function resumeInterrupted() {
+    for (const run of store.open()) {
+      if (run.status === "assessing" && !run.assessor?.threadId) {
+        store.putRun({ ...run, status: "queued", assessor: null, startedAt: null });
+        store.record("contract-review", "contractReview.resume", { run: run.id, contract: run.contractId, step: "queued" });
+      } else if (run.status === "reviewing" && !run.reviewer?.threadId) {
+        const stored = run.assessmentId ? store.assessment(run.assessmentId) : null;
+        const text = store.text(run.sha256);
+        if (!stored || !text || !run.assessor) {
+          finish(run, "failed", ["Перезапуск плагина прервал передачу оценки проверяющему: повторите оценку."]);
+          continue;
+        }
+        const next: ReviewRun = { ...run, reviewer: request(store.settings().reviewModel, run.assessor.projectId) };
+        store.putRun(next);
+        store.record("contract-review", "contractReview.resume", { run: run.id, contract: run.contractId, step: "reviewing" });
+        await startReview(next, stored, text.masked);
+      }
+    }
+  }
+  chain = chain.then(resumeInterrupted).then(pump).catch(() => undefined);
 
   return { enqueue, schedule, shown, submitAssessment, submitReview, threadSettled, tick: schedule,
     /** Resolves when the queue has done what it can now (tests and RPC answers that wait for a start). */

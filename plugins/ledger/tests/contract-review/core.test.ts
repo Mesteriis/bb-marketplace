@@ -39,7 +39,7 @@ test("маскировка испанского договора аренды и
   assert.match(masked, /900 euros/u);
   assert.equal(unmask(masked, labels), leaseText);
   const russian = maskIdentifiers("ИНН 7707083893, р/с 40702810900000000001, паспорт 4510 123456, тел. +7 (495) 123-45-67, почта ivan@example.ru");
-  assert.equal(russian.masked, "ИНН [INN-1], р/с [ACCOUNT-1], паспорт [PASSPORT-1], тел. [PHONE-1], почта [EMAIL-1]");
+  assert.equal(russian.masked, "ИНН [INN-1], р/с [НОМЕР-1], паспорт [PASSPORT-1], тел. [PHONE-1], почта [EMAIL-1]");
 });
 
 test("цитата ищется с нормализацией пробелов, переносов, кавычек; пункт — отдельным номером", () => {
