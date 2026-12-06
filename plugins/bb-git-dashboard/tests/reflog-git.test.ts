@@ -523,3 +523,53 @@ test("the older undo is refused over an ignored file where the merged branch bro
   assert.equal(read("other.log"), "log\n");
   assert.equal(existsSync(join(root, "added.txt")), false);
 });
+
+/** A commit `D` on a side branch that tracks `cfg.local`, the working copy left on main after a detour through `D` detached. */
+function detachedDetour() {
+  git("switch", "-qc", "f");
+  const tracked = commitOn("cfg.local", "v\n", "f tracks cfg.local");
+  git("switch", "-q", "--detach", tracked);
+  git("switch", "-q", "main");
+  return tracked;
+}
+
+test("an undo of a switch away from a detached commit is refused where going back would overwrite an ignored file", async () => {
+  const { localGit } = await service();
+  const detached = detachedDetour();
+  writeFileSync(join(root, ".git", "info", "exclude"), "cfg.local\n");
+  writeFileSync(join(root, "cfg.local"), "SECRET\n");
+  const top = (await reflog()).entries[0]!;
+  assert.deepEqual({ kind: top.kind, how: top.how, undoable: top.undoable, switchTo: top.switchTo }, { kind: "switch", how: "switch", undoable: true, switchTo: detached });
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() }), /UNTRACKED_IN_THE_WAY/);
+  assert.equal(git("branch", "--show-current"), "main");
+  assert.equal(read("cfg.local"), "SECRET\n");
+});
+
+test("an undo of a switch away from a detached commit goes through with nothing in the way", async () => {
+  const { localGit } = await service();
+  const detached = detachedDetour();
+  const top = (await reflog()).entries[0]!;
+  await localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() });
+  assert.equal(git("branch", "--show-current"), "");
+  assert.equal(head(), detached);
+  assert.equal(read("cfg.local"), "v\n");
+});
+
+for (const flag of ["--assume-unchanged", "--skip-worktree"]) {
+  test("an undo of a switch over an edit of a file marked " + flag.slice(2) + " is refused as RESET_BLOCKED, not with Git's raw refusal", async () => {
+    const { localGit } = await service();
+    commitOn("a.txt", "on main\n", "a.txt on main");
+    git("switch", "-qc", "f");
+    commitOn("a.txt", "on f\n", "a.txt on f");
+    git("switch", "-q", "main");
+    git("switch", "-q", "f");
+    git("update-index", flag, "a.txt");
+    writeFileSync(join(root, "a.txt"), "local edit Git does not show\n");
+    assert.equal(git("status", "--porcelain"), "");
+    const top = (await reflog()).entries[0]!;
+    assert.equal(top.undoable, true);
+    await assert.rejects(localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() }), error => error instanceof Error && error.message === "RESET_BLOCKED" && /marked assume-unchanged or skip-worktree/.test((error as { detail?: string }).detail ?? ""));
+    assert.equal(git("branch", "--show-current"), "f");
+    assert.equal(read("a.txt"), "local edit Git does not show\n");
+  });
+}

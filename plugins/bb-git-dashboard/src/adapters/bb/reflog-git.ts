@@ -60,6 +60,20 @@ async function copyContext(context: Context) {
   return {state, view: {head: state.head ?? null, branch: state.branch ?? null, sequence: await sequenceActive(context.git), dirty: (state.files?.length ?? 0) > 0}};
 }
 
+/**
+ * `git switch`, whose own refusal (a local change it would overwrite that the status does not show: an edit of a file marked
+ * assume-unchanged or skip-worktree) is answered as RESET_BLOCKED, like a reset's, with what to do.
+ */
+async function switchOrRefuse(git: GitRun, args: string[]) {
+  try { await git(args); }
+  catch (error) {
+    if (error instanceof Error && error.message === "GIT_REJECTED") {
+      throw new CodedError("RESET_BLOCKED", "Git refused to switch: a local change is in the way, most likely an edit of a file marked assume-unchanged or skip-worktree that the other side changes. Restore or commit it first.");
+    }
+    throw error;
+  }
+}
+
 /** Goes back to the branch (or the commit) a switch left. A branch of that name wins over a hash of the same letters. */
 async function switchBack(context: Context, from: string, previous: string): Promise<GitResult> {
   const {git, root} = context;
@@ -72,11 +86,11 @@ async function switchBack(context: Context, from: string, previous: string): Pro
     // `git switch` overwrites an ignored file or removes a submodule's directory where the branch has something else: refused first,
     // as for a reset to that commit.
     await assertKeepSafe(git, root, await commitOf(git, "refs/heads/" + from));
-    await git(["switch", "--no-guess", "--", from]);
+    await switchOrRefuse(git, ["switch", "--no-guess", "--", from]);
   } else if (/^[a-f0-9]{7,64}$/.test(from)) {
     const hash = await commitOf(git, from);
     await assertKeepSafe(git, root, hash);
-    await git(["switch", "--detach", hash]);
+    await switchOrRefuse(git, ["switch", "--detach", hash]);
   } else {
     // Not a branch (a tag, or another name that is a commit): it cannot be returned to as one. Otherwise the branch was deleted.
     throw new CodedError("UNDO_REFUSED", await isRef(git, from)
