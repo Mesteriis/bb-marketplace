@@ -37,3 +37,4 @@ Kept on top of the base revision; re-apply them when merging a newer upstream.
   (absent from the pinned SDK 0.4.8 typings, which made `tsc` fail upstream);
   behaviour is unchanged, KV stays authoritative.
 - Package version 0.2.0.
+- `package.json`: added `check` script (`tsc --noEmit && vitest run`), as the repository rules expect.
