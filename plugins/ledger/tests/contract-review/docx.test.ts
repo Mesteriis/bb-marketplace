@@ -50,3 +50,70 @@ test("сноски и колонтитулы прочитаны в конце т
     "Сноски и колонтитулы DOCX прочитаны и добавлены в конец текста договора.",
   ]);
 });
+
+const p = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+const docx = (inner: string) => writeZip([{ path: "[Content_Types].xml", bytes: Buffer.from("<Types/>") },
+  { path: "word/document.xml", bytes: Buffer.from(`<w:document ${W}><w:body>${inner}</w:body></w:document>`) }]);
+
+test("проверка 2: самозакрытые пометки <w:del/> и <w:moveFrom/> в свойствах абзаца не вырезают текст (литералы зонда)", async () => {
+  const mark = `<w:p><w:pPr><w:rPr><w:del w:id="1" w:author="A" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:pPr><w:r><w:t>PARRAFO-1 con marca de borrado del salto.</w:t></w:r></w:p>`;
+  const body = [mark, p("PARRAFO-2 vigente: el precio es de 900 euros."), p("PARRAFO-3 vigente: penalización de seis meses."),
+    `<w:p><w:r><w:t>PARRAFO-4 </w:t></w:r><w:del w:id="2" w:author="A"><w:r><w:delText>borrado</w:delText></w:r></w:del><w:r><w:t> fin.</w:t></w:r></w:p>`, p("PARRAFO-5 final.")].join("");
+  const read = await fileLines(docx(body));
+  assert.deepEqual(read.kind === "lines" && read.lines, ["PARRAFO-1 con marca de borrado del salto.", "PARRAFO-2 vigente: el precio es de 900 euros.",
+    "PARRAFO-3 vigente: penalización de seis meses.", "PARRAFO-4  fin.", "PARRAFO-5 final."]);
+  const moved = `<w:p><w:pPr><w:rPr><w:moveFrom w:id="3" w:author="A" w:date="2026-01-01T00:00:00Z"/></w:rPr></w:pPr><w:r><w:t>M-1 párrafo.</w:t></w:r></w:p>` + p("M-2 vigente.") +
+    `<w:moveFrom w:id="4" w:author="A"><w:p><w:r><w:t>M-3 movido.</w:t></w:r></w:p></w:moveFrom>` + p("M-4 vigente.");
+  const movedRead = await fileLines(docx(moved));
+  assert.deepEqual(movedRead.kind === "lines" && movedRead.lines, ["M-1 párrafo.", "M-2 vigente.", "M-4 vigente."]);
+  const styleHidden = `<w:p><w:pPr><w:rPr><w:vanish/></w:rPr></w:pPr><w:r><w:t>V-1 párrafo con marca oculta solo en el salto.</w:t></w:r></w:p>` + p("V-2 vigente.") +
+    `<w:p><w:r><w:rPr><w:vanish w:val="false"/></w:rPr><w:t>V-3 visible con val=false.</w:t></w:r></w:p>` + `<w:p><w:r><w:rPr><w:specVanish/></w:rPr><w:t>V-4 specVanish.</w:t></w:r></w:p>`;
+  const hidden = await fileLines(docx(styleHidden));
+  assert.deepEqual(hidden.kind === "lines" && hidden.lines, ["V-1 párrafo con marca oculta solo en el salto.", "V-2 vigente.", "V-3 visible con val=false.", ""]);
+});
+
+test("проверка 2: неуверенный разбор — честный статус, а не молчаливая потеря", async () => {
+  for (const broken of ["<w:p><w:r><w:t>Abierto sin cerrar</w:r></w:p>", "<w:p><w:r><w:t>x</w:t></w:r></w:q>", "<w:p><w:r><w:t>a < b</w:t></w:r></w:p>"]) {
+    const read = await fileLines(docx(broken));
+    assert.deepEqual(read, { kind: "failed", reason: "Не удалось надёжно прочитать DOCX: сохраните договор как PDF и приложите снова.", lasting: true }, broken);
+  }
+});
+
+/** A deterministic generator of WordprocessingML bodies and the text a reader must get from each. */
+function random(seed: number) {
+  let state = seed >>> 0;
+  return () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 2 ** 32; };
+}
+const words = ["precio", "900", "euros", "plazo", "30", "días", "penalización", "cláusula", "IVA", "21 %", "Ley", "37/1992", "&", "<x>", "señor"];
+const escape = (text: string) => text.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
+
+test("проверка 2: свойство — без правок текст равен эталону; с правками принятые вставки есть, удалений нет, остальное цело до знака", async () => {
+  const next = random(20261206);
+  const pick = <T,>(list: readonly T[]) => list[Math.floor(next() * list.length)];
+  const markers = ['<w:b/>', '<w:i/>', '<w:del w:id="9" w:author="A" w:date="2026-01-01T00:00:00Z"/>', '<w:ins w:id="8" w:author="A"/>',
+    '<w:moveFrom w:id="7" w:author="A"/>', '<w:moveTo w:id="6" w:author="A"/>', '<w:lang w:val="es-ES"/>'];
+  for (let round = 0; round < 300; round++) {
+    const tracked = next() < 0.6;
+    const expected: string[] = [];
+    const xml: string[] = [];
+    for (let paragraph = 0; paragraph < 1 + Math.floor(next() * 6); paragraph++) {
+      let line = "";
+      const runs: string[] = [];
+      for (let run = 0; run < 1 + Math.floor(next() * 4); run++) {
+        const text = `${pick(words)} ${pick(words)}`;
+        const properties = next() < 0.5 ? `<w:rPr>${pick(markers)}${pick(markers)}</w:rPr>` : "";
+        const plain = `<w:r>${properties}<w:t xml:space="preserve">${escape(text)}</w:t></w:r>`;
+        const change = tracked ? Math.floor(next() * 5) : 0;
+        if (change === 1) { runs.push(`<w:ins w:id="${run}" w:author="A">${plain}</w:ins>`); line += text; }
+        else if (change === 2) runs.push(`<w:del w:id="${run}" w:author="A"><w:r><w:delText>${escape(text)}</w:delText></w:r></w:del>`);
+        else if (change === 3) runs.push(`<w:moveFrom w:id="${run}" w:author="A">${plain}</w:moveFrom>`);
+        else if (change === 4) { runs.push(`<w:moveTo w:id="${run}" w:author="A">${plain}</w:moveTo>`); line += text; }
+        else { runs.push(plain); line += text; }
+      }
+      const mark = next() < 0.4 ? `<w:pPr><w:rPr>${pick(markers)}</w:rPr></w:pPr>` : "";
+      xml.push(`<w:p>${mark}${runs.join("")}</w:p>`);
+      expected.push(line);
+    }
+    assert.deepEqual(docxLines(`<w:document ${W}><w:body>${xml.join("")}</w:body></w:document>`), expected, `round ${round}`);
+  }
+});
