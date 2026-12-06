@@ -66,6 +66,13 @@ const numberHeading = /^\s*(\d{1,3}(?:\.\d{1,3})*)\.?(?:\s+(?=[\p{Lu}"«“[(])|
 const ordinalHeading = /^\s*(\p{L}+)\s*(?:[.:\-–—]|$)/u;
 const romanHeading = /^\s*([IVXLC]{1,6})[.)]\s*(?:[-–—]\s*)?(?=\p{Lu})/u;
 const letterHeading = /^\s*([a-zа-я])\)\s/u;
+/** An annex without a clause number («ANEXO», «Anexo I. Equipos», «Приложение № 1», «Schedule 2»): its own part. */
+const annexHeading = /^\s*(anexo|annex|appendix|schedule|exhibit|приложение)(?:\s+(?:n[º°.o]?\s*|№\s*)?([\dIVXLC]{1,4}))?(?=$|[\s.:\-–—])/iu;
+/** The previous line ended a sentence (or there is none, or it is empty, or it is a heading): a number at the start of
+ * this line may open a clause. An abbreviation before a reference («в п.», «art.», «núm.») does not end a sentence. */
+const sentenceEnded = (previous: string | undefined) => previous === undefined || !previous.trim()
+  || (/[.;:!?»"”)]\s*$/u.test(previous) && !abbreviationEnd.test(previous));
+const abbreviationEnd = /(?:^|[\s(])(?:п|пп|подп|ст|ч|абз|art|arts|núm|n|no|nº|cl|sec|para)\.\s*$/iu;
 
 type Section = { id: string; line: number; title: string };
 /** The clauses of a text by its numbering at the start of a line: «2.2 …», «Cláusula 3», «CLÁUSULA QUINTA. …», «QUINTA.-»,
@@ -80,11 +87,17 @@ export function clauseSections(text: string) {
   lines.forEach((line, index) => {
     const prefixed = headingPrefix.test(line);
     const rest = line.replace(headingPrefix, "");
+    // A short heading line («1. Предмет», «Статья 5. Ответственность») ends its «sentence» too.
+    const previous = lines[index - 1];
+    const ended = sentenceEnded(previous) || (sections.at(-1)?.line === index - 1 && previous.length <= 60 && !abbreviationEnd.test(previous));
     const number = numberHeading.exec(rest);
     if (number) {
       const bare = !number[1].includes(".") && !/^\s*\d{1,3}[.:\-–—]/u.test(rest);
       const top = Number(number[1].split(".")[0]);
-      if (!bare || prefixed || top === lastTop + 1) {
+      // A number at a line's start opens a clause after a finished sentence, or with a capital word after it; a wrapped
+      // line («в п.⏎5.1. настоящего», «within⏎2 Business Days») does neither (review 4).
+      const capital = /^\s*\d{1,3}(?:\.\d{1,3})*\.?\s+[\p{Lu}"«“[(]/u.test(rest);
+      if ((prefixed || ended || (capital && !bare)) && (!bare || prefixed || top === lastTop + 1)) {
         if (!number[1].includes(".")) lastTop = top;
         parent = number[1];
         return sections.push({ id: number[1], line: index, title: line });
@@ -95,6 +108,11 @@ export function clauseSections(text: string) {
     if (ordinal && (prefixed || word![1] === word![1].toUpperCase())) {
       lastTop = ordinal;
       parent = String(ordinal);
+      return sections.push({ id: parent, line: index, title: line });
+    }
+    const annex = ended && line.length <= 80 ? annexHeading.exec(line) : null;
+    if (annex) {
+      parent = `annex${annex[2] ? `-${annex[2].toUpperCase()}` : ""}`;
       return sections.push({ id: parent, line: index, title: line });
     }
     const roman = romanHeading.exec(rest);
@@ -127,7 +145,12 @@ function clauseId(clause: string) {
   if (ordinal) return String(ordinal);
   const roman = rest.match(/(?<![\p{L}])[IVXLC]{1,6}(?![\p{L}])/u)?.[0];
   if (roman) return String(romanNumber(roman));
-  return /^\s*([a-zа-я])\)?\s*$/u.exec(rest)?.[1] ?? null;
+  return letterOf(clause);
+}
+/** A sub-item named by its letter only: «б)», «подпункт «б»», «letra b)». */
+function letterOf(clause: string) {
+  const rest = normalizeForQuote(clause).toLowerCase().replace(/^(?:подпункт|подп\.|letra|apartado|inciso|item)\s*/u, "");
+  return /^["(]?([a-zа-я])["]?\)?$/u.exec(rest.trim())?.[1] ?? null;
 }
 
 export type ClauseCheck = "ok" | "unconfirmed" | "not_found" | "elsewhere";
@@ -141,6 +164,14 @@ export function checkClause(text: string, clause: string, quote: string): Clause
   const parsed = clauseSections(text);
   if (parsed.sections.length < 2) return "unconfirmed";
   const id = clauseId(clause);
+  const letter = id && /^[a-zа-я]$/u.test(id) ? id : null;
+  if (letter) {
+    // A letter alone names a sub-item of some clause: one such sub-item — checked; several — the number is unconfirmed.
+    const items = parsed.sections.filter(row => row.id === letter || row.id.endsWith(`.${letter}`));
+    if (!items.length) return "not_found";
+    const holding = items.filter(row => containsQuote(parsed.textOf(row), quote));
+    return !holding.length ? "elsewhere" : items.length === 1 ? "ok" : "unconfirmed";
+  }
   const words = normalizeForQuote(clause).replace(headingPrefix, "").toLowerCase();
   let candidates = id ? parsed.sections.filter(row => row.id === id)
     : words.length > 3 ? parsed.sections.filter(row => normalizeForQuote(row.title).toLowerCase().includes(words)) : [];

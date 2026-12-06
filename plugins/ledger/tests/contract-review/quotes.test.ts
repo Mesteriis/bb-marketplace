@@ -160,3 +160,48 @@ test("проверка 3: свойство — фрагмент ≥ 20 знак�
     }
   }
 });
+
+// Review 4 of L1 — the reviewer's literals (review-probes-4/clauses4.ts), verbatim.
+const ru4 = ["ДОГОВОР", "Статья 1. Предмет", "1.1. Исполнитель оказывает услуги по разработке программного обеспечения.",
+  "Статья 5. Ответственность", "5.1. Исполнитель отвечает за:", "а) просрочку оказания услуг свыше десяти рабочих дней;", "б) разглашение конфиденциальной информации третьим лицам.",
+  "5.2. Неустойка составляет 0,1 % за каждый день просрочки.", "Статья 6. Срок", "6.1. Договор действует один год с даты подписания.",
+  "6.2. Договор может быть расторгнут:", "а) по соглашению сторон в письменной форме;", "б) в одностороннем порядке с уведомлением за месяц."].join("\n");
+
+test("проверка 4: пункт одной буквой — однозначный подпункт ok, неоднозначный «номер не подтверждён», не not_found", () => {
+  // «б)» is in 5.1 and in 6.2: ambiguous — the quote lies in one of them.
+  assert.equal(checkClause(ru4, "б)", "разглашение конфиденциальной информации третьим лицам"), "unconfirmed");
+  assert.equal(checkClause(ru4, "подпункт «б»", "разглашение конфиденциальной информации третьим лицам"), "unconfirmed");
+  assert.equal(checkClause(ru4, "б)", "Исполнитель оказывает услуги по разработке программного обеспечения"), "elsewhere");
+  assert.equal(checkClause(ru4, "5.1 б)", "разглашение конфиденциальной информации третьим лицам"), "ok");
+  assert.equal(checkClause(ru4, "6.2 б)", "разглашение конфиденциальной информации третьим лицам"), "elsewhere");
+  // One «в)» only: unambiguous — ok.
+  const one = ru4.replace("б) разглашение", "в) разглашение");
+  assert.equal(checkClause(one, "в)", "разглашение конфиденциальной информации третьим лицам"), "ok");
+  assert.equal(checkClause(one, "подпункт «в»", "разглашение конфиденциальной информации третьим лицам"), "ok");
+});
+
+test("проверка 4: «a)/b)» в приложении без номера не приклеиваются к последнему пункту", () => {
+  const tail = ["CONTRATO", "CLÁUSULA PRIMERA. Objeto.", "El PROFESIONAL prestará servicios de desarrollo para el CLIENTE.",
+    "CLÁUSULA SEGUNDA. Precio.", "El precio total asciende a cuarenta y ocho mil euros anuales.",
+    "ANEXO", "Documentación entregable:", "a) manual de usuario completo en formato electrónico;", "b) código fuente con su licencia de uso."].join("\n");
+  assert.equal(checkClause(tail, "CLÁUSULA SEGUNDA", "código fuente con su licencia de uso"), "elsewhere");
+  assert.equal(checkClause(tail, "CLÁUSULA SEGUNDA", "El precio total asciende a cuarenta y ocho mil euros"), "ok");
+  assert.equal(checkClause(tail, "Anexo", "código fuente con su licencia de uso"), "ok");
+});
+
+test("проверка 4: перенос «п.⏎5.1. настоящего» и «2 Business Days» — не заголовки пунктов", () => {
+  const ref = ["ДОГОВОР", "1. Предмет", "1.1. Исполнитель оказывает услуги по разработке программного обеспечения.", "5. Ответственность",
+    "5.1. Неустойка составляет 0,1 % за каждый день просрочки.", "7. Расторжение", "7.1. Заказчик вправе расторгнуть договор в случае, указанном в п.",
+    "5.1. настоящего договора, письменно уведомив исполнителя за тридцать дней.", "8. Прочее", "8.1. Споры решаются в суде по месту нахождения истца."].join("\n");
+  assert.equal(checkClause(ref, "7.1", "письменно уведомив исполнителя за тридцать дней"), "ok");
+  assert.equal(checkClause(ref, "5.1", "письменно уведомив исполнителя за тридцать дней"), "elsewhere");
+  const en = ["AGREEMENT", "1. Services", "1.1 Contractor shall deliver the services described in the Statement of Work within",
+    "2 Business Days of each request made by the Client in writing.", "2. Fees", "2.1 Client shall pay the fees within thirty days of the invoice."].join("\n");
+  assert.equal(checkClause(en, "1.1", "Business Days of each request made by the Client"), "ok");
+  assert.equal(checkClause(en, "2", "Business Days of each request made by the Client"), "elsewhere");
+  // A clause after a finished sentence still opens, with a lower-case word too.
+  const lower = ["ДОГОВОР", "1. Предмет", "1.1. исполнитель оказывает услуги по разработке программного обеспечения.",
+    "1.2. заказчик принимает и оплачивает услуги в течение десяти дней."].join("\n");
+  assert.equal(checkClause(lower, "1.2", "заказчик принимает и оплачивает услуги"), "ok");
+  assert.equal(checkClause(lower, "1.1", "заказчик принимает и оплачивает услуги"), "elsewhere");
+});
