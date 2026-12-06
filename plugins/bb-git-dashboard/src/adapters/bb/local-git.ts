@@ -69,10 +69,12 @@ async function safeConfig(git: GitRun, catalog = false) {
   // Accept conventional clone/worktree config and reject executable overrides.
   const {text} = await git(["config", "--local", "--no-includes", "--null", "--name-only", "--list"])
     .catch(() => gitError("INVALID_WORKTREE"));
-  const safe = /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|autocrlf|safecrlf|eol|symlinks|abbrev|commentchar|quotepath|protecthfs|protectntfs)|extensions\.(?:objectformat|refstorage)|user\.(?:name|email)|remote\..+\.(?:url|fetch)|branch\..+\.(?:remote|merge)|init\.defaultbranch)$/i;
+  // A remote's name is plain: one named like an address (`remote."https://host/o/r".url`) would be picked up by every command that
+  // reaches that address and send it somewhere else.
+  const safe = /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|autocrlf|safecrlf|eol|symlinks|abbrev|commentchar|quotepath|protecthfs|protectntfs)|extensions\.(?:objectformat|refstorage)|user\.(?:name|email)|remote\.[A-Za-z0-9._-]+\.(?:url|fetch)|branch\..+\.(?:remote|merge)|init\.defaultbranch)$/i;
   // These keys are inert for rev-parse and worktree list. Never extend the
   // policy for status, transport or mutations with catalog-only exceptions.
-  const metadata = /^(?:credential\.helper|extensions\.worktreeconfig|branch\..+\.bbowned|remote\..+\.gh-resolved)$/i;
+  const metadata = /^(?:credential\.helper|extensions\.worktreeconfig|branch\..+\.bbowned|remote\.[A-Za-z0-9._-]+\.gh-resolved)$/i;
   const check = (keys:string[]) => {
     if (keys.some(key => key && !safe.test(key) && !(catalog && metadata.test(key)))) {
       gitError("UNSUPPORTED_REPOSITORY_CONFIG");
