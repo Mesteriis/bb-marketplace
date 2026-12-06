@@ -1,6 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { autoFetchMinutes, autoFetchSettings, COPY_TIMEOUT_MS, httpsAccountFor } from "../../core/fetch-watch.ts";
+import { autoFetchMinutes, autoFetchSettings, COPY_TIMEOUT_MS, forgeHosts, httpsAccountFor } from "../../core/fetch-watch.ts";
 import type { Language } from "../../core/i18n/language.ts";
 import { repositoryKey } from "../../core/project-workspace.ts";
 import type { Account } from "../../core/providers.ts";
@@ -52,14 +52,18 @@ export function fetchWatchHandlers(bb: BbPluginApi, deps: Deps, registry?: Setti
       const target = {hostId: copy.hostId, signal, timeoutMs: COPY_TIMEOUT_MS + 30_000};
       const {root} = await deps.rules();
       let https: {username: string} | null = null;
+      let hosts: string[] | undefined;
       if (mode === "fetch") {
-        // The origin decides the account: an HTTPS origin uses the account of its server, an SSH one the user's own keys.
+        // The origin decides the account: an HTTPS origin uses the account of its server, an SSH one the user's own keys. The host
+        // checks the address again itself and only fetches from a host one of these accounts is for.
+        const accounts = await deps.accounts();
         const origin = await host.call("originUrl", {root: copy.root, identity: copy.identity}, target);
         if (!origin.ok) throw new Error(origin.code);
-        const account = httpsAccountFor(origin.url, await deps.accounts());
+        const account = httpsAccountFor(origin.url, accounts);
         https = account ? {username: account.username} : null;
+        hosts = forgeHosts(accounts);
       }
-      const answer = await host.call("catalogGit", {projectsRoot: root, root: copy.root, action: mode === "fetch" ? "autoFetch" : "status", https}, target);
+      const answer = await host.call("catalogGit", {projectsRoot: root, root: copy.root, action: mode === "fetch" ? "autoFetch" : "status", https, ...(hosts ? {hosts} : {})}, target);
       if (!answer.ok) throw new Error(answer.code === "GIT_RESULT_UNKNOWN" ? "FETCH_FAILED" : answer.code);
       const state = answer.value;
       return {branch: state.branch ?? null, upstream: state.upstream ?? null, behind: state.behind ?? 0};
@@ -83,11 +87,16 @@ export function fetchWatchHandlers(bb: BbPluginApi, deps: Deps, registry?: Setti
     log: message => bb.log.warn(message),
   });
   bb.background.service("fetch-watch", {start: signal => watch.service.start(signal)});
+  const ownerOnly = (context: Caller) => context.experimental_caller.kind === "client";
   return {
     autoFetchStatus: async (_input: object, context: Caller) => {
-      if (context.experimental_caller.kind !== "client") return failureFor(undefined, "ACCESS_DENIED");
-      const summary = await watch.summary();
-      return {ok: true as const, lastAt: summary?.lastAt ?? null, errors: summary?.errors ?? 0, fetched: summary?.fetched ?? 0};
+      if (!ownerOnly(context)) return failureFor(undefined, "ACCESS_DENIED");
+      const {summary, skipped} = await watch.status();
+      return {ok: true as const, lastAt: summary?.lastAt ?? null, errors: summary?.errors ?? 0, fetched: summary?.fetched ?? 0, skipped};
+    },
+    autoFetchRelease: async ({copyId}: {copyId?: string | undefined}, context: Caller) => {
+      if (!ownerOnly(context)) return failureFor(undefined, "ACCESS_DENIED");
+      return {ok: true as const, released: await watch.release(copyId)};
     },
   };
 }

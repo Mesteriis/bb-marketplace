@@ -1,11 +1,12 @@
-import { access, readFile, realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, sep } from "node:path";
 import { parseConfigRemotes, type LocalProject } from "../../core/catalog/catalog.ts";
 import { maxDepth } from "../../core/catalog/project-scan.ts";
 import { parseRemote } from "../../core/forge/remote-url.ts";
 import type { GitResult } from "../../core/git.ts";
-import { gitRunner, type Transport } from "./git-process.ts";
+import { autoFetchCopy, fetchByUrl } from "./auto-fetch-git.ts";
+import type { Transport } from "./git-process.ts";
 import { localGit, originUrl, validateWorktree } from "./local-git.ts";
 import { walkProjects } from "./project-walk.ts";
 import { sshHostname } from "./ssh-config.ts";
@@ -52,34 +53,28 @@ async function inside(projectsRoot: string, root: string, signal?: AbortSignal) 
 
 export type CatalogGitAction = "status" | "fetch" | "pull" | "autoFetch";
 
-/** Whether another Git command holds the copy's index right now (its lock file exists). */
-export async function indexBusy(project: string, signal?: AbortSignal): Promise<boolean> {
-  const lock = (await gitRunner(project, signal)(["rev-parse", "--git-path", "index.lock"])).text.replace(/\n$/, "");
-  return access(isAbsolute(lock) ? lock : join(project, lock)).then(() => true, () => false);
-}
-
-/** The one fetch every path uses: the configured origin's branches only, no tags or submodules; the working tree and local branches stay as they are. */
-export async function fetchOrigin(project: string, transport: Transport | undefined, signal?: AbortSignal, timeout = 2 * 60_000) {
-  await gitRunner(project, signal, transport)(["fetch", "--no-tags", "--no-recurse-submodules", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"], {timeout});
-}
+export { indexBusy } from "./auto-fetch-git.ts";
 
 /**
  * Status, fetch or pull (fast-forward only) of one project of the catalog. Fetch reaches the origin over SSH with the
  * user's keys in batch mode, or over HTTPS with the account `https` names (its username and credential helper).
  */
-export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: {username: string} | null, signal?: AbortSignal): Promise<GitResult> {
+export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: {username: string} | null, signal?: AbortSignal, hosts: string[] = []): Promise<GitResult> {
+  if (action === "autoFetch") {
+    const folder = await projectsFolder(projectsRoot);
+    const project = await autoFetchCopy({folder, root, validate: () => inside(projectsRoot, root, signal), https, hosts, signal});
+    return localGit(project, {kind: "status"}, signal);
+  }
   const project = await inside(projectsRoot, root, signal);
   if (action === "status") return localGit(project, {kind: "status"}, signal);
-  // The background fetch leaves a copy alone while another Git command works on it.
-  if (action === "autoFetch" && await indexBusy(project, signal)) fail("INDEX_BUSY");
   const origin = await originUrl(project, signal);
   const remote = parseRemote(origin);
   const transport: Transport | null = !remote ? null : remote.transport === "ssh" ? {ssh: true}
     : https ? {username: https.username, helper: "osxkeychain"} : null;
   if (!transport) fail(remote ? "ACCOUNT_TRANSPORT_REQUIRED" : "NO_ORIGIN");
   if ("helper" in transport! && process.platform !== "darwin") fail("CREDENTIAL_HELPER_UNAVAILABLE");
-  // The configured origin (its URL already checked by the copy's safe config), its branches only, no tags or submodules.
-  await fetchOrigin(project, transport!, signal, action === "autoFetch" ? 90_000 : undefined);
+  // By the address that was just checked, branches only into refs/remotes/origin/*, no tags or submodules.
+  await fetchByUrl(project, origin, transport!, signal);
   if (action === "pull") {
     const state = await localGit(project, {kind: "status"}, signal);
     // Only a branch that follows origin was brought up to date by this fetch: one following another remote is left as it is.

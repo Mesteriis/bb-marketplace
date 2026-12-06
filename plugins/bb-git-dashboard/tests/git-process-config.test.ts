@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,4 +25,23 @@ test("a command that reaches a remote ignores what the copy's own config says ab
 test("the pins never blank a key that git reads as a configured, missing file: an empty http.sslCAInfo or http.sslCert breaks every HTTPS command", () => {
   const source = readFileSync(new URL("../src/adapters/bb/git-process.ts", import.meta.url), "utf8");
   for (const key of ["http.sslCAInfo", "http.sslCert", "http.sslKey", "http.proxyAuthMethod"]) assert.equal(source.includes('"' + key + '="'), false, key);
+});
+
+test("the protocols that start a program or read a file are never allowed on a remote command, whatever the copy's config says", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "git-process-proto-")));
+  try {
+    execFileSync("git", ["init", "-q", root]);
+    const marker = join(root, "ran-marker");
+    writeFileSync(join(root, "payload.sh"), "#!/bin/sh\ntouch " + marker + "\n", {mode: 0o755});
+    for (const protocol of ["ext", "fd", "file", "git", "http"]) execFileSync("git", ["config", "--local", "protocol." + protocol + ".allow", "always"], {cwd: root});
+    for (const transport of [{ssh: true}, {username: "u", helper: "osxkeychain"}] as const) {
+      await assert.rejects(gitRunner(root, undefined, transport)(["ls-remote", "ext::" + join(root, "payload.sh")]));
+      await assert.rejects(gitRunner(root, undefined, transport)(["ls-remote", "fd::3"]));
+      await assert.rejects(gitRunner(root, undefined, transport)(["ls-remote", root]));
+      assert.equal(existsSync(marker), false);
+    }
+    // a local-only runner never allows ext:: or fd:: either
+    await assert.rejects(gitRunner(root)(["ls-remote", "ext::" + join(root, "payload.sh")]));
+    assert.equal(existsSync(marker), false);
+  } finally { rmSync(root, {recursive: true, force: true}); }
 });

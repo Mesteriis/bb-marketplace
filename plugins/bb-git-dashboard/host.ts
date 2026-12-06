@@ -172,8 +172,8 @@ export default experimental_defineHostEntry({
       try { return {ok:true as const, ...await catalogLocal(root, exclude, signal)}; }
       catch (error) { return failureFor(error,"INVALID_PATH"); }
     },
-    async catalogGit({projectsRoot, root, action, https}, {signal}) {
-      try { return {ok:true as const, value:await catalogGit(projectsRoot, root, action, https, signal)}; }
+    async catalogGit({projectsRoot, root, action, https, hosts}, {signal}) {
+      try { return {ok:true as const, value:await catalogGit(projectsRoot, root, action, https, signal, hosts)}; }
       catch (error) { return failureFor(error,"GIT_RESULT_UNKNOWN"); }
     },
     async scanProjects({root, exclude}, {signal}) {

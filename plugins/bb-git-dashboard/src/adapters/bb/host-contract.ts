@@ -37,7 +37,7 @@ export const hostContract = defineRpcContract({
     output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),root:path,truncated:z.boolean(),
       projects:z.array(z.object({path,name:z.string(),remotes:z.array(z.string().max(1000))})).max(20_000)})])},
   /** Status, fetch or pull of one project inside the projects folder; HTTPS takes the matching account's username. */
-  catalogGit: {input:z.object({projectsRoot:path,root:path,action:z.enum(["status","fetch","pull","autoFetch"]),https:z.object({username}).nullable()}),output:gitResponse},
+  catalogGit: {input:z.object({projectsRoot:path,root:path,action:z.enum(["status","fetch","pull","autoFetch"]),https:z.object({username}).nullable(),hosts:z.array(z.string().max(253)).max(200).optional()}),output:gitResponse},
   probeForge: {input:z.object({origin:z.url().max(300)}),output:z.object({kind:z.enum(["gitea","gitlab","unreachable"]).nullable()})},
   historyPage: {input:z.object({root:path,identity,offset:z.number().int().min(0),limit:z.number().int().min(1).max(200)}),
     output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),value:historyPage})])},

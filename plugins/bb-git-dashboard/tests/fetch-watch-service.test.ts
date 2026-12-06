@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchOrigin, indexBusy } from "../src/adapters/bb/catalog-host.ts";
+import { fetchByUrl, indexBusy } from "../src/adapters/bb/auto-fetch-git.ts";
 import { localGit, worktreeIdentity } from "../src/adapters/bb/local-git.ts";
 import { createFetchWatch, SUMMARY_KEY, type FetchDeps, type Seen, type WatchCopy } from "../src/adapters/bb/fetch-watch-service.ts";
 import { CYCLE_CEILING_MS, MAX_PAUSE_MS, type FetchMemo } from "../src/core/fetch-watch.ts";
@@ -38,7 +38,7 @@ function memoryKv() {
 /** The real thing over temporary folders: Git fetches the local bare repository, the state is read by the plugin's own status. */
 const realRead = (paths: Record<string, string>, log: string[]) => async (copy: WatchCopy, mode: "fetch" | "status"): Promise<Seen> => {
   log.push(copy.id + ":" + mode);
-  if (mode === "fetch") await fetchOrigin(paths[copy.id]!, undefined);
+  if (mode === "fetch") await fetchByUrl(paths[copy.id]!, dir("upstream.git"), undefined);
   const state = await localGit(paths[copy.id]!, {kind: "status"});
   return {branch: state.branch ?? null, upstream: state.upstream ?? null, behind: state.behind ?? 0};
 };
@@ -59,11 +59,11 @@ function harness(copies: WatchCopy[], read: FetchDeps["read"], over: Partial<Fet
 const bodies = (h: {sent: {body: string}[]}) => h.sent.map(text => text.body);
 const copyOf = (id: string, repository = "repo-" + id, name = id): WatchCopy => ({id, name, repository});
 
-test("fetchOrigin updates the remote branches and leaves the work tree, the index and the local branch alone", async () => {
+test("fetchByUrl updates the remote branches and leaves the work tree, the index and the local branch alone", async () => {
   writeFileSync(join(dir("one"), "scratch.txt"), "mine\n");
   const head = git(dir("one"), "rev-parse", "HEAD");
   advance("second");
-  await fetchOrigin(dir("one"), undefined);
+  await fetchByUrl(dir("one"), dir("upstream.git"), undefined);
   assert.equal(git(dir("one"), "rev-parse", "HEAD"), head);
   assert.equal(git(dir("one"), "rev-list", "--count", "main..origin/main").trim(), "1");
   assert.equal(readFileSync(join(dir("one"), "scratch.txt"), "utf8"), "mine\n");
@@ -302,4 +302,56 @@ test("a copy that is no longer attached loses its memory; a failing notice does 
   await g.watch.cycle(new AbortController().signal);
   assert.equal((g.store.map.get(SUMMARY_KEY) as {errors: number}).errors, 0);
   assert.equal((g.store.map.get("fetch-watch/memo/a") as FetchMemo).behind, 1);
+});
+
+test("a copy that is not suitable is left out with its reason, listed by status, not counted as an error, and tried again only after a long pause", async () => {
+  const reasons: Record<string, string> = {a: "UNSUITABLE_GITDIR", b: "UNSUITABLE_REMOTE", c: "UNSUITABLE_FETCH_REFSPEC", d: "UNSUITABLE_ALTERNATES"};
+  const h = harness(["a", "b", "c", "d", "e"].map(id => copyOf(id, "r" + id, "name-" + id)), async copy => {
+    if (reasons[copy.id]) throw new Error(reasons[copy.id]!);
+    return {branch: "main", upstream: "origin/main", behind: 0};
+  });
+  await h.watch.cycle(new AbortController().signal);
+  assert.equal((h.store.map.get(SUMMARY_KEY) as {errors: number}).errors, 0);
+  const status = await h.watch.status();
+  assert.deepEqual(status.skipped, [
+    {copyId: "a", name: "name-a", code: "UNSUITABLE_GITDIR"}, {copyId: "b", name: "name-b", code: "UNSUITABLE_REMOTE"},
+    {copyId: "c", name: "name-c", code: "UNSUITABLE_FETCH_REFSPEC"}, {copyId: "d", name: "name-d", code: "UNSUITABLE_ALTERNATES"}]);
+  assert.equal((h.store.map.get("fetch-watch/memo/a") as FetchMemo).nextAt, h.clock.t + MAX_PAUSE_MS);
+  // and the copy that is fine is not listed
+  assert.equal(status.skipped.some(item => item.copyId === "e"), false);
+});
+
+test("a copy whose config changed while it was fetched sends no notice, stays out until the owner returns it, and is fetched again then", async () => {
+  let changed = true, behind = 0;
+  const h = harness([copyOf("a", "r", "app")], async () => {
+    if (changed) throw new Error("UNSUITABLE_CONFIG_CHANGED");
+    return {branch: "main", upstream: "origin/main", behind: behind++};
+  });
+  await h.watch.cycle(new AbortController().signal);
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual((await h.watch.status()).skipped.map(item => item.code), ["UNSUITABLE_CONFIG_CHANGED"]);
+  assert.equal((h.store.map.get("fetch-watch/memo/a") as FetchMemo).blocked, true);
+  // never retried by time, however long it takes
+  changed = false;
+  for (let i = 0; i < 5; i++) { h.clock.t += MAX_PAUSE_MS + 1; await h.watch.cycle(new AbortController().signal); }
+  assert.equal(behind, 0);
+  // a restart does not release it either: the owner's memory is in the store
+  const restarted = harness([copyOf("a", "r", "app")], async () => { behind++; return {branch: "main", upstream: "origin/main", behind: 0}; }, {kv: h.store.kv, now: () => h.clock.t});
+  await restarted.watch.cycle(new AbortController().signal);
+  assert.equal(behind, 0);
+  // the owner returns it
+  assert.equal(await h.watch.release("not-this-one"), 0);
+  assert.equal(await h.watch.release("a"), 1);
+  assert.deepEqual((await h.watch.status()).skipped, []);
+  await h.watch.cycle(new AbortController().signal);
+  assert.equal(behind, 1);
+  assert.deepEqual(h.sent, []);
+});
+
+test("releasing without a name returns every copy that was left out", async () => {
+  const h = harness([copyOf("a"), copyOf("b")], async () => { throw new Error("UNSUITABLE_CONFIG_CHANGED"); });
+  await h.watch.cycle(new AbortController().signal);
+  assert.equal((await h.watch.status()).skipped.length, 2);
+  assert.equal(await h.watch.release(), 2);
+  assert.equal((await h.watch.status()).skipped.length, 0);
 });

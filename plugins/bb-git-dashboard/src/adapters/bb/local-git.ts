@@ -482,7 +482,7 @@ export async function exchangeHttps(path: string, clone: string, username: strin
   const origin = (await git(["remote", "get-url", "origin"]).catch(() => gitError("NO_ORIGIN"))).text.replace(/\n$/, "");
   if (origin !== url) return gitError("REMOTE_MISMATCH");
   if (action.kind === "fetch") {
-    await git(["fetch", "--no-tags", "--no-recurse-submodules", "--", url, "refs/heads/*:refs/remotes/origin/*"]);
+    await git(["fetch", "--no-tags", "--no-recurse-submodules", "--refmap=", "--", url, "refs/heads/*:refs/remotes/origin/*"]);
   } else if (action.kind === "pushTag") {
     return {...await status(git, root), text: await pushTag(git, url, action.name, action.expected)};
   } else {

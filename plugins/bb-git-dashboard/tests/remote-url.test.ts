@@ -51,3 +51,12 @@ test("the Azure organization is part of a remote's identity", () => {
   assert.equal(org("https://orga.visualstudio.com/P/_git/R"), "orga");
   assert.equal(org("https://github.com/o/r"), null);
 });
+
+test("an address that Git would read differently from a person is refused: backslash, space, control characters, remote helpers, option starts", () => {
+  for (const bad of ["https://github.com\\@evil.example/o/r", "ext::/abs/script", "fd::3", "ext::sh -c id", "https://github.com/o /r", "git@github.com:o/r\u0007",
+    "-oProxyCommand@host:o/r", "x::y", "git@host::path", "https://github.com/o\\r"]) {
+    assert.equal(parseRemote(bad), null, JSON.stringify(bad));
+  }
+  assert.notEqual(parseRemote("git@github.com:o/r.git"), null);
+  assert.notEqual(parseRemote("ssh://git@host.example:2222/o/r.git"), null);
+});

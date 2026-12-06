@@ -18,7 +18,9 @@ function ref(transport: RemoteRef["transport"], host: string, port: number | nul
 /** Parses an origin URL into forge coordinates. Remotes carrying credentials or pointing at local paths are rejected. */
 export function parseRemote(value: string): RemoteRef | null {
   const input = value.trim();
-  if (!input || input.length > 1000 || /[\r\n]/.test(input)) return null;
+  // Nothing Git would read differently from how a person reads it: no backslash (a URL parser takes it for a slash), no
+  // whitespace or control character, no option-looking start, and no `x::path` (the syntax of a remote helper such as ext:: or fd::).
+  if (!input || input.length > 1000 || /[\s\\\u0000-\u001f\u007f]/.test(input) || input.startsWith("-")) return null;
   if (input.includes("://")) {
     let url: URL;
     try { url = new URL(input); } catch { return null; }
@@ -31,7 +33,7 @@ export function parseRemote(value: string): RemoteRef | null {
     return null;
   }
   const scp = /^(?:([^@/:]+)@)?([^@/:]+):(.+)$/.exec(input);
-  if (!scp || (scp[1] && !user.test(scp[1])) || scp[3].startsWith("/")) return null;
+  if (!scp || (scp[1] && !user.test(scp[1])) || scp[3].startsWith("/") || scp[3].startsWith(":")) return null;
   return ref("ssh", scp[2], null, scp[3]);
 }
 

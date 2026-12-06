@@ -43,8 +43,12 @@ export function gitRunner(root: string, signal?: AbortSignal, transport?: Transp
       "-c", "core.untrackedCache=false",
       "-c", "maintenance.auto=false", "-c", "gc.auto=0",
       "-c", "protocol.allow=never",
-      ...(transport && "ssh" in transport ? ["-c", "protocol.ssh.allow=always"] : transport ? [
-        "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false",
+      // A protocol named on its own in the copy's config beats `protocol.allow`, so the ones a remote helper or a stray URL could
+      // start a program or read a file through are named here too, on the command line, which beats the copy's config.
+      "-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "protocol.git.allow=never",
+      ...(transport ? ["-c", "protocol.file.allow=never", "-c", "protocol.http.allow=never"] : []),
+      ...(transport && "ssh" in transport ? ["-c", "protocol.ssh.allow=always", "-c", "protocol.https.allow=never"] : transport ? [
+        "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=never", "-c", "http.followRedirects=false",
         "-c", "http.sslVerify=true", "-c", "credential.helper=",
         "-c", "credential.helper=" + transport.helper, "-c", "credential.useHttpPath=true",
         "-c", "credential.username=" + transport.username,

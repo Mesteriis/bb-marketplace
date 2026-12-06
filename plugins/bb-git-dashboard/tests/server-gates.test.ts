@@ -71,3 +71,15 @@ test("an agent, a plugin or the CLI cannot turn the background fetch on or chang
   assert.ok(services.includes("fetch-watch"));
   assert.deepEqual(tools.filter(name => /setting|fetch_?watch|auto_?fetch/i.test(name)), []);
 });
+
+test("only the app can return a copy to the background fetch or read the list of skipped copies", async () => {
+  const {handlers, touched} = server();
+  for (const kind of ["agent", "plugin", "cli"]) {
+    touched.length = 0;
+    const release = await handlers.autoFetchRelease!({copyId: "x"}, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
+    const all = await handlers.autoFetchRelease!({}, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
+    const status = await handlers.autoFetchStatus!({}, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
+    assert.deepEqual([release.ok, release.code, all.ok, all.code, status.ok, status.code], [false, "ACCESS_DENIED", false, "ACCESS_DENIED", false, "ACCESS_DENIED"], kind);
+    assert.deepEqual(touched.filter(path => /storage|hosts|sdk/.test(path)), [], kind);
+  }
+});

@@ -2,8 +2,8 @@
 // behind its upstream. It only fetches (no merge, no checkout, no write to a forge); it is off until the owner turns it
 // on. Git, the store, the notice and the clock are ports, so the same service runs over real Git and over a fake in the tests.
 import {
-  behindNotice, behindText, CYCLE_CEILING_MS, COPY_TIMEOUT_MS, failurePause, IDLE_CHECK_MS, isDue, MAX_PAUSE_MS,
-  type AutoFetchSettings, type FetchMemo, type FetchSummary,
+  behindNotice, behindText, BLOCKING_CODE, CYCLE_CEILING_MS, COPY_TIMEOUT_MS, failurePause, IDLE_CHECK_MS, isDue, isUnsuitable, MAX_PAUSE_MS,
+  type AutoFetchSettings, type FetchMemo, type FetchSummary, type SkippedCopy,
 } from "../../core/fetch-watch.ts";
 import type { Language } from "../../core/i18n/language.ts";
 
@@ -29,8 +29,6 @@ export type FetchDeps = {
 
 const MEMO = "fetch-watch/memo/";
 export const SUMMARY_KEY = "fetch-watch/summary";
-/** The copy is fine but cannot be fetched this way (outside the projects folder, no origin or no account): tried again rarely, not an error. */
-const UNSUITABLE = new Set(["OUTSIDE_PROJECTS", "NO_ORIGIN", "NO_ACCOUNT", "ACCOUNT_TRANSPORT_REQUIRED", "CREDENTIAL_HELPER_UNAVAILABLE"]);
 /** Another Git command works on the copy right now: skipped quietly, no error, tried again next cycle. */
 const BUSY = new Set(["INDEX_BUSY", "STALE_INDEX"]);
 
@@ -78,7 +76,13 @@ export function createFetchWatch(deps: FetchDeps) {
           if (signal.aborted) break;
           const code = error instanceof Error ? error.message : "FETCH_FAILED";
           if (BUSY.has(code)) continue;
-          if (UNSUITABLE.has(code)) { await kv.set(MEMO + copy.id, {...(memo ?? {branch: null, behind: 0, lastOkAt: null}), failures: 0, nextAt: deps.now() + MAX_PAUSE_MS}); continue; }
+          // Not suitable for the background fetch (a reason the status lists): left alone, not an error; a copy whose config changed
+          // while it was fetched stays out until the owner returns it.
+          if (isUnsuitable(code)) {
+            await kv.set(MEMO + copy.id, {...(memo ?? {branch: null, behind: 0, lastOkAt: null}), failures: 0, nextAt: deps.now() + MAX_PAUSE_MS, unsuitable: code,
+              ...(code === BLOCKING_CODE ? {blocked: true} : {})});
+            continue;
+          }
           repositories.set(copy.repository, "failed");
           errors++;
           const failures = (memo?.failures ?? 0) + 1;
@@ -93,6 +97,26 @@ export function createFetchWatch(deps: FetchDeps) {
   return {
     cycle,
     summary: () => kv.get<FetchSummary>(SUMMARY_KEY).then(value => value ?? null),
+    /** The last cycle and the copies left out of the background fetch with the reason, for the owner's settings page. */
+    async status(): Promise<{summary: FetchSummary | null; skipped: SkippedCopy[]}> {
+      const copies = await deps.copies();
+      const memos = await Promise.all(copies.map(async copy => [copy, await kv.get<FetchMemo>(MEMO + copy.id)] as const));
+      return {summary: await kv.get<FetchSummary>(SUMMARY_KEY).then(value => value ?? null),
+        skipped: memos.flatMap(([copy, memo]) => memo?.unsuitable ? [{copyId: copy.id, name: copy.name, code: memo.unsuitable}] : [])};
+    },
+    /** The owner returns copies to the background fetch: one, or every copy that was left out by hand (`blocked`). Returns how many. */
+    async release(copyId?: string): Promise<number> {
+      let released = 0;
+      for (const key of await kv.list(MEMO)) {
+        if (copyId !== undefined && key !== MEMO + copyId) continue;
+        const memo = await kv.get<FetchMemo>(key);
+        if (!memo?.unsuitable) continue;
+        const {unsuitable: _u, blocked: _b, ...rest} = memo;
+        await kv.set(key, {...rest, nextAt: 0});
+        released++;
+      }
+      return released;
+    },
     /** The `fetch-watch` service: a cycle, then the interval; a switched-off service only looks at the setting once a minute. */
     service: {
       async start(signal: AbortSignal): Promise<void> {

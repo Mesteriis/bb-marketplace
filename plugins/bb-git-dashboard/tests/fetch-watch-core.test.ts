@@ -67,3 +67,30 @@ test("the status line says when the last fetch was and how many copies failed", 
   assert.equal(statusLine({lastAt: 0, errors: 0, fetched: 4}, "ru", 3 * MIN), "Последний fetch: 3 мин, ошибки: 0");
   assert.equal(statusLine(null, "ru", 0), "Fetch ещё не выполнялся.");
 });
+
+import { backgroundRemote, forgeHosts, skippedLines, standardRefspec } from "../src/core/fetch-watch.ts";
+
+test("the background fetch takes only https and ssh addresses of a host an account is for", () => {
+  const hosts = forgeHosts([{kind: "github", origin: "https://api.github.com"}, {kind: "gitlab", origin: "https://git.example.org"}, {kind: "azure", origin: "https://dev.azure.com"}]);
+  assert.deepEqual(hosts.sort(), ["dev.azure.com", "git.example.org", "github.com", "ssh.dev.azure.com", "vs-ssh.visualstudio.com"]);
+  assert.deepEqual(backgroundRemote("https://github.com/o/r.git", hosts), {transport: "https", host: "github.com"});
+  assert.deepEqual(backgroundRemote("git@github.com:o/r.git", hosts), {transport: "ssh", host: "github.com"});
+  assert.deepEqual(backgroundRemote("git@ssh.dev.azure.com:v3/org/p/r", hosts), {transport: "ssh", host: "ssh.dev.azure.com"});
+  for (const bad of ["https://other.example/o/r", "git@evil.example:o/r", "https://github.com\\@evil.example/o/r", "ext::/abs/script", "fd::3", "/abs/path", "file:///abs/path",
+    "../relative", "https://user:pw@github.com/o/r", "https://github.com/o r", "git@github.com:o/r\n"]) assert.equal(backgroundRemote(bad, hosts), null, JSON.stringify(bad));
+  assert.equal(backgroundRemote("https://github.com/o/r", []), null);
+});
+
+test("only the standard origin fetch setting suits the background fetch", () => {
+  assert.equal(standardRefspec(["+refs/heads/*:refs/remotes/origin/*"]), true);
+  assert.equal(standardRefspec([" refs/heads/*:refs/remotes/origin/* "]), true);
+  for (const bad of [[], ["+refs/heads/*:refs/heads/*"], ["+refs/heads/*:refs/remotes/origin/*", "+refs/pull/*:refs/pull/*"], ["+refs/heads/main:refs/heads/main"], ["+refs/heads/*:refs/remotes/upstream/*"]]) {
+    assert.equal(standardRefspec(bad), false, JSON.stringify(bad));
+  }
+});
+
+test("the skipped copies are listed with a reason in words and a name cleaned of control and direction characters", () => {
+  const lines = skippedLines([{copyId: "a", name: "app", code: "UNSUITABLE_GITDIR"}, {copyId: "b", name: "we\u202Eb\n", code: "UNSUITABLE_CONFIG_CHANGED"}, {copyId: "c", name: "x", code: "SOMETHING"}], "en");
+  assert.deepEqual(lines, ["app — its Git folder is outside the projects folder", "weU+202EbU+000A — its Git config changed while it was fetched; check it, then return it", "x — not suitable"]);
+  assert.equal(skippedLines([{copyId: "a", name: "app", code: "UNSUITABLE_ALTERNATES"}], "ru")[0], "app — она берёт объекты из другого репозитория");
+});

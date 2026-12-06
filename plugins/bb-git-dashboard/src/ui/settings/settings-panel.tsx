@@ -47,8 +47,9 @@ function MinutesField({value, labelledBy, busy, onSave, t}: {value: number; labe
  * The plugin's main settings in groups, in the plugin's language: the projects folder, the interface, notifications,
  * AI review and CI templates. Each change is written at once; the rest of the settings stay in BB's list below.
  */
-export function SettingsPanel({values, onSet, onTest, fetchStatus = ""}: {values: SettingValues | null;
-  onSet(change: MainSettings): Promise<string | null>; onTest(): Promise<string>; fetchStatus?: string}) {
+export type SkippedRow = {copyId: string; text: string};
+export function SettingsPanel({values, onSet, onTest, fetchStatus = "", skipped = [], onRelease}: {values: SettingValues | null;
+  onSet(change: MainSettings): Promise<string | null>; onTest(): Promise<string>; fetchStatus?: string; skipped?: SkippedRow[]; onRelease?(copyId: string): void}) {
   const t = useT();
   const {choose} = useLanguage();
   const [busy, setBusy] = useState(false);
@@ -97,6 +98,8 @@ export function SettingsPanel({values, onSet, onTest, fetchStatus = ""}: {values
       <Row id="git-set-fetch-every" title={t("st.fetch-every")} note={t("st.fetch-every-note")}>
         <MinutesField value={values.autoFetchMinutes} labelledBy="git-set-fetch-every" busy={busy} t={t} onSave={autoFetchMinutes => set({autoFetchMinutes})}/></Row>
       {fetchStatus && <p className="git-set-result" role="status">{fetchStatus}</p>}
+      {skipped.length > 0 && <div className="git-set-result" role="status"><strong>{t("fw.skipped")}</strong>
+        <ul>{skipped.map(row => <li key={row.copyId}>{row.text}{onRelease && <> <button type="button" className="g-btn ghost sm" onClick={() => onRelease(row.copyId)}>{t("fw.release")}</button></>}</li>)}</ul></div>}
     </section>
     <section aria-labelledby="git-set-ai"><h3 id="git-set-ai">{t("cr.ai")}</h3>
       <Row id="git-set-approve" title={t("st.approve")} note={t("st.approve-note")}>
