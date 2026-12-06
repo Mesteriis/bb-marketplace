@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.31.0 — 2026-12-06
+
+Catalog: the account by the real origin. Каталог: аккаунт по настоящему origin.
+
+- **The account of a catalog fetch or pull is chosen by the address Git reports for `origin`**, not by the first remote of the copy's config read by hand. Before, a copy with `upstream` on one server and `origin` on another (or an origin written as `[remote.origin]`, `[remote "origin"] url = …` on one line, or with a trailing `# comment`) could have the fetch go to its real origin with the username of an account of the other server, and ask the Keychain for that other host. The secret never left without an entry for the right host, but the username did. Аккаунт выбирается по адресу, который Git называет origin; чужой remote не участвует.
+- **A host check before any command that sends an account.** If the account is not of the host of the checked address, the answer is `ACCOUNT_HOST_MISMATCH` and nothing runs, no connection is made. Done for the catalog's fetch and pull, clone, fetch, push and push of a tag from the panel, the first push and the Keychain entry of a new project. An ssh alias of `~/.ssh/config` is written with its host first, as the catalog's listing does. Сверка хоста аккаунта и адреса до запуска команды; при расхождении `ACCOUNT_HOST_MISMATCH`.
+- `parseConfigRemotes` (only for showing remotes in the table) now reads the old header `[remote.origin]`, `url` on the header line and trailing comments. A wrong comment about the safe config is corrected: it checks key names, the URL is checked by `parseRemote` and the host check.
+- Tested on real Git and listeners on 127.0.0.1 (`tests/catalog-origin-account.test.ts`, 11). Mutations that each fail a test: choice by another remote, no check in the catalog's Git, no check in the HTTPS transport.
+- Not done: the background server check was not changed (it picks the account by host already). Not checked: the interface; live forges; the real Keychain path. Не проверено: интерфейс, живые форджи, Keychain.
+
 ## 0.30.0 — 2026-12-06
 
 Background server check and alerts for review requests, assignments, merges. Фоновая проверка сервера и уведомления о ревью, назначениях, слиянии.

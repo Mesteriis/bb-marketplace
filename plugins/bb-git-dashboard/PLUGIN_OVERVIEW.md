@@ -1,18 +1,18 @@
 ## Git in BB
 
-Git opens on what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull; an optional server check warns of new commits on the server. Attach copies from sources or a trusted path. Stage files or hunks, commit (checked for secrets, hidden text direction) or amend, stash, tag, pick, revert, reset, undo from the reflog, pull by merge or rebase, carry changes over a switch, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in editor. Your setup (no shell, hash-gated) prepares worktrees, not agents.
+Git opens on what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull; an optional server check warns of new commits on the server. Attach copies from sources or a trusted path. Stage files or hunks, commit (checked for secrets, hidden text direction) or amend, stash, tag, pick, revert, reset, undo from the reflog, pull by merge or rebase, carry changes over a switch, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in editor. Your setup (hash-gated) prepares worktrees, not agents.
 
 ## Forge and account detection
 
-Each copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Other servers by their version endpoint, anonymously. The account is chosen by owner, organization or server; if two fit equally, it asks.
+Each copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Others by their version endpoint, anonymously. The account is chosen by owner, organization or server; if two fit equally, it asks.
 
 ## Projects folder and catalog
 
-The **Projects folder** setting (default `~/projects`) and its exclusions define the projects: a folder with `.git`; worktrees and submodules belong to their parent; hidden and dependency folders are skipped. **Catalog** lists them in two tables with branch and state beside every account's repositories, marks what is cloned, clones into a category, fetches or pulls chosen projects, and makes a **New project** from a GitHub or local template, with its repository.
+The **Projects folder** setting (default `~/projects`) and its exclusions define the projects: a folder with `.git`; worktrees and submodules belong to their parent; hidden and dependency folders are skipped. **Catalog** lists them in two tables with branch and state beside every account's repositories, marks what is cloned, clones into a category, fetches or pulls chosen projects by each origin's account, and makes a **New project** from a GitHub or local template, with its repository.
 
 ## History
 
-History (also in a thread's **Git** tab) draws the commit graph of all refs or HEAD with uncommitted changes on top, a commit's facts, files and diff, a file's history (renames followed) and blame.
+History (also in a thread's **Git** tab) draws the commit graph of all refs or HEAD, uncommitted changes on top, a commit's facts, files and diff, a file's history (renames followed) and blame.
 
 ## Line review
 
