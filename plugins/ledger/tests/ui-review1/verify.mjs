@@ -80,6 +80,10 @@ test("налоги Испании: поданный 303 III квартала и 
     contentBase64: Buffer.from("%PDF-303").toString("base64") });
   await add({ kind: "declaration", id: "dec", periodId: "per", documentId: "doc", model: "303", formVersion: "2026", filingYear: 2026, filingDueOn: null,
     directDebitDueOn: null, deadlineSource: null });
+  // The owner records the filing of 303 III with the day on the form (review 3 of the K1 audit): the first invoice «вошло».
+  const filing = { model: "303", year: 2026, quarter: 3, filedOn: "2026-10-20" };
+  const preview = await call("spainTax.previewFiling", filing);
+  await call("spainTax.recordFiling", { ...filing, choices: Object.fromEntries(preview.choose.map(row => [row.key, "in"])), confirmation: preview.token });
   await call("expenses.create", { clientId: null, expense: invoice("late", "2026-09-20", "24200", "20000", "4200") });
   await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES", vatNumber: null, reference: "ST-2" });
   await host.post("/owner/revoke", token);
@@ -94,7 +98,7 @@ test("налоги Испании: поданный 303 III квартала и 
   await after.waitFor();
   assert.deepEqual(await after.locator("li").evaluateAll(items => items.map(item => item.innerText.replace(/\s+/gu, " ").trim())),
     [`20.09.2026 · Synthtools SL: база 200,00 €, IVA 42,00 €`.replace(/\s+/gu, " ")]);
-  assert.match(await text(screen.locator('[aria-label="После подачи: не вошло в декларацию"]')), /не вошло в декларацию — 1, база 200,00 €, IVA 42,00 €/u);
+  assert.match(await text(screen.locator('[aria-label="После подачи"]')), /Не вошло в декларацию — 1, база 200,00\s€, IVA 42,00\s€: учтено в периоде исправления\./u);
   assert.deepEqual(errors, []);
 });
 
