@@ -1,10 +1,18 @@
+// The nightly copy as a GitHub release of the private backup repository (owner's decision 05.12.2026): one release per copy
+// with one SQLite file, so a copy and its tag leave together and the limit of 1000 files per release is never reached.
+// The release is created as a draft (no tag yet), the file uploaded, its size and SHA-256 checked against the local file,
+// and only then published. The retention deletes only automatic copies (`ledger-auto-…` release, name and file) after a
+// successful copy; copies in the git history (`snapshots/automatic/`), manual copies and other releases are never touched.
 import { execFile } from "node:child_process";
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { copyFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 
+import { autoCopyTag, parseAutoCopyTag, retainCopies } from "../../../core/backup/retention.ts";
 import { BackupFailure, ghFailure } from "./failure.ts";
 
 export { BackupFailure } from "./failure.ts";
@@ -12,44 +20,132 @@ const execute = promisify(execFile);
 const account = "Mesteriis";
 const repository = `${account}/ledger-backups`;
 const target = z.object({ full_name: z.literal(repository), private: z.literal(true), visibility: z.literal("private") });
-const response = z.object({ commit: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }) });
-const limit = 64 * 1024 * 1024;
+/**
+ * «Each file included in a release must be under 2 GiB» —
+ * https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases (checked 2026-12-06).
+ */
+export const releaseFileLimit = 2 * 1024 ** 3 - 1;
 
-export async function publishGithubSnapshot(
-  path: string, filename: string, signal: AbortSignal,
-  run = async (args: string[], token?: string) => (await execute(process.env.LEDGER_BACKUP_GH ?? "gh", args, {
-    signal, timeout: 120_000, maxBuffer: 1024 * 1024,
-    env: {
-      HOME: homedir(), PATH: process.env.PATH, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1",
-      ...(token ? { GH_TOKEN: token } : {}),
-    },
-  })).stdout,
-) {
-  if (!/^ledger-[a-zA-Z0-9-]+\.sqlite$/.test(filename)) throw new Error("Недопустимое имя снимка.");
-  // Every step fails with its own safe code (BackupFailure): the reason reaches the history, never gh's text.
-  const size = await step("file", async () => (await stat(path)).size);
-  if (size > limit) throw new BackupFailure("too_large", { sizeBytes: size });
-  const api = ["api", "--hostname", "github.com"];
-  // The machine's active gh account changes with other work; ask gh for the backup account's own token.
+type Run = (args: string[], token?: string) => Promise<string>;
+const defaultRun = (signal: AbortSignal): Run => async (args, token) => (await execute(process.env.LEDGER_BACKUP_GH ?? "gh", args, {
+  signal, timeout: 120_000, maxBuffer: 1024 * 1024,
+  env: {
+    HOME: homedir(), PATH: process.env.PATH, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1",
+    ...(token ? { GH_TOKEN: token } : {}),
+  },
+})).stdout;
+const api = ["api", "--hostname", "github.com"];
+const created = z.object({ id: z.int().positive(), tag_name: z.string(), draft: z.literal(true) });
+const uploaded = z.object({ name: z.string(), state: z.literal("uploaded"), size: z.int().nonnegative(), digest: z.string().nullable() });
+const published = z.object({ id: z.int().positive(), tag_name: z.string(), draft: z.literal(false) });
+
+/** Signs in as the backup account (the machine's active gh account changes with other work) and checks the repository. */
+async function signIn(run: Run, step: Step) {
   const token = await step("gh_account", async () => (await run(["auth", "token", "--hostname", "github.com", "--user", account])).trim() || undefined);
   await step("gh_account", async () => z.object({ login: z.literal(account) }).parse(JSON.parse(await run([...api, "user"], token))));
   await step("gh_repository", async () => target.parse(JSON.parse(await run([...api, `repos/${repository}`], token))));
-  const input = join(dirname(path), "upload.json");
+  return token;
+}
+
+type Step = <T>(code: Parameters<typeof ghFailure>[1], work: () => Promise<T>) => Promise<T>;
+const stepper = (signal: AbortSignal): Step => async (code, work) => {
+  try {
+    return await work();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw ghFailure(error, code);
+  }
+};
+
+async function sha256(path: string, signal: AbortSignal) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path, { signal })) hash.update(chunk as Buffer);
+  return hash.digest("hex");
+}
+
+/** Uploads the copy made at `at` by run `id`; every step fails with its own safe code, never gh's text. */
+export async function publishGithubRelease(path: string, at: string, id: string, signal: AbortSignal, run: Run = defaultRun(signal)) {
+  const step = stepper(signal);
+  const tag = autoCopyTag(at, id);
+  if (!parseAutoCopyTag(tag)) throw new Error("Недопустимое имя копии.");
+  const filename = `${tag}.sqlite`;
+  const sizeBytes = await step("file", async () => (await stat(path)).size);
+  if (sizeBytes > releaseFileLimit) throw new BackupFailure("too_large", { sizeBytes, limitBytes: releaseFileLimit });
+  const token = await signIn(run, step);
+  const local = await step("file", () => sha256(path, signal));
+  // The file goes under its release name (gh sends the path given); the request body of the release beside it.
+  const file = join(dirname(path), filename);
+  const request = join(dirname(path), "release.json");
   await step("file", async () => {
-    const content = (await readFile(path, { signal })).toString("base64");
-    await writeFile(input, JSON.stringify({ message: "Back up Ledger", branch: "main", content }), { mode: 0o600, flag: "wx", signal });
+    await copyFile(path, file);
+    await writeFile(request, JSON.stringify({ tag_name: tag, target_commitish: "main", name: tag, draft: true, prerelease: false, make_latest: "false",
+      body: "Автоматическая ночная копия Ledger: один файл SQLite. Удаляется по правилу хранения Ledger (30 дней, конец месяца — бессрочно)." }),
+    { mode: 0o600, flag: "wx", signal });
   });
   signal.throwIfAborted();
-  const result = await step("upload", () => run([...api, "--method", "PUT",
-    `repos/${repository}/contents/snapshots/automatic/${filename}`, "--input", input], token));
-  return step("bad_response", async () => response.parse(JSON.parse(result)).commit.sha);
+  const draft = await step("upload", async () => created.parse(JSON.parse(await run([...api, "--method", "POST", `repos/${repository}/releases`, "--input", request], token))));
+  if (draft.tag_name !== tag) throw new BackupFailure("bad_response");
+  const asset = await step("upload", async () => uploaded.parse(JSON.parse(await run([...api, "--method", "POST",
+    "-H", "Content-Type: application/octet-stream", `https://uploads.github.com/repos/${repository}/releases/${draft.id}/assets?name=${filename}`,
+    "--input", file], token))));
+  // Not checked (another size, another hash, or GitHub gave no hash): not a copy; the draft stays without a tag and a
+  // later clean-up removes it.
+  if (asset.name !== filename || asset.size !== sizeBytes || asset.digest !== `sha256:${local}`) throw new BackupFailure("verify");
+  signal.throwIfAborted();
+  const done = await step("upload", async () => published.parse(JSON.parse(await run([...api, "--method", "PATCH", `repos/${repository}/releases/${draft.id}`,
+    "-F", "draft=false"], token))));
+  if (done.tag_name !== tag) throw new BackupFailure("bad_response");
+  return { tag, releaseId: draft.id, sizeBytes, sha256: local };
+}
 
-  async function step<T>(code: Parameters<typeof ghFailure>[1], work: () => Promise<T>) {
+const listed = z.object({ id: z.int().positive(), tag_name: z.string(), name: z.string().nullable(), draft: z.boolean(),
+  assets: z.array(z.object({ name: z.string(), state: z.string() })) });
+
+/**
+ * Deletes the automatic copies the retention drops (each release, then its tag) and the tags of copies whose release an
+ * earlier clean-up already deleted. Never `keep` (the copy just uploaded). A failed deletion is counted, not thrown: the
+ * next run tries again. Throws (a safe code) only when the list cannot be read.
+ */
+export async function pruneGithubReleases(now: string, keep: string, signal: AbortSignal, run: Run = defaultRun(signal)) {
+  const step = stepper(signal);
+  const token = await signIn(run, step);
+  const lines = (text: string) => text.split("\n").filter(Boolean);
+  const releases = await step("bad_response", async () => lines(await run([...api, "--paginate", "--jq",
+    ".[] | {id, tag_name, name, draft, assets: [.assets[] | {name, state}]}", `repos/${repository}/releases?per_page=100`], token))
+    .map(line => listed.parse(JSON.parse(line))));
+  const own = releases.filter(row => parseAutoCopyTag(row.tag_name) && row.name === row.tag_name
+    && row.assets.every(asset => asset.name === `${row.tag_name}.sqlite`));
+  const copies = own.map(row => ({ tag: row.tag_name, at: parseAutoCopyTag(row.tag_name)!.at,
+    complete: !row.draft && row.assets.length === 1 && row.assets[0].state === "uploaded" }));
+  const drop = new Set(retainCopies(copies, now).drop.filter(tag => tag !== keep));
+  const refs = await step("bad_response", async () => lines(await run([...api, "--paginate", "--jq", ".[].ref",
+    `repos/${repository}/git/matching-refs/tags/ledger-auto-`], token)));
+  const withRelease = new Set(releases.map(row => row.tag_name));
+  const orphans = refs.map(ref => ref.replace(/^refs\/tags\//u, "")).filter(tag => parseAutoCopyTag(tag) && !withRelease.has(tag) && tag !== keep);
+  let deleted = 0;
+  let failed = 0;
+  const deleteTag = (tag: string) => run([...api, "--method", "DELETE", `repos/${repository}/git/refs/tags/${tag}`], token);
+  for (const row of own.filter(release => drop.has(release.tag_name))) {
+    signal.throwIfAborted();
     try {
-      return await work();
-    } catch (error) {
-      if (signal.aborted) throw error;
-      throw ghFailure(error, code);
+      await run([...api, "--method", "DELETE", `repos/${repository}/releases/${row.id}`], token);
+      // A draft has no tag yet; a published copy's tag goes with it.
+      if (!row.draft && refs.includes(`refs/tags/${row.tag_name}`)) await deleteTag(row.tag_name);
+      deleted++;
+    } catch {
+      if (signal.aborted) throw signal.reason;
+      failed++;
     }
   }
+  for (const tag of orphans) {
+    signal.throwIfAborted();
+    try {
+      await deleteTag(tag);
+      deleted++;
+    } catch {
+      if (signal.aborted) throw signal.reason;
+      failed++;
+    }
+  }
+  return { deleted, failed };
 }

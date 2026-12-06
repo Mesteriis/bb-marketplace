@@ -5,6 +5,17 @@ import { test } from "node:test";
 import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
+/** No element leaves the block at 390 and 1280 px; a screenshot of each when LEDGER_SHOTS names a folder. */
+async function layout(page, block, name) {
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overflow = await block.evaluate(root => [...root.querySelectorAll("*")]
+      .filter(node => node.getClientRects().length && node.getBoundingClientRect().right > root.getBoundingClientRect().right + 1).length);
+    assert.equal(overflow, 0, `выход за край · ${name} ${width}`);
+    if (process.env.LEDGER_SHOTS) await block.screenshot({ path: `${process.env.LEDGER_SHOTS}/${name}-${width}.png` });
+  }
+}
+
 async function enter(t, host, time) {
   const { page, errors } = await openLedger(t, { post: host.post, rpc: host.rpc, time }, workspacePath);
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
@@ -133,5 +144,38 @@ test("Налоги Испании → «Чего Ledger не считает»: �
   assert.equal(await modelo720.getAttribute("rel"), "noreferrer noopener");
   assert.equal(await block.getByRole("link").count(), 10);
   assert.doesNotMatch(await block.innerText(), /€/u);
+  await layout(block.page(), block, "not-counted");
+  assert.deepEqual(errors, []);
+});
+
+test("Резервные копии: копия — выпуск GitHub; правило хранения по UTC; сбой очистки виден; прежняя запись с коммитом — как раньше", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:00:00Z") });
+  const previous = process.env.LEDGER_GITHUB_BACKUP;
+  process.env.LEDGER_GITHUB_BACKUP = "1";
+  t.after(() => { if (previous === undefined) delete process.env.LEDGER_GITHUB_BACKUP; else process.env.LEDGER_GITHUB_BACKUP = previous; });
+  const host = await setup(t);
+  const tag = "ledger-auto-20261215T030000Z-0b0c7a51-8a39-4c71-9d0b-3b7b4f3f9a01";
+  await host.bb.storage.kv.set("github-backup-history", [
+    { id: "0b0c7a51-8a39-4c71-9d0b-3b7b4f3f9a01", startedAt: "2026-12-15T03:00:00.000Z", status: "uploaded", release: { tag, sizeBytes: 8192 },
+      cleanup: { code: "delete_failed", deleted: 1, failed: 2 } },
+    { id: "8d3f1c2e-4b5a-4c6d-8e7f-9a0b1c2d3e4f", startedAt: "2026-12-01T03:00:00.000Z", status: "uploaded", commit: "b".repeat(40) },
+  ]);
+  const { body, go, errors } = await enter(t, host, "2026-12-15T10:00:00Z");
+  await go("Резервные копии");
+  const table = body.getByRole("table", { name: "Копии в GitHub" });
+  await table.waitFor();
+  const text = locator => locator.innerText().then(value => value.replace(/\s+/gu, " ").trim());
+  const rows = table.locator("tbody tr");
+  assert.match(await text(rows.nth(0)), /Отправлена в GitHub — очистка: удалено 1, не удалось удалить 2 — следующий запуск повторит Открыть выпуск/u);
+  assert.equal(await rows.nth(0).getByRole("link", { name: "Открыть выпуск" }).getAttribute("href"),
+    `https://github.com/Mesteriis/ledger-backups/releases/tag/${tag}`);
+  assert.equal(await rows.nth(1).getByRole("link", { name: "Открыть коммит bbbbbbb" }).getAttribute("href"),
+    `https://github.com/Mesteriis/ledger-backups/commit/${"b".repeat(40)}`);
+  const retention = body.locator('[aria-label="Где лежат копии и что удаляется"]');
+  const words = await text(retention);
+  assert.match(words, /Каждая копия — отдельный выпуск \(Releases\) приватного хранилища Mesteriis\/ledger-backups/u);
+  assert.match(words, /Последняя копия каждого дня за последние 30 дней и последняя успешная копия каждого месяца — бессрочно\. Дни и месяцы считаются по UTC\./u);
+  assert.match(words, /Прежние копии в истории git \(snapshots\/automatic\/\), ручные копии и другие выпуски не удаляются никогда\./u);
+  await layout(retention.page(), body.locator("#ledger-github-backup-title").locator("xpath=ancestor::section[1]"), "github-backups");
   assert.deepEqual(errors, []);
 });
