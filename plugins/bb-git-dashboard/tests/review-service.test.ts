@@ -118,3 +118,34 @@ test("a delete previews the forge's text and author, and does not wait on the he
   await service.confirm(preview.id);
   assert.deepEqual(acts, ["deleteComment"]);
 });
+
+test("merge options are checked against the forge and the branch at the preview, before anything is sent", async () => {
+  const github = setup("github", {fromFork: true, onDefaultBranch: false});
+  await assert.rejects(github.service.prepare("a", "o/r", 7, {kind: "merge", method: "merge", deleteBranch: true}), {message: "BRANCH_NOT_REMOVABLE"});
+  await assert.rejects(setup("github").service.prepare("a", "o/r", 7, {kind: "merge", method: "merge", when: "checks", deleteBranch: true}), {message: "PROVIDER_UNSUPPORTED"});
+  await assert.rejects(setup("gitlab", {headRefName: "main", baseRefName: "release"}).service.prepare("a", "o/r", 7, {kind: "merge", method: "merge", deleteBranch: true}), {message: "BRANCH_NOT_REMOVABLE"});
+  await assert.rejects(setup("gitea", {headRefName: "release", baseRefName: "release"}).service.prepare("a", "o/r", 7, {kind: "merge", method: "merge", deleteBranch: true}), {message: "BRANCH_NOT_REMOVABLE"});
+  // An ordinary branch into the default branch may be removed, on every forge that can.
+  for (const kind of ["github", "gitea", "gitlab", "azure"] as const) {
+    const {service} = setup(kind, {headRefName: "feat/x", baseRefName: "main", onDefaultBranch: true});
+    assert.deepEqual((await service.prepare("a", "o/r", 7, {kind: "merge", method: "merge", deleteBranch: true})).lines.slice(0, 2),
+      ["Merge o/r #7: feat/x into main", "Delete the branch feat/x after the merge."], kind);
+  }
+  await assert.rejects(setup("azure").service.prepare("a", "o/r", 7, {kind: "updateBranch"}), {message: "PROVIDER_UNSUPPORTED"});
+  await assert.rejects(setup("gitlab").service.prepare("a", "o/r", 7, {kind: "updateBranch", style: "merge"}), {message: "PROVIDER_UNSUPPORTED"});
+  assert.deepEqual(github.acts, []);
+});
+
+test("an update of the branch takes the forge's own style, and is pinned to the head like any other write", async () => {
+  const {service, acts, move} = setup("gitlab");
+  const preview = await service.prepare("a", "o/r", 7, {kind: "updateBranch"});
+  assert.deepEqual(preview.lines, ["Update the branch f of o/r #7 with the latest main by rebase"]);
+  move();
+  await assert.rejects(service.confirm(preview.id), {message: "STALE_HEAD"});
+  assert.deepEqual(acts, []);
+  const ok = setup("github");
+  const kept = await ok.service.prepare("a", "o/r", 7, {kind: "merge", method: "squash", when: "checks", deleteBranch: false});
+  assert.deepEqual(kept.lines, ["Squash and merge o/r #7 when its checks pass: f into main"]);
+  await ok.service.confirm(kept.id);
+  assert.deepEqual(ok.acts, ["merge"]);
+});

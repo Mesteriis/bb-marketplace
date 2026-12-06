@@ -109,6 +109,8 @@ test("закрытие месяца: ведомый путь, встречи д�
   await go("Закрытие месяца");
   // The other contract's ready meeting and the meeting without a task leave the step done.
   await path.getByText("Все встречи месяца разобраны · без задачи: 1, закрытию не мешают", { exact: true }).waitFor();
+  // The rate and the calculation load after the meetings' line (under load later): wait for the calculation's own state.
+  await path.locator(":scope > li[data-state='active']").filter({ hasText: "Расчёт" }).waitFor();
   assert.deepEqual((await steps()).map(([label, state]) => [label, state]), [
     ["Время собрано", "done"], ["Встречи разобраны", "done"], ["Курс подтверждён", "done"], ["Расчёт", "active"], ["Закрыт", "waiting"],
   ]);

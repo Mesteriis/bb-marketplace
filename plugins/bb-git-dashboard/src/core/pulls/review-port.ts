@@ -7,5 +7,5 @@ export interface PullReview {
   detail(number: number): Promise<PrDetail>;
   files(number: number): Promise<PrFile[]>;
   /** `current` is the detail re-read at confirmation; its head has already been checked against the preview. */
-  act(number: number, action: PrAction, current: PrDetail): Promise<{outcome: "completed" | "accepted"}>;
+  act(number: number, action: PrAction, current: PrDetail): Promise<{outcome: "completed" | "accepted"; note?: string}>;
 }

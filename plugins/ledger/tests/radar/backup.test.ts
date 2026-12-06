@@ -35,6 +35,14 @@ test("копии dc216800 восстанавливаются без радара
   assert.deepEqual([runs.runs.map((row: any) => row.status), runs.settings.projectId, runs.settings.weekday, runs.settings.hour,
     runs.settings.urgentDays, runs.settings.domains, runs.domains.at(-1)], [["done"], "proj-radar", 3, 9, 14, ["gencat.cat"], "gencat.cat"]);
 
+  // R3: domains stored before the public-suffix check are dropped on reading and in a copy; the rest of the settings stay.
+  target.db.exec(`UPDATE ledger_radar_settings SET body=json_set(body, '$.domains', json('["gencat.cat","github.io","sede.boe.es"]'))`);
+  const legacy = (await target.call("radar.runs")).settings;
+  assert.deepEqual([legacy.projectId, legacy.weekday, legacy.domains], ["proj-radar", 3, ["gencat.cat"]]);
+  const again = await radarProfile(t, null);
+  restore(again.db, decode(capture(target.db, "2026-12-15T12:00:00.000Z", 10_000_000)));
+  assert.deepEqual((await again.call("radar.runs")).settings.domains, ["gencat.cat"]);
+
   target.db.exec(`UPDATE ledger_radar_findings SET body=json_set(body, '$.legal.status', 'rumour')`);
   assert.throws(() => capture(target.db, "2026-12-15T12:00:00.000Z", 10_000_000), /целостность/u);
 });

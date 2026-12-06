@@ -12,7 +12,7 @@ import { accountTables, verifyAccountRows } from "../accounts/schema.ts";
 import { personalTables, verifyPersonalRows } from "../personal/schema.ts";
 import { verifyZenmoneyRows, zenmoneyTables } from "../zenmoney/schema.ts";
 import { subscriptionTables, verifySubscriptionRows } from "../subscriptions/schema.ts";
-import { spainTaxTables, verifySpainTaxRows } from "../spain-tax/schema.ts";
+import { spainJournalTable, spainTaxTables, verifySpainTaxRows } from "../spain-tax/schema.ts";
 import { irpfFirstTables, irpfRulesTable, irpfTables, verifyIrpfRows } from "../irpf/schema.ts";
 import { migrateInvoiceRegimes, migrateResidence } from "../spain-tax/store.ts";
 import { cashTables, verifyCashRows } from "../accounts/cash-schema.ts";
@@ -20,6 +20,10 @@ import { budgetTables, verifyBudgetRows } from "../budget/schema.ts";
 import { exchangeTables, verifyExchangeRows } from "../personal/exchange.ts";
 import { goalTables, verifyGoalRows } from "../goals/schema.ts";
 import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
+import { closedYearsTables, verifyClosedYearRows } from "../irpf/closed-years.ts";
+import { filedPeriodsTables, verifyFiledPeriodRows } from "../spain-tax/filed-periods.ts";
+import { journalFieldsTables, redactJournals } from "../registry/journal-privacy.ts";
+import { taxLinksTables, verifyTaxLinkRows } from "../taxes/links.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
 import { invoiceNumberingTables, invoicePartiesTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
 import { fixMissingParties } from "../invoices/parties.ts";
@@ -31,6 +35,7 @@ import { openInvoiceDocuments } from "../invoices/documents.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
+import { historicLayouts } from "./history.ts";
 
 // Explicitly excludes authentication, settings and installation-specific state.
 const nonInvoiceTable = "ledger_bank_non_invoice";
@@ -74,13 +79,16 @@ const beforeRadar = [...beforeGoals, ...goalTables, ...familyTables] as const;
 // «Фискальный радар» (findings, proposals with verdicts, runs, journal, settings) came after dc216800.
 const beforeOpportunities = [...beforeRadar, ...radarWatchTables] as const;
 // Its opportunities, their proposals and the owner's questionnaire came after ec626479.
-const beforeSettlements = [...beforeOpportunities, ...radarOpportunityTables] as const;
-// «Учётное ядро» K1 (manual invoices, payments over invoices, the settlements register) came after 3e82031c.
-const beforeNumbering = [...beforeSettlements, ...invoiceTables, ...settlementTables] as const;
-// K1b (series codes, documents at an invoice) came after K1's top (c78f004f).
-const beforeParties = [...beforeNumbering, ...invoiceNumberingTables] as const;
-// The parties fixed for invoices not issued by the new path came after the K1 audit (010a35a5).
-const tables = [...beforeParties, ...invoicePartiesTables] as const;
+const beforeClosedYears = [...beforeOpportunities, ...radarOpportunityTables] as const;
+// What closed IRPF years were counted from and what filed quarters were filed with came after a16f58ec.
+// The names of personal fields a registry journal entry changed (their values are no longer journalled) came with them.
+const beforeTaxLinks = [...beforeClosedYears, ...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables] as const;
+// The owner's word on what paid a tax obligation that «требует сверки» came after e087c122.
+const beforeK1 = [...beforeTaxLinks, ...taxLinksTables] as const;
+// «Учётное ядро» K1 (manual invoices, payments over invoices, the settlements register), K1b (series codes, documents
+// at an invoice) and the parties fixed for invoices not issued by the new path came on their branch, merged after the
+// installed version's audit fixes (b38d3f11): a copy of that branch's c78f004f is restored by column names (history.ts).
+const tables = [...beforeK1, ...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -124,7 +132,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeParties, beforeNumbering, beforeSettlements, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -205,6 +213,9 @@ function verify(db: ImportDatabase) {
   verifyExchangeRows(db);
   verifyGoalRows(db);
   verifyFamilyRows(db);
+  verifyClosedYearRows(db);
+  verifyFiledPeriodRows(db);
+  verifyTaxLinkRows(db);
   verifyRadarRows(db);
   verifyInvoiceRows(db);
   verifySettlementRows(db);
@@ -218,10 +229,13 @@ function verify(db: ImportDatabase) {
   });
 }
 
-function insert(db: ImportDatabase, snapshotColumns: Schema["columns"], snapshot: Snapshot) {
+/** What a snapshot fills: each of its tables with the columns its rows carry, in order. */
+type Fill = readonly (readonly [string, readonly string[]])[];
+
+function insert(db: ImportDatabase, fill: Fill, snapshot: Snapshot) {
   db.exec("PRAGMA defer_foreign_keys = ON");
-  for (const [index, columns] of snapshotColumns.entries()) {
-    const table = tables[index];
+  for (const [table, columns] of fill) {
+    if (!(snapshot.tables[table] ?? []).length) continue;
     const put = db.prepare(`INSERT INTO main.${table} (${columns.map(quote).join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
     for (const row of snapshot.tables[table] ?? []) {
       put.run(...row.map(value => value !== null && typeof value === "object" ? Buffer.from(value.base64, "base64") : value));
@@ -230,13 +244,35 @@ function insert(db: ImportDatabase, snapshotColumns: Schema["columns"], snapshot
   verify(db);
 }
 
-function checkLayout(layout: Schema, snapshot: Snapshot) {
+const incompatible = () => new Error("Схема профиля несовместима со снимком Ledger.");
+
+/**
+ * The tables and columns a snapshot fills: a layout of a release (the current tables or a prefix of them), else a layout of
+ * an intermediate build from the catalog, restored by column names — a table of it in a format the current one cannot take
+ * (a column gone, or a required new one missing) is refused only when the snapshot has rows in it.
+ */
+function checkLayout(db: ImportDatabase, layout: Schema, snapshot: Snapshot): Fill {
   const columns = layout.snapshotLayouts.find(item => item.digest === snapshot.schema)?.columns;
-  if (!columns || Object.keys(snapshot.tables).length !== columns.length ||
-      columns.some((names, i) => !snapshot.tables[tables[i]]?.every(row => row.length === names.length))) {
-    throw new Error("Схема профиля несовместима со снимком Ledger.");
+  if (columns) {
+    if (Object.keys(snapshot.tables).length !== columns.length ||
+        columns.some((names, i) => !snapshot.tables[tables[i]]?.every(row => row.length === names.length))) throw incompatible();
+    return columns.map((names, index) => [tables[index], names] as const);
   }
-  return columns;
+  const historic = historicLayouts.find(item => item.digest === snapshot.schema);
+  if (!historic || Object.keys(snapshot.tables).length !== historic.tables.length) throw incompatible();
+  const current = new Map(tables.map((table, index) => [table as string, layout.columns[index]]));
+  for (const [table, names] of historic.tables) {
+    const rows = snapshot.tables[table];
+    const own = current.get(table);
+    if (!rows || !own || !rows.every(row => row.length === names.length)) throw incompatible();
+    if (!rows.length) continue;
+    const required = db.prepare("SELECT name FROM pragma_table_info(?, 'main') WHERE \"notnull\"=1 AND dflt_value IS NULL AND pk=0").all(table)
+      .map(row => String(row.name));
+    if (names.some(name => !own.includes(name)) || required.some(name => !names.includes(name))) {
+      throw new Error(`Снимок промежуточной сборки ${historic.revision}: таблица ${table} в прежнем формате с данными — не восстанавливается.`);
+    }
+  }
+  return historic.tables;
 }
 
 export function decode(bytes: Uint8Array): Snapshot {
@@ -245,7 +281,7 @@ export function decode(bytes: Uint8Array): Snapshot {
 
 export function preview(db: ImportDatabase, snapshot: Snapshot) {
   const layout = registryTransaction(db, () => schema(db));
-  const columns = checkLayout(layout, snapshot);
+  const columns = checkLayout(db, layout, snapshot);
   const scratch = new DatabaseSync(":memory:");
   try {
     for (const object of layout.objects) scratch.exec(String(object.sql));
@@ -259,7 +295,7 @@ export function preview(db: ImportDatabase, snapshot: Snapshot) {
 export function restore(db: ImportDatabase, snapshot: Snapshot) {
   registryTransaction(db, () => {
     const layout = schema(db);
-    const columns = checkLayout(layout, snapshot);
+    const columns = checkLayout(db, layout, snapshot);
     if (tables.some(table => db.prepare(`SELECT 1 FROM main.${table} LIMIT 1`).get())) {
       throw new Error("Для восстановления нужен пустой профиль Ledger.");
     }
@@ -268,6 +304,8 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
     migrateInvoiceRegimes(db);
     // Copies up to 709cad18 keep one country of residence a year.
     migrateResidence(db);
+    // Copies before a075d4bb journalled personal values: the restored journals lose them in the same transaction.
+    redactJournals(db, spainJournalTable);
     // Copies up to 3e82031c carry no settlements register: posting the restored documents fills it; a newer copy
     // already holds every move, and posting adds none.
     postSettlements(db, new Date().toISOString());
@@ -305,8 +343,10 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           irpfTables.some(table => table === row.tbl_name) || cashTables.some(table => table === row.tbl_name) ||
           budgetTables.some(table => table === row.tbl_name) || exchangeTables.some(table => table === row.tbl_name) ||
           goalTables.some(table => table === row.tbl_name) || familyTables.some(table => table === row.tbl_name) ||
-          radarTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
-          invoiceNumberingTables.some(table => table === row.tbl_name) ||
+          radarTables.some(table => table === row.tbl_name) || closedYearsTables.some(table => table === row.tbl_name) ||
+          filedPeriodsTables.some(table => table === row.tbl_name) || journalFieldsTables.some(table => table === row.tbl_name) ||
+          taxLinksTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
+          invoiceNumberingTables.some(table => table === row.tbl_name) || invoicePartiesTables.some(table => table === row.tbl_name) ||
           settlementTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));

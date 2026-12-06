@@ -86,7 +86,8 @@ test("налоги Испании: 303 по casillas, классификация
   await invoiceForm.getByLabel("Страна").fill("IE");
   await invoiceForm.getByLabel("Счёт или оригинал").fill("SM-2026-11");
   await invoiceForm.getByRole("button", { name: "Сохранить режим" }).click();
-  await invoices.getByText("3 · ЕС начислил IVA без NIF-IVA", { exact: true }).waitFor();
+  // The row's text, not the same words of the form's <option> still on screen while it closes.
+  await invoices.getByText("3 · ЕС начислил IVA без NIF-IVA", { exact: true }).and(invoices.locator(":not(option)")).waitFor();
   await summary.locator(".ledger-metric").nth(1).getByText(`42,00${nb}€`, { exact: true }).waitFor();
   assert.deepEqual(await metrics(summary), [
     ["Начислено (27)", `42,00${nb}€`], ["К вычету (45)", `42,00${nb}€`], ["Результат (71)", `0,00${nb}€`], ["Данные квартала", "неполные"],

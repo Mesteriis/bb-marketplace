@@ -5,7 +5,7 @@
 // assets.ts and low-value.ts import each other: the register of assets is evaluated first, as everywhere in Ledger.
 import "../irpf/assets.ts";
 import { jointReductionMinor } from "../irpf/family.ts";
-import { annualTaxRows } from "../budget/mandatory.ts";
+import { annualObligation } from "../budget/mandatory.ts";
 import { effectiveFrom, lawRules, type LowValueRule } from "../irpf/low-value.ts";
 import { personalMinimum2026, scales2026, type Scale } from "../irpf/scales.ts";
 import { invoiceRegime } from "../spain-tax/invoices.ts";
@@ -57,7 +57,7 @@ function versionText(rule: LowValueRule) {
 function deadlinesText() {
   const quarters = [3, 6, 9, 12].map(month => dayText(filingDeadline(periodFor(2026, month, "quarterly"), "quarterly").dueOn));
   const annual = dayText(filingDeadline(periodFor(2026, 12, "annual"), "annual").dueOn);
-  const [first, second] = annualTaxRows(2026, "100");
+  const [first, second] = annualObligation(2026, "100")!.instalments;
   return `130, 303, 349 за 2026: ${quarters.join(", ")}; 390: ${annual}; 100 за 2026: ${dayText(first.dueOn)} (60 %) и ${dayText(second.dueOn)} (40 %)`;
 }
 

@@ -5,6 +5,8 @@ import type { ImportDatabase } from "../import.ts";
 import { spainJournalTable } from "../spain-tax/schema.ts";
 import { lowValueRule, type LowValueRule } from "../../../core/irpf/low-value.ts";
 import { irpfAssetsTable, irpfRulesTable, irpfTablesDdl, irpfYearsTable } from "./schema.ts";
+import { redactJournals } from "../registry/journal-privacy.ts";
+import { registryTransaction } from "../registry/migration.ts";
 
 function rows<T>(db: ImportDatabase, name: string, column: string, read: (value: unknown) => T | undefined, keyOf: (value: T) => string | number) {
   return {
@@ -44,6 +46,8 @@ export function openIrpfStore(db: ImportDatabase) {
   if (columns.includes("from") && !columns.includes("id") && !db.prepare(`SELECT 1 FROM ${irpfRulesTable} LIMIT 1`).get()) {
     db.exec(`DROP TABLE ${irpfRulesTable}`);
   }
+  // Earlier versions kept personal values in the «IRPF» journal entries: rewritten once without them.
+  registryTransaction(db, () => redactJournals(db, spainJournalTable));
   const oldTable = () => !db.prepare(`SELECT name FROM pragma_table_info('${irpfRulesTable}')`).all().some(row => row.name === "id");
   db.exec(irpfTablesDdl);
   return {

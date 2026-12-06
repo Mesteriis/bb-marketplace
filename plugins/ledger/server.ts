@@ -284,7 +284,9 @@ export default function plugin(bb: BbPluginApi) {
   });
   // «IRPF» opens below: a filed 130 or 100 closes its period and freezes the write-off decisions of its assets.
   let archiveAdded: ((record: { kind: string; model?: string }, actorId: string) => void) | undefined;
-  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"));
+  let archiveSettled: ((record: { kind: string; model?: string }) => Promise<void>) | undefined;
+  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"),
+    async record => archiveSettled?.(record));
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive, settlements.post);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
@@ -335,11 +337,28 @@ export default function plugin(bb: BbPluginApi) {
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
   };
+  // After the archive's transaction, before the answer: a filed 130 or 303 keeps its quarter as counted now; a filed 100
+  // keeps its year's estimate beside the inputs fixed in the transaction.
+  // Quarters and years filed before this version: fixed with what the data says at this start, before any new filing.
+  const filedMigration = (async () => {
+    await irpf.freezeFiled("migration");
+    await spainTax.freezeFiled("migration");
+    // Years closed before: their estimate fixed from the inputs fixed at this start.
+    await irpf.fixClosedViews(actor);
+  })().catch(error => bb.log.warn(`Поданные кварталы не зафиксированы при запуске: ${error instanceof Error ? error.name : "ошибка"}.`));
+  archiveSettled = async record => {
+    await filedMigration;
+    if (record.kind !== "declaration") return;
+    if (record.model === "130") await irpf.freezeFiled("declaration");
+    if (record.model === "303") await spainTax.freezeFiled("declaration");
+    if (record.model === "100") await irpf.fixClosedViews(actor);
+  };
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
-    vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input) }, requireArchive);
+    vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input), vatQuarters: input => spainTax.openQuarters(input),
+    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor }, requireArchive);
   registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
-    tax: config.tax, vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input),
+    tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,

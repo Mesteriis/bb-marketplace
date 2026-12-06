@@ -1,0 +1,115 @@
+// The UI of the first queue's fixes in Chromium against the real server (review 1, finding 8): the mandatory payment in another
+// currency apart, «Открыть год заново» with its preview, «После подачи» of a filed 303, the reason of a failed nightly copy.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { setup } from "../server/fixture.ts";
+
+const nb = " ";
+async function enter(t, host, time) {
+  const { page, errors } = await openLedger(t, { post: host.post, rpc: host.rpc, time }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  const go = async name => page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name, exact: true }).click();
+  return { page, errors, body, go };
+}
+const text = locator => locator.innerText().then(value => value.replace(/\s+/gu, " ").trim());
+
+test("бюджет: обязательная подписка в RUB в регионе ES — отдельной строкой, в итог EUR не входит", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-21T10:00:00Z") });
+  const host = await setup(t);
+  const token = await host.unlock();
+  const call = (method, input = {}) => host.rpc(method, { token, ...input });
+  for (const [id, currency, minor] of [["0b0c7a51-8a39-4c71-9d0b-3b7b4f3f9a01", "EUR", "10000"], ["0b0c7a51-8a39-4c71-9d0b-3b7b4f3f9a02", "RUB", "500000"]]) {
+    await call("subscriptions.create", { id, title: `Тест ${currency}`, minor, currency, region: "ES", period: "month", nextDate: "2026-12-27",
+      sphere: "personal", category: "subscriptions" });
+    await call("budget.setMandatory", { subscriptionId: id, mandatory: true });
+  }
+  await host.post("/owner/revoke", token);
+  const { body, go, errors } = await enter(t, host, "2026-12-21T10:00:00Z");
+  await go("Бюджет");
+  const spain = body.getByRole("region", { name: "Испания · EUR" });
+  const foreign = spain.locator('[data-foreign-currency="RUB"]');
+  await foreign.waitFor();
+  assert.equal(await text(foreign), `Обязательные в RUB — отдельно, в итог EUR не входят: 5${nb}000,00${nb}₽, осталось 5${nb}000,00${nb}₽.`.replace(/\s+/gu, " "));
+  assert.match(await text(spain.getByRole("region", { name: "Итог месяца · Испания" })), /Обязательные 100,00 €/u);
+  assert.deepEqual(errors, []);
+});
+
+test("IRPF: закрытый 2026 — «Открыть год заново…» показывает предпросмотр, подтверждение открывает год", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-10T10:00:00Z") });
+  const host = await setup(t);
+  const token = await host.unlock();
+  const call = (method, input = {}) => host.rpc(method, { token, ...input });
+  await call("irpf.saveFamily", { marriedOn: "2020-05-01", spouseResident: true, spouseIncomeMinor: "3000000", children: [] });
+  await call("irpf.saveFiling", { year: 2026, filing: "joint" });
+  await call("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", filing: "joint", closed: true });
+  await call("irpf.saveFamily", { marriedOn: "2020-05-01", spouseResident: false, spouseIncomeMinor: "3000000", children: [] });
+  await host.post("/owner/revoke", token);
+  const { body, go, errors } = await enter(t, host, "2027-01-10T10:00:00Z");
+  await go("IRPF");
+  const screen = body.getByRole("region", { name: "IRPF", exact: true });
+  await screen.getByRole("group", { name: /Год/u }).getByRole("button", { name: /2026|Предыдущий|‹/u }).first().click().catch(() => undefined);
+  await screen.getByRole("tab", { name: "Решения года" }).click();
+  const reopen = screen.getByRole("group", { name: "Открыть 2026 год заново" }).or(screen.locator('[aria-label="Открыть 2026 год заново"]'));
+  await reopen.getByRole("button", { name: "Открыть год заново…" }).click();
+  const notice = reopen.locator(".ledger-notice");
+  await notice.waitFor();
+  assert.match(await text(notice), /Модель 100 за 2026: зафиксировано 5 129,25 €, после открытия — 0,00 €/u);
+  await reopen.getByRole("button", { name: "Открыть 2026 год" }).click();
+  // Opened: the block goes away with the closed state, the year is counted from today's questionnaire again.
+  await reopen.waitFor({ state: "detached" });
+  assert.equal(await screen.getByRole("checkbox", { name: /Год 2026 закрыт/u }).isChecked(), false);
+  assert.deepEqual(errors, []);
+});
+
+test("налоги Испании: поданный 303 III квартала и поздний чек — блок «После подачи: не вошло в декларацию»", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:00:00Z") });
+  const host = await setup(t);
+  const token = await host.unlock();
+  const call = (method, input = {}) => host.rpc(method, { token, ...input });
+  const invoice = (id, date, minor, base, vat) => ({ projectId: "_general", id, supplier: "SYNTHTOOLS SL", category: "other", date, minor, currency: "EUR",
+    basis: "Licencia (sintética)", vat: { baseMinor: base, rate: "21", vatMinor: vat } });
+  await call("expenses.create", { clientId: null, expense: invoice("first", "2026-09-11", "12100", "10000", "2100") });
+  await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "first", regime: "es_vat", supplierName: "Synthtools SL", country: "ES", vatNumber: null, reference: "ST-1" });
+  const add = input => call("taxArchive.add", input);
+  await add({ kind: "period", id: "per", taxpayerId: "tp", year: 2026, code: "3T" });
+  await add({ kind: "document", id: "doc", periodId: "per", name: "303.pdf", contentType: "application/pdf", issuedOn: "2026-10-20",
+    contentBase64: Buffer.from("%PDF-303").toString("base64") });
+  await add({ kind: "declaration", id: "dec", periodId: "per", documentId: "doc", model: "303", formVersion: "2026", filingYear: 2026, filingDueOn: null,
+    directDebitDueOn: null, deadlineSource: null });
+  await call("expenses.create", { clientId: null, expense: invoice("late", "2026-09-20", "24200", "20000", "4200") });
+  await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES", vatNumber: null, reference: "ST-2" });
+  await host.post("/owner/revoke", token);
+  const { body, go, errors } = await enter(t, host, "2026-12-15T10:00:00Z");
+  await go("Налоги Испании");
+  const screen = body.getByRole("region", { name: "Налоги Испании" });
+  const quarter = screen.getByRole("group", { name: "Квартал" });
+  await quarter.getByText("4 квартал 2026", { exact: true }).waitFor();
+  await quarter.getByRole("button").first().click();
+  await quarter.getByText("3 квартал 2026", { exact: true }).waitFor();
+  const after = screen.getByRole("list", { name: "После подачи 303" });
+  await after.waitFor();
+  assert.deepEqual(await after.locator("li").evaluateAll(items => items.map(item => item.innerText.replace(/\s+/gu, " ").trim())),
+    [`20.09.2026 · Synthtools SL: база 200,00 €, IVA 42,00 €`.replace(/\s+/gu, " ")]);
+  assert.match(await text(screen.locator('[aria-label="После подачи: не вошло в декларацию"]')), /не вошло в декларацию — 1, база 200,00 €, IVA 42,00 €/u);
+  assert.deepEqual(errors, []);
+});
+
+test("резервные копии: сбой ночной копии показывает причину словами", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:00:00Z") });
+  const previous = process.env.LEDGER_GITHUB_BACKUP;
+  process.env.LEDGER_GITHUB_BACKUP = "1";
+  t.after(() => { if (previous === undefined) delete process.env.LEDGER_GITHUB_BACKUP; else process.env.LEDGER_GITHUB_BACKUP = previous; });
+  const host = await setup(t);
+  await host.bb.storage.kv.set("github-backup-history", [{ id: "8d3f1c2e-4b5a-4c6d-8e7f-9a0b1c2d3e4f", startedAt: "2026-12-15T03:00:00.000Z",
+    status: "upload_failed", reason: { code: "too_large", sizeBytes: 67108865 } }]);
+  const { body, go, errors } = await enter(t, host, "2026-12-15T10:00:00Z");
+  await go("Резервные копии");
+  const table = body.getByRole("table", { name: "Копии в GitHub" });
+  await table.waitFor();
+  assert.match(await text(table.locator("tbody tr").first()), /Ошибка отправки — снимок 64,0 МиБ больше предела 64 МиБ для загрузки в GitHub/u);
+  assert.deepEqual(errors, []);
+});

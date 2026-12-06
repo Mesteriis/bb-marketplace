@@ -8,6 +8,9 @@ import { createBudget } from "../budget/service.ts";
 import { openBudgetStore } from "../budget/store.ts";
 import { openExchanges, registerExchanges } from "../personal/exchange.ts";
 import { budgetTaxes, type BudgetTaxDeps } from "../budget/taxes.ts";
+import { cashflowState } from "../cashflow/rpc.ts";
+import { openTaxLinks } from "../taxes/links.ts";
+import type { TaxLinkInput } from "../../../core/budget/contract.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
 import type { Subscriptions } from "../subscriptions/service.ts";
@@ -21,17 +24,30 @@ import { openGoalStore } from "../goals/store.ts";
 
 export function registerBudgetRpc(bb: BbPluginApi, deps: {
   db: ImportDatabase; today(): string; accounts: AccountStore; personal: Personal; subscriptions: Subscriptions;
-  tax: BudgetTaxDeps["tax"]; vatLine?: BudgetTaxDeps["vatLine"]; targetExtras?: BudgetTaxDeps["targetExtras"]; annual?: BudgetTaxDeps["annual"];
+  tax: BudgetTaxDeps["tax"]; vatLine?: BudgetTaxDeps["vatLine"]; vatQuarters?: BudgetTaxDeps["vatQuarters"]; targetExtras?: BudgetTaxDeps["targetExtras"]; annual?: BudgetTaxDeps["annual"];
   cashflow?: BudgetTaxDeps["cashflow"];
 }, resolveActor: () => Actor) {
   const cash = openCash({ db: deps.db, accounts: deps.accounts, personal: deps.personal });
-  const taxes = budgetTaxes({ db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
-    compensations: () => [], tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras, annual: deps.annual,
-    cashflow: deps.cashflow });
+  const taxDeps = { db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
+    compensations: () => [], tax: deps.tax, vatLine: deps.vatLine, vatQuarters: deps.vatQuarters, targetExtras: deps.targetExtras, annual: deps.annual,
+    taxLinks: () => openTaxLinks(deps.db).all() };
+  const taxes = budgetTaxes({ ...taxDeps, cashflow: deps.cashflow });
   const exchanges = openExchanges(deps.db, deps.personal);
   const budget = createBudget({ db: deps.db, store: openBudgetStore(deps.db), cash, today: deps.today, personal: deps.personal,
     subscriptions: deps.subscriptions, accounts: deps.accounts, taxes, exchanges });
-  registerBudget(bb, { budget, cash, resolveActor });
+  // The owner's word on a tax that «требует сверки»: checked against the distribution «Обзор» and the budget read now.
+  const links = openTaxLinks(deps.db);
+  const counted = deps.cashflow ?? cashflowState(taxDeps);
+  const known = async () => {
+    const { taxes: own } = await counted();
+    return { obligations: new Set(own.settlement.obligations.map(row => row.key)),
+      debits: new Set(own.settlement.debits.map(row => `${row.account}\u0000${row.id}`)) };
+  };
+  const taxWord = {
+    async link(actor: Actor, input: TaxLinkInput) { return links.save(actor.id, input, await known()); },
+    async unlink(actor: Actor, obligation: string) { return links.remove(actor.id, obligation); },
+  };
+  registerBudget(bb, { budget, cash, taxWord, resolveActor });
   registerExchanges(bb, exchanges, resolveActor);
   const goals = createGoals({ db: deps.db, store: openGoalStore(deps.db), today: deps.today, accounts: deps.accounts,
     cushionBase: () => budget.cushionBase() });

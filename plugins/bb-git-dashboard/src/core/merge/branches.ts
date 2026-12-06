@@ -7,6 +7,8 @@ export type BranchRow = {ref: string; name: string; remote: boolean; target: str
   subject: string | null; author: string | null; date: string | null};
 /** The fields `branches` asks for-each-ref for, split by the unit separator (U+001F): one listing gives the whole table. */
 export const branchFormat = "%(refname)%1f%(objectname)%1f%(worktreepath)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(committerdate:iso-strict)%1f%(authorname)%1f%(subject)";
+/** Branches nobody commits to directly or deletes in a cleanup: the commit check and the branch cleanup share this one set. */
+export const protectedBranchNames: ReadonlySet<string> = new Set(["main", "master", "develop", "trunk"]);
 export type MergePreview = {incoming: number; outgoing: number; conflicts: string[]; fastForward: boolean; upToDate: boolean};
 
 /** `for-each-ref --format=<branchFormat>` (or the older `%(refname) %(objectname) %(worktreepath)`) as rows; `refs/remotes/<remote>/HEAD` aliases are left out. */
@@ -24,6 +26,11 @@ export function branchRows(text: string): BranchRow[] {
       upstream: text(fields?.[3]), ahead: count("ahead"), behind: count("behind"), gone: track === "gone",
       date: text(fields?.[5]), author: text(fields?.[6]), subject: text(fields?.slice(7).join("\u001f"))}];
   });
+}
+
+/** The commit a remote-tracking branch (`origin/main`) points at, from the branches listing; null when it is not listed. */
+export function trackingTip(text: string, upstream: string | null | undefined): string | null {
+  return upstream ? branchRows(text).find(row => row.remote && row.name === upstream)?.target ?? null : null;
 }
 
 const commits = (count: number) => count + (count === 1 ? " commit" : " commits");

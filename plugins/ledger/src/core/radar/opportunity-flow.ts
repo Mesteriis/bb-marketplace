@@ -5,6 +5,7 @@
 // written) and when it is urgent.
 import { conditionError, type ConditionStatus } from "./match.ts";
 import type { Opportunity, OpportunityProposal, OpportunityState, OpportunityVerdict, SubmittedOpportunity } from "./opportunity.ts";
+import { addMonths, currentWindow, expectedEnd, plausibleMonths, recheckDue } from "./opportunity-window.ts";
 import { allowedSourceUrl, canonicalUrl, fingerprintOf, publicationOf } from "./sources.ts";
 
 /** The programme's name as an identity: lowercase, no diacritics, words only. */
@@ -42,7 +43,15 @@ export function screenOpportunities(batch: readonly SubmittedOpportunity[], know
     if (broken) return reject(broken);
     const { from, until } = item.window;
     if (from && until && until < from) return reject("Окно подачи: конец раньше начала.");
-    if (until && until < today) return reject("Окно подачи уже закрыто.");
+    // A programme that fits but whose window of this period has closed comes with the window expected next (R3): it
+    // goes to «missed» and returns before that window opens; a one-off programme comes without one. Ledger checks that
+    // the windows are plausible: the closed one at most 24 months old, the next one after it and within 24 months.
+    const next = item.nextWindow;
+    if (until && until < addMonths(today, -plausibleMonths)) return reject("Окно подачи закрыто больше 24 месяцев назад.");
+    if (next && next.until !== null && next.until < next.from) return reject("Ожидаемое следующее окно: конец раньше начала.");
+    if (next && until && next.from < until) return reject("Ожидаемое следующее окно начинается раньше конца закрытого окна.");
+    if (next && until && next.from > addMonths(until, plausibleMonths)) return reject("Ожидаемое следующее окно начинается позже чем через 24 месяца после закрытого.");
+    if (until && until < today && next && expectedEnd(next) < today) return reject("Окно подачи и ожидаемое следующее окно уже прошли.");
     const program = programKey(item.program);
     const same = (row: KnownOpportunity) => row.period === item.period && (row.programKey === program || overlap(row.fingerprints, fingerprints));
     const refused = (row: KnownOpportunity) => row.declinedForever === true && row.programKey === program;
@@ -77,20 +86,27 @@ export function applyOpportunityVerdict(proposal: OpportunityProposal, ruling: O
     return { proposal: { ...proposal, state: "rejected_by_verifier", verdict: ruling, reason }, opportunity: null };
   }
   const { continues: _continues, ...submitted } = proposal.opportunity;
+  // «Announced» is the verifier's word with the announcement's link on an allowed domain; the researcher's is never taken.
+  const announcement = ruling.nextWindowAnnounced && allowedSourceUrl(ruling.nextWindowAnnounced.url, domains) ? canonicalUrl(ruling.nextWindowAnnounced.url) : null;
+  const nextWindow = submitted.nextWindow ? { ...submitted.nextWindow, estimated: announcement === null } : null;
   return {
     proposal: { ...proposal, state: "verified", verdict: ruling, reason: null, opportunityId: newId },
-    opportunity: { ...submitted, id: newId, programKey: proposal.programKey, fingerprints: proposal.fingerprints, previous: proposal.previous,
-      state: "verified", snoozedUntil: null, dismissal: null, filedOn: null, checklist: submitted.documents.map(() => false), pushed: null, decisions: [],
+    opportunity: { ...submitted, nextWindow, nextWindowSource: nextWindow ? announcement : null, filedFor: null, id: newId, programKey: proposal.programKey, fingerprints: proposal.fingerprints, previous: proposal.previous,
+      state: "verified", snoozedUntil: null, dismissal: null, filedOn: null,
+      missingConditions: ruling.conditionsComplete === false ? ruling.missingConditions?.length ? ruling.missingConditions : ["проверяющий не назвал, какие"] : [],
+      checklist: submitted.documents.map(() => false), pushed: null, decisions: [],
       version: 1, createdAt: now, updatedAt: now },
   };
 }
 
 export type OpportunityPlace = "queue" | "in_progress" | "missed" | "decided";
 
-/** Where the owner sees it today: a passed window not filed is «missed»; a snooze past its day is back in the queue. */
-export function opportunityPlace(row: Pick<Opportunity, "state" | "snoozedUntil" | "window">, today: string): OpportunityPlace {
+/** Where the owner sees it today: a passed window not filed is «missed» — until 30 days before the expected next window,
+ * when it returns to recheck (`superseded` — a newer opportunity of the programme is already found: it stays missed); a
+ * snooze past its day is back in the queue. */
+export function opportunityPlace(row: Pick<Opportunity, "state" | "snoozedUntil" | "window" | "nextWindow">, today: string, superseded = false): OpportunityPlace {
   if (row.state === "filed" || row.state === "dismissed") return "decided";
-  if (row.window.until !== null && row.window.until < today) return "missed";
+  if (row.window.until !== null && row.window.until < today && (superseded || !recheckDue(row, today))) return "missed";
   if (row.state === "in_progress") return "in_progress";
   if (row.state === "snoozed" && (row.snoozedUntil === null || row.snoozedUntil > today)) return "decided";
   return "queue";
@@ -100,8 +116,9 @@ export type OpportunityAction = "take" | "dismiss" | "snooze" | "filed" | "reope
 export const opportunityActionLabels: Record<OpportunityAction, string> = { take: "Беру в работу", dismiss: "Не подходит", snooze: "Отложить",
   filed: "Подано", reopen: "Вернуть в очередь" };
 
-export function opportunityActions(row: Pick<Opportunity, "state" | "snoozedUntil" | "window">, today: string): OpportunityAction[] {
-  switch (opportunityPlace(row, today)) {
+export function opportunityActions(row: Pick<Opportunity, "state" | "snoozedUntil" | "window" | "nextWindow">, today: string, superseded = false):
+  OpportunityAction[] {
+  switch (opportunityPlace(row, today, superseded)) {
     case "queue": return ["take", "dismiss", "snooze"];
     case "in_progress": return ["filed", "dismiss"];
     // Taken in work, it may still be marked filed after the window (with its day).
@@ -118,12 +135,13 @@ const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T
 export const sameWindow = (a: Opportunity["window"] | null, b: Opportunity["window"]) => a !== null && a.from === b.from && a.until === b.until;
 
 /** Urgent: in the queue or in work, no condition unmet, not pushed for this window, and the window opens within
- * `openingDays` or closes within `urgentDays`. */
-export function urgentOpportunity(row: Opportunity, match: ConditionStatus, today: string, settings: { urgentDays: number; openingDays: number }):
-  "opens" | "closes" | null {
-  const place = opportunityPlace(row, today);
-  if ((place !== "queue" && place !== "in_progress") || match === "unmet" || sameWindow(row.pushed, row.window)) return null;
-  const { from, until } = row.window;
+ * `openingDays` or closes within `urgentDays`. The window is the current one: the expected next while it is due (R3). */
+export function urgentOpportunity(row: Opportunity, match: ConditionStatus, today: string, settings: { urgentDays: number; openingDays: number },
+  superseded = false): "opens" | "closes" | null {
+  const place = opportunityPlace(row, today, superseded);
+  const window = currentWindow(row, today);
+  if ((place !== "queue" && place !== "in_progress") || match === "unmet" || sameWindow(row.pushed, window)) return null;
+  const { from, until } = window;
   if (from !== null && from > today) return daysBetween(today, from) <= settings.openingDays ? "opens" : null;
   if (until !== null) return daysBetween(today, until) <= settings.urgentDays ? "closes" : null;
   return null;

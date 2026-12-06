@@ -2,6 +2,7 @@ import type { PrForms } from "./pr-forms.ts";
 import { en, type MessageKey } from "../../core/i18n/dictionary.ts";
 import { ago } from "../../core/i18n/time.ts";
 import type { PrAction } from "../../core/pulls/actions.ts";
+import { branchDeletionProblem, deleteBranchLimitation, updateBranchOffered } from "../../core/pulls/capabilities.ts";
 import { splitTimeline } from "../../core/pulls/detail.ts";
 import { mergeLines, type MergeLine, type Sense } from "../../core/pulls/merge-blockers.ts";
 import { useLanguage, useT } from "../i18n/use-t.tsx";
@@ -44,6 +45,10 @@ export function PrOverview({view, forms, form, act, ask, onTab}: {view: PrView; 
   // The forge's methods may change on a reload: the chosen one stays while the forge still offers it.
   const method = view.mergeMethods.includes(forms.method) ? forms.method : view.mergeMethods[0] ?? "merge";
   const open = detail.state === "OPEN";
+  // What the chosen options may be: auto-merge and branch removal each depend on the forge, the branch and each other.
+  const when = can.autoMerge ? forms.when : "now";
+  const removal = limitations.deleteBranch ?? deleteBranchLimitation(detail.forge, when) ?? (branchDeletionProblem(detail.forge, detail) ? t("pr.delete-branch-no") : null);
+  const deleteBranch = forms.deleteBranch && !removal;
   const {description: body, discussion} = splitTimeline(detail);
   const lines = mergeLines(detail);
   const waiting = lines.filter(line => line.sense !== "ok");
@@ -112,8 +117,22 @@ export function PrOverview({view, forms, form, act, ask, onTab}: {view: PrView; 
           <div className="git-pr-form-row">
             <select className="g-inp" aria-label={t("pr.method")} value={method} onChange={event => form({method: event.target.value as typeof method})}>
               {view.mergeMethods.map(name => <option key={name} value={name}>{t(methods[name])}</option>)}</select>
-            <button type="button" className="g-btn" onClick={() => act({kind: "merge", method}, t(methods[method]))}>{t("pr.merge-button")}</button>
+            <select className="g-inp" aria-label={t("pr.when")} value={when} title={limitations.autoMerge} onChange={event => form({when: event.target.value as typeof when})}>
+              <option value="now">{t("pr.when.now")}</option>
+              <option value="checks" disabled={!can.autoMerge}>{t("pr.when.checks")}</option></select>
           </div>
+          <label className="git-review-check" title={removal ?? undefined}>
+            <input type="checkbox" checked={deleteBranch} disabled={!!removal} onChange={event => form({deleteBranch: event.target.checked})}/>{t("pr.delete-branch")}</label>
+          {removal && <p className="g-muted">{removal}</p>}
+          <div className="git-pr-form-row">
+            <button type="button" className="g-btn" onClick={() => act({kind: "merge", method, ...(when === "checks" ? {when} : {}), ...(deleteBranch ? {deleteBranch} : {})},
+              t(methods[method]) + (when === "checks" ? " · " + t("pr.when.checks") : ""))}>{t(when === "checks" ? "pr.auto-button" : "pr.merge-button")}</button>
+            {detail.autoMerge && can.autoMerge && <button type="button" className="g-btn ghost" onClick={() => act({kind: "cancelAutoMerge"}, t("pr.cancel-auto"))}>{t("pr.cancel-auto")}</button>}
+          </div>
+          {detail.autoMerge && <p className="g-muted">{t("pr.auto-waiting")}</p>}
+          {updateBranchOffered(detail.forge, detail) && (can.updateBranch
+            ? <button type="button" className="g-btn ghost" onClick={() => act({kind: "updateBranch"}, t("pr.update-branch"))}>{t("pr.update-branch")}</button>
+            : <span className="g-muted" title={limitations.updateBranch}>{t("pr.update-unsupported")}</span>)}
           {waiting.length > 0 && <p className="g-muted">{t("pr.merge-when", {what: waiting.map(line => t(("pr.w." + line.key) as MessageKey)).join(t("pr.and"))})}</p>}
         </> : <p className="g-muted">{t("pr.merge-no")}</p>}
         {(failing || unresolved) && <button type="button" className="g-btn pri git-pr-fix" onClick={ask}><Icon name="Bot" small/>{t("pr.fix-all")}</button>}

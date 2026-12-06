@@ -1,6 +1,6 @@
 // Seeded random synthetic profiles without manual invoices, built only through what 3e82031c already had: the
 // calculated RPC answers of such a profile must stay byte for byte (`calculation-equality.test.ts`). The same file
-// captured the fixture with the code of 3e82031c.
+// captured the fixture with the code of the base (3e82031c first, b38d3f11 after the merge).
 import type { TestContext } from "node:test";
 import { setup } from "../server/fixture.ts";
 import { legacyArchive, seedInvoices, type SeedInvoices } from "./legacy-seed.ts";

@@ -38,7 +38,9 @@ const unique = (current: CommitSummary[], next: CommitSummary[]) => {
  * The graph of all refs (or of HEAD's history only) with the working tree's changes on top, a search in the loaded
  * commits, and beside it the chosen commit: its facts, files and the chosen file's diff.
  */
-export function HistoryPanel({api, copyId, graph = true}: {api: HistoryApi; copyId: string; graph?: boolean}) {
+export function HistoryPanel({api, copyId, graph = true, onOpenCode}: {api: HistoryApi; copyId: string; graph?: boolean;
+  /** Opens the copy's Code, where a stopped cherry-pick or revert is finished. */
+  onOpenCode?(): void}) {
   const t = useT();
   const {language} = useLanguage();
   const [page, setPage] = useState<HistoryPage>();
@@ -173,7 +175,7 @@ export function HistoryPanel({api, copyId, graph = true}: {api: HistoryApi; copy
           {loading ? t("common.loading") : t("hs.older")}</button>}
         {error && <div className="g-banner bad" role="alert">{error}</div>}
       </section>
-      {selected && <ChangeView key={selected} api={api} copyId={copyId} hash={selected === "working" ? null : selected} uncommitted={page.uncommitted}/>}
+      {selected && <ChangeView key={selected} api={api} copyId={copyId} hash={selected === "working" ? null : selected} uncommitted={page.uncommitted} onOpenCode={onOpenCode} onChanged={reloadSoon}/>}
     </div>}
   </section>;
 }

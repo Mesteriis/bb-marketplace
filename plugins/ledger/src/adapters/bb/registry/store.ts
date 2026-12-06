@@ -9,6 +9,7 @@ import {
 import { isTimeZone } from "../../../core/time/time-zone.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "./migration.ts";
+import { journalFieldsTable, registryJournalBodies } from "./journal-privacy.ts";
 
 type Page = { after?: number; limit?: number };
 type SettlementRecord = Extract<RegistryRecord, { kind: "settlement" }>;
@@ -16,6 +17,13 @@ const digest = (content: Uint8Array) => createHash("sha256").update(content).dig
 const decode = (body: unknown) => registryRecord.parse(JSON.parse(String(body)));
 
 export function createRegistryStore(db: ImportDatabase) {
+  /** The personal fields an entry changed (their values are not kept). */
+  function personalChanges(sequence: number) {
+    const exists = db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='${journalFieldsTable}'`).get();
+    const row = exists ? db.prepare(`SELECT fields FROM ${journalFieldsTable} WHERE sequence=?`).get(sequence) : undefined;
+    return row ? { changedPersonal: JSON.parse(String(row.fields)) as string[] } : {};
+  }
+
   function find(kind: RecordKind, id: string) {
     const row = db.prepare("SELECT body FROM ledger_registry_records WHERE kind=? AND id=?").get(kind, id);
     return row && decode(row.body);
@@ -65,10 +73,15 @@ export function createRegistryStore(db: ImportDatabase) {
     }
   }
 
+  /** Who changed what: the records without their personal values; the names of the personal fields changed apart. */
   function journal(actor: Actor, action: JournalEntry["action"], after: RegistryRecord, before: RegistryRecord | null) {
+    const kept = registryJournalBodies(after.kind, before, after);
     db.prepare(`INSERT INTO ledger_registry_journal (actor_id, at, kind, record_id, action, before_body, after_body)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(actor.id, new Date().toISOString(), after.kind, after.id, action,
-      before === null ? null : JSON.stringify(before), JSON.stringify(after));
+      kept.before === null ? null : JSON.stringify(kept.before), JSON.stringify(kept.after));
+    if (kept.changed.length) {
+      db.prepare(`INSERT INTO ${journalFieldsTable} (sequence, fields) SELECT max(sequence), ? FROM ledger_registry_journal`).run(JSON.stringify(kept.changed));
+    }
   }
 
   function findRate(contractId: string, projectId: string, startsOn: string, endsBefore: string | null) {
@@ -374,6 +387,7 @@ export function createRegistryStore(db: ImportDatabase) {
         sequence: Number(row.sequence), actorId: String(row.actor_id), at: String(row.at),
         kind: row.kind as RecordKind, recordId: String(row.record_id), action: row.action as JournalEntry["action"],
         before: row.before_body === null ? null : decode(row.before_body), after: decode(row.after_body),
+        ...personalChanges(Number(row.sequence)),
       }));
     },
   };

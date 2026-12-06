@@ -1,0 +1,67 @@
+// Spain's taxes counted once per data version and day for every reader: every obligation in view (model 130 of the
+// target year and the year before, 303 of today's quarter and the four before, 100 of the last three years), every tax
+// payment (the AEAT archive, the bank's «Pago de impuestos», the owner's word) and their one distribution. «Обзор», the
+// budget of any month and the forecast take rows from this result; none counts its own.
+import { annualObligation, taxDues, type TaxDue, type TaxObligationView } from "../../../core/budget/mandatory.ts";
+import { advanceObligations, archiveTaxPayments, romanQuarter, targetYear, taxDebits, yearTaxTarget } from "../../../core/cashflow/tax.ts";
+import type { CashflowInput } from "../../../core/cashflow/view.ts";
+import { openVatLine, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
+import { filingDeadline, periodFor } from "../../../core/tax-forecast/calendar.ts";
+import { settleTaxObligations, type TaxLink, type TaxSettlement } from "../../../core/taxes/settlement.ts";
+
+export type TaxStateDeps = {
+  /** Model 303 of today's quarter and the earlier ones with something to pay. */
+  vatQuarters?(input: CashflowInput): OpenVat[];
+  /** Model 100 of a year: to pay (positive) or back; `null` — not counted. */
+  annual?(year: number, known: { input: CashflowInput; target: ReturnType<typeof yearTaxTarget> }): Promise<string | null>;
+  /** The owner's word on obligations that «требуют сверки». */
+  taxLinks?(): readonly TaxLink[];
+};
+export type TaxState = {
+  settlement: TaxSettlement; obligations: TaxObligationView[];
+  /** The budget's tax rows, every month's: a reader picks its own. */
+  dues: TaxDue[];
+  /** «Налоги» on «Обзор»: model 303 as settled; `null` — nothing of it to show. */
+  vatLine: { minor: string | null; label: string } | null;
+  notes: string[];
+};
+
+const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promise<TaxState> {
+  const notes: string[] = [];
+  const target = targetYear(input.today);
+  const plain = { today: input.today, operations: input.operations, subscriptions: new Map(input.subscriptions.map(row => [row.id, row])),
+    archivePayments: input.archivePayments, archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions,
+    advanceRates: input.advanceRates };
+  const obligations: TaxObligationView[] = advanceObligations(plain).map(row => ({ ...row, note: null,
+    labels: [`Модель 130 · ${romanQuarter[row.quarter! - 1]} квартал${row.year === target ? "" : ` ${row.year}`}`] }));
+  const open = deps.vatQuarters?.(input) ?? [];
+  for (const row of open) {
+    if (!row.minor || row.minor === "0") continue;
+    const opensOn = filingDeadline(periodFor(row.year, row.quarter * 3, "quarterly"), "quarterly").opensOn ?? row.dueOn;
+    obligations.push({ key: `303:${row.year}:${row.quarter}`, model: "303", year: row.year, quarter: row.quarter, filed: row.filed, note: row.label,
+      labels: [`Модель 303 · ${romanQuarter[row.quarter - 1]} квартал${row.current ? "" : ` ${row.year}`}`],
+      instalments: [{ opensOn, dueOn: row.dueOn, minor: row.minor }] });
+  }
+  if (deps.annual) {
+    const known = { input, target: yearTaxTarget(plain) };
+    const today = Number(input.today.slice(0, 4));
+    for (const year of [today - 2, today - 1, today]) {
+      try {
+        const own = annualObligation(year, await deps.annual(year, known));
+        if (own) obligations.push(own);
+      } catch (error) {
+        notes.push(`Модель 100 за ${year} не посчитана: ${message(error)}`);
+      }
+    }
+  }
+  const settlement = settleTaxObligations({ obligations, archive: archiveTaxPayments(input.archivePayments), bank: taxDebits(input.operations),
+    links: deps.taxLinks?.() ?? [] });
+  // «Налоги» on «Обзор»: what is left of each 303 not paid; today's quarter alone is exactly its own line, as before.
+  const vatLine = deps.vatQuarters ? openVatLine(open.map(row => {
+    const own = settlement.obligations.find(item => item.key === `303:${row.year}:${row.quarter}`);
+    return own ? { ...row, minor: own.leftMinor, status: own.status } : row;
+  })) : null;
+  return { settlement, obligations, dues: taxDues(obligations, settlement), vatLine, notes };
+}

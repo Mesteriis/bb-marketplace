@@ -6,10 +6,11 @@ import { balanceSummary, type StoredBalance } from "../../../core/accounts/balan
 import type { BudgetMonthView } from "../../../core/budget/contract.ts";
 import { budgetCurrency, shiftMonth, type BudgetOperation } from "../../../core/budget/flows.ts";
 import { limitsIn, proposeLimits, uncategorizedShare, versionFor, type LimitVersion } from "../../../core/budget/limits.ts";
-import {
+import { inRegionCurrency, regionCurrency,
   mandatoryByDefault, mandatoryMonth, mandatoryRefs, type CreditDebt, type RecurringPayment, type TaxDue,
 } from "../../../core/budget/mandatory.ts";
 import { budgetMonth } from "../../../core/budget/month.ts";
+import { sumInCurrency } from "../../../core/money.ts";
 import type { Category } from "../../../core/personal/categories.ts";
 import type { PersonalOperation } from "../../../core/personal/contract.ts";
 import { regionOf, type Region } from "../../../core/personal/summary.ts";
@@ -129,7 +130,8 @@ export function createBudget(deps: BudgetDeps) {
       const { categories, payments } = await facts();
       const mandatory = mandatoryMonth({ month, today, categories, recurring: payments, taxes: [], credits: [] });
       const base = (region: Region) => {
-        const mandatoryMinor = mandatory[region].rows.reduce((sum, row) => row.kind === "recurring" && row.minor !== null ? sum + BigInt(row.minor) : sum, 0n);
+        const mandatoryMinor = sumInCurrency(mandatory[region].rows.filter(inRegionCurrency(region)).filter(row => row.kind === "recurring"),
+          regionCurrency[region]);
         let budgetMinor = 0n;
         for (const [, limit] of limitsIn(store.limits(), region, month)) budgetMinor += BigInt(limit.minor);
         return mandatoryMinor || budgetMinor ? { mandatoryMinor: mandatoryMinor.toString(), budgetMinor: budgetMinor.toString() } : null;

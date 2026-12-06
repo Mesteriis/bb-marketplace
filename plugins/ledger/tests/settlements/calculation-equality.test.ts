@@ -5,14 +5,15 @@ import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { postSettlements } from "../../src/adapters/bb/settlements/register.ts";
 import { randomProfile } from "./random-set.ts";
 
-// The calculated RPC answers of 3e82031c on seeded random synthetic profiles without manual invoices, captured with
-// that commit's code (tests/settlements/random-set.ts). K1 keeps them byte for byte, except the changes the design
+// The calculated RPC answers of the base K1 is merged onto — main at b38d3f11, the installed version's audit fixes — on
+// seeded random synthetic profiles without manual invoices, captured with that commit's code
+// (tests/settlements/random-set.ts; first captured with 3e82031c). K1 keeps them byte for byte, except the changes the design
 // names (docs/specs/2026-12-05-accounting-core-design.md, п. 4), and only these:
 // - `forecast.view`: Spain's expected invoice receipts (`sources.income`, `incomeMinor`, `incomeMissing`) and the balances
 //   they drive (`startMinor`, `endMinor`, `negative`, `belowCushion`, `firstDip`, `incomeGap`);
 // - `cashflow.view`: the new envelope «Ожидаемые поступления по счетам» (`receivable`).
 // Every profile has its register posted first (invoices issued in Ledger and carried over, bank payments).
-const expected = JSON.parse(readFileSync(new URL("./fixtures/answers-3e82031c.json", import.meta.url), "utf8")) as
+const expected = JSON.parse(readFileSync(new URL("./fixtures/answers-b38d3f11.json", import.meta.url), "utf8")) as
   Record<string, Record<string, string>>;
 
 /** Spain's income and the balances it drives; everything else of the forecast must stay. */
@@ -37,9 +38,9 @@ function withoutReceivable(answer: string) {
 }
 
 for (const seed of Object.keys(expected)) {
-  test(`расчётные RPC на случайном наборе ${seed} без ручных счетов — побайтно как в 3e82031c, кроме ожидаемых поступлений`, async t => {
+  test(`расчётные RPC на случайном наборе ${seed} без ручных счетов — побайтно как в b38d3f11, кроме ожидаемых поступлений`, async t => {
     const { answers, bb, call } = await randomProfile(t, Number(seed));
-    // The data as 3e82031c left it, posted to the settlements register as the plugin does on start.
+    // The data as the base left it, posted to the settlements register as the plugin does on start.
     const posted = postSettlements(bb.storage.database() as unknown as ImportDatabase, "2026-12-05T10:00:00.000Z");
     assert.ok(posted > 0, "регистр проведён");
     assert.equal((await call("settlements.check")).ok, true);

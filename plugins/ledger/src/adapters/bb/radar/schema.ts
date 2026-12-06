@@ -5,6 +5,7 @@ import { defaultRadarSettings, radarRun, radarSettings } from "../../../core/rad
 import { finding, proposal } from "../../../core/radar/model.ts";
 import { opportunity, opportunityProposal } from "../../../core/radar/opportunity.ts";
 import { readQuestionnaire } from "../../../core/radar/questionnaire.ts";
+import { keptOwnerDomains } from "../../../core/radar/sources.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
 
@@ -66,7 +67,10 @@ export function verifyRadarRows(db: ImportDatabase) {
   for (const row of db.prepare(`SELECT id, body FROM main.${radarSettingsTable}`).all()) {
     const { projectId: _projectId, ...defaults } = defaultRadarSettings;
     const body = parseJson(row.body);
-    requireIntegrity(row.id === 1 && radarSettings.safeParse(body && typeof body === "object" ? { ...defaults, ...body } : body).success);
+    // Domains a stricter check no longer takes are dropped on reading, not a broken copy (R3).
+    const domains = body && typeof body === "object" && Array.isArray((body as { domains?: unknown }).domains)
+      ? { domains: keptOwnerDomains((body as { domains: unknown[] }).domains) } : {};
+    requireIntegrity(row.id === 1 && radarSettings.safeParse(body && typeof body === "object" ? { ...defaults, ...body, ...domains } : body).success);
   }
   for (const row of db.prepare(`SELECT id, body FROM main.${radarOpportunitiesTable}`).all()) {
     requireIntegrity(opportunity.safeParse(parseJson(row.body)).data?.id === row.id);

@@ -6,6 +6,8 @@ import { registerIrpf } from "../irpf/rpc.ts";
 import { createIrpf } from "../irpf/service.ts";
 import { openIrpfStore } from "../irpf/store.ts";
 import { openFamilyStore } from "../irpf/family.ts";
+import { openClosedYears } from "../irpf/closed-years.ts";
+import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import { openSpainTaxStore } from "../spain-tax/store.ts";
 import { openExpenseMarks } from "../expenses/marks.ts";
@@ -28,7 +30,9 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
       return key => read.view(key).compensation;
     },
     residence, spainTax: deps.spainTax, cashflow: { ...deps, compensations: () => [] },
-    foreignWork: (actor, year) => russia.foreignWork(actor, year), family: openFamilyStore(deps.db) });
+    foreignWork: (actor, year) => russia.foreignWork(actor, year), family: openFamilyStore(deps.db), closedYears: openClosedYears(deps.db) });
+  // Years closed before their inputs were kept: fixed now, with what the data says at this start (said in the release notes).
+  registryTransaction(deps.db, () => irpf.fixClosedInputs());
   registerIrpf(bb, irpf, resolveActor);
   deps.spainTax.useTargetExtras(irpf.targetExtras);
   return irpf;

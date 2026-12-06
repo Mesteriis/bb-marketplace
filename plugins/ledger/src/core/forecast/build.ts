@@ -3,7 +3,7 @@
 // spending. Only the region's own currency counts; a receipt with no source is «нет данных», never 0.
 import { flowOf, shiftMonth, type BudgetOperation } from "../budget/flows.ts";
 import { limitsIn, type LimitVersion } from "../budget/limits.ts";
-import type { MandatoryRegion } from "../budget/mandatory.ts";
+import { inRegionCurrency, type MandatoryRegion } from "../budget/mandatory.ts";
 import type { Category } from "../personal/categories.ts";
 import type { ForecastMonthInput, ForecastSource, ForecastTerm, Region } from "./forecast.ts";
 
@@ -132,7 +132,8 @@ export function forecastMonths(input: {
       income = termOf(sources);
     }
     const rows = input.mandatory.get(month)?.rows ?? [];
-    const due = rows.filter(row => row.minor !== null && (row.status === "expected" || row.status === "overdue"));
+    // The region's currency only: a mandatory payment in another currency never enters this region's balance.
+    const due = rows.filter(inRegionCurrency(region)).filter(row => row.minor !== null && (row.status === "expected" || row.status === "overdue" || row.status === "review"));
     const line = (row: (typeof rows)[number]) => ({ label: row.date ? `${row.title} · ${row.date.split("-").reverse().join(".")}` : row.title, minor: row.minor! });
     const mandatory = termOf(due.filter(row => row.kind === "recurring").map(line));
     const taxRows = due.filter(row => row.kind === "tax");

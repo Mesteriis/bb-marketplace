@@ -81,6 +81,7 @@ function BoundHead({copy, client, onFiles}: {copy: Copy; client: Client; onFiles
   // A network origin goes through the account the copy is linked to (CI/CD tab), after the server's preview.
   const sync = useMemo<AccountSync>(() => ({
     target: async () => { const result = await client.call("repositoryLink", {copyId: copy.id}); return result.ok ? result.target : failed(result); },
+    forge: async accountId => { const result = await client.call("accounts"); return result.ok ? result.items.find(row => row.id === accountId)?.kind ?? null : failed(result); },
     prepare: async (target, action) => { const result = await client.call("prepare", {...target, action}); return result.ok ? result.value : failed(result); },
     publish: async previewId => { const result = await client.call("publish", {previewId}); return result.ok ? result.value : failed(result); },
   }), [client, copy.id]);

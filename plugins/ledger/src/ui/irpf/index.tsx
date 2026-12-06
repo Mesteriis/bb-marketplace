@@ -8,6 +8,7 @@ import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
 import { YearSwitcher } from "../kit/year-switcher.tsx";
 import { AnnualBlock } from "./annual.tsx";
+import type { RadarDeductionLine } from "./model.ts";
 import type { FilingActions } from "./filing.tsx";
 import { AssetsBlock } from "./assets.tsx";
 import { DeductionsBlock } from "./deductions.tsx";
@@ -31,12 +32,17 @@ export interface IrpfScreenProps extends FilingActions {
   /** Resolves to the warnings of closing the year (assets frozen in a conflict of versions). */
   saveSettings(settings: IrpfYearSettings): Promise<readonly string[]>;
   saveResidence(residence: TaxResidence): Promise<void>;
+  /** «Открыть год заново»: the preview of what changes, then the owner's confirmation with its token. */
+  previewReopen?(year: number): Promise<{ text: string; token: string }>;
+  reopenYear?(year: number, token: string): Promise<void>;
   /** «Россия и резидентство» of the year: НДФЛ by the payslips and ЭКОС for model 100. */
   russia: Data<RussiaYearView>;
   rules: Data<RulesView>;
   previewRule(rule: LowValueRuleInput): Promise<RulePreview>;
   saveRule(rule: LowValueRuleInput): Promise<void>;
   removeRule(id: string): Promise<void>;
+  /** The radar's deductions in work and waiting that the estimate does not count; shown only, never applied. */
+  radarDeductions?: Data<readonly RadarDeductionLine[]>;
 }
 
 const tabs = [

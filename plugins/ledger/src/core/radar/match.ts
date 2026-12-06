@@ -183,3 +183,9 @@ export function overallMatch(rows: readonly ConditionMatch[]): ConditionStatus {
   if (rows.some(row => row.status === "unmet")) return "unmet";
   return rows.some(row => row.status === "unknown") ? "unknown" : "met";
 }
+
+/** The whole match of an opportunity: with conditions the verifier said were left out it is never «met» (R3). */
+export function opportunityMatch(row: { missingConditions: readonly string[] }, rows: readonly ConditionMatch[]): ConditionStatus {
+  const whole = overallMatch(rows);
+  return whole === "met" && row.missingConditions.length ? "unknown" : whole;
+}

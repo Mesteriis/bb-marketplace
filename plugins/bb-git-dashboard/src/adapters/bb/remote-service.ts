@@ -4,9 +4,11 @@ import { z } from "zod";
 import { accountCheck, checkConnection } from "./connection.ts";
 import type { AccountCheck } from "../../core/connections/health.ts";
 import type { ConnectionInput } from "../../core/connection.ts";
-import { account, type CatalogPage } from "../../core/providers.ts";
+import { account, type CatalogPage, type Provider, type Repo } from "../../core/providers.ts";
 import { remoteRequest, type Preview, type RemoteOutcome } from "../../core/publication.ts";
-import { failureFor, type Copy } from "../../core/workspace.ts";
+import { CodedError, failureFor, type Copy } from "../../core/workspace.ts";
+import { newDraftTitle } from "../../core/pulls/draft-title.ts";
+import { createLimitation, reviewerProblem } from "../../core/pulls/capabilities.ts";
 import { provider } from "./provider.ts";
 import type { RepositorySection } from "../../core/repository-features.ts";
 import { repositoryFeatures } from "./repository-features.ts";
@@ -20,6 +22,20 @@ const catalogKey = (id: string, page: number) => "catalog/" + id + "/" + page;
 const remoteLog = "remote-operation/";
 const ttl = 5 * 60_000;
 type Target = {accountId:string; repoId:string};
+const pause = (ms:number) => new Promise<void>(resolve => setTimeout(resolve,ms));
+/**
+ * A pull request that has only just been created may not show its head yet (GitLab): it is read again, up to three more
+ * times, 500 ms apart, while that is empty. A head that differs is not waited for; the review request then refuses it.
+ */
+async function headShown(api:Pick<Provider,"pull">, repo:Repo, number:number) {
+  for (let attempt = 0; attempt <= 3; attempt++) {
+    const current = await api.pull(repo,number).catch(() => null);
+    if (current?.head.sha) return;
+    if (attempt < 3) await pause(500);
+  }
+}
+/** Reviewer names as asked, each once (user names do not differ by case). */
+const reviewerNames = (names: string[] | undefined) => (names ?? []).filter((name,index,all) => all.findIndex(other => other.toLowerCase() === name.toLowerCase()) === index);
 
 export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<Copy | undefined>,
   saveCopy: (hostId:string,root:string,identity:string, metadata?: Pick<Copy,"repository"|"repositoryName">) => Promise<Copy>,
@@ -229,6 +245,8 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
           if (!result.value.branch || !result.value.head) throw new Error("STALE_HEAD");
           snapshot = {branch:result.value.branch,head:result.value.head};
           lines.push(snapshot.head + " → refs/heads/" + snapshot.branch);
+          // A forced push says what it replaces: the confirmation is the owner's last look.
+          if (action.lease) lines.push("Force with lease: replaces refs/heads/" + snapshot.branch + " on the server only while it is still at " + action.lease + ".");
         }
       } else if (action.kind === "ciFile") {
         const copy = await loadCopy(action.copyId);
@@ -240,9 +258,18 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
       } else {
         const command = action.action;
         if (command.kind === "create") {
+          const reviewers = reviewerNames(command.reviewers);
+          const draftLimit = command.draft ? createLimitation(selected.kind,"draft") : null;
+          const reviewerLimit = reviewers.length ? createLimitation(selected.kind,"reviewers") : null;
+          if (draftLimit || reviewerLimit) throw new CodedError("PROVIDER_UNSUPPORTED",(draftLimit ?? reviewerLimit)!);
+          if (reviewerProblem(selected.kind,reviewers)) throw new CodedError("INVALID_INPUT","Azure DevOps requests a reviewer by identifier (a GUID), not by user name.");
           if (await api.branch(repo,command.head) !== command.expected) throw new Error("STALE_HEAD");
           base = await api.branch(repo,command.base);
-          lines.push(repo.path + ":" + command.head + " @ " + command.expected,repo.path + ":" + command.base + " @ " + base,command.title);
+          // The title as it goes out: a draft on Gitea or GitLab is marked in it.
+          const sent = command.draft && (selected.kind === "gitea" || selected.kind === "gitlab") ? newDraftTitle(selected.kind,command.title) : command.title;
+          lines.push(repo.path + ":" + command.head + " @ " + command.expected,repo.path + ":" + command.base + " @ " + base,sent);
+          if (command.draft) lines.push("Draft · yes");
+          if (reviewers.length) lines.push("Reviewers · " + reviewers.join(", "));
         } else {
           const candidate = await api.pull(repo,command.number);
           if (candidate.head.sha !== command.expected) throw new Error("STALE_HEAD");
@@ -285,7 +312,19 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
         try {
           if (action.kind === "pull") {
             const result = await latest.api.mutate(repo,action.action);
-            outcome = {...pending,status:result.outcome,pullNumber:result.number};
+            outcome = {...pending,status:result.outcome,pullNumber:result.number,...(result.note ? {summary:[...pending.summary,result.note]} : {})};
+            const command = action.action;
+            if (command.kind === "create" && result.outcome === "completed" && reviewerNames(command.reviewers).length) {
+              // The pull request exists from here on: a reviewer that cannot be requested is reported, it never undoes it.
+              const reviewers:{added:string[];failed:{name:string;code:string}[]} = {added:[],failed:[]};
+              await headShown(latest.api,repo,result.number);
+              for (const name of reviewerNames(command.reviewers)) {
+                try { await latest.api.mutate(repo,{kind:"review",number:result.number,expected:command.expected,reviewer:name}); reviewers.added.push(name); }
+                catch (error) { reviewers.failed.push({name,code:failureFor(error,"PROVIDER_UNAVAILABLE").code}); }
+              }
+              outcome = {...outcome,reviewers,summary:[...pending.summary,...reviewers.failed.map(row => "Reviewer not added · " + row.name + " · " + row.code)],
+                ...(reviewers.failed.length ? {code:"OUTCOME_PARTIAL"} : {})};
+            }
           } else if (action.kind === "ciFile") {
             const result = await publishCiFile(latest.api,repo,action,record.base!);
             // RPC answers carry no undefined values: absent fields are left out.
@@ -301,6 +340,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
             if (!copy) throw new Error("NOT_FOUND");
             const exchange = action.kind === "fetch" ? {kind:"fetch" as const} : {
               kind:"push" as const, expected:record.snapshot!.head, branch:record.snapshot!.branch,
+              ...(action.kind === "push" && action.lease ? {lease:action.lease} : {}),
             };
             const result = await host.call("exchangeHttps",{root:copy.root,identity:copy.identity,clone:repo.clone,username:latest.selected.username,action:exchange},{hostId:copy.hostId});
             if (!result.ok) throw new Error(result.code);

@@ -47,3 +47,7 @@
   font-size: var(--ledger-text-secondary, 12px); color: var(--ledger-muted, inherit);
 }
 .ledger-radar .ledger-radar-switch { display: flex; align-items: center; gap: var(--ledger-space-2, 8px); overflow-wrap: anywhere; }
+
+/* The owner's own source domains: the name and what it lets in, the remove action beside it. */
+.ledger-radar .ledger-radar-domains { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ledger-space-2, 8px); }
+.ledger-radar .ledger-radar-domains li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }

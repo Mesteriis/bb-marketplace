@@ -52,6 +52,14 @@ export const deductionsView = z.strictObject({
   rows: deductionRow.array(), depreciation: depreciationRow.array(),
   expensesMinor: signedMinor, depreciationMinor: unsignedMinor, totalMinor: signedMinor,
   issues: z.string().array(), assumptions: z.string().array(),
+  /**
+   * Quarters whose 130 is filed keep the rows they were filed with; what appeared or changed later for them is listed here,
+   * never applied (a correction in a later period or a complementaria is the owner's decision). Absent — no filed quarter.
+   */
+  afterFiling: z.strictObject({ quarter, id: z.string(), date: day, title: z.string(), filedMinor: signedMinor.nullable(),
+    nowMinor: signedMinor.nullable(), differenceMinor: signedMinor,
+    /** The quarter was filed before this version and fixed at the update: whether the row was in the filed form is unknown. */
+    unknown: z.literal(true).optional() }).array().optional(),
 });
 export type DeductionsView = z.output<typeof deductionsView>;
 
@@ -176,4 +184,9 @@ export const irpfRpcSchemas = {
   "irpf.saveFamily": { input: familyStatus, output: z.strictObject({ family: familyStatus, changed: z.boolean() }) },
   /** The year's filing; refused for a closed year, a year with a filed 100, or where joint is not open. */
   "irpf.saveFiling": { input: z.strictObject({ year, filing: filingKind }), output: z.strictObject({ year, filing: filingKind, changed: z.boolean() }) },
+  /** What «открыть год заново» changes: model 100 as fixed at the closing and as today's data count it; nothing is written. */
+  "irpf.previewReopen": { input: z.strictObject({ year }), output: z.strictObject({ year, beforeMinor: z.string().nullable(),
+    afterMinor: z.string().nullable(), text: z.string(), token: z.hash("sha256") }) },
+  /** Opens a closed year with the preview's token; refused while its model 100 is filed in the AEAT archive. */
+  "irpf.reopenYear": { input: z.strictObject({ year, confirmation: z.hash("sha256") }), output: z.strictObject({ year, reopened: z.boolean() }) },
 } as const;

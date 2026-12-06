@@ -69,7 +69,7 @@ export const sourceDay = formatDay;
 
 const stateText: Record<TaxTarget["quarters"][number]["state"], string> = {
   before_start: "До начала деятельности", nothing: "Ничего не начислено", accruing: "Начисляется", due: "К уплате",
-  overdue: "Не внесено, срок прошёл", paid: "Уплачено", probable: "Вероятно уплачено — подтвердите: внесите декларацию в архив AEAT",
+  overdue: "Не внесено, срок прошёл", paid: "Уплачено", review: "Требует сверки — выберите платёж в «Бюджете» или внесите декларацию в архив AEAT",
   upcoming: "Впереди",
 };
 

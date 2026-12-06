@@ -1,6 +1,7 @@
 import type { PrAction } from "../../core/pulls/actions.ts";
 import { useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
+import { RiskChips } from "../diff-risks.tsx";
 import { FileDiff, type DraftComment } from "./diff-view.tsx";
 import type { PrDetailView, PrFileView, PrView } from "./review-api.ts";
 
@@ -47,6 +48,7 @@ export function PrFiles({view, files, split, wrap, drafts, onSplit, onWrap, act,
             const slash = file.path.lastIndexOf("/");
             return <button key={file.path} type="button" title={file.path} onClick={() => showFile(file.path)}>
               <span className="git-changes-path">{slash >= 0 && <span className="g-muted">{file.path.slice(0, slash + 1)}</span>}{file.path.slice(slash + 1)}</span>
+              <RiskChips path={file.path} patch={file.patch}/>
               {waiting > 0 && <span className="g-chip warn" aria-label={t("pr.open-threads", {n: waiting})}>{waiting}</span>}
               <span className="g-num"><span className="g-good">+{file.additions}</span> <span className="g-bad">−{file.deletions}</span></span>
             </button>;

@@ -5,8 +5,9 @@ import { cashflowView, type CashflowInput } from "../../../core/cashflow/view.ts
 import type { Actor } from "../../../core/registry/model.ts";
 import { dataVersion } from "../data-version.ts";
 import { cashflowInput, type CashflowSourceDeps } from "./source.ts";
+import { taxState, type TaxState } from "./tax-state.ts";
 
-export type CashflowState = { input: CashflowInput; vat: { minor: string | null; label: string } | null; view: CashflowView };
+export type CashflowState = { input: CashflowInput; vat: { minor: string | null; label: string } | null; view: CashflowView; taxes: TaxState };
 
 /**
  * The cashflow counted once per data version and day, shared by «Обзор» and the tax deadlines of «Бюджет»: requests
@@ -20,8 +21,11 @@ export function cashflowState(deps: CashflowSourceDeps) {
     const entry = { stamp, value: (async () => {
       const raw = await cashflowInput(deps);
       const input = deps.targetExtras ? { ...raw, ...await deps.targetExtras(raw) } : raw;
-      const vat = deps.vatLine?.(input) ?? null;
-      return { input, vat, view: cashflowView(input.vat || !deps.vatLine ? input : { ...input, vatLine: vat }) };
+      // One distribution of every tax payment over every obligation: «Обзор», the budget and the forecast read it.
+      const taxes = await taxState(input, deps);
+      const vat = deps.vatQuarters ? taxes.vatLine : deps.vatLine?.(input) ?? null;
+      const settled = { ...input, taxSettlement: taxes.settlement };
+      return { input, vat, taxes, view: cashflowView(input.vat || (!deps.vatLine && !deps.vatQuarters) ? settled : { ...settled, vatLine: vat }) };
     })() };
     // Valid for the version it started on only: the accounts are read before the first read labels and syncs them, so a
     // read that wrote anything is counted again by the next request.

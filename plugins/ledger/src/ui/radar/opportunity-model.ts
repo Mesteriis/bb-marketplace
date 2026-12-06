@@ -1,6 +1,7 @@
 // Words of the opportunities and the profile of «Фискальный радар» (R2).
 import type { AgentProfileView, OpportunityView } from "../../core/radar/opportunity-contract.ts";
 import type { Opportunity, OpportunityKind, OpportunityTopic } from "../../core/radar/opportunity.ts";
+import { expectedWindowText } from "../../core/radar/opportunity-window.ts";
 import { ccaaLabels, type Ccaa, type Questionnaire } from "../../core/radar/questionnaire.ts";
 import { formatDay } from "../kit/dates.ts";
 
@@ -38,9 +39,10 @@ export const matchSummary = { met: "Все условия выполнены п�
 export const placeText = { queue: "в очереди", in_progress: "в работе", missed: "срок прошёл", decided: "решено" } as const;
 export const stateText = { verified: "в очереди", in_progress: "в работе", dismissed: "не подходит", snoozed: "отложено", filed: "подано" } as const;
 
-/** The next window of a missed opportunity, in words. */
+/** The next window of a missed opportunity, in words; read from last year — «обычно сентябрь–октябрь 2027 (по прошлому году)». */
 export const nextText = (next: OpportunityView["next"]) => next
-  ? `Следующее окно: ${windowText({ from: next.from, until: next.until })}${next.opportunityId ? " — уже найдено" : ""}`
+  ? `Следующее окно: ${next.estimated ? `обычно ${expectedWindowText(next)}` : windowText({ from: next.from, until: next.until })}${
+    next.opportunityId ? " — уже найдено" : ""}`
   : "Следующее окно неизвестно";
 
 const region = (code: string | null) => code === null ? "не указан" : ccaaLabels[code as Ccaa] ?? code;

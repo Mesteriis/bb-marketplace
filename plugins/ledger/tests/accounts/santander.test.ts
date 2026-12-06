@@ -86,3 +86,53 @@ test("XLSX: формат определяется по заголовкам; я�
   assert.throws(() => readBankWorkbook("a", santanderWorkbook({ titles: santanderTitles.slice(0, 3) }), "xlsx"),
     { message: "На первом листе файла нет строки заголовков выписки BBVA («F.Valor, Fecha, Concepto…») или Santander («Fecha operación, Fecha valor, Concepto…»)." });
 });
+
+test("Santander XLSX: идентификаторы операций прежнего синтетического файла не меняются (R3)", () => {
+  assert.deepEqual(parseSantanderWorkbook("santander", santanderWorkbook()).operations.map(row => row.id), [
+    "santander-a450b0355fabfc493d01d28625c0eed4", "santander-0f3b8d3a207c83078f6b76ada2882117", "santander-35b5a848183a49d2b4252150d77e6ebf",
+    "santander-c7dfc7115545ed126c745bb1465bfc14", "santander-21e1fca390c6e9f5cbe6aec59d7f0cc8",
+  ]);
+});
+
+test("Santander XLSX: номер карты скрыт во всех формах после TARJETA/TARJ и в 13–19 цифрах подряд; «:*NNNN» и «STORE*1234567» вне карты остаются", () => {
+  const rows: SantanderRow[] = [
+    ["07/12/2026", "07/12/2026", "COMPRA EN STORE*1234567 , TARJETA 4111111111111111 , COMISION 0,00", "−20,00", "50,00", "EUR"],
+    ["06/12/2026", "06/12/2026", "COMPRA EN SHOP*7654321, TARJETA *9876543", "−10,00", "70,00", "EUR"],
+    ["05/12/2026", "05/12/2026", "PAGO MOVIL EN KIOSK*2345678, TARJ. :*111111", "−10,00", "80,00", "EUR"],
+    ["04/12/2026", "04/12/2026", "PAGO TARJ COMERCIO *693836", "−10,00", "90,00", "EUR"],
+    ["03/12/2026", "03/12/2026", "COMPRA TARJETA 4111 1111 1111 1111, REF:*99887766", "−10,00", "100,00", "EUR"],
+    ["02/12/2026", "02/12/2026", "TRANSFERENCIA REF:*99887766 CUENTA 4111111111111111", "−10,00", "110,00", "EUR"],
+    ["01/12/2026", "01/12/2026", "TRANSFERENCIA DE PERSONA SINTETICA", "120,00", "120,00", "EUR"],
+  ];
+  const statement = parseSantanderWorkbook("santander", santanderWorkbook({ rows, balance: "50,00 EUR" }));
+  assert.deepEqual(statement.operations.map(row => row.description), [
+    "COMPRA EN STORE*1234567 , TARJETA •• 1111 , COMISION 0,00",
+    "COMPRA EN SHOP*7654321, TARJETA •• 6543",
+    "PAGO MOVIL EN KIOSK*2345678, TARJ. :•• 1111",
+    "PAGO TARJ COMERCIO •• 3836",
+    "COMPRA TARJETA •• 1111, REF:*99887766",
+    "TRANSFERENCIA REF:*99887766 CUENTA •• 1111",
+    "TRANSFERENCIA DE PERSONA SINTETICA",
+  ]);
+  // The identity reads the bank's own text: the masking never changes it.
+  assert.deepEqual(parseSantanderWorkbook("santander", santanderWorkbook()).operations.map(row => row.description).slice(2, 4), [
+    "PAGO MOVIL EN CAFE SINTETICO, TARJ. :•• 1111", "COMPRA TIENDA SINTETICA, TARJETA •• 1111 , COMISION 0,00"]);
+});
+
+test("Santander XLSX: в отказе по сумме и дате ячейка усечена до 40 знаков, длинные цифры скрыты", () => {
+  const amountRows = santanderRows.map(row => [...row] as SantanderRow);
+  amountRows[0][3] = `ABC 4111111111111111 ${"Z".repeat(60)}`;
+  assert.throws(() => parseSantanderWorkbook("santander", santanderWorkbook({ rows: amountRows })),
+    { message: `Некорректная сумма в строке 8: «ABC •• 1111 ${"Z".repeat(28)}…».` });
+  const dateRows = santanderRows.map(row => [...row] as SantanderRow);
+  dateRows[1][0] = "4111 1111 1111 1111";
+  assert.throws(() => parseSantanderWorkbook("santander", santanderWorkbook({ rows: dateRows })),
+    { message: "Некорректная дата в строке 9: «•• 1111»." });
+});
+
+test("Santander XLSX: дата строго дд/мм/гггг — «01/12/20269» отклоняется с номером строки", () => {
+  const rows = santanderRows.map(row => [...row] as SantanderRow);
+  rows[4][0] = "01/12/20269";
+  assert.throws(() => parseSantanderWorkbook("santander", santanderWorkbook({ rows })),
+    { message: "Некорректная дата в строке 12: «01/12/20269»." });
+});

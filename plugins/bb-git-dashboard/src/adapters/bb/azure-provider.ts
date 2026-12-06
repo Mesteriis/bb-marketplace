@@ -175,7 +175,8 @@ export function azureProvider(account: Account, http: Http): Provider {
         if (await branch(repo, action.head) !== action.expected) throw new Error("STALE_HEAD");
         const {payload} = await http(endpoint(repoPath(repo) + "/pullRequests", {supportsIterations:"true"}), {
           method:"POST",
-          body:{sourceRefName:refPrefix + action.head, targetRefName:refPrefix + action.base, title:action.title, description:action.body},
+          body:{sourceRefName:refPrefix + action.head, targetRefName:refPrefix + action.base, title:action.title, description:action.body,
+            ...(action.draft ? {isDraft:true} : {})},
         });
         const number = object(payload).pullRequestId;
         if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1) throw new Error("OUTCOME_UNKNOWN");
@@ -193,7 +194,11 @@ export function azureProvider(account: Account, http: Http): Provider {
         });
       } else if (action.kind === "review") {
         if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(action.reviewer)) throw new Error("INVALID_INPUT");
-        await http(endpoint(path + "/reviewers/" + segment(action.reviewer)), {method:"PUT", body:{id:action.reviewer}});
+        // A request is a vote of 0, and the documentation does not say what that does to someone who already voted: a
+        // reviewer already on the pull request is left as they are, and a list that cannot be read stops the request.
+        const listed = array(object((await http(endpoint(path + "/reviewers"))).payload).value).some(row => text(object(row).id).toLowerCase() === action.reviewer.toLowerCase());
+        if (listed) return {number:action.number, outcome:"completed", note:"Already a reviewer: the vote was left as it is."};
+        await http(endpoint(path + "/reviewers/" + segment(action.reviewer)), {method:"PUT", body:{id:action.reviewer, vote:0}});
       } else if (action.kind === "reopen") {
         if (value.state !== "abandoned") throw new Error("PROVIDER_REJECTED");
         const {payload} = await http(endpoint(path), {method:"PATCH", body:{status:"active"}});

@@ -7,8 +7,8 @@ export type MandatoryRowView = RegionBudgetView["mandatory"]["rows"][number];
 export type CategoryBudgetView = RegionBudgetView["categories"][number];
 
 export const regionTitles = { ES: "Испания", RU: "Россия" } as const;
-export const statusText = { paid: "оплачено", expected: "ожидается", overdue: "просрочено", decision: "по решению" } as const;
-export const statusTone = { paid: "success", expected: undefined, overdue: "error", decision: "warning" } as const;
+export const statusText = { paid: "оплачено", expected: "ожидается", overdue: "просрочено", decision: "по решению", review: "требует сверки" } as const;
+export const statusTone = { paid: "success", expected: undefined, overdue: "error", decision: "warning", review: "warning" } as const;
 
 /** `28.12 · ожидается · 1 150–1 400 €`. */
 export function mandatoryDetail(row: MandatoryRowView) {

@@ -55,22 +55,25 @@ test("факты владельца на 03.12.2026: 2T подана с резу
     review: "needs_review" });
 });
 
-test("без архива: одно «Pago de impuestos» в окне III квартала — «вероятно, аванс 130», не просрочка и не «к уплате»", () => {
+// Review 2 of the installed fixes: a lone debit of another amount than the estimate is a candidate, not «probably paid» —
+// the quarter «требует сверки»: kept in the reserve, neither paid nor a debt, until the owner says which payment it was.
+test("без архива: одно «Pago de impuestos» в окне III квартала не той суммой — «требует сверки», не просрочка и не «оплачено»", () => {
   const view = cashflowView(input({}));
   assert.deepEqual(quarters(view), [
     [1, null, null, "0", "0", "before_start"],
     [2, "0", null, "0", "0", "nothing"],
-    [3, "287221", null, "287221", "0", "probable"],
+    [3, "287221", null, "287221", "287221", "review"],
     [4, "74883", null, "74883", "74883", "accruing"],
   ]);
   assert.equal(view.taxTarget.paidMinor, "0");
-  assert.equal(view.taxTarget.otherPaidMinor, "0");
-  assert.equal(view.taxTarget.dueMinor, "74883");
+  assert.equal(view.taxTarget.otherPaidMinor, "281785");
+  assert.equal(view.taxTarget.dueMinor, "362104");
   assert.deepEqual(view.taxTarget.sources.payments.rows.map(row => [row.kind, row.date, row.minor, row.quarter, row.deadline]),
-    [["probable", "2026-10-20", "281785", 3, "2026-10-20"]]);
-  assert.ok(view.taxTarget.notes.includes("Вероятно, аванс 130 за III квартал — подтвердите: внесите декларацию в архив AEAT."));
-  assert.deepEqual(taxesOf(view).lines.map(row => row.label), ["Начислено за IV квартал на сегодня, срок 30.01.2027", "IVA не считается: нет данных"]);
-  assert.equal(view.setAside?.neededMinor, "74883");
+    [["other", "2026-10-20", "281785", null, null]]);
+  assert.ok(view.taxTarget.notes.includes("Аванс 130 за III квартал требует сверки: есть налоговые списания, которые нельзя однозначно отнести к этому сроку — выберите платёж в «Бюджете» или внесите декларацию в архив AEAT."));
+  assert.deepEqual(taxesOf(view).lines.map(row => [row.label, row.minor]), [["Требует сверки: III квартал 2026, срок 20.10.2026", "287221"],
+    ["Начислено за IV квартал на сегодня, срок 30.01.2027", "74883"], ["IVA не считается: нет данных", null]]);
+  assert.equal(view.setAside?.neededMinor, "362104");
 });
 
 test("связь платежа архива с банковской операцией (taxPlanning.matchPayment) не даёт двойного счёта с поданной суммой", () => {

@@ -31,6 +31,7 @@ export function AnnualBlock(props: IrpfScreenProps) {
         <dd className="ledger-irpf-amount">{line.minor === null ? "—" : amount(line.minor, "EUR")}</dd>
       </div>)}</dl>
     </section>}
+    <RadarDeductions data={props.radarDeductions} />
     <section className="ledger-irpf-block" aria-label="Авансы 130 года">
       <h2>Авансы 130</h2>
       <dl className="ledger-irpf-lines-list">{view.advances.map(row => <div key={row.quarter}>
@@ -64,4 +65,20 @@ export function AnnualBlock(props: IrpfScreenProps) {
       <ul className="ledger-irpf-list ledger-irpf-muted">{view.assumptions.map(text => <li key={text}>{text}</li>)}</ul>
     </Disclosure>
   </div>;
+}
+
+/** «Радар: возможные вычеты, не учтённые в оценке»: what the radar found, taken in work or waiting; the estimate above
+ * does not change. Nothing while the radar has none or does not answer. */
+function RadarDeductions({ data }: { data: IrpfScreenProps["radarDeductions"] }) {
+  if (data?.status !== "ready" || !data.value.length) return null;
+  return <section className="ledger-irpf-block" aria-label="Радар: возможные вычеты, не учтённые в оценке">
+    <h2>Радар: возможные вычеты, не учтённые в оценке</h2>
+    <p className="ledger-irpf-muted">Найдены «Фискальным радаром» и в расчёт выше не входят: Ledger ничего не применяет автоматически. Учтите их с
+      gestoría, если подходят.</p>
+    <dl className="ledger-irpf-lines-list">{data.value.map(row => <div key={row.id}>
+      <dt><span>{row.title}</span><span className="ledger-irpf-muted">{row.state} · период {row.period}{row.incomplete
+        ? " · условия перечислены не полностью" : ""}</span></dt>
+      <dd className="ledger-irpf-muted">{row.estimate}</dd>
+    </div>)}</dl>
+  </section>;
 }

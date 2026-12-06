@@ -5,6 +5,7 @@ import { useT } from "../i18n/use-t.tsx";
 import { BranchList, type Sequence } from "../merge/merge-actions.tsx";
 import { Dialog } from "../system/dialog.tsx";
 import { Icon } from "../system/icon.tsx";
+import { CleanupBranches } from "./branch-edit.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
 
@@ -19,6 +20,8 @@ export function Branches({text, state, sequence, run, pending, act, onChanged, o
   const names = rows.map(row => row.name);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [cleanup, setCleanup] = useState<NonNullable<GitResult["cleanup"]> | null>(null);
+  const [notice, setNotice] = useState("");
   const [compared, setCompared] = useState<{base: string; head: string; text: string} | null>(null);
   const base = from || (rows.find(row => !row.remote && row.name === state.branch)?.upstream ?? names.find(name => name === "main") ?? names[0] ?? "");
   const head = to || state.branch || names[0] || "";
@@ -28,6 +31,18 @@ export function Branches({text, state, sequence, run, pending, act, onChanged, o
     const target = (name: string) => rows.find(row => row.name === name)?.target ?? name;
     run({kind: "compare", base: target(base), head: target(head)}).then(value => setCompared({base, head, text: value.text ?? ""}), onError);
   };
+  const preview = () => {
+    setNotice("");
+    run({kind: "branchCleanup"}).then(value => {
+      if (value.cleanup?.candidates.length) setCleanup(value.cleanup);
+      else setNotice(t("br.cleanup-none"));
+    }, onError);
+  };
+  const cleaned = (result: GitResult) => {
+    const {deleted = [], skipped = []} = result.removed ?? {};
+    setNotice(t("br.cleanup-done", {n: deleted.length}) + (skipped.length ? " " + t("br.cleanup-refused", {n: skipped.length, names: skipped.map(row => row.branch).join(", ")}) : ""));
+    onChanged(result);
+  };
   return <div className="git-branches">
     <div className="git-branches-bar">
       <input className="g-inp" type="search" aria-label={t("br.search")} placeholder={t("br.search")} value={query} onChange={event => setQuery(event.target.value)}/>
@@ -35,6 +50,7 @@ export function Branches({text, state, sequence, run, pending, act, onChanged, o
         <button type="button" aria-pressed={!remote} onClick={() => setRemote(false)}>{t("br.local")} <span className="g-num">{local}</span></button>
         <button type="button" aria-pressed={remote} onClick={() => setRemote(true)}>{t("br.remote")} <span className="g-num">{rows.length - local}</span></button>
       </div>
+      <button type="button" className="g-btn" disabled={pending || !local} onClick={preview}>{t("br.cleanup")}</button>
       <span className="git-branches-compare">
         <select className="g-inp" aria-label={t("br.compare-base")} value={base} onChange={event => setFrom(event.target.value)}>
           {names.map(name => <option key={name} value={name}>{name}</option>)}</select>
@@ -44,6 +60,8 @@ export function Branches({text, state, sequence, run, pending, act, onChanged, o
         <button type="button" className="g-btn" disabled={!base || !head || base === head} onClick={compare}>{t("br.compare")}</button>
       </span>
     </div>
+    {notice && <p className="g-muted git-branches-note" role="status">{notice}</p>}
+    {cleanup && <CleanupBranches cleanup={cleanup} run={run} onDone={cleaned} onClose={() => setCleanup(null)}/>}
     {compared && <section className="git-branches-compared" aria-label={t("br.compared", compared)}>
       <header><strong className="g-mono">{t("br.compared", compared)}</strong>
         <button type="button" className="g-btn ghost sm" onClick={() => setCompared(null)}>{t("br.close")}</button></header>

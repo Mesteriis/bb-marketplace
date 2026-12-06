@@ -93,7 +93,7 @@ export const PR_DETAIL_QUERY = `query($owner: String!, $name: String!, $number: 
   viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     id number title url isDraft state createdAt body changedFiles additions deletions viewerCanUpdate
-    author { login avatarUrl(size: 64) } headRefName headRefOid isCrossRepository baseRefName reviewDecision mergeable
+    author { login avatarUrl(size: 64) } headRefName headRefOid isCrossRepository baseRefName reviewDecision mergeable mergeStateStatus autoMergeRequest { enabledAt }
     repository { nameWithOwner defaultBranchRef { name } } ${STACK}
     reviewThreads(first: 100) { nodes {
       id isResolved isOutdated viewerCanResolve viewerCanUnresolve path line originalLine startLine diffSide resolvedBy { login }
@@ -141,6 +141,15 @@ export const resolveThreadMutation = (resolve: boolean) => `mutation($threadId: 
 
 export const READY_PR_MUTATION = `mutation($prId: ID!) {
   markPullRequestReadyForReview(input: { pullRequestId: $prId }) { pullRequest { state } }
+}`;
+
+/** Merge when the requirements are met; `expectedHeadOid` pins it to the head that was reviewed. `$method` is MERGE, SQUASH or REBASE. */
+export const ENABLE_AUTO_MERGE_MUTATION = `mutation($prId: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID!) {
+  enablePullRequestAutoMerge(input: { pullRequestId: $prId, mergeMethod: $method, expectedHeadOid: $oid }) { pullRequest { state } }
+}`;
+
+export const DISABLE_AUTO_MERGE_MUTATION = `mutation($prId: ID!) {
+  disablePullRequestAutoMerge(input: { pullRequestId: $prId }) { pullRequest { state } }
 }`;
 
 export const DRAFT_PR_MUTATION = `mutation($prId: ID!) {

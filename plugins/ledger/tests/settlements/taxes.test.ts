@@ -124,7 +124,9 @@ test("подана только 303: 349 исходного квартала н�
   await voided(call, invoice, "2026-10-20", travel);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(third.boxes, before.boxes);
-  assert.deepEqual(third.form349.rows, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент", baseMinor: "10000" }]);
+  // A filed 303 keeps the quarter as filed, 349 included (b38d3f11): the void of the unfiled 349's lines is listed apart.
+  assert.deepEqual(third.form349.rows, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент", baseMinor: "60000" }]);
+  assert.deepEqual([third.afterFiling.baseMinor, third.afterFiling.rows.map((row: any) => row.baseMinor)], ["-50000", ["-30000", "-20000"]]);
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(sales(fourth), [
     ["2026-10-20", "domestic", "-50000", "-10500", null],

@@ -113,7 +113,32 @@ test("радар: запуск → находки → вердикты → оч�
   const run = reloaded.getByText(/^15\.12\.2026 11:00 · вручную · готово · предложено 2, подтверждено 2, отклонено 1$/u);
   await run.click();
   await reloaded.getByText("Слух из блога — Нет источника на разрешённом домене.", { exact: true }).waitFor();
+
+  // R3: the owner's own domain — a bare name only; the preview shows what it lets in; added and removed at once.
+  const sources = reloaded.getByRole("region", { name: "Разрешённые источники" });
+  const adding = sources.getByRole("form", { name: "Добавить домен" });
+  const field = adding.getByLabel("Добавить домен");
+  await field.fill("https://gencat.cat/ca");
+  await adding.getByText("Только имя домена, без схемы (https://).", { exact: true }).waitFor();
+  assert.equal(await adding.getByRole("button", { name: "Добавить" }).isDisabled(), true);
+  await field.fill("127.0.0.1");
+  await adding.getByText("IP-адрес нельзя: только имя домена.", { exact: true }).waitFor();
+  await field.fill("sede.boe.es");
+  await adding.getByText("Уже разрешён: входит во встроенный домен boe.es.", { exact: true }).waitFor();
+  await field.fill("Ajuntament-Sintètic.cat");
+  await sources.getByText("Будут приниматься: https://xn--ajuntament-sinttic-5vb.cat/… и https://<поддомен>.xn--ajuntament-sinttic-5vb.cat/… (сохранится как xn--ajuntament-sinttic-5vb.cat).", { exact: true }).waitFor();
+  await adding.getByRole("button", { name: "Добавить" }).click();
+  await sources.getByText("Домен xn--ajuntament-sinttic-5vb.cat добавлен.", { exact: true }).waitFor();
+  const owned = sources.getByRole("list", { name: "Свои домены" });
+  await owned.getByText("xn--ajuntament-sinttic-5vb.cat", { exact: true }).waitFor();
+  assert.deepEqual((await rpc("radar.runs", { token: await unlock() })).settings.domains, ["xn--ajuntament-sinttic-5vb.cat"]);
+  await sources.getByText("Встроенные домены: 17", { exact: true }).click();
+  await sources.getByRole("table", { name: "Встроенные домены" }).getByText("AGAUR — стипендии и гранты для студентов вузов Каталонии, их bases и convocatorias", { exact: true }).waitFor();
+  assert.equal(await sources.getByRole("button", { name: /^Убрать домен boe\.es$/u }).count(), 0);
   await widths(page, reloaded, "runs");
+  await sources.getByRole("button", { name: "Убрать домен xn--ajuntament-sinttic-5vb.cat" }).click();
+  await sources.getByText("Своих доменов нет: радар пользуется только встроенными.", { exact: true }).waitFor();
+  assert.deepEqual((await rpc("radar.runs", { token: await unlock() })).settings.domains, []);
 
   // The radar's threads are hidden in BB: spawned so, the main chat not pinned; the summary of its header is on the screen.
   assert.deepEqual([...mains, ...spawned.map(row => row.args)].map(args => [args.visibility, args.pinned]), [["hidden", undefined], ["hidden", undefined], ["hidden", undefined]]);

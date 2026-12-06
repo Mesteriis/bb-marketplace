@@ -156,7 +156,7 @@ test("возможности: анкета → запуск → находка �
   assert.deepEqual([mains.length, spawned.length, spawned[0].args.title, spawned[0].args.parentThreadId], [1, 1, "Радар · возможности · исследователь · 15.12.2026",
     "main-1"]);
   const data = JSON.parse(spawned[0].args.prompt.split("\n").at(-1));
-  assert.deepEqual(Object.keys(data), ["reply", "allowedDomains", "profile", "knownOpportunities", "declined"]);
+  assert.deepEqual(Object.keys(data), ["reply", "allowedDomains", "profile", "knownOpportunities", "declined", "recheck"]);
   const requestOf = index => spawned[index].args.pluginMetadata.radar.requestId;
   const call = (name, input, index) => harness.behavior.callAgentTool(name, input, { threadId: spawned[index].id, projectId: "proj-radar" });
   assert.equal(await call("ledger_radar_opportunities", { requestId: requestOf(0), opportunities: [scholarship], final: true }, 0), "Принято 1, дублей 0, отклонено 0.");
@@ -205,5 +205,48 @@ test("возможности: анкета → запуск → находка �
   await page.waitForFunction(() => true);
   assert.deepEqual(opened.slice(0, 2), ["main-1", "thread-1"]);
   await widths(page, reloaded, "runs");
+
+  // R3: a missed window with the expected next one, a deduction whose conditions the verifier found incomplete, and the
+  // deduction beside the estimate of model 100 (shown, never applied).
+  const deduction = { ...scholarship, kind: "deduction_regional", topic: "deduction", title: "Вычет за аренду (синтетика)", beneficiary: "family",
+    summary: "Автономный вычет за аренду жилья.", program: "Deducció lloguer (sintètica)", period: "2026",
+    conditions: [{ text: "Аренда жилья", fact: "housing", op: "eq", value: "rent", who: null, members: null, region: null, incomeYear: null }],
+    benefit: { minor: "30000", text: "До 300 € (синтетика)." }, window: { from: "2026-04-01", until: "2027-06-30" }, documents: ["Договор аренды"],
+    sources: [{ ...scholarship.sources[0], url: "https://dogc.gencat.cat/ca/document-del-dogc/?documentId=900030", publicationId: "DOGC-900030" }] };
+  const missed = { ...scholarship, title: "Стипендия магистратуры (синтетика)", program: "Beca Màster (sintètica)",
+    window: { from: "2026-09-15", until: "2026-10-30" }, nextWindow: { from: "2027-09-01", until: "2027-10-31", estimated: true },
+    sources: [{ ...scholarship.sources[0], url: "https://dogc.gencat.cat/ca/document-del-dogc/?documentId=900031", publicationId: "DOGC-900031" }] };
+  await rpc("radar.runOpportunities", { token: await unlock() });
+  const researcher = spawned.length - 1;
+  assert.equal(await call("ledger_radar_opportunities", { requestId: requestOf(researcher), opportunities: [deduction, missed], final: true }, researcher),
+    "Принято 2, дублей 0, отклонено 0.");
+  const verifier = spawned.length - 1;
+  const second = (await rpc("radar.runs", { token: await unlock() })).runs[0].proposals;
+  const ruling = item => ({ proposalId: second.find(row => row.title === item.title).id, verdict: "confirmed", note: "Открыл bases.",
+    sources: [{ url: item.sources[0].url, opened: true, confirms: true, note: "" }], conditions: item.conditions.map((_, index) => ({ index, confirms: true, note: "" })) });
+  assert.equal(await call("ledger_radar_opportunity_verdicts", { requestId: requestOf(verifier), final: true, verdicts: [
+    { ...ruling(deduction), conditionsComplete: false, missingConditions: ["Залог по договору внесён в INCASÒL (синтетика)"] },
+    { ...ruling(missed), conditionsComplete: true, missingConditions: [] }] }, verifier), "Подтверждено 2, отклонено 0.");
+  await nav.getByRole("button", { name: "Налоги Испании", exact: true }).click();
+  await nav.getByRole("button", { name: "Фискальный радар", exact: true }).click();
+  const again = page.locator("#body").getByRole("region", { name: "Фискальный радар", exact: true });
+  await again.getByRole("tab", { name: /^Возможности/u }).click();
+  const incomplete = again.getByRole("region", { name: "Очередь возможностей" }).getByRole("article", { name: deduction.title });
+  await incomplete.getByRole("status", { name: "Условия перечислены не полностью" })
+    .getByText(/^Условия перечислены не полностью: Залог по договору внесён в INCASÒL \(синтетика\)\./u).waitFor();
+  await incomplete.getByText("Не хватает данных для части условий", { exact: true }).waitFor();
+  await again.getByText("Упущенные: 1", { exact: true }).click();
+  await again.getByRole("article", { name: missed.title }).getByText("Следующее окно: обычно сентябрь–октябрь 2027 (по прошлому году)", { exact: true }).waitFor();
+  await widths(page, again, "r3-missed");
+
+  await nav.getByRole("button", { name: "IRPF", exact: true }).click();
+  const irpf = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
+  await irpf.getByRole("tab", { name: "Модель 100" }).click();
+  const radarLine = irpf.getByRole("region", { name: "Радар: возможные вычеты, не учтённые в оценке" });
+  await radarLine.getByText(deduction.title, { exact: true }).waitFor();
+  await radarLine.getByText("ожидает решения · период 2026 · условия перечислены не полностью", { exact: true }).waitFor();
+  await radarLine.getByText(`300,00${nb}€ — оценка агента, Ledger не проверял`, { exact: true }).waitFor();
+  assert.equal(await radarLine.getByText(scholarship.title, { exact: true }).count(), 0);
+  await widths(page, irpf, "r3-irpf");
   assert.deepEqual(errors, []);
 });

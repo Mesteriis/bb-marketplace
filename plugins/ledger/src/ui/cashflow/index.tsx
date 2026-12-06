@@ -79,8 +79,7 @@ function Sources({ target }: { target: TaxTarget }) {
     {payments.rows.length ? <RowList label="Налоговые платежи" items={payments.rows.map(row => ({
       id: row.id, title: row.label,
       detail: `${sourceDay(row.date)} · ${row.kind === "archive" ? "архив AEAT" : row.kind === "bank"
-        ? `выписка, к сроку ${sourceDay(row.deadline ?? row.date)}` : row.kind === "probable"
-        ? `выписка, вероятно аванс к сроку ${sourceDay(row.deadline ?? row.date)} — подтвердите` : "выписка, не отнесён к 130"}`,
+        ? `выписка, к сроку ${sourceDay(row.deadline ?? row.date)}` : "выписка, не отнесён к 130"}`,
       meta: <strong>{amount(row.minor, "EUR")}</strong> }))} /> : <EmptyState>Нет данных об уплате.</EmptyState>}
   </Disclosure>;
 }
