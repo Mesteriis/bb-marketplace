@@ -1,6 +1,6 @@
 // One book of a year in the AEAT format tipo of the joint IVA and IRPF books (LSI.xlsx, actualizado 01-01-2026; checked
 // against its own notes): the file named «Ejercicio + NIF + type + name», the header of the template (rows 1–10), a line per
-// invoice part and a line per collection repeating the invoice's data (LSI.xlsx, row 18 of the sheet's notes), the period of IVA (LSI.xlsx, row 22 of the sheet's notes), decimals
+// invoice part and a line per collection repeating the invoice's data with its period of IVA (LSI.xlsx, rows 18 and 22 of the sheet's notes), decimals
 // with a comma (LSI.xlsx, row 14 of the sheet's notes), dates dd/mm/yyyy (LSI.xlsx, row 16 of the sheet's notes), received invoices numbered in order by year, apart for entries
 // without an invoice (LSI.xlsx, row 48 of the sheet's notes). What Ledger does not know is left empty and named in `gaps`. Reversals and differences
 // are their own lines with their signs (LSI.xlsx, row 19 of the sheet's notes). The book of provisiones de fondos y suplidos has no AEAT format: Ledger's own.
@@ -44,7 +44,8 @@ function identity(entry: BookEntry) {
 
 const gapsOf: Record<BookKind, string[]> = {
   issued: ["«Actividad» (код, тип, эпиграф IAE) не заполнена: в карточке дела этих данных нет.",
-    "«Serie» не отделена от номера: номер счёта целиком в «Número»."],
+    "«Serie» не отделена от номера: номер счёта целиком в «Número».",
+    "Поступление по счёту прошлого года стоит в книге года поступления (IRPF по кассе) с периодом IVA счёта: межгодовой случай шаблон LSI не описывает — вопрос бухгалтеру."],
   received: ["«Concepto de Gasto» (G01–G46) не заполнен: соответствие категорий расходов Ledger кодам AEAT не подтверждено.",
     "«Actividad» (код, тип, эпиграф IAE) не заполнена: в карточке дела этих данных нет.",
     "«Cuota IVA Soportado» и «Total Factura» при доле делового использования не заполнены: в документе их нет."],
@@ -84,7 +85,8 @@ export function booksWorkbook(year: number, book: BookKind, entries: readonly Bo
       const source = entry.vat ? entry : invoices.get(entry.invoice ?? "") ?? entry;
       const id = identity(source);
       const correction = /:(rect:|void$)/u.test(source.document);
-      const common = { A: String(entry.period.year), B: `${entry.period.quarter}T`, F: correction ? "R1" : id.taxId ? "F1" : "F2",
+      // A collection repeats its invoice's data, its IVA period among them (LSI.xlsx, rows 18 and 22 of the sheet's notes).
+      const common = { A: String(source.period.year), B: `${source.period.quarter}T`, F: correction ? "R1" : id.taxId ? "F1" : "F2",
         I: day(source.issuedOn ?? source.operationOn), J: source.issuedOn && source.issuedOn !== source.operationOn ? day(source.operationOn) : undefined,
         L: source.number ?? undefined, N: id.type, O: id.country ?? undefined, P: id.taxId, Q: source.counterparty?.name, R: "01" };
       const vat = entry.vat;
@@ -103,11 +105,12 @@ export function booksWorkbook(year: number, book: BookKind, entries: readonly Bo
     });
   } else if (book === "received") {
     // Número Recepción: in order of reception within the year; entries without an invoice («SF») numbered apart (LSI.xlsx, row 48 of the sheet's notes).
-    const numbers = new Map<number, string>();
+    const numbers = new Map<number, number>();
     let invoiceNumber = 0;
     let plainNumber = 0;
     for (const entry of [...own].sort((a, b) => (a.issuedOn ?? a.operationOn).localeCompare(b.issuedOn ?? b.operationOn) || a.seq - b.seq)) {
-      numbers.set(entry.seq, entry.vat ? String(++invoiceNumber) : `SF-${++plainNumber}`);
+      // A number (the notes' «SF-1» is the pair type – number), the SF entries counted apart.
+      numbers.set(entry.seq, entry.vat ? ++invoiceNumber : ++plainNumber);
     }
     data = own.map(entry => {
       const id = identity(entry);
@@ -116,7 +119,9 @@ export function booksWorkbook(year: number, book: BookKind, entries: readonly Bo
       const whole = vat && (vat.treatment === "es_vat" || reverse);
       return row(width, { A: String(entry.period.year), B: `${entry.period.quarter}T`, F: vat ? (id.taxId ? "F1" : "F2") : "SF",
         H: entry.irpf ? decimal(entry.irpf.minor) : undefined, I: day(entry.operationOn), K: entry.number ?? undefined,
-        M: vat ? day(entry.issuedOn ?? entry.operationOn) : undefined, N: numbers.get(entry.seq), P: id.type, Q: id.country ?? undefined, R: id.taxId,
+        // Fecha Recepción always has content (LSI.xlsx, row 30 of the sheet's notes): the day received (`issuedOn` of a purchase
+        // is its `receivedOn`), else the document's own day.
+        M: day(entry.issuedOn ?? entry.operationOn), N: numbers.get(entry.seq), P: id.type, Q: id.country ?? undefined, R: id.taxId,
         S: entry.counterparty?.name ?? entry.title, T: vat ? "01" : undefined, U: vat ? "N" : undefined, V: vat ? (reverse ? "S" : "N") : undefined, W: vat ? "N" : undefined,
         AA: vat ? decimal(vat.baseMinor) : undefined, AB: whole && vat.rate ? percent(vat.rate) : undefined,
         AC: vat && reverse ? decimal(vat.quotaMinor) : undefined, AD: vat ? decimal(vat.deductibleMinor) : undefined, AP: ref(entry) });
