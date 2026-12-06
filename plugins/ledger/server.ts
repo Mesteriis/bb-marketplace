@@ -195,7 +195,8 @@ export default function plugin(bb: BbPluginApi) {
     }
   }
   const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
-  const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
+  let filedInvoices = () => new Map<string, { year: number; quarter: number; deducted?: boolean }>() as ReadonlyMap<string, { year: number; quarter: number; deducted?: boolean }>;
+  const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses, () => filedInvoices());
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
     archive: config.archive, resolveActor: requireTime, registry,
     billingCalendar: config.calendar,
@@ -315,6 +316,7 @@ export default function plugin(bb: BbPluginApi) {
   registerSubscriptionsRpc(owner.scoped("archive"), subscriptions, requireArchive);
   const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
+  filedInvoices = () => spainTax.filedInvoices();
   const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, payroll }, requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.

@@ -108,6 +108,7 @@ export function Expenses(props: ExpensesProps) {
     if (open?.id !== row.id) return undefined;
     const key = keyOf(row);
     if (open.kind === "edit") return <ExpenseForm initial={row.source.expense} initialClient={clientOf(row)} place={row.source.expense.projectId}
+      filedIn={row.source.filedIn}
       projects={projects} generalAllowed={props.generalAllowed} clients={clients} clientNames={names} newExpenseId={props.newExpenseId}
       submit={async (value, clientId) => {
         await props.updateExpense(key, value, clientId);

@@ -125,3 +125,12 @@ export function savedMonth(date: string, shown: string) {
   if (month === shown) return undefined;
   return { month, notice: `Расход сохранён в ${monthsIn[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}.` };
 }
+
+export const romanQuarter = ["I", "II", "III", "IV"];
+/** What the owner reads on an expense whose invoice a filed 303 took in. */
+export function filedNotice(filedIn: { year: number; quarter: number; deducted: boolean }) {
+  const name = `${romanQuarter[filedIn.quarter - 1]} квартал ${filedIn.year}`;
+  return filedIn.deducted
+    ? `Счёт вошёл в поданную 303 за ${name}: дата получения, доля и другие правки IVA сохраняются как сведения, вычет остаётся в ${romanQuarter[filedIn.quarter - 1]} квартале ${filedIn.year}; изменить можно только complementaria.`
+    : `Счёт вошёл в поданную 303 за ${name} без вычета: вычет возможен только complementaria за ${name}; правки IVA сохраняются как сведения.`;
+}

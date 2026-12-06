@@ -13,6 +13,11 @@ export const expenseLedgerRow = z.strictObject({
   compensation: compensationMark,
   /** A confirmed calculation holds the expense: its fields, project and compensation stay as they are. */
   locked: z.boolean(),
+  /**
+   * The filed 303 that took its invoice in: a later date of receipt or other IVA edit is only a fact, the deduction stays
+   * there (`deducted: false` — taken in with none; only a complementaria adds it). Absent — in no filed quarter.
+   */
+  filedIn: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), deducted: z.boolean() }).optional(),
 });
 export const compensationTotal = z.strictObject({
   clientId: id, currency: expense.shape.currency,

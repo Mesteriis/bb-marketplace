@@ -3,7 +3,7 @@
 // IVA deducted there, the whole amount when nothing was deducted. Outside IVA but costs: RETA and bank fees of the
 // autónomo. An expense the owner turned into a fixed asset leaves the list; its depreciation takes its place.
 import { matchDebits } from "../spain-tax/purchases.ts";
-import { purchaseRows, type VatDebit, type VatExpense } from "../spain-tax/quarter.ts";
+import { purchaseRows, type ClaimedQuarter, type VatDebit, type VatExpense } from "../spain-tax/quarter.ts";
 import type { CompensationMark } from "../expenses/compensation.ts";
 import { outsideExpenseKinds } from "../spain-tax/scope.ts";
 import type { VatRow } from "../spain-tax/contract.ts";
@@ -35,6 +35,8 @@ export type DeductionsInput = {
    * expense's year), and no later year counts that reimbursement again.
    */
   earlierRuleYears?: ReadonlySet<number>;
+  /** Invoices the filed 303 took in (`claimedInvoices`): their notes say a later date of receipt is only a fact. */
+  claimed?: ReadonlyMap<string, ClaimedQuarter>;
 };
 
 /** Equipment sellers: an expense of theirs above EUR 300 is a candidate to depreciate. */
@@ -77,9 +79,9 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   // One payment, one deduction: an outside-IVA debit a Ledger expense stands behind (linked, or the same supplier, sum
   // and within five days, as in IVA) is the expense's own row.
   const outside = matchDebits(input.expenses.filter(row => !outsideExpenseKinds.has(row.category)), input.outside).debits;
-  const early = purchaseRows(input, date => inYear(date) && !started(date)).length
+  const early = purchaseRows(input, date => inYear(date) && !started(date), false, input.claimed).length
     + outside.filter(row => inYear(row.date) && !started(row.date)).length;
-  const vatRows = purchaseRows(input, date => inYear(date) && started(date));
+  const vatRows = purchaseRows(input, date => inYear(date) && started(date), false, input.claimed);
   const rows: DeductionRow[] = vatRows.map(vat => {
     if (vat.expense) {
       const id = invoiceId(vat.expense);
@@ -104,7 +106,7 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   }
   // A compensation received outside an invoice in this year for an expense of an earlier one: the earlier year keeps its
   // expense, the reimbursement is this year's — a negative deduction on its day (art. 28.1 LIRPF).
-  for (const vat of purchaseRows(input, date => date < `${year}-01-01` && started(date))) {
+  for (const vat of purchaseRows(input, date => date < `${year}-01-01` && started(date), false, input.claimed)) {
     if (!vat.expense || vat.treatment === "foreign_currency" || assetBySource.has(invoiceId(vat.expense))) continue;
     // The expense's year was closed with the earlier rule: the reimbursement already netted it there.
     if (input.earlierRuleYears?.has(Number(vat.date.slice(0, 4)))) continue;

@@ -179,3 +179,30 @@ test("Резервные копии: копия — выпуск GitHub; пра�
   await layout(retention.page(), body.locator("#ledger-github-backup-title").locator("xpath=ancestor::section[1]"), "github-backups");
   assert.deepEqual(errors, []);
 });
+
+test("Расходы → «Изменить» у счёта поданной 303: пометка «вошёл в поданную 303» и подсказка даты получения", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-30T10:00:00Z") });
+  const host = await setup(t);
+  const token = await host.unlock();
+  const call = (method, input = {}) => host.rpc(method, { token, ...input });
+  const expense = { projectId: "_general", id: "inv-9", supplier: "Synthtools SL", category: "other", date: "2026-09-15", minor: "121000", currency: "EUR",
+    basis: "Factura", vat: { baseMinor: "100000", rate: "21", vatMinor: "21000" } };
+  await call("expenses.create", { clientId: null, expense });
+  await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "inv-9", regime: "es_vat", supplierName: "Synthtools SL", country: "ES", vatNumber: null, reference: "ST-9" });
+  await call("taxArchive.add", { kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "3T" });
+  await call("taxArchive.add", { kind: "document", id: "doc-303", periodId: "per-3t", name: "303.pdf", contentType: "application/pdf", issuedOn: "2026-09-30",
+    contentBase64: Buffer.from("%PDF-303").toString("base64") });
+  await call("taxArchive.add", { kind: "declaration", id: "dec-303", periodId: "per-3t", documentId: "doc-303", model: "303", formVersion: "2026", filingYear: 2026,
+    filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  await call("expenses.update", { projectId: "_general", expenseId: "inv-9", expense: { ...expense, vat: { ...expense.vat, receivedOn: "2026-10-05" } } });
+  const { page, body, go, errors } = await enter(t, host, "2026-09-30T10:00:00Z");
+  await go("Расходы и компенсации");
+  const row = body.locator("tbody tr").filter({ hasText: "Synthtools SL" }).first();
+  await row.getByRole("button", { name: "Изменить", exact: true }).click();
+  const form = page.getByRole("form", { name: "Изменить расход Synthtools SL" });
+  await form.getByText("Счёт вошёл в поданную 303 за III квартал 2026: дата получения, доля и другие правки IVA сохраняются как сведения, вычет остаётся в III квартале 2026; изменить можно только complementaria.").waitFor();
+  await form.getByText("Сведение: вычет остаётся в поданной 303 за III квартал 2026", { exact: true }).waitFor();
+  assert.equal(await form.getByText("Вычет IVA — с квартала получения", { exact: false }).count(), 0);
+  await layout(page, form, "expense-filed");
+  assert.deepEqual(errors, []);
+});

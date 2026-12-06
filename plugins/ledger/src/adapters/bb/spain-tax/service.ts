@@ -12,7 +12,7 @@ import { filedInput, type FiledInput, type InvoiceView, type SupplierView, type 
 import { invoiceDecision, invoiceHint, invoiceId, type InvoiceDecision } from "../../../core/spain-tax/invoices.ts";
 import { isEuCountry } from "../../../core/spain-tax/places.ts";
 import { matchDebits } from "../../../core/spain-tax/purchases.ts";
-import { claimedInvoices, envelopeVat, vatQuarter, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
+import { claimedInvoices, envelopeVat, filedMark, vatQuarter, type ClaimedQuarter, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
 import { openVat, openVatLine, quartersUpTo, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
 import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/scope.ts";
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
@@ -192,7 +192,10 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const filed = filedPeriods.get("303", year, quarter);
     if (!filed) return live;
     const result = ctx.filed.find(row => row.year === year && row.quarter === quarter)?.resultMinor ?? null;
-    return applyFiledVat(live, { at: filed.at, view: filed.value as VatQuarterView, reason: filed.reason, filedResultMinor: result });
+    const view = applyFiledVat(live, { at: filed.at, view: filed.value as VatQuarterView, reason: filed.reason, filedResultMinor: result });
+    // An invoice it took in with a later date or no deduction: the owner reads why it stays here (review 2, finding 2).
+    const pinned = live.rows.flatMap(row => row.note?.includes(filedMark) ? [`${row.title}: ${row.note.slice(row.note.indexOf(filedMark))}`] : []);
+    return pinned.length ? { ...view, issues: [...view.issues, ...pinned] } : view;
   }
 
   function liveQuarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
@@ -251,10 +254,13 @@ export function createSpainTax(deps: SpainTaxDeps) {
   let targetExtras: CashflowSourceDeps["targetExtras"];
 
   return {
+    /** The invoices of the filed 303, keyed by where each expense is now. */
+    filedInvoices: () => claims() as ReadonlyMap<string, ClaimedQuarter>,
     /** What «IRPF» counts from: the purchases of the context, read once per data version and day. */
     async purchases(cash?: CashflowInput) {
       const ctx = cash ? fresh(cash.today) ?? remember(cash.today, context(cash)) : await current();
       return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, sales: ctx.sales,
+        claimed: claims() as ReadonlyMap<string, ClaimedQuarter>,
         activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
     },
     async quarter(year: number, quarter: number) {

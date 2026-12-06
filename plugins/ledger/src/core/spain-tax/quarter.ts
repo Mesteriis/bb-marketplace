@@ -55,7 +55,12 @@ type Input = {
 /** What the purchase rows read: invoices, debits and the owner's word on them. */
 type Purchases = Pick<Input, "expenses" | "debits" | "decisions" | "invoices">;
 /** A filed quarter that an invoice entered (by `invoiceId`): its IVA is deducted there once and nowhere else. */
-export type ClaimedQuarter = { year: number; quarter: number };
+export type ClaimedQuarter = { year: number; quarter: number;
+  /** Filed with a deduction; `false` — taken in with none (a share of 0 %, no IVA): only a complementaria adds it. */
+  deducted?: boolean };
+
+/** How the note of an invoice pinned to a filed 303 begins (it is the row note's last sentence). */
+export const filedMark = "Вошёл в поданную 303 за ";
 
 /** A move of an expense to another project (`invoiceId` keys before and after) and when it happened. */
 export type ExpenseMove = { from: string; to: string; at: string };
@@ -74,7 +79,7 @@ export function claimedInvoices(filed: readonly (Pick<VatQuarterView, "year" | "
     for (const row of view.rows) {
       if (row.kind !== "purchase" || !row.expense) continue;
       const key = now(invoiceId(row.expense), view.at ?? "");
-      if (!result.has(key)) result.set(key, { year: view.year, quarter: view.quarter });
+      if (!result.has(key)) result.set(key, { year: view.year, quarter: view.quarter, deducted: BigInt(row.deductibleMinor) !== 0n });
     }
   }
   return result;
@@ -232,19 +237,28 @@ export function purchaseRows(input: Purchases, inside: (date: string) => boolean
   const known = knownSuppliers(input);
   // For IVA a Spanish invoice received after its date is deducted from the quarter it was received in (art. 99.Cuatro LIVA);
   // the IRPF deductions keep the invoice's own date.
-  const own = (row: VatExpense) => byReceipt && row.vat?.receivedOn && row.vat.receivedOn > row.date ? row.vat.receivedOn : row.date;
+  const receipt = (row: VatExpense) => row.vat?.receivedOn && row.vat.receivedOn > row.date ? row.vat.receivedOn : row.date;
   // An invoice a filed 303 took in stays in that quarter for IVA whatever its dates say now (art. 99.Tres–Cuatro LIVA: the
   // right is exercised once): a later date of receipt or of the invoice is a fact, a correction is the owner's complementaria.
-  const anchor = (row: VatExpense) => byReceipt ? claimed.get(invoiceId(row)) : undefined;
+  const pin = (row: VatExpense) => claimed.get(invoiceId(row));
   const day = (row: VatExpense) => {
-    const quarter = anchor(row);
-    return quarter ? periodFor(quarter.year, quarter.quarter * 3, "quarterly").from : own(row);
+    const quarter = byReceipt ? pin(row) : undefined;
+    return quarter ? periodFor(quarter.year, quarter.quarter * 3, "quarterly").from : byReceipt ? receipt(row) : row.date;
   };
   const pinned = (row: VatExpense, vat: VatRow): VatRow => {
-    const quarter = anchor(row);
-    if (!quarter || inside(own(row))) return vat;
-    const note = `Вошёл в поданную 303 за ${romanQuarter[quarter.quarter - 1]} квартал ${quarter.year}: позднейшая дата (${dayText(own(row))}) вычет не переносит — исправление только complementaria.`;
-    return { ...vat, note: [vat.note, note].filter(Boolean).join(" ") };
+    const quarter = pin(row);
+    if (!quarter) return vat;
+    const period = periodFor(quarter.year, quarter.quarter * 3, "quarterly");
+    const moved = receipt(row) < period.from || receipt(row) > period.through;
+    const zero = quarter.deducted === false;
+    if (!moved && !zero) return vat;
+    const name = `${romanQuarter[quarter.quarter - 1]} квартал ${quarter.year}`;
+    const fact = row.vat?.receivedOn ? `дата получения ${dayText(row.vat.receivedOn)} — сведение` : `дата ${dayText(receipt(row))} — сведение`;
+    const note = zero ? `${filedMark}${name} без вычета: вычет возможен только complementaria за ${name}${moved ? `; ${fact}` : ""}.`
+      : `${filedMark}${name}: ${fact}, вычет остаётся в ${romanQuarter[quarter.quarter - 1]} квартале; изменить — только complementaria.`;
+    // The note of the date of receipt says the deduction moved: not for this invoice.
+    const own = vat.note?.replace(/Счёт получен \S+: вычет с квартала получения \(ст\. 99\.Cuatro LIVA\)\.\s?/u, "").trim() || null;
+    return { ...vat, note: [own, note].filter(Boolean).join(" ") };
   };
   return [
     ...input.expenses.filter(row => inside(day(row)) && !outsideExpenseKinds.has(row.category)).map(row => pinned(row, expenseRow(row, input, known))),
@@ -349,7 +363,17 @@ export function vatQuarter(input: Input): VatQuarterView {
     .map(row => invoiceExpenses.get(invoiceId(row.expense!))?.vat ?? null);
   const unreceived = deducted.filter(vat => vat && !vat.receivedOn).length;
   const unshared = deducted.filter(vat => vat && vat.businessPercent === undefined).length;
+  // Invoices whose dates point to this quarter but a filed 303 took them in: said here, counted there.
+  const elsewhere = [...input.claimed ?? []].flatMap(([key, quarterOf]) => {
+    if (quarterOf.year === year && quarterOf.quarter === quarter) return [];
+    const expense = input.expenses.find(row => invoiceId(row) === key);
+    const day = expense && (expense.vat?.receivedOn && expense.vat.receivedOn > expense.date ? expense.vat.receivedOn : expense.date);
+    if (!expense || !day || !inside(day)) return [];
+    const name = `${romanQuarter[quarterOf.quarter - 1]} квартал ${quarterOf.year}`;
+    return [`${expense.supplier}: счёт ${dayText(expense.date)}${expense.vat?.receivedOn ? ` получен ${dayText(expense.vat.receivedOn)}` : ""} — вошёл в поданную 303 за ${name}, вычет остаётся там; изменить — только complementaria.`];
+  });
   const issues = [
+    ...elsewhere,
     ...unclassified ? [`Не классифицированы поставщики: ${unclassified}.`] : [],
     ...hinted ? [`Режим IVA счёта не подтверждён: ${hinted}.`] : [],
     ...bySupplier ? [`Без счёта, по классификации поставщика: ${bySupplier} — право на вычет без счёта — вопрос бухгалтеру.`] : [],

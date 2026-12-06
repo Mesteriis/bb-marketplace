@@ -148,7 +148,7 @@ export function createIrpf(deps: IrpfDeps) {
     const purchases = await deps.spainTax.purchases(cash);
     const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
       decisions: purchases.decisions, invoices: purchases.invoices, assets: assetsForReading(), activityFrom: purchases.activityFrom,
-      compensations: compensationsOf(purchases.expenses), rules: rules(), earlierRuleYears: earlierRuleYears() });
+      compensations: compensationsOf(purchases.expenses), rules: rules(), earlierRuleYears: earlierRuleYears(), claimed: purchases.claimed });
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
