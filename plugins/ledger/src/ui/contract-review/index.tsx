@@ -12,7 +12,7 @@ import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
-import { disclaimer, limitations, modelSees, paragraphs, statusLabels, statusLine } from "./model.ts";
+import { disclaimer, limitations, modelSees, modelSeesAll, paragraphs, statusLabels, statusLine } from "./model.ts";
 import { ConfirmDialog } from "../kit/dialog.tsx";
 import "./contract-review.css";
 
@@ -178,7 +178,9 @@ function SettingsForm({ port }: { port: ContractReviewPort }) {
       <Field label="Модель оценки">{control => <input {...control} value={state.settings.model} maxLength={120} required onChange={event => set({ model: event.target.value })} />}</Field>
       <Field label="Модель проверки">{control => <input {...control} value={state.settings.reviewModel} maxLength={120} required onChange={event => set({ reviewModel: event.target.value })} />}</Field>
     </FieldGrid>
-    <p className="ledger-review-muted">{modelSees}</p>
+    <label className="ledger-review-switch"><input type="checkbox" checked={state.settings.maskNumbers} onChange={event => set({ maskNumbers: event.target.checked })} />
+      Скрывать распознанные номера</label>
+    <p className="ledger-review-muted">{state.settings.maskNumbers ? modelSees : modelSeesAll}</p>
     <label className="ledger-review-switch"><input type="checkbox" checked={state.settings.showThreads} onChange={event => set({ showThreads: event.target.checked })} />
       Показывать треды оценки в списке BB</label>
     <div className="ledger-review-actions"><Button rank="secondary" type="submit">Сохранить настройки</Button></div>
@@ -251,7 +253,7 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
       {value.file && <span className="ledger-review-muted">Файл: {value.file.name}{assessment ? ` · версия оценки ${assessment.version} от ${dayOf(assessment.createdAt)}` : ""}</span>}
     </div>}
     {message && <Notice tone={message.tone}>{message.text}</Notice>}
-    {!value.runs.length && <Notice label="Что видит модель">{modelSees}</Notice>}
+    {!value.runs.length && <Notice label="Что видит модель">{value.hidesNumbers ? modelSees : modelSeesAll}</Notice>}
     {value.versions.filter(row => !row.notAccepted).length > 1 && <Field label="Версия оценки">{control => <select {...control} value={assessment?.id ?? ""} disabled={busy}
       onChange={event => {
         const id = event.target.value;
@@ -273,7 +275,7 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
           <Field label="Контрагент">{control => <select {...control} name="counterpartyKind" defaultValue={value.profile.counterpartyKind}>
             {Object.entries(counterpartyLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>}</Field>
         </FieldGrid>
-        <p className="ledger-review-muted">{modelSees} Кроме текста модели уходят только эта роль, вид контрагента и ваш статус autónomo в Испании.</p>
+        <p className="ledger-review-muted">{value.hidesNumbers ? modelSees : modelSeesAll} Кроме текста модели уходят только эта роль, вид контрагента и ваш статус autónomo в Испании.</p>
         <div className="ledger-review-actions"><Button rank="secondary" type="submit" disabled={busy}>Сохранить контекст</Button></div>
       </form>
     </Disclosure>}

@@ -109,6 +109,15 @@ export function openContractReview(bb: BbPluginApi, owner: BbPluginApi, deps: { 
       return answer.models.some(row => row.model === model || row.id === model) ? { ok: true } : { ok: false, reason: "провайдер её не предлагает." };
     },
     spawn: request => spawnAgentThread(bb.sdk, request),
+    async threadState(threadId) {
+      try {
+        const thread = await bb.sdk.threads.get({ threadId });
+        if (thread.archivedAt || thread.deletedAt) return "ended";
+        return thread.status === "error" ? "failed" : thread.status === "idle" || thread.status === "stopping" ? "ended" : "working";
+      } catch (error) {
+        return (error as { code?: unknown }).code === "not_found" ? "ended" : "unknown";
+      }
+    },
     async stop(threadId) {
       await bb.sdk.threads.stop({ threadId });
     },

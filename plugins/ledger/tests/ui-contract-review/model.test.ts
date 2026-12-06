@@ -5,7 +5,7 @@ import type { ContractReviewView } from "../../src/core/contract-review/contract
 import { paragraphs, statusLine } from "../../src/ui/contract-review/model.ts";
 
 const base: ContractReviewView = { contractId: "c1", file: { id: "f1", name: "a.pdf", sha256: "0".repeat(64) }, current: null, queuePosition: null,
-  assessment: null, versions: [], runs: [], profile: { ownerRole: "provider", counterpartyKind: "company" }, actions: { assess: true, again: false, retry: false } };
+  assessment: null, versions: [], runs: [], profile: { ownerRole: "provider", counterpartyKind: "company" }, hidesNumbers: true, actions: { assess: true, again: false, retry: false } };
 const run = (status: NonNullable<ContractReviewView["current"]>["status"], notes: string[] = [], reviewMissing = false) => ({ ...base, current: {
   id: "00000000-0000-4000-8000-000000000001", contractId: "c1", fileId: "f1", sha256: "0".repeat(64), trigger: "upload" as const, status, queuedAt: "2026-12-06T10:00:00.000Z",
   startedAt: null, finishedAt: null, assessmentId: null, rejected: [], notes, reviewMissing, fileName: "a.pdf" } });

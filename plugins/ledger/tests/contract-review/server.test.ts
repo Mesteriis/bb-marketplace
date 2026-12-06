@@ -150,7 +150,7 @@ test("модель недоступна — статус без пустой о�
   await profile.call("contractReview.retry", { contractId: "c1" });
   await profile.thread(1);
   // The Spanish lease reached the agent masked.
-  assert.deepEqual(leaked(taskOf(profile.spawned[0].args.prompt).contractText, ["B12345674", "12345678Z", "Calle Inventada 7", "08002 Barcelona"]), []);
+  assert.deepEqual(leaked(taskOf(profile.spawned[0].args.prompt).contractText, ["B12345674", "12345678Z"]), []);
   assert.match(taskOf(profile.spawned[0].args.prompt).contractText, /CIF \[NIF-1\]/u);
 });
 
@@ -273,4 +273,53 @@ test("оценка, где проверка цитат отклонила всё
   assert.deepEqual(shown.versions.map((row: any) => [row.version, row.notAccepted]), [[2, true], [1, false]]);
   assert.deepEqual(shown.actions, { assess: false, again: true, retry: true });
   assert.deepEqual((await profile.call("contractReview.pending")).items, []);
+});
+
+test("проверка 2: DOCX с длинным тире — в разобранном задании нет номеров; выключенная настройка — текст как есть; метки хранятся по версии", { timeout: 60_000 }, async t => {
+  const profile = await configured(t);
+  await profile.contract("c1");
+  const written = `${servicesText}\n8. Bank\n8.1 Account ES12–3456–7890–1234–5678–9012 and backup ES91–2100–0418–4502–0005–1332; DNI 12–345–678–Z; tel 600–123–456.`;
+  await profile.attach("c1-v1", docxOf(written), "a.docx", docx);
+  await profile.thread(1);
+  const task = taskOf(profile.spawned[0].args.prompt).contractText;
+  assert.deepEqual(leaked(task, ["ES91–2100–0418–4502–0005–1332", "12–345–678–Z", ...fixtureIdentifiers]), []);
+  // ES12 3456… has a wrong checksum: Ledger does not recognize it and says so in the rule — it stays as written.
+  assert.ok(task.includes("ES12–3456–7890–1234–5678–9012"));
+  assert.ok(task.includes("600–123–456"));
+  await profile.tool("ledger_contract_assessment", honestAssessment(profile.requestOf(0)), profile.spawned[0].id);
+  await profile.thread(2);
+  await profile.tool("ledger_contract_assessment_review", { requestId: profile.requestOf(1), verdicts: [] }, profile.spawned[1].id);
+  const first = (await view(profile, "c1")).assessment;
+  assert.equal(first.body.parties.items[1].label, "Juan Ejemplo Ficticio (X1234567L)");
+  // Later rules (a damaged or rewritten table of the file) do not change what an earlier version shows.
+  profile.db.exec(`UPDATE ledger_contract_review_texts SET labels='{"[NIE-1]":"OTRO VALOR"}'`);
+  assert.equal((await profile.call("contractReview.version", { contractId: "c1", assessmentId: first.id })).body.parties.items[1].label,
+    "Juan Ejemplo Ficticio (X1234567L)");
+
+  const { settings } = await profile.call("contractReview.settings");
+  await profile.call("contractReview.saveSettings", { ...settings, maskNumbers: false });
+  await profile.call("contractReview.start", { contractId: "c1", again: true });
+  await profile.thread(3);
+  const plain = taskOf(profile.spawned[2].args.prompt).contractText;
+  assert.ok(plain.includes("X1234567L") && plain.includes("ES91 2100 0418 4502 0005 1332"));
+  assert.match((await view(profile, "c1")).current.notes.join(" "), /Номера не скрывались: настройка «Скрывать распознанные номера» выключена/u);
+});
+
+test("проверка 2: пустая оценка не заменяет прежнюю — версия «Не принята: пустой ответ»", { timeout: 60_000 }, async t => {
+  const profile = await configured(t);
+  await profile.contract("c1");
+  await profile.attach("c1-v1", docxOf(servicesText), "a.docx", docx);
+  await profile.thread(1);
+  await profile.tool("ledger_contract_assessment", honestAssessment(profile.requestOf(0)), profile.spawned[0].id);
+  await profile.thread(2);
+  await profile.tool("ledger_contract_assessment_review", { requestId: profile.requestOf(1), verdicts: [] }, profile.spawned[1].id);
+  await profile.call("contractReview.start", { contractId: "c1", again: true });
+  await profile.thread(3);
+  const empty = { ...honestAssessment(profile.requestOf(2)), terms: [], risks: [], disagreements: [] };
+  assert.match(said(await profile.tool("ledger_contract_assessment", empty, profile.spawned[2].id)), /не принята: пустой ответ/u);
+  const shown = await view(profile, "c1");
+  assert.equal(shown.current.status, "not_accepted");
+  assert.match(shown.current.notes.join(" "), /Оценка не принята: пустой ответ \(ни одного условия, риска и пункта протокола\)/u);
+  assert.equal(shown.assessment.version, 1);
+  assert.equal(profile.spawned.length, 3);
 });

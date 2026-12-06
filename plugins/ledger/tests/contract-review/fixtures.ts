@@ -62,9 +62,9 @@ export function docxOf(text: string) {
   ]);
 }
 
-/** Identifiers of the fixtures that must never reach a task given to a model. */
-export const fixtureIdentifiers = ["X1234567L", "ES91 2100 0418 4502 0005 1332", "ES9121000418450200051332", "contractor@example.com",
-  "+34 600 123 456", "600 123 456", "Calle Ficticia 12", "08001 Barcelona", "B12345674", "12345678Z", "Calle Inventada 7", "08002 Barcelona"];
+/** Identifiers of the fixtures Ledger recognizes exactly (checksums, e-mail): they never reach a task given to a model.
+ * Names, addresses and phones of the fixtures do reach it — by the decision of review 2. */
+export const fixtureIdentifiers = ["X1234567L", "ES91 2100 0418 4502 0005 1332", "ES9121000418450200051332", "contractor@example.com", "B12345674", "12345678Z"];
 
 /** An assessment of `servicesText` (masked) that an honest agent would send: every quote is in the text. */
 export function honestAssessment(requestId: string) {

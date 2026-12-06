@@ -39,6 +39,8 @@ export type RunnerDeps = {
   /** Whether the provider offers the model now (BB's model list for the project). */
   probe(projectId: string, providerId: string, model: string): Promise<ModelProbe>;
   spawn(request: AgentThreadRequest): Promise<{ threadId: string }>;
+  /** The state of a thread now (after a restart): `ended` — idle, archived or gone; `failed` — stopped with an error. */
+  threadState?(threadId: string): Promise<"working" | "ended" | "failed" | "unknown">;
   stop(threadId: string): Promise<void>;
   delay(ms: number): Promise<void>;
   now(): Date;
@@ -157,7 +159,12 @@ export function createReviewRunner(deps: RunnerDeps) {
     if (read.kind === "too_long") {
       return finish(run, "too_long", [`Текст договора не поместился: ${read.chars} знаков при пределе ${read.max}. Оценка куска не делается.`]);
     }
-    const text = maskIdentifiers(read.text);
+    const hide = store.settings().maskNumbers;
+    const text = maskIdentifiers(read.text, { hide });
+    if (!hide) {
+      run = { ...run, unmasked: true, notes: [...run.notes, "Номера не скрывались: настройка «Скрывать распознанные номера» выключена."].slice(-20) };
+      store.putRun(run);
+    }
     store.putText(run.sha256, text.masked, text.labels);
     const probe = await deps.probe(projectId, settings.providerId, settings.model).catch(() => ({ ok: false as const, reason: "BB не ответил о моделях провайдера." }));
     if (!probe.ok) return finish(run, "model_unavailable", [`Модель оценки ${settings.model} (${settings.providerId}) недоступна: ${probe.reason}`]);
@@ -220,21 +227,27 @@ export function createReviewRunner(deps: RunnerDeps) {
     const { assessment, rejected } = screenAssessment(read.value, text.masked);
     const offered = read.value.terms.length + read.value.risks.length + read.value.disagreements.length;
     const kept = assessment.terms.length + assessment.risks.length + assessment.disagreements.length;
-    if (offered > 0 && kept === 0) {
-      // Nothing passed the check of quotes: the version is kept for the record, the earlier assessment stays current.
+    const extra = { labels: text.labels, ...found.unmasked ? { unmasked: true as const } : {} };
+    if (kept === 0) {
+      // Nothing passed the check of quotes, or nothing was sent: the version is kept for the record, the earlier
+      // assessment stays current.
+      const reason = offered === 0 ? "empty" as const : "all_rejected" as const;
+      const why = reason === "empty" ? "пустой ответ (ни одного условия, риска и пункта протокола)" : `все пункты отклонены проверкой цитат (${rejected.length})`;
       registryTransaction(deps.db, () => {
         const stored: StoredAssessment = { id: crypto.randomUUID(), contractId: found.contractId, runId: found.id, fileId: found.fileId, sha256: found.sha256,
-          version: store.nextVersion(found.contractId), createdAt: iso(), model: found.assessor!.model, reviewModel: null, body: assessment, notAccepted: true };
+          version: store.nextVersion(found.contractId), createdAt: iso(), model: found.assessor!.model, reviewModel: null, body: assessment, notAccepted: true,
+          notAcceptedReason: reason, ...extra };
         store.putAssessment(stored);
-        store.record("contract-review", "contractReview.notAccepted", { run: found.id, contract: found.contractId, version: stored.version, rejected: rejected.length });
+        store.record("contract-review", "contractReview.notAccepted", { run: found.id, contract: found.contractId, version: stored.version, rejected: rejected.length, reason });
         finish({ ...found, assessmentId: stored.id, rejected: rejected.slice(0, 200) }, "not_accepted",
-          [`Оценка не принята: все пункты отклонены проверкой цитат (${rejected.length}). Текущей остаётся прежняя версия.`]);
+          [`Оценка не принята: ${why}. Текущей остаётся прежняя версия.`]);
       });
-      return { ok: true, text: `Оценка не принята: все пункты отклонены (${rejected.map(row => `${row.kind}[${row.index}] — ${row.reason}`).join("; ")}).` };
+      return { ok: true, text: reason === "empty" ? "Оценка не принята: пустой ответ."
+        : `Оценка не принята: все пункты отклонены (${rejected.map(row => `${row.kind}[${row.index}] — ${row.reason}`).join("; ")}).` };
     }
     const result = registryTransaction(deps.db, () => {
       const stored: StoredAssessment = { id: crypto.randomUUID(), contractId: found.contractId, runId: found.id, fileId: found.fileId, sha256: found.sha256,
-        version: store.nextVersion(found.contractId), createdAt: iso(), model: found.assessor!.model, reviewModel: null, body: assessment };
+        version: store.nextVersion(found.contractId), createdAt: iso(), model: found.assessor!.model, reviewModel: null, body: assessment, ...extra };
       store.putAssessment(stored);
       const next: ReviewRun = { ...found, status: "reviewing", assessmentId: stored.id, rejected: rejected.slice(0, 200), assessor: close(found.assessor),
         reviewer: request(store.settings().reviewModel, found.assessor!.projectId) };
@@ -299,6 +312,13 @@ export function createReviewRunner(deps: RunnerDeps) {
    * fails honestly (the owner may «Повторить»). A run whose thread lives stays: its thread answers this process.
    */
   async function resumeInterrupted() {
+    // A bound thread that ended while the plugin was off: its end is read now, not after the request's lifetime.
+    for (const run of store.open()) {
+      const request = run.status === "assessing" ? run.assessor : run.status === "reviewing" ? run.reviewer : null;
+      if (!request?.threadId || !deps.threadState || !live(request)) continue;
+      const state = await deps.threadState(request.threadId).catch(() => "unknown" as const);
+      if (state === "ended" || state === "failed") await threadSettled(request.threadId, state === "failed" ? "failed" : "idle", null);
+    }
     for (const run of store.open()) {
       if (run.status === "assessing" && !run.assessor?.threadId) {
         store.putRun({ ...run, status: "queued", assessor: null, startedAt: null });

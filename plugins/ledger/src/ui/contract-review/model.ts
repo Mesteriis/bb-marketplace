@@ -3,8 +3,10 @@ import type { ContractReviewView, RunStatus } from "../../core/contract-review/c
 
 export const disclaimer = "Оценка модели, не юридическое заключение. Решения принимает владелец; значимые договоры показывайте юристу.";
 /** What leaves Ledger, said before the first run and in the settings (decision of review 1). */
-export const modelSees = "Модель видит текст договора с названиями сторон; номера документов, счетов, телефоны, почта и распознанные адреса заменены метками.";
-export const limitations = "Ограничения: сканы без текстового слоя не читаются; PDF в две колонки не проверен; договор длиннее 120\u00a0000 знаков не оценивается; адреса и имена распознаются не всегда.";
+export const modelSees = "Модель видит текст договора целиком, с названиями сторон, адресами, телефонами и номерами паспортов. Ledger заменяет метками только то, что распознаёт точно: IBAN, номера карт, NIF/NIE/DNI/CIF, ИНН, СНИЛС и адреса почты.";
+/** The same when the owner turned the hiding off. */
+export const modelSeesAll = "Скрытие номеров выключено: модель видит текст договора как есть, включая IBAN, номера карт, NIF/NIE/DNI/CIF, ИНН, СНИЛС и почту.";
+export const limitations = "Ограничения: сканы без текстового слоя не читаются; PDF в две колонки не проверен; договор длиннее 120\u00a0000 знаков не оценивается; номера скрываются, только если их контрольная сумма верна.";
 
 export const statusLabels: Record<RunStatus, string> = {
   queued: "В очереди", assessing: "Идёт оценка", reviewing: "Проверяется", done: "Готово", failed: "Не удалось", expired: "Не удалось",

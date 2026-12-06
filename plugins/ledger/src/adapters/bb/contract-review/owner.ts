@@ -43,7 +43,7 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
   };
 
   function assessmentView(stored: StoredAssessment & { seenAt: string | null }): AssessmentView {
-    const labels = store.text(stored.sha256)?.labels ?? {};
+    const labels = stored.labels ?? store.text(stored.sha256)?.labels ?? {};
     const verdicts = store.verdicts(stored.id);
     const byItem = Object.fromEntries(verdicts.map(row => [row.itemId, row]));
     const run = store.run(stored.runId);
@@ -73,7 +73,7 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
       assessment: latest && assessmentView(latest),
       versions: assessments.map(row => ({ id: row.id, version: row.version, createdAt: row.createdAt, fileName: contracts.fileName(row.fileId),
         notAccepted: row.notAccepted === true })),
-      runs: runs.map(runView), profile: profileOf(contractId),
+      runs: runs.map(runView), profile: profileOf(contractId), hidesNumbers: store.settings().maskNumbers,
       actions: { assess: !!file && !open && !fileDone && !(current && current.sha256 === file.sha256 && runner.isFailed(current)),
         again: !!file && !open && fileDone, retry: !!file && !open && !!current && current.sha256 === file.sha256 && runner.isFailed(current) },
     };
@@ -126,7 +126,7 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
 
   function exportProtocol(contractId: string, assessmentId: string, format: "pdf" | "xlsx") {
     const stored = assessmentOf(contractId, assessmentId);
-    const labels = store.text(stored.sha256)?.labels ?? {};
+    const labels = stored.labels ?? store.text(stored.sha256)?.labels ?? {};
     const byItem = Object.fromEntries(store.verdicts(stored.id).map(row => [row.itemId, row]));
     const rows = unmaskDeep(protocolRows(stored.body, store.decisions(stored.id), byItem), labels);
     if (!rows.length) throw new ReviewError("invalid", "В протоколе нет включённых пунктов.");

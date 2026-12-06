@@ -134,14 +134,23 @@ export const reviewRun = z.strictObject({
   notes: z.string().max(300).array().max(20),
   /** The reviewer gave no verdicts (its thread ended, the request expired): the assessment stands, marked unreviewed. */
   reviewMissing: z.boolean(),
+  /** The numbers were not hidden for this run (the owner's setting). */
+  unmasked: z.literal(true).optional(),
 });
 export type ReviewRun = z.output<typeof reviewRun>;
 
 export const storedAssessment = z.strictObject({
   id: z.uuidv4(), contractId: id, runId: z.uuidv4(), fileId: id, sha256: z.hash("sha256"), version: z.int().positive(), createdAt: at,
   model: z.string(), reviewModel: z.string().nullable(), body: assessmentBody,
-  /** Every item was refused by the check of quotes: kept as a version, never shown as the current assessment. */
+  /** Every item was refused by the check of quotes, or the answer was empty: kept as a version, never current. */
   notAccepted: z.literal(true).optional(),
+  /** Why it was not accepted. */
+  notAcceptedReason: z.enum(["all_rejected", "empty"]).optional(),
+  /** The labels of THIS version (label → value as written): earlier versions show their own values whatever the rules
+   * become; absent in versions stored before review 2 (their file's table is read). */
+  labels: z.record(z.string().max(40), z.string().max(400)).optional(),
+  /** The numbers were not hidden (the owner's setting at the time). */
+  unmasked: z.literal(true).optional(),
 });
 export type StoredAssessment = z.output<typeof storedAssessment>;
 export const storedVerdict = z.strictObject({ itemId: z.string(), verdict: reviewVerdict, note: z.string() });
@@ -161,10 +170,12 @@ export const reviewSettings = z.strictObject({
   reviewModel: z.string().min(1).max(120),
   requestTtlMinutes: z.int().min(10).max(720),
   showThreads: z.boolean(),
+  /** Hide the numbers Ledger recognizes exactly (checksums) and e-mail; off — the text goes to the model as written. */
+  maskNumbers: z.boolean().default(true),
 });
 export type ReviewSettings = z.output<typeof reviewSettings>;
 export const defaultReviewSettings: ReviewSettings = { projectId: null, providerId: "claude-code", model: "claude-fable-5-2",
-  reviewModel: "claude-opus-5-5", requestTtlMinutes: 120, showThreads: false };
+  reviewModel: "claude-opus-5-5", requestTtlMinutes: 120, showThreads: false, maskNumbers: true };
 
 export const discrepancy = z.strictObject({ topic: z.enum(["payment", "currency", "compensation", "irpf"]), contract: z.string(), ledger: z.string(),
   note: z.string() });
@@ -192,6 +203,8 @@ export const contractReviewView = z.strictObject({
   versions: z.strictObject({ id: z.uuidv4(), version: z.int().positive(), createdAt: at, fileName: z.string().nullable(), notAccepted: z.boolean() }).array(),
   runs: runView.array(),
   profile: reviewProfile,
+  /** The owner's setting «Скрывать распознанные номера» now. */
+  hidesNumbers: z.boolean(),
   /** What the buttons may do now. */
   actions: z.strictObject({ assess: z.boolean(), again: z.boolean(), retry: z.boolean() }),
 });

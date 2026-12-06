@@ -13,13 +13,13 @@ import { fixtureIdentifiers, honestAssessment, leaseText, servicesText } from ".
 
 test("маскировка: идентификаторы заменены устойчивыми метками, обратная подстановка возвращает текст", () => {
   const { masked, labels } = maskIdentifiers(servicesText);
-  for (const value of ["X1234567L", "contractor@example.com", "+34 600 123 456", "ES91 2100 0418 4502 0005 1332", "Calle Ficticia 12", "08001 Barcelona"]) {
-    assert.equal(masked.includes(value), false, value);
-  }
+  for (const value of ["X1234567L", "contractor@example.com", "ES91 2100 0418 4502 0005 1332"]) assert.equal(masked.includes(value), false, value);
   assert.match(masked, /NIE \[NIE-1\]/u);
   assert.match(masked, /IBAN \[IBAN-1\]/u);
   assert.match(masked, /Email: \[EMAIL-1\]/u);
-  assert.match(masked, /Phone: \[PHONE-1\]/u);
+  // By the decision of review 2 phones and addresses reach the model as written.
+  assert.match(masked, /Phone: \+34 600 123 456\./u);
+  assert.match(masked, /Calle Ficticia 12, 08001 Barcelona/u);
   assert.equal(labels["[NIE-1]"], "X1234567L");
   assert.equal(labels["[IBAN-1]"], "ES91 2100 0418 4502 0005 1332");
   assert.equal(unmask(masked, labels), servicesText);
@@ -33,13 +33,14 @@ test("маскировка: идентификаторы заменены уст
 
 test("маскировка испанского договора аренды и русских реквизитов", () => {
   const { masked, labels } = maskIdentifiers(leaseText);
-  for (const value of ["B12345674", "12345678Z", "Calle Inventada 7", "08002 Barcelona"]) assert.equal(masked.includes(value), false, value);
+  for (const value of ["B12345674", "12345678Z"]) assert.equal(masked.includes(value), false, value);
+  assert.match(masked, /Calle Inventada 7, 08002 Barcelona/u);
   assert.match(masked, /CIF \[NIF-1\]/u);
   assert.match(masked, /DNI \[DNI-1\]/u);
   assert.match(masked, /900 euros/u);
   assert.equal(unmask(masked, labels), leaseText);
   const russian = maskIdentifiers("ИНН 7707083893, р/с 40702810900000000001, паспорт 4510 123456, тел. +7 (495) 123-45-67, почта ivan@example.ru");
-  assert.equal(russian.masked, "ИНН [INN-1], р/с [НОМЕР-1], паспорт [PASSPORT-1], тел. [PHONE-1], почта [EMAIL-1]");
+  assert.equal(russian.masked, "ИНН [INN-1], р/с 40702810900000000001, паспорт 4510 123456, тел. +7 (495) 123-45-67, почта [EMAIL-1]");
 });
 
 test("цитата ищется с нормализацией пробелов, переносов, кавычек; пункт — отдельным номером", () => {
