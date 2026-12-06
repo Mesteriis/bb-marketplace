@@ -123,7 +123,11 @@ export function claimedInvoices(filed: readonly (Pick<VatQuarterView, "year" | "
       result.set(key, { year: view.year, quarter: view.quarter, deducted: BigInt(row.deductibleMinor) !== 0n, parts: [part], certain: view.certain ?? true });
     }
   }
-  // The rest of a deduction goes to the first quarter after the home one no filing holds, if four years have not passed.
+  // Art. 99.Tres LIVA (https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740, consolidated 25.11.2026): the right «solo
+  // podrá ejercitarse en la declaración-liquidación relativa al período de liquidación en que su titular haya soportado las
+  // cuotas deducibles o en las de los sucesivos, siempre que no hubiera transcurrido el plazo de cuatro años, contados a
+  // partir del nacimiento del mencionado derecho». The rest of a deduction goes to the first quarter after the home one no
+  // filing holds, if four years have not passed; which later period — the owner's choice with the accountant.
   for (const own of result.values()) {
     let at = index(own) + 1;
     while (filedAt.has(at)) at++;
