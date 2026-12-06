@@ -187,6 +187,11 @@ test("the owner prepares an existing worktree by hand: the same gate, the copy t
   const ok = await handlers.setupRun({copyId: "ca", target: "/r/wt", hash}, owner);
   assert.equal(ok.ok, true);
   assert.deepEqual([h.calls[0]!.root, h.calls[0]!.target], ["/r/a", "/r/wt"]);
+  // The setting is now remembered as confirmed: a dialog that showed an older version still runs nothing.
+  const before = h.calls.length;
+  const old = await handlers.setupRun({copyId: "ca", target: "/r/wt", hash: "1".repeat(64)}, owner);
+  assert.deepEqual([old.ok, !old.ok && old.code], [false, "SETUP_CHANGED"]);
+  assert.equal(h.calls.length, before);
   // A setting that is off runs nothing.
   await h.service.set(copy("a"), {...h.on(), enabled: false});
   const off = await handlers.setupRun({copyId: "ca", target: "/r/wt", hash: (await h.service.get(copy("a"))).hash}, owner);
