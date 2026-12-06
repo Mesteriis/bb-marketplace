@@ -76,3 +76,25 @@ test("IRPF → «Решения года»: минимум по детям и у
   assert.equal(await page.getByRole("combobox", { name: "Минимум по детям (ст. 58)" }).inputValue(), "yes");
   assert.deepEqual(errors, []);
 });
+
+test("IRPF → основные средства: «Вид» — нематериальный сохраняется и показан в списке", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const host = await setup(t);
+  const { body, go, errors } = await enter(t, host, "2026-12-03T10:00:00Z");
+  await go("IRPF");
+  const screen = body.getByRole("region", { name: "IRPF", exact: true });
+  await screen.getByRole("tab", { name: /Основные средства/u }).click();
+  await screen.getByRole("button", { name: "Добавить вручную" }).click();
+  const form = body.getByRole("form", { name: "Новое основное средство" });
+  await form.getByRole("textbox", { name: "Что это" }).fill("Лицензия (бессрочная)");
+  await form.getByLabel("Дата ввода", { exact: true }).fill("01.07.2026");
+  await form.getByRole("textbox", { name: "Стоимость, €" }).fill("300");
+  await form.getByRole("combobox", { name: "Вид" }).selectOption("intangible");
+  await form.getByRole("button", { name: "Показать эффект" }).click();
+  await form.getByRole("button", { name: "Добавить в реестр" }).click();
+  await screen.getByText(/нематериальный/u).first().waitFor();
+  const token = await host.unlock();
+  const view = await host.rpc("irpf.deductions", { token, year: 2026 });
+  assert.deepEqual(view.depreciation.map(row => [row.asset.intangible, row.yearMinor]), [[true, "3932"]]);
+  assert.deepEqual(errors, []);
+});

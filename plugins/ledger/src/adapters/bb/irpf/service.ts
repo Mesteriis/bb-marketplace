@@ -213,7 +213,7 @@ export function createIrpf(deps: IrpfDeps) {
       const own = existing.find(item => item.source && invoiceId(item.source) === invoiceId(source));
       const id = input.id ?? own?.id ?? `expense:${source.projectId}:${source.expenseId}`;
       const asset = parse({ id, title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: row.irpfMinor, isNew: input.isNew,
-        source, review: "needs_review" });
+        ...input.intangible ? { intangible: true } : {}, source, review: "needs_review" });
       return { asset, expenseMinor: BigInt(row.irpfMinor), expenseYear: year, warning: null };
     }
     if (!input.costMinor) throw new IrpfError("invalid", "Укажите стоимость без IVA, вычтенного в 303.");
@@ -221,7 +221,7 @@ export function createIrpf(deps: IrpfDeps) {
     const same = existing.find(item => !item.source && item.title === input.title.trim() && item.inServiceOn === input.inServiceOn
       && item.costMinor === input.costMinor);
     const asset = parse({ id: input.id ?? same?.id ?? deps.newId(), title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: input.costMinor,
-      isNew: input.isNew, source: null, review: "needs_review" });
+      isNew: input.isNew, ...input.intangible ? { intangible: true } : {}, source: null, review: "needs_review" });
     return { asset, expenseMinor: 0n, expenseYear: null, warning: await twinExpense(asset) };
   }
 

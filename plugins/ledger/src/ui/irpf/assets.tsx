@@ -38,7 +38,7 @@ export function AssetsBlock(props: IrpfScreenProps) {
         id: row.asset.id,
         cells: {
           title: <span className="ledger-irpf-lines"><span>{row.asset.title}</span>
-            <span className="ledger-irpf-muted">{row.asset.source ? "из расхода Ledger" : "вручную"}{row.asset.isNew ? "" : " · б/у"}</span></span>,
+            <span className="ledger-irpf-muted">{row.asset.source ? "из расхода Ledger" : "вручную"}{row.asset.isNew ? "" : " · б/у"}{row.asset.intangible ? " · нематериальный" : ""}</span></span>,
           group: <span className="ledger-irpf-lines"><span>{row.groupLabel}</span>
             <span className="ledger-irpf-muted">{row.method === "free" ? "escaso valor — целиком" : `${row.ratePercent} % · ${row.daysInService} из ${row.daysInYear} дн.`}</span>
             {row.note && <span className={row.conflict ? "ledger-irpf-check" : "ledger-irpf-muted"}>{row.note}</span>}
@@ -92,6 +92,7 @@ function AssetForm({ row, previewAsset, saveAsset, done }: IrpfScreenProps & { r
   const [group, setGroup] = useState<AssetGroup>("information");
   const [day, setDay] = useState<string | undefined>(row?.date);
   const [isNew, setIsNew] = useState(true);
+  const [intangible, setIntangible] = useState(false);
   const [cost, setCost] = useState("");
   const [preview, setPreview] = useState<AssetPreview>();
   const name = row ? `Основное средство из расхода: ${row.title}` : "Новое основное средство";
@@ -100,7 +101,7 @@ function AssetForm({ row, previewAsset, saveAsset, done }: IrpfScreenProps & { r
     if (!day) throw new Error("Укажите дату ввода.");
     const costMinor = row ? null : euroField(cost);
     if (!row && (costMinor === null || costMinor === "0")) throw new Error("Стоимость: сумма без IVA, вычтенного в 303.");
-    return { id: null, title: title.trim(), group, inServiceOn: day, isNew,
+    return { id: null, title: title.trim(), group, inServiceOn: day, isNew, ...intangible ? { intangible } : {},
       source: row?.expense ? { projectId: row.expense.projectId, expenseId: row.expense.expenseId } : null, costMinor };
   }
   const changed = () => setPreview(undefined);
@@ -130,6 +131,10 @@ function AssetForm({ row, previewAsset, saveAsset, done }: IrpfScreenProps & { r
         onChange={event => { setIsNew(event.target.value === "new"); changed(); }}>
         <option value="new">Новое</option><option value="used">Б/у</option>
       </select>}</Field>
+      <Field label="Вид" hint="Программа или лицензия — нематериальный: до 300 € целиком не списывается (ст. 12.3.e LIS)">{control =>
+        <select {...control} value={intangible ? "intangible" : "tangible"} onChange={event => { setIntangible(event.target.value === "intangible"); changed(); }}>
+          <option value="tangible">Материальный (оборудование)</option><option value="intangible">Нематериальный (программа, лицензия)</option>
+        </select>}</Field>
     </FieldGrid>
     {preview?.warning && <Notice tone="warning" label="Возможен двойной вычет">{preview.warning}</Notice>}
     {preview && <Notice label="Эффект">{preview.text}</Notice>}
