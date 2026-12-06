@@ -82,8 +82,9 @@ async function assertNoFileAgainstDirectory(git: GitRun, changed: readonly strin
   if (paths.length > MAX_PATHS || parents.size > MAX_PATHS * 4) {
     throw new CodedError("RESET_BLOCKED", "Too many paths to check (" + paths.length + ", the limit is " + MAX_PATHS + "): do it in a terminal.");
   }
-  // A path with a line break cannot be asked of `cat-file --batch-check`; it is refused with the rest.
-  const possible = paths.some(path => path.includes("\n"))
+  // A path with a line break or a carriage return cannot be asked of `cat-file --batch-check` (it reads lines and cuts a trailing `\r`:
+  // `HEAD:d\r` would be asked as `HEAD:d`); it is refused with the rest, and so are its parents, which are made of the same paths.
+  const possible = paths.some(path => /[\r\n]/.test(path))
     || (among && paths.some(path => parents.has(path)))
     || (await Promise.all(revisions.map(revision => meetsOtherKind(git, revision, paths, parents)))).some(Boolean);
   if (possible) {

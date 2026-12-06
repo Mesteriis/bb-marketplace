@@ -246,3 +246,31 @@ test("a commit that changes more paths than the check reads is refused, not let 
     (error: Error & {detail?: string}) => error.message === "RESET_BLOCKED" && /Too many paths/.test(error.detail ?? ""));
   assert.equal(snapshot(), before);
 });
+
+// ---- a name that ends in a carriage return: `cat-file --batch-check` reads its lines with the `\r` cut off ----
+
+const CR = String.fromCharCode(13);
+for (const kind of ["cherryPick", "revert", "rebase"] as const) {
+  test(kind + ": a file against a directory whose name ends in a carriage return is refused before it starts", async () => {
+    const layout: Layout = {theirs: "d" + CR, ours: "d" + CR + "/f"};
+    const {request, label} = await conflict(kind, layout);
+    const name = companionFor(kind, layout, label);
+    ignore(name);
+    write(name, "mine\n");
+    const before = snapshot();
+    await assert.rejects(localGit(root, request), BLOCKED);
+    assert.equal(snapshot(), before);
+    assert.equal(readFileSync(join(root, name), "utf8"), "mine\n");
+  });
+}
+
+test("control: a name with a space or an accent is checked as before and goes through", async () => {
+  git("switch", "-qc", "side");
+  write("sp ace/é.txt", "x\n");
+  const picked = commit("add");
+  git("switch", "-q", "main");
+  write("other.txt", "o\n");
+  commit("main moves");
+  await localGit(root, {kind: "cherryPick", commit: picked, expected: rev("HEAD"), noCommit: false});
+  assert.ok(existsSync(join(root, "sp ace/é.txt")));
+});
