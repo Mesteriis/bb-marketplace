@@ -89,8 +89,9 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
     const payment = input.archivePayments.find(row => row.id === item.payment);
     if (!payment) continue;
     const period = payment.quarter === null ? String(payment.year) : `${romanQuarter[payment.quarter - 1]} квартал ${payment.year}`;
-    notes.push(`Платёж AEAT от ${payment.paidOn.split("-").reverse().join(".")} (${payment.model}, ${period}): переплата ${euro(item.minor)} сверх обязательств периода — `
-      + "уточните у бухгалтера.");
+    // Often Ledger's estimate falls short (the filed result not entered), not an overpayment (review 8 of the K1 audit, 1).
+    notes.push(`Платёж AEAT от ${payment.paidOn.split("-").reverse().join(".")} (${payment.model}, ${period}) на ${euro(item.minor)} больше, чем Ledger насчитал `
+      + "по обязательствам периода: возможно, оценка Ledger занижена — внесите результат подачи; если это переплата — уточните у бухгалтера.");
   }
   return { settlement, obligations, dues: taxDues(obligations, settlement), vatLine, notes };
 }

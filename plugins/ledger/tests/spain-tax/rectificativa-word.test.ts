@@ -58,7 +58,9 @@ test("проверка 7, 3: один платёж архива 4T 300,00 на 3
     { kind: "declaration", id: "d4", periodId: "p4", model: "303", formVersion: "2026", documentId: "f4", filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null },
     { kind: "payment", id: "pay4", periodId: "p4", declarationId: "d4", documentId: "f4", paidOn: "2027-01-25", minor: "30000", reference: "Recibo" }]) await call("taxArchive.add", record);
   assert.deepEqual([...await rows(call), ...await rows(call, "2027-02")].map((row: any) => [row.key, row.status]), [["303r:2026:4:1", "paid"], ["303:2027-02-01", "paid"]]);
-  const note = "Платёж AEAT от 25.01.2027 (303, IV квартал 2026): переплата 37,50 € сверх обязательств периода — уточните у бухгалтера.";
+  // Review 8 of the K1 audit, 1: a payment above Ledger's figure is often Ledger's estimate falling short, not an overpayment.
+  const note = "Платёж AEAT от 25.01.2027 (303, IV квартал 2026) на 37,50 € больше, чем Ledger насчитал по обязательствам периода: возможно, "
+    + "оценка Ledger занижена — внесите результат подачи; если это переплата — уточните у бухгалтера.";
   assert.ok((await call("budget.month", { month: "2027-01" })).notes.includes(note));
   assert.ok((await call("forecast.view")).notes.includes(note));
 });
