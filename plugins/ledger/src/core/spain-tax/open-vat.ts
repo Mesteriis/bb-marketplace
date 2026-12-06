@@ -14,6 +14,8 @@ export type VatQuarterFigure = {
   estimate: { minor: string | null; label: string } | null;
   /** The result of the filed 303 (casilla 71), signed; `null` — not entered. */
   filedMinor: string | null;
+  /** Its 303 is in the AEAT archive and counted by a provisional list: the filing is not recorded (review 4 of the K1 audit). */
+  unconfirmed?: boolean;
 };
 export type OpenVat = {
   year: number; quarter: number; dueOn: string; current: boolean;
@@ -50,7 +52,8 @@ export function openVat(input: { today: string; quarters: readonly VatQuarterFig
       if (row.estimate) result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, label: row.estimate.label, filed: false });
       continue;
     }
-    const name = `IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}`;
+    // A quarter counted by a provisional list says so wherever its figure is used (budget, reserve, forecast).
+    const name = `IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}${row.unconfirmed ? " · в архиве есть декларация, подача не записана — подтвердите состав" : ""}`;
     if (row.filedMinor !== null) {
       if (BigInt(row.filedMinor) <= 0n) continue;
       result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.filedMinor, filed: true,

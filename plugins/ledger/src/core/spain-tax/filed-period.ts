@@ -14,7 +14,10 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   /** The rows of the quarter's own documents its list does not hold (counted in the period of their correction). */
   outside?: readonly VatRow[];
   /** A filing the owner recorded with its list, not a view fixed before. */
-  recorded?: boolean }): VatQuarterView {
+  recorded?: boolean;
+  /** A provisional list (review 4 of the K1 audit): the declaration is in the archive (its document's day), the filing not
+   *  recorded — what the list does not hold is held, counted nowhere until the owner records the filing. */
+  provisional?: { documentOn: string | null } }): VatQuarterView {
   const of303 = (row: VatRow) => row.form !== "349";
   const before = new Map(filed.view.rows.filter(of303).map(row => [`${row.kind}:${row.id}`, row]));
   const now = new Map(live.rows.filter(of303).map(row => [`${row.kind}:${row.id}`, row]));
@@ -37,6 +40,11 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
     outside.length ? `Не вошло в декларацию — ${outside.length}, база ${euro(total(outside, "baseMinor").toString())}, IVA ${euro(total(outside, "vatMinor").toString())}: учтено в периоде исправления.` : "",
     rows.length ? `Изменилось после подачи — ${rows.length}, база ${euro(total(rows, "baseMinor").toString())}, IVA ${euro(total(rows, "vatMinor").toString())}: в поданной форме прежние цифры; поправка следующим периодом или complementaria — решение владельца, Ledger ничего не применяет сам.` : "",
   ].filter(Boolean).join(" ");
+  // Provisional: the declaration is in the archive, the owner has not said what it held.
+  const provisionalText = [
+    outside.length ? `Не вошло в предварительный состав — ${outside.length}, база ${euro(total(outside, "baseMinor").toString())}, IVA ${euro(total(outside, "vatMinor").toString())}: подача не подтверждена — не учтено ни в одном периоде, пока вы не запишете подачу.` : "",
+    rows.length ? `Изменилось после документа архива — ${rows.length}, база ${euro(total(rows, "baseMinor").toString())}, IVA ${euro(total(rows, "vatMinor").toString())}: подача не подтверждена — в предварительном составе прежние цифры.` : "",
+  ].filter(Boolean).join(" ");
   // Fixed at the update: whether such a document was in the filed form is not known; it counts once, in its correction's period.
   const unknownText = outside.length ? `После фиксации при обновлении появилось — ${outside.length}, база ${euro(total(outside, "baseMinor").toString())}, IVA ${euro(total(outside, "vatMinor").toString())}: вошло ли это в поданную декларацию, Ledger не знает — учтено в периоде исправления, сверьте с поданной формой.` : "";
   const fixedRows = rows.length;
@@ -48,7 +56,8 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   const vat = total(rows, "vatMinor");
   const day = dayText(filed.at.slice(0, 10));
   // Fixed at the update of a quarter filed before it: whether a later row was in the filed form cannot be known.
-  const changes = filed.recorded ? recordedText || "После подачи ничего не изменилось."
+  const changes = filed.provisional ? provisionalText || "После документа архива ничего не изменилось."
+    : filed.recorded ? recordedText || "После подачи ничего не изменилось."
     : !rows.length ? filed.reason === "migration" ? "" : "После фиксации ничего не изменилось."
     : [!fixedRows ? "" : filed.reason === "migration"
       ? `После фиксации при обновлении изменилось — ${fixedRows}, база ${euro(fixedBase.toString())}, IVA ${euro(fixedVat.toString())}: вошло ли это в поданную декларацию, Ledger не знает — сверьте с поданной формой. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`
@@ -60,7 +69,10 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
     ? `Внесённый результат подачи ${euro(filed.filedResultMinor)}, по зафиксированному составу ${euro(fixedResult)} — расхождение ${euro(
       (BigInt(fixedResult) - BigInt(filed.filedResultMinor) < 0n ? BigInt(filed.filedResultMinor) - BigInt(fixedResult) : BigInt(fixedResult) - BigInt(filed.filedResultMinor)).toString())}: сверьте с поданной формой.`
     : null;
-  const head = filed.recorded ? `Подача записана ${day}: состав декларации — список документов, подтверждённый при записи.`
+  const documentOn = filed.provisional?.documentOn;
+  const head = filed.provisional ? `В архиве AEAT есть декларация 303${documentOn ? ` (документ от ${dayText(documentOn)})` : ""}, подача не записана: `
+      + `состав взят предварительно ${day} — подтвердите его в «Подаче декларации».`
+    : filed.recorded ? `Подача записана ${day}: состав декларации — список документов, подтверждённый при записи.`
     : filed.reason !== "migration" ? `Зафиксировано ${day} (запись в архиве AEAT).`
     : filed.filedResultMinor === null
       ? `Подан до обновления Ledger: зафиксировано при обновлении ${day}, цифры подачи не внесены — внесите результат поданной формы.`
@@ -68,5 +80,5 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   const note = [head, difference, changes].filter(Boolean).join(" ");
   const issues = difference ? [...filed.view.issues, `${romanQuarter[filed.view.quarter - 1]} квартал ${filed.view.year}: ${difference}`] : filed.view.issues;
   return { ...filed.view, issues, afterFiling: { filedAt: filed.at, basis: filed.reason, filedResultMinor: filed.filedResultMinor, rows,
-    baseMinor: base.toString(), vatMinor: vat.toString(), note } };
+    baseMinor: base.toString(), vatMinor: vat.toString(), note, ...filed.provisional ? { unconfirmed: true as const } : {} } };
 }

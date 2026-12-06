@@ -79,7 +79,13 @@ export const vatQuarterView = z.strictObject({
     rows: z.strictObject({ kind: z.enum(["sale", "purchase"]), id: z.string(), date: day, title: z.string(), baseMinor: signedMinor,
       vatMinor: signedMinor }).array(),
     baseMinor: signedMinor, vatMinor: signedMinor, note: z.string(),
+    /** The list is provisional (the declaration is in the AEAT archive, the filing not recorded): what is listed here is
+     * held — counted in no period until the owner records the filing. */
+    unconfirmed: z.literal(true).optional(),
   }).optional(),
+  /** The models whose declaration of this quarter is in the AEAT archive and counted by a provisional list (review 4):
+   *  the owner is asked to record the filing. Absent — none. */
+  unconfirmed: z.enum(["303", "349"]).array().optional(),
 });
 export type VatQuarterView = z.output<typeof vatQuarterView>;
 
@@ -130,7 +136,9 @@ export type ReconcileView = z.output<typeof reconcileView>;
 const filingModel = z.enum(["303", "349"]);
 const filingDocument = z.strictObject({ key: z.string(), date: z.iso.date(), title: z.string(), baseMinor: z.string(), vatMinor: z.string() });
 export const filingPreview = z.strictObject({ model: filingModel, year: z.int(), quarter: z.int().min(1).max(4), filedOn: z.iso.date().nullable(),
-  included: filingDocument.array(), excluded: filingDocument.array(), choose: filingDocument.array(), token: z.hash("sha256") });
+  included: filingDocument.array(), excluded: filingDocument.array(), choose: filingDocument.array(), token: z.hash("sha256"),
+  /** The provisional list this record replaces (the declaration in the archive, review 4): its document's day. */
+  provisional: z.strictObject({ documentOn: z.iso.date().nullable() }).nullable() });
 export type FilingPreview = z.output<typeof filingPreview>;
 const filingInput = z.strictObject({ model: filingModel, year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4), filedOn: z.iso.date().nullable() });
 

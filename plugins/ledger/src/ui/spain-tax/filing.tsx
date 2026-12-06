@@ -13,10 +13,12 @@ export type FilingInput = { model: "303" | "349"; year: number; quarter: number;
  * quarter's documents — before the day «вошло», after it «не вошло», on it (or every one after the quarter without a
  * day) chosen one by one, no default — then the record, written once.
  */
-export function FilingBlock({ year, quarter, previewFiling, recordFiling }: { year: number; quarter: number;
+export function FilingBlock({ year, quarter, unconfirmed = [], previewFiling, recordFiling }: { year: number; quarter: number;
+  /** Models of the quarter whose declaration is in the AEAT archive and counted by a provisional list (review 4). */
+  unconfirmed?: readonly ("303" | "349")[];
   previewFiling(input: FilingInput): Promise<FilingPreview>;
   recordFiling(input: FilingInput & { choices: Record<string, "in" | "out">; confirmation: string }): Promise<void> }) {
-  const [model, setModel] = useState<"303" | "349">("303");
+  const [model, setModel] = useState<"303" | "349">(unconfirmed[0] ?? "303");
   const [day, setDay] = useState<string>();
   const [unknown, setUnknown] = useState(false);
   const [preview, setPreview] = useState<FilingPreview>();
@@ -44,6 +46,10 @@ export function FilingBlock({ year, quarter, previewFiling, recordFiling }: { ye
     <h2>Подача декларации</h2>
     <p className="ledger-spain-tax-muted">Состав поданной декларации записывается один раз: по дате на форме и вашему выбору по документам этого дня.
       Записи архива AEAT состав не меняют.</p>
+    {unconfirmed.length > 0 && <Notice tone="warning" label="В архиве есть декларация, подача не записана">
+      <p>В архиве AEAT есть декларация {unconfirmed.join(" и ")} этого квартала, подача не записана — подтвердите состав. До записи Ledger держит
+        состав на момент документа архива: цифры квартала не меняются, а всё, что появилось позже, не учтено ни в одном периоде.</p>
+    </Notice>}
     <div className="ledger-spain-tax-filing">
       <label>Модель
         <select value={model} onChange={event => { setModel(event.target.value as "303" | "349"); reset(); }}>
@@ -57,6 +63,8 @@ export function FilingBlock({ year, quarter, previewFiling, recordFiling }: { ye
         Показать состав</Button>
     </div>
     {preview && <>
+      {preview.provisional && <p className="ledger-spain-tax-muted">Запись заменит предварительный состав по документу архива
+        {preview.provisional.documentOn ? ` от ${formatDay(preview.provisional.documentOn)}` : ""}; документы, появившиеся после него, — на ваше решение.</p>}
       {list("Вошло", preview.included)}
       {list("Не вошло", preview.excluded)}
       {preview.choose.length > 0 && <fieldset aria-label="Решите по каждому">

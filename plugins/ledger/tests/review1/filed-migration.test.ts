@@ -30,15 +30,16 @@ async function filedBefore(t: Parameters<typeof setup>[0], recordResult: boolean
     vatNumber: null, reference: "ST-2" });
   t.mock.timers.setTime(new Date("2026-12-20T10:00:00Z").getTime());
   const b = await restart(a.harness as never);
-  // A start no longer fixes a quarter by guess (review 3 of the K1 audit): the quarter is open and says the filing is not
-  // recorded.
+  // A declaration in the archive without a recorded filing gets its provisional list at a start too (review 4 of the K1
+  // audit): the quarter as the data gives it now, waiting for the owner's record.
   const open = await b.call("spainTax.quarter", { year: 2026, quarter: 3 });
-  assert.equal(open.afterFiling, undefined);
-  const note = "303 за III квартал 2026 есть в архиве AEAT, а подача в Ledger не записана: квартал считается открытым — запишите подачу (дата на форме и состав) в «Налогах Испании».";
-  assert.ok(open.issues.includes(note));
-  // The owner's quarters were fixed at the update by b38d3f11 exactly so: that record is read as it is.
-  openFiledPeriods(b.db as never).add({ model: "303", year: 2026, quarter: 3, at: "2026-12-20T10:00:00.000Z", reason: "migration",
-    value: { ...open, issues: open.issues.filter((issue: string) => issue !== note) } });
+  assert.equal(open.afterFiling.unconfirmed, true);
+  assert.ok(open.issues.includes("303 за III квартал 2026: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации»."));
+  // The owner's quarters were fixed at the update by b38d3f11 with the same view as a migration record: read as it is.
+  const periods = openFiledPeriods(b.db as never);
+  const value = periods.get("303", 2026, 3)!.value;
+  b.db.exec("DELETE FROM ledger_filed_periods");
+  periods.add({ model: "303", year: 2026, quarter: 3, at: "2026-12-20T10:00:00.000Z", reason: "migration", value });
   return b;
 }
 

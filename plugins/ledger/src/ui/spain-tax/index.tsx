@@ -46,8 +46,8 @@ export function SpainTaxScreen(props: SpainTaxScreenProps) {
     {quarter.status === "loading" && <p role="status">Загрузка квартала…</p>}
     {quarter.status === "error" && <Notice tone="error">{quarter.message}</Notice>}
     {quarter.status === "ready" && <QuarterBlock view={quarter.value} />}
-    {quarter.status === "ready" && <FilingBlock year={quarter.value.year} quarter={quarter.value.quarter}
-      previewFiling={props.previewFiling} recordFiling={props.recordFiling} />}
+    {quarter.status === "ready" && <FilingBlock key={`${quarter.value.year}-${quarter.value.quarter}`} year={quarter.value.year} quarter={quarter.value.quarter}
+      unconfirmed={quarter.value.unconfirmed ?? []} previewFiling={props.previewFiling} recordFiling={props.recordFiling} />}
     <InvoicesBlock {...props} />
     <SuppliersBlock {...props} />
     <ReconcileBlock {...props} />
@@ -68,7 +68,8 @@ function QuarterBlock({ view }: { view: VatQuarterView }) {
     {view.issues.length > 0 && <Notice tone="warning" label="Что мешает точной оценке">
       <ul className="ledger-spain-tax-list">{view.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
     </Notice>}
-    {view.afterFiling && <Notice tone={view.afterFiling.rows.length ? "warning" : "info"} label={view.afterFiling.basis === "migration" ? "После фиксации при обновлении: сверьте с поданной формой" : "После подачи"}>
+    {view.afterFiling && <Notice tone={view.afterFiling.rows.length ? "warning" : "info"} label={view.afterFiling.unconfirmed ? "Подача не подтверждена"
+      : view.afterFiling.basis === "migration" ? "После фиксации при обновлении: сверьте с поданной формой" : "После подачи"}>
       <p>{view.afterFiling.note}</p>
       {view.afterFiling.rows.length > 0 && <ul className="ledger-spain-tax-list" aria-label="После подачи 303">
         {view.afterFiling.rows.map(row => <li key={`${row.kind}:${row.id}`}>{formatDay(row.date)} · {row.title}: база {amount(row.baseMinor, "EUR")},

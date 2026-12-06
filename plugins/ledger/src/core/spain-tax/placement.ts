@@ -2,7 +2,9 @@
 // explicit list of documents, recorded once with the filing and never recomputed. A document belongs to its own period
 // (its operation's date; a correction — the period of the invoice it corrects) while that period is not filed for the
 // model, or when the period's list holds it. A document the list does not hold goes, exactly once, to the first period
-// after it that either lists it or is not filed yet — never back into the filed one.
+// after it that either lists it or is not filed yet — never back into the filed one. A provisional list (the declaration
+// is in the AEAT archive, the owner has not recorded the filing — review 4) protects its period the same way, but what it
+// does not hold is held: counted in no period until the owner's record says whether the filed form had it.
 
 export type Quarter = { year: number; quarter: number };
 /** The documents of each filed period of one model: `"<year>:<quarter>"` → the listed keys (`<kind>:<id>`). */
@@ -23,9 +25,10 @@ const firstDay = ({ year, quarter }: Quarter) => `${year}-${String(quarter * 3 -
 
 /**
  * Where one row of one model goes. `date` — the document's own date (a correction's day); `origin` — the invoice a
- * correction corrects (its period and date).
+ * correction corrects (its period and date). `provisional` — the periods whose list is provisional; `null` — held.
  */
-export function place(row: { key: string; date: string; origin?: { date: string } }, filed: Compositions): Placement {
+export function place(row: { key: string; date: string; origin?: { date: string } }, filed: Compositions,
+  provisional: ReadonlySet<string> = new Set()): Placement | null {
   const own = quarterOf(row.date);
   const home = row.origin ? quarterOf(row.origin.date) : own;
   const sameQuarter = index(own) === index(home);
@@ -33,12 +36,14 @@ export function place(row: { key: string; date: string; origin?: { date: string 
   const atHome = { ...home, date: sameQuarter ? row.date : row.origin!.date, moved: false };
   const homeList = filed.get(keyOf(home));
   if (!homeList || homeList.has(row.key)) return atHome;
+  if (provisional.has(keyOf(home))) return null;
   // Not in the filed period's list: the first later period that lists it or is still open — for a correction not before
   // its own day.
   let at = Math.max(index(home) + 1, row.origin ? index(own) : index(home) + 1);
   for (;; at++) {
     const list = filed.get(keyOf(fromIndex(at)));
     if (!list || list.has(row.key)) break;
+    if (provisional.has(keyOf(fromIndex(at)))) return null;
   }
   const target = fromIndex(at);
   return { ...target, date: at === index(own) ? row.date : firstDay(target), moved: true };

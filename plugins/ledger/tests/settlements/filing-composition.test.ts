@@ -104,7 +104,7 @@ test("E2: документ архива с более ранней датой п
     { code: "conflict", message: "Подача 303 за IV квартал 2026 уже записана." });
 });
 
-test("свойство: 300 наборов, запись подачи через 0–10 дней, 303 и 349 в любом порядке — каждое исправление по разу в 303 и в 349, поданное не меняется, документ в одном пакете", { timeout: 1_800_000 }, async t => {
+test("свойство: 300 наборов, документ в архиве в день подачи, запись подачи через 0–10 дней, 303 и 349 в любом порядке — до записи IV не меняется, каждое исправление по разу в 303 и в 349, поданное не меняется, документ в одном пакете", { timeout: 1_800_000 }, async t => {
   // mulberry32 with a fixed seed: every run the same 300 sets.
   let seed = 20261208;
   const next = (n: number) => {
@@ -114,6 +114,9 @@ test("свойство: 300 наборов, запись подачи через
     return ((value ^ (value >>> 14)) >>> 0) % n;
   };
   const day = (base: string, offset: number) => new Date(Date.parse(`${base}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+  let between = 0;
+  let voids = 0;
+  let cards = 0;
   for (let round = 0; round < 300; round++) await t.test(`набор ${round}`, async t => {
     const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
     const december = Array.from({ length: 1 + next(3) }, () => day("2026-12-01", next(20))).sort();
@@ -124,11 +127,19 @@ test("свойство: 300 наборов, запись подачи через
     }
     const filedOn = day("2027-01-03", next(27));
     const recordOn = day(filedOn, next(11));
-    const models: ("303" | "349")[] = next(3) === 0 ? ["303"] : next(2) ? ["303", "349"] : ["349", "303"];
-    const corrections = Array.from({ length: 1 + next(4) }, () => day("2027-01-02", next(45))).sort();
-    // Every event in the order of days; on the day of recording the filing comes first or last at random.
-    const events = [...corrections.map(on => ({ on, kind: "correction" as const })), { on: recordOn, kind: "record" as const }]
-      .sort((a, b) => a.on.localeCompare(b.on) || (a.kind === "record" ? (next(2) ? -1 : 1) : 0));
+    const models = ([["303"], ["349"], ["303", "349"], ["349", "303"]] as ("303" | "349")[][])[next(4)];
+    // 1–5 actions 02.01–15.02 (the reviewer's generator): a correction, a void, or the client's card changed DE → US/FR.
+    const corrections = Array.from({ length: 1 + next(5) }, () => day("2027-01-02", next(45))).sort();
+    // Every event in the order of days. The declaration enters the AEAT archive on the day of filing (review 4 of the K1
+    // audit): a provisional list holds IV from then on; the owner records the filing later. On a day of the archive or of
+    // the record it comes first or last at random; the archive always before the record.
+    const order = { archive: 0, record: 1 } as const;
+    const events = [...corrections.map(on => ({ on, kind: "correction" as const, at: next(2) ? -1 : 1 })),
+      { on: filedOn, kind: "archive" as const, at: 0 }, { on: recordOn, kind: "record" as const, at: 0 }]
+      .sort((a, b) => a.on.localeCompare(b.on) || (a.kind !== "correction" && b.kind !== "correction" ? order[a.kind] - order[b.kind]
+        : a.kind === "correction" && b.kind === "correction" ? 0 : a.kind === "correction" ? a.at : -b.at));
+    let atArchive: Awaited<ReturnType<typeof figures>> | null = null;
+    let recorded = false;
     let corrected = 0n;
     let atRecord: { fourth: Awaited<ReturnType<typeof figures>>; ids: string[] } | null = null;
     const billing = port(stand);
@@ -136,18 +147,50 @@ test("свойство: 300 наборов, запись подачи через
     for (const event of events) {
       await stand.travel(event.on);
       if (event.kind === "correction") {
+        const action = next(5);
         const target = invoices[next(invoices.length)];
-        const minor = BigInt(1 + next(2000));
-        if (target.minor - minor < 0n) continue;
-        await rectify(stand, target.id, event.on, `-${minor}`);
-        target.minor -= minor;
-        corrected += minor;
+        if (action === 3) {
+          // The card changes; every issued invoice keeps the parties it was issued with.
+          await stand.call("registry.update", next(2)
+            ? { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "US", taxId: "98-7654321", taxKind: "non_eu_business",
+              address: "1 Main Street, Springfield" }
+            : { kind: "client", id: "client", businessId: "biz", name: "Synthétique SARL", country: "FR", taxId: "FR99999999999", taxKind: "eu_business",
+              address: "1 rue Synthétique, 75001 Paris" });
+          cards++;
+        } else if (action === 4) {
+          if (target.minor === 0n) continue;
+          const input = { id: target.id.slice("manual:".length), on: event.on, reason: "Ошибка" };
+          try {
+            await stand.call("invoices.void", { requestId: randomUUID(), ...input, confirmation: (await stand.call("invoices.previewVoid", input)).token });
+          } catch {
+            continue; // an invoice with a correction already is corrected, not voided
+          }
+          corrected += target.minor;
+          target.minor = 0n;
+          voids++;
+        } else {
+          const minor = BigInt(1 + next(2000));
+          if (target.minor - minor < 0n) continue;
+          await rectify(stand, target.id, event.on, `-${minor}`);
+          target.minor -= minor;
+          corrected += minor;
+        }
+        // Between the archive and the record the provisional list keeps IV as it was when the declaration entered it.
+        if (atArchive && !recorded) {
+          between++;
+          const now = await figures(stand, 2026, 4);
+          if (models.includes("303")) assert.equal(now.base, atArchive.base, `набор ${round}: 303 IV изменилась до записи подачи`);
+          if (models.includes("349")) assert.deepEqual(now.s349, atArchive.s349, `набор ${round}: 349 IV изменилась до записи подачи`);
+        }
         continue;
       }
-      for (const model of models) {
-        await archive(stand, 2026, 4, model, filedOn);
-        await recordFiling(stand.call, model, 2026, 4, filedOn, () => next(2) ? "in" : "out");
+      if (event.kind === "archive") {
+        for (const model of models) await archive(stand, 2026, 4, model, filedOn);
+        atArchive = await figures(stand, 2026, 4);
+        continue;
       }
+      for (const model of models) await recordFiling(stand.call, model, 2026, 4, filedOn, () => next(2) ? "in" : "out");
+      recorded = true;
       atRecord = { fourth: await figures(stand, 2026, 4), ids: ids("2026-10-01", "2027-01-01") };
     }
     const total = invoices.reduce((sum, row) => sum + row.minor, 0n);
@@ -160,7 +203,7 @@ test("свойство: 300 наборов, запись подачи через
     const rect = (first.r349 as [string, string][]).reduce((value: bigint, [declared, now]) => value + BigInt(now) - BigInt(declared), 0n);
     assert.equal(sum(fourth.s349) + sum(first.s349) + rect, total, `набор ${round}: 349 — ${sum(fourth.s349)} + ${sum(first.s349)} + ${rect} ≠ ${total}`);
     // What was filed stays as filed.
-    assert.equal(fourth.base, atRecord!.fourth.base, `набор ${round}: 303 IV изменилась после подачи`);
+    if (models.includes("303")) assert.equal(fourth.base, atRecord!.fourth.base, `набор ${round}: 303 IV изменилась после подачи`);
     if (models.includes("349")) assert.deepEqual(fourth.s349, atRecord!.fourth.s349, `набор ${round}: 349 IV изменилась после подачи`);
     // A document of IV's package at the filing stays there; no document in two packages.
     const now4 = ids("2026-10-01", "2027-01-01");
@@ -169,4 +212,7 @@ test("свойство: 300 наборов, запись подачи через
     assert.equal(new Set([...now4, ...now1]).size, now4.length + now1.length, `набор ${round}: документ в двух пакетах`);
     void corrected;
   });
+  // The step under test happens: corrections between the archive and the record in a good share of the sets.
+  assert.ok(between >= 60, `исправлений между архивом и записью подачи: ${between}`);
+  assert.ok(voids >= 20 && cards >= 20, `аннулирований ${voids}, смен карточки ${cards}`);
 });
