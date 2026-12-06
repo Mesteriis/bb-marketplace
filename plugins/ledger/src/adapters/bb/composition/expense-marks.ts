@@ -6,7 +6,7 @@ import {
   CompensationError, closeCandidates, compensationTotals, requestCompensation, revertCompensation, settleCompensation, withdrawCompensation,
   type BankLink,
 } from "../../../core/expenses/compensation.ts";
-import { generalExpenseProject, type Expense, type Original } from "../../../core/expenses/contracts.ts";
+import { duplicateExpenseMessage, generalExpenseProject, type Expense, type Original } from "../../../core/expenses/contracts.ts";
 import { expenseMarkSchemas, type ExpenseLedgerRow } from "../../../core/expenses/marks-contract.ts";
 import { openExpenseMarks, type StoredMarks } from "../expenses/marks.ts";
 import { moveExpense } from "../expenses/move.ts";
@@ -146,6 +146,7 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     }),
     "expenses.create": ({ expense: value, clientId }) => registryTransaction(db, () => {
       if (!expensePlaceExists(db, value.projectId)) refuse("not_found", missingPlaceMessage);
+      if (expenses.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
       if (!expenses.create(value)) refuse("conflict", "Расход с таким идентификатором уже существует.");
       const key = { projectId: value.projectId, expenseId: value.id };
       applyClient(key, clientId);

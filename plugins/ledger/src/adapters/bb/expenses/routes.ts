@@ -2,7 +2,7 @@ import {
   defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi, type ExperimentalPluginRpcHandlerContext,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { maxOriginalBytes, original, expenseRouteSchemas, type Original, type OriginalUpload } from "../../../core/expenses/contracts.ts";
+import { duplicateExpenseMessage, maxOriginalBytes, original, expenseRouteSchemas, type Original, type OriginalUpload } from "../../../core/expenses/contracts.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { createMailSource } from "./mail-source.ts";
 import { decodeOriginal } from "./original-format.ts";
@@ -90,6 +90,7 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
     async expense_create(value, context) {
       await check("expense_create", value.projectId, context);
       if (options?.placeExists && !options.placeExists(value.projectId)) refuse("not_found", missingPlaceMessage);
+      if (store.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
       return store.create(value) ?? refuse("conflict", "Расход с таким идентификатором уже существует.");
     },
     async expense_save(value, context) {
@@ -98,6 +99,8 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
       if (options?.locked?.({ projectId: value.projectId, expenseId: value.id })) {
         refuse("conflict", "Трата вошла в подтверждённый расчёт: её нельзя изменить или перенести.");
       }
+      // Saved under another project the id would make a second expense, not a move.
+      if (store.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
       return store.save(value);
     },
     async expense_list({ projectId, after }, context) {

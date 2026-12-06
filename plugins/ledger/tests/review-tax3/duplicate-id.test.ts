@@ -1,0 +1,27 @@
+// Review 3 of the second queue, finding 3 (probe twin, review 2 finding 5): an expense id already used in another project
+// is refused, for the owner's «create» and for the agent's expense_create and expense_save — a twin would be counted
+// apart from the filed composition that names the id, and a move has its own path (the expense's «Изменить»).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setup } from "../server/fixture.ts";
+
+test("id из другого проекта: expenses.create, expense_create и expense_save отклоняются с объяснением; в своём проекте save правит", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-25T10:00:00Z") });
+  const { rpc, unlock, bb } = await setup(t);
+  const token = await unlock();
+  const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<any>;
+  for (const row of [{ kind: "business", id: "biz", name: "Синтетическое дело" },
+    { kind: "client", id: "cl", businessId: "biz", name: "Cliente Síntesis S.L.", country: "ES", taxKind: "es_business" },
+    { kind: "project", id: "pr", clientId: "cl", name: "Проект Синтез" }, { kind: "project", id: "pb", clientId: "cl", name: "Проект Б" }]) await call("registry.add", row);
+  const expense = { projectId: "pr", id: "inv-9", supplier: "Synthtools", category: "other", date: "2026-09-15", minor: "121000", currency: "EUR",
+    basis: "Factura", vat: { baseMinor: "100000", rate: "21", vatMinor: "21000" } };
+  await call("expenses.create", { clientId: null, expense });
+  const refusal = { code: "conflict", message: "Расход inv-9 уже есть в другом проекте: перенести его — «Изменить» → «Где учитывать» у этого расхода." };
+  await assert.rejects(call("expenses.create", { clientId: null, expense: { ...expense, projectId: "pb" } }), refusal);
+  await assert.rejects(call("expense_create", { ...expense, projectId: "pb" }), refusal);
+  await assert.rejects(call("expense_save", { ...expense, projectId: "pb" }), refusal);
+  assert.deepEqual(bb.storage.database().prepare("SELECT project_id FROM ledger_expenses WHERE id='inv-9'").all().map((row: any) => row.project_id), ["pr"]);
+  // In its own project the agent's save corrects it as before.
+  await call("expense_save", { ...expense, basis: "Factura (исправлено)" });
+  assert.equal(JSON.parse(String((bb.storage.database().prepare("SELECT details FROM ledger_expenses WHERE id='inv-9'").get() as any).details)).basis, "Factura (исправлено)");
+});

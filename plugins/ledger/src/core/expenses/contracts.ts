@@ -106,3 +106,7 @@ export const expenseRouteSchemas = {
 export type Expense = z.infer<typeof expense>;
 export type Original = z.infer<typeof original>;
 export type OriginalUpload = z.infer<typeof upload>;
+
+/** An expense id already used in another project (review 3 of the second queue, finding 3): a twin would be counted apart
+ *  from a filed composition naming the id; a move has its own path. */
+export const duplicateExpenseMessage = (id: string) => `Расход ${id} уже есть в другом проекте: перенести его — «Изменить» → «Где учитывать» у этого расхода.`;
