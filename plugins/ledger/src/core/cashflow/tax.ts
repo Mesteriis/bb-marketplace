@@ -11,6 +11,7 @@ import { simplifiedAllowance } from "../tax-forecast/irpf.ts";
 import type { TaxTarget } from "./contract.ts";
 import { settleTaxObligations, type ArchiveTaxPayment, type BankTaxDebit, type TaxLink, type TaxObligation, type TaxSettlement } from "../taxes/settlement.ts";
 import { russiaIncomeDecision } from "../russia-tax/decision.ts";
+import { euro } from "../spain-tax/text.ts";
 
 export type CashOperation = {
   account: string; id: string; date: string; minor: string; currency: string; description: string; accountTitle: string;
@@ -456,6 +457,9 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     notes.push(`Уменьшение аванса (графа 13, ст. 110.3.c RIRPF) не применяется: чистый доход деятельности ${year - 1} не внесён. При доходе до 12 000 € — от 25 до 100 € в квартал; если деятельности в ${year - 1} не было, доход считается 0 — 100 €. Внесите в «IRPF» → «Решения года» — ждёт бухгалтера.`);
   } else if (reduction > 0n) notes.push(`Графа 13: уменьшение ${reduction / 100n} € в квартал (ст. 110.3.c RIRPF) по доходу ${year - 1} из «Решений года».`);
   notes.push(`Годовая декларация ${year}: ${russiaIncomeDecision.charAt(0).toLowerCase()}${russiaIncomeDecision.slice(1)}`);
+  // Small slice 6: a negative income of the activity is a normal case (rendimiento negativo) — shown as it is, said.
+  if (incomeTotal < 0n) notes.push(`Доход деятельности за ${year} год отрицательный: ${euro(incomeTotal.toString())} (rendimiento negativo — так бывает, `
+    + "когда в году есть только исправления прежних счетов). Показан как есть.");
 
   // The quarter to pay next: one due now in its window (or overdue), otherwise the current one.
   const next = quarters.find(row => row.state === "due") ?? quarters.find(row => row.state === "accruing")

@@ -332,7 +332,7 @@ export function createIrpf(deps: IrpfDeps) {
       ? [`По действующему правилу было бы ${euro(today_.resultMinor)} (совместная база с убытком деятельности, ст. 48 и 84.5 LIRPF): год закрыт прежней версией Ledger и не пересчитывается — ждёт бухгалтера.`] : [];
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
     // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
-    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий")) : [];
+    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий") || note.startsWith("Доход деятельности за")) : [];
     // The client's unallocated money that came in within the year, at its end or today (small slice 6): it is in this year's
     // income — said with model 100 of this year, also after the year is over.
     const overpaid = excessIncomeNotes(clientExcess(db, today, `${year}-01-01`), cash.today < yearEnd ? todayLabel : yearEndLabel(year),
