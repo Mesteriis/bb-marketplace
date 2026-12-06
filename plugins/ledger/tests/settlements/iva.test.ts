@@ -144,8 +144,12 @@ test("налоговый аудит 24: удержание IRPF 15 % по дог
   const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(printed.contentBase64, "base64"))), { mergePages: true });
   const lines = String(pages).split("\n").map(line => line.trim());
   // A Spanish client: the invoice in Spanish (small slice 2), totals one per line.
-  for (const line of ["Base imponible total 1.000,00 EUR", "Cuota IVA total 210,00 EUR", "Total factura 1.210,00 EUR", "Retención IRPF 15 % -150,00 EUR",
-    "Total a pagar 1.060,00 EUR"]) assert.ok(lines.includes(line), line);
+  {
+    // The lines of the document, each once and in its order.
+    const wanted = ["Base imponible total 1.000,00 EUR", "Cuota IVA total 210,00 EUR", "Total factura 1.210,00 EUR", "Retención IRPF 15 % -150,00 EUR",
+    "Total a pagar 1.060,00 EUR"];
+    assert.deepEqual(lines.filter(line => wanted.includes(line)), wanted);
+  }
   await pay("r1", [{ invoiceId: invoice.id, minor: "106000" }]);
   assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["0"]);
   const cash = await call("cashflow.view");
@@ -179,8 +183,12 @@ test("налоговый аудит 23: компенсация 100 € — supli
   const printed = await call("invoices.print", { id: suplido.id });
   const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(printed.contentBase64, "base64"))), { mergePages: true });
   const lines = String(pages).split("\n").map(line => line.trim());
-  for (const line of ["¹ Suplido: art. 78.Tres.3.º Ley 37/1992, fuera de la base imponible", "Base imponible total 1.000,00 EUR", "Cuota IVA total 210,00 EUR",
-    "Suplidos 100,00 EUR", "Total factura 1.310,00 EUR", "Retención IRPF 15 % -150,00 EUR", "Total a pagar 1.160,00 EUR"]) assert.ok(lines.includes(line), line);
+  {
+    // The lines of the document, each once and in its order.
+    const wanted = ["¹ Suplido: art. 78.Tres.3.º Ley 37/1992, fuera de la base imponible", "Base imponible total 1.000,00 EUR", "Cuota IVA total 210,00 EUR",
+    "Suplidos 100,00 EUR", "Total factura 1.310,00 EUR", "Retención IRPF 15 % -150,00 EUR", "Total a pagar 1.160,00 EUR"];
+    assert.deepEqual(lines.filter(line => wanted.includes(line)), wanted);
+  }
   // A rebilled cost: its IVA by the client (Spanish — 21 %), in the base.
   const rebilled = await issue("2026-12-02", [compensation("r-1", "rebilled")]);
   assert.deepEqual([rebilled.baseMinor, rebilled.totalMinor], ["10000", "10600"]);
