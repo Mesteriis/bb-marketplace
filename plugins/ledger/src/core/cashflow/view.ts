@@ -11,6 +11,7 @@ import {
   quarterVat, yearTaxTarget, type ArchiveDeclaration, type ArchivePayment, type CashOperation, type SubscriptionFact, type TaxDeductions,
   type TaxRegime,
 } from "./tax.ts";
+import type { TaxSettlement } from "../taxes/settlement.ts";
 
 export type { ArchiveDeclaration, ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact, TaxRegime };
 export type CashflowInput = {
@@ -31,6 +32,8 @@ export type CashflowInput = {
   deductions?: TaxDeductions;
   /** The owner's advance rate of a year that depends on an earlier one's turnover (2027). */
   advanceRates?: ReadonlyMap<number, 19 | 20>;
+  /** What paid the taxes: the one distribution over every obligation; absent — over model 130 alone. */
+  taxSettlement?: TaxSettlement;
 };
 
 export function cashflowView(input: CashflowInput): CashflowView {
@@ -38,7 +41,8 @@ export function cashflowView(input: CashflowInput): CashflowView {
   const facts = new Map(input.subscriptions.map(row => [row.id, row]));
   const money = regionLines(input.accounts, input.balances, today);
   const taxTarget = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments,
-    archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions, advanceRates: input.advanceRates });
+    archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions, advanceRates: input.advanceRates,
+    ...input.taxSettlement ? { settlement: input.taxSettlement } : {} });
 
   const esAccounts = accountsEnvelope("ES", money.ES);
   const taxes = taxesEnvelope(taxTarget, input.vat ? quarterVat(today, input.vat) : input.vatLine ?? null);

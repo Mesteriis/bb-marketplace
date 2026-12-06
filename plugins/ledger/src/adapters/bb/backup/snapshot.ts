@@ -23,6 +23,7 @@ import { familyTables, verifyFamilyRows } from "../irpf/family.ts";
 import { closedYearsTables, verifyClosedYearRows } from "../irpf/closed-years.ts";
 import { filedPeriodsTables, verifyFiledPeriodRows } from "../spain-tax/filed-periods.ts";
 import { journalFieldsTables, redactJournals } from "../registry/journal-privacy.ts";
+import { taxLinksTables, verifyTaxLinkRows } from "../taxes/links.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
@@ -74,7 +75,9 @@ const beforeOpportunities = [...beforeRadar, ...radarWatchTables] as const;
 const beforeClosedYears = [...beforeOpportunities, ...radarOpportunityTables] as const;
 // What closed IRPF years were counted from and what filed quarters were filed with came after a16f58ec.
 // The names of personal fields a registry journal entry changed (their values are no longer journalled) came with them.
-const tables = [...beforeClosedYears, ...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables] as const;
+const beforeTaxLinks = [...beforeClosedYears, ...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables] as const;
+// The owner's word on what paid a tax obligation that «требует сверки» came after e087c122.
+const tables = [...beforeTaxLinks, ...taxLinksTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -118,7 +121,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -201,6 +204,7 @@ function verify(db: ImportDatabase) {
   verifyFamilyRows(db);
   verifyClosedYearRows(db);
   verifyFiledPeriodRows(db);
+  verifyTaxLinkRows(db);
   verifyRadarRows(db);
   verifyAccountRows(db, row => {
     try {
@@ -320,6 +324,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           goalTables.some(table => table === row.tbl_name) || familyTables.some(table => table === row.tbl_name) ||
           radarTables.some(table => table === row.tbl_name) || closedYearsTables.some(table => table === row.tbl_name) ||
           filedPeriodsTables.some(table => table === row.tbl_name) || journalFieldsTables.some(table => table === row.tbl_name) ||
+          taxLinksTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

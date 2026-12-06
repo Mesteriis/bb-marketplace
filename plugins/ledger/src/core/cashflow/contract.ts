@@ -53,10 +53,9 @@ const sourceList = <T extends z.ZodType>(row: T) => z.strictObject({
   count: z.int().nonnegative(), rows: row.array(),
 });
 export const taxPaymentRow = z.strictObject({
-  /** `archive` — a model 130 payment of the AEAT archive; `bank` — a «Pago de impuestos» matched to an accrued 130;
-   * `probable` — the one tax payment in a quarter's window without the archive: probably its 130, not counted as paid,
-   * the quarter not asked for again; `other` — not put against any 130 (renta, 303 or else): never counted as paid. */
-  kind: z.enum(["archive", "bank", "probable", "other"]), id: z.string(), date: day, minor: unsignedMinor,
+  /** `archive` — a model 130 payment of the AEAT archive; `bank` — a «Pago de impuestos» the one distribution of tax
+   * payments (or the owner) tied to a 130; `other` — tied to no 130 (renta, 303, a candidate waiting for the owner). */
+  kind: z.enum(["archive", "bank", "other"]), id: z.string(), date: day, minor: unsignedMinor,
   /** «Modelo 130» for an archive payment; the statement text for a bank one. */
   label: z.string(),
   /** The quarter of model 130 it paid and that quarter's deadline. */
@@ -72,8 +71,8 @@ export const quarterState = z.strictObject({
   /** Left to pay once everything paid this year covers the quarters in order. */
   unpaidMinor: unsignedMinor.nullable(),
   /** `before_start` — ended before the activity began; `nothing` — nothing accrued; `accruing` — the current one;
-   * `probable` — a lone tax payment in its window, waiting for the declaration in the archive. */
-  state: z.enum(["before_start", "nothing", "accruing", "due", "overdue", "paid", "probable", "upcoming"]),
+   * `review` — «требует сверки»: a tax payment may have paid it but cannot be told for sure (kept, neither paid nor a debt). */
+  state: z.enum(["before_start", "nothing", "accruing", "due", "overdue", "paid", "review", "upcoming"]),
 });
 export type QuarterState = z.output<typeof quarterState>;
 
@@ -102,7 +101,9 @@ export const taxTarget = z.strictObject({
   }).nullable(),
   quarters: quarterState.array(),
   /** Quarters of the year before not paid after their deadline: shown as a debt to pay at once until paid. */
-  carryover: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), dueOn: day, unpaidMinor: unsignedMinor }).array(),
+  carryover: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), dueOn: day, unpaidMinor: unsignedMinor,
+    /** «Требует сверки» rather than a debt said for sure. */
+    review: z.literal(true).optional() }).array(),
   assumptions: z.string().array(), notes: z.string().array(),
   sources: z.strictObject({
     income: sourceList(sourceRow),

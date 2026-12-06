@@ -4,6 +4,7 @@ import { sumInCurrency } from "../money.ts";
 import type { Category } from "../personal/categories.ts";
 import type { Region } from "../personal/summary.ts";
 import { addPeriods, daysBetween, periods } from "../subscriptions/dates.ts";
+import type { BankTaxDebit, TaxObligation, TaxSettlement } from "../taxes/settlement.ts";
 import type { Period } from "../subscriptions/model.ts";
 
 /** Categories whose regular payments are mandatory unless the owner says otherwise. */
@@ -32,7 +33,11 @@ export type MandatoryStatus = "paid" | "expected" | "overdue" | "decision" | "re
 export type TaxDue = { key: string; label: string; dueOn: string; minor: string; status: Exclude<MandatoryStatus, "decision">; note: string | null;
   model: "130" | "303" | "100"; year: number; quarter: number | null;
   /** The sum is the filed result (not Ledger's estimate): an archive payment below it leaves the rest to pay. */
-  filed?: boolean };
+  filed?: boolean;
+  /** The obligation of the distribution the row belongs to (`settleTaxObligations`). */
+  obligation?: string;
+  /** For the owner's word: the candidates of an obligation that «требует сверки», or what he already said. */
+  reconcile?: { obligation: string; candidates: BankTaxDebit[]; owner: TaxSettlement["obligations"][number]["owner"] } };
 export type CreditDebt = { account: string; title: string; region: Region; currency: string; debtMinor: string };
 
 export type MandatoryRow = {
@@ -41,6 +46,8 @@ export type MandatoryRow = {
   /** Why it is mandatory: the owner's word or its category. */
   source: "owner" | "category" | null; subscriptionId: string | null; category: string | null;
   review: "needs_review" | null; note: string | null;
+  /** A tax the owner may settle by his word (see `TaxDue.reconcile`). */
+  reconcile?: { obligation: string; candidates: BankTaxDebit[]; owner: "debits" | "paid_elsewhere" | "unpaid" | null };
 };
 /** Totals of one currency. */
 export type MandatoryTotals = { totalMinor: string; paidMinor: string; leftMinor: string };
@@ -61,148 +68,58 @@ const lastDayOf = (month: string) => {
   return new Date(Date.UTC(year, index, 0)).toISOString().slice(0, 10);
 };
 
-/** A deadline partly paid: the paid part apart (`<key>:paid`), the rest keeps the key, the deadline and the state. */
-function splitPaid(row: TaxDue, paidMinor: bigint, note: string): TaxDue[] {
-  const total = BigInt(row.minor);
-  if (paidMinor <= 0n) return [row];
-  if (paidMinor >= total) return [{ ...row, status: "paid", note }];
-  return [{ ...row, key: `${row.key}:paid`, minor: paidMinor.toString(), status: "paid", note },
-    { ...row, minor: (total - paidMinor).toString(), note: [`Оплачено ${euroText(paidMinor)} из ${euroText(total)}: остаток к уплате.`, row.note].filter(Boolean).join(" ") }];
-}
 const euroText = (minor: bigint) => `${(minor / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${(minor % 100n).toString().padStart(2, "0")} €`;
 
-/** Quarters of model 130 put by their deadline (not by their period): the IV quarter, due 30 January, is January's. A quarter
- * paid in part shows its paid part and the rest apart. */
-export function quarterTaxRows(year: number, quarters: readonly { quarter: number; dueOn: string; accruedMinor: string | null; estimateMinor: string | null;
-  state: string; paidMinor?: string; unpaidMinor?: string | null }[]): TaxDue[] {
-  return quarters.flatMap(row => {
-    const minor = row.accruedMinor ?? row.estimateMinor;
-    if (minor === null || minor === "0" || row.state === "before_start" || row.state === "nothing") return [];
-    const status = row.state === "paid" || row.state === "probable" ? "paid" : row.state === "overdue" ? "overdue" : "expected";
-    const due: TaxDue = { key: `130:${row.dueOn}`, label: `Модель 130 · ${romans[row.quarter - 1]} квартал`, dueOn: row.dueOn, minor, status,
-      note: row.state === "probable" ? "Вероятно, уплачен: внесите декларацию в архив AEAT." : null, model: "130" as const, year,
-      quarter: row.quarter };
-    // Due or overdue with a part paid: only the rest is still to pay.
-    if (status !== "paid" && row.unpaidMinor != null && BigInt(row.unpaidMinor) < BigInt(minor)) {
-      return splitPaid(due, BigInt(minor) - BigInt(row.unpaidMinor), "Оплачено по архиву AEAT.");
-    }
-    return [due];
+/** A tax obligation as the budget shows it: its row titles (one per instalment) and what it says on its own. */
+export type TaxObligationView = TaxObligation & { labels: readonly string[]; note: string | null };
+
+const sourceText = (source: TaxSettlement["obligations"][number]["sources"][number]) =>
+  source.kind === "archive" ? "по архиву AEAT" : source.kind === "elsewhere" ? "иначе — по слову владельца"
+    : source.kind === "owner" ? `списанием ${dayText(source.date!)} — по слову владельца` : `списанием «Pago de impuestos» ${dayText(source.date!)}`;
+const keyOf = (row: TaxObligation, index: number) => row.model === "100" ? `${row.model}:${row.year}:${index + 1}` : `${row.model}:${row.instalments[index].dueOn}`;
+
+/**
+ * The budget's tax rows from the one distribution of tax payments (`settleTaxObligations`): every reader takes these and
+ * only picks the month's. A row per instalment; what was paid covers the instalments in order — a part paid stands apart
+ * (`<key>:paid`) beside what is left. What is left «требует сверки» when the distribution says so, else it is to pay.
+ */
+export function taxDues(obligations: readonly TaxObligationView[], settlement: TaxSettlement): TaxDue[] {
+  return obligations.flatMap(row => {
+    const own = settlement.obligations.find(item => item.key === row.key);
+    let paid = own ? BigInt(own.paidMinor) : 0n;
+    const sources = own?.sources ?? [];
+    const paidNote = sources.length ? `Оплачено ${sources.map(sourceText).join(", ")}${sources.some(item => item.kind === "auto") ? " — подтвердите в архиве AEAT" : ""}.` : null;
+    const review = own?.status === "review";
+    const candidates = own?.candidates.map(item => `${euroText(BigInt(item.minor))} от ${dayText(item.date)}`) ?? [];
+    const waiting = review ? [`Требует сверки: ${own!.reason}.`, candidates.length ? `Возможные списания: ${candidates.join(", ")}.` : null].filter(Boolean).join(" ")
+      : own?.owner === "unpaid" ? "Не оплачено — по слову владельца." : null;
+    const reconcile = own && (review || own.owner) ? { obligation: row.key, candidates: own.candidates, owner: own.owner } : undefined;
+    return row.instalments.flatMap((item, index): TaxDue[] => {
+      const minor = BigInt(item.minor);
+      const covered = paid < minor ? paid : minor;
+      paid -= covered;
+      const base: TaxDue = { key: keyOf(row, index), label: row.labels[index] ?? row.labels[0], dueOn: item.dueOn, minor: item.minor, status: "expected",
+        note: row.note, model: row.model, year: row.year, quarter: row.quarter, ...row.filed ? { filed: true } : {}, obligation: row.key,
+        ...reconcile ? { reconcile } : {} };
+      if (covered === minor) return [{ ...base, status: "paid", note: [paidNote, row.note].filter(Boolean).join(" ") || null }];
+      const rest: TaxDue = { ...base, minor: (minor - covered).toString(), status: review ? "review" : "expected",
+        note: [covered ? `Оплачено ${euroText(covered)} из ${euroText(minor)}: остаток ${review ? "требует сверки" : "к уплате"}.` : null, waiting, row.note]
+          .filter(Boolean).join(" ") || null };
+      return covered ? [{ ...base, key: `${base.key}:paid`, minor: covered.toString(), status: "paid", note: paidNote }, rest] : [rest];
+    });
   });
 }
 
-/** Model 130 quarters of last year not paid after their deadline (the tax target's carry-over): overdue until paid. */
-export function carryoverTaxRows(carryover: readonly { year: number; quarter: number; dueOn: string; unpaidMinor: string }[]): TaxDue[] {
-  return carryover.filter(row => row.unpaidMinor !== "0").map(row => ({ key: `130:${row.dueOn}`,
-    label: `Модель 130 · ${romans[row.quarter - 1]} квартал ${row.year}`, dueOn: row.dueOn, minor: row.unpaidMinor, status: "overdue" as const,
-    note: null, model: "130" as const, year: row.year, quarter: row.quarter }));
-}
-
-/** Model 100 of `year` to pay: 60 % by 30 June and 40 % by 5 November of the next year; nothing when not to pay. */
-export function annualTaxRows(year: number, resultMinor: string | null): TaxDue[] {
-  if (resultMinor === null || resultMinor.startsWith("-") || resultMinor === "0") return [];
+/** Model 100 of `year` to pay as one obligation with its two instalments: 60 % by 30 June, 40 % by 5 November of the next
+ * year (art. 62.2 RIRPF); the campaign opens in April; nothing when not to pay. */
+export function annualObligation(year: number, resultMinor: string | null): TaxObligationView | null {
+  if (resultMinor === null || resultMinor.startsWith("-") || resultMinor === "0") return null;
   const total = BigInt(resultMinor);
   const first = total * 60n / 100n;
-  return [
-    { key: `100:${year}:1`, label: `Модель 100 за ${year} · первый платёж (60 %)`, dueOn: `${year + 1}-06-30`, minor: first.toString(),
-      status: "expected", note: null, model: "100", year, quarter: null },
-    { key: `100:${year}:2`, label: `Модель 100 за ${year} · второй платёж (40 %)`, dueOn: `${year + 1}-11-05`, minor: (total - first).toString(),
-      status: "expected", note: null, model: "100", year, quarter: null },
-  ];
-}
-
-/** The rule that ties a bank «Pago de impuestos» to a tax deadline, in days from the deadline. */
-export const taxPaymentRule = {
-  /** Paid this many days before the deadline at the earliest. */
-  early: 30,
-  /** A payment of exactly what is left: up to this many days after the deadline (late payments). */
-  exactLate: 90,
-  /** Any other amount: only inside the deadline's own window, up to this many days after it. */
-  windowLate: 10,
-} as const;
-
-/**
- * What paid models 303 and 100 — one rule for the budget, the forecast and «Обзор»:
- * 1. The AEAT archive: its payments of the model, year and quarter (100 — of the year, the instalments in order) pay their
- *    amount. Below a filed result (`filed`) the rest is a debt with its deadline; below Ledger's estimate it «требует сверки»
- *    (the filed sum is not known: enter the filed result).
- * 2. A bank «Pago de impuestos» of exactly what is left, from 30 days before the deadline to 90 days after it: the earliest
- *    deadline it fits takes it (the earliest payment first).
- * 3. Another bank amount inside exactly one deadline's window (−30…+10 days): that deadline takes it — up to what is left; an
- *    amount above Ledger's estimate closes it (the estimate is not the filed sum: the difference is said). Above a filed
- *    result, or in the windows of several deadlines, it is tied to none and those deadlines «требуют сверки».
- * A deadline paid in part shows the paid part apart (`<key>:paid`) and the rest: a debt when the filed result is known, else
- * «требует сверки» — never silently paid, never a debt Ledger invents. Model 130 keeps the state of the tax target.
- */
-export function settleTaxes(rows: readonly TaxDue[], paid: {
-  archive: readonly { model: string; year: number; quarter: number | null; paidOn: string; minor: string }[];
-  bank: readonly { date: string; minor: string }[];
-}): TaxDue[] {
-  const order = (a: TaxDue, b: TaxDue) => a.dueOn.localeCompare(b.dueOn) || a["key"].localeCompare(b["key"]);
-  const open = [...rows].filter(row => row.model !== "130" && row.status !== "paid").sort(order);
-  const state = new Map(open.map(row => [row, { archive: 0n, bank: 0n, banks: [] as string[], doubt: false, over: 0n }]));
-  const rest = (row: TaxDue) => BigInt(row.minor) - state.get(row)!.archive - state.get(row)!.bank;
-  // 1. The archive, by group, deadlines in order.
-  const taken = new Map<string, bigint>();
-  for (const row of open) {
-    const archived = paid.archive.filter(item => item.model === row.model && item.year === row.year && (row.model === "100" || item.quarter === row.quarter));
-    if (!archived.length) continue;
-    const group = `${row.model}:${row.year}:${row.model === "100" ? "" : row.quarter}`;
-    const available = archived.reduce((sum, item) => sum + BigInt(item.minor), 0n) - (taken.get(group) ?? 0n);
-    const part = available <= 0n ? 0n : available < BigInt(row.minor) ? available : BigInt(row.minor);
-    taken.set(group, (taken.get(group) ?? 0n) + part);
-    state.get(row)!.archive = part;
-  }
-  const bank = paid.bank.map((item, index) => ({ ...item, index })).sort((a, b) => a.date.localeCompare(b.date) || a.index - b.index);
-  const used = new Set<number>();
-  const offset = (row: TaxDue, date: string) => daysBetween(row.dueOn, date);
-  const assign = (row: TaxDue, item: (typeof bank)[number], minor: bigint) => {
-    used.add(item.index);
-    const own = state.get(row)!;
-    own.bank += minor;
-    own.banks.push(item.date);
-  };
-  // 2. Exact amounts, earliest payment first, to the earliest deadline it fits.
-  for (const item of bank) {
-    const row = open.find(candidate => rest(candidate) > 0n && rest(candidate) === BigInt(item.minor)
-      && offset(candidate, item.date) >= -taxPaymentRule.early && offset(candidate, item.date) <= taxPaymentRule.exactLate);
-    if (row) assign(row, item, BigInt(item.minor));
-  }
-  // 3. Other amounts inside exactly one deadline's window and not above what is left.
-  for (const item of bank) {
-    if (used.has(item.index)) continue;
-    const fits = open.filter(candidate => rest(candidate) > 0n && offset(candidate, item.date) >= -taxPaymentRule.early
-      && offset(candidate, item.date) <= taxPaymentRule.windowLate);
-    const one = fits.length === 1 ? fits[0] : null;
-    if (one && BigInt(item.minor) <= rest(one)) assign(one, item, BigInt(item.minor));
-    else if (one && !one.filed) {
-      state.get(one)!.over = BigInt(item.minor) - rest(one);
-      assign(one, item, rest(one));
-    } else for (const row of fits) state.get(row)!.doubt = true;
-  }
-  const settled = new Map<TaxDue, TaxDue[]>();
-  for (const row of open) {
-    const own = state.get(row)!;
-    const total = BigInt(row.minor);
-    const part = own.archive + own.bank;
-    const sources = [...own.archive ? ["по архиву AEAT"] : [], ...own.banks.map(day => `списание «Pago de impuestos» ${dayText(day)}`)];
-    const confirm = own.bank ? " — подтвердите в архиве AEAT." : ".";
-    const note = sources.length ? `Оплачено ${sources.join(", ")}${confirm}` : null;
-    if (part >= total) {
-      const over = own.over ? ` Списано на ${euroText(own.over)} больше оценки — внесите результат подачи.` : "";
-      settled.set(row, [{ ...row, status: "paid", note: own.bank ? `${note}${over}` : "Оплачено по архиву AEAT." }]);
-      continue;
-    }
-    // What is left: a debt only against a filed result paid by the archive alone; otherwise the owner reconciles it.
-    const debt = row.filed && own.bank === 0n && !own.doubt;
-    const reason = own.doubt ? "есть налоговое списание, которое нельзя однозначно отнести к сроку" : row.filed ? "часть оплачена по банку"
-      : part > 0n ? "поданная сумма не внесена — внесите результат подачи" : "";
-    const left: TaxDue = { ...row, minor: (total - part).toString(),
-      status: debt || (part === 0n && !own.doubt) ? row.status : "review",
-      note: [part > 0n ? `Оплачено ${euroText(part)} из ${euroText(total)}: остаток ${debt ? "к уплате" : "требует сверки"}.` : null,
-        reason && !debt ? `Требует сверки: ${reason}.` : null, row.note].filter(Boolean).join(" ") || null };
-    settled.set(row, part > 0n ? [{ ...row, key: `${row.key}:paid`, minor: part.toString(), status: "paid", note }, left] : [left]);
-  }
-  return rows.flatMap(row => settled.get(row) ?? [row]);
+  return { key: `100:${year}`, model: "100", year, quarter: null, filed: false, note: null,
+    labels: [`Модель 100 за ${year} · первый платёж (60 %)`, `Модель 100 за ${year} · второй платёж (40 %)`],
+    instalments: [{ earliest: `${year + 1}-04-01`, opensOn: `${year + 1}-05-31`, dueOn: `${year + 1}-06-30`, minor: first.toString() },
+      { earliest: `${year + 1}-07-01`, opensOn: `${year + 1}-10-06`, dueOn: `${year + 1}-11-05`, minor: (total - first).toString() }] };
 }
 
 /** Dates of the payment's schedule inside the month, stepping by its period both ways from its next date. */
@@ -302,7 +219,8 @@ export function mandatoryMonth(input: {
     seen.add(tax.key);
     rows.ES.push({ key: tax.key, kind: "tax", title: tax.label, date: tax.dueOn, minor: tax.minor, minMinor: null, maxMinor: null, currency: "EUR",
       status: tax.status === "expected" && tax.dueOn < input.today ? "overdue" : tax.status as MandatoryStatus, source: null, subscriptionId: null,
-      category: "taxes", review: "needs_review", note: carried ? [`Просрочено: срок ${dayText(tax.dueOn)}.`, tax.note].filter(Boolean).join(" ") : tax.note });
+      category: "taxes", review: "needs_review", note: carried ? [`Просрочено: срок ${dayText(tax.dueOn)}.`, tax.note].filter(Boolean).join(" ") : tax.note,
+      ...tax.reconcile && tax.status !== "paid" ? { reconcile: tax.reconcile } : {} });
   }
   for (const credit of input.credits) {
     if (credit.debtMinor === "0") continue;

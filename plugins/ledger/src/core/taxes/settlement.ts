@@ -130,53 +130,75 @@ export function settleTaxObligations(input: {
     }
   }
 
-  // (c) Automatic, on what is left: the obligations nobody has decided on, the debits nothing has taken.
-  const open = obligations.filter(row => left(row) > 0n && !owner.has(row.key));
-  const free = bank.filter(row => !used.has(debitKey(row)));
-  const slots = open.flatMap(row => slotsOf(row, paid.get(row.key)!));
+  // (c) Automatic, on what is left, in rounds: each round takes every pair unique on both sides at once (so the order of
+  // the input does not matter), then looks again at what is left — an obligation settled for sure no longer competes for
+  // the debits after it (II quarter paid in its window, the III quarter's debit is then the III quarter's alone).
   const inWindow = (debit: BankTaxDebit, slot: Pick<Slot, "opensOn" | "dueOn">) => debit.date >= slot.opensOn && debit.date <= addDays(slot.dueOn, lateDays);
-  const late = (debit: BankTaxDebit, slot: Slot) => debit.date > addDays(slot.dueOn, lateDays) && daysBetween(slot.dueOn, debit.date) <= lateHorizonDays;
-  /** Exact amount: in the window it may pay automatically; after it, it is only a candidate. */
-  const exact = (debit: BankTaxDebit) => slots.filter(slot => BigInt(debit.minor) === slot.minor && (inWindow(debit, slot) || late(debit, slot)));
-  /** Every obligation a debit could have paid: exact in or after the window, or any amount inside a window. */
-  const fits = (debit: BankTaxDebit) => new Set([...exact(debit).map(slot => slot.obligation),
-    ...open.filter(row => row.instalments.some(item => inWindow(debit, item))).map(row => row.key)]);
-  const takers = new Map(slots.map(slot => [slot, free.filter(debit => exact(debit).includes(slot))]));
-  const auto = new Map<string, BankTaxDebit[]>();
-  for (const debit of free) {
-    const own = exact(debit);
-    if (own.length !== 1 || !inWindow(debit, own[0]) || takers.get(own[0])!.length !== 1) continue;
-    auto.set(own[0].obligation, [...auto.get(own[0].obligation) ?? [], debit]);
-  }
-  // A set of debits only one obligation could have taken, summing exactly to what it asks: when it is the only such set.
-  for (const row of open) {
-    if (auto.has(row.key) || slots.some(slot => slot.obligation === row.key && takers.get(slot)!.length)) continue;
-    const own = free.filter(debit => !auto.size || ![...auto.values()].flat().includes(debit)).filter(debit => {
-      const where = fits(debit);
-      return where.size === 1 && where.has(row.key);
-    });
-    if (own.length < 2 || own.length > 12) continue;
-    const found: BankTaxDebit[][] = [];
-    for (const slot of slots.filter(item => item.obligation === row.key)) {
-      for (let mask = 1; mask < 1 << own.length && found.length < 2; mask++) {
-        const chosen = own.filter((_, index) => mask & (1 << index));
-        if (chosen.length >= 2 && chosen.every(debit => inWindow(debit, slot)) && chosen.reduce((sum, debit) => sum + BigInt(debit.minor), 0n) === slot.minor) found.push(chosen);
-      }
-    }
-    if (found.length === 1) auto.set(row.key, found[0]);
-  }
-  for (const [key, debits] of auto) {
+  const late = (debit: BankTaxDebit, slot: Pick<Slot, "dueOn">) => debit.date > addDays(slot.dueOn, lateDays) && daysBetween(slot.dueOn, debit.date) <= lateHorizonDays;
+  const openNow = () => obligations.filter(row => left(row) > 0n && !owner.has(row.key));
+  const freeNow = () => bank.filter(row => !used.has(debitKey(row)));
+  const take = (key: string, debits: readonly BankTaxDebit[]) => {
     const own = obligations.find(row => row.key === key)!;
-    // Two exact matches of one obligation (its instalments) beyond what it asks: none is taken — the owner decides.
-    if (debits.reduce((sum, debit) => sum + BigInt(debit.minor), 0n) > left(own)) continue;
     for (const debit of debits) {
       used.set(debitKey(debit), { obligation: key, twin: false });
       pay(own, { kind: "auto", id: `${debit.account}:${debit.id}`, date: debit.date }, BigInt(debit.minor));
     }
+  };
+  /** Every obligation a debit could have paid: exact in or after the window, any amount inside a window, or any amount after
+   * the deadline of one still unpaid (a late payment of another sum). */
+  const fitsOf = (debit: BankTaxDebit, open: readonly TaxObligation[], slots: readonly Slot[]) => new Set([
+    ...slots.filter(slot => BigInt(debit.minor) === slot.minor && (inWindow(debit, slot) || late(debit, slot))).map(slot => slot.obligation),
+    ...open.filter(row => row.instalments.some(item => inWindow(debit, item) || late(debit, item))).map(row => row.key)]);
+  for (let round = 0; round < 64; round++) {
+    const open = openNow();
+    const free = freeNow();
+    const slots = open.flatMap(row => slotsOf(row, paid.get(row.key)!));
+    const exact = (debit: BankTaxDebit) => slots.filter(slot => BigInt(debit.minor) === slot.minor && (inWindow(debit, slot) || late(debit, slot)));
+    const auto = new Map<string, BankTaxDebit[]>();
+    for (const debit of free) {
+      const own = exact(debit);
+      // Exactly one obligation it could be (in or after a window), it is inside that one's window, and that one has no
+      // other debit of its amount inside its window.
+      if (new Set(own.map(slot => slot.obligation)).size !== 1 || own.length !== 1 || !inWindow(debit, own[0])) continue;
+      if (free.filter(other => other !== debit && BigInt(other.minor) === own[0].minor && inWindow(other, own[0])).length) continue;
+      auto.set(own[0].obligation, [...auto.get(own[0].obligation) ?? [], debit]);
+    }
+    // Failing a single debit: the one set of debits in an obligation's window that only it could take, summing exactly.
+    if (!auto.size) {
+      for (const row of open) {
+        const own = slots.filter(slot => slot.obligation === row.key);
+        if (own.some(slot => free.some(debit => BigInt(debit.minor) === slot.minor && (inWindow(debit, slot) || late(debit, slot))))) continue;
+        const only = free.filter(debit => {
+          const where = fitsOf(debit, open, slots);
+          return where.size === 1 && where.has(row.key);
+        });
+        if (only.length < 2 || only.length > 12) continue;
+        const found: BankTaxDebit[][] = [];
+        for (const slot of own) {
+          for (let mask = 1; mask < 1 << only.length && found.length < 2; mask++) {
+            const chosen = only.filter((_, index) => mask & (1 << index));
+            if (chosen.length >= 2 && chosen.every(debit => inWindow(debit, slot))
+              && chosen.reduce((sum, debit) => sum + BigInt(debit.minor), 0n) === slot.minor) found.push(chosen);
+          }
+        }
+        if (found.length === 1) auto.set(row.key, found[0]);
+      }
+    }
+    let changed = false;
+    for (const [key, debits] of auto) {
+      const own = obligations.find(row => row.key === key)!;
+      // Two exact matches of one obligation (its instalments) beyond what it asks: none is taken — the owner decides.
+      if (debits.reduce((sum, debit) => sum + BigInt(debit.minor), 0n) > left(own)) continue;
+      take(key, debits);
+      changed = true;
+    }
+    if (!changed) break;
   }
 
   // What is left: candidates of each obligation still not paid.
-  const rest = bank.filter(row => !used.has(debitKey(row)));
+  const rest = freeNow();
+  const finalOpen = openNow();
+  const finalSlots = finalOpen.flatMap(row => slotsOf(row, paid.get(row.key)!));
   const settled = obligations.map((row): SettledObligation => {
     const remaining = left(row);
     const done = paid.get(row.key)!;
@@ -184,10 +206,11 @@ export function settleTaxObligations(input: {
       sources: sources.get(row.key)!, owner: owner.get(row.key) ?? null };
     if (remaining <= 0n) return { ...base, status: "paid", candidates: [], reason: null };
     if (owner.has(row.key)) return { ...base, status: "open", candidates: [], reason: null };
-    const candidates = rest.filter(debit => fits(debit).has(row.key));
+    const candidates = rest.filter(debit => fitsOf(debit, finalOpen, finalSlots).has(row.key));
     if (candidates.length) {
-      return { ...base, status: "review", candidates, reason: candidates.length === 1 && exact(candidates[0]).length === 1
-        && !inWindow(candidates[0], exact(candidates[0])[0]) ? "списание той же суммой после срока" : "есть налоговые списания, которые нельзя однозначно отнести к этому сроку" };
+      const lateOnly = candidates.every(debit => !row.instalments.some(item => inWindow(debit, item)));
+      return { ...base, status: "review", candidates, reason: lateOnly ? "налоговое списание после срока — возможно, поздняя оплата"
+        : "есть налоговые списания, которые нельзя однозначно отнести к этому сроку" };
     }
     // Paid in part on Ledger's estimate: the filed sum is not known. The first instalment of 100 paid is no doubt.
     if (done > 0n && !row.filed && !(row.model === "100" && done === BigInt(row.instalments[0].minor))) {

@@ -52,18 +52,18 @@ test("налоговая цель: показатели, квартал и ср�
     "IV квартал · Modelo 130 · срок 30.01.2027 (нормативный)");
 });
 
-test("кварталы 130: подано против оценки Ledger, вероятный аванс ждёт декларации", async () => {
+test("кварталы 130: подано против оценки Ledger, «требует сверки» ждёт слова владельца", async () => {
   const { quarterRows } = await import("../../src/ui/cashflow/model.ts");
   const base = { from: "2026-07-01", through: "2026-09-30", opensOn: "2026-10-01", dueOn: "2026-10-20", paidMinor: "0", unpaidMinor: "0" };
   assert.deepEqual(quarterRows(2026, [
     { ...base, quarter: 3, estimateMinor: "287221", filedMinor: "281785", accruedMinor: "281785", paidMinor: "281785", state: "paid" as const },
-    { ...base, quarter: 3, estimateMinor: "287221", filedMinor: null, accruedMinor: "287221", state: "probable" as const },
+    { ...base, quarter: 3, estimateMinor: "287221", filedMinor: null, accruedMinor: "287221", state: "review" as const },
     { ...base, quarter: 1, estimateMinor: null, filedMinor: null, accruedMinor: "0", state: "before_start" as const },
   ]), [
     { id: "3:paid", title: "III квартал 2026 · срок 20.10.2026", detail: `Уплачено · подано 2${nb}817,85${nb}€, оценка Ledger 2${nb}872,21${nb}€`,
       value: `2${nb}817,85${nb}€` },
-    { id: "3:probable", title: "III квартал 2026 · срок 20.10.2026",
-      detail: "Вероятно уплачено — подтвердите: внесите декларацию в архив AEAT", value: `2${nb}872,21${nb}€` },
+    { id: "3:review", title: "III квартал 2026 · срок 20.10.2026",
+      detail: "Требует сверки — выберите платёж в «Бюджете» или внесите декларацию в архив AEAT", value: `2${nb}872,21${nb}€` },
     { id: "1:before_start", title: "I квартал 2026 · срок 20.10.2026", detail: "До начала деятельности", value: "—" },
   ]);
 });

@@ -1,6 +1,7 @@
 // What «Кешфлоу» reads from the plugin's own stores: accounts and their balances, labelled operations, subscriptions,
 // compensations due, AEAT archive payments and confirmed IVA quotas. Read only.
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
+import type { TaxStateDeps } from "./tax-state.ts";
 import type { StoredBalance } from "../../../core/accounts/balances.ts";
 import type { ArchiveDeclaration, ArchivePayment, CashflowInput, Compensation, TaxRegime } from "../../../core/cashflow/view.ts";
 import { profile } from "../../../core/tax-planning/model.ts";
@@ -11,7 +12,7 @@ import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
 import type { Subscriptions } from "../subscriptions/service.ts";
 
-export type CashflowSourceDeps = {
+export type CashflowSourceDeps = TaxStateDeps & {
   db: ImportDatabase; today(): string;
   accounts: { views(): AccountView[]; balances(): StoredBalance[] };
   personal: Pick<Personal, "all">; subscriptions: Pick<Subscriptions, "index" | "list">;

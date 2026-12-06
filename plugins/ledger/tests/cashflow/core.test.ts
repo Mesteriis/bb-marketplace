@@ -66,7 +66,9 @@ test("на счетах: Испания и Россия порознь, USD от
   assert.doesNotThrow(() => cashflowViewSchema.parse(view));
 });
 
-test("аванс 130: чистый доход 30 000 € → 6 000 € за год, внесено 4 000 € → к уплате 2 000 €; квартал и срок из календаря", () => {
+// Review 2: an archive payment pays its own quarter only, up to what it asks — II quarter's 2 500 € no longer covers the
+// rest of the I quarter: 1 500 € of a 2 000 € estimate with no filed result «требует сверки» (the filed sum is unknown).
+test("аванс 130: чистый доход 30 000 € → 6 000 € за год; архив I 1 500 € и II 2 500 € — I требует сверки 500 €, II оплачен; квартал и срок из календаря", () => {
   const view = cashflowView(input({
     accounts: [account("BBVA-AUT", "ES", ["EUR"], { purpose: "business" }), account("TB", "RU", ["RUB"])],
     operations: [
@@ -103,14 +105,14 @@ test("аванс 130: чистый доход 30 000 € → 6 000 € за го
   assert.equal(target.expensesMinor, "500000");
   assert.equal(target.netMinor, "3000000");
   assert.equal(target.advanceMinor, "600000");
-  assert.equal(target.paidMinor, "400000");
+  assert.equal(target.paidMinor, "390000");
   assert.equal(target.paidKnown, true);
   assert.equal(target.otherPaidMinor, "0");
-  assert.equal(target.dueMinor, "200000");
+  assert.equal(target.dueMinor, "210000");
   assert.deepEqual(target.quarter, { form: "130", quarter: 4, year: 2026, from: "2026-10-01", through: "2026-12-31", dueOn: "2027-01-30",
     certainty: "statutory" });
   assert.deepEqual(target.quarters.map(row => [row.quarter, row.accruedMinor, row.paidMinor, row.unpaidMinor, row.state]), [
-    [1, "200000", "150000", "0", "paid"], [2, "240000", "250000", "40000", "overdue"], [3, "0", "0", "0", "nothing"],
+    [1, "200000", "150000", "50000", "review"], [2, "240000", "240000", "0", "paid"], [3, "0", "0", "0", "nothing"],
     [4, "160000", "0", "160000", "accruing"],
   ]);
   assert.deepEqual(target.sources.expenses.rows.map(row => [row.date, row.minor, row.reason]),
@@ -120,10 +122,10 @@ test("аванс 130: чистый доход 30 000 € → 6 000 € за го
     [["2026-04-20", "150000", "archive"], ["2026-07-20", "250000", "archive"]]);
   // The tax envelope carries the same remainder by quarter and the review mark; IVA has no data.
   const taxes = envelope(view.spain, "taxes");
-  assert.equal(taxes.minor, "200000");
+  assert.equal(taxes.minor, "210000");
   assert.equal(taxes.review, "needs_review");
   assert.deepEqual(taxes.lines.map(row => [row.label, row.minor]), [
-    ["Не внесено: II квартал 2026, срок 20.07.2026", "40000"], ["Начислено за IV квартал на сегодня, срок 30.01.2027", "160000"],
+    ["Требует сверки: I квартал 2026, срок 20.04.2026", "50000"], ["Начислено за IV квартал на сегодня, срок 30.01.2027", "160000"],
     ["IVA не считается: нет данных", null],
   ]);
 });

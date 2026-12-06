@@ -1,43 +1,37 @@
 // Review 1, findings 1, 4, 5: one rule for what paid a tax, for the budget, the forecast and «Обзор».
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { settleTaxes, type TaxDue } from "../../src/core/budget/mandatory.ts";
 import type { BudgetMonthView } from "../../src/core/budget/contract.ts";
 import type { CashflowView } from "../../src/core/cashflow/contract.ts";
 import { setup } from "../server/fixture.ts";
+import { archive, bank, dues, quarterly, view } from "../review2/dues.ts";
 
-const vat: TaxDue = { key: "303:2026-10-20", label: "303", dueOn: "2026-10-20", minor: "21000", status: "expected", note: null, model: "303", year: 2026, quarter: 3 };
-const view = (rows: TaxDue[]) => rows.map(row => [row.key, row.minor, row.status]);
-const none = { archive: [], bank: [] };
+const vat = quarterly("303", 2026, 3, "2026-10-20", "21000");
+const thousand = quarterly("303", 2026, 3, "2026-10-20", "100000");
 
 test("p4: две банковские оплаты одного 303 (100 + 110 из 210) — оплачено целиком", () => {
-  assert.deepEqual(view(settleTaxes([vat], { ...none, bank: [{ date: "2026-10-15", minor: "10000" }, { date: "2026-10-19", minor: "11000" }] })),
-    [["303:2026-10-20", "21000", "paid"]]);
+  assert.deepEqual(view(dues([vat], { bank: [bank("2026-10-15", "10000"), bank("2026-10-19", "11000")] })), [["303:2026-10-20", "21000", "paid"]]);
 });
 
 test("p4: сначала чужое списание 450 €, затем своё 1 000 € — 303 на 1 000 € оплачен своим, 450 € не привязано", () => {
-  const settled = settleTaxes([{ ...vat, minor: "100000" }], { ...none, bank: [{ date: "2026-10-10", minor: "45000" }, { date: "2026-10-19", minor: "100000" }] });
-  assert.deepEqual(view(settled), [["303:2026-10-20", "100000", "paid"]]);
+  assert.deepEqual(view(dues([thousand], { bank: [bank("2026-10-10", "45000"), bank("2026-10-19", "100000")] })), [["303:2026-10-20", "100000", "paid"]]);
 });
 
-test("p4: оплата на 15 дней позже срока той же суммой — находится", () => {
-  assert.deepEqual(view(settleTaxes([vat], { ...none, bank: [{ date: "2026-11-04", minor: "21000" }] })), [["303:2026-10-20", "21000", "paid"]]);
+// Review 2: a payment after the window is a candidate, not a payment found — «требует сверки» until the owner says so.
+test("p4: оплата на 15 дней позже срока той же суммой — «требует сверки», не долг и не оплачено молча", () => {
+  assert.deepEqual(view(dues([vat], { bank: [bank("2026-11-04", "21000")] })), [["303:2026-10-20", "21000", "review"]]);
 });
 
 test("квитанция архива 1 € на 303 без внесённого результата — не гасит 210 €: оплачено 1 €, остаток требует сверки", () => {
-  assert.deepEqual(view(settleTaxes([vat], { archive: [{ model: "303", year: 2026, quarter: 3, paidOn: "2026-10-19", minor: "100" }], bank: [] })),
+  assert.deepEqual(view(dues([vat], { archive: [archive("303", 2026, 3, "2026-10-19", "100")] })),
     [["303:2026-10-20:paid", "100", "paid"], ["303:2026-10-20", "20900", "review"]]);
 });
 
-test("банк 1 цент в окне на 303 на 1 000 € — оплачено 1 цент, остаток требует сверки (не молчаливое «оплачено» и не долг)", () => {
-  assert.deepEqual(view(settleTaxes([{ ...vat, minor: "100000" }], { ...none, bank: [{ date: "2026-10-18", minor: "1" }] })),
-    [["303:2026-10-20:paid", "1", "paid"], ["303:2026-10-20", "99999", "review"]]);
-});
-
-test("одно списание подходит двум кварталам одной суммы — привязывается к раннему сроку; второй остаётся к уплате", () => {
-  const q2 = { ...vat, key: "303:2026-07-20", dueOn: "2026-07-20", quarter: 2 };
-  assert.deepEqual(view(settleTaxes([q2, vat], { ...none, bank: [{ date: "2026-08-01", minor: "21000" }] })),
-    [["303:2026-07-20", "21000", "paid"], ["303:2026-10-20", "21000", "expected"]]);
+test("одно списание подходит двум кварталам одной суммы (II просрочен, III в окне) — оба требуют сверки", () => {
+  const q2 = quarterly("303", 2026, 2, "2026-07-20", "21000");
+  assert.deepEqual(view(dues([q2, vat], { bank: [bank("2026-10-18", "21000")] })), [["303:2026-07-20", "21000", "review"], ["303:2026-10-20", "21000", "review"]]);
+  // In the II quarter's own window and too early for the III: it is the II quarter's.
+  assert.deepEqual(view(dues([q2, vat], { bank: [bank("2026-07-15", "21000")] })), [["303:2026-07-20", "21000", "paid"], ["303:2026-10-20", "21000", "expected"]]);
 });
 
 type Call = <T = unknown>(method: string, input?: object) => Promise<T>;

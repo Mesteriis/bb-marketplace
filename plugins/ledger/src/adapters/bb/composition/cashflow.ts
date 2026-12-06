@@ -4,6 +4,7 @@ import type { Actor } from "../../../core/registry/model.ts";
 import type { AccountStore } from "../accounts/store.ts";
 import { cashflowState, registerCashflow } from "../cashflow/rpc.ts";
 import type { CashflowSourceDeps } from "../cashflow/source.ts";
+import { openTaxLinks } from "../taxes/links.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
 import type { Subscriptions } from "../subscriptions/service.ts";
@@ -15,10 +16,13 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
   vatLine?: CashflowSourceDeps["vatLine"];
   /** The IRPF deductions model and advance rates of «IRPF» for the tax target. */
   targetExtras?: CashflowSourceDeps["targetExtras"];
+  /** 303 of the open quarters and model 100 of the years in view: obligations of the one distribution of tax payments. */
+  vatQuarters?: CashflowSourceDeps["vatQuarters"]; annual?: CashflowSourceDeps["annual"];
   /** What a client still has to reimburse; `null` without the expenses right. */
   due: ((clientId: string) => { client: string; due: { currency: string; minor: string }[] }) | null;
 }, resolveActor: () => Actor) {
   const { db, due } = deps;
+  const links = openTaxLinks(db);
   const compensations = () => {
     if (!due || !db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_registry_records'").get()) return [];
     return db.prepare("SELECT id FROM ledger_registry_records WHERE kind='client' ORDER BY id").all().flatMap(row => {
@@ -28,7 +32,8 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
     });
   };
   const state = cashflowState({ db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
-    compensations, tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras });
+    compensations, tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras, vatQuarters: deps.vatQuarters, annual: deps.annual,
+    taxLinks: () => links.all() });
   registerCashflow(bb, state, resolveActor);
   return state;
 }

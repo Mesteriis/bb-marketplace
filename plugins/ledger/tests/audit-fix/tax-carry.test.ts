@@ -57,12 +57,13 @@ test("смена квартала: 303 III квартала к 20.10 остаё�
   assert.deepEqual(await rows("2026-10"), [["303:2026-10-20", "21000", "expected"]]);
 });
 
-import { annualTaxRows, carryoverTaxRows, mandatoryMonth } from "../../src/core/budget/mandatory.ts";
+import { mandatoryMonth } from "../../src/core/budget/mandatory.ts";
+import { annual as annualDue, dues as settledDues, quarterly as quarterDue } from "../review2/dues.ts";
 import { categoryList } from "../../src/core/personal/categories.ts";
 
 test("130 прошлого года после 30.01 и 100 после 30.06: не оплачено — просрочено в месяце сегодняшнего дня", () => {
   const categories = categoryList([]);
-  const taxes = [...carryoverTaxRows([{ year: 2026, quarter: 4, dueOn: "2027-01-30", unpaidMinor: "45000" }]), ...annualTaxRows(2026, "100000")];
+  const taxes = settledDues([quarterDue("130", 2026, 4, "2027-01-30", "45000"), annualDue(2026, "100000")]);
   const month = (value: string, today: string) => mandatoryMonth({ month: value, today, categories, recurring: [], taxes, credits: [] })
     .ES.rows.map(row => [row.key, row.minor, row.status]);
   assert.deepEqual(month("2027-02", "2027-02-05"), [["130:2027-01-30", "45000", "overdue"]]);
