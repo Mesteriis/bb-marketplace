@@ -2,10 +2,10 @@
 // counters, the overview, «Кешфлоу» and the clients' registry. Read only; no register yet is no debt.
 import type { ImportDatabase } from "../import.ts";
 import { annulledInvoices } from "../invoices/annulled.ts";
-import { readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
+import { domesticClients, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { settlementMovesTable } from "./schema.ts";
 import { incomeShares } from "../../../core/settlements/income.ts";
-import type { OverpaidReceipt } from "../../../core/settlements/overpaid.ts";
+import type { ClientExcess } from "../../../core/settlements/excess.ts";
 
 const registerExists = (db: ImportDatabase) =>
   Boolean(db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='${settlementMovesTable}'`).get());
@@ -100,7 +100,7 @@ function correctedIvaInvoices(db: ImportDatabase) {
       const corrections = row.rectifications ?? [];
       const total = BigInt(row.totalMinor) + corrections.reduce((sum, item) => sum + BigInt(item.amountMinor), 0n);
       const base = BigInt(row.baseMinor!) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
-      return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString(), corrected: corrections.length > 0 };
+      return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString() };
     });
 }
 
@@ -115,51 +115,19 @@ function paymentOperations(db: ImportDatabase) {
 }
 
 /**
- * Receipts that paid an invoice with IVA and came in beyond it once a correction lowered the invoice (small slice 3): the
- * register's advance of the same document beyond the advance the payment declared. Income 130 counts the whole receipt and 303 charges no IVA on that part — said, never recalculated.
- * `operation` — the bank operation of the receipt, absent for a document without one.
+ * What each contract's client paid beyond its invoices by `through` (inclusive; absent — today, every move): the register's
+ * moves dated by then — invoices, payments, corrections, voids, set-offs (a set-off nets to nothing) — summed by contract
+ * and currency. Spanish clients only: their IVA is the question. A later event never changes an earlier date's sum: a
+ * correction is dated its day, a payment moved to another invoice keeps its own date (small slice 4).
  */
-export function overpaidReceipts(db: ImportDatabase): (OverpaidReceipt & { operation?: string })[] {
+export function clientExcess(db: ImportDatabase, through?: string): ClientExcess[] {
   if (!registerExists(db)) return [];
-  // Invoices with IVA a rectifying invoice lowered: only such a correction frees a payment (small slice 4, finding 5 — the
-  // invoices named are the corrected ones of the payment, not all it paid).
-  const corrected = new Set(correctedIvaInvoices(db).filter(row => row.corrected && BigInt(row.baseMinor) < BigInt(row.totalMinor)
-    && BigInt(row.totalMinor) > 0n).map(row => row.invoiceId));
-  if (!corrected.size) return [];
-  const moves = db.prepare(`SELECT id, kind, invoice_id, contract_id, currency, date, document, minor, reverses FROM ${settlementMovesTable}
-    WHERE invoice_id IS NULL ORDER BY date, rowid`).all();
-  const reversed = new Set(moves.flatMap(row => row.reverses === null ? [] : [String(row.reverses)]));
-  const live = moves.filter(row => row.reverses === null && !reversed.has(String(row.id)));
-  // What the payment declared: its invoices and the advance beyond them. The invoices are those of its distribution, not
-  // of its live moves — a correction may free the payment whole (review of small slice 3, finding 1). An earlier
-  // `["bank", …]` link declares nothing: its advance stays an advance.
-  const payments = new Map(db.prepare("SELECT id, body FROM ledger_settlement_payments").all().map(row => {
-    const body = JSON.parse(String(row.body)) as { advanceMinor?: string; allocations?: { invoiceId: string }[] };
-    return [String(row.id), { advance: BigInt(body.advanceMinor ?? "0"), invoices: (body.allocations ?? []).map(item => item.invoiceId) }];
-  }));
-  const operationOf = paymentOperations(db);
-  const freed = live.flatMap(row => {
-    const payment = row.kind === "advance" ? payments.get(String(row.document)) : undefined;
-    const invoices = payment?.invoices.filter(invoice => corrected.has(invoice)) ?? [];
-    const minor = payment ? -BigInt(String(row.minor)) - payment.advance : 0n;
-    if (!invoices.length || minor <= 0n) return [];
-    const operation = operationOf(String(row.document));
-    return [{ contractId: String(row.contract_id), invoiceIds: [...new Set(invoices)].sort(), date: String(row.date), currency: String(row.currency),
-      minor, ...operation ? { operation } : {} }];
-  });
-  // What the contract's advance has given since — set off against an invoice (review of small slice 3, finding 2) — takes
-  // the overpayment first, the oldest first, by contract and currency: what was set off paid an invoice whose IVA is in 303.
-  const spent = new Map<string, bigint>();
-  for (const row of live) {
-    const minor = BigInt(String(row.minor));
-    if (minor > 0n) spent.set(`${String(row.contract_id)}\u0000${String(row.currency)}`, (spent.get(`${String(row.contract_id)}\u0000${String(row.currency)}`) ?? 0n) + minor);
-  }
-  return freed.flatMap(row => {
-    const key = `${row.contractId}\u0000${row.currency}`;
-    const taken = (spent.get(key) ?? 0n) < row.minor ? spent.get(key) ?? 0n : row.minor;
-    spent.set(key, (spent.get(key) ?? 0n) - taken);
-    return row.minor - taken > 0n ? [{ ...row, minor: (row.minor - taken).toString() }] : [];
-  });
+  const domestic = domesticClients(db);
+  return db.prepare(`SELECT client_id, contract_id, currency, -sum(CAST(minor AS INTEGER)) AS excess FROM ${settlementMovesTable}
+    WHERE (? IS NULL OR date <= ?) GROUP BY client_id, contract_id, currency HAVING excess > 0 ORDER BY contract_id, currency, client_id`)
+    .all(through ?? null, through ?? null)
+    .filter(row => domestic(String(row.client_id)))
+    .map(row => ({ contractId: String(row.contract_id), currency: String(row.currency), minor: String(row.excess) }));
 }
 
 /**

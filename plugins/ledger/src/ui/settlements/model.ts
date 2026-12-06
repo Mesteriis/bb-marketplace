@@ -1,7 +1,7 @@
 // What «Документы и взаиморасчёты» shows, from plain data: invoice states, move names, balances and the register check.
 import type { InvoiceView } from "../../core/invoices/model.ts";
 import type { MoveKind } from "../../core/settlements/posting.ts";
-import { overpaidByContract, overpaidContractNote, type OverpaidReceipt } from "../../core/settlements/overpaid.ts";
+import { excessNote, type ClientExcess } from "../../core/settlements/excess.ts";
 import { amount } from "../kit/money.ts";
 import type { MetricItem } from "../kit/metrics.tsx";
 
@@ -9,7 +9,7 @@ export type SettlementMove = { id: string; date: string; kind: MoveKind; invoice
   currency: string; reverses: string | null };
 export type ClientBalance = { currency: string; minor: string; advanceMinor: string };
 export type RegisterCheck = { ok: boolean; missing: string[]; extra: string[]; changed: string[]; negative?: string[]; doubleLinked?: string[]; unassigned: string[];
-  withoutVat?: string[]; unassignedPayments?: string[]; advanceWithVat?: string[]; overpaidIncome?: OverpaidReceipt[]; duplicates?: string[]; conflicts?: NumberConflict[]; moves: number };
+  withoutVat?: string[]; unassignedPayments?: string[]; clientExcess?: ClientExcess[]; duplicates?: string[]; conflicts?: NumberConflict[]; moves: number };
 /** Two different invoices with one number and year: a carried-over one and one issued in Ledger. */
 export type NumberConflict = { contractId: string; year: number; number: string; choice: "ledger" | "imported" | "both" | null;
   ledger: { id: string; currency: string; totalMinor: string }; imported: { id: string; currency: string; totalMinor: string } };
@@ -75,15 +75,10 @@ export function checkText(check: RegisterCheck) {
     check.withoutVat?.length ? ` Выпущены без IVA в итоге: ${check.withoutVat.length}.` : "",
     check.duplicates?.length ? ` Перенесённых счетов с номером выпущенного (учтены один раз): ${check.duplicates.length}.` : "",
   ].join("");
-  // Tax audit 18: the register holds the advance right; a document is missing — the invoice of the advance.
-  const advance = check.advanceWithVat?.length ? { advance: `Аванс с IVA требует счёта на аванс — ${check.advanceWithVat.length > 1 ? "договоры" : "договор"} `
-    + `${check.advanceWithVat.join(", ")}. IVA аванса начисляется при получении (LIVA ст. 75.Dos): до счёта на аванс он не входит в 303 `
-    + "(блок «Не учтено: авансы») и попадает в доход 130." } : {};
-  // Small slice 3: what a receipt brought beyond its IVA invoices is income — an advance or a refund, the accountant's question.
-  const overpaid = check.overpaidIncome?.length ? { overpaid: overpaidByContract(check.overpaidIncome)
-    .map(([contract, currency, minor]) => overpaidContractNote(contract, minor, currency)).join(" ") } : {};
-  return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${notes}`, ...advance, ...overpaid }
-    : { ok: false, ...advance, ...overpaid, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется: посмотрите исправление — `
+  // Small slice 4: the client's money beyond the contract's invoices — one note, an advance or a refund is the accountant's question.
+  const excess = check.clientExcess?.length ? { excess: check.clientExcess.map(row => excessNote(row)).join(" ") } : {};
+  return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${notes}`, ...excess }
+    : { ok: false, ...excess, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется: посмотрите исправление — `
       + `сторно прежних движений и движения по документам, как они есть сейчас.${notes}` };
 }
 

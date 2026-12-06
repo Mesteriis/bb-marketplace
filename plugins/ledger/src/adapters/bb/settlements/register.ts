@@ -13,8 +13,8 @@ import type { ImportDatabase } from "../import.ts";
 import { dataVersion } from "../data-version.ts";
 import { importedInvoiceId, issuedInvoiceId, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
-import { advanceWithVat, withoutVat } from "../invoices/billing-vat.ts";
-import { overpaidReceipts } from "./receivables.ts";
+import { withoutVat } from "../invoices/billing-vat.ts";
+import { clientExcess } from "./receivables.ts";
 import {
   advanceOffsetsTable, legacyTermsTable, legacyUnlinksTable, moveOf, paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable, settlementRepairsTable, settlementTablesDdl,
   numberDecisionsTable,
@@ -204,10 +204,10 @@ export function checkSettlements(db: ImportDatabase) {
   return check;
 }
 
-/** Receipts that came in beyond the IVA invoices they paid and count as income (small slice 3); absent when none. */
-function overpaidIncome(db: ImportDatabase) {
-  const rows = overpaidReceipts(db).map(({ operation: _, ...row }) => row);
-  return rows.length ? { overpaidIncome: rows } : {};
+/** The client's money beyond the contract's invoices today (small slice 4); absent when there is none. */
+function excessToday(db: ImportDatabase) {
+  const rows = clientExcess(db);
+  return rows.length ? { clientExcess: rows } : {};
 }
 
 function computeCheck(db: ImportDatabase) {
@@ -219,7 +219,7 @@ function computeCheck(db: ImportDatabase) {
   const open = conflicts.filter(row => row.choice === null);
   const doubleLinked = doubleLinkedOperations(db);
   return { ...register, ok: register.ok && !open.length && !doubleLinked.length, doubleLinked, conflicts, unassigned, unassignedPayments: payments, withoutVat: withoutVat(db, catalog),
-    advanceWithVat: advanceWithVat(db, stored), duplicates, moves: stored.length, ...overpaidIncome(db) };
+    duplicates, moves: stored.length, ...excessToday(db) };
 }
 
 /**

@@ -31,9 +31,8 @@ import { dayText, euro } from "../../../core/spain-tax/text.ts";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
-import { advancesWithVatIn } from "../invoices/billing-vat.ts";
-import { overpaidReceipts } from "../settlements/receivables.ts";
-import { overpaidByContract, overpaidVatNote } from "../../../core/settlements/overpaid.ts";
+import { clientExcess } from "../settlements/receivables.ts";
+import { excessNote, quarterEndLabel } from "../../../core/settlements/excess.ts";
 import { openFiledPeriods } from "./filed-periods.ts";
 import { openTaxLinks } from "../taxes/links.ts";
 import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
@@ -374,12 +373,10 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
-    const [from, to] = [`${year}-${months[0]}-01`, lastDay(`${year}-${months[1]}`)];
-    const advances = advancesWithVatIn(db, from, to);
-    // A client's overpayment of an IVA invoice received in the quarter: no IVA charged on it (small slice 3), said.
-    const overpaid = overpaidByContract(overpaidReceipts(db).filter(row => row.date >= from && row.date <= to))
-      .map(([contract, currency, minor]) => overpaidVatNote(contract, minor, currency));
-    const problems = [...ctx.problems, ...advances, ...overpaid, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
+    // The client's money beyond the contract's invoices at the quarter's end, from the events dated by then (small slice 4):
+    // one note — an advance or a refund, the accountant's question. A later event does not change it.
+    const excess = clientExcess(db, lastDay(`${year}-${months[1]}`)).map(row => excessNote(row, quarterEndLabel(year, quarter)));
+    const problems = [...ctx.problems, ...excess, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
       ...heldInto(ctx, year, quarter).map(group => group.text)];
     const monthly = monthly349(ctx, year, quarter);
     const counted = ctx.by349.size ? { ...view, form349: form349Of(rows349(ctx, view, year, quarter)) } : view;
