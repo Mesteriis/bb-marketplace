@@ -57,7 +57,9 @@ export const deductionsView = z.strictObject({
    * never applied (a correction in a later period or a complementaria is the owner's decision). Absent — no filed quarter.
    */
   afterFiling: z.strictObject({ quarter, id: z.string(), date: day, title: z.string(), filedMinor: signedMinor.nullable(),
-    nowMinor: signedMinor.nullable(), differenceMinor: signedMinor }).array().optional(),
+    nowMinor: signedMinor.nullable(), differenceMinor: signedMinor,
+    /** The quarter was filed before this version and fixed at the update: whether the row was in the filed form is unknown. */
+    unknown: z.literal(true).optional() }).array().optional(),
 });
 export type DeductionsView = z.output<typeof deductionsView>;
 

@@ -16,6 +16,8 @@ export function applyFiledDeductions(view: DeductionsView, filed: readonly Filed
   const own = filed.filter(row => row.rows.every(item => item.date.startsWith(`${view.year}-`)));
   if (!own.length) return view;
   const frozen = new Map(own.map(row => [row.quarter, row.rows]));
+  // A quarter fixed at the update (filed before it): whether a later row was in the filed form is unknown.
+  const unknown = (quarter: number) => own.some(row => row.quarter === quarter && row.reason === "migration") ? { unknown: true as const } : {};
   const after: NonNullable<DeductionsView["afterFiling"]> = [];
   for (const [quarter, rows] of frozen) {
     const live = view.rows.filter(row => row.quarter === quarter);
@@ -25,11 +27,13 @@ export function applyFiledDeductions(view: DeductionsView, filed: readonly Filed
       const was = amount(before);
       const now = amount(row);
       const difference = BigInt(now ?? "0") - BigInt(was ?? "0");
-      if (difference !== 0n) after.push({ quarter, id: row.id, date: row.date, title: row.title, filedMinor: was, nowMinor: now, differenceMinor: difference.toString() });
+      if (difference !== 0n) after.push({ quarter, id: row.id, date: row.date, title: row.title, filedMinor: was, nowMinor: now, differenceMinor: difference.toString(),
+        ...unknown(quarter) });
     }
     for (const row of rows) {
       if (live.some(item => item.id === row.id) || amount(row) === null) continue;
-      after.push({ quarter, id: row.id, date: row.date, title: row.title, filedMinor: amount(row), nowMinor: null, differenceMinor: (-BigInt(amount(row)!)).toString() });
+      after.push({ quarter, id: row.id, date: row.date, title: row.title, filedMinor: amount(row), nowMinor: null, differenceMinor: (-BigInt(amount(row)!)).toString(),
+        ...unknown(quarter) });
     }
   }
   const rows = [...view.rows.filter(row => !frozen.has(row.quarter)), ...own.flatMap(row => row.rows)]
@@ -43,8 +47,13 @@ export function applyFiledDeductions(view: DeductionsView, filed: readonly Filed
   });
   const expenses = sum(rows);
   const migrated = own.filter(row => row.reason === "migration").map(row => `130 за ${romans[row.quarter - 1]} квартал подан до обновления Ledger: строки вычетов зафиксированы при обновлении ${row.at ? row.at.slice(0, 10).split("-").reverse().join(".") : ""} по данным на ту дату, а не на дату подачи — сверьте с поданной формой.`);
-  const issues = after.length ? [...view.issues, `После подачи 130: не вошло в декларацию — ${after.length}, разница ${signed(after.reduce((total, row) =>
-    total + BigInt(row.differenceMinor), 0n))}. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`, ...migrated] : [...view.issues, ...migrated];
+  const total = (list: typeof after) => signed(list.reduce((sum, row) => sum + BigInt(row.differenceMinor), 0n));
+  const known = after.filter(row => !row.unknown);
+  const fixedAtUpdate = after.filter(row => row.unknown);
+  const issues = [...view.issues,
+    ...known.length ? [`После подачи 130: не вошло в декларацию — ${known.length}, разница ${total(known)}. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`] : [],
+    ...fixedAtUpdate.length ? [`После фиксации 130 при обновлении изменилось — ${fixedAtUpdate.length}, разница ${total(fixedAtUpdate)}: вошло ли это в поданную декларацию, Ledger не знает — сверьте с поданной формой.`] : [],
+    ...migrated];
   return { ...view, rows, quarters, expensesMinor: expenses.toString(), totalMinor: (expenses + BigInt(view.depreciationMinor)).toString(), issues,
     afterFiling: after.sort((a, b) => a.quarter - b.quarter || a.date.localeCompare(b.date) || a.id.localeCompare(b.id)) };
 }

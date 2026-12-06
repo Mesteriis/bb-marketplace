@@ -26,9 +26,11 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   const base = rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
   const vat = rows.reduce((sum, row) => sum + BigInt(row.vatMinor), 0n);
   const day = dayText(filed.at.slice(0, 10));
-  const changes = rows.length
-    ? `После фиксации: не вошло в декларацию — ${rows.length}, база ${euro(base.toString())}, IVA ${euro(vat.toString())}. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`
-    : filed.reason === "migration" ? "" : "После фиксации ничего не изменилось.";
+  // Fixed at the update of a quarter filed before it: whether a later row was in the filed form cannot be known.
+  const changes = !rows.length ? filed.reason === "migration" ? "" : "После фиксации ничего не изменилось."
+    : filed.reason === "migration"
+      ? `После фиксации при обновлении изменилось — ${rows.length}, база ${euro(base.toString())}, IVA ${euro(vat.toString())}: вошло ли это в поданную декларацию, Ledger не знает — сверьте с поданной формой. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`
+      : `После фиксации: не вошло в декларацию — ${rows.length}, база ${euro(base.toString())}, IVA ${euro(vat.toString())}. Поправка следующим периодом или complementaria — решение владельца; Ledger ничего не применяет сам.`;
   // The entered result against the fixed composition: a difference is shown, never hidden.
   const fixedResult = filed.view.resultMinor;
   const difference = filed.filedResultMinor !== null && fixedResult !== null && filed.filedResultMinor !== fixedResult
