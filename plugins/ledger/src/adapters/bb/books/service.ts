@@ -96,7 +96,7 @@ export function createBooks(deps: BooksDeps) {
       const totals = [...[1, 2, 3, 4].map(quarter => total(yearRows.filter(row => row.period.quarter === quarter), quarter)), total(yearRows, null)];
       const years = [...new Set([...entries, ...lines].map(row => row.period.year))].sort();
       return { book: input.book, year: input.year, quarter: input.quarter, entries: own, estimates, totals,
-        pending: postBooks(lines, entries, deps.today(), lastSeq).length, years };
+        pending: postBooks(lines, entries, deps.today(), lastSeq).length, years, today: deps.today() };
     },
     /**
      * The books against the calculations: 303 by document and period (filed quarters as filed), 349 by operator and key,

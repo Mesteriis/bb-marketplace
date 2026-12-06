@@ -17,6 +17,8 @@ export const booksView = z.strictObject({
   /** Entries posting now would add (0 — the books are up to date). */
   pending: z.int(),
   years: year.array(),
+  /** Today in the plugin's time zone (the screen's default year). */
+  today: z.iso.date(),
 });
 export type BooksView = z.output<typeof booksView>;
 /** `problems` — errors of the books; `pending` — what waits for «Провести» (no error). */

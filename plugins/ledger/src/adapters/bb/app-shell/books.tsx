@@ -25,7 +25,9 @@ export function ConnectedBooks({ call, session, navigate }: LedgerScreenProps) {
 }
 
 function BooksData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
-  const [year, setYear] = useState(() => Number(civilDay(new Date(), "UTC").slice(0, 4)));
+  // The year in the plugin's time zone: the server's today (on 1 January before 01:00 in Madrid UTC is still last year).
+  const [year, setYear] = useState(() => Number(civilDay(new Date(), "Europe/Madrid").slice(0, 4)));
+  const chosen = useRef(false);
   const [quarter, setQuarter] = useState<number | null>(null);
   const [book, setBook] = useState<BookKind>("issued");
   const { data: view, refresh: refreshView } = useFinanceData(async () =>
@@ -38,15 +40,22 @@ function BooksData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigat
     if (was.year !== year || was.quarter !== quarter || was.book !== book) void refreshView();
     shown.current = { year, quarter, book };
   }, [year, quarter, book]);
-  return <BooksScreen year={year} setYear={setYear} quarter={quarter} setQuarter={setQuarter} book={book} setBook={setBook} view={view} reconcile={reconcile}
+  useEffect(() => {
+    if (chosen.current || view.status !== "ready") return;
+    chosen.current = true;
+    const today = Number(view.value.today.slice(0, 4));
+    if (today !== year) setYear(today);
+  }, [view]);
+  return <BooksScreen year={year} setYear={value => { chosen.current = true; setYear(value); }} quarter={quarter} setQuarter={setQuarter} book={book} setBook={setBook} view={view} reconcile={reconcile}
     post={async () => {
       const result = schemas["books.post"].output.parse(await explained(call("books.post", {})));
       await Promise.all([refreshView(), refreshReconcile()]);
       return result;
     }}
-    exportYear={async () => {
-      const file = schemas["books.export"].output.parse(await explained(call("books.export", { year })));
+    exportBook={async () => {
+      const file = schemas["books.export"].output.parse(await explained(call("books.export", { year, book })));
       downloadFinanceFile(file.name, file.contentBase64, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      return { gaps: file.gaps };
     }}
     open={entry => navigate(entrySection(entry))} />;
 }

@@ -1,6 +1,8 @@
-// «Книги» (K2a) in a real browser over the plugin's own server (fake BB host, synthetic data): the books before posting
-// (the guard and the reconciliation say what is not posted), «Провести», the tabs and the period, the way to a document,
-// the AEAT workbook; a correction after posting named by the reconciliation and posted; then the same screen at 390 px.
+// «Книги» (K2a, review 1) in a real browser over the plugin's own server (fake BB host, synthetic data): before posting the
+// books already agree with the calculations (they count the documents) and the guard says what waits; «Провести», the tabs
+// and the period, the running quarter's depreciation as an estimate, the way to a document's section, one book in the
+// columns of the AEAT format with what it lacks; a correction after the payment — the calculation's known defect (the
+// client's advance counted as income) shown as a difference, never hidden; then the same screen at 390 px.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -31,6 +33,7 @@ await stand.call("expenses.create", { clientId: null, expense: { projectId: "_ge
   date: `${year}-01-15`, minor: "24200", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
 await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "tool", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
   vatNumber: null, reference: "ST-1" });
+await stand.call("irpf.saveAsset", { id: null, title: "Монитор (синтетика)", group: "information", inServiceOn: `${year}-01-02`, isNew: true, source: null, costMinor: "120000" });
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const errors = [];
 try {
@@ -46,66 +49,72 @@ try {
   const button = name => page.getByRole("button", { name, exact: true });
   const metrics = page.getByRole("region", { name: "Сверка с расчётами" });
 
-  // Not posted yet: 4 entries wait; the guard names every document not posted.
-  await button("Провести: записей 4").waitFor();
-  await metrics.getByText("Есть расхождения", { exact: true }).waitFor();
-  await metrics.getByText("Ошибок: 4", { exact: true }).waitFor();
+  // Not posted yet: the books are counted from the documents and agree with the calculations; 6 entries wait (the invoice,
+  // its collection, the purchase, depreciation of three closed quarters).
+  await button("Провести: записей 6").waitFor();
+  await metrics.getByText("Сходятся", { exact: true }).waitFor();
+  await metrics.getByText("ждёт «Провести»: 6", { exact: true }).waitFor();
   await page.getByText("В книге пока нет записей за период: нажмите «Провести».", { exact: true }).waitFor();
 
-  await button("Провести: записей 4").click();
-  await page.getByText("Проведено записей: 4. Прежние записи не меняются — изменения проведены сторно.", { exact: true }).waitFor();
+  await button("Провести: записей 6").click();
+  await page.getByText("Проведено записей: 6. Прежние записи не меняются — изменения проведены сторно или по разнице.", { exact: true }).waitFor();
   await button("Проведено").waitFor();
-  await metrics.getByText("Сходятся", { exact: true }).waitFor();
   await metrics.getByText("Без ошибок", { exact: true }).waitFor();
   const entries = page.getByRole("table", { name: "Записи: Счета выставленные и доходы" });
-  assert.deepEqual(await entries.locator("tbody tr").evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.innerText.replace(/\s+/gu, " ").trim()))), [
-    ["1", `10.01.${year}`, "Поступление · Synthetic client payment", "—", "—", "—", "—", "6 400,00 €"],
-    ["2", `05.01.${year}`, "Счёт DEAL/2026/1".replace("2026", String(year)), "Синтетический клиент · DE999999999", "6 400,00 €", "21 %", "1 344,00 €", "—"],
+  const texts = table => table.locator("tbody tr").evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.innerText.replace(/\s+/gu, " ").trim())));
+  assert.deepEqual(await texts(entries), [
+    ["5", `05.01.${year}`, `Счёт DEAL/${year}/1`, "Синтетический клиент · DE999999999", "6 400,00 €", "21 %", "1 344,00 €", "—"],
+    ["4", `10.01.${year}`, `Поступление DEAL/${year}/1`, "Синтетический клиент · DE999999999", "—", "—", "—", "6 400,00 €"],
   ]);
   const totals = page.getByRole("table", { name: `Итоги: Счета выставленные и доходы, ${year}` });
   await totals.getByRole("row").filter({ hasText: `${year} год` }).getByText("1 344,00 €", { exact: true }).waitFor();
 
-  // The period and the other book; a row opens its document.
+  // The period and the other books; a row opens its document's section.
   await page.getByLabel("Период", { exact: true }).selectOption({ label: "II квартал" });
   await page.getByText("Записей за период нет.", { exact: true }).waitFor();
   await page.getByLabel("Период", { exact: true }).selectOption({ label: "Год" });
   await page.getByRole("tab", { name: "Счета полученные и расходы", exact: true }).click();
   const received = page.getByRole("table", { name: "Записи: Счета полученные и расходы" });
-  await received.getByText("Покупка ST-1", { exact: true }).waitFor();
-  await received.getByRole("cell", { name: "42,00 €", exact: true }).waitFor();
-  await received.getByRole("button", { name: "К документу: Покупка ST-1", exact: true }).click();
+  await received.getByRole("button", { name: "Покупка ST-1 — открыть раздел «Расходы и компенсации»", exact: true }).click();
   assert.equal(await page.evaluate(() => window.ledgerNavigated), "expenses");
-  // Keyboard: the tabs move with the arrows.
+  await received.getByRole("cell", { name: "42,00 €", exact: true }).waitFor();
+  // Keyboard: the tabs move with the arrows. Investment goods: three closed quarters recorded, the running one an estimate.
   await page.getByRole("tab", { name: "Счета полученные и расходы", exact: true }).press("ArrowRight");
   await page.getByRole("tab", { name: "Основные средства", exact: true, selected: true }).waitFor();
+  const assets = page.getByRole("table", { name: "Записи: Основные средства" });
+  await assets.locator("tbody tr").nth(2).waitFor();
+  assert.equal(await assets.locator("tbody tr").count(), 3);
+  await page.getByRole("table", { name: "Текущий квартал — оценка, в книгу не проведено" }).getByText("Монитор (синтетика)", { exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Основные средства", exact: true }).press("ArrowRight");
+  await page.getByRole("tab", { name: "Провизии и суплидо", exact: true, selected: true }).waitFor();
+  await page.getByRole("tab", { name: "Провизии и суплидо", exact: true }).press("ArrowRight");
 
-  // The workbook of the year in the AEAT format.
-  const [download] = await Promise.all([page.waitForEvent("download"), button("Выгрузить XLSX (AEAT)").click()]);
-  assert.equal(download.suggestedFilename(), `${year} libros registro.xlsx`);
-  await page.getByText(`Книги ${year} года выгружены в XLSX по формату AEAT.`, { exact: true }).waitFor();
+  // One book in the columns of the AEAT format: its file name by the format's rule, and what the file lacks.
+  const [download] = await Promise.all([page.waitForEvent("download"), button("Выгрузить книгу").click()]);
+  assert.equal(download.suggestedFilename(), `${year}X1234567LUСинтетический предприниматель.xlsx`);
+  await page.getByText(`Книга «Счета выставленные и доходы» за ${year} год выгружена по колонкам формата AEAT. Перед загрузкой в AEAT дополните:`, { exact: true }).waitFor();
+  await page.getByRole("list", { name: "Чего нет в файле" }).getByText("«Actividad» (код, тип, эпиграф IAE) не заполнена: в карточке дела этих данных нет.", { exact: true }).waitFor();
   await page.screenshot({ path: resolve(shots, "books-desktop.png"), fullPage: true });
 
-  // A correction after posting: the reconciliation names the document and both sums; «Провести» posts it.
+  // A correction after the payment leaves the client an advance of 54,84: the books count the income as the base (6 354,68),
+  // the calculation counts the advance in (6 409,52) — a difference without an explanation, its known defect.
   await rectify(stand, invoice.id, today, "-4532");
   await page.evaluate(() => document.getElementById("root")?.remove());
   await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div id="root"></div>'));
   await mount();
   const differences = page.getByRole("table", { name: "Расхождения книг и расчётов" });
-  await differences.getByRole("cell", { name: "база −45,32 €, IVA −9,52 €", exact: true }).waitFor();
-  // The correction lowers the invoice's IVA: the IRPF income of the payment (receipt less the invoice's IVA) changes too.
-  assert.deepEqual(await differences.locator("tbody tr").evaluateAll(rows => rows.map(row => [...row.cells].slice(0, 5).map(cell => cell.innerText.trim()))), [
-    ["303", `I квартал ${year}`, "Синтетический клиент", "нет", "база −45,32 €, IVA −9,52 €"],
-    ["IRPF", String(year), "доход (130 / цель года)", "6 400,00 €", "6 409,52 €"],
-    ["IRPF", String(year), "доход (модель 100)", "6 400,00 €", "6 409,52 €"],
+  await differences.locator("tbody tr").first().waitFor();
+  assert.deepEqual((await texts(differences)).map(row => row.slice(0, 5)), [
+    ["IRPF", String(year), "доход (сбор года модели 130)", "6 354,68 €", "6 409,52 €"],
+    ["IRPF", String(year), "доход (модель 100)", "6 354,68 €", "6 409,52 €"],
   ]);
-  assert.equal(await differences.getByText("Расхождение: книга не совпадает с расчётом — проверьте документ.", { exact: true }).count(), 3);
+  assert.equal(await differences.getByText("Расхождение: книга и расчёт считают по-разному — проверьте документы и норму.", { exact: true }).count(), 2);
   await metrics.getByText("Есть расхождения", { exact: true }).waitFor();
   await button("Провести: записей 3").click();
-  await page.getByText("Проведено записей: 3. Прежние записи не меняются — изменения проведены сторно.", { exact: true }).waitFor();
-  await metrics.getByText("Сходятся", { exact: true }).waitFor();
-  // The correction under its own number, the payment's IRPF part reversed and posted anew.
-  await entries.getByRole("button", { name: `К документу: Счёт DEAL/${year}/R/1`, exact: true }).waitFor();
-  await entries.getByText("Сторно записи № 1", { exact: true }).waitFor();
+  await page.getByText("Проведено записей: 3. Прежние записи не меняются — изменения проведены сторно или по разнице.", { exact: true }).waitFor();
+  // The correction under its own number, the collection's IRPF part reversed and posted anew.
+  await entries.getByRole("button", { name: `Счёт DEAL/${year}/R/1 — открыть раздел «Счета»`, exact: true }).waitFor();
+  await entries.getByText("Сторно записи № 4", { exact: true }).waitFor();
 
   // Narrow pane: nothing runs off to the side.
   await page.setViewportSize({ width: 390, height: 844 });

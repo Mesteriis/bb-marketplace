@@ -209,3 +209,15 @@ test("K2a: услуга клиенту ЕС 1 000,00 € — 349 (S, DE, DE99999
   const rows = cells(await stand.call("books.export", { year: 2026, book: "issued" }));
   assert.deepEqual([rows[10][13], rows[10][15], rows[10][18], rows[10][20], rows[10][22]], ["02", "DE999999999", "N2", "1000,00", null]);
 });
+
+test("K2a, проверка 1, найдено: счёт без IVA (клиент ЕС) с удержанием 15 % — 1 000,00 − 150,00, оплата 850,00: книга — доход 1 000,00, расчёт — 850,00 (дефект расчёта, не исправлен)", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "850.00" }]);
+  await stand.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, irpfRetention: "15" });
+  const invoice = await stand.issue("2026-12-01", [{ description: "Honorarios", minor: "100000", vat: "eu_b2b" }]);
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "85000" }]);
+  const result = await stand.call("books.reconcile");
+  assert.deepEqual([result.ok, result.differences], [false, [
+    { area: "IRPF", period: "2026", document: null, title: "доход (сбор года модели 130)", book: "1 000,00 €", calc: "850,00 €", explained: null },
+    { area: "IRPF", period: "2026", document: null, title: "доход (модель 100)", book: "1 000,00 €", calc: "850,00 €", explained: null },
+  ]]);
+});

@@ -11,3 +11,4 @@
 }
 /* The way to the document reads as the row's text: aligned with it, not centred like a button. */
 .ledger-books .ledger-books-document .ledger-button { text-align: start; }
+.ledger-books .ledger-books-message { margin: 0; }

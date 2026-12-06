@@ -22,7 +22,7 @@ test("K2a: копия 914ec73d (до книг) восстанавливаетс�
   restore(db, old);
   assert.deepEqual(await call("books.post"), { added: 2 });
   const issued = await call("books.view", { book: "issued", year: 2026, quarter: 4 });
-  assert.deepEqual(issued.totals.at(-1), { quarter: null, baseMinor: "640000", vatMinor: "134400", deductibleMinor: "0", irpfMinor: "640000", outside: 0 });
+  assert.deepEqual(issued.totals.at(-1), { quarter: null, baseMinor: "640000", vatMinor: "134400", deductibleMinor: "0", irpfMinor: "640000", withheldMinor: "0", amountMinor: "774400", outside: 0 });
   assert.equal((await call("books.reconcile")).ok, true);
 });
 
@@ -40,7 +40,7 @@ test("K2a: новая копия несёт записи книг; восста�
   restore(db, snapshot);
   assert.equal((db.prepare("SELECT count(*) AS n FROM ledger_books_entries").get() as { n: number }).n, 2);
   assert.deepEqual(await call("books.post"), { added: 0 });
-  assert.deepEqual(await call("books.check"), { ok: true, problems: [] });
+  assert.deepEqual(await call("books.check"), { ok: true, problems: [], pending: [] });
   db.exec(`UPDATE ledger_books_entries SET book = 'received' WHERE seq = 1`);
   assert.throws(() => capture(db, "2026-12-21T12:00:00.000Z", 10_000_000), /целостность/u);
 });
