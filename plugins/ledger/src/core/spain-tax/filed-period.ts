@@ -17,7 +17,9 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   recorded?: boolean;
   /** A provisional list (review 4 of the K1 audit): the declaration is in the archive (its document's day), the filing not
    *  recorded — what the list does not hold is held, counted nowhere until the owner records the filing. */
-  provisional?: { documentOn: string | null } }): VatQuarterView {
+  provisional?: { documentOn: string | null;
+    /** Corrections made after the archive document's day (review 5): not in the filed form, counted in their own period. */
+    moved?: readonly VatRow[] } }): VatQuarterView {
   const of303 = (row: VatRow) => row.form !== "349";
   const before = new Map(filed.view.rows.filter(of303).map(row => [`${row.kind}:${row.id}`, row]));
   const now = new Map(live.rows.filter(of303).map(row => [`${row.kind}:${row.id}`, row]));
@@ -41,7 +43,11 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
     rows.length ? `Изменилось после подачи — ${rows.length}, база ${euro(total(rows, "baseMinor").toString())}, IVA ${euro(total(rows, "vatMinor").toString())}: в поданной форме прежние цифры; поправка следующим периодом или complementaria — решение владельца, Ledger ничего не применяет сам.` : "",
   ].filter(Boolean).join(" ");
   // Provisional: the declaration is in the archive, the owner has not said what it held.
+  const moved = (filed.provisional?.moved ?? []).filter(of303);
+  const movedVat = moved.reduce((sum, row) => sum + vatOf(row), 0n);
+  const movedBase = moved.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
   const provisionalText = [
+    moved.length ? `Исправления после документа архива — ${moved.length}, база ${euro(movedBase.toString())}, IVA ${euro(movedVat.toString())}: в поданной форме их быть не могло — учтены в периоде исправления.` : "",
     outside.length ? `Не вошло в предварительный состав — ${outside.length}, база ${euro(total(outside, "baseMinor").toString())}, IVA ${euro(total(outside, "vatMinor").toString())}: подача не подтверждена — не учтено ни в одном периоде, пока вы не запишете подачу.` : "",
     rows.length ? `Изменилось после документа архива — ${rows.length}, база ${euro(total(rows, "baseMinor").toString())}, IVA ${euro(total(rows, "vatMinor").toString())}: подача не подтверждена — в предварительном составе прежние цифры.` : "",
   ].filter(Boolean).join(" ");

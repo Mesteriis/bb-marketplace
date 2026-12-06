@@ -25,8 +25,9 @@ import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
-import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Model } from "./placed-sales.ts";
+import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
 import { form349Of } from "../../../core/spain-tax/form349.ts";
+import { euro } from "../../../core/spain-tax/text.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
@@ -161,8 +162,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const outOfDebt = invoicesOutOfDebt(db);
     const natural: { sale: VatSale; origin?: { date: string } }[] = [...result.map(sale => ({ sale })), ...manual.map(row => ({ sale: row.sale, ...row.origin ? { origin: row.origin } : {} }))]
       .filter(row => !outOfDebt.has(catalogIdOf(row.sale.id)));
-    const counted = placeSales(natural, lists);
-    return { sales: withDeclaredBases(counted), natural, problems, quarterNotes, filings: all, lists };
+    const held: Held = new Map();
+    const counted = placeSales(natural, lists, held);
+    return { sales: withDeclaredBases(counted), natural, problems, quarterNotes, filings: all, lists, held };
   }
 
   /**
@@ -199,7 +201,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     // IVA counts each purchase in the period the filings give it (review 3), none while a provisional list holds it back
     // (review 4); IRPF reads the natural dates.
     const placed = <T extends { date: string }>(rows: readonly T[], id: (row: T) => string) => rows.flatMap(row => {
-      const date = placePurchase(id(row), row.date, counted.lists);
+      const date = placePurchase(id(row), row.date, counted.lists, counted.held);
       return date === null ? [] : [{ ...row, date }];
     });
     const vatExpenses = placed(matched.expenses, row => row.expenseId);
@@ -305,9 +307,13 @@ export function createSpainTax(deps: SpainTaxDeps) {
     let view = live;
     if (f303) {
       const result = ctx.filed.find(row => row.year === year && row.quarter === quarter)?.resultMinor ?? null;
-      const outside = ownRows(ctx, year, quarter).filter(row => !f303.documents.has(rowKey(row)));
+      const unlisted = ownRows(ctx, year, quarter).filter(row => !f303.documents.has(rowKey(row)));
+      // A provisional list holds what it lacks — but a correction made after the archive document's day is in its own period.
+      const outside = f303.provisional ? unlisted.filter(row => ctx.held.has(rowKey(row))) : unlisted;
+      const moved = f303.provisional ? unlisted.filter(row => !ctx.held.has(rowKey(row))) : [];
       view = applyFiledVat(live, { at: f303.record.at, view: f303.view as VatQuarterView, reason: f303.record.reason, filedResultMinor: result,
-        outside, recorded: !f303.derived && !f303.provisional, ...f303.provisional ? { provisional: { documentOn: f303.record.filedOn ?? null } } : {} });
+        outside, recorded: !f303.derived && !f303.provisional,
+        ...f303.provisional ? { provisional: { documentOn: f303.record.filedOn ?? null, moved } } : {} });
     }
     const form349 = f349 ? f349.view as VatQuarterView["form349"] : live.form349;
     const withForm = form349 === view.form349 ? view : { ...view, form349 };
@@ -315,6 +321,30 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const waiting = [f303, f349].flatMap(row => row?.provisional ? [row.model] : []);
     return waiting.length ? { ...withForm, unconfirmed: waiting, issues: [...withForm.issues, ...waiting.map(model =>
       `${model} за ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».`)] } : withForm;
+  }
+
+  /**
+   * What provisional lists hold that goes to this quarter if the owner's record says the filed form did not have it
+   * (review 5): one group per holding quarter, with its base and IVA.
+   */
+  function heldInto(ctx: Context, year: number, quarter: number) {
+    const groups = new Map<string, { home: { year: number; quarter: number }; keys: Set<string> }>();
+    for (const [key, { home, target }] of ctx.held) {
+      if (target.year !== year || target.quarter !== quarter) continue;
+      const id = `${home.year}:${home.quarter}`;
+      const group = groups.get(id) ?? { home, keys: new Set<string>() };
+      group.keys.add(key);
+      groups.set(id, group);
+    }
+    return [...groups.values()].sort((a, b) => a.home.year - b.home.year || a.home.quarter - b.home.quarter).map(({ home, keys }) => {
+      const rows = ownRows(ctx, home.year, home.quarter).filter(row => keys.has(rowKey(row)));
+      const base = rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
+      const vat = rows.reduce((sum, row) => sum + BigInt(row.kind === "sale" ? row.outputMinor : row.deductibleMinor), 0n);
+      const period = `${["I", "II", "III", "IV"][home.quarter - 1]} квартал ${home.year}`;
+      return { home, count: keys.size, period,
+        text: `Удержано до записи подачи 303 за ${period} — ${keys.size}, база ${euro(base.toString())}, IVA ${euro(vat.toString())}: если не вошло в поданную форму, `
+          + "после записи подачи будет учтено в этом квартале." };
+    });
   }
 
   /** The rows of a quarter's own documents, before any filing moves them: the candidates of its filing. */
@@ -329,7 +359,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
     const advances = advancesWithVatIn(db, `${year}-${months[0]}-01`, lastDay(`${year}-${months[1]}`));
-    const problems = [...ctx.problems, ...advances, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text)];
+    const problems = [...ctx.problems, ...advances, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
+      ...heldInto(ctx, year, quarter).map(group => group.text)];
     const monthly = monthly349(ctx, year, quarter);
     const counted = ctx.by349.size ? { ...view, form349: form349Of(rows349(ctx, view, year, quarter)) } : view;
     const withProblems = problems.length ? { ...counted, complete: false, issues: [...counted.issues, ...problems] } : counted;
@@ -401,8 +432,10 @@ export function createSpainTax(deps: SpainTaxDeps) {
       .map(({ year, quarter }) => {
         const view = quarterFrom(ctx, year, quarter);
         const unconfirmed = ctx.filings.some(row => row.model === "303" && row.year === year && row.quarter === quarter && row.provisional);
+        const held = heldInto(ctx, year, quarter).map(group => `без ${group.count} ${group.count === 1 ? "документа" : "документов"}, удержанн${group.count === 1 ? "ого" : "ых"} `
+          + `до записи подачи 303 за ${group.period}`);
         return { year, quarter, estimate: view.rows.length ? envelopeVat(view) : null, filedMinor: filed.get(`${year}-${quarter}`) ?? null,
-          ...unconfirmed ? { unconfirmed } : {} };
+          ...unconfirmed ? { unconfirmed } : {}, ...held.length ? { held: held.join("; ") } : {} };
       });
     return openVat({ today, quarters });
   }

@@ -41,7 +41,9 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
     if (!row.minor || row.minor === "0") continue;
     const opensOn = filingDeadline(periodFor(row.year, row.quarter * 3, "quarterly"), "quarterly").opensOn ?? row.dueOn;
     obligations.push({ key: `303:${row.year}:${row.quarter}`, model: "303", year: row.year, quarter: row.quarter, filed: row.filed, note: row.label,
-      labels: [`Модель 303 · ${romanQuarter[row.quarter - 1]} квартал${row.current ? "" : ` ${row.year}`}`],
+      // What the quarter's line says of a provisional list (review 4–5) goes with it to the budget, the cash flow and the forecast.
+      labels: [`Модель 303 · ${romanQuarter[row.quarter - 1]} квартал${row.current ? "" : ` ${row.year}`}`
+        + (row.unconfirmed ? " · в архиве есть декларация, подача не записана — подтвердите состав" : "") + (row.held ? ` · ${row.held}` : "")],
       instalments: [{ opensOn, dueOn: row.dueOn, minor: row.minor }] });
   }
   if (deps.annual) {

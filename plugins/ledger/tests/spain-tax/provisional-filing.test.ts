@@ -63,7 +63,12 @@ test("проверка 4, 1: 303 III в архиве, подача не запи
   assert.match(third.afterFiling.note, /^В архиве AEAT есть декларация 303 \(документ от 20\.10\.2026\), подача не записана: состав взят предварительно/u);
   assert.match(third.afterFiling.note, /Не вошло в предварительный состав — 1, база 200,00\s€, IVA 42,00\s€: подача не подтверждена — не учтено ни в одном периоде, пока вы не запишете подачу\./u);
   assert.ok(third.issues.includes("303 за III квартал 2026: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации»."));
-  assert.deepEqual(await call("spainTax.quarter", { year: 2026, quarter: 4 }), fourth);
+  // IV's figures do not move; it says what it will count if the owner's record says the filed form did not have it (review 5).
+  const money = (view: any) => ({ rows: view.rows, boxes: view.boxes, form349: view.form349, resultMinor: view.resultMinor });
+  const fourthNow = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(money(fourthNow), money(fourth));
+  assert.ok(fourthNow.issues.includes("Удержано до записи подачи 303 за III квартал 2026 — 1, база 200,00 €, IVA 42,00 €: если не вошло в поданную форму, "
+    + "после записи подачи будет учтено в этом квартале."));
   // The document entering the archive again (another copy, another day) does not write the list again.
   await archive(call, "303", "dec303-copy", "2026-11-05");
   assert.deepEqual(filedRow(db, "303:2026:3"), provisional);

@@ -16,12 +16,16 @@ export type VatQuarterFigure = {
   filedMinor: string | null;
   /** Its 303 is in the AEAT archive and counted by a provisional list: the filing is not recorded (review 4 of the K1 audit). */
   unconfirmed?: boolean;
+  /** Documents held by a provisional list that come to this quarter if the filed form did not have them (review 5). */
+  held?: string;
 };
 export type OpenVat = {
   year: number; quarter: number; dueOn: string; current: boolean;
   /** The obligation; `null` — unknown (the estimate cannot be counted). */
   minor: string | null;
   label: string; filed: boolean;
+  /** Counted by a provisional list / lacking what one holds: said with the line wherever it is shown. */
+  unconfirmed?: boolean; held?: string;
 };
 
 /** The quarter of a day and the `count` quarters before it, oldest first. */
@@ -48,20 +52,23 @@ export function openVat(input: { today: string; quarters: readonly VatQuarterFig
   for (const row of input.quarters) {
     const current = row.year === now.year && row.quarter === now.quarter;
     const dueOn = vatDueOn(row.year, row.quarter);
+    const flags = { ...row.unconfirmed ? { unconfirmed: true } : {}, ...row.held ? { held: row.held } : {} };
     if (current) {
-      if (row.estimate) result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, label: row.estimate.label, filed: false });
+      if (row.estimate) result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, filed: false, ...flags,
+        label: row.held ? `${row.estimate.label} · ${row.held}` : row.estimate.label });
       continue;
     }
-    // A quarter counted by a provisional list says so wherever its figure is used (budget, reserve, forecast).
-    const name = `IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}${row.unconfirmed ? " · в архиве есть декларация, подача не записана — подтвердите состав" : ""}`;
+    // A quarter counted by a provisional list, or lacking what one holds, says so wherever its figure is used.
+    const name = `IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}${row.unconfirmed ? " · в архиве есть декларация, подача не записана — подтвердите состав" : ""}`
+      + (row.held ? ` · ${row.held}` : "");
     if (row.filedMinor !== null) {
       if (BigInt(row.filedMinor) <= 0n) continue;
-      result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.filedMinor, filed: true,
+      result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.filedMinor, filed: true, ...flags,
         label: `${name} · подано ${euro(row.filedMinor)}, срок ${dayText(dueOn)}` });
       continue;
     }
     if (!row.estimate || row.estimate.minor === "0") continue;
-    result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, filed: false,
+    result.push({ year: row.year, quarter: row.quarter, dueOn, current, minor: row.estimate.minor, filed: false, ...flags,
       label: `${name} · ${row.estimate.minor === null ? row.estimate.label : "оценка"}, срок ${dayText(dueOn)}` });
   }
   return result;
