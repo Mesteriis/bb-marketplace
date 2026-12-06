@@ -95,9 +95,13 @@ test("пропущенные первые месяцы года — «нет д�
   assert.deepEqual([started.months[0].month, started.months.length, started.complete], ["2026-03", 9, true]);
 });
 
-test("«Общий облагаемый доход» меньше уже набранной базы не читается: месяц по «Начислено», не в минус", () => {
+// Tax audit (Russia): a lower «Общий облагаемый доход» is the payslip's corrected base to date — read, never silently replaced
+// by «Начислено»; the year «требует сверки» (the fall proves neither a refund nor a wrong document).
+test("«Общий облагаемый доход» меньше уже набранной базы — корректировка: читается из листка, год требует сверки", () => {
   const rows = ytdMonths(["3770000", "3770000", "3770000"]);
   rows[1] = { ...rows[1], taxableYtdMinor: "10000000" };
   const view = ndflYear({ year: 2026, today: "2026-04-10", status: "nonresident", remote: true, months: rows });
-  assert.deepEqual(view.months.map(row => [row.baseMinor, row.baseFrom]), [["29000000", "taxable"], ["30000000", "accrued"], ["28000000", "taxable"]]);
+  assert.deepEqual(view.months.map(row => [row.baseMinor, row.baseFrom]), [["29000000", "taxable"], ["-19000000", "taxable"], ["77000000", "taxable"]]);
+  assert.equal(view.complete, false);
+  assert.ok(view.issues.some(issue => issue.startsWith("Нужна сверка: «Общий облагаемый доход» в листке 02.2026 меньше прежнего")));
 });
