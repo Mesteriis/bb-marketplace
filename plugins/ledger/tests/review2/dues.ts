@@ -9,7 +9,7 @@ export function quarterly(model: "303" | "130", year: number, quarter: number, d
   return { key: `${model}:${year}:${quarter}`, model, year, quarter, filed, note: null, labels: [label ?? `Модель ${model} · ${quarter}`],
     instalments: [{ opensOn, dueOn, minor }] };
 }
-export const annual = (year: number, minor: string) => annualObligation(year, minor)!;
+export const annual = (year: number, minor: string) => annualObligation(year, minor, "split")!;
 export const bank = (date: string, minor: string): BankTaxDebit => ({ account: "es", id: `b${++serial}`, date, minor });
 export const archive = (model: string, year: number, quarter: number | null, paidOn: string, minor: string): ArchiveTaxPayment =>
   ({ id: `a${++serial}`, model, year, quarter, paidOn, minor, bank: null });

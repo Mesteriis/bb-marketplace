@@ -48,6 +48,8 @@ export const irpfYearSettings = z.strictObject({
    * (no activity the year before; not when more than half the income comes from the former employer); absent — not set.
    */
   startReduction: z.enum(["yes", "no"]).optional(),
+  /** Art. 62.2 RIRPF: model 100 paid whole or split 60/40 (the second part by 5 November); absent — not set (split, as before). */
+  annualPayment: z.enum(["whole", "split"]).optional(),
   previousNet: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("none") }),
     z.strictObject({ kind: z.literal("amount"), minor: unsignedMinor })]).optional(),
 });

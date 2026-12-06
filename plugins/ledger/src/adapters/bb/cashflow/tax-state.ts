@@ -14,6 +14,8 @@ export type TaxStateDeps = {
   vatQuarters?(input: CashflowInput): OpenVat[];
   /** Model 100 of a year: to pay (positive) or back; `null` — not counted. */
   annual?(year: number, known: { input: CashflowInput; target: ReturnType<typeof yearTaxTarget> }): Promise<string | null>;
+  /** Model 100 of a year paid whole or split 60/40 (the owner's word, art. 62.2 RIRPF); `null` — not set. */
+  annualPayment?(year: number): "whole" | "split" | null;
   /** The owner's word on obligations that «требуют сверки». */
   taxLinks?(): readonly TaxLink[];
 };
@@ -53,7 +55,7 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
     const start = input.regime.startsOn ? Number(input.regime.startsOn.slice(0, 4)) : today - 2;
     for (let year = Math.max(start, today - 5); year <= today; year++) {
       try {
-        const own = annualObligation(year, await deps.annual(year, known));
+        const own = annualObligation(year, await deps.annual(year, known), deps.annualPayment?.(year) ?? null);
         if (own) obligations.push(own);
       } catch (error) {
         notes.push(`Модель 100 за ${year} не посчитана: ${message(error)}`);

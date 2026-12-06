@@ -17,7 +17,7 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
   /** The IRPF deductions model and advance rates of «IRPF» for the tax target. */
   targetExtras?: CashflowSourceDeps["targetExtras"];
   /** 303 of the open quarters and model 100 of the years in view: obligations of the one distribution of tax payments. */
-  vatQuarters?: CashflowSourceDeps["vatQuarters"]; annual?: CashflowSourceDeps["annual"];
+  vatQuarters?: CashflowSourceDeps["vatQuarters"]; annual?: CashflowSourceDeps["annual"]; annualPayment?: CashflowSourceDeps["annualPayment"];
   /** What a client still has to reimburse; `null` without the expenses right. */
   due: ((clientId: string) => { client: string; due: { currency: string; minor: string }[] }) | null;
 }, resolveActor: () => Actor) {
@@ -33,7 +33,7 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
   };
   const state = cashflowState({ db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
     compensations, tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras, vatQuarters: deps.vatQuarters, annual: deps.annual,
-    taxLinks: () => links.all() });
+    annualPayment: deps.annualPayment, taxLinks: () => links.all() });
   registerCashflow(bb, state, resolveActor);
   return state;
 }

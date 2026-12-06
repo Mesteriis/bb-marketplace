@@ -160,6 +160,11 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
         {control => <select {...control} value={draft.start} onChange={set("start")}>
           <option value="">Не задано — ждёт бухгалтера</option><option value="yes">Условия выполнены — применять</option><option value="no">Не применять</option>
         </select>}</Field>
+      <Field label="Оплата модели 100 (ст. 62.2 RIRPF)" wide hint={`Целиком до 30.06.${settings.year + 1} или без процентов: 60 % до 30.06 и 40 % до
+        05.11 — только при подаче в срок. Пока не задано, бюджет делит 60/40 — ждёт решения при подаче.`}>
+        {control => <select {...control} value={draft.payment} onChange={set("payment")}>
+          <option value="">Не задано — бюджет делит 60/40</option><option value="whole">Целиком</option><option value="split">60 % и 40 %</option>
+        </select>}</Field>
       <Field label="Доход из России за год, €" hint="Если листков нет; в итог входит, только когда включено «Учитывать в расчётах»">{control =>
         <input {...control} value={draft.income} inputMode="decimal" onChange={set("income")} />}</Field>
       <Field label="Налог, уплаченный в России, €">{control => <input {...control} value={draft.tax} inputMode="decimal" onChange={set("tax")} />}</Field>

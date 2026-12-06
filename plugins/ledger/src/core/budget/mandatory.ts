@@ -5,6 +5,7 @@ import type { Category } from "../personal/categories.ts";
 import type { Region } from "../personal/summary.ts";
 import { addPeriods, daysBetween, periods } from "../subscriptions/dates.ts";
 import type { BankTaxDebit, TaxObligation, TaxSettlement } from "../taxes/settlement.ts";
+import { nextWorkingDay } from "../tax-forecast/calendar.ts";
 import type { Period } from "../subscriptions/model.ts";
 
 /** Categories whose regular payments are mandatory unless the owner says otherwise. */
@@ -110,16 +111,26 @@ export function taxDues(obligations: readonly TaxObligationView[], settlement: T
   });
 }
 
-/** Model 100 of `year` to pay as one obligation with its two instalments: 60 % by 30 June, 40 % by 5 November of the next
- * year (art. 62.2 RIRPF); the campaign opens in April; nothing when not to pay. */
-export function annualObligation(year: number, resultMinor: string | null): TaxObligationView | null {
+/**
+ * Model 100 of `year` to pay as one obligation: by the campaign's end (30 June of the next year) or, split without interest,
+ * 60 % then and 40 % by 5 November (art. 62.2 RIRPF — the taxpayer's choice on filing in time). `payment` — the owner's word;
+ * not set — split as before, and the obligation says so. Deadlines on a non-working day move to the next one.
+ */
+export function annualObligation(year: number, resultMinor: string | null, payment: "whole" | "split" | null = null): TaxObligationView | null {
   if (resultMinor === null || resultMinor.startsWith("-") || resultMinor === "0") return null;
   const total = BigInt(resultMinor);
   const first = total * 60n / 100n;
-  return { key: `100:${year}`, model: "100", year, quarter: null, filed: false, note: null,
+  const june = nextWorkingDay(`${year + 1}-06-30`);
+  const base = { key: `100:${year}`, model: "100" as const, year, quarter: null, filed: false };
+  if (payment === "whole") {
+    return { ...base, note: null, labels: [`Модель 100 за ${year} · целиком`],
+      instalments: [{ earliest: `${year + 1}-04-01`, opensOn: `${year + 1}-05-31`, dueOn: june, minor: total.toString() }] };
+  }
+  return { ...base, note: payment === "split" ? null
+      : "60/40 по умолчанию: ст. 62.2 RIRPF — выбор при подаче в срок (целиком до 30.06 или 60 % и 40 % до 05.11); укажите в «IRPF» → «Решения года».",
     labels: [`Модель 100 за ${year} · первый платёж (60 %)`, `Модель 100 за ${year} · второй платёж (40 %)`],
-    instalments: [{ earliest: `${year + 1}-04-01`, opensOn: `${year + 1}-05-31`, dueOn: `${year + 1}-06-30`, minor: first.toString() },
-      { earliest: `${year + 1}-07-01`, opensOn: `${year + 1}-10-06`, dueOn: `${year + 1}-11-05`, minor: (total - first).toString() }] };
+    instalments: [{ earliest: `${year + 1}-04-01`, opensOn: `${year + 1}-05-31`, dueOn: june, minor: first.toString() },
+      { earliest: `${year + 1}-07-01`, opensOn: `${year + 1}-10-06`, dueOn: nextWorkingDay(`${year + 1}-11-05`), minor: (total - first).toString() }] };
 }
 
 /** Dates of the payment's schedule inside the month, stepping by its period both ways from its next date. */

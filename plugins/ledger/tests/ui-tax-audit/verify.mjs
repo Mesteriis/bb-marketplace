@@ -98,3 +98,21 @@ test("IRPF → основные средства: «Вид» — нематер�
   assert.deepEqual(view.depreciation.map(row => [row.asset.intangible, row.yearMinor]), [[true, "3932"]]);
   assert.deepEqual(errors, []);
 });
+
+test("IRPF → «Решения года»: оплата модели 100 — «не задано» по умолчанию, «Целиком» сохраняется", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const host = await setup(t);
+  const { body, go, errors } = await enter(t, host, "2026-12-03T10:00:00Z");
+  await go("IRPF");
+  const screen = body.getByRole("region", { name: "IRPF", exact: true });
+  await screen.getByRole("tab", { name: "Решения года" }).click();
+  const form = screen.getByRole("form", { name: "Решения 2026 года" });
+  const payment = form.getByRole("combobox", { name: "Оплата модели 100 (ст. 62.2 RIRPF)" });
+  assert.equal(await payment.inputValue(), "");
+  await payment.selectOption("whole");
+  await form.getByRole("button", { name: "Сохранить решения" }).click();
+  await form.getByText("Сохранено.").waitFor();
+  const token = await host.unlock();
+  assert.equal((await host.rpc("irpf.settings", { token, year: 2026 })).annualPayment, "whole");
+  assert.deepEqual(errors, []);
+});

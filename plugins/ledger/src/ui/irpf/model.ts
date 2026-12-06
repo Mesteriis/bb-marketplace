@@ -62,7 +62,9 @@ export type SettingsDraft = { rate: string; withholding: string; income: string;
   /** Model 130, casilla 13: last year's net income — "" not entered, "none" no activity, "amount" the figure below. */
   previous: "" | "none" | "amount"; previousAmount: string;
   /** Art. 58 and art. 32.3 LIRPF: "" — not set, "yes", "no". */
-  children: "" | "yes" | "no"; start: "" | "yes" | "no" };
+  children: "" | "yes" | "no"; start: "" | "yes" | "no";
+  /** Art. 62.2 RIRPF: "" — not set (60/40), "whole", "split". */
+  payment: "" | "whole" | "split" };
 
 export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
   rate: settings.advanceRatePercent ? String(settings.advanceRatePercent) : "",
@@ -74,7 +76,7 @@ export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
   quarters: (settings.withholdingQuartersMinor?.map(minor => minor === "0" ? "" : euroText(minor)) ?? ["", "", "", ""]) as SettingsDraft["quarters"],
   previous: settings.previousNet?.kind ?? "",
   previousAmount: settings.previousNet?.kind === "amount" ? euroText(settings.previousNet.minor) : "",
-  children: settings.childrenMinimum ?? "", start: settings.startReduction ?? "",
+  children: settings.childrenMinimum ?? "", start: settings.startReduction ?? "", payment: settings.annualPayment ?? "",
 });
 
 /** The draft to the wire; a message when a field does not read. Russia's figures go together or not at all. */
@@ -107,7 +109,7 @@ export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearS
     ...draft.criterion ? { incomeCriterion: draft.criterion } : {},
     ...draft.quarters.some(value => value.trim()) ? { withholdingQuartersMinor: quarters as [string, string, string, string] } : {},
     ...previousNet ? { previousNet } : {}, ...draft.children ? { childrenMinimum: draft.children } : {},
-    ...draft.start ? { startReduction: draft.start } : {} };
+    ...draft.start ? { startReduction: draft.start } : {}, ...draft.payment ? { annualPayment: draft.payment } : {} };
 }
 
 /** «1 234,56» for a form field. */
