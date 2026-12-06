@@ -22,7 +22,7 @@ test("печатные формы: первая страница каждой о
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "100.00" }], "2026-12-21T10:00:00Z");
   const { call, bb } = stand;
   await call("registry.update", { kind: "business", id: "biz", name: "Synthetic Autónomo — Consultoría Técnica Integral, Señalización y Diseño",
-    taxId: "X1234567L", address: "Carrer de la Concòrdia, 12, 3.º 2.ª, 46001 València" });
+    taxId: "X1234567L", address: "Calle Sintética, 1, 3.º 2.ª, 46001 València" });
   await call("registry.update", { kind: "client", id: "client", businessId: "biz", country: "DE", taxId: "DE999999999", taxKind: "eu_business",
     name: "Общество с ограниченной ответственностью «Синтетические решения, консалтинг и сопровождение проектов»",
     address: "Musterstraße 1, 10115 Berlin, Deutschland" });
