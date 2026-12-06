@@ -26,10 +26,10 @@ Drag a card or pick a column, then choose an available Jira transition.
 ## Local tasks and connections
 
 Local tasks support create, edit, move and confirmed delete; deleting a Jira task
-removes only its local copy. Local boards keep editable columns.
+removes only its local copy. Local boards: editable columns, List/Board.
 
 Cloud connects with email and API token; Server/Data Center with a personal
-access token and an HTTPS URL. Connections can be added, edited, tested, fetched
+access token, HTTPS. Connections can be added, edited, tested, fetched
 and deleted; credentials stay encrypted on the server; deleting one keeps tasks.
 
 ## Development workflow

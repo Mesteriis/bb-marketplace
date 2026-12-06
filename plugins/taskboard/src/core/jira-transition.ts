@@ -71,13 +71,16 @@ export async function performApprovedTransition(input: { taskId: string; transit
     throw new DomainError("invalid", "The approval does not match this transition");
   }
   let requestSent = false;
-  const watched: SyncDeps = { ...deps, writeLog: undefined, fetchFn: (url, init) => { if ((init.method ?? "GET") === "POST") requestSent = true; return deps.fetchFn!(url, init); } };
+  const watched: SyncDeps = { ...deps, writeLog: undefined, fetchFn: (url, init) => { if ((init.method ?? "GET") === "POST") requestSent = true; return (deps.fetchFn ?? fetch)(url, init); } };
   try {
     const moved = await applyTransition(connectionId, issueKey, current.id, watched);
     record("submitted", current.toName.length);
     return moved;
   } catch (error) {
-    record(failureState(error, requestSent), current.toName.length);
+    const state = failureState(error, requestSent);
+    record(state, current.toName.length);
+    // After the request left, a local error says nothing about Jira: tell the caller the move may have happened.
+    if (requestSent && state === "unknown" && !(error instanceof DomainError && error.kind === "network")) throw new DomainError("network", "Jira may have changed the status; check it before any retry");
     throw error;
   }
 }

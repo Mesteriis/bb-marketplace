@@ -101,9 +101,30 @@ describe("performApprovedTransition: only the approved transition goes out", () 
     const store = deps.store;
     const save = store.saveTask.bind(store);
     store.saveTask = () => { throw new Error("disk full"); };
-    await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toThrow("disk full");
+    await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toMatchObject({ kind: "network" });
     store.saveTask = save;
     expect(log.entries.map((entry) => entry.outcome)).toEqual(["unknown"]);
+  });
+
+  it("works with the global fetch when the deps carry none", async () => {
+    const { deps, task } = setup();
+    const inner = deps.fetchFn!;
+    const sent: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => { sent.push(String(init.method ?? "GET")); return inner(url, init); }) as typeof fetch;
+    try {
+      const proposal = await proposeTransition({ taskId: task.id, transition: "31" }, deps);
+      const bare: TransitionDeps = { ...deps, fetchFn: undefined };
+      await performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, bare);
+    } finally { globalThis.fetch = original; }
+    expect(sent.filter((method) => method === "POST")).toEqual(["POST"]);
+  });
+
+  it("a local failure after the request went out tells the caller the move may have happened", async () => {
+    const { deps, task } = setup();
+    const proposal = await proposeTransition({ taskId: task.id, transition: "31" }, deps);
+    deps.store.saveTask = () => { throw new Error("disk full"); };
+    await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toMatchObject({ kind: "network" });
   });
 
   it("hashes the task, issue, transition and target", () => {
