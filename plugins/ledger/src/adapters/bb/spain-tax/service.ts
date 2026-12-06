@@ -594,6 +594,30 @@ export function createSpainTax(deps: SpainTaxDeps) {
     /** Today's 303 and the earlier ones not paid yet (across the turn of the quarter and the year). */
     openQuarters,
     /**
+     * The documents of 303 and 349 as Ledger places them now, quarter by quarter from the first document's quarter to today's
+     * (K2a: what the record books post) — the live rows of each quarter, never a filed quarter's fixed view, and the 349 rows;
+     * with each document's own day.
+     */
+    async bookDocuments() {
+      const ctx = await current();
+      const own = new Map<string, string>();
+      for (const { sale } of ctx.natural) own.set(`sale:${sale.id}`, sale.date);
+      for (const row of ctx.expenses) own.set(`purchase:${row.expenseId}`, row.date);
+      for (const row of ctx.debits) own.set(`purchase:${row.id}`, row.date);
+      const days = [...own.values(), ...ctx.sales.map(row => row.date), ...ctx.vatExpenses.map(row => row.date), ...ctx.vatDebits.map(row => row.date)].sort();
+      if (!days.length) return { quarters: [], own };
+      const first = quarterOf(days[0]);
+      const last = quarterOf(deps.today() > days.at(-1)! ? deps.today() : days.at(-1)!);
+      const quarters: { year: number; quarter: number; rows: VatRow[]; rows349: VatRow[] }[] = [];
+      for (let index = first.year * 4 + first.quarter - 1; index <= last.year * 4 + last.quarter - 1; index++) {
+        const year = Math.floor(index / 4);
+        const quarter = index % 4 + 1;
+        const view = liveQuarterFrom(ctx, year, quarter);
+        quarters.push({ year, quarter, rows: view.rows, rows349: rows349(ctx, view, year, quarter) });
+      }
+      return { quarters, own };
+    },
+    /**
      * A filing of 303 or 349 before it is recorded (review 3 of the K1 audit): every document of the quarter as Ledger
      * places it now, sorted by the day on the form — before it «вошло», after it «не вошло», on it (or, without the
      * day, every one after the quarter) for the owner to choose one by one. No default: nothing is guessed.

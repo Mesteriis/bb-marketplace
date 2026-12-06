@@ -392,6 +392,10 @@ export function createIrpf(deps: IrpfDeps) {
      * `known` — the cashflow's input and tax target of this data version: the year it counted is not counted again. A closed
      * year returns the estimate fixed at its closing.
      */
+    /** A year closed (its estimate fixed): model 100 shows the figures it was closed with (K2a: the books say so). */
+    closedYear(year: number) {
+      return Boolean(frozenOf(year));
+    },
     async annual(actor: Actor, year: number, known?: { input: CashflowInput; target: ReturnType<typeof yearTaxTarget> }): Promise<AnnualView> {
       let fixed = frozenOf(year);
       // A year closed before the update has only its inputs fixed: its estimate is fixed now, once, from them — never again
