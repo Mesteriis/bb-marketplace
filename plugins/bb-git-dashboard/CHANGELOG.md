@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.26.0 — 2026-12-06
+
+Tags, pull by merge or rebase, and carrying changes over a branch switch. Теги, pull со слиянием или перебазированием и перенос изменений при переключении ветки.
+
+- **Tags.** «Tags» under Stash in Changes lists the tags (annotated or lightweight, the commit, the message), 100 at a time of the first 500. **New tag…** makes an annotated tag on HEAD or a commit with a message (the name is checked, an existing tag is never replaced). **Delete** removes the local tag after a question, only while it is still the tag listed. **Push…** sends one tag, never forced, after a confirmation (to a local origin) or the server's preview (through the account): a tag the server has with another object is refused, the same one is "already there". Agents read tags; creating, deleting and moving tags are the owner's; an agent may ask the owner to confirm the push of a tag. «Теги» под Stash: список, создание аннотированного тега, локальное удаление по токену, отправка без принуждения.
+- **Pull dialog.** Pull now opens a dialog: fast-forward only (as before, the default), merge or rebase. A merge or rebase is previewed (what comes, what goes, the likely conflicts; for a rebase the local commits it rewrites and how many the server already has) and goes only at the head and upstream shown; a rebase over published commits needs a tick. A dirty tree, a detached HEAD, no upstream or an operation in progress are refused. A conflict leaves the merge or rebase in progress for the conflict editor. Agents do not pull. Диалог pull: перемотка (по умолчанию), слияние, перебазирование с превью.
+- **Carry the changes over a switch.** Switching a dirty copy asks, and with «Carry the changes over» the tracked changes are stashed, the branch is switched and they are put back. A file untracked or ignored where the target writes, or a differing submodule, refuses it before anything is stashed. A conflict on the way back leaves the changes in the stash, named by its hash; the stash is dropped by hash, only once its content is back; a refused switch puts the changes back. Перенос изменений при переключении: стэш, переключение, возврат; конфликт оставляет стэш.
+- **A hole closed in Stash.** `git stash push` erased an untracked (or ignored) file when the index had lost a file of that name with `git rm`: the stash now refuses with «untracked in the way» in that case. Found while checking the carry-over; the fix covers the stash of 0.19 too. Стэш больше не затирает неотслеживаемый файл на месте удалённого из индекса.
+- **Not done.** Deleting a tag on the server, overwriting a tag (`-f`), signed tags, pushing all tags, pull with autostash, carrying untracked files. The plain switch is as before.
+- Not checked: the new dialogs and the Tags section in a browser.
+
 ## 0.25.0 — 2026-12-05
 
 Reset to a commit and an undo of the last change, from the reflog. Сброс ветки на коммит и отмена последнего действия по reflog.
