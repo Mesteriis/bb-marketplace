@@ -73,4 +73,4 @@ The owner can start AI runs from Review: an AI review, a summary, an explanation
 
 ### Background fetch and alerts
 
-The owner can switch on a background fetch of the attached copies and alerts for review requests, assignments, merges and closes. They are the owner's settings: no tool, action or command of yours turns them on, changes the interval or reads their status, and the fetch never changes a worktree or a local branch. Do not try to; if the owner asks for it, point to **Settings → Background fetch**.
+The owner can switch on a background fetch of the attached copies and alerts for review requests, assignments, merges and closes. They are the owner's settings: no tool, action or command of yours turns them on, changes the interval or reads their status, and the fetch never changes a worktree or a local branch. Do not try to; if the owner asks for it, point to **Settings → Background fetch**. A copy can be left out of the background fetch (an odd origin, a Git folder outside the projects folder, a config that changed while it was fetched); only the owner returns it, from the same page.
