@@ -1,6 +1,7 @@
 // Review 7 of the K1 audit, 1–2, property: 300 random sets with several rectificativas of one period and one day, bank tax
 // debits and the owner's word on a rectificativa — the budget, the forecast and the reserve give one sum of taxes; each
-// rectificativa is a row of its own; the owner's word leaves its row in a definite state, never «требует сверки».
+// rectificativa is a row of its own; the owner's word leaves its row in a definite state, never «требует сверки» — but
+// for the rest of a debit less than Ledger's estimate of a rectificativa not yet recorded (the second queue's rule).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setup } from "../server/fixture.ts";
@@ -11,6 +12,7 @@ const sepa = { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMX
 test("проверка 7, 1–2, свойство: 300 наборов — бюджет, прогноз и резерв дают одну сумму; строки rectificativa раздельны; слово владельца даёт определённое состояние", { timeout: 1_800_000 }, async t => {
   let words = 0;
   let twoOfOneDay = 0;
+  let partial = 0;
   for (let round = 0; round < 300; round++) await t.test(`набор ${round}`, async t => {
     const next = generator(20261212 + round);
     t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-25T10:00:00Z") });
@@ -58,7 +60,13 @@ test("проверка 7, 1–2, свойство: 300 наборов — бюд
       if (!(result instanceof Error)) {
         words++;
         const after = (await taxRows()).filter((row: any) => row.reconcile?.obligation === waiting.reconcile.obligation);
-        assert.ok(after.length && after.every((row: any) => row.status !== "review"), `набор ${round}: после слова владельца ${JSON.stringify(after.map((row: any) => row.status))}`);
+        // The second queue's rule (review 1 of the payment rule): a debit the owner chose that is less than Ledger's estimate
+        // of an obligation not yet recorded as filed pays its part; the rest «требует сверки», never a debt silently.
+        const lessThanEstimate = (row: any) => "debits" in word && row.status === "review" && !row.title.includes("подана")
+          && /^Оплачено .+: остаток требует сверки\. Требует сверки: выбранное списание меньше оценки Ledger на .+, поданная сумма не внесена — внесите результат подачи или отметьте «оплачено иначе»\.$/u.test(row.note ?? "")
+          && after.some((other: any) => other.status === "paid" && other.key === `${row.key}:paid`);
+        if (after.some(lessThanEstimate)) partial++;
+        assert.ok(after.length && after.every((row: any) => row.status !== "review" || lessThanEstimate(row)), `набор ${round}: после слова владельца ${JSON.stringify(after.map((row: any) => row.status))}`);
       } else assert.match(result.message, /уже выбрано для срока/u, `набор ${round}: отказ слова`);
     }
     // One sum of taxes: every obligation here is due in January, but the 303 of the IV quarter — on 01.02.2027 (30.01.2027
@@ -75,5 +83,6 @@ test("проверка 7, 1–2, свойство: 300 наборов — бюд
     const left = all.filter((row: any) => row.status !== "paid").reduce((sum: bigint, row: any) => sum + BigInt(row.minor), 0n).toString();
     assert.deepEqual([budget, forecast, reserve], [left, left, left], `набор ${round}: строки ${left}, бюджет ${budget}, прогноз ${forecast}, резерв ${reserve}`);
   });
+  console.log(`слов владельца ${words}, из них списание меньше оценки ${partial}, наборов с двумя rectificativa ${twoOfOneDay}`);
   assert.ok(words >= 30 && twoOfOneDay >= 60, `слов владельца ${words}, наборов с двумя rectificativa ${twoOfOneDay}`);
 });
