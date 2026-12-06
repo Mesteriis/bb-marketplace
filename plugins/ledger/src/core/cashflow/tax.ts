@@ -117,7 +117,7 @@ type TargetInput = {
   settlement?: TaxSettlement;
 };
 
-const noSettlement: TaxSettlement = { obligations: [], debits: [] };
+const noSettlement: TaxSettlement = { obligations: [], overpaid: [], debits: [] };
 const advanceKey = (year: number, quarter: number) => `130:${year}:${quarter}`;
 /** Whether the target looks at the year before too (its quarters may still be unpaid): not before the activity. */
 const withPrevious = (input: TargetInput, year: number) =>

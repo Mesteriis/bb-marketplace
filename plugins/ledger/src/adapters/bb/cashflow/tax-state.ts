@@ -6,6 +6,7 @@ import { annualObligation, taxDues, type TaxDue, type TaxObligationView } from "
 import { advanceObligations, archiveTaxPayments, romanQuarter, targetYear, taxDebits, yearTaxTarget } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { openVatLine, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
+import { euro } from "../../../core/spain-tax/text.ts";
 import { filingDeadline, periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { settleTaxObligations, type TaxLink, type TaxSettlement } from "../../../core/taxes/settlement.ts";
 
@@ -38,10 +39,23 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
     labels: [`Модель 130 · ${romanQuarter[row.quarter! - 1]} квартал${row.year === target ? "" : ` ${row.year}`}`] }));
   const open = deps.vatQuarters?.(input) ?? [];
   for (const row of open) {
-    if (!row.minor || row.minor === "0") continue;
+    if (!row.minor || row.minor === "0" || row.noteOnly) {
+      // No line to pay, yet documents a provisional list holds may come to this quarter (review 6): said in the notes.
+      if (row.held) notes.push(`IVA 303 · ${romanQuarter[row.quarter - 1]} квартал ${row.year}: ${row.held} — строки к уплате нет; после записи подачи она может появиться.`);
+      continue;
+    }
+    // A rectificativa of a filed quarter (review 6): its own obligation, apart from the quarter's 303, due as its line says.
+    if (row.rectificativa) {
+      obligations.push({ key: `303r:${row.year}:${row.quarter}:${row.rectificativa.n}`, model: "303", year: row.year,
+        quarter: row.quarter, filed: row.filed, note: null, labels: [row.label.replace(/^IVA 303/u, "Модель 303")],
+        instalments: [{ opensOn: row.rectificativa.opensOn, dueOn: row.dueOn, minor: row.minor }] });
+      continue;
+    }
     const opensOn = filingDeadline(periodFor(row.year, row.quarter * 3, "quarterly"), "quarterly").opensOn ?? row.dueOn;
     obligations.push({ key: `303:${row.year}:${row.quarter}`, model: "303", year: row.year, quarter: row.quarter, filed: row.filed, note: row.label,
-      labels: [`Модель 303 · ${romanQuarter[row.quarter - 1]} квартал${row.current ? "" : ` ${row.year}`}`],
+      // What the quarter's line says of a provisional list (review 4–5) goes with it to the budget, the cash flow and the forecast.
+      labels: [`Модель 303 · ${romanQuarter[row.quarter - 1]} квартал${row.current ? "" : ` ${row.year}`}`
+        + (row.unconfirmed ? " · в архиве есть декларация, подача не записана — подтвердите состав" : "") + (row.held ? ` · ${row.held}` : "")],
       instalments: [{ opensOn, dueOn: row.dueOn, minor: row.minor }] });
   }
   if (deps.annual) {
@@ -60,8 +74,17 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
     links: deps.taxLinks?.() ?? [] });
   // «Налоги» on «Обзор»: what is left of each 303 not paid; today's quarter alone is exactly its own line, as before.
   const vatLine = deps.vatQuarters ? openVatLine(open.map(row => {
-    const own = settlement.obligations.find(item => item.key === `303:${row.year}:${row.quarter}`);
+    const own = settlement.obligations.find(item => item.key === (row.rectificativa
+      ? `303r:${row.year}:${row.quarter}:${row.rectificativa.n}` : `303:${row.year}:${row.quarter}`));
     return own ? { ...row, minor: own.leftMinor, status: own.status } : row;
   })) : null;
+  // What an archive payment left over all the obligations of its period (review 7): said, never lost.
+  for (const item of settlement.overpaid) {
+    const payment = input.archivePayments.find(row => row.id === item.payment);
+    if (!payment) continue;
+    const period = payment.quarter === null ? String(payment.year) : `${romanQuarter[payment.quarter - 1]} квартал ${payment.year}`;
+    notes.push(`Платёж AEAT от ${payment.paidOn.split("-").reverse().join(".")} (${payment.model}, ${period}): переплата ${euro(item.minor)} сверх обязательств периода — `
+      + "уточните у бухгалтера.");
+  }
   return { settlement, obligations, dues: taxDues(obligations, settlement), vatLine, notes };
 }

@@ -2,11 +2,11 @@
 // the quarter's package and its check read the period of each document from here, never from dates of the archive.
 import { clientTreatment } from "../../../core/spain-tax/clients.ts";
 import type { VatQuarterView, VatRow } from "../../../core/spain-tax/contract.ts";
-import { place, quarterOf, type Compositions } from "../../../core/spain-tax/placement.ts";
+import { place, quarterOf, type Compositions, type Provisional } from "../../../core/spain-tax/placement.ts";
 import type { VatSale } from "../../../core/spain-tax/quarter.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
-import { openFiledPeriods, type FiledPeriod } from "./filed-periods.ts";
+import { openFiledPeriods, type FiledAmendment, type FiledPeriod } from "./filed-periods.ts";
 
 export type Model = "303" | "349";
 export const rowKey = (row: Pick<VatRow, "kind" | "id">) => `${row.kind}:${row.id}`;
@@ -20,7 +20,9 @@ export type Filing = { model: Model; year: number; quarter: number; documents: R
   /** Written when the declaration entered the archive, the filing not recorded (review 4): what it lacks is held. */
   provisional: boolean;
   /** 303: the quarter as filed; 349: its form. */
-  view: VatQuarterView | VatQuarterView["form349"] };
+  view: VatQuarterView | VatQuarterView["form349"];
+  /** Rectificativas (complementarias) recorded filed for the period (review 6): their documents are in `documents` too. */
+  amendments?: readonly FiledAmendment[] };
 
 /**
  * Every filed period of 303 and 349. A filing the owner recorded carries its list. A 303 fixed before (when its
@@ -46,15 +48,22 @@ export function filings(db: ImportDatabase, extra: readonly Filing[] = []): Fili
       view: record.value as VatQuarterView["form349"],
       documents: new Set(record.documents ?? []) });
   }
-  return [...result.filter(row => !extra.some(other => other.model === row.model && other.year === row.year && other.quarter === row.quarter)), ...extra];
+  // The composition after a rectificativa: the filing's list and the documents of every rectificativa recorded for it.
+  const amendments = periods.amendments();
+  const withAmendments = result.map(row => {
+    const own = amendments.filter(item => item.model === row.model && item.year === row.year && item.quarter === row.quarter);
+    return own.length ? { ...row, amendments: own, documents: new Set([...row.documents, ...own.flatMap(item => item.documents)]) } : row;
+  });
+  return [...withAmendments.filter(row => !extra.some(other => other.model === row.model && other.year === row.year && other.quarter === row.quarter)), ...extra];
 }
 
 /** The lists of each model, and which periods' lists are provisional. */
-export type Lists = Record<Model, Compositions> & { provisional: Record<Model, ReadonlySet<string>> };
+export type Lists = Record<Model, Compositions> & { provisional: Record<Model, Provisional> };
 
 export function listsOf(all: readonly Filing[]): Lists {
   const lists = (model: Model) => new Map(all.filter(row => row.model === model).map(row => [`${row.year}:${row.quarter}`, row.documents]));
-  const provisional = (model: Model) => new Set(all.filter(row => row.model === model && row.provisional).map(row => `${row.year}:${row.quarter}`));
+  const provisional = (model: Model) => new Map(all.filter(row => row.model === model && row.provisional)
+    .map(row => [`${row.year}:${row.quarter}`, row.record.filedOn ?? null]));
   return { "303": lists("303"), "349": lists("349"), provisional: { "303": provisional("303"), "349": provisional("349") } };
 }
 
@@ -64,26 +73,42 @@ export function listsOf(all: readonly Filing[]): Lists {
  * A correction of 349 out of its own period is a rectification of that period; an operation its filed 349 did not hold at
  * all is a complementaria of that period (review 4), no line of the later one.
  */
-export function placeSales(rows: readonly { sale: VatSale; origin?: { date: string } }[], lists: Lists): VatSale[] {
+export function placeSales(rows: readonly { sale: VatSale; origin?: { date: string } }[], lists: Lists, held?: Held): VatSale[] {
   return rows.flatMap(({ sale, origin }) => {
     const row = { key: `sale:${sale.id}`, date: sale.date, ...origin ? { origin } : {} };
     const home = quarterOf(origin?.date ?? sale.date);
     const for303 = place(row, lists["303"], lists.provisional["303"]);
+    if (!for303) hold(held, row, lists);
     // 349 lists only intra-EU sales in euros: any other sale follows 303.
     const eu = sale.currency === "EUR" && (sale.treatment ?? (sale.client ? clientTreatment(sale.client).kind : null)) === "eu_b2b";
     const for349 = eu ? place(row, lists["349"], lists.provisional["349"]) : for303;
     const moved349 = eu && for349?.moved ? origin ? { rectifies: { ...home, declaredMinor: "0" } } : { late: home } : {};
+    // A sale its filed 303 did not hold at all — not a correction — is an autoliquidación of its own period (review 5).
+    const moved303 = for303?.moved && !origin ? { late303: { ...home, date: sale.date } } : {};
     if (for303 && for349 && for303.year === for349.year && for303.quarter === for349.quarter && for303.date === for349.date) {
-      return [{ ...sale, date: for303.date, ...moved349 }];
+      return [{ ...sale, date: for303.date, ...moved349, ...moved303 }];
     }
-    return [...for303 ? [{ ...sale, date: for303.date, form: "303" as const }] : [],
+    return [...for303 ? [{ ...sale, date: for303.date, form: "303" as const, ...moved303 }] : [],
       ...for349 ? [{ ...sale, id: `${sale.id}:349`, date: for349.date, form: "349" as const, ...moved349 }] : []];
   });
 }
 
 /** A purchase's date as 303 counts it; `null` — held by a provisional list. */
-export function placePurchase(id: string, date: string, lists: Lists) {
-  return place({ key: `purchase:${id}`, date }, lists["303"], lists.provisional["303"])?.date ?? null;
+export function placePurchase(id: string, date: string, lists: Lists, held?: Held) {
+  const row = { key: `purchase:${id}`, date };
+  const at = place(row, lists["303"], lists.provisional["303"]);
+  if (!at) hold(held, row, lists);
+  return at?.date ?? null;
+}
+
+/**
+ * The 303 documents a provisional list holds (review 5): each with the period holding it (its own) and the period it goes
+ * to if the owner's record says the filed form did not have it — the quarters that say so meanwhile.
+ */
+export type Held = Map<string, { home: { year: number; quarter: number }; target: { year: number; quarter: number } }>;
+function hold(held: Held | undefined, row: { key: string; date: string; origin?: { date: string } }, lists: Lists) {
+  const target = place(row, lists["303"]);
+  if (held && target) held.set(row.key, { home: quarterOf(row.origin?.date ?? row.date), target: { year: target.year, quarter: target.quarter } });
 }
 
 /** A purchase's period as 349 counts it (key I): `null` — held; `late` — outside its period's filed 349. */

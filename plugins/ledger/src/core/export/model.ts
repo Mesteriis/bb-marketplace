@@ -52,6 +52,8 @@ export const issuedInvoice = z.strictObject({
   originals: z.array(exportOriginal),
   /** A question to the gestoría on this document (review 2 of the K1 audit, 1: a quarter filed without a date). */
   note: z.string().trim().min(1).max(2000).optional(),
+  /** Declared in the autoliquidación rectificativa of this earlier period, not in the package's quarter (review 6). */
+  amends: z.strictObject({ model: z.literal("303"), year: z.int(), quarter: z.int().min(1).max(4) }).optional(),
 });
 
 export type ExportOriginal = z.infer<typeof exportOriginal>;

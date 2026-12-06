@@ -1,0 +1,72 @@
+// Review 7 of the K1 audit, 1–2, property: 300 random sets with several rectificativas of one period and one day, bank tax
+// debits and the owner's word on a rectificativa — the budget, the forecast and the reserve give one sum of taxes; each
+// rectificativa is a row of its own; the owner's word leaves its row in a definite state, never «требует сверки».
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { setup } from "../server/fixture.ts";
+import { generator } from "./archive-profile.ts";
+
+const sepa = { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX" };
+
+test("проверка 7, 1–2, свойство: 300 наборов — бюджет, прогноз и резерв дают одну сумму; строки rectificativa раздельны; слово владельца даёт определённое состояние", { timeout: 1_800_000 }, async t => {
+  let words = 0;
+  let twoOfOneDay = 0;
+  for (let round = 0; round < 300; round++) await t.test(`набор ${round}`, async t => {
+    const next = generator(20261212 + round);
+    t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-25T10:00:00Z") });
+    const host = await setup(t);
+    const token = await host.unlock();
+    const call = (method: string, input: object = {}) => host.rpc(method, { token, ...input }) as Promise<any>;
+    const db = host.bb.storage.database() as unknown as { prepare(sql: string): { run(...values: unknown[]): unknown } };
+    await call("registry.add", { kind: "business", id: "biz", name: "Синтетическое дело" });
+    await call("registry.add", { kind: "client", id: "cl", businessId: "biz", name: "Cliente Síntesis", country: "ES", taxKind: "es_business", taxId: "B00000000" });
+    await call("registry.add", { kind: "contract", id: "ct", clientId: "cl", reference: "C-1", importedArchive: "arch" });
+    let number = 0;
+    const sale = () => db.prepare("INSERT INTO imported_invoices VALUES ('arch', 2026, ?, ?, 'EUR', ?, x'00', 'h', x'00', 'p')")
+      .run(++number, `2026-${10 + next(3)}`, String(1_000 + next(300_000)));
+    sale();
+    const filing = { model: "303", year: 2026, quarter: 4, filedOn: "2027-01-20" };
+    await call("spainTax.recordFiling", { ...filing, choices: {}, confirmation: (await call("spainTax.previewFiling", filing)).token });
+    // Rounds of omitted sales, each perhaps recorded «подана»: several rectificativas of one period, all of today.
+    for (let step = 0; step < 1 + next(3); step++) {
+      for (let count = 0; count < 1 + next(2); count++) sale();
+      if (next(2)) {
+        const preview = await call("spainTax.previewAmendment", { model: "303", year: 2026, quarter: 4 });
+        const resultMinor = [preview.quotaMinor, String(1 + next(20_000)), "0"][next(3)];
+        await call("spainTax.recordAmendment", { model: "303", year: 2026, quarter: 4, filedOn: "2027-01-25", resultMinor, confirmation: preview.token });
+      }
+    }
+    const debits = Array.from({ length: next(4) }, (_, index) => `t${index},2027-01-${String(20 + next(6)).padStart(2, "0")},-${(1 + next(30_000)) / 100},EUR,Pago de impuestos · Nrc. 000${index}`);
+    let account: string | null = null;
+    if (debits.length) {
+      account = (await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current", currencies: ["EUR"],
+        requisites: sepa })).id;
+      const content = ["id,date,amount,currency,description", ...debits].join("\n") + "\n";
+      await call("accounts.applyImport", { id: account, format: "csv", content, confirmation: (await call("accounts.previewImport", { id: account, format: "csv", content })).token });
+    }
+    const taxRows = async () => (await call("budget.month", { month: "2027-01" })).ES.mandatory.rows.filter((row: any) => row.kind === "tax");
+    const rect = (await taxRows()).filter((row: any) => row.key.startsWith("303r:"));
+    assert.equal(new Set(rect.map((row: any) => row.key)).size, rect.filter((row: any) => !row.key.endsWith(":paid")).length, `набор ${round}: ключи строк`);
+    if (rect.length > 1) twoOfOneDay++;
+    // The owner's word on a rectificativa waiting for it: its row is then paid or a debt, nothing else.
+    const waiting = rect.find((row: any) => row.status === "review");
+    if (waiting) {
+      const kind = next(3);
+      const word = kind === 0 ? { obligation: waiting.reconcile.obligation, debits: [waiting.reconcile.candidates[next(waiting.reconcile.candidates.length)]].map((row: any) => ({ account: row.account, id: row.id })) }
+        : { obligation: waiting.reconcile.obligation, mark: kind === 1 ? "paid_elsewhere" : "unpaid" };
+      const result = await call("budget.taxLink", word).catch((error: Error) => error);
+      if (!(result instanceof Error)) {
+        words++;
+        const after = (await taxRows()).filter((row: any) => row.reconcile?.obligation === waiting.reconcile.obligation);
+        assert.ok(after.length && after.every((row: any) => row.status !== "review"), `набор ${round}: после слова владельца ${JSON.stringify(after.map((row: any) => row.status))}`);
+      } else assert.match(result.message, /уже выбрано для срока/u, `набор ${round}: отказ слова`);
+    }
+    // One sum of taxes: every obligation here is due in January.
+    const budget = (await call("budget.month", { month: "2027-01" })).ES.mandatory;
+    const reserve = (await call("cashflow.view")).setAside?.neededMinor ?? "0";
+    const forecast = (await call("forecast.view")).ES.base.rows[0].taxesMinor;
+    const left = (await taxRows()).filter((row: any) => row.status !== "paid").reduce((sum: bigint, row: any) => sum + BigInt(row.minor), 0n).toString();
+    assert.deepEqual([budget.leftMinor, forecast, reserve], [left, left, left], `набор ${round}: строки ${left}, бюджет ${budget.leftMinor}, прогноз ${forecast}, резерв ${reserve}`);
+  });
+  assert.ok(words >= 30 && twoOfOneDay >= 60, `слов владельца ${words}, наборов с двумя rectificativa ${twoOfOneDay}`);
+});

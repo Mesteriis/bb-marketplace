@@ -38,9 +38,14 @@ export const vatRow = z.strictObject({
   form: z.enum(["303", "349"]).optional(),
   /**
    * An operation of a filed 349's period that its list does not hold (review 4 of the K1 audit): no line of this
-   * quarter's 349 but a complementaria of that period (RIVA art. 81, Orden EHA/769/2010).
+   * quarter's 349 but a complementaria of that period (RIVA arts. 78–81, Orden EHA/769/2010).
    */
   late: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4) }).optional(),
+  /**
+   * A sale a filed 303 of that period did not hold at all (review 5): no casilla of this quarter — its output IVA is
+   * corrected by an autoliquidación of its own period (LGT art. 122, LIVA art. 89.Cinco). `date` — its own date.
+   */
+  late303: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), date: day }).optional(),
 });
 export type VatRow = z.output<typeof vatRow>;
 
@@ -93,6 +98,11 @@ export const vatQuarterView = z.strictObject({
      * held — counted in no period until the owner records the filing. */
     unconfirmed: z.literal(true).optional(),
   }).optional(),
+  /** Sales of filed earlier periods their 303 did not hold (review 5): shown here, counted in no casilla of this quarter. */
+  complementary: z.strictObject({ kind: z.literal("sale"), id: z.string(), date: day, title: z.string(), reference: z.string().nullable(),
+    year: z.int(), quarter: z.int().min(1).max(4), baseMinor: signedMinor, vatMinor: signedMinor }).array().optional(),
+  /** Rectificativas (complementarias) recorded filed for this quarter (review 7): what the owner may correct. */
+  amendments: z.strictObject({ model: z.enum(["303", "349"]), n: z.int(), filedOn: day, resultMinor: signedMinor.nullable(), documents: z.int() }).array().optional(),
   /** The models whose declaration of this quarter is in the AEAT archive and counted by a provisional list (review 4):
    *  the owner is asked to record the filing. Absent — none. */
   unconfirmed: z.enum(["303", "349"]).array().optional(),
@@ -150,6 +160,12 @@ export const filingPreview = z.strictObject({ model: filingModel, year: z.int(),
   /** The provisional list this record replaces (the declaration in the archive, review 4): its document's day. */
   provisional: z.strictObject({ documentOn: z.iso.date().nullable() }).nullable() });
 export type FilingPreview = z.output<typeof filingPreview>;
+const amendmentPeriod = z.strictObject({ model: filingModel, year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4) });
+export const amendmentPreview = z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), documents: filingDocument.array(),
+  quotaMinor: signedMinor, token: z.hash("sha256") });
+export type AmendmentPreview = z.output<typeof amendmentPreview>;
+const amendmentValues = z.strictObject({ filedOn: z.iso.date(), resultMinor: signedMinor.nullable() });
+const amendmentFixInput = amendmentPeriod.extend({ n: z.int().min(1).max(99), filedOn: z.iso.date(), resultMinor: signedMinor.nullable() });
 const filingInput = z.strictObject({ model: filingModel, year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4), filedOn: z.iso.date().nullable() });
 
 export const spainTaxRpcSchemas = {
@@ -167,4 +183,14 @@ export const spainTaxRpcSchemas = {
   /** Written once per model and quarter; `choices` — the owner's word on every document of `choose`. */
   "spainTax.recordFiling": { input: filingInput.extend({ choices: z.record(z.string(), z.enum(["in", "out"])), confirmation: z.hash("sha256") }),
     output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), documents: z.int() }) },
+  /** What a rectificativa of 303 (a complementaria of 349) of a filed period files: the documents its list lacks (review 6). */
+  "spainTax.previewAmendment": { input: amendmentPeriod, output: amendmentPreview },
+  /** Records it filed (day, result of 303); the same token again changes nothing. */
+  /** The correction of a recorded rectificativa's day and result (review 7): before, after and a token. */
+  "spainTax.previewAmendmentFix": { input: amendmentFixInput, output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), n: z.int(),
+    before: amendmentValues, after: amendmentValues, token: z.hash("sha256"), unchanged: z.boolean() }) },
+  "spainTax.fixAmendment": { input: amendmentFixInput.extend({ confirmation: z.hash("sha256") }),
+    output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), n: z.int(), changed: z.boolean() }) },
+  "spainTax.recordAmendment": { input: amendmentPeriod.extend({ filedOn: z.iso.date(), resultMinor: signedMinor.nullable(), confirmation: z.hash("sha256") }),
+    output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), n: z.int(), documents: z.int(), changed: z.boolean() }) },
 } as const;
