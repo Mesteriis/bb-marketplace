@@ -2,7 +2,7 @@
 // day. Collections (RIRPF art. 7.2.1º): each payment of the register carries the share of the invoice's base in what the
 // client paid for it — gross of the bank's fee, which is a cost of its own; what is paid above the invoice is the client's
 // money (an advance to set off or give back), no income. The retention goes with the base (devengo) or with each
-// collection (AEAT format tipo, nota 26).
+// collection (AEAT format tipo, LSI.xlsx, row 26 of the notes).
 import type { PaymentDocument, SaleDocument, SuplidoDocument } from "./documents.ts";
 import { saleAmounts } from "./amounts.ts";
 

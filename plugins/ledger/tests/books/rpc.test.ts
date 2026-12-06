@@ -221,3 +221,27 @@ test("K2a, проверка 1, найдено: счёт без IVA (клиент
     { area: "IRPF", period: "2026", document: null, title: "доход (модель 100)", book: "1 000,00 €", calc: "850,00 €", explained: null },
   ]]);
 });
+
+test("K2a, проверка 1, 11: суплидо 100,00 € в счёте 1 000,00 + IVA 210,00 − удержание 150,00 — книга провизий и суплидо (ст. 6.3 HAC/773/2019); доход по оплате 1 160,00 — база 1 000,00", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "1160.00" }]);
+  await stand.call("registry.update", spanish);
+  await stand.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, irpfRetention: "15" });
+  await stand.call("expenses.create", { clientId: "client", expense: { projectId: "_general", id: "s-1", supplier: "Синтетический перевозчик", category: "other",
+    date: "2026-11-03", minor: "10000", currency: "EUR", basis: "Оплачено от имени клиента по его поручению" } });
+  const invoice = await stand.issue("2026-12-01", [{ description: "Honorarios", minor: "100000", vat: "domestic", rate: "21" },
+    { description: "Billete a cargo del cliente", minor: "10000", vat: "client", compensation: { projectId: "_general", expenseId: "s-1" }, compensationKind: "suplido" }] as never);
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "116000" }]);
+  await stand.call("books.post");
+  const provisions = await stand.call("books.view", { book: "provisions", year: 2026, quarter: null });
+  assert.deepEqual(provisions.entries.map((row: any) => [id(row.document), row.number, row.title, row.amountMinor, row.counterparty]),
+    [["suplido:manual:ID:1", "DEAL/2026/1", "Billete a cargo del cliente", "10000", { name: "Cliente sintético", taxId: "B99999999" }]]);
+  assert.equal(totals(provisions).amountMinor, "10000");
+  const income = (await stand.call("books.view", { book: "issued", year: 2026, quarter: null })).entries.find((row: any) => row.document.startsWith("income:"));
+  assert.deepEqual([income.irpf.minor, income.irpf.withheldMinor, income.amountMinor], ["100000", "15000", "116000"]);
+  const file = await stand.call("books.export", { year: 2026, book: "provisions" });
+  const rows = cells(file);
+  assert.deepEqual(rows[5], ["Número de anotación", "Naturaleza", "Fecha", "Importe", "Cliente (por cuenta de quien)", "NIF Cliente", "Perceptor del suplido", "Número de factura",
+    "Concepto", "Referencia Externa"]);
+  assert.deepEqual(rows[6].slice(1, 8), ["Suplido", "01/12/2026", "100,00", "Cliente sintético", "B99999999", null, "DEAL/2026/1"]);
+  assert.deepEqual(await stand.call("books.reconcile"), clean);
+});
