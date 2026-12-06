@@ -304,8 +304,12 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const issues = new Set<string>();
   const facts = input.advanceFacts?.get(year);
   const reduction = smallIncomeReduction(facts?.previousNet);
-  const withheldThrough = (quarter: number) => (facts?.withholdingQuartersMinor ?? []).slice(0, quarter)
-    .reduce((sum, minor) => sum + BigInt(minor), 0n);
+  // Art. 110.3.a RIRPF: the withholdings are deducted by professional activities. A business activity (confirmed) does not;
+  // not confirmed — as the owner entered them, and the accountant is asked (review 1 of the second queue, finding 8).
+  const entered = (facts?.withholdingQuartersMinor ?? []).some(minor => BigInt(minor) !== 0n);
+  const withholds = !(regime.confirmed && regime.activity !== "professional");
+  const withheldThrough = (quarter: number) => withholds ? (facts?.withholdingQuartersMinor ?? []).slice(0, quarter)
+    .reduce((sum, minor) => sum + BigInt(minor), 0n) : 0n;
   let accruedBefore = 0n;
   let negativeLeft = 0n;
   let cumulative: bigint | null = 0n;
@@ -419,6 +423,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const allowance = regime.method === "simplified" ? simplifiedAllowance(net, year, currentQuarter) : null;
   const status = advance !== null ? "estimated" : issues.has("unsupported-year") ? "unsupported" : "needs_data";
   const notes: string[] = [];
+  if (entered && !withholds) notes.push("Удержания клиентов (графа 06) не вычтены: деятельность — предпринимательская, а по ст. 110.3.a RIRPF их вычитают профессионалы — ждёт бухгалтера.");
+  if (entered && withholds && !regime.confirmed) notes.push("Удержания клиентов (графа 06) вычтены, но вид деятельности не подтверждён: по ст. 110.3.a RIRPF их вычитают только профессионалы — ждёт бухгалтера.");
   if (regime.startsOn && regime.startsOn > today) notes.push("Деятельность ещё не началась: авансов нет.");
   if (status === "unsupported") notes.push(`Правила IRPF ${year} года не заведены: аванс не считается.`);
   else if (status === "needs_data" && issues.has("comparison")) {

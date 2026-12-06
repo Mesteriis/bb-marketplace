@@ -75,3 +75,20 @@ test("удержания по кварталам (300 €) расходятся 
     settings: { ...defaultSettings(2026), withholdingQuartersMinor: ["0", "15000", "15000", "0"] }, quarters: [] });
   assert.ok(annual.notes.includes("Удержания по кварталам (графа 06 модели 130) — 300,00 €, удержания года — 0,00 €: модель 100 считает удержания года; сверьте в «Решениях года»."));
 });
+
+// Review 1 of the second queue, finding 8: art. 110.3.a RIRPF — withholdings are deducted by professional activities; the
+// kind of activity not confirmed in the data — the figure as now, the accountant asked; never chosen for the owner.
+test("графа 06: деятельность «business» (подтверждена) — удержания не вычитаются, 1 800 € и заметка; не подтверждена — 1 650 € и «ждёт бухгалтера»", () => {
+  const facts: AdvanceFacts = { previousNet: { kind: "none" }, withholdingQuartersMinor: ["0", "15000", "0", "0"] };
+  const business = yearTaxTarget({ today: "2026-07-05", operations: june, subscriptions: new Map(), archivePayments: [],
+    regime: { ...regime, activity: "business" }, advanceFacts: new Map([[2026, facts]]) });
+  assert.equal(business.quarters[1].estimateMinor, "180000");
+  assert.ok(business.notes.includes("Удержания клиентов (графа 06) не вычтены: деятельность — предпринимательская, а по ст. 110.3.a RIRPF их вычитают профессионалы — ждёт бухгалтера."));
+  const unconfirmed = yearTaxTarget({ today: "2026-07-05", operations: june, subscriptions: new Map(), archivePayments: [],
+    regime: { ...regime, confirmed: false }, advanceFacts: new Map([[2026, facts]]) });
+  assert.equal(unconfirmed.quarters[1].estimateMinor, "165000");
+  assert.ok(unconfirmed.notes.includes("Удержания клиентов (графа 06) вычтены, но вид деятельности не подтверждён: по ст. 110.3.a RIRPF их вычитают только профессионалы — ждёт бухгалтера."));
+  // Confirmed professional: deducted, no such note.
+  const professional = target(june, "2026-07-05", facts);
+  assert.equal(professional.notes.some(note => note.startsWith("Удержания клиентов (графа 06)")), false);
+});
