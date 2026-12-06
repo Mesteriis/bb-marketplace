@@ -134,12 +134,13 @@ export function reconcile349(lines: readonly BookLine[], calcs: readonly Form349
   return result;
 }
 
-/** The IRPF a year counts in the books: income (issued) and costs (received, depreciation recorded and the running quarter's). */
-export function irpfOfYear(lines: readonly BookLine[], year: number, running: readonly { year: number; minor: string }[]) {
+/** The IRPF a year counts in the books to today: income (issued) and costs (received, depreciation recorded and the running
+ * quarter's) — a document dated after today is not in the year yet. */
+export function irpfOfYear(lines: readonly BookLine[], year: number, running: readonly { year: number; minor: string }[], today: string) {
   let income = 0n;
   let expenses = 0n;
   for (const line of lines) {
-    if (!line.irpf || line.outside || !line.irpf.date.startsWith(`${year}-`)) continue;
+    if (!line.irpf || line.outside || !line.irpf.date.startsWith(`${year}-`) || line.irpf.date > today) continue;
     if (line.book === "issued") income += BigInt(line.irpf.minor);
     else if (line.book === "received" || line.book === "assets") expenses += BigInt(line.irpf.minor);
   }

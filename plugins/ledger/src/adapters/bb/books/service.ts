@@ -140,7 +140,7 @@ export function createBooks(deps: BooksDeps) {
       const years = [...new Set([...lines.flatMap(line => line.irpf ? [Number(line.irpf.date.slice(0, 4))] : []), ...running.map(row => row.period.year)])].sort();
       const estimates = running.map(row => ({ year: row.period.year, minor: row.minor }));
       for (const year of years) {
-        const book = irpfOfYear(lines, year, estimates);
+        const book = irpfOfYear(lines, year, estimates, today);
         const live = await deps.yearTotals(year);
         differences.push(...reconcileIrpf(book, live, year, "сбор года модели 130"));
         const annual = await deps.annual(year);

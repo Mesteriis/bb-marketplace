@@ -245,3 +245,11 @@ test("K2a, проверка 1, 11: суплидо 100,00 € в счёте 1 000
   assert.deepEqual(rows[6].slice(1, 8), ["Suplido", "01/12/2026", "100,00", "Cliente sintético", "B99999999", null, "DEAL/2026/1"]);
   assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
+
+test("K2a, проверка 1: поступление датировано 10.12.2026, сегодня 06.12.2026 — в IRPF года по сегодня его нет ни в книге, ни в расчёте; сверка зелёная", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }], "2026-12-06T10:00:00Z");
+  const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
+  await stand.call("books.post");
+  assert.deepEqual(await stand.call("books.reconcile"), clean);
+});
