@@ -2,7 +2,7 @@
 // names, when they changed, apart in ledger_registry_journal_fields); the «IRPF» entries of the tax journal keep the
 // non-personal part and the names of the personal fields that changed. The one-time migration rewrites what earlier
 // versions wrote — irreversibly: the old values are gone from the journals (they stay only in the current records).
-import { changedPersonal, registryPersonalKind, withoutPersonal, type PersonalKind } from "../../../core/privacy/personal-fields.ts";
+import { changedPersonal, freeTextFields, registryPersonalKind, withoutPersonal, type PersonalKind } from "../../../core/privacy/personal-fields.ts";
 import type { ImportDatabase } from "../import.ts";
 
 export const journalFieldsTable = "ledger_registry_journal_fields";
@@ -12,7 +12,8 @@ export const journalFieldsDdl = `
     sequence INTEGER PRIMARY KEY NOT NULL, fields TEXT NOT NULL CHECK(json_valid(fields))
   ) STRICT;`;
 /** Required fields of a registry record that stay with a placeholder (the record must still read). */
-const requiredOf = (kind: string) => kind === "jiraConnection" ? ["email"] : kind === "client" ? ["name"] : [];
+const requiredOf = (kind: string): string[] => kind === "jiraConnection" ? ["email"] : kind === "client" ? ["name"]
+  : kind in freeTextFields ? [...freeTextFields[kind as keyof typeof freeTextFields]] : [];
 
 type Body = Record<string, unknown>;
 const parse = (value: unknown): Body | null => {

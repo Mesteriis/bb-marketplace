@@ -2,10 +2,23 @@
 // values of these fields live only in their own records (the registry, the family questionnaire, residence, the year's
 // decisions), never in a journal or a backup of one.
 
-/** Per kind of record: its personal fields. */
+/**
+ * Free text of registry records — a name, a contract's reference, a source, a file name — may carry a person's name: its
+ * values are not journalled at all, only that it changed (review 1 of the second queue, finding 10). «История» names the
+ * object from the current record. A company client's name stays (a company is no person).
+ */
+export const freeTextFields = {
+  business: ["name"], project: ["name"], contract: ["reference"], contractVersion: ["source"], rate: ["source"],
+  personalIncome: ["source"], signedFile: ["name"], employmentDocument: ["name"],
+} as const satisfies Record<string, readonly string[]>;
+
+/** Per kind of record: its personal fields (and the free text above, kept out of journals the same way). */
 export const personalFields = {
-  /** The owner's business: NIF and bank details, the address. */
-  business: ["taxId", "address", "bankName", "iban", "bic"],
+  /** The owner's business: its name, NIF and bank details, the address. */
+  business: ["name", "taxId", "address", "bankName", "iban", "bic"],
+  project: freeTextFields.project, contract: freeTextFields.contract, contractVersion: freeTextFields.contractVersion,
+  rate: freeTextFields.rate, personalIncome: freeTextFields.personalIncome, signedFile: freeTextFields.signedFile,
+  employmentDocument: freeTextFields.employmentDocument,
   /** A client known to be a company (es_business, eu_business, non_eu_business). */
   client: ["legalName", "address", "taxId"],
   /** A client who is a person (es_individual, eu_individual) or of no type yet: the name too (the owner's word, 06.12.2026). */
@@ -24,7 +37,7 @@ export const personalFields = {
 export type PersonalKind = keyof typeof personalFields;
 
 /** A required field cannot be dropped from a record that must still read: it gets this placeholder instead. */
-export const hiddenPlaceholders: Partial<Record<string, unknown>> = { email: "hidden@ledger.invalid", name: "Скрыто" };
+export const hiddenPlaceholders: Partial<Record<string, unknown>> = { email: "hidden@ledger.invalid", name: "Скрыто", reference: "Скрыто", source: "Скрыто" };
 
 /** The record without its personal fields (required ones as a placeholder). */
 export function withoutPersonal<T extends Record<string, unknown>>(value: T, kind: PersonalKind, required: readonly string[] = []): T {
@@ -51,5 +64,5 @@ const companyKinds: readonly unknown[] = ["es_business", "eu_business", "non_eu_
 export function registryPersonalKind(kind: string, ...versions: readonly (Record<string, unknown> | null)[]): PersonalKind | null {
   if (kind === "client") return versions.some(body => body) && versions.every(body => !body || companyKinds.includes(body.taxKind))
     ? "client" : "personClient";
-  return kind === "business" || kind === "jiraConnection" ? kind : null;
+  return kind === "jiraConnection" || kind in freeTextFields ? kind as PersonalKind : null;
 }
