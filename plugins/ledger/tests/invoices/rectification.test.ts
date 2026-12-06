@@ -102,7 +102,11 @@ test("налоговый аудит 21 и K2: счёт выпускается в
   const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(printed.contentBase64, "base64"))), { mergePages: true });
   const lines = String(pages).split("\n").map(line => line.trim());
   // A client from the EU: an English document, the requisites in Spanish beside (small slice 2).
-  for (const line of ["Type / Tipo R1 · by differences / rectificación por diferencias", "Legal ground / Motivo legal art. 80.Dos Ley 37/1992"]) assert.ok(lines.includes(line), line);
+  {
+    // The lines of the document, each once and in its order.
+    const wanted = ["Type / Tipo R1 · by differences / rectificación por diferencias", "Legal ground / Motivo legal art. 80.Dos Ley 37/1992"];
+    assert.deepEqual(lines.filter(line => wanted.includes(line)), wanted);
+  }
   // Without a ground: the method only; the type waits for the owner's word.
   const second = await s.issue("2026-12-02", [{ description: "Работы", minor: "10000", vat: "eu_b2b" }]);
   const plain = { id: second.id.slice("manual:".length), on: "2026-12-21", reason: "Скидка", lines: [{ index: 0, minor: "-1000" }] };
