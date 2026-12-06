@@ -385,18 +385,17 @@ export function useNotificationEngine(): NotificationEngineState {
       closeThreadOsNotification(payload.targetId);
     }
     // Records from other plugins: toast with the same switches as the rest.
+    // Not before the owner's switches are loaded; never asks for the OS
+    // permission itself (a foreign plugin must not trigger that prompt).
     const toast = externalToastFor(event, {
-      osEnabled,
+      osEnabled: osEnabled && settings.values != null,
       sourceEnabled: externalEnabled,
     });
     if (toast) {
-      void (async () => {
-        await ensureNotificationPermission();
-        showExternalNotification(toast, () => {
-          openInternalHref(toast.href);
-          void rpc.call("markRead", { id: toast.id }).catch(() => undefined);
-        });
-      })();
+      showExternalNotification(toast, () => {
+        openInternalHref(toast.href);
+        void rpc.call("markRead", { id: toast.id }).catch(() => undefined);
+      });
     }
     if (payload?.type === "mute-labels-changed") {
       void rpc

@@ -83,6 +83,24 @@ describe("externalToastFor", () => {
     expect(toast?.href).toBeNull();
   });
 
+  it("remembers a bounded number of ids", () => {
+    expect(externalToastFor(event, on)).not.toBeNull();
+    for (let i = 0; i < 600; i += 1) {
+      externalToastFor(
+        { ...event, item: { ...event.item, id: `other:${i}` } },
+        on,
+      );
+    }
+    // The oldest id was forgotten; the newest is still remembered.
+    expect(externalToastFor(event, on)).not.toBeNull();
+    expect(
+      externalToastFor(
+        { ...event, item: { ...event.item, id: "other:599" } },
+        on,
+      ),
+    ).toBeNull();
+  });
+
   it("tolerates a malformed payload", () => {
     expect(externalToastFor(null, on)).toBeNull();
     expect(externalToastFor({ type: "recorded" }, on)).toBeNull();

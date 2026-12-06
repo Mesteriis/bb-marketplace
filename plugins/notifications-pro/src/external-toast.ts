@@ -9,6 +9,7 @@ export type ExternalToast = {
   href: string | null;
 };
 
+const SHOWN_IDS_LIMIT = 500;
 const shownIds = new Set<string>();
 
 /** Open an internal plugin route; anything else is ignored. */
@@ -58,6 +59,10 @@ export function externalToastFor(
   if (!options.osEnabled || !options.sourceEnabled) return null;
   if (shownIds.has(item.id)) return null;
   shownIds.add(item.id);
+  if (shownIds.size > SHOWN_IDS_LIMIT) {
+    const oldest = shownIds.values().next().value;
+    if (oldest !== undefined) shownIds.delete(oldest);
+  }
   return {
     id: item.id,
     title: item.title,

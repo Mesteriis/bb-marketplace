@@ -134,7 +134,7 @@ export function NotificationCenter() {
     if (item.readAt == null) {
       await rpc.call("markRead", { id: item.id }).catch(() => undefined);
     }
-    if (item.targetKind === "thread") {
+    if (item.targetKind === "thread" && item.source !== "external") {
       await clearThreadAttention(item.targetId);
       if (item.href) {
         openInternalHref(item.href);
@@ -156,7 +156,7 @@ export function NotificationCenter() {
     // except muted-label threads (they never raised a center edge).
     const threadIds = new Set<string>();
     for (const item of items) {
-      if (item.targetKind === "thread" && item.readAt == null) {
+      if (item.targetKind === "thread" && item.source !== "external" && item.readAt == null) {
         if (!mutedThreadIds.has(item.targetId)) {
           threadIds.add(item.targetId);
         }
@@ -179,7 +179,7 @@ export function NotificationCenter() {
 
   const dismiss = async (item: NotificationRow) => {
     await rpc.call("dismiss", { id: item.id });
-    if (item.targetKind === "thread") {
+    if (item.targetKind === "thread" && item.source !== "external") {
       await clearThreadAttention(item.targetId);
     }
     await refresh();

@@ -27,3 +27,9 @@ Kept on top of the base revision; re-apply them when merging a newer upstream.
   `src/record-external.test.ts`. Touched: `server.ts`,
   `src/useNotificationEngine.ts`, `src/NotificationCenter.tsx`,
   `src/desktop-alerts.ts`, `README.md`, `package.json` (description).
+- `notification_external` is the last statement of `bb.storage.migrate`
+  (append-only; keep new statements after it). Rolling back to the upstream
+  build leaves `source: "external"` rows that its schema rejects, so `list`
+  would fail until `clearDismissed` / a manual delete removes them.
+- `sourceLabel` and `href` are rejected for non-`external` sources; the RPC
+  does not authenticate callers (as before).

@@ -35,8 +35,23 @@ describe("isSafeInternalHref", () => {
     ["too long", "/plugins/" + "a".repeat(600)],
     ["prefix only", "/plugins"],
     ["upper-case prefix", "/Plugins/x"],
+    ["encoded dot-dot", "/plugins/%2e%2e/threads/thr_1"],
+    ["encoded dot-dot upper", "/plugins/%2E%2E/settings"],
+    ["half-encoded dot-dot", "/plugins/.%2E/settings"],
+    ["encoded slash", "/plugins/x%2Fy"],
+    ["encoded slash lower", "/plugins/x%2fy"],
+    ["encoded backslash", "/plugins/x%5Cy"],
+    ["encoded control", "/plugins/x%0Ay"],
+    ["encoded NUL", "/plugins/x%00"],
+    ["encoded percent-dot", "/plugins/%252e%252e/x"],
+    ["single dot segment", "/plugins/./x"],
   ])("rejects %s", (_name, href) => {
     expect(isSafeInternalHref(href)).toBe(false);
+  });
+
+  it("accepts a percent-encoded query value and a dot-dot only after ?", () => {
+    expect(isSafeInternalHref("/plugins/x?next=%2Fa%2F..%2Fb")).toBe(true);
+    expect(isSafeInternalHref("/plugins/x#..")).toBe(true);
   });
 
   it("rejects non-strings", () => {
@@ -81,6 +96,38 @@ describe("sanitizeExternalText", () => {
     expect([...out].length).toBeLessThanOrEqual(5);
     expect(out.endsWith("…")).toBe(true);
     expect(out).not.toMatch(/[\uD800-\uDBFF]$/);
+  });
+
+  it("does not rebuild markup from nested tags", () => {
+    expect(sanitizeExternalText("<<b>img src=x onerror=1>", 80)).not.toContain(
+      "<img",
+    );
+    expect(sanitizeExternalText("<<b>script>x</script>", 80)).not.toMatch(
+      /<\/?script/,
+    );
+  });
+
+  it("removes invisible characters before looking for tags", () => {
+    expect(sanitizeExternalText("<\u200Bscript>x</script>", 80)).toBe("x");
+    expect(sanitizeExternalText("<sc\u2060ript>x</script>", 80)).toBe("x");
+  });
+
+  it("strips a tag that spans a line break", () => {
+    expect(sanitizeExternalText("<b\nclass=x>hi</b>", 80)).toBe("hi");
+  });
+
+  it("strips unicode tag characters and other hidden formatting", () => {
+    expect(sanitizeExternalText("a\u{E0041}\u{E0042}b", 50)).toBe("ab");
+    expect(sanitizeExternalText("a\u061Cb\u180Ec\uFE0Fd\u{E0100}e", 50)).toBe(
+      "abcde",
+    );
+  });
+
+  it("stays fast and bounded on a huge input", () => {
+    const started = Date.now();
+    const out = sanitizeExternalText("<".repeat(2_000_000), 120);
+    expect([...out].length).toBeLessThanOrEqual(120);
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it("returns an empty string for non-strings", () => {

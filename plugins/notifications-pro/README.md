@@ -59,18 +59,32 @@ await bb.sdk.plugins.callRpc("notifications-pro", "record", {
 
 - `id` is the dedupe key. A repeated `id` returns `created: false` with the
   stored item and shows no toast or push.
-- For `source: "external"` the title, body and label are untrusted: markup,
-  control and bidi characters are removed, whitespace is collapsed, and the
-  text is cut to the limits above. A title that is empty after cleaning is
-  rejected. Other sources are stored unchanged.
+- For `source: "external"` the title, body and label are untrusted: hidden
+  characters (controls, zero-width, bidi, variation selectors, Unicode tag
+  characters) are removed first, then markup tags until none are left,
+  whitespace is collapsed, and the text is cut to the limits above (input
+  beyond 8 times a limit is dropped before cleaning). A title that is empty
+  after cleaning is rejected. Other sources are stored unchanged.
+- `sourceLabel` and `href` are accepted only with `source: "external"`; with
+  another source the call fails. The RPC itself is public and does not check
+  who calls it: a plugin can still pass `thread` or `assigned_task`, which
+  skips the cleaning and the `sourceExternal` switch. Callers should use
+  `external`.
 - `href` is accepted only as an internal route: it must start with `/plugins/`,
-  with no scheme, `//`, `..`, backslash, whitespace or control characters
+  with no scheme, `//`, `.`/`..` segments (also percent-encoded: `%2e`, `%2f`,
+  `%5c`, `%25`, encoded controls), backslash, whitespace or control characters
   (512 characters at most). Anything else fails validation. A click in the
   center, on the desktop toast and on the Web Push opens `href`; without it
   the old route for `targetKind` is used.
-- The desktop toast follows `osNotifications` and `sourceExternal`; it is
-  raised by the page that receives the `recorded` event, so it needs a
-  mounted BB window with notification permission.
+- The desktop toast follows `osNotifications` and `sourceExternal`. It is
+  raised by the page that receives the `recorded` event, so it needs a mounted
+  BB window and an already granted notification permission (a record from
+  another plugin never triggers the permission prompt). With several BB
+  windows open each shows it; the shared tag collapses them in the OS. Web
+  Push follows `webPush` and `sourceExternal`; the record stays in the center
+  when `sourceExternal` is off.
+- A click on an `external` record opens `href` (or the old route) and never
+  clears the attention mark of a real thread, even if `targetKind` is `thread`.
 
 ### Labels Pro (optional)
 

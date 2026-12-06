@@ -453,13 +453,6 @@ export default async function plugin(bb: BbPluginApi) {
       read_at INTEGER,
       dismissed_at INTEGER
     )`,
-    // Extras of records from other plugins; a separate table keeps the
-    // original notifications schema untouched.
-    `CREATE TABLE IF NOT EXISTS notification_external (
-      notification_id TEXT PRIMARY KEY NOT NULL,
-      source_label TEXT,
-      href TEXT
-    )`,
     `CREATE INDEX IF NOT EXISTS notifications_created_at_idx
       ON notifications (created_at DESC)`,
     `CREATE INDEX IF NOT EXISTS notifications_unread_idx
@@ -470,6 +463,13 @@ export default async function plugin(bb: BbPluginApi) {
       auth TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
+    )`,
+    // Append-only: the index is the migration id. Extras of records from
+    // other plugins; a separate table keeps `notifications` untouched.
+    `CREATE TABLE IF NOT EXISTS notification_external (
+      notification_id TEXT PRIMARY KEY NOT NULL,
+      source_label TEXT,
+      href TEXT
     )`,
   ]);
 
@@ -662,6 +662,9 @@ export default async function plugin(bb: BbPluginApi) {
   async function sendPushesForRecord(item: NotificationRow): Promise<void> {
     const cfg = await settings.get();
     if (!cfg.webPush) return;
+    // Built-in sources are filtered on the client before they are recorded;
+    // records from other plugins arrive here directly, so check the switch.
+    if (item.source === "external" && cfg.sourceExternal === false) return;
 
     const subscriptions = listPushSubscriptions(db);
     if (subscriptions.length === 0) return;
@@ -740,6 +743,9 @@ export default async function plugin(bb: BbPluginApi) {
       if (external && input.title.length === 0) {
         throw new Error("title is empty after cleaning");
       }
+      if (!external && (rawLabel !== undefined || rawHref !== undefined)) {
+        throw new Error('sourceLabel and href need source "external"');
+      }
       const extras: { sourceLabel?: string; href?: string } = {};
       if (external) {
         const label = sanitizeExternalText(rawLabel, EXTERNAL_LABEL_MAX);
@@ -761,6 +767,7 @@ export default async function plugin(bb: BbPluginApi) {
               createdAt: Date.now(),
               readAt: Date.now(),
               dismissedAt: Date.now(),
+              ...extras,
             },
             created: false,
           };

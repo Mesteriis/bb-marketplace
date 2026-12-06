@@ -21,8 +21,58 @@ type Harness = {
   setSettings: (values: Record<string, unknown>) => void;
 };
 
-async function boot(): Promise<Harness> {
+/** The four statements the plugin shipped before notification_external. */
+const SHIPPED_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY NOT NULL,
+      source TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      target_kind TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      read_at INTEGER,
+      dismissed_at INTEGER
+    )`,
+  `CREATE INDEX IF NOT EXISTS notifications_created_at_idx
+      ON notifications (created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS notifications_unread_idx
+      ON notifications (read_at, dismissed_at)`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint TEXT PRIMARY KEY NOT NULL,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+];
+
+/** Same contract as bb.storage.migrate: the index is the id, append-only. */
+function migrateLikeBb(db: Database.Database, statements: string[]): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS _bb_migrations (id INTEGER PRIMARY KEY)`);
+  const applied = new Set(
+    (db.prepare(`SELECT id FROM _bb_migrations`).all() as { id: number }[]).map(
+      (r) => r.id,
+    ),
+  );
+  statements.forEach((statement, id) => {
+    if (applied.has(id)) return;
+    db.exec(statement);
+    db.prepare(`INSERT INTO _bb_migrations (id) VALUES (?)`).run(id);
+  });
+}
+
+/** A database that an older build of the plugin already migrated. */
+function installedDatabase(): Database.Database {
   const db = new Database(":memory:");
+  migrateLikeBb(db, SHIPPED_STATEMENTS);
+  return db;
+}
+
+async function boot(
+  options: { db?: Database.Database } = {},
+): Promise<Harness> {
+  const db = options.db ?? new Database(":memory:");
   const published: Harness["published"] = [];
   const kv = new Map<string, unknown>();
   let values: Record<string, unknown> = {};
@@ -44,9 +94,7 @@ async function boot(): Promise<Harness> {
     },
     storage: {
       database: () => db,
-      migrate: (d: Database.Database, statements: string[]) => {
-        for (const s of statements) d.exec(s);
-      },
+      migrate: migrateLikeBb,
       kv: {
         get: async (k: string) => kv.get(k),
         set: async (k: string, v: unknown) => {
@@ -94,6 +142,61 @@ const legacy = {
   targetKind: "task" as const,
   targetId: "NP-1",
 };
+
+describe("record: upgrade of an installed plugin", () => {
+  it("creates notification_external on a database migrated by the old build", async () => {
+    const db = installedDatabase();
+    db.prepare(
+      `INSERT INTO notifications
+        (id, source, title, body, target_kind, target_id, created_at, read_at, dismissed_at)
+       VALUES ('old1', 'thread', 'Old', 'row', 'thread', 'thr_1', 5, NULL, NULL)`,
+    ).run();
+    const h = await boot({ db });
+
+    const listed = await h.handlers.list({ includeDismissed: false, limit: 50 });
+    expect(listed.items.map((i: any) => i.id)).toEqual(["old1"]);
+    expect("href" in listed.items[0]).toBe(false);
+
+    const out = await h.handlers.record({
+      id: "ext1",
+      source: "external",
+      title: "New",
+      body: "",
+      targetKind: "task",
+      targetId: "TB-1",
+      href: "/plugins/taskboard/tasks/TB-1",
+    });
+    expect(out.item.href).toBe("/plugins/taskboard/tasks/TB-1");
+    const again = await h.handlers.record({
+      id: "ext1",
+      source: "external",
+      title: "New",
+      body: "",
+      targetKind: "task",
+      targetId: "TB-1",
+    });
+    expect(again.created).toBe(false);
+    expect(again.item.href).toBe("/plugins/taskboard/tasks/TB-1");
+    await h.handlers.dismiss({ id: "ext1" });
+    expect(await h.handlers.clearDismissed(null)).toEqual({ removed: 1 });
+    expect(
+      h.db.prepare(`SELECT COUNT(*) AS c FROM notification_external`).get(),
+    ).toEqual({ c: 0 });
+    h.db.close();
+  });
+
+  it("keeps the shipped statements first and in order", async () => {
+    const h = await boot();
+    const ids = (
+      h.db.prepare(`SELECT id FROM _bb_migrations ORDER BY id`).all() as {
+        id: number;
+      }[]
+    ).map((r) => r.id);
+    expect(ids.slice(0, 4)).toEqual([0, 1, 2, 3]);
+    expect(ids.length).toBeGreaterThan(4);
+    h.db.close();
+  });
+});
 
 describe("record: backward compatibility", () => {
   let h: Harness;
@@ -276,6 +379,55 @@ describe("record: source external", () => {
     expect(
       h.published.filter((p) => p.event.type === "recorded"),
     ).toHaveLength(1);
+  });
+
+  it("rejects href and sourceLabel on the built-in sources", async () => {
+    await expect(
+      h.handlers.record({ ...legacy, id: "y1", href: "/plugins/x/y" }),
+    ).rejects.toThrow();
+    await expect(
+      h.handlers.record({ ...legacy, id: "y2", sourceLabel: "Other" }),
+    ).rejects.toThrow();
+    const listed = await h.handlers.list({
+      includeDismissed: true,
+      limit: 50,
+    });
+    expect(listed.items).toHaveLength(0);
+  });
+
+  it("sends no Web Push for external records when sourceExternal is off", async () => {
+    h.setSettings({ webPush: true, sourceExternal: false });
+    h.db
+      .prepare(
+        `INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, updated_at)
+         VALUES ('https://push.example/1', 'k', 'a', 1, 1)`,
+      )
+      .run();
+    const out = await h.handlers.record(ext);
+    expect(out.created).toBe(true);
+    // The record is still logged in the center.
+    const listed = await h.handlers.list({ includeDismissed: false, limit: 50 });
+    expect(listed.items).toHaveLength(1);
+    // A built-in source on the same settings still pushes.
+    await h.handlers.record(legacy);
+    await vi.waitFor(() => expect(sendNotification).toHaveBeenCalledTimes(1));
+    const sent = JSON.parse(
+      (sendNotification.mock.calls[0] as unknown as [unknown, string])[1],
+    );
+    expect(sent.notificationId).toBe("asg:NP-1");
+  });
+
+  it("keeps the label and href in the reply for a muted-label thread target", async () => {
+    // labels-pro is unavailable in this harness, so nothing is muted: the
+    // reply for an external thread record carries the extras too.
+    const out = await h.handlers.record({
+      ...ext,
+      id: "z1",
+      targetKind: "thread",
+      targetId: "thr_9",
+    });
+    expect(out.item.sourceLabel).toBe("Taskboard");
+    expect(out.item.href).toBe("/plugins/taskboard/tasks/TB-1");
   });
 
   it("uses href in Web Push when set, the old route otherwise", async () => {
