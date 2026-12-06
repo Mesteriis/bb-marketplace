@@ -285,8 +285,8 @@ test("налоговый аудит 22: одна услуга ЕС 50 000,01 €
   await issue("2026-07-15", [{ description: "Servicios", minor: "5000001" }]);
   const warning = (quarter: any) => quarter.issues.filter((issue: string) => issue.startsWith("349 подаётся помесячно"));
   assert.deepEqual(warning(await call("spainTax.quarter", { year: 2026, quarter: 3 })),
-    ["349 подаётся помесячно: операции ЕС в III квартале 2026 — 50\u00a0000,01\u00a0€ без IVA, больше 50 000 € (ст. 81 RIVA). Ledger показывает квартал: "
-      + "периоды и сроки помесячной подачи сверьте с gestoría."]);
+    ["349 подаётся помесячно: операции ЕС в III квартале 2026 — 50\u00a0000,01\u00a0€ без IVA, больше 50 000 € (ст. 81 RIVA). Ledger показывает квартал, а сроки в календаре и радаре "
+      + "не изменены — периоды и сроки помесячной подачи сверьте с gestoría."]);
   assert.equal(warning(await call("spainTax.quarter", { year: 2026, quarter: 4 })).length, 1);
   assert.deepEqual(warning(await call("spainTax.quarter", { year: 2026, quarter: 2 })), []);
 });

@@ -250,7 +250,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
         const digits = total.toString();
         const euros = digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, "\u00a0");
         return `349 подаётся помесячно: операции ЕС в ${["I", "II", "III", "IV"][at.quarter - 1]} квартале ${at.year} — ${euros},${digits.slice(-2)}\u00a0€ `
-          + "без IVA, больше 50 000 € (ст. 81 RIVA). Ledger показывает квартал: периоды и сроки помесячной подачи сверьте с gestoría.";
+          + "без IVA, больше 50 000 € (ст. 81 RIVA). Ledger показывает квартал, а сроки в календаре и радаре не изменены — "
+          + "периоды и сроки помесячной подачи сверьте с gestoría.";
       }
     }
     return null;
