@@ -57,3 +57,22 @@ test("1. клиент из США без IVA, банки удержали 25,00:
   // Was: income 975,00, no expense.
   assert.deepEqual(await target(s), { income: "100000", expenses: "2500", net: "97500", fees: [["r1", "2500"]], annual: ["100000", "2500"] });
 });
+
+test("2. счёт без IVA 1 000,00 с удержанием 15 %, оплата 850,00: доход 1 000,00, удержание — не уменьшение дохода", async t => {
+  const s = await stand(t, american, "850.00", retained);
+  const invoice = await s.issue("2026-12-05", [{ description: "Honorarios", minor: "100000", vat: "non_eu" }]);
+  await s.pay("r1", [{ invoiceId: invoice.id, minor: "85000" }]);
+  // Was: income 850,00.
+  assert.deepEqual(await target(s), { income: "100000", expenses: "0", net: "100000", fees: [], annual: ["100000", "0"] });
+  // The retention itself is not deducted yet (known limit, said as before).
+  assert.ok((await s.call("cashflow.view")).taxTarget.notes.includes(
+    "Не учтено: удержания IRPF клиентами 150,00 € за 2026 — это уже уплаченный налог, а оценка 130 и 100 его пока не вычитает."));
+});
+
+test("2. IVA 10 % и удержание 15 %: 1 000,00 + 100,00 − 150,00, оплата 950,00 — доход 1 000,00", async t => {
+  const s = await stand(t, spanish, "950.00", retained);
+  const invoice = await s.issue("2026-12-05", [{ description: "Honorarios", minor: "100000", vat: "domestic", rate: "10" }]);
+  await s.pay("r1", [{ invoiceId: invoice.id, minor: "95000" }]);
+  // Was: income 950,00.
+  assert.deepEqual(await target(s), { income: "100000", expenses: "0", net: "100000", fees: [], annual: ["100000", "0"] });
+});

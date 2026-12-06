@@ -19,7 +19,7 @@ export function incomeShares(invoices: readonly IvaInvoice[], payments: readonly
     const base = BigInt(invoice.baseMinor);
     const own = payments.filter(payment => payment.invoiceId === invoice.invoiceId);
     // Neither IVA nor a retention nor a fee: what came in is the income, as it is.
-    if (total <= 0n || (base >= total && own.every(payment => BigInt(payment.feeMinor) === 0n))) continue;
+    if (total <= 0n || (base === total && own.every(payment => BigInt(payment.feeMinor) === 0n))) continue;
     let paid = 0n;
     let given = 0n;
     for (const payment of own) {
