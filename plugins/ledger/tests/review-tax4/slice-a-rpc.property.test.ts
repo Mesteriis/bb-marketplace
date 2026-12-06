@@ -124,7 +124,7 @@ async function run(setup: typeof setupHere, t: any, steps: Step[], withReceipts:
   return result;
 }
 
-test(`срез А, RPC: наборы ${from}..${from + sets - 1} — 303, IRPF, 130 и 100 при датах получения как ${base ? "в 2e388b8d" : "без дат получения"}; подача «всё вошло» ничего не меняет`, { timeout: 3_600_000 }, async t => {
+test(`срез А, RPC: наборы ${from}..${from + sets - 1} — 303, IRPF, 130 и 100 при датах получения как ${base ? `в эталоне ${base.split("/").slice(-3, -2)[0]}` : "без дат получения"}; подача «всё вошло» ничего не меняет`, { timeout: 3_600_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-07-20T10:00:00Z") });
   const bad: string[] = [];
   let receipts = 0;

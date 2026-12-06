@@ -55,7 +55,7 @@ const figures = (view: ReturnType<typeof vatQuarter>) => view.boxes.map(row => `
 const irpf = (view: ReturnType<typeof irpfDeductions>) => [view.quarters.map(row => `${row.quarter}:${row.expensesMinor}/${row.totalMinor}`).join(" "),
   ...view.rows.map(row => `${row.id} ${row.quarter} ${row.irpfMinor} ${row.vatDeductedMinor}`)].join("\n");
 
-test(`срез А, ядро: ${sets} наборов — графы 303 всех кварталов и расходы IRPF при любых датах получения как ${base ? "в 2e388b8d" : "без дат получения"}`, () => {
+test(`срез А, ядро: ${sets} наборов — графы 303 всех кварталов и расходы IRPF при любых датах получения как ${base ? `в эталоне ${base.split("/").slice(-3, -2)[0]}` : "без дат получения"}`, () => {
   const bad: string[] = [];
   let moved = 0;
   for (let set = 1; set <= sets; set++) {
