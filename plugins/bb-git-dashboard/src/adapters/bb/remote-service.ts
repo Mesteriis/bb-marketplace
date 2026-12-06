@@ -1,4 +1,5 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { accountHostOf } from "../../core/catalog/account-host.ts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { accountCheck, checkConnection } from "./connection.ts";
@@ -343,7 +344,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
             outcome = {...pending,status:result.status,summary:[...pending.summary,...result.notes],
               ...(result.pullNumber !== undefined ? {pullNumber:result.pullNumber} : {}),...(result.code !== undefined ? {code:result.code} : {})};
           } else if (action.kind === "clone") {
-            const result = await host.call("cloneHttps",{clone:repo.clone, username:latest.selected.username,destination:action.destination},{hostId:action.hostId});
+            const result = await host.call("cloneHttps",{clone:repo.clone, username:latest.selected.username, accountHost:accountHostOf(latest.selected.origin) ?? "",destination:action.destination},{hostId:action.hostId});
             if (!result.ok) throw new Error(result.code);
             const copy = await saveCopy(action.hostId,result.root,result.identity,result);
             outcome = {...pending,status:"completed",copyId:copy.id};
@@ -354,7 +355,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
               kind:"push" as const, expected:record.snapshot!.head, branch:record.snapshot!.branch,
               ...(action.kind === "push" && action.lease ? {lease:action.lease} : {}),
             };
-            const result = await host.call("exchangeHttps",{root:copy.root,identity:copy.identity,clone:repo.clone,username:latest.selected.username,action:exchange},{hostId:copy.hostId});
+            const result = await host.call("exchangeHttps",{root:copy.root,identity:copy.identity,clone:repo.clone,username:latest.selected.username,accountHost:accountHostOf(latest.selected.origin) ?? "",action:exchange},{hostId:copy.hostId});
             if (!result.ok) throw new Error(result.code);
             // A tag the server already had as it is: nothing was sent, and the record says so.
             const there = action.kind === "pushTag" && result.value.text === "TAG_PRESENT";

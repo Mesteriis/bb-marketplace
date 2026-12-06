@@ -5,10 +5,13 @@ import { parseConfigRemotes, type LocalProject } from "../../core/catalog/catalo
 import { maxDepth } from "../../core/catalog/project-scan.ts";
 import { parseRemote } from "../../core/forge/remote-url.ts";
 import type { GitResult } from "../../core/git.ts";
-import { gitRunner, type Transport } from "./git-process.ts";
+import { fetchByUrl } from "./fetch-git.ts";
+import { serverCheck, type ServerCheckOutput } from "./server-check-git.ts";
+import type { Transport } from "./git-process.ts";
 import { localGit, originUrl, validateWorktree } from "./local-git.ts";
 import { walkProjects } from "./project-walk.ts";
 import { sshHostname } from "./ssh-config.ts";
+import { assertAccountHost, type AccountRef } from "./account-host.ts";
 
 const fail = (code: string): never => { throw new Error(code); };
 /** The projects folder as set (`~` is the home folder of this machine), resolved through links. */
@@ -52,21 +55,30 @@ async function inside(projectsRoot: string, root: string, signal?: AbortSignal) 
 
 export type CatalogGitAction = "status" | "fetch" | "pull";
 
+/** The address Git itself reports for the origin of a project of the catalog: what the account is chosen by. */
+export async function catalogOrigin(projectsRoot: string, root: string, signal?: AbortSignal) {
+  return originUrl(await inside(projectsRoot, root, signal), signal);
+}
+
 /**
  * Status, fetch or pull (fast-forward only) of one project of the catalog. Fetch reaches the origin over SSH with the
- * user's keys in batch mode, or over HTTPS with the account `https` names (its username and credential helper).
+ * user's keys in batch mode, or over HTTPS with the account `https` names (its username and credential helper). The
+ * origin is the address Git reports, and an account given must be one of that address's host (ACCOUNT_HOST_MISMATCH,
+ * refused before any command that sends its username): the safe config checks the names of keys, not the URL (that is `parseRemote` and this host check).
  */
-export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: {username: string} | null, signal?: AbortSignal): Promise<GitResult> {
+export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: AccountRef | null, signal?: AbortSignal,
+  resolveAlias = sshHostname): Promise<GitResult> {
   const project = await inside(projectsRoot, root, signal);
   if (action === "status") return localGit(project, {kind: "status"}, signal);
   const origin = await originUrl(project, signal);
+  if (https) await assertAccountHost(origin, https.host, resolveAlias);
   const remote = parseRemote(origin);
   const transport: Transport | null = !remote ? null : remote.transport === "ssh" ? {ssh: true}
     : https ? {username: https.username, helper: "osxkeychain"} : null;
   if (!transport) fail(remote ? "ACCOUNT_TRANSPORT_REQUIRED" : "NO_ORIGIN");
   if ("helper" in transport! && process.platform !== "darwin") fail("CREDENTIAL_HELPER_UNAVAILABLE");
-  // The configured origin (its URL already checked by the copy's safe config), its branches only, no tags or submodules.
-  await gitRunner(project, signal, transport!)(["fetch", "--no-tags", "--no-recurse-submodules", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"], {timeout: 2 * 60_000});
+  // By the address that was just checked, branches only into refs/remotes/origin/*, no tags or submodules.
+  await fetchByUrl(project, origin, transport!, signal);
   if (action === "pull") {
     const state = await localGit(project, {kind: "status"}, signal);
     // Only a branch that follows origin was brought up to date by this fetch: one following another remote is left as it is.
@@ -74,4 +86,9 @@ export async function catalogGit(projectsRoot: string, root: string, action: Cat
     return state;
   }
   return localGit(project, {kind: "status"}, signal);
+}
+
+/** The background server check of one project of the catalog: what its server has, against what the copy knows. Writes nothing. */
+export function catalogServerCheck(projectsRoot: string, root: string, hosts: string[], https: {host: string; username: string}[], network: boolean, signal?: AbortSignal): Promise<ServerCheckOutput> {
+  return serverCheck({validate: () => inside(projectsRoot, root, signal), hosts, https, network, signal});
 }

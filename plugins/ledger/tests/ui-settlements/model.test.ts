@@ -36,13 +36,16 @@ test("сверка регистра: сверен или расхождение"
   assert.deepEqual(checkText({ ok: false, missing: [], extra: ["a"], changed: [], negative: ["i"], unassigned: [], withoutVat: ["v"], moves: 4 }).text,
     "Расхождение регистра и документов: документ больше не даёт движений: 1, счёт оплачен сверх суммы: 1. Само не исправляется: посмотрите "
       + "исправление — сторно прежних движений и движения по документам, как они есть сейчас. Выпущены без IVA в итоге: 1.");
-  // Tax audit 18: an advance with Spanish IVA is a discrepancy of its own — the register is right, a document is missing.
+  // Small slice 4: the client's money beyond the contract's invoices — one note beside the check, by contract and currency.
   assert.deepEqual(checkText({ ok: true, missing: [], extra: [], changed: [], unassigned: ["x"], unassignedPayments: ["p"],
-    advanceWithVat: ["deal"], duplicates: ["imported:a:2026:6"], moves: 9 }), { ok: true,
+    clientExcess: [{ contractId: "deal", currency: "EUR", minor: "29000" }, { contractId: "deal", currency: "USD", minor: "123456" }],
+    duplicates: ["imported:a:2026:6"], moves: 9 }), { ok: true,
     text: "Регистр сверен с документами: движений 9. Счетов без договора (не проводятся): 1. Поступлений без договора (ни в одном остатке): 1. "
       + "Перенесённых счетов с номером выпущенного (учтены один раз): 1.",
-    advance: "Аванс с IVA требует счёта на аванс — договор deal. IVA аванса начисляется при получении (LIVA ст. 75.Dos): "
-      + "до счёта на аванс он не входит в 303 (блок «Не учтено: авансы») и попадает в доход 130." });
+    excess: "Клиент заплатил на 290,00 EUR больше выставленного по договору deal: IVA с этой суммы не начислен, в доходе 130/100 она учтена. "
+      + "Аванс это (нужен счёт на аванс) или возврат клиенту — вопрос бухгалтеру. "
+      + "Клиент заплатил на 1 234,56 USD больше выставленного по договору deal: IVA с этой суммы не начислен, в доходе 130/100 она учтена. "
+      + "Аванс это (нужен счёт на аванс) или возврат клиенту — вопрос бухгалтеру." });
 });
 
 test("конфликт номеров в тексте стража: два разных счёта с одним номером, решённый не показывается", () => {

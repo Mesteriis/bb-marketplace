@@ -112,20 +112,23 @@ test("аванс клиента с испанским IVA: переплата 29
   // One receipt: 1 000,00 of the invoice's base plus the whole advance 290,00 (its IVA included) — no refund document in K1.
   assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "129000" }]);
   const check = await call("settlements.check");
-  assert.deepEqual([check.ok, check.advanceWithVat], [true, ["deal"]]);
+  // Small slice 4: said as the client's money beyond the contract's invoices.
+  assert.deepEqual([check.ok, check.clientExcess], [true, [{ contractId: "deal", currency: "EUR", minor: "29000" }]]);
 });
 
-test("налоговый аудит 18: аванс 121,00 € клиента с испанским IVA — 303 не занижается молча: блок «Не учтено: авансы», оценка неполная", async t => {
+test("налоговый аудит 18: аванс 121,00 € клиента с испанским IVA — 303 не занижается молча: заметка о сумме сверх выставленного, оценка неполная", async t => {
   const { call, issue, pay } = await spanishStand(t, [{ id: "r1", date: "2026-12-10", amount: "242.00" }]);
   const invoice = await issue("2026-12-04", [{ description: "Консультации", minor: "10000", vat: "domestic" }]);
   await pay("r1", [{ invoiceId: invoice.id, minor: "12100" }]);
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.equal(fourth.complete, false);
-  assert.deepEqual(fourth.issues.filter((issue: string) => issue.startsWith("Не учтено: авансы")),
-    ["Не учтено: авансы — договор deal: аванс 121,00 EUR получен в квартале; IVA начисляется при получении (LIVA ст. 75.Dos) — нужен счёт на аванс."]);
-  // The quarter of the receipt only: the third has no advance.
+  // Small slice 4: one note of the client's money beyond the contract's invoices at the quarter's end.
+  assert.deepEqual(fourth.issues.filter((issue: string) => issue.includes("больше выставленного")),
+    ["На конец IV квартала 2026 клиент заплатил на 121,00 EUR больше выставленного по договору deal: IVA с этой суммы не начислен, "
+      + "в доходе 130/100 она учтена. Аванс это (нужен счёт на аванс) или возврат клиенту — вопрос бухгалтеру."]);
+  // At the end of the third quarter nothing was received.
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
-  assert.deepEqual(third.issues.filter((issue: string) => issue.startsWith("Не учтено: авансы")), []);
+  assert.deepEqual(third.issues.filter((issue: string) => issue.includes("больше выставленного")), []);
 });
 
 test("налоговый аудит 24: удержание IRPF 15 % по договору — 1 000 + 210 − 150 = 1 060 к оплате; оплата 1 060 закрывает счёт, доход 130 — 1 000", async t => {

@@ -77,3 +77,20 @@ test("one pull request whose details fail keeps its row; the watcher reads who t
   assert.deepEqual(page.items.map(item => [item.number, item.ci, item.baseRefName]), [[7, "passing", "main"], [8, "none", ""]]);
   assert.equal((await giteaInbox(account, token, send).watch(new Set()))?.viewer, "token-owner");
 });
+
+test("the people alerts read Gitea with three searches: no counts, no details, one closed search for merged and closed", async () => {
+  const {send, calls} = gitea({[search]: call => call.query.get("review_requested") === "true" ? Response.json([issue({number: 5})])
+    : call.query.get("assigned") === "true" ? Response.json([issue({number: 6})])
+    : Response.json([issue({number: 1, state: "closed", closed_at: "2026-11-27T02:00:00Z", pull_request: {merged: true, merged_at: "2026-11-27T02:00:00Z"}}),
+      issue({number: 2, state: "closed", closed_at: "2026-11-27T03:00:00Z", pull_request: {merged: false}})])});
+  const people = await giteaInbox(account, token, send).people!();
+  assert.deepEqual(calls.map(call => call.path), [search, search, search]);
+  assert.deepEqual(calls.map(call => call.query.get("limit")).sort(), ["30", "50", "50"]);
+  assert.deepEqual(Object.fromEntries(Object.entries(people).map(([tab, items]) => [tab, items!.map(pr => pr.number)])), {review: [5], assigned: [6], merged: [1], closed: [2]});
+});
+
+test("a failing Gitea search leaves only its own tabs out of the people read", async () => {
+  const {send} = gitea({[search]: call => call.query.get("assigned") === "true" ? Response.json({message: "x"}, {status: 500}) : Response.json([issue({number: 5})])});
+  const people = await giteaInbox(account, token, send).people!();
+  assert.deepEqual(Object.keys(people).sort(), ["closed", "merged", "review"]);
+});
