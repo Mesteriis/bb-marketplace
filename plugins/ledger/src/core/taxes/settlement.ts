@@ -3,6 +3,7 @@
 // result and only pick rows from it. Nothing is greedy: a payment that could belong to more than one obligation, or an
 // obligation more than one payment could pay, is tied to none — those obligations «требуют сверки» with their candidates,
 // neither paid nor a debt, until the owner says which.
+import { euro } from "../spain-tax/text.ts";
 import { addDays, daysBetween } from "../subscriptions/dates.ts";
 
 /**
@@ -115,6 +116,7 @@ export function settleTaxObligations(input: {
   // сверки» with that explanation — never paid by it silently, never a debt silently.
   const owner = new Map<string, SettledObligation["owner"]>();
   const conflicts = new Map<string, { debit: BankTaxDebit; archive: string }>();
+  const alike = new Map<string, string>();
   for (const link of [...input.links].sort((a, b) => a.obligation.localeCompare(b.obligation))) {
     const own = obligations.find(row => row.key === link.obligation);
     if (!own || owner.has(own.key)) continue;
@@ -130,13 +132,15 @@ export function settleTaxObligations(input: {
       const linked = used.get(debitKey(debit));
       // Taken by another word, or the archive payment of this very obligation (already paid by it): nothing to add.
       if (linked && (!linked.twin || linked.obligation === own.key)) continue;
-      const other = linked?.twin ? linked.obligation
-        : archive.filter(payment => looseTwin(payment, debit)).map(ownerOf).find(row => row && row.key !== own.key)?.key ?? null;
-      if (linked?.twin || other) {
-        conflicts.set(own.key, { debit, archive: other ?? "архива" });
-        if (!linked) used.set(debitKey(debit), { obligation: null, twin: false });
+      // The archive payment's own bank line (linked in the archive) is a fact: chosen for another term — a conflict.
+      if (linked?.twin) {
+        conflicts.set(own.key, { debit, archive: linked.obligation ?? "архива" });
         continue;
       }
+      // An archive payment of the same sum within 10 days without its bank line is a guess: the owner's word wins, the
+      // likeness is said (review 1 of the second queue, finding 4).
+      const guess = archive.filter(payment => looseTwin(payment, debit)).map(ownerOf).find(row => row && row.key !== own.key)?.key ?? null;
+      if (guess) alike.set(own.key, guess);
       used.set(debitKey(debit), { obligation: own.key, twin: false });
       if (left(own) > 0n) pay(own, { kind: "owner", id: `${debit.account}:${debit.id}`, date: debit.date }, BigInt(debit.minor));
     }
@@ -234,7 +238,11 @@ export function settleTaxObligations(input: {
     const done = paid.get(row.key)!;
     const base = { key: row.key, totalMinor: total(row).toString(), paidMinor: done.toString(), leftMinor: remaining.toString(),
       sources: sources.get(row.key)!, owner: owner.get(row.key) ?? null };
-    if (remaining <= 0n) return { ...base, status: "paid", candidates: [], reason: null };
+    if (remaining <= 0n) {
+      const guess = alike.get(row.key);
+      return { ...base, status: "paid", candidates: [], reason: guess
+        ? `выбранное вами списание той же суммы и даты, что и платёж архива AEAT за ${guess} без связи с выпиской, — проверьте, что это не он` : null };
+    }
     const conflict = conflicts.get(row.key);
     if (conflict) {
       return { ...base, status: "review", candidates: [conflict.debit],
@@ -243,7 +251,7 @@ export function settleTaxObligations(input: {
     const instalment = row.model === "100" && done === BigInt(row.instalments[0].minor);
     if (owner.get(row.key) === "debits" && done > 0n && !row.filed && !instalment) {
       return { ...base, status: "review", candidates: [],
-        reason: "выбранное списание меньше оценки Ledger, поданная сумма не внесена — внесите результат подачи или отметьте «оплачено иначе»" };
+        reason: `выбранное списание меньше оценки Ledger на ${euro(remaining.toString())}, поданная сумма не внесена — внесите результат подачи или отметьте «оплачено иначе»` };
     }
     if (owner.has(row.key)) return { ...base, status: "open", candidates: [], reason: null };
     const doubtful = [...doubt.values()].filter(debit => slotsOf(row, done).some(slot => BigInt(debit.minor) === slot.minor

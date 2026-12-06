@@ -89,7 +89,8 @@ export function taxDues(obligations: readonly TaxObligationView[], settlement: T
     const own = settlement.obligations.find(item => item.key === row.key);
     let paid = own ? BigInt(own.paidMinor) : 0n;
     const sources = own?.sources ?? [];
-    const paidNote = sources.length ? `Оплачено ${sources.map(sourceText).join(", ")}${sources.some(item => item.kind === "auto") ? " — подтвердите в архиве AEAT" : ""}.` : null;
+    const alike = own?.status === "paid" && own.reason ? ` Проверьте: ${own.reason}.` : "";
+    const paidNote = sources.length ? `Оплачено ${sources.map(sourceText).join(", ")}${sources.some(item => item.kind === "auto") ? " — подтвердите в архиве AEAT" : ""}.${alike}` : null;
     const review = own?.status === "review";
     const candidates = own?.candidates.map(item => `${euroText(BigInt(item.minor))} от ${dayText(item.date)}`) ?? [];
     const waiting = review ? [`Требует сверки: ${own!.reason}.`, candidates.length ? `Возможные списания: ${candidates.join(", ")}.` : null].filter(Boolean).join(" ")

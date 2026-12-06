@@ -14,13 +14,15 @@ const settle = (obligations: TaxObligation[], bank: BankTaxDebit[], archives: Ar
   settleTaxObligations({ obligations, bank, archive: archives, links });
 const of = (result: ReturnType<typeof settle>, key: string) => result.obligations.find(row => row.key === key)!;
 
-test("O1: слово владельца «18.10 — это II квартал», затем архив 303 III 210 € от 20.10 без связи — II не долг: «требует сверки» с объяснением; III оплачен архивом", () => {
+// Review 1 of the second queue, finding 4: an archive payment without its bank line is a guess — the owner's word wins,
+// the likeness is said.
+test("O1: слово владельца «18.10 — это II квартал», затем архив 303 III 210 € от 20.10 без связи — II оплачен словом с заметкой о сходстве; III оплачен архивом", () => {
   const result = settle([quarterly("303", 2, "2026-07-20", "21000"), quarterly("303", 3, "2026-10-20", "21000")], [debit("t1", "2026-10-18", "21000")],
     [archive("a3", "303", 3, "2026-10-20", "21000")], [{ obligation: "303:2026:2", debits: [{ account: "es", id: "t1" }] }]);
   assert.deepEqual([of(result, "303:2026:3").status, of(result, "303:2026:3").paidMinor], ["paid", "21000"]);
   const second = of(result, "303:2026:2");
-  assert.deepEqual([second.status, second.paidMinor, second.candidates.map(row => row.id)], ["review", "0", ["t1"]]);
-  assert.equal(second.reason, "выбранное вами списание совпадает по сумме и дате с платежом архива AEAT за 303:2026:3 — проверьте, что оно оплатило");
+  assert.deepEqual([second.status, second.paidMinor, second.candidates.map(row => row.id)], ["paid", "21000", []]);
+  assert.equal(second.reason, "выбранное вами списание той же суммы и даты, что и платёж архива AEAT за 303:2026:3 без связи с выпиской, — проверьте, что это не он");
 });
 
 test("R-4b: архив 303 III 210 € от 19.10 без связи и 130 III 210 € со списанием 210 € от 20.10 — 130 «требует сверки», а не долг; списание не забрано молча", () => {
@@ -48,5 +50,5 @@ test("C1: владелец выбрал списание 150 € для 130 III 
     [{ obligation: "130:2026:3", debits: [{ account: "es", id: "t2" }] }]);
   const own = of(result, "130:2026:3");
   assert.deepEqual([own.status, own.paidMinor, own.leftMinor, own.owner], ["review", "15000", "7990", "debits"]);
-  assert.equal(own.reason, "выбранное списание меньше оценки Ledger, поданная сумма не внесена — внесите результат подачи или отметьте «оплачено иначе»");
+  assert.equal(own.reason, "выбранное списание меньше оценки Ledger на 79,90 €, поданная сумма не внесена — внесите результат подачи или отметьте «оплачено иначе»");
 });

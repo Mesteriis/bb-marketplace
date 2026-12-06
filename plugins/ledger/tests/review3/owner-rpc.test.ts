@@ -50,12 +50,14 @@ test("O2: списание 18.07 — платёж архива 303 II (сумм�
   assert.deepEqual(await vat("2026-12"), before);
 });
 
-test("O1: слово «18.10 — это II квартал», затем архив 303 III 210 € от 20.10 без связи — II «требует сверки» с объяснением, не долг", async t => {
+// Review 1 of the second queue, finding 4: the archive payment without its bank line is a guess — the owner's word wins.
+test("O1: слово «18.10 — это II квартал», затем архив 303 III 210 € от 20.10 без связи — II оплачен словом, сходство с архивом названо", async t => {
   const { call, es, archive, statement, vat } = await stand(t);
   await statement(["t1,2026-10-18,-210.00,EUR,Pago de impuestos · Nrc. 0000AAAA1111"]);
   await call("budget.taxLink", { obligation: "303:2026:2", debits: [{ account: es, id: "t1" }] });
   await archive("q3", "3T", "2026-10-20", "21000");
-  assert.deepEqual(await vat("2026-12"), [["303:2026-07-20", "review", "debits"]]);
-  const row = (await call<BudgetMonthView>("budget.month", { month: "2026-12" })).ES.mandatory.rows.find(item => item.key === "303:2026-07-20")!;
-  assert.match(row.note ?? "", /совпадает по сумме и дате с платежом архива AEAT за 303:2026:3/u);
+  assert.deepEqual(await vat("2026-12"), []);
+  const row = (await call<BudgetMonthView>("budget.month", { month: "2026-07" })).ES.mandatory.rows.find(item => item.key === "303:2026-07-20")!;
+  assert.equal(row.status, "paid");
+  assert.match(row.note ?? "", /Проверьте: выбранное вами списание той же суммы и даты, что и платёж архива AEAT за 303:2026:3 без связи с выпиской/u);
 });
