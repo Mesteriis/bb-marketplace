@@ -23,7 +23,7 @@ export async function omittedSale(t: Parameters<typeof setup>[0], client: "ES" |
     await call("spainTax.recordFiling", { ...filing, choices: {}, confirmation: preview.token });
   }
   sale(2, "2026-11", "25000");
-  return { call };
+  return { call, sale };
 }
 
 export const boxesOf = (view: any, codes: string[]) => Object.fromEntries(codes.map(code => [code, view.boxes.find((row: any) => row.box === code)?.minor ?? null]));

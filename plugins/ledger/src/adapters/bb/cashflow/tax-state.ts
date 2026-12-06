@@ -45,7 +45,7 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
     }
     // A rectificativa of a filed quarter (review 6): its own obligation, apart from the quarter's 303, due as its line says.
     if (row.rectificativa) {
-      obligations.push({ key: `303r:${row.year}:${row.quarter}${row.rectificativa.n === null ? "" : `:${row.rectificativa.n}`}`, model: "303", year: row.year,
+      obligations.push({ key: `303r:${row.year}:${row.quarter}:${row.rectificativa.n}`, model: "303", year: row.year,
         quarter: row.quarter, filed: row.filed, note: null, labels: [row.label.replace(/^IVA 303/u, "Модель 303")],
         instalments: [{ opensOn: row.rectificativa.opensOn, dueOn: row.dueOn, minor: row.minor }] });
       continue;
@@ -74,7 +74,7 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
   // «Налоги» on «Обзор»: what is left of each 303 not paid; today's quarter alone is exactly its own line, as before.
   const vatLine = deps.vatQuarters ? openVatLine(open.map(row => {
     const own = settlement.obligations.find(item => item.key === (row.rectificativa
-      ? `303r:${row.year}:${row.quarter}${row.rectificativa.n === null ? "" : `:${row.rectificativa.n}`}` : `303:${row.year}:${row.quarter}`));
+      ? `303r:${row.year}:${row.quarter}:${row.rectificativa.n}` : `303:${row.year}:${row.quarter}`));
     return own ? { ...row, minor: own.leftMinor, status: own.status } : row;
   })) : null;
   return { settlement, obligations, dues: taxDues(obligations, settlement), vatLine, notes };

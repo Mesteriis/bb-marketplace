@@ -511,7 +511,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const quota = amendmentDocuments(ctx, "303", year, quarter).reduce((sum, row) => sum + BigInt(row.vatMinor), 0n);
       if (!filing || quota <= 0n) continue;
       const opensOn = filing.record.filedOn ?? filing.record.at.slice(0, 10);
-      result.push({ year, quarter, dueOn: today, current: false, minor: quota.toString(), filed: false, rectificativa: { n: null, opensOn: opensOn < today ? opensOn : today },
+      // The number the record will take (review 7): one key for the obligation before and after «подана».
+      const n = filedPeriods.amendments().filter(item => item.model === "303" && item.year === year && item.quarter === quarter).length + 1;
+      result.push({ year, quarter, dueOn: today, current: false, minor: quota.toString(), filed: false, rectificativa: { n, opensOn: opensOn < today ? opensOn : today },
         label: `${name(year, quarter)}: ${euro(quota.toString())} · возможна надбавка за просрочку — ст. 27 LGT, уточнить у бухгалтера` });
     }
     for (const item of filedPeriods.amendments()) {

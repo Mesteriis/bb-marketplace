@@ -28,8 +28,9 @@ export type OpenVat = {
   unconfirmed?: boolean; held?: string;
   /** Nothing to pay, kept only to say what a provisional list holds for the quarter (review 6): no line of «Налоги». */
   noteOnly?: true;
-  /** An autoliquidación rectificativa of the quarter (review 6): `n` — the recorded one, `null` — still to file; its window. */
-  rectificativa?: { n: number | null; opensOn: string };
+  /** An autoliquidación rectificativa of the quarter (review 6): `n` — its number, the record's once filed or the one it will
+   *  take (review 7: one key before and after); its window. */
+  rectificativa?: { n: number; opensOn: string };
 };
 
 /** The quarter of a day and the `count` quarters before it, oldest first. */

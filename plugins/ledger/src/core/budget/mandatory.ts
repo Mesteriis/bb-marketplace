@@ -76,7 +76,10 @@ export type TaxObligationView = TaxObligation & { labels: readonly string[]; not
 const sourceText = (source: TaxSettlement["obligations"][number]["sources"][number]) =>
   source.kind === "archive" ? "по архиву AEAT" : source.kind === "elsewhere" ? "иначе — по слову владельца"
     : source.kind === "owner" ? `списанием ${dayText(source.date!)} — по слову владельца` : `списанием «Pago de impuestos» ${dayText(source.date!)}`;
-const keyOf = (row: TaxObligation, index: number) => row.model === "100" ? `${row.model}:${row.year}:${index + 1}` : `${row.model}:${row.instalments[index].dueOn}`;
+// A rectificativa's row is keyed by its obligation (review 7 of the K1 audit): two of one day are two rows. The other models
+// keep their keys — one obligation per model and deadline.
+const keyOf = (row: TaxObligation, index: number) => row.key.startsWith("303r:") ? row.key
+  : row.model === "100" ? `${row.model}:${row.year}:${index + 1}` : `${row.model}:${row.instalments[index].dueOn}`;
 
 /**
  * The budget's tax rows from the one distribution of tax payments (`settleTaxObligations`): every reader takes these and
