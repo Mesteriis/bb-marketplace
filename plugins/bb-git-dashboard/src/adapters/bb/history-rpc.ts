@@ -28,6 +28,10 @@ export function historyHandlers(bb: BbPluginApi, copyOf: (copyId: string) => Pro
       host.call("historyPage", {...target(copy), offset, limit: pageSize}, {hostId: copy.hostId})),
     historyRevision: on(copy => host.call("historyRevision", target(copy), {hostId: copy.hostId})),
     historyCommit: on((copy, {hash}: {copyId: string; hash: string}) => host.call("historyCommit", {...target(copy), hash}, {hostId: copy.hostId})),
+    historyFile: on((copy, {path, revision, offset}: {copyId: string; path: string; revision?: string | undefined; offset: number}) =>
+      host.call("historyFile", {...target(copy), path, ...(revision ? {revision} : {}), offset, limit: pageSize}, {hostId: copy.hostId})),
+    historyBlame: on((copy, {path, revision}: {copyId: string; path: string; revision?: string | undefined}) =>
+      host.call("historyBlame", {...target(copy), path, ...(revision ? {revision} : {})}, {hostId: copy.hostId})),
     historyPatch: on(async (copy, {hash, path}: {copyId: string; hash: string | null; path: string}) => {
       const result = await host.call("historyPatch", {...target(copy), hash, path}, {hostId: copy.hostId});
       return result.ok ? {ok: true as const, text: result.value.text, truncated: result.value.truncated} : result;

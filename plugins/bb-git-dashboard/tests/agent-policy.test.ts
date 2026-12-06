@@ -29,6 +29,21 @@ test("the new local actions are refused to an agent, even with write permission"
   for (const kind of ["stashList", "stashShow", "branchCleanup"]) assert.equal(agentAllows({kind} as GitAction, "read"), true, kind);
 });
 
+test("reset in every mode and the reflog undo are the owner's; the reflog and the reset preview are readable", () => {
+  for (const mode of ["soft", "mixed", "hard", "keep"]) {
+    for (const permission of ["none", "read", "write"] as const) {
+      assert.equal(agentAllows({ kind: "reset", mode } as GitAction, permission), false, "reset " + mode + " with " + permission);
+      assert.equal(agentAllows({ kind: "resetPreview", mode } as GitAction, permission), permission !== "none", "resetPreview " + mode + " with " + permission);
+    }
+  }
+  for (const permission of ["none", "read", "write"] as const) {
+    assert.equal(agentAllows({ kind: "reflogUndo" } as GitAction, permission), false, "reflogUndo with " + permission);
+    assert.equal(agentAllows({ kind: "reflog" } as GitAction, permission), permission !== "none", "reflog with " + permission);
+  }
+  // The older undo of a finished merge or rebase stays the owner's too.
+  assert.equal(agentAllows({ kind: "undo" } as GitAction, "write"), false);
+});
+
 test("an agent may ask to open a pull request as a draft, never with reviewers", async () => {
   const { agentPullAllows } = await import("../src/core/agent-policy.ts");
   const create = { kind: "create" as const, head: "topic", base: "main", expected: "a".repeat(40), title: "T", body: "" };
@@ -51,4 +66,25 @@ test("an agent may use every watch action with read or write permission and none
     assert.equal(agentWatchAllows(action, "write"), true, action);
   }
   assert.equal(agentWatchAllows("merge" as never, "write"), false);
+});
+
+test("an agent may read a file's history and blame with read or write permission, never without; neither writes", () => {
+  for (const kind of ["fileHistory", "fileBlame"]) {
+    assert.equal(reads.has(kind as GitAction["kind"]), true, kind);
+    for (const permission of ["none", "read", "write"] as const) {
+      assert.equal(agentAllows({kind} as GitAction, permission), permission !== "none", kind + " with " + permission);
+    }
+  }
+});
+
+test("the file reads take a plain path and HEAD or a full hash, nothing else", () => {
+  const hash = "a".repeat(40);
+  assert.equal(gitAction.safeParse({kind: "fileHistory", path: "dir/a b.txt"}).success, true);
+  assert.equal(gitAction.safeParse({kind: "fileHistory", path: "a.txt", revision: hash, offset: 10_000, limit: 100}).success, true);
+  assert.equal(gitAction.safeParse({kind: "fileBlame", path: "a.txt", revision: "HEAD"}).success, true);
+  for (const bad of [{path: "../a"}, {path: "/a"}, {path: "a\nb"}, {path: "a.txt", revision: "main"}, {path: "a.txt", revision: "--all"},
+    {path: "a.txt", limit: 101}, {path: "a.txt", offset: 10_001}, {path: "a.txt", limit: 0}]) {
+    assert.equal(gitAction.safeParse({kind: "fileHistory", ...bad}).success, false, JSON.stringify(bad));
+  }
+  assert.equal(gitAction.safeParse({kind: "fileBlame", path: ".git/config"}).success, false);
 });

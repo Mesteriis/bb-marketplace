@@ -52,7 +52,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
   });
   const host = bb.hosts.experimental_client({contract:hostContract});
   const active = new Set<string>();
-  const previews = new Map<string, {value:Preview; snapshot?:{branch:string;head:string}; generation:number; actor:string; base?:string | null}>();
+  const previews = new Map<string, {value:Preview; snapshot?:{branch:string;head:string}; tag?:string; generation:number; actor:string; base?:string | null}>();
   let generation = 0;
   let connectionWrites = Promise.resolve();
   settings.onChange(() => { generation++; previews.clear(); });
@@ -231,6 +231,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
       const lines = [selected.kind + " · " + selected.origin + " · " + selected.label + " (" + selected.username + ")",repo.path + " · " + repo.clone];
       let base: string | null | undefined;
       let snapshot: {branch:string;head:string} | undefined;
+      let tag: string | undefined;
       // The machine by its name, as the owner knows it; the id only if BB no longer lists it.
       const machine = async (hostId:string) => (await Promise.resolve().then(() => bb.sdk.hosts.list()).catch(() => [])).find(row => row.id === hostId)?.name ?? hostId;
       if (action.kind === "clone") lines.push(await machine(action.hostId) + " · " + action.destination);
@@ -248,6 +249,17 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
           // A forced push says what it replaces: the confirmation is the owner's last look.
           if (action.lease) lines.push("Force with lease: replaces refs/heads/" + snapshot.branch + " on the server only while it is still at " + action.lease + ".");
         }
+      } else if (action.kind === "pushTag") {
+        const copy = await loadCopy(action.copyId);
+        if (!copy) throw new Error("NOT_FOUND");
+        if (repo.canPush === false) throw new Error("PROVIDER_DENIED");
+        const result = await host.call("git",{root:copy.root,identity:copy.identity,action:{kind:"tagPreview",name:action.name}},{hostId:copy.hostId}).catch(() => { throw new Error("HOST_UNAVAILABLE"); });
+        if (!result.ok) throw new Error(result.code);
+        // The tag is pushed as this very object; a tag that is gone or has moved since is refused at the push.
+        const shown = result.value.tagPreview;
+        if (!shown?.object) throw new Error("NOT_FOUND");
+        tag = shown.object;
+        lines.push(await machine(copy.hostId) + " · " + copy.root,"refs/tags/" + action.name + " @ " + tag + " → origin","Not forced: a tag the server has under this name stays as it is.");
       } else if (action.kind === "ciFile") {
         const copy = await loadCopy(action.copyId);
         if (!copy) throw new Error("NOT_FOUND");
@@ -284,7 +296,7 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
       for (const [id,record] of previews) if (Date.parse(record.value.expires) < Date.now()) previews.delete(id);
       if (previews.size >= 64) throw new Error("REPO_LIMIT");
       const value:Preview = {id:randomUUID(),account:selected,repo,action,lines,expires:new Date(Date.now()+ttl).toISOString()};
-      previews.set(value.id,{value,snapshot,generation,actor,base});
+      previews.set(value.id,{value,snapshot,tag,generation,actor,base});
       return value;
     }),
     publish: (id:string, actor="human") => run(async () => {
@@ -338,13 +350,15 @@ export function remoteService(bb: BbPluginApi, loadCopy: (id:string) => Promise<
           } else {
             const copy = await loadCopy(action.copyId);
             if (!copy) throw new Error("NOT_FOUND");
-            const exchange = action.kind === "fetch" ? {kind:"fetch" as const} : {
+            const exchange = action.kind === "fetch" ? {kind:"fetch" as const} : action.kind === "pushTag" ? {kind:"pushTag" as const,name:action.name,expected:record.tag!} : {
               kind:"push" as const, expected:record.snapshot!.head, branch:record.snapshot!.branch,
               ...(action.kind === "push" && action.lease ? {lease:action.lease} : {}),
             };
             const result = await host.call("exchangeHttps",{root:copy.root,identity:copy.identity,clone:repo.clone,username:latest.selected.username,action:exchange},{hostId:copy.hostId});
             if (!result.ok) throw new Error(result.code);
-            outcome = {...pending,status:"completed",copyId:copy.id};
+            // A tag the server already had as it is: nothing was sent, and the record says so.
+            const there = action.kind === "pushTag" && result.value.text === "TAG_PRESENT";
+            outcome = {...pending,status:"completed",copyId:copy.id,...(there ? {summary:[...pending.summary,"Already on the server, nothing sent."]} : {})};
           }
         } catch (error) {
           const known = failureFor(error,"OUTCOME_UNKNOWN");

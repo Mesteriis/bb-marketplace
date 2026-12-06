@@ -52,6 +52,12 @@
 .git-ws .git-history-file-head > .g-btn { margin-left: auto; }
 .git-ws .git-history-diff { max-height: 60vh; overflow: auto; }
 .git-ws .git-history-diff .git-review-row { font-size: 13px; line-height: 1.65; }
+.git-ws .git-file-history-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.git-ws .git-file-history-tabs [aria-selected="true"] { background: var(--accent); }
+.git-ws .git-file-history-rows { max-height: 32vh; overflow: auto; }
+.git-ws .git-file-blame { width: 100%; border-collapse: collapse; font-size: 13px; }
+.git-ws .git-file-blame th, .git-ws .git-file-blame td { text-align: start; padding: 3px 8px; vertical-align: top; }
+.git-ws .git-file-blame td:last-child { overflow-wrap: anywhere; }
 .git-ws .git-history-note { margin: 0; padding: 8px 24px; }
 @container (max-width: 820px) {
   .git-ws .git-history { grid-template-columns: 1fr; }

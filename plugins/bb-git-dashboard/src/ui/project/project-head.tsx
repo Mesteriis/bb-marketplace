@@ -7,6 +7,7 @@ import { Dialog } from "../system/dialog.tsx";
 import { Icon } from "../system/icon.tsx";
 import { AccountConfirm, CreatePullDialog, explain, prepareThroughAccount, type AccountSync } from "./account-sync.tsx";
 import { leaseFor } from "./push-lease.ts";
+import { PullDialog } from "./pull-dialog.tsx";
 import "./project.css";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
@@ -36,6 +37,7 @@ export function ProjectHead({copy, run, refresh, onChanged, onState, sync}: {cop
   const [push, setPush] = useState<{head: string; branch: string; origin: string | null; lease: string | null} | null>(null);
   const [account, setAccount] = useState<{title: string; preview: Preview} | null>(null);
   const [creating, setCreating] = useState(false);
+  const [pulling, setPulling] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeWarn, setNoticeWarn] = useState(false);
   // Create pull request shows only for a copy linked to an account repository.
@@ -108,10 +110,12 @@ export function ProjectHead({copy, run, refresh, onChanged, onState, sync}: {cop
       <button type="button" className="g-btn" disabled={pending || !state} onClick={() => void fetch()}>
         <Icon name="RotateCcw" small/>{t("pg.fetch")}</button>
       <button type="button" className="g-btn" disabled={pending || !state?.upstream} title={state?.upstream ? t("pg.pull-hint", {upstream: state.upstream}) : t("pg.no-pull")}
-        onClick={() => void act({kind: "fastForward"}).catch(() => {})}><Icon name="ArrowDown" small/>{t("pg.pull")}</button>
+        onClick={() => { setError(""); setNotice(""); setPulling(true); }}><Icon name="ArrowDown" small/>{t("pg.pull")}</button>
       <button type="button" className="g-btn pri" disabled={pending || !state?.head || !state.branch} onClick={() => void askPush()}>
         <Icon name="ArrowUp" small/>{t("pg.push")}{ahead ? " " + ahead : ""}</button>
     </div>
+    {pulling && state?.upstream && <PullDialog run={run} upstream={state.upstream} dirty={!!state.files?.length} onClose={() => setPulling(false)}
+      onDone={result => { setNoticeWarn(!!result.sequence); setNotice(t(result.sequence ? "pull.left-conflict" : "pull.done")); onChanged(); }}/>}
     {error && <p className="git-project-head-error g-bad" role="alert">{error}</p>}
     {notice && <p className={"git-project-head-error " + (noticeWarn ? "g-warn" : "g-good")} role="status">{notice}</p>}
     {creating && sync && state?.head && state.branch && <CreatePullDialog branch={state.branch} head={state.head} base={baseOf(state.upstream, state.branch)} sync={sync} onClose={() => setCreating(false)}
