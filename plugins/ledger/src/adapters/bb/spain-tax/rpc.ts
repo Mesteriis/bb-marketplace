@@ -29,5 +29,7 @@ export function registerSpainTax(bb: BbPluginApi, spainTax: SpainTax, resolveAct
     "spainTax.reconcile": ({ year }) => run(() => spainTax.reconcile(year)),
     "spainTax.previewFiling": input => run(() => spainTax.previewFiling(input)),
     "spainTax.recordFiling": input => run(actor => spainTax.recordFiling(actor, input)),
+    "spainTax.previewAmendment": input => run(() => spainTax.previewAmendment(input)),
+    "spainTax.recordAmendment": input => run(actor => spainTax.recordAmendment(actor, input)),
   });
 }

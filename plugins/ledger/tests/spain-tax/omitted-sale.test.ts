@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { boxesOf, omittedSale } from "./omitted-sale.ts";
 
 const note = (name: string, vat: string) => `Не вошло в поданную 303 за IV квартал 2026 — «${name}», счёт № 2 от 30.11.2026, база 250,00 €, IVA ${vat} €: `
-  + "подаётся autoliquidación rectificativa (complementaria) за тот период (ст. 122 LGT, ст. 89.Cinco LIVA), в 303 этого квартала не входит.";
+  + "подаётся autoliquidación rectificativa за тот период — та же 303 с отметкой rectificativa (Orden HAC/819/2024; ст. 120.3 и 122.2 LGT, ст. 74 bis RIVA — RD 117/2024), в 303 этого квартала не входит.";
 
 test("проверка 5, 3: счёт MacTower за ноябрь (испанский клиент, 250,00 €) импортирован после подачи 303 IV — в I не в casillas, отдельно, complementaria за IV", async t => {
   const { call } = await omittedSale(t, "ES");
@@ -18,7 +18,7 @@ test("проверка 5, 3: счёт MacTower за ноябрь (испанск
   assert.ok(first.issues.includes(note("Cliente Síntesis", "52,50")), first.issues.join("\n"));
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual([boxesOf(fourth, ["07", "09"]), fourth.resultMinor], [{ "07": "100000", "09": "21000" }, "21000"]);
-  assert.match(fourth.afterFiling.note, /Не вошло в декларацию — 1, база 250,00 €, IVA 52,50 €: подаётся autoliquidación rectificativa \(complementaria\) за этот период \(ст\. 122 LGT\) — в следующую 303 не переносится\./u);
+  assert.match(fourth.afterFiling.note, /Не вошло в декларацию — 1, база 250,00 €, IVA 52,50 €: подаётся autoliquidación rectificativa за этот период \(ст\. 120\.3 и 122\.2 LGT, ст\. 74 bis RIVA\) — в следующую 303 не переносится\./u);
   // Not a document of I's filing: the preview of 303 I does not offer it.
   const preview = await call("spainTax.previewFiling", { model: "303", year: 2027, quarter: 1, filedOn: null });
   assert.deepEqual([preview.included, preview.excluded, preview.choose], [[], [], []]);

@@ -321,7 +321,8 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...general === null ? [`Правила IVA ${year} года не заведены: итог не считается.`] : [],
     ...omitted.map(row => `Не вошло в поданную 303 за ${romanQuarter[row.late303!.quarter - 1]} квартал ${row.late303!.year} — «${row.title}», `
       + `счёт № ${row.reference ?? row.id} от ${dayText(row.late303!.date)}, база ${euro(row.baseMinor)}, IVA ${euro(row.outputMinor)}: подаётся autoliquidación `
-      + "rectificativa (complementaria) за тот период (ст. 122 LGT, ст. 89.Cinco LIVA), в 303 этого квартала не входит."),
+      + "rectificativa за тот период — та же 303 с отметкой rectificativa (Orden HAC/819/2024; ст. 120.3 и 122.2 LGT, ст. 74 bis RIVA — RD 117/2024), "
+      + "в 303 этого квартала не входит."),
   ];
   let dueOn: string | null = null;
   try {

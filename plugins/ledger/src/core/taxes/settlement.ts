@@ -95,8 +95,14 @@ export function settleTaxObligations(input: {
   // (a) The archive, payments in order of day and id; the 100 of a year is one obligation.
   const archive = [...input.archive].sort((a, b) => a.paidOn.localeCompare(b.paidOn) || a.id.localeCompare(b.id));
   const debitsByKey = new Map(bank.map(row => [debitKey(row), row]));
+  // A period may have more than one obligation of its model (its 303 and a rectificativa of it, review 6 of the K1 audit):
+  // the payment pays the one with exactly its amount left, else the first with something left, else the first.
+  const ownOf = (payment: ArchiveTaxPayment) => {
+    const same = obligations.filter(row => row.model === payment.model && row.year === payment.year && (row.model === "100" || row.quarter === payment.quarter));
+    return same.find(row => left(row) === BigInt(payment.minor)) ?? same.find(row => left(row) > 0n) ?? same[0];
+  };
   for (const payment of archive) {
-    const own = obligations.find(row => row.model === payment.model && row.year === payment.year && (row.model === "100" || row.quarter === payment.quarter));
+    const own = ownOf(payment);
     if (own && left(own) > 0n) pay(own, { kind: "archive", id: payment.id, date: payment.paidOn }, BigInt(payment.minor));
     if (payment.bank) {
       const twin = debitsByKey.get(debitKey({ account: payment.bank.account, id: payment.bank.operationId }));

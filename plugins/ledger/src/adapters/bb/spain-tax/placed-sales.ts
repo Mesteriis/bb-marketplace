@@ -6,7 +6,7 @@ import { place, quarterOf, type Compositions, type Provisional } from "../../../
 import type { VatSale } from "../../../core/spain-tax/quarter.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
-import { openFiledPeriods, type FiledPeriod } from "./filed-periods.ts";
+import { openFiledPeriods, type FiledAmendment, type FiledPeriod } from "./filed-periods.ts";
 
 export type Model = "303" | "349";
 export const rowKey = (row: Pick<VatRow, "kind" | "id">) => `${row.kind}:${row.id}`;
@@ -20,7 +20,9 @@ export type Filing = { model: Model; year: number; quarter: number; documents: R
   /** Written when the declaration entered the archive, the filing not recorded (review 4): what it lacks is held. */
   provisional: boolean;
   /** 303: the quarter as filed; 349: its form. */
-  view: VatQuarterView | VatQuarterView["form349"] };
+  view: VatQuarterView | VatQuarterView["form349"];
+  /** Rectificativas (complementarias) recorded filed for the period (review 6): their documents are in `documents` too. */
+  amendments?: readonly FiledAmendment[] };
 
 /**
  * Every filed period of 303 and 349. A filing the owner recorded carries its list. A 303 fixed before (when its
@@ -46,7 +48,13 @@ export function filings(db: ImportDatabase, extra: readonly Filing[] = []): Fili
       view: record.value as VatQuarterView["form349"],
       documents: new Set(record.documents ?? []) });
   }
-  return [...result.filter(row => !extra.some(other => other.model === row.model && other.year === row.year && other.quarter === row.quarter)), ...extra];
+  // The composition after a rectificativa: the filing's list and the documents of every rectificativa recorded for it.
+  const amendments = periods.amendments();
+  const withAmendments = result.map(row => {
+    const own = amendments.filter(item => item.model === row.model && item.year === row.year && item.quarter === row.quarter);
+    return own.length ? { ...row, amendments: own, documents: new Set([...row.documents, ...own.flatMap(item => item.documents)]) } : row;
+  });
+  return [...withAmendments.filter(row => !extra.some(other => other.model === row.model && other.year === row.year && other.quarter === row.quarter)), ...extra];
 }
 
 /** The lists of each model, and which periods' lists are provisional. */

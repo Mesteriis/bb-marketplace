@@ -158,6 +158,48 @@ test("налоги Испании: 303 III в архиве без записан
   assert.deepEqual(errors, []);
 });
 
+test("налоги Испании: счёт, не вошедший в поданную 303 IV, — обязательство rectificativa в бюджете «Обзора», запись «rectificativa подана» с экрана", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-25T10:00:00Z") });
+  const host = await setup(t);
+  const token = await host.unlock();
+  const call = (method, input = {}) => host.rpc(method, { token, ...input });
+  const db = host.bb.storage.database();
+  await call("registry.add", { kind: "business", id: "biz", name: "Синтетическое дело" });
+  await call("registry.add", { kind: "client", id: "cl", businessId: "biz", name: "Cliente Síntesis", country: "ES", taxKind: "es_business", taxId: "B00000000" });
+  await call("registry.add", { kind: "contract", id: "ct", clientId: "cl", reference: "C-1", importedArchive: "arch" });
+  const sale = (number, minor) => db.prepare("INSERT INTO imported_invoices VALUES ('arch', 2026, ?, '2026-11', 'EUR', ?, x'00', 'h', x'00', 'p')").run(number, minor);
+  sale(1, "100000");
+  const filing = { model: "303", year: 2026, quarter: 4, filedOn: "2027-01-20" };
+  const preview = await call("spainTax.previewFiling", filing);
+  await call("spainTax.recordFiling", { ...filing, choices: {}, confirmation: preview.token });
+  sale(2, "25000");
+  await host.post("/owner/revoke", token);
+  const { page, body, go, errors } = await enter(t, host, "2027-01-25T10:00:00Z");
+  // «Обзор»: the budget of the month holds the rectificativa's quota.
+  const line = body.getByText(/autoliquidación rectificativa/u).first();
+  await line.waitFor();
+  // «Налоги» of «Обзор»: IV's 303 (210,00), I and the rectificativa's quota (52,50) in one line.
+  assert.match(await line.evaluate(node => node.parentElement?.innerText.replace(/\s+/gu, " ").trim()),
+    /IVA 303 · IV квартал 2026 — autoliquidación rectificativa: 52,50 € · возможна надбавка за просрочку — ст\. 27 LGT, уточнить у бухгалтера 262,50 €$/u);
+  await go("Налоги Испании");
+  const screen = body.getByRole("region", { name: "Налоги Испании" });
+  await screen.getByRole("group", { name: "Квартал" }).getByText("1 квартал 2027", { exact: true }).waitFor();
+  const block = screen.getByRole("region", { name: "Исправление поданных деклараций" });
+  const row = block.getByRole("region", { name: "Rectificativa 303 за IV квартал 2026" });
+  await row.getByLabel("Дата подачи (на форме)", { exact: true }).fill("25.01.2027");
+  await row.getByLabel("Результат (casilla 71), €", { exact: true }).fill("52,50");
+  await row.getByRole("button", { name: "Показать документы", exact: true }).click();
+  const list = row.getByRole("list", { name: "Документы rectificativa 303 за IV квартал 2026" });
+  await list.waitFor();
+  assert.deepEqual(await list.locator("li").evaluateAll(items => items.map(item => item.innerText.replace(/\s+/gu, " ").trim())),
+    ["30.11.2026 · Cliente Síntesis: база 250,00 €, IVA 52,50 €"]);
+  if (process.env.LEDGER_SCREENSHOTS) await page.screenshot({ path: `${process.env.LEDGER_SCREENSHOTS}/rectificativa-desktop.png`, fullPage: true });
+  await row.getByRole("button", { name: "Записать: rectificativa подана", exact: true }).click();
+  // Recorded: the period's composition holds the document, nothing is left to file here.
+  await block.waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+});
+
 test("резервные копии: сбой ночной копии показывает причину словами", { timeout: 120_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T10:00:00Z") });
   const previous = process.env.LEDGER_GITHUB_BACKUP;

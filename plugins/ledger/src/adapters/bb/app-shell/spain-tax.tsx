@@ -66,5 +66,10 @@ function SpainTaxData({ call }: Pick<LedgerScreenProps, "call">) {
     recordFiling={async input => {
       await explained(call("spainTax.recordFiling", input));
       await refreshAll();
+    }}
+    previewAmendment={async input => schemas["spainTax.previewAmendment"].output.parse(await explained(call("spainTax.previewAmendment", input)))}
+    recordAmendment={async input => {
+      await explained(call("spainTax.recordAmendment", input));
+      await refreshAll();
     }} />;
 }
