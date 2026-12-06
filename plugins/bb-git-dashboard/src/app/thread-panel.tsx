@@ -87,6 +87,7 @@ function usePanelApis(client: Client) {
     setup: {
       get: async copyId => okValue(await client.call("setupGet", {copyId})),
       set: async (copyId, setup) => okValue(await client.call("setupSet", {copyId, setup})),
+      run: async (copyId, target, hash) => okValue(await client.call("setupRun", {copyId, target, hash})),
     },
     reviewCounts: async copyId => {
       const result = await client.call("reviewSummaries", {});

@@ -58,9 +58,10 @@ export function worktreeSetupService(deps: {kv: Kv; host: SetupHostCall}) {
 }
 export type WorktreeSetupService = ReturnType<typeof worktreeSetupService>;
 
-type Caller = {experimental_caller: {kind: string}};
-/** The interface's two calls; an agent, or anything that is not the app, is refused. */
-export function setupHandlers(service: WorktreeSetupService, copyOf: (copyId: string) => Copy | undefined | Promise<Copy | undefined>) {
+type Caller = {experimental_caller: {kind: string}; experimental_signal?: AbortSignal};
+/** The interface's three calls; an agent, or anything that is not the app, is refused. `created` checks a folder against the copy as a linked worktree of it. */
+export function setupHandlers(service: WorktreeSetupService, copyOf: (copyId: string) => Copy | undefined | Promise<Copy | undefined>,
+  created: (copy: Copy, signal?: AbortSignal) => (destination: string) => Promise<string | null>) {
   return {
     setupGet: async ({copyId}: {copyId: string}, context: Caller) => {
       if (context.experimental_caller.kind !== "client") return failureFor(undefined, "ACCESS_DENIED");
@@ -73,11 +74,27 @@ export function setupHandlers(service: WorktreeSetupService, copyOf: (copyId: st
       if (!copy) return failureFor(undefined, "NOT_FOUND");
       try { return {ok: true as const, hash: await service.set(copy, setup)}; } catch (error) { return failureFor(error, "INVALID_INPUT"); }
     },
+    /**
+     * The owner prepares a worktree that already exists (an agent's, say), by hand, with the same gate: the files come from the copy the
+     * owner has open (`copyId`), the commands run in `target`, and only the exact setup the dialog showed (`hash`) runs.
+     */
+    setupRun: async ({copyId, target, hash}: {copyId: string; target: string; hash: string}, context: Caller) => {
+      if (context.experimental_caller.kind !== "client") return failureFor(undefined, "ACCESS_DENIED");
+      const signal = context.experimental_signal;
+      const copy = await copyOf(copyId);
+      if (!copy) return failureFor(undefined, "NOT_FOUND");
+      const current = await service.get(copy);
+      if (!current.setup.enabled) return failureFor(undefined, "SETUP_OFF");
+      if (current.hash !== hash) return failureFor(undefined, "SETUP_CHANGED");
+      const ran = await setupForNewWorktree(service, created(copy, signal), copy, target, hash, signal);
+      if (ran.kind === "ran") return {ok: true as const, report: ran.report};
+      return failureFor(undefined, ran.kind === "error" ? ran.code : ran.kind === "none" ? "SETUP_OFF" : "SETUP_CHANGED");
+    },
   };
 }
 
 /**
- * After the interface made a worktree: the setup of the new folder if the owner switched it on and confirmed it. `created` returns the
+ * After the interface made a worktree, or when the owner prepares one that exists: the setup of the new folder if the owner switched it on and confirmed it. `created` returns the
  * folder's verified root when it is a new linked worktree of `copy`, else null. An existing worktree (the branch was taken) never gets here.
  */
 export async function setupForNewWorktree(service: WorktreeSetupService, created: (destination: string) => Promise<string | null>,

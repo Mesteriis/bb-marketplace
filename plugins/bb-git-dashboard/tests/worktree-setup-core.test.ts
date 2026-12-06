@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatCommand, parseCommandLine, agentReport, argvProblem, confirmationLines, copyPathProblem, defaultSetup, ownerReport, sanitizeTail, setupConfig, setupLimits, setupIsEmpty,
+import { carryTimeouts, formatCommand, parseCommandLine, agentReport, argvProblem, confirmationLines, copyPathProblem, defaultSetup, ownerReport, sanitizeTail, setupConfig, setupLimits, setupIsEmpty,
   type SetupReport } from "../src/core/worktree-setup/model.ts";
 
 test("setup is off by default, with nothing to copy or run, stopping on the first failure", () => {
@@ -86,4 +86,20 @@ test("a formatted command line parses back to the same argv", () => {
   for (const argv of [["npm", "ci"], ["echo", "a b", 'q"uote', "back\\slash", "$(x)", "a;b"], ["./scripts/setup.sh", "--name=x y"]]) {
     assert.deepEqual(parseCommandLine(formatCommand(argv)), argv);
   }
+});
+
+test("the confirmation shows direction and format characters as code points, in an argument and in a path", () => {
+  const lines = confirmationLines({enabled: true, copy: ["a‮b.env"], onFailure: "stop", commands: [{argv: ["echo", "x​y⁦z", "ok"]}]});
+  assert.deepEqual(lines, ["copy: aU+202Eb.env", "run: echo \"xU+200ByU+2066z\" ok", "on failure: stop"]);
+  assert.equal(lines.join("").includes("‮"), false);
+});
+
+test("a timeout stays with the identical command, not with the line number", () => {
+  const before = [{argv: ["a"], timeoutMs: 1000}, {argv: ["b"], timeoutMs: 2000}, {argv: ["c"]}];
+  // The first line deleted: b keeps 2000 and c keeps none.
+  assert.deepEqual(carryTimeouts(before, [["b"], ["c"]]), [{argv: ["b"], timeoutMs: 2000}, {argv: ["c"]}]);
+  // A line inserted at the top: nobody inherits its neighbour's timeout.
+  assert.deepEqual(carryTimeouts(before, [["new"], ["a"], ["b"]]), [{argv: ["new"]}, {argv: ["a"], timeoutMs: 1000}, {argv: ["b"], timeoutMs: 2000}]);
+  // An edited command is a new command.
+  assert.deepEqual(carryTimeouts(before, [["a", "--x"]]), [{argv: ["a", "--x"]}]);
 });

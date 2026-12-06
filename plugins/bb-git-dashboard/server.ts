@@ -233,7 +233,7 @@ export default function plugin(bb: BbPluginApi) {
     ...historyHandlers(bb, linkedCopy),
     ...interfaceHandlers(bb, settingsWriters),
     ...settingsHandlers(settingsWriters),
-    ...setupHandlers(worktreeSetup, linkedCopy),
+    ...setupHandlers(worktreeSetup, linkedCopy, createdWorktree),
     ...inboxHandlers(bb, {accounts: remote.accountList, credential: remote.credential}, settingsWriters),
     ...catalogHandlers(bb, {rules: catalog.rules, accounts: remote.accountList, repositories: remote.repositories, pulls: remote.pulls}),
     ...reviewHandlers(bb, {credential: remote.credential, mirror: codeReview.service}),
@@ -535,7 +535,7 @@ export default function plugin(bb: BbPluginApi) {
   })));
 
   registerCodeReviewTools(bb, codeReview.service, codeReview.runs);
-  registerAgentWork(bb,threadContext,saveCopy,worktreeSetup);
+  registerAgentWork(bb,threadContext,saveCopy);
   const prWatcher = createPrWatcher({
     kv, threads: bbWatchThreads(bb), read: forgeWatchRead({credential: remote.credential}), now: Date.now, newId: randomUUID,
     log: message => bb.log.warn(message),

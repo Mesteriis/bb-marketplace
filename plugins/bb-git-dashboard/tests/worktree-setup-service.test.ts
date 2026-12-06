@@ -119,7 +119,7 @@ test("a host failure is reported as an error with a code, never thrown into the 
 
 test("only the owner's interface reads or writes the setting: an agent is refused", async () => {
   const h = harness();
-  const handlers = setupHandlers(h.service, id => id === "ca" ? copy("a") : undefined);
+  const handlers = setupHandlers(h.service, id => id === "ca" ? copy("a") : undefined, () => async destination => destination);
   const value = h.on();
   assert.equal((await handlers.setupSet({copyId: "ca", setup: value}, agent)).ok, false);
   assert.equal((await handlers.setupGet({copyId: "ca"}, agent)).ok, false);
@@ -165,4 +165,31 @@ test("the git answer carries the setup's outcome, and the journal keeps one word
   assert.deepEqual(withSetup(value, {kind: "ran", report: done}), {value: {root: "/r", setup: done}, state: "done"});
   assert.deepEqual(withSetup(value, {kind: "not-confirmed"}), {value: {root: "/r", setupSkipped: "not-confirmed"}, state: "not-confirmed"});
   assert.deepEqual(withSetup(value, {kind: "error", code: "X"}), {value: {root: "/r", setupSkipped: "error"}, state: "error"});
+});
+
+test("the owner prepares an existing worktree by hand: the same gate, the copy the owner has open as the source", async () => {
+  const h = harness();
+  const created = async (destination: string) => destination === "/r/wt" ? destination : null;
+  const handlers = setupHandlers(h.service, id => id === "ca" ? copy("a") : undefined, () => created);
+  await h.service.set(copy("a"), h.on());
+  const hash = (await h.service.get(copy("a"))).hash;
+  // An agent cannot.
+  assert.equal((await handlers.setupRun({copyId: "ca", target: "/r/wt", hash}, agent)).ok, false);
+  assert.equal(h.calls.length, 0);
+  // A hash the owner did not see, an unknown copy and a folder that is not a linked worktree of it.
+  const stale = await handlers.setupRun({copyId: "ca", target: "/r/wt", hash: "0".repeat(64)}, owner);
+  assert.deepEqual([stale.ok, !stale.ok && stale.code], [false, "SETUP_CHANGED"]);
+  assert.equal((await handlers.setupRun({copyId: "missing", target: "/r/wt", hash}, owner)).ok, false);
+  const stranger = await handlers.setupRun({copyId: "ca", target: "/elsewhere", hash}, owner);
+  assert.deepEqual([stranger.ok, !stranger.ok && stranger.code], [false, "INVALID_WORKTREE"]);
+  assert.equal(h.calls.length, 0);
+  // The owner, with the hash of what the dialog showed: it runs, from the open copy into that worktree.
+  const ok = await handlers.setupRun({copyId: "ca", target: "/r/wt", hash}, owner);
+  assert.equal(ok.ok, true);
+  assert.deepEqual([h.calls[0]!.root, h.calls[0]!.target], ["/r/a", "/r/wt"]);
+  // A setting that is off runs nothing.
+  await h.service.set(copy("a"), {...h.on(), enabled: false});
+  const off = await handlers.setupRun({copyId: "ca", target: "/r/wt", hash: (await h.service.get(copy("a"))).hash}, owner);
+  assert.deepEqual([off.ok, !off.ok && off.code], [false, "SETUP_OFF"]);
+  assert.equal(h.calls.length, 1);
 });

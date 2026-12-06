@@ -91,13 +91,25 @@ export function parseCommandLine(line: string): string[] | null {
   if (current !== null) argv.push(current);
   return argv;
 }
-/** What the owner confirms: every path and every command as written, one argument at a time. */
+/** Text of the owner's own list as the dialog may show it: control, format and direction characters as their code point, so none hides or reorders anything. */
+export const visibleText = (text: string) =>
+  text.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, char => "U+" + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0"));
+
+/** What the owner confirms: every path and every command as written, one argument at a time, made visible. */
 export function confirmationLines(setup: SetupConfig): string[] {
   return [
-    ...setup.copy.map(path => "copy: " + path),
-    ...setup.commands.map(item => "run: " + formatCommand(item.argv) + (item.timeoutMs ? " (" + item.timeoutMs / 1000 + " s)" : "")),
+    ...setup.copy.map(path => "copy: " + visibleText(path)),
+    ...setup.commands.map(item => "run: " + visibleText(formatCommand(item.argv)) + (item.timeoutMs ? " (" + item.timeoutMs / 1000 + " s)" : "")),
     "on failure: " + setup.onFailure,
   ];
+}
+
+/** The commands as the owner's lines now stand, each keeping the timeout of the identical command before (the dialog cannot set one): by content, never by line number. */
+export function carryTimeouts(previous: readonly SetupCommand[], argvs: readonly (readonly string[])[]): SetupCommand[] {
+  return argvs.map(argv => {
+    const same = previous.find(item => item.argv.length === argv.length && item.argv.every((arg, index) => arg === argv[index]));
+    return {argv: [...argv], ...(same?.timeoutMs ? {timeoutMs: same.timeoutMs} : {})};
+  });
 }
 
 /** Output of a command as a person may read it: no escapes, controls or direction characters; lines and tabs stay. */
