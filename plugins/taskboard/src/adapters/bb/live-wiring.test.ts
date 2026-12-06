@@ -5,9 +5,10 @@ import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import {
-  applyTransition, createBoard, createConnection, createTask, moveTask, performApprovedTransition, postApprovedComment, postApprovedWorklog,
+  applyTransition, completeRun, takeIntoWork, createBoard, createConnection, createTask, moveTask, performApprovedTransition, postApprovedComment, postApprovedWorklog,
   prepareComment, prepareWorklog, proposeTransition, submitManualTimeEntry, worklogContentHash,
 } from "../../core/index.ts";
+import { createFakeProjects, createFakeRunSpawner } from "../../core/testing/fakes.ts";
 import { composeDeps } from "./compose.ts";
 import { generateVaultKey } from "./credential-store.ts";
 import { MIGRATIONS } from "./sqlite-store.ts";
@@ -115,5 +116,24 @@ describe("a status change", () => {
     postStatus = 400;
     await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps.transitionDeps)).rejects.toMatchObject({ kind: "invalid" });
     expect(journal()).toEqual([["jira_transition", "failed", "form"]]);
+  });
+});
+
+describe("a run's status changes", () => {
+  it("take into work and complete are sent and journaled with path panel_or_rpc", async () => {
+    const { deps, task, board, posts, journal } = service();
+    const columns = deps.store.listColumns(board.id);
+    // The host-facing parts (projects, spawner) are fakes; the rest, including the journal and fetch, is as composed.
+    const lifecycleDeps = { ...deps.lifecycleDeps, projects: createFakeProjects(), runSpawner: createFakeRunSpawner() };
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      sent.push({ method, url: String(input), body: String(init?.body ?? "") });
+      if (method === "POST") return new Response(null, { status: 204 });
+      return new Response(JSON.stringify({ transitions: [{ id: "11", name: "Start", to: { name: columns[1]!.name } }, { id: "31", name: "Finish", to: { name: columns[2]!.name } }] }));
+    }) as typeof fetch;
+    const run = await takeIntoWork({ taskId: task.id, projectId: "proj_1", startStatusId: columns[1]!.id, nextStatusId: columns[2]!.id }, lifecycleDeps);
+    await completeRun({ runId: run.id }, lifecycleDeps);
+    expect(posts().map((request) => request.body)).toEqual(['{"transition":{"id":"11"}}', '{"transition":{"id":"31"}}']);
+    expect(journal()).toEqual([["jira_transition", "submitted", "panel_or_rpc"], ["jira_transition", "submitted", "panel_or_rpc"]]);
   });
 });

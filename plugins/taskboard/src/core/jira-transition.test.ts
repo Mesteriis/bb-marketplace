@@ -127,6 +127,13 @@ describe("performApprovedTransition: only the approved transition goes out", () 
     await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toMatchObject({ kind: "network" });
   });
 
+  it.each([[401, "auth"], [403, "auth"], [404, "not_found"]])("Jira answering %i to the move is a refusal: failed, with its own error kind", async (status, kind) => {
+    const { deps, task, log } = setup({ postStatus: status });
+    const proposal = await proposeTransition({ taskId: task.id, transition: "31" }, deps);
+    await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toMatchObject({ kind });
+    expect(log.entries.map((entry) => entry.outcome)).toEqual(["failed"]);
+  });
+
   it("hashes the task, issue, transition and target", () => {
     expect(transitionContentHash("t1", "B-1", "31", "Done")).toBe(sha("t1", "B-1", "31", "Done"));
     expect(transitionContentHash("t1", "B-1", "31", "Done")).not.toBe(transitionContentHash("t1", "B-1", "31", "Closed"));

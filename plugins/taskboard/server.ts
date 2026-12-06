@@ -16,7 +16,6 @@ import { registerJiraReadTools } from "./src/adapters/bb/jira-read-tools.ts";
 // exposes the core over BB RPC. Credentials (API token / PAT) never leave
 // this process except as a one-way Authorization header to the configured
 // Jira origin; public connection records carry only a hasCredential flag.
-import { randomUUID } from "node:crypto";
 import {
   defineRpcContract,
   experimental_PluginRpcRefusal,
@@ -25,17 +24,16 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
-  createCredentialStore,
   generateVaultKey,
   isVaultKey,
 } from "./src/adapters/bb/credential-store.ts";
-import { createSqliteStore, MIGRATIONS } from "./src/adapters/bb/sqlite-store.ts";
+import { MIGRATIONS } from "./src/adapters/bb/sqlite-store.ts";
 import {
   listAssignedJiraProjects,
   listJiraComments,
   markCommentPosted,
   discardComment,
-  type CommentDeps,
+
   fetchJiraKanban,
   jiraKanbanClientFor,
   prepareWorklog,
@@ -78,23 +76,18 @@ import {
   type RunStatusDeps,
   type HumanStepDeps,
   type ThreadTaskDeps,
-  type WorklogDeps,
+
   takeIntoWork,
   recoverLifecycle,
   markTimeEntryResolved,
   retryTimeEntry,
   updateTimeEntry,
-  type BoardDeps,
-  type ConnectionDeps,
-  type LifecycleDeps,
-  type SyncDeps,
+
 } from "./src/core/index.ts";
-import { createProjectProvider, createRunSpawner, createThreadStatusReader, createThreadActivityProbe, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
+import { createThreadStatusReader } from "./src/adapters/bb/bb-lifecycle.ts";
 import { composeDeps } from "./src/adapters/bb/compose.ts";
 import { registerJiraCommentTools } from "./src/adapters/bb/jira-comment-tools.ts";
 import { registerJiraTransitionTools } from "./src/adapters/bb/jira-transition-tools.ts";
-import { createCommentDraftStore } from "./src/adapters/bb/comment-draft-store.ts";
-import { createLifecycleStore } from "./src/adapters/bb/lifecycle-store.ts";
 
 export const rpcContract = defineRpcContract(rpcSchemas);
 
@@ -118,7 +111,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   const db = bb.storage.database();
   bb.storage.migrate(db, MIGRATIONS);
-  const { store, credentials, clock, idgen, boardDeps, connectionDeps, writeLog, syncDeps, commentDeps, lifecycleDeps, worklogDeps, transitionDeps } = composeDeps(bb, db, vaultKey);
+  const { store, clock, idgen, boardDeps, connectionDeps, syncDeps, commentDeps, lifecycleDeps, worklogDeps, transitionDeps } = composeDeps(bb, db, vaultKey);
   const approvalLease = createThreadLease();
   const runStatusDeps: RunStatusDeps = { ...boardDeps, lifecycle: lifecycleDeps.lifecycle, threads: createThreadStatusReader(bb) };
   const feedDeps: FeedDeps = { ...boardDeps, state: createStateStore(db) };

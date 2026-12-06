@@ -43,9 +43,12 @@ export async function proposeTransition(input: { taskId: string; transition: str
   return { taskId: task.id, issueKey, title: task.title, fromStatus: from, transitionId: match.id, transitionName: match.name, toName: match.toName, hash: transitionContentHash(task.id, issueKey, match.id, match.toName) };
 }
 
-function failureState(error: unknown, requestSent: boolean): "failed" | "unknown" {
-  // After the request went out, only Jira's own refusal proves nothing happened; a later local error does not.
-  if (requestSent && !(error instanceof DomainError && error.kind === "invalid")) return "unknown";
+/** What Jira answered to the POST: "accepted" (2xx), "refused" (any other status), or nothing (undefined). */
+type PostAnswer = "accepted" | "refused" | undefined;
+
+function failureState(error: unknown, answer: PostAnswer): "failed" | "unknown" {
+  // Jira accepted the move, so any later error is local and says nothing about whether it happened.
+  if (answer === "accepted") return "unknown";
   if (error instanceof DomainError && (error.kind === "auth" || error.kind === "not_found" || error.kind === "invalid" || error.kind === "conflict")) return "failed";
   return "unknown";
 }
@@ -70,17 +73,25 @@ export async function performApprovedTransition(input: { taskId: string; transit
     record("mismatch", current.toName.length);
     throw new DomainError("invalid", "The approval does not match this transition");
   }
-  let requestSent = false;
-  const watched: SyncDeps = { ...deps, writeLog: undefined, fetchFn: (url, init) => { if ((init.method ?? "GET") === "POST") requestSent = true; return (deps.fetchFn ?? fetch)(url, init); } };
+  let answer: PostAnswer;
+  const watched: SyncDeps = {
+    ...deps,
+    writeLog: undefined,
+    fetchFn: async (url, init) => {
+      const response = await (deps.fetchFn ?? fetch)(url, init);
+      if ((init.method ?? "GET") === "POST") answer = response.ok ? "accepted" : "refused";
+      return response;
+    },
+  };
   try {
     const moved = await applyTransition(connectionId, issueKey, current.id, watched);
     record("submitted", current.toName.length);
     return moved;
   } catch (error) {
-    const state = failureState(error, requestSent);
+    const state = failureState(error, answer);
     record(state, current.toName.length);
-    // After the request left, a local error says nothing about Jira: tell the caller the move may have happened.
-    if (requestSent && state === "unknown" && !(error instanceof DomainError && error.kind === "network")) throw new DomainError("network", "Jira may have changed the status; check it before any retry");
+    // Jira accepted the move but a local step failed: tell the caller the move happened.
+    if (answer === "accepted") throw new DomainError("network", "Jira may have changed the status; check it before any retry");
     throw error;
   }
 }
