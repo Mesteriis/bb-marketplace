@@ -70,3 +70,7 @@ The owner can start AI runs from Review: an AI review, a summary, an explanation
 - An AI review run may answer every thread of its review, not only those sent to it, and later questions about the view arrive as new messages in its thread.
 - A run asked not to edit should not: the review lists every file that changed while it ran.
 - When the owner closes a run, its thread is archived and loses every right, those from threads sent to it included.
+
+### Background fetch and alerts
+
+The owner can switch on a background fetch of the attached copies and alerts for review requests, assignments, merges and closes. They are the owner's settings: no tool, action or command of yours turns them on, changes the interval or reads their status, and the fetch never changes a worktree or a local branch. Do not try to; if the owner asks for it, point to **Settings → Background fetch**.

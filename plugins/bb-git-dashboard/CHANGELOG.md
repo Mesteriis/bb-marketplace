@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.30.0 — 2026-12-06
+
+Background fetch and alerts for review requests, assignments, merges. Фоновый fetch и уведомления о ревью, назначениях, слиянии.
+
+- **Background fetch, off by default.** **Settings → Background fetch** fetches the attached copies in the projects folder every 5–240 minutes (15 by default), one at a time, through the same path as the Fetch button; it never changes the working tree or a local branch. A copy that falls behind its upstream sends one notice (`<project>: branch <name> is N behind its upstream`), not at the first read after a start, not for a detached HEAD or a branch without an upstream, not again until it falls further behind. The settings page shows the last fetch and the number of errors. Фоновый fetch прикреплённых копий, выключен по умолчанию: меняет только удалённые ветки; отставшая от upstream ветка присылает одно уведомление.
+- **Load rules.** No second cycle while one runs; a cycle stops after 10 minutes; copies of one repository are fetched once; a failing copy waits 2×, 4×, … the interval, up to 6 hours; a copy whose index is busy is skipped quietly; a stopped service ends the cycle at once. Only the owner can switch it on or change the interval: an agent has no tool or action for it. Правила нагрузки: один цикл за раз, потолок 10 минут, одна загрузка на репозиторий, растущая пауза после сбоя, занятый индекс пропускается.
+- **More My PRs alerts, off by default** (`inboxNotifyPeople`): review requested, assigned to you, merged, closed, each once per pull request and event, from the lists the inbox tabs already read (four more list reads per check; no other request). All four forges give them, except Azure DevOps assignments (it has reviewers, not assignees). Texts in Russian and English. Дополнительные уведомления: запрошено ревью, назначение, слияние, закрытие.
+- Tested on real Git and a local bare repository, with fake forges and clocks: 29 new tests. Mutations that each fail a test: on by default, no baseline, no growth rule, no de-duplication of alerts, no baseline for alerts, a second cycle while one runs, no pause after a failure, no cleaning of names, a settings write open to an agent, an open status call.
+- Not done: mentions (they need a separate search); telling who merged or closed (a pull request you merge yourself also alerts); pausing when no panel tab is open (the server cannot see tabs). Not checked: the interface in a browser; live forges; the real Keychain path of an HTTPS fetch. Не сделано: упоминания; кто слил или закрыл; пауза без вкладок.
+
 ## 0.29.0 — 2026-12-06
 
 Preparing a new worktree. Подготовка нового worktree.
