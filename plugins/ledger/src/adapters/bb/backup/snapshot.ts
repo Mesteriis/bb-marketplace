@@ -24,7 +24,6 @@ import { closedYearsTables, verifyClosedYearRows } from "../irpf/closed-years.ts
 import { filedPeriodsTables, verifyFiledPeriodRows } from "../spain-tax/filed-periods.ts";
 import { journalFieldsTables, redactJournals } from "../registry/journal-privacy.ts";
 import { taxLinksTables, verifyTaxLinkRows } from "../taxes/links.ts";
-import { expenseMovesTables, verifyExpenseMoveRows } from "../spain-tax/expense-moves.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
 import { invoiceNumberingTables, invoicePartiesTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
 import { fixMissingParties } from "../invoices/parties.ts";
@@ -89,9 +88,7 @@ const beforeK1 = [...beforeTaxLinks, ...taxLinksTables] as const;
 // «Учётное ядро» K1 (manual invoices, payments over invoices, the settlements register), K1b (series codes, documents
 // at an invoice) and the parties fixed for invoices not issued by the new path came on their branch, merged after the
 // installed version's audit fixes (b38d3f11): a copy of that branch's c78f004f is restored by column names (history.ts).
-const beforeExpenseMoves = [...beforeK1, ...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables] as const;
-// The log of expenses moved between projects (the pin of an invoice to its filed 303 follows it) came after K1 (2e388b8d).
-const tables = [...beforeExpenseMoves, ...expenseMovesTables] as const;
+const tables = [...beforeK1, ...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -135,7 +132,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeExpenseMoves, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -219,7 +216,6 @@ function verify(db: ImportDatabase) {
   verifyClosedYearRows(db);
   verifyFiledPeriodRows(db);
   verifyTaxLinkRows(db);
-  verifyExpenseMoveRows(db);
   verifyRadarRows(db);
   verifyInvoiceRows(db);
   verifySettlementRows(db);
@@ -349,7 +345,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           goalTables.some(table => table === row.tbl_name) || familyTables.some(table => table === row.tbl_name) ||
           radarTables.some(table => table === row.tbl_name) || closedYearsTables.some(table => table === row.tbl_name) ||
           filedPeriodsTables.some(table => table === row.tbl_name) || journalFieldsTables.some(table => table === row.tbl_name) ||
-          taxLinksTables.some(table => table === row.tbl_name) || expenseMovesTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
+          taxLinksTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
           invoiceNumberingTables.some(table => table === row.tbl_name) || invoicePartiesTables.some(table => table === row.tbl_name) ||
           settlementTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),

@@ -62,79 +62,10 @@ type Input = {
   residence?: readonly TaxResidence[];
   /** The start of the activity (alta): quarters before it carry nothing. */
   activityFrom?: string | null;
-  /** Invoices the filed 303 took in (`claimedInvoices`): each stays in its filed quarter. */
-  claimed?: ReadonlyMap<string, ClaimedQuarter>;
-  /** Listed invoices whose id several expenses have: the others are counted, never silently (review 3, finding 1). */
-  unidentified?: readonly UnknownClaim[];
 };
 
 /** What the purchase rows read: invoices, debits and the owner's word on them. */
 type Purchases = Pick<Input, "expenses" | "debits" | "decisions" | "invoices">;
-/** A filed quarter that an invoice entered (by `invoiceId`): its IVA is deducted there once and nowhere else. */
-/** What one filed quarter claimed for an invoice: its deduction and the base of that deduction. */
-export type ClaimedPart = { year: number; quarter: number; deductibleMinor: string; baseMinor: string };
-export type ClaimedQuarter = { year: number; quarter: number;
-  /** Filed with a deduction; `false` — taken in with none (a share of 0 %, no invoice, no rate). */
-  deducted?: boolean;
-  /** What each filed quarter claimed for it, its home quarter first; absent — not known (nothing is capped). */
-  parts?: readonly ClaimedPart[];
-  /** Where the rest of its deduction counts: the first quarter after its home not filed, within four years; `null` — the
-   *  four years have passed (art. 99.Tres LIVA). */
-  restIn?: { year: number; quarter: number } | null;
-  /** The composition is the owner's record of the filed form; `false` — provisional, fixed at an update or differing from
-   *  the result entered: what the form held is not known. */
-  certain?: boolean };
-
-/** How the note of an invoice pinned to a filed 303 begins (it is the row note's last sentence): the owner's record of the
- *  form, or a composition Ledger fixed (what the form held not known). */
-export const filedMarks = ["В поданной 303 за ", "В зафиксированном составе 303 за "] as const;
-/** Where the note of a pinned invoice begins in a row note; `-1` — none. */
-export const filedNoteAt = (note: string | null) => note === null ? -1 : Math.max(...filedMarks.map(mark => note.indexOf(mark)));
-
-/** A listed invoice of a filed 303 no expense identifies for sure (`several` — more than one has its id). */
-export type UnknownClaim = { id: string; year: number; quarter: number; several: boolean };
-
-/** A move of an expense to another project (`invoiceId` keys before and after) and when it happened. */
-export type ExpenseMove = { from: string; to: string; at: string };
-
-/**
- * The invoices each filed 303 took in, keyed by where each expense is now: a fixed quarter names its invoices by the key
- * they had when it was fixed (`at`), and the expense's moves after that carry the pin with it (review 2 of the second
- * queue, finding 1). The first filed quarter wins.
- */
-export function claimedInvoices(filed: readonly (Pick<VatQuarterView, "year" | "quarter" | "rows"> & { at?: string; certain?: boolean })[],
-  moves: readonly ExpenseMove[] = []): Map<string, ClaimedQuarter> {
-  const ordered = [...moves].sort((a, b) => a.at.localeCompare(b.at));
-  const now = (key: string, since: string) => ordered.reduce((current, move) => move.at >= since && move.from === current ? move.to : current, key);
-  const index = (row: { year: number; quarter: number }) => row.year * 4 + row.quarter - 1;
-  const filedAt = new Set(filed.map(index));
-  const result = new Map<string, ClaimedQuarter & { parts: ClaimedPart[] }>();
-  for (const view of [...filed].sort((a, b) => a.year - b.year || a.quarter - b.quarter)) {
-    for (const row of view.rows) {
-      if (row.kind !== "purchase" || !row.expense) continue;
-      const key = now(invoiceId(row.expense), view.at ?? "");
-      const part = { year: view.year, quarter: view.quarter, deductibleMinor: row.deductibleMinor, baseMinor: row.baseMinor };
-      const own = result.get(key);
-      if (own) {
-        // A later filed quarter holding the rest of its deduction.
-        if (!own.parts.some(item => index(item) === index(part))) own.parts.push(part);
-        continue;
-      }
-      result.set(key, { year: view.year, quarter: view.quarter, deducted: BigInt(row.deductibleMinor) !== 0n, parts: [part], certain: view.certain ?? true });
-    }
-  }
-  // Art. 99.Tres LIVA (https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740, consolidated 25.11.2026): the right «solo
-  // podrá ejercitarse en la declaración-liquidación relativa al período de liquidación en que su titular haya soportado las
-  // cuotas deducibles o en las de los sucesivos, siempre que no hubiera transcurrido el plazo de cuatro años, contados a
-  // partir del nacimiento del mencionado derecho». The rest of a deduction goes to the first quarter after the home one no
-  // filing holds, if four years have not passed; which later period — the owner's choice with the accountant.
-  for (const own of result.values()) {
-    let at = index(own) + 1;
-    while (filedAt.has(at)) at++;
-    own.restIn = at - index(own) <= 16 ? { year: Math.floor(at / 4), quarter: at % 4 + 1 } : null;
-  }
-  return result;
-}
 
 const rate = 21n;
 /** 21 % of a base in cents, half a cent away from zero (a refund's quota is negative). */
@@ -235,6 +166,7 @@ function inEuro(minor: string, rate: string) {
   const scale = 10n ** BigInt(fraction.length);
   return ((BigInt(minor) * BigInt(whole + fraction) * 2n + scale) / (2n * scale)).toString();
 }
+export const receivedNote = (day: string) => `Дата получения ${dayText(day)} отличается от даты счёта: по ст. 99.Tres–Cuatro LIVA вычет возможен с квартала получения и в последующих четырёх годах — Ledger этого пока не считает, ждёт бухгалтера.`;
 const fxNote = (fx: NonNullable<VatExpense["fx"]>) => `База в EUR по курсу ${fx.rate} на ${dayText(fx.on)} (${fx.source}; ст. 79.Once LIVA).`;
 
 function expenseRow(expense: VatExpense, input: Purchases, known: ReadonlyMap<string, KnownSupplier>): VatRow {
@@ -249,8 +181,13 @@ function expenseRow(expense: VatExpense, input: Purchases, known: ReadonlyMap<st
   }
   const vat = expense.currency === "EUR" ? expense.vat
     : expense.vat?.businessPercent !== undefined ? { baseMinor: "0", rate: "0", vatMinor: "0", businessPercent: expense.vat.businessPercent } : null;
-  const received = (row: VatRow): VatRow => vat?.receivedOn && row.treatment === "es_vat"
-    ? { ...row, note: [row.note, `Счёт получен ${dayText(vat.receivedOn)}: вычет с квартала получения (ст. 99.Cuatro LIVA).`].filter(Boolean).join(" ") } : row;
+  // Slice A (review 4 of the second queue): the deduction stays in the quarter of the invoice's date; a date of receipt that
+  // differs is a fact. Art. 99.Tres LIVA (https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740): the right «solo podrá
+  // ejercitarse en la declaración-liquidación relativa al período de liquidación en que su titular haya soportado las cuotas
+  // deducibles o en las de los sucesivos, siempre que no hubiera transcurrido el plazo de cuatro años»; 99.Cuatro: soportadas
+  // when the invoice is received. Ledger does not count that yet.
+  const received = (row: VatRow): VatRow => vat?.receivedOn && vat.receivedOn !== expense.date && row.treatment === "es_vat"
+    ? { ...row, note: [row.note, receivedNote(vat.receivedOn)].filter(Boolean).join(" ") } : row;
   const converted = (row: VatRow): VatRow => received(expense.currency !== "EUR" && (row.treatment === "eu_services" || row.treatment === "isp")
     ? { ...row, note: [row.note, expense.fx ? fxNote(expense.fx) : bankRate].filter(Boolean).join(" ") } : row);
   const decision = input.invoices.get(invoiceId(expense));
@@ -293,85 +230,10 @@ function knownSuppliers(input: Purchases) {
 
 /** The purchase rows of the days `inside` lets in: every Ledger invoice (not a tax) and every debit no invoice stands
  * behind, each by its regime. The IRPF deductions (slice B) read the same rows. */
-export function purchaseRows(input: Purchases, inside: (date: string) => boolean, byReceipt = false,
-  claimed: ReadonlyMap<string, ClaimedQuarter> = new Map()): VatRow[] {
+export function purchaseRows(input: Purchases, inside: (date: string) => boolean): VatRow[] {
   const known = knownSuppliers(input);
-  // For IVA a Spanish invoice received after its date is deducted from the quarter it was received in (art. 99.Cuatro LIVA);
-  // the IRPF deductions keep the invoice's own date.
-  const receipt = (row: VatExpense) => row.vat?.receivedOn && row.vat.receivedOn > row.date ? row.vat.receivedOn : row.date;
-  // An invoice a filed 303 took in stays in that quarter for IVA whatever its dates say now (art. 99.Tres–Cuatro LIVA: the
-  // right is exercised once): a later date of receipt or of the invoice is a fact, a correction is the owner's complementaria.
-  const pin = (row: VatExpense) => claimed.get(invoiceId(row));
-  const day = (row: VatExpense) => {
-    const quarter = byReceipt ? pin(row) : undefined;
-    return quarter ? periodFor(quarter.year, quarter.quarter * 3, "quarterly").from : byReceipt ? receipt(row) : row.date;
-  };
-  const name = (row: { year: number; quarter: number }) => `${romanQuarter[row.quarter - 1]} квартал ${row.year}`;
-  const deductionBoxes = (vat: VatRow) => vat.boxes.filter(box => ["28", "29", "36", "37"].includes(box));
-  /** The deduction of a pinned invoice split over the filed quarters that claimed it and the rest. */
-  const split = (vat: VatRow, claim: ClaimedQuarter) => {
-    let left = BigInt(vat.deductibleMinor);
-    const parts = (claim.parts ?? []).map(part => {
-      const own = left < BigInt(part.deductibleMinor) ? left : BigInt(part.deductibleMinor);
-      left -= own > 0n ? own : 0n;
-      return { part, own: own > 0n ? own : 0n };
-    });
-    return { parts, rest: left };
-  };
-  // What the owner reads: the record of the form, or a composition Ledger fixed without knowing what the form held.
-  const head = (claim: ClaimedQuarter, part: ClaimedPart) => claim.certain === false
-    ? `${filedMarks[1]}${name(part)} вычет по этому счёту ${euro(part.deductibleMinor)} — сверьте с поданной формой`
-    : `${filedMarks[0]}${name(part)} по этому счёту заявлено ${euro(part.deductibleMinor)}`;
-  const correction = "поправка следующим периодом или complementaria — решение владельца";
-  const restText = (claim: ClaimedQuarter, rest: bigint) => claim.restIn === null
-    ? `остаток ${euro(rest.toString())} — четыре года (ст. 99.Tres LIVA) истекли, не учитывается`
-    : `остаток ${euro(rest.toString())} учтён в ${romanQuarter[claim.restIn!.quarter - 1]} квартале ${claim.restIn!.year} (ст. 99.Tres LIVA: в последующих периодах в течение четырёх лет — период вправе выбрать владелец с бухгалтером)`;
-  const pinned = (row: VatExpense, vat: VatRow): VatRow => {
-    const claim = pin(row);
-    if (!claim) return vat;
-    const home = claim.parts?.[0];
-    const period = periodFor(claim.year, claim.quarter * 3, "quarterly");
-    const moved = receipt(row) < period.from || receipt(row) > period.through;
-    // The note of the date of receipt says the deduction moved: not for this invoice.
-    const own = vat.note?.replace(/Счёт получен \S+: вычет с квартала получения \(ст\. 99\.Cuatro LIVA\)\.\s?/u, "").trim() || null;
-    if (!home) {
-      if (!moved) return vat;
-      return { ...vat, note: [own, `${filedMarks[0]}${name(claim)}: дата получения — сведение; ${correction}.`].filter(Boolean).join(" ") };
-    }
-    const live = BigInt(vat.deductibleMinor);
-    const { parts, rest } = split(vat, claim);
-    const kept = parts[0].own;
-    const capped = live > BigInt(home.deductibleMinor);
-    const counted: VatRow = capped ? { ...vat, deductibleMinor: kept.toString(),
-      ...vat.treatment === "es_vat" ? { baseMinor: home.baseMinor } : {} } : vat;
-    const fact = moved ? `${row.vat?.receivedOn ? `дата получения ${dayText(row.vat.receivedOn)}` : `дата ${dayText(receipt(row))}`} — сведение` : null;
-    // Nothing to say where nothing changed and the date points nowhere else (no invoice, no rate, a share of 0 %): the row's
-    // own reason stays (review 3 of the second queue, finding 2c).
-    if (!moved && live === BigInt(home.deductibleMinor)) return vat;
-    const tail = live < BigInt(home.deductibleMinor) ? `сейчас вычет ${euro(live.toString())}; ${correction}`
-      : rest > 0n || capped ? restText(claim, rest) : `${fact}; ${correction}`;
-    const note = `${head(claim, home)}${fact && tail !== `${fact}; ${correction}` ? `; ${fact}` : ""}; ${tail}.`;
-    return { ...counted, note: [own, note].filter(Boolean).join(" ") };
-  };
-  /** The rows a pinned invoice gives in later quarters: the parts later filings claimed, and the rest where it counts. */
-  const rests = (row: VatExpense): VatRow[] => {
-    const claim = pin(row);
-    if (!byReceipt || !claim?.parts?.length) return [];
-    const vat = expenseRow(row, input, known);
-    const { parts, rest } = split(vat, claim);
-    const restRow = (amount: bigint, base: string, where: string): VatRow => ({ ...vat, outputMinor: "0", deductibleMinor: amount.toString(),
-      baseMinor: vat.treatment === "es_vat" ? base : "0", boxes: deductionBoxes(vat),
-      note: `Остаток вычета по счёту из состава 303 за ${name(claim)}: ${euro(amount.toString())}${where} (ст. 99.Tres LIVA).` });
-    const later = parts.slice(1).filter(({ part }) => inside(periodFor(part.year, part.quarter * 3, "quarterly").from))
-      .map(({ part, own }) => restRow(own, part.baseMinor, ""));
-    const restBase = (BigInt(vat.baseMinor) - (claim.parts ?? []).reduce((sum, part) => sum + BigInt(part.baseMinor), 0n));
-    const now = rest > 0n && claim.restIn && inside(periodFor(claim.restIn.year, claim.restIn.quarter * 3, "quarterly").from)
-      ? [restRow(rest, (restBase > 0n ? restBase : 0n).toString(), " — в последующих периодах в течение четырёх лет; Ledger учитывает его в первом незафиксированном квартале, период вправе выбрать владелец с бухгалтером")] : [];
-    return [...later, ...now];
-  };
   return [
-    ...input.expenses.filter(row => inside(day(row)) && !outsideExpenseKinds.has(row.category)).map(row => pinned(row, expenseRow(row, input, known))),
-    ...input.expenses.filter(row => !outsideExpenseKinds.has(row.category)).flatMap(rests),
+    ...input.expenses.filter(row => inside(row.date) && !outsideExpenseKinds.has(row.category)).map(row => expenseRow(row, input, known)),
     ...input.debits.filter(row => inside(row.date)).map(row => debitRow(row, input)),
   ];
 }
@@ -410,7 +272,7 @@ export function vatQuarter(input: Input): VatQuarterView {
   const inside = (date: string) => period.from <= date && date <= period.through;
   const rows = [
     ...input.sales.filter(row => inside(row.date)).map(saleRow),
-    ...purchaseRows(input, inside, true, input.claimed),
+    ...purchaseRows(input, inside),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   // A row placed for 349 only is not in 303, and the other way round.
   const vat303 = rows.filter(row => row.form !== "349");
@@ -453,9 +315,9 @@ export function vatQuarter(input: Input): VatQuarterView {
     money("12", "Otras operaciones con inversión del sujeto pasivo · base", sumOf(vat303, "baseMinor", ["isp"])),
     money("13", "Otras operaciones con inversión del sujeto pasivo · cuota", ispOut),
     money("27", "Total cuota devengada", domestic + euOut + ispOut),
-    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", sumOf(vat303.filter(row => row.boxes.includes("28")), "baseMinor", ["es_vat", "isp"])),
+    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", sumOf(vat303, "baseMinor", ["es_vat", "isp"])),
     money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interiorDeductible),
-    money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(vat303.filter(row => row.boxes.includes("36")), "baseMinor", ["eu_services"])),
+    money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(vat303, "baseMinor", ["eu_services"])),
     money("37", "Adquisiciones intracomunitarias de bienes y servicios corrientes · cuota", euDeductible),
     money("45", "Total a deducir", interiorDeductible + euDeductible),
     money("46", "Resultado régimen general", general),
@@ -487,26 +349,7 @@ export function vatQuarter(input: Input): VatQuarterView {
     .map(row => invoiceExpenses.get(invoiceId(row.expense!))?.vat ?? null);
   const unreceived = deducted.filter(vat => vat && !vat.receivedOn).length;
   const unshared = deducted.filter(vat => vat && vat.businessPercent === undefined).length;
-  // Invoices whose dates point to this quarter but a filed 303 took them in: said here, counted there.
-  const elsewhere = [...input.claimed ?? []].flatMap(([key, quarterOf]) => {
-    if (quarterOf.year === year && quarterOf.quarter === quarter) return [];
-    const expense = input.expenses.find(row => invoiceId(row) === key);
-    const day = expense && (expense.vat?.receivedOn && expense.vat.receivedOn > expense.date ? expense.vat.receivedOn : expense.date);
-    if (!expense || !day || !inside(day)) return [];
-    const name = `${romanQuarter[quarterOf.quarter - 1]} квартал ${quarterOf.year}`;
-    if (quarterOf.deducted === false) return [];
-    return [`${expense.supplier}: счёт ${dayText(expense.date)}${expense.vat?.receivedOn ? ` получен ${dayText(expense.vat.receivedOn)}` : ""} — в составе 303 за ${name}, вычет заявлен там; поправка следующим периодом или complementaria — решение владельца.`];
-  });
-  // An expense whose id a filed list holds, though nothing tells it is that one: counted here, and said.
-  const twins = rows.flatMap(row => {
-    const same = row.expense && input.unidentified?.find(item => item.id === row.expense!.expenseId && !(item.year === year && item.quarter === quarter));
-    return same ? [{ row, same }] : [];
-  });
-  const twinText = (same: UnknownClaim) => `Номер ${same.id} совпадает со счётом из состава 303 за ${romanQuarter[same.quarter - 1]} квартал ${same.year} — сверьте вручную, не тот же ли это счёт.`;
-  for (const { row, same } of twins) row.note = [row.note, twinText(same)].filter(Boolean).join(" ");
   const issues = [
-    ...elsewhere,
-    ...twins.map(({ row, same }) => `${row.title}: ${twinText(same)}`),
     ...unclassified ? [`Не классифицированы поставщики: ${unclassified}.`] : [],
     ...hinted ? [`Режим IVA счёта не подтверждён: ${hinted}.`] : [],
     ...bySupplier ? [`Без счёта, по классификации поставщика: ${bySupplier} — право на вычет без счёта — вопрос бухгалтеру.`] : [],

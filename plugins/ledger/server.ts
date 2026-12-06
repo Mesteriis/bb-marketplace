@@ -199,8 +199,7 @@ export default function plugin(bb: BbPluginApi) {
   }
   const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
   const settlements = openSettlements(owner.scoped("archive"), { db, accounting, resolveActor: requireArchive, warn: message => bb.log.warn(message) });
-  let filedInvoices = async () => new Map<string, { year: number; quarter: number; deducted?: boolean; certain?: boolean }>() as ReadonlyMap<string, { year: number; quarter: number; deducted?: boolean; certain?: boolean }>;
-  const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses, () => filedInvoices());
+  const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
     archive: config.archive, resolveActor: requireTime, registry,
     billingCalendar: config.calendar,
@@ -321,7 +320,6 @@ export default function plugin(bb: BbPluginApi) {
   registerSubscriptionsRpc(owner.scoped("archive"), subscriptions, requireArchive);
   const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
-  filedInvoices = () => spainTax.filedInvoices();
   const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, payroll }, requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.

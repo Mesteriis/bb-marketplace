@@ -1,4 +1,3 @@
-import { invoiceId } from "../../../core/spain-tax/invoices.ts";
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { billingChoice, key as billingKey } from "../../../core/billing/contracts.ts";
@@ -24,9 +23,7 @@ function refuse(code: "invalid" | "not_found" | "conflict", message: string): ne
 const lockedMessage = "Трата вошла в подтверждённый расчёт: её нельзя изменить или перенести.";
 
 /** The owner's expense marks: compensation, spent debit, corrections and moves. */
-export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expenses: ReturnType<typeof openExpenseStore>,
-  /** The invoices of the filed 303 by `invoiceId` (bound once «Налоги Испании» is open). */
-  filedInvoices: () => Promise<ReadonlyMap<string, { year: number; quarter: number; deducted?: boolean; certain?: boolean }>> = async () => new Map()) {
+export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expenses: ReturnType<typeof openExpenseStore>) {
   const marks = openExpenseMarks(db);
   // Read when used: the registry or the bank tables may be unavailable while expenses still work.
   const record = { get: (kind: string, id: string) =>
@@ -118,13 +115,8 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     ({ ...stored.spent ? { spent: stored.spent } : {}, compensation });
 
   bb.rpc.register(defineRpcContract(expenseMarkSchemas), {
-    async "expenses.compensationLedger"({ year }) {
-      const filed = await filedInvoices();
-      const rows = ledger().map(item => {
-        const own = filed.get(invoiceId({ projectId: item.expense.projectId, expenseId: item.expense.id }));
-        // Filed with no deduction: nothing to say on the expense (review 3, finding 2c).
-        return own && own.deducted !== false ? { ...item, filedIn: { year: own.year, quarter: own.quarter, deducted: true, certain: own.certain !== false } } : item;
-      });
+    "expenses.compensationLedger"({ year }) {
+      const rows = ledger();
       const totals = compensationTotals(rows.map(item => ({ ...item.expense, compensation: item.compensation })), year);
       return { rows, totals };
     },

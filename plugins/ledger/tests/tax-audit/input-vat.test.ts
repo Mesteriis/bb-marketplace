@@ -16,14 +16,22 @@ const quarter = (year: number, q: number, expenses: VatExpense[], invoices: Map<
   vatQuarter({ year, quarter: q, sales: [], expenses, debits: [], decisions: new Map(), invoices,
     filed: [{ year: 2026, quarter: q - 1 || 4, resultMinor: "0", pendingMinor: "0" }], ...extra });
 
-test("автомобиль: счёт 30.09, получен 12.10, доля 50 % — в III квартале вычета нет, в IV 2 100 €", () => {
+// Slice A (review 4 of the second queue): the deduction stays in the quarter of the invoice's date, as in 2e388b8d; the date
+// of receipt is a fact and a note — Ledger does not count art. 99.Tres–Cuatro LIVA yet.
+test("автомобиль: счёт 30.09, получен 12.10, доля 50 % — вычет 2 100 € в III квартале, в IV ничего; заметка о дате получения", () => {
   const invoices = decided(car, "es_vat");
-  assert.equal(box(quarter(2026, 3, [car], invoices), "29"), "0");
-  const q4 = quarter(2026, 4, [car], invoices);
+  const q3 = quarter(2026, 3, [car], invoices);
   // The base of box 28 follows the deductible share (29 = 21 % of 28).
-  assert.deepEqual([box(q4, "28"), box(q4, "29")], ["1000000", "210000"]);
-  assert.match(q4.rows[0].note ?? "", /получен 12\.10\.2026/u);
-  assert.match(q4.rows[0].note ?? "", /Доля делового использования 50 %/u);
+  assert.deepEqual([box(q3, "28"), box(q3, "29")], ["1000000", "210000"]);
+  assert.equal(box(quarter(2026, 4, [car], invoices), "29"), "0");
+  assert.deepEqual(quarter(2026, 4, [car], invoices).rows, []);
+  assert.equal(q3.rows[0].note, "Доля делового использования 50 % (ст. 95 LIVA). Дата получения 12.10.2026 отличается от даты счёта: по ст. 99.Tres–Cuatro LIVA вычет возможен с квартала получения и в последующих четырёх годах — Ledger этого пока не считает, ждёт бухгалтера.");
+});
+
+test("дата получения совпадает с датой счёта — заметки о дате получения нет", () => {
+  const same = { ...car, vat: { ...car.vat!, receivedOn: "2026-09-30" } };
+  const q3 = quarter(2026, 3, [same], decided(same, "es_vat"));
+  assert.equal(q3.rows[0].note, "Доля делового использования 50 % (ст. 95 LIVA).");
 });
 
 test("без даты получения и доли — прежний расчёт по дате счёта с предупреждением «не задано»", () => {

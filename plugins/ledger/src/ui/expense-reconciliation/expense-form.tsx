@@ -4,9 +4,8 @@ import { expense, expenseVatRates, generalExpenseProject, type Expense } from ".
 import { Button } from "../kit/button.tsx";
 import { DateField } from "../kit/date-field.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
-import { Notice } from "../kit/notice.tsx";
 import { dataValue, minorUnits, useAction } from "./controls.ts";
-import { clientChange, clientOptions, expenseCategories, filedNotice, romanQuarter, type Client } from "./expense-rows.ts";
+import { clientChange, clientOptions, expenseCategories, type Client } from "./expense-rows.ts";
 
 const supportedCurrencies = new Set(Intl.supportedValuesOf("currency"));
 
@@ -26,10 +25,7 @@ export interface ExpenseFormProps {
   /** Saves the fields, the place and the compensation client (undefined: unchanged); returns the feedback to show. */
   submit(value: Expense, clientId: string | null | undefined): Promise<string>;
   onCancel(): void;
-  /** The filed 303 that took its invoice in: its IVA edits are only facts (review 2 of the second queue, finding 2). */
-  filedIn?: { year: number; quarter: number; deducted: boolean; certain?: boolean };
 }
-
 
 function decimalAmount(minor: bigint, places: number) {
   const digits = minor.toString().padStart(places + 1, "0");
@@ -53,7 +49,7 @@ function readAmount(form: HTMLFormElement, values: FormData, name: string, place
 }
 
 /** A new or corrected expense: the fields, «общая или проект», and the client who reimburses it. */
-export function ExpenseForm({ initial, initialClient, place: initialPlace, projects, generalAllowed, clients, clientNames = [], newExpenseId, submit, onCancel, filedIn }: ExpenseFormProps) {
+export function ExpenseForm({ initial, initialClient, place: initialPlace, projects, generalAllowed, clients, clientNames = [], newExpenseId, submit, onCancel }: ExpenseFormProps) {
   const action = useAction();
   const [draftId, setDraftId] = useState<string>();
   const [place, setPlace] = useState(initial?.projectId ?? initialPlace);
@@ -131,7 +127,6 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
     }
   }}>
     <fieldset disabled={action.busy}>
-      {filedIn && <Notice tone="info" label="Счёт в составе поданной 303">{filedNotice(filedIn)}</Notice>}
       <FieldGrid>
         <Field label="Где учитывать">{control => <select {...control} name="place" value={place}
           onChange={event => setPlace(event.currentTarget.value)}>
@@ -154,8 +149,7 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
           <Field label="IVA">{control => <input {...control} name="iva" inputMode="decimal" required maxLength={24} value={iva}
             onChange={event => setEditedVat(event.currentTarget.value)} />}</Field>
           <Field label="Сумма">{control => <input {...control} value={total} readOnly />}</Field>
-          <Field label="Счёт получен" hint={filedIn ? `Сведение: вычет по счёту — в составе 303 за ${romanQuarter[filedIn.quarter - 1]} квартал ${filedIn.year}`
-            : "Вычет IVA — с квартала получения (ст. 99.Cuatro LIVA); пусто — не задано"}>{control =>
+          <Field label="Счёт получен" hint="Сведение: вычет IVA — по дате счёта; с квартала получения (ст. 99.Tres–Cuatro LIVA) Ledger пока не считает; пусто — не задано">{control =>
             <DateField {...control} name="receivedOn" defaultValue={initial?.vat?.receivedOn} />}</Field>
           <Field label="Доля делового использования, %" hint="Пусто — не задано (вычет полный); легковой авто — презумпция 50 % (ст. 95 LIVA)">{control =>
             <input {...control} name="businessPercent" inputMode="numeric" maxLength={3} defaultValue={initial?.vat?.businessPercent?.toString()} />}</Field>
