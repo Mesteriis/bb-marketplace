@@ -67,3 +67,51 @@ test("4. devengo: исправление 10.02.2027 декабрьского с�
       target.notes.filter((row: string) => row.startsWith("Исправление счёта"))] },
   { income: ["90000", "0", "0"], notes: [[note], [], []] });
 });
+
+// The addendum of the parent (the books' second rework, «После проверки 2»): the same rule — one document, one period of IRPF.
+const yearNote = (counted: number, amount: string) => `Исправление счёта DEAL/2026/1 от 28.01.2027 (счёт от 11.11.2026) при начислении отнесено к ${counted} году `
+  + `(${amount}): к году счёта или к году исправления — вопрос бухгалтеру (исправление ошибки — к году операции, скидка, данная позже, — к году, `
+  + "когда дана). Ledger не выбирает и считает как раньше.";
+/** Model 100 of both years, seen in April 2027 (in January the 130 target still looks at the year before). */
+async function years(stand: Stand) {
+  const [a2026, a2027] = await Promise.all([2026, 2027].map(year => stand.call("irpf.annual", { year })));
+  const notes = (view: { notes: string[] }) => view.notes.filter(row => row.startsWith("Исправление счёта"));
+  return { income: [a2026.incomeMinor, a2027.incomeMinor], notes: [notes(a2026), notes(a2027)] };
+}
+
+test("4а. devengo: исправление −3,00 счёта ЕС, 303 IV подана, 349 нет — ряды 303 (I 2027) и 349 (IV 2026) больше не дают его в двух годах", async t => {
+  const stand = await settlementStand(t, [], "2026-11-11T10:00:00Z");
+  await accrual(stand);
+  const invoice = await stand.issue("2026-11-11", [{ description: "Работы", minor: "152894", vat: "eu_b2b" }]);
+  await stand.travel("2027-01-20");
+  await recordFiling(stand.call, "303", 2026, 4, "2027-01-20");
+  await stand.travel("2027-01-28");
+  await rectify(stand, invoice.id, "2027-01-28", "-300");
+  // An invoice of 2027 too: a year whose income is a correction alone is negative, which model 100 does not answer (said in the report).
+  await stand.travel("2027-02-01");
+  await stand.issue("2027-02-01", [{ description: "Работы 2027", minor: "100000", vat: "domestic" }]);
+  await stand.travel("2027-04-05");
+  // Was: 2026 — 1 525,94 (349 IV took the correction) and 2027 — 997,00 (303 I took it again).
+  assert.deepEqual(await years(stand), { income: ["152894", "99700"], notes: [[], [yearNote(2027, "−3,00 €")]] });
+});
+
+test("4б. devengo: исправление −3,00 испанского счёта, 303 IV в архиве без записи подачи (предварительный список) — больше не теряется", async t => {
+  const stand = await settlementStand(t, [], "2026-11-11T10:00:00Z");
+  await accrual(stand);
+  await stand.call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999",
+    taxKind: "es_business", address: "Calle Sintética 2, 46002 València" });
+  const invoice = await stand.issue("2026-11-11", [{ description: "Работы", minor: "100000", vat: "domestic" }]);
+  await stand.travel("2027-01-20");
+  await stand.call("taxArchive.add", { kind: "period", id: "p4", taxpayerId: "biz", year: 2026, code: "4T" });
+  await stand.call("taxArchive.add", { kind: "document", id: "d4", periodId: "p4", name: "303-4T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
+  await stand.call("taxArchive.add", { kind: "declaration", id: "decl4", periodId: "p4", model: "303", formVersion: "2026", documentId: "d4", filingYear: 2026,
+    filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  await stand.travel("2027-01-28");
+  await rectify(stand, invoice.id, "2027-01-28", "-300");
+  // An invoice of 2027 too: a year whose income is a correction alone is negative, which model 100 does not answer (said in the report).
+  await stand.travel("2027-02-01");
+  await stand.issue("2027-02-01", [{ description: "Работы 2027", minor: "100000", vat: "domestic" }]);
+  await stand.travel("2027-04-05");
+  // Was: 2027 — 1 000,00 (the provisional 303 held the correction, no 349 row: lost). Now at its own date, said as the accountant's question.
+  assert.deepEqual(await years(stand), { income: ["100000", "99700"], notes: [[], [yearNote(2027, "−3,00 €")]] });
+});

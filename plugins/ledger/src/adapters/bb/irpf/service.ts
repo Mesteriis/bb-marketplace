@@ -194,10 +194,11 @@ export function createIrpf(deps: IrpfDeps) {
     const notes: { year: number; text: string }[] = [];
     for (const { sale, origin } of natural) {
       if (sale.currency !== "EUR") continue;
-      const row = origin ? placed.get(sale.id) : sale;
-      if (!row) continue;
+      // A correction where its 303 row stands (one row: 349's apart never counts again); one a provisional 303 holds — placed
+      // nowhere yet — at its own date, never lost.
+      const row = origin ? placed.get(sale.id) ?? sale : sale;
       accrual.push({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` });
-      if (origin && row.date.slice(0, 4) !== sale.date.slice(0, 4)) notes.push({ year: Number(row.date.slice(0, 4)), text: correctionYearNote(sale, origin.date, row.date) });
+      if (origin && origin.date.slice(0, 4) !== sale.date.slice(0, 4)) notes.push({ year: Number(row.date.slice(0, 4)), text: correctionYearNote(sale, origin.date, row.date) });
     }
     return { criteria, accrual, notes };
   }
