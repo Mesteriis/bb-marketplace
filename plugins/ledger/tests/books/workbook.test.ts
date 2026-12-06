@@ -47,3 +47,15 @@ test("проверка 2 K2a, 7: строка поступления повто�
     ["2026", "3T", "30/09/2026", "1000,00", "15/12/2026", "1210,00"],
   ]);
 });
+
+test("проверка 3 K2a, 3: покупка 121,00 € (100,00 + IVA 21,00) при доле 50 % — Base Imponible 50,00, Cuota IVA Soportado 10,50, Total Factura 60,50, Cuota Deducible 10,50, Gasto 50,00 (деловая часть, как сказано в пробеле)", () => {
+  const entries: BookEntry[] = [
+    { ...base, seq: 1, book: "received", document: "purchase:p1", number: "ST-1", title: "Synthtools SL", counterparty: { name: "Synthtools SL", taxId: "B99999999" },
+      operationOn: "2026-11-03", period: { year: 2026, quarter: 4 },
+      vat: { treatment: "es_vat", baseMinor: "5000", rate: "21", quotaMinor: "0", deductibleMinor: "1050", boxes: ["28", "29"] }, irpf: { minor: "5000", date: "2026-11-03" } },
+  ];
+  const file = booksWorkbook(2026, "received", entries, payer);
+  const [row] = rowsOf(file);
+  assert.deepEqual([row[col("H")], row[col("Z")], row[col("AA")], row[col("AB")], row[col("AC")], row[col("AD")]], ["50,00", "60,50", "50,00", "21,00", "10,50", "10,50"]);
+  assert.ok(file.gaps.includes("«Base Imponible», «Cuota IVA Soportado» и «Total Factura» при доле делового использования — деловая часть счёта, как «Cuota Deducible» и «Gasto Deducible», а не полный счёт: полные суммы счёта в запись книги не входят."), file.gaps.join("\n"));
+});

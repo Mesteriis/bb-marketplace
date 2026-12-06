@@ -11,7 +11,10 @@ export const booksView = z.strictObject({
   entries: bookEntry.array(),
   /** Totals by quarter and for the year (Orden HAC/773/2019 art. 9.1): base, IVA, deductible IVA, IRPF. */
   totals: z.strictObject({ quarter: z.int().min(1).max(4).nullable(), baseMinor: z.string(), vatMinor: z.string(), deductibleMinor: z.string(),
-    irpfMinor: z.string(), withheldMinor: z.string(), amountMinor: z.string(), outside: z.int() }).array(),
+    /** `null` — income by devengo: the totals go by IVA period, the income by the operation's day (see `irpfNote`). */
+    irpfMinor: z.string().nullable(), withheldMinor: z.string(), amountMinor: z.string(), outside: z.int() }).array(),
+  /** Why the issued book shows no IRPF income for the year (devengo, review 3 of K2a, 2); `null` — shown (by cash). */
+  irpfNote: z.string().nullable(),
   /** Investment goods: the running quarter's depreciation to today — an estimate, never an entry. */
   estimates: z.strictObject({ asset: z.string(), title: z.string(), period: bookPeriod, minor: z.string() }).array(),
   /** Entries posting now would add (0 — the books are up to date). */
@@ -26,9 +29,8 @@ export const booksCheck = z.strictObject({ ok: z.boolean(), problems: z.string()
 export const booksReconcile = z.strictObject({ ok: z.boolean(), check: booksCheck, differences: difference.array(),
   /** Documents in another currency without a rate: out of the Spanish books, with their own amount and sign. */
   outside: z.strictObject({ document: z.string(), title: z.string(), period: bookPeriod, currency: z.string(), minor: z.string() }).array(),
-  /** Documents the books and the calculation count in different years where the norm reads both ways: a question for the
-   *  accountant, shown apart, not a discrepancy. */
-  ambiguous: z.strictObject({ document: z.string(), number: z.string(), title: z.string(), bookYear: year, calcYear: year, minor: z.string(), text: z.string() }).array() });
+  /** Years whose IRPF is counted by devengo: not reconciled (review 3 of K2a, 1), with the reason; `null` — every year by cash. */
+  accrual: z.strictObject({ years: year.array().min(1), text: z.string() }).nullable() });
 export type BooksReconcile = z.output<typeof booksReconcile>;
 
 export const booksRpcSchemas = {

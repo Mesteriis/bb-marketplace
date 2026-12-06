@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Ambiguity, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { ACCRUAL_NOT_RECONCILED, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -77,8 +77,10 @@ export function createBooks(deps: BooksDeps) {
     },
     check,
     async view(input: { book: BookKind; year: number; quarter: number | null }) {
-      const { lines, running } = await count();
+      const { lines, running, criteria } = await count();
       const { entries, lastSeq } = store.read();
+      // By devengo the issued book's income is not summed by IVA period: the reconciliation's note instead (review 3, 2).
+      const hideIncome = input.book === "issued" && criteria.get(input.year) === "accrual";
       const inPeriod = (row: { period: { year: number; quarter: number } }, quarter: number | null) => row.period.year === input.year && (quarter === null || row.period.quarter === quarter);
       const own = entries.filter(row => row.book === input.book && inPeriod(row, input.quarter))
         .sort((a, b) => a.operationOn.localeCompare(b.operationOn) || a.seq - b.seq);
@@ -90,12 +92,12 @@ export function createBooks(deps: BooksDeps) {
       const in303 = (row: BookEntry) => row.vat && !row.vat.held303 && !row.outside ? row.vat : undefined;
       const total = (rows: readonly BookEntry[], quarter: number | null) => ({ quarter, baseMinor: sum(rows, row => in303(row)?.baseMinor),
         vatMinor: sum(rows, row => in303(row)?.quotaMinor), deductibleMinor: sum(rows, row => in303(row)?.deductibleMinor),
-        irpfMinor: sum(rows, row => row.outside ? undefined : row.irpf?.minor), withheldMinor: sum(rows, row => row.irpf?.withheldMinor),
+        irpfMinor: hideIncome ? null : sum(rows, row => row.outside ? undefined : row.irpf?.minor), withheldMinor: sum(rows, row => row.irpf?.withheldMinor),
         amountMinor: sum(rows, row => row.amountMinor), outside: rows.filter(row => row.outside).length });
       const yearRows = entries.filter(row => row.book === input.book && row.period.year === input.year);
       const totals = [...[1, 2, 3, 4].map(quarter => total(yearRows.filter(row => row.period.quarter === quarter), quarter)), total(yearRows, null)];
       const years = [...new Set([...entries, ...lines].map(row => row.period.year))].sort();
-      return { book: input.book, year: input.year, quarter: input.quarter, entries: own, estimates, totals,
+      return { book: input.book, year: input.year, quarter: input.quarter, entries: own, estimates, totals, irpfNote: hideIncome ? ACCRUAL_NOT_RECONCILED : null,
         pending: postBooks(lines, entries, deps.today(), lastSeq).length, years, today: deps.today() };
     },
     /**
@@ -104,7 +106,7 @@ export function createBooks(deps: BooksDeps) {
      * what waits for «Провести» is no difference — the books are counted from the documents, not from the entries.
      */
     async reconcile() {
-      const { lines, running, shifts } = await count();
+      const { lines, running, criteria } = await count();
       const guard = await check();
       const today = deps.today();
       const vatLines = lines.filter(line => line.vat);
@@ -144,7 +146,7 @@ export function createBooks(deps: BooksDeps) {
       const years: number[] = [];
       for (let year = Math.min(thisYear, ...bookYears); year <= thisYear; year++) years.push(year);
       const estimates = running.map(row => ({ year: row.period.year, minor: row.minor }));
-      // Each calculation over all its years at once: a year shift counts as an ambiguity only where both its years agree.
+      // A year counted by devengo is not compared (review 3 of K2a, 1): it is named, and the books never say «Сходятся».
       const collected: Parameters<typeof reconcileIrpfYears>[0][number][] = [];
       const annuals: Parameters<typeof reconcileIrpfYears>[0][number][] = [];
       for (const year of years) {
@@ -155,18 +157,16 @@ export function createBooks(deps: BooksDeps) {
         // Model 100 is compared only for a year it counts (in January it may still count the last one).
         if (annual.comparable) annuals.push({ year, book, calc: annual, closed: annual.closedOn ? { on: annual.closedOn, live } : null });
       }
-      const ambiguous: Ambiguity[] = [];
+      const accrualYears: number[] = [];
       for (const [rows, source] of [[collected, "сбор года модели 130"], [annuals, "модель 100"]] as const) {
-        const result = reconcileIrpfYears(rows, source, shifts);
+        const result = reconcileIrpfYears(rows, source, criteria);
         differences.push(...result.differences);
-        ambiguous.push(...result.ambiguous);
+        accrualYears.push(...result.accrualYears);
       }
       const outside = lines.filter(line => line.outside && line.foreign).map(line => ({ document: line.document, title: line.title, period: line.period,
         currency: line.foreign!.currency, minor: line.foreign!.minor }));
-      // One line per document: the same one may explain both calculations and both its years. The collection of 130 compares
-      // every year, model 100 only a year it counts: the first line (130, what both years say) stays.
-      const unique = ambiguous.filter((row, index) => ambiguous.findIndex(other => other.document === row.document) === index);
-      return { ok: guard.ok && differences.every(row => row.explained !== null), check: guard, differences, outside, ambiguous: unique };
+      const verdict = booksVerdict({ guardOk: guard.ok, differences, accrualYears });
+      return { ok: verdict.ok, check: guard, differences, outside, accrual: verdict.accrual };
     },
     async export(input: { year: number; book: Exclude<BookKind, "provisions"> | "provisions" }) {
       const taxpayer = deps.taxpayer();

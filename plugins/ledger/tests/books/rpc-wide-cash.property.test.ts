@@ -14,7 +14,7 @@ test("проверка 2 K2a, 3, широкое свойство по кассе
     const { reconcile } = history;
     const open = reconcile.differences.filter((row: any) => row.explained === null);
     assert.deepEqual(reconcile.check.problems, [], `история ${round}: страж`);
-    assert.deepEqual(reconcile.ambiguous, [], `история ${round}: по кассе неоднозначного нет`);
+    assert.equal(reconcile.accrual, null, `история ${round}: по кассе IRPF сверяется`);
     for (const row of open) assert.ok(row.area === "IRPF" && /^(доход|расходы)/u.test(row.title), `история ${round}: ${JSON.stringify(row)}`);
     if (reconcile.ok) totals.green++;
     if (history.advance === 0n && history.feeExpense === 0n && !history.skipped) {

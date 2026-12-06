@@ -2,7 +2,9 @@
 // books already agree with the calculations (they count the documents) and the guard says what waits; «Провести», the tabs
 // and the period, the running quarter's depreciation as an estimate, the way to a document's section, one book in the
 // columns of the AEAT format with what it lacks; a correction after the payment — the calculation's known defect (the
-// client's advance counted as income) shown as a difference, never hidden; then the same screen at 390 px.
+// client's advance counted as income) shown as a difference, never hidden; then the same screen at 390 px. Review 3: the
+// year switched to devengo — IRPF not reconciled (its own state with the reason, never «Сходятся»), the issued book's
+// income not summed, the same note — at 1280 and 390 px.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -10,6 +12,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settlementStand } from "../settlements/fixture.ts";
 import { rectify } from "../settlements/filing.ts";
+import { defaultSettings } from "../../src/core/irpf/settings.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const shots = process.env.LEDGER_SCREENSHOTS ?? tmpdir();
@@ -122,6 +125,31 @@ try {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px`);
   await page.screenshot({ path: resolve(shots, "books-mobile.png"), fullPage: true });
+
+  // Devengo (review 3 of K2a, 1–2): the year's IRPF is not reconciled — «IRPF не сверяется» with the reason, not «Сходятся»;
+  // the issued book shows no IRPF income, the same note instead.
+  await stand.call("irpf.saveSettings", { ...defaultSettings(year), incomeCriterion: "accrual" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => document.getElementById("root")?.remove());
+  await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div id="root"></div>'));
+  await mount();
+  await metrics.getByText("IRPF не сверяется", { exact: true }).waitFor();
+  await metrics.getByText(`начисление: ${year}`, { exact: true }).waitFor();
+  assert.equal(await metrics.getByText("Сходятся", { exact: true }).count(), 0);
+  const note = "Сверка при начислении пока не выполняется: книга относит доход к дате операции, а расчёт — к периоду IVA, куда документ поставило размещение (исправление в следующем году, поздний импорт). Отличить дефект книги от такого сдвига по суммам года нельзя, поэтому IRPF этого года не сравнивается; 303 и 349 сверяются как обычно.";
+  await page.getByRole("region", { name: "Сверка при начислении пока не выполняется" }).or(page.getByLabel("Сверка при начислении пока не выполняется")).first().waitFor();
+  await page.getByText(`Годы по начислению: ${year}.`, { exact: true }).waitFor();
+  await page.getByRole("tab", { name: "Счета выставленные и доходы", exact: true }).click();
+  const issuedTotals = page.getByRole("table", { name: `Итоги: Счета выставленные и доходы, ${year}` });
+  const yearRow = (await texts(issuedTotals)).find(row => row[0] === `${year} год`);
+  assert.equal(yearRow[3], "—", `доход IRPF при начислении: ${yearRow}`);
+  assert.equal(await page.getByText(note, { exact: true }).count(), 2);
+  await page.screenshot({ path: resolve(shots, "books-accrual-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await issuedTotals.waitFor();
+  const narrow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(narrow <= 0, `горизонтальная прокрутка при начислении ${narrow}px`);
+  await page.screenshot({ path: resolve(shots, "books-accrual-mobile.png"), fullPage: true });
   assert.deepEqual(errors, []);
   console.log("ui-books: ok");
 } catch (error) {

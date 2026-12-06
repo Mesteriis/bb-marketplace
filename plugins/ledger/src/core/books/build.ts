@@ -71,27 +71,11 @@ const quotaLine = (quota: QuarterQuota): BookLine => ({ book: "assets", document
   number: null, title: quota.asset.title, counterparty: null, operationOn: quota.asset.inServiceOn, period: quota.period, currency: "EUR", vat: null,
   irpf: { minor: quota.minor, date: `${quota.period.year}-${String(quota.period.quarter * 3).padStart(2, "0")}-${quota.period.quarter === 1 || quota.period.quarter === 4 ? "31" : "30"}` } });
 
-/** A document whose IRPF year by devengo the books take from its operation, the calculation from its IVA period. */
-export type YearShift = { document: string; number: string; title: string; bookYear: number; calcYear: number; minor: string; kind: "correction" | "late" };
-
 export function buildBooks(sources: BookSources) {
   const criterion = (date: string) => sources.criteria.get(Number(date.slice(0, 4))) ?? "cash";
   const lines: BookLine[] = [];
-  // Sales: the IVA part; by devengo also the IRPF income on the part's own day, with the invoice's retention. Where the year
-  // of the operation is not the year its IVA period gives (a correction in the next year, a late import), the books and the
-  // calculation may count it in different years: that is said, never chosen silently (shifts).
-  const shifts: YearShift[] = [];
+  // Sales: the IVA part; by devengo also the IRPF income on the part's own day, with the invoice's retention.
   for (const sale of sources.sales) {
-    // The calculation counts it by devengo in the year of each row placement gives it — 303's date and the 349 period (a
-    // document held by a provisional 303 has the 349 row only); the books, in the year of the operation.
-    const ownYear = Number(sale.date.slice(0, 4));
-    const calcYears = new Set([...sale.placed.date303 ? [Number(sale.placed.date303.slice(0, 4))] : [], ...sale.placed.in349 ? [sale.placed.in349.period.year] : []]);
-    for (const calcYear of calcYears) {
-      if (sale.currency === "EUR" && calcYear !== ownYear && criterion(sale.date) === "accrual" && sources.criteria.get(calcYear) === "accrual") {
-        shifts.push({ document: sale.key, number: sale.number, title: sale.client?.name ?? `Счёт № ${sale.number}`, bookYear: ownYear, calcYear,
-          minor: sale.baseMinor, kind: sale.origin ? "correction" : "late" });
-      }
-    }
     const accrual = sale.currency === "EUR" && criterion(sale.date) === "accrual";
     lines.push(saleLine(sale, accrual ? { minor: sale.baseMinor, date: sale.date,
       ...sale.retention ? { withheldMinor: sale.retention.minor, retentionRate: sale.retention.rate } : {} } : null));
@@ -143,5 +127,5 @@ export function buildBooks(sources: BookSources) {
   }
   const quotas = quarterQuotas(sources.assets, sources.rules, sources.today, sources.activityFrom);
   for (const quota of quotas) if (!quota.running) lines.push(quotaLine(quota));
-  return { lines, running: quotas.filter(quota => quota.running), shifts };
+  return { lines, running: quotas.filter(quota => quota.running), criteria: sources.criteria };
 }

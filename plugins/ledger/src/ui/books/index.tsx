@@ -78,13 +78,14 @@ export function BooksScreen(props: BooksScreenProps) {
 function Reconcile({ data }: { data: Data<BooksReconcile> }) {
   if (data.status === "loading") return <p role="status">Сверка книг с расчётами…</p>;
   if (data.status === "error") return <Notice tone="error">Сверка не выполнена: {data.message}</Notice>;
-  const { ok, check, differences, outside, ambiguous } = data.value;
+  const { ok, check, differences, outside, accrual } = data.value;
   const open = differences.filter(row => row.explained === null);
   return <div className="ledger-books-block">
     <Metrics label="Сверка с расчётами" items={[
-      { id: "state", label: "Книги и расчёты (303, 349, IRPF)", value: ok ? "Сходятся" : "Есть расхождения", tone: ok ? "success" : "error",
-        note: [ok && differences.length ? `объяснено расчётом: ${differences.length}` : "", ambiguous.length ? `неоднозначно по норме: ${ambiguous.length}` : ""]
-          .filter(Boolean).join(" · ") || undefined },
+      // By devengo the IRPF of a year is not reconciled: «Сходятся» is never said, a difference of 303 or 349 still is.
+      { id: "state", label: "Книги и расчёты (303, 349, IRPF)", value: ok ? "Сходятся" : open.length || !check.ok || !accrual ? "Есть расхождения" : "IRPF не сверяется",
+        tone: ok ? "success" : open.length || !check.ok || !accrual ? "error" : "warning",
+        note: [ok && differences.length ? `объяснено расчётом: ${differences.length}` : "", accrual ? `начисление: ${accrual.years.join(", ")}` : ""].filter(Boolean).join(" · ") || undefined },
       { id: "check", label: "Страж книг", value: check.ok ? "Без ошибок" : `Ошибок: ${check.problems.length}`, tone: check.ok ? "success" : "error",
         note: check.pending.length ? `ждёт «Провести»: ${check.pending.length}` : undefined },
       { id: "open", label: "Расхождений без объяснения", value: String(open.length), tone: open.length ? "error" : "success" },
@@ -99,11 +100,9 @@ function Reconcile({ data }: { data: Data<BooksReconcile> }) {
       area: row.area, period: row.period, what: row.title, book: row.book, calc: row.calc,
       why: row.explained ?? "Расхождение: книга и расчёт считают по-разному — проверьте документы и норму.",
     } })) }]} />}
-    {ambiguous.length > 0 && <DataTable label="Неоднозначно по норме — вопрос бухгалтеру" columns={[
-      { key: "what", label: "Документ" }, { key: "book", label: "Книга — год", align: "end" }, { key: "calc", label: "Расчёт — год", align: "end" },
-      { key: "sum", label: "Сумма", align: "end" }, { key: "why", label: "Почему" },
-    ]} groups={[{ id: "ambiguous", rows: ambiguous.map(row => ({ id: row.document, cells: { what: `${row.number} · ${row.title}`, book: String(row.bookYear),
-      calc: String(row.calcYear), sum: eur(row.minor), why: row.text } })) }]} />}
+    {accrual && <Notice tone="warning" label="Сверка при начислении пока не выполняется">
+      <p>{accrual.text}</p><p>Годы по начислению: {accrual.years.join(", ")}.</p>
+    </Notice>}
     {outside.length > 0 && <DataTable label="Вне книги: нет курса" columns={[
       { key: "period", label: "Период" }, { key: "what", label: "Документ" }, { key: "sum", label: "Сумма", align: "end" },
     ]} groups={[{ id: "outside", rows: outside.map(row => ({ id: row.document, cells: { period: periodTitle(row.period), what: row.title,
@@ -130,7 +129,10 @@ function Book(props: BooksScreenProps) {
       { key: "outside", label: "Вне книги", align: "end" },
     ]} groups={[{ id: "totals", rows: value.totals.map(row => ({ id: String(row.quarter ?? "year"), muted: row.quarter !== null && props.quarter !== null && row.quarter !== props.quarter,
       cells: { period: row.quarter === null ? `${props.year} год` : periodTitle({ year: props.year, quarter: row.quarter }), base: eur(row.baseMinor), vat: eur(row.vatMinor),
-        deductible: eur(row.deductibleMinor), irpf: eur(row.irpfMinor), withheld: eur(row.withheldMinor), amount: eur(row.amountMinor), outside: String(row.outside) } })) }]} />
+        deductible: eur(row.deductibleMinor), irpf: row.irpfMinor === null ? "—" : eur(row.irpfMinor), withheld: eur(row.withheldMinor), amount: eur(row.amountMinor), outside: String(row.outside) } })) }]} />
+    {value.irpfNote && <Notice tone="warning" label="Доход IRPF при начислении не показан">
+      <p>{value.irpfNote}</p>
+    </Notice>}
     {value.estimates.length > 0 && <DataTable label="Текущий квартал — оценка, в книгу не проведено" columns={[
       { key: "period", label: "Квартал" }, { key: "asset", label: "Основное средство" }, { key: "minor", label: "Амортизация по сегодня", align: "end" },
     ]} groups={[{ id: "estimates", rows: value.estimates.map(row => ({ id: `${row.asset}:${row.period.year}:${row.period.quarter}`, muted: true,

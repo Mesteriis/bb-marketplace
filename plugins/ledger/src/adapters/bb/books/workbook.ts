@@ -48,7 +48,7 @@ const gapsOf: Record<BookKind, string[]> = {
     "Поступление по счёту прошлого года стоит в книге года поступления (IRPF по кассе) с периодом IVA счёта: межгодовой случай шаблон LSI не описывает — вопрос бухгалтеру."],
   received: ["«Concepto de Gasto» (G01–G46) не заполнен: соответствие категорий расходов Ledger кодам AEAT не подтверждено.",
     "«Actividad» (код, тип, эпиграф IAE) не заполнена: в карточке дела этих данных нет.",
-    "«Cuota IVA Soportado» и «Total Factura» при доле делового использования не заполнены: в документе их нет."],
+    "«Base Imponible», «Cuota IVA Soportado» и «Total Factura» при доле делового использования — деловая часть счёта, как «Cuota Deducible» и «Gasto Deducible», а не полный счёт: полные суммы счёта в запись книги не входят."],
   assets: ["«Tipo de Bien», «Método de Amortización», «Porcentaje», «Valor Adquisición» не заполнены: в записи книги их нет.",
     "«Actividad» (код, тип, эпиграф IAE) не заполнена: в карточке дела этих данных нет."],
   provisions: ["Своя форма Ledger: у AEAT нет формата книги провизий и суплидо; колонки — по ст. 6.3 Orden HAC/773/2019. Провизии (авансы на расходы клиента) Ledger не ведёт — только суплидо счетов.",
@@ -124,7 +124,11 @@ export function booksWorkbook(year: number, book: BookKind, entries: readonly Bo
         M: day(entry.issuedOn ?? entry.operationOn), N: numbers.get(entry.seq), P: id.type, Q: id.country ?? undefined, R: id.taxId,
         S: entry.counterparty?.name ?? entry.title, T: vat ? "01" : undefined, U: vat ? "N" : undefined, V: vat ? (reverse ? "S" : "N") : undefined, W: vat ? "N" : undefined,
         AA: vat ? decimal(vat.baseMinor) : undefined, AB: whole && vat.rate ? percent(vat.rate) : undefined,
-        AC: vat && reverse ? decimal(vat.quotaMinor) : undefined, AD: vat ? decimal(vat.deductibleMinor) : undefined, AP: ref(entry) });
+        // Cuota IVA Soportado: the supplier's IVA of the business part (deducted whole); a reverse charge — the self-assessed
+        // quota. Total Factura: what the supplier charged for that part — base and its IVA (a reverse charge — the base).
+        AC: vat && vat.treatment === "es_vat" ? decimal(vat.deductibleMinor) : vat && reverse ? decimal(vat.quotaMinor) : undefined,
+        Z: vat ? decimal(BigInt(vat.baseMinor) + (vat.treatment === "es_vat" ? BigInt(vat.deductibleMinor) : 0n)) : undefined,
+        AD: vat ? decimal(vat.deductibleMinor) : undefined, AP: ref(entry) });
     });
   } else {
     // Accumulated depreciation of each asset at the start and the end of each recorded quarter.
