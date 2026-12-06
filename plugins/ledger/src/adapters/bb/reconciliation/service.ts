@@ -19,6 +19,7 @@ import { closedYearsDdl } from "../irpf/closed-years.ts";
 import { filedPeriodsDdl } from "../spain-tax/filed-periods.ts";
 import { journalFieldsDdl } from "../registry/journal-privacy.ts";
 import { taxLinksDdl } from "../taxes/links.ts";
+import { expenseMovesDdl } from "../spain-tax/expense-moves.ts";
 import { radarTablesDdl } from "../radar/schema.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -100,6 +101,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${filedPeriodsDdl}
     ${journalFieldsDdl}
     ${taxLinksDdl}
+    ${expenseMovesDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);

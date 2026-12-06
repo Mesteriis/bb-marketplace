@@ -57,12 +57,24 @@ type Purchases = Pick<Input, "expenses" | "debits" | "decisions" | "invoices">;
 /** A filed quarter that an invoice entered (by `invoiceId`): its IVA is deducted there once and nowhere else. */
 export type ClaimedQuarter = { year: number; quarter: number };
 
-/** The invoices each filed 303 took in, from the quarters as they were fixed: the first filed quarter wins. */
-export function claimedInvoices(filed: readonly Pick<VatQuarterView, "year" | "quarter" | "rows">[]): Map<string, ClaimedQuarter> {
+/** A move of an expense to another project (`invoiceId` keys before and after) and when it happened. */
+export type ExpenseMove = { from: string; to: string; at: string };
+
+/**
+ * The invoices each filed 303 took in, keyed by where each expense is now: a fixed quarter names its invoices by the key
+ * they had when it was fixed (`at`), and the expense's moves after that carry the pin with it (review 2 of the second
+ * queue, finding 1). The first filed quarter wins.
+ */
+export function claimedInvoices(filed: readonly (Pick<VatQuarterView, "year" | "quarter" | "rows"> & { at?: string })[],
+  moves: readonly ExpenseMove[] = []): Map<string, ClaimedQuarter> {
+  const ordered = [...moves].sort((a, b) => a.at.localeCompare(b.at));
+  const now = (key: string, since: string) => ordered.reduce((current, move) => move.at >= since && move.from === current ? move.to : current, key);
   const result = new Map<string, ClaimedQuarter>();
   for (const view of [...filed].sort((a, b) => a.year - b.year || a.quarter - b.quarter)) {
     for (const row of view.rows) {
-      if (row.kind === "purchase" && row.expense && !result.has(invoiceId(row.expense))) result.set(invoiceId(row.expense), { year: view.year, quarter: view.quarter });
+      if (row.kind !== "purchase" || !row.expense) continue;
+      const key = now(invoiceId(row.expense), view.at ?? "");
+      if (!result.has(key)) result.set(key, { year: view.year, quarter: view.quarter });
     }
   }
   return result;

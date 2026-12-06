@@ -25,6 +25,7 @@ import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { openFiledPeriods } from "./filed-periods.ts";
 import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
+import { expenseMoves, recoverExpenseMoves } from "./expense-moves.ts";
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid";
@@ -170,6 +171,21 @@ export function createSpainTax(deps: SpainTaxDeps) {
   }
 
   const filedPeriods = openFiledPeriods(db);
+  let recovered = false;
+  /** The invoices of the filed 303, where each expense is now (its moves since the quarter was fixed followed). */
+  function claims() {
+    const fixed = filedPeriods.all("303").map(row => ({ ...row.value as VatQuarterView, at: row.at }));
+    if (!recovered) {
+      recovered = true;
+      // Moves made before the log existed, found once by the expense's id, supplier and date.
+      const frozen = fixed.flatMap(view => view.rows.flatMap(row => row.kind === "purchase" && row.expense
+        ? [{ key: invoiceId(row.expense), expenseId: row.expense.expenseId, title: row.title, date: row.date, at: view.at }] : []));
+      // Each row is written on its own (a read may already run inside the caller's transaction).
+      recoverExpenseMoves(db, frozen, expenseMoves(db),
+        deps.expenses.all().map(row => ({ projectId: row.projectId, expenseId: row.id, supplier: row.supplier, date: row.date })));
+    }
+    return claimedInvoices(fixed, expenseMoves(db));
+  }
   /** A filed 303: its quarter as filed, what changed since listed apart. */
   function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const live = liveQuarterFrom(ctx, year, quarter);
@@ -182,7 +198,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
   function liveQuarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom,
-      claimed: claimedInvoices(filedPeriods.all("303").map(row => row.value as VatQuarterView)) });
+      claimed: claims() });
     return ctx.problems.length ? { ...view, complete: false, issues: [...view.issues, ...ctx.problems] } : view;
   }
 

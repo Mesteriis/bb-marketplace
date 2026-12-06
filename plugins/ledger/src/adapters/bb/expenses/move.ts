@@ -4,6 +4,7 @@ import { marksTable } from "./marks.ts";
 import { spainInvoicesTable } from "../spain-tax/schema.ts";
 import { irpfAssetsTable } from "../irpf/schema.ts";
 import { invoiceId } from "../../../core/spain-tax/invoices.ts";
+import { logExpenseMove } from "../spain-tax/expense-moves.ts";
 
 /**
  * Moves an expense to another project or the general ledger with its originals, marks and earlier receipt
@@ -31,4 +32,6 @@ export function moveExpense(db: ImportDatabase, from: string, value: Expense) {
       WHERE json_extract(body, '$.source.projectId')=? AND json_extract(body, '$.source.expenseId')=?`).run(to, from, id);
   }
   db.prepare("DELETE FROM ledger_expenses WHERE project_id=? AND id=?").run(from, id);
+  // The pin of its invoice to a filed 303 follows the expense (its key changed): logged in the same transaction.
+  logExpenseMove(db, { projectId: from, expenseId: id }, { projectId: to, expenseId: id });
 }
