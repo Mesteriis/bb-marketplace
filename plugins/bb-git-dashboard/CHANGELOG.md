@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.28.1 — 2026-12-06
+
+Hotfix. Исправление безопасности.
+
+- **A remote named like an address no longer redirects a network call.** The copy's safe config accepted `remote.<name>.url` and `.fetch` with any name, so a copy (an agent's work, foreign code) holding a remote whose name is a URL (`remote."https://host/o/r".url=https://elsewhere/x`) made every command that gives that URL (the push, fetch and pull by address, the push of a tag with its `ls-remote`) go to the other address, with the account's credentials asked for it. The name must now be plain (letters, digits, `.`, `_`, `-`): the copy is refused with `UNSUPPORTED_REPOSITORY_CONFIG` before any command runs; `origin`, `upstream`, `my-fork`, `fork.2` work as before. The hole is in the safe config since the first Git workspace commit (present in 0.18.0 and 0.24.0 too).
+- Имя remote, похожее на адрес (`remote."https://хост/o/r".url`), раньше уводило сетевую команду на другой адрес вместе с учётными данными; теперь копия с таким именем отклоняется до запуска команд. Обычные имена работают как прежде. Дыра была с первой версии Git workspace.
+- Test: `tests/remote-name-guard.test.ts` (3: a planted remote does not redirect status, fetch, push, push of a tag, catalog fetch and pull — a local listener at the other address gets no connection; slash and colon names refused in the url, fetch and metadata keys; ordinary names accepted).
+
 ## 0.28.0 — 2026-12-06
 
 Review round 3 (same version): the blame answer of the interface has no address, names a path only where the file had another name, and is cut by its real JSON size at 1 MB (ordinary history: about 3,300 runs; worst case 418–1,220); a failed blame can be retried and reopening the tab reads again; a file missing at the revision is said so in words; the agent gets an old name as it was; `unquoteC` is free of Node globals; the blame note no longer says «latest commit».
