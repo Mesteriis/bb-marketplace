@@ -40,8 +40,11 @@ const shift = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z
 
 /**
  * The day itself when it is a working day, else the next one: a deadline on a Saturday, a Sunday or a national holiday moves
- * on (Ley 39/2015 art. 30.5; the AEAT calendar: the IV quarter of 2026 is due on 01.02.2027). Regional and local holidays
- * of the taxpayer's domicile also count by law and are not known here.
+ * on (Ley 39/2015 art. 30.5; the IV quarter of 2026 is due on 01.02.2027). Only national holidays are known here. The AEAT
+ * calendar also says «Si el vencimiento coincide con una festividad local o autonómica, el plazo finaliza el primer día hábil
+ * siguiente … excepto para el modelo 369» (sede.agenciatributaria.gob.es, calendario del contribuyente 2026, «Vencimientos
+ * en días inhábiles», checked 2026-12-06) without naming whose locality: a regional or local holiday may move a deadline
+ * one day later than shown — a question for the accountant.
  */
 export function nextWorkingDay(day: string): string {
   let own = day;

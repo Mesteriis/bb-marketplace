@@ -1,7 +1,7 @@
 // Spain's taxes counted once per data version and day for every reader: every obligation in view (model 130 of the
-// target year and the year before, 303 of today's quarter and the four before, 100 of the last three years), every tax
-// payment (the AEAT archive, the bank's «Pago de impuestos», the owner's word) and their one distribution. «Обзор», the
-// budget of any month and the forecast take rows from this result; none counts its own.
+// target year and the five before, 303 of today's quarter and the twenty before, 100 from the activity's start but at most
+// five years back), every tax payment (the AEAT archive, the bank's «Pago de impuestos», the owner's word) and their one
+// distribution. «Обзор», the budget of any month and the forecast take rows from this result; none counts its own.
 import { annualObligation, taxDues, type TaxDue, type TaxObligationView } from "../../../core/budget/mandatory.ts";
 import { advanceObligations, distributeTaxes, romanQuarter, targetYear, yearTaxTarget } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
