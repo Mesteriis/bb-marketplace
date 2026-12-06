@@ -26,7 +26,7 @@ async function tracked(root: string, path: string) {
 const bad = (path: string, code: string): CopyRow => ({path, status: "rejected", code});
 
 /** One listed file, from the copy to the new worktree. The row says what happened, never what the file holds. */
-async function copyOne(source: string, target: string, path: string): Promise<CopyRow> {
+async function copyOne(source: string, target: string, path: string, beforeCreate?: (destination: string) => Promise<void> | void): Promise<CopyRow> {
   try {
     if (copyPathProblem(path)) return bad(path, "INVALID_PATH");
     const parts = path.split("/");
@@ -60,10 +60,22 @@ async function copyOne(source: string, target: string, path: string): Promise<Co
       mode = opened.mode & 0o600;
     } finally { await reader.close(); }
     if (bytes.length > setupLimits.fileBytes) return bad(path, "TOO_LARGE");
+    await beforeCreate?.(destination);
     let writer;
     try { writer = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode); }
     catch (error) { return (error as NodeJS.ErrnoException).code === "EEXIST" ? {path, status: "exists"} : bad(path, "WRITE_FAILED"); }
     try {
+      // A folder on the way may have been swapped for a link after the check above (an agent can work in an existing
+      // worktree meanwhile). Where the file really landed must be the same path under the worktree; if not, remove the
+      // file this call just created (same device and inode as the opened one) and write nothing into it.
+      const created = await writer.stat();
+      const placed = await realpath(file).catch(() => null);
+      if (placed !== join(target, ...parts)) {
+        await writer.close().catch(() => undefined);
+        const there = await lstat(placed ?? file).catch(() => null);
+        if (there && there.isFile() && there.ino === created.ino && there.dev === created.dev) await unlink(placed ?? file).catch(() => undefined);
+        return bad(path, "DESTINATION_LINK");
+      }
       await writer.writeFile(bytes);
       await writer.chmod(mode);
     } catch { await writer.close().catch(() => undefined); writer = undefined; await unlink(file).catch(() => undefined); return bad(path, "WRITE_FAILED"); }
@@ -147,7 +159,7 @@ function execute(program: string, args: string[], target: string, env: NodeJS.Pr
  * `target`. Called only with the owner's own setting. Reports statuses, exit codes and the sanitized tail of each command
  * (for the owner); it never reports file content.
  */
-export async function runSetup(input: {source: string; target: string; setup: SetupConfig; env?: NodeJS.ProcessEnv; signal?: AbortSignal; totalMs?: number}): Promise<SetupReport> {
+export async function runSetup(input: {source: string; target: string; setup: SetupConfig; env?: NodeJS.ProcessEnv; signal?: AbortSignal; totalMs?: number; beforeCreate?: (destination: string) => Promise<void> | void}): Promise<SetupReport> {
   const {setup} = input;
   if (!setup.enabled) return {state: "done", copy: [], commands: []};
   if (setup.copy.length > setupLimits.copy || setup.commands.length > setupLimits.commands) throw new Error("INVALID_INPUT");
@@ -155,7 +167,7 @@ export async function runSetup(input: {source: string; target: string; setup: Se
   const target = await validateWorktree(input.target, input.signal);
   if (source === target || !(await listedWorktrees(gitRunner(source, input.signal))).some(tree => tree.path === target)) throw new Error("INVALID_WORKTREE");
   const copy: CopyRow[] = [];
-  for (const path of setup.copy) copy.push(await copyOne(source, target, path));
+  for (const path of setup.copy) copy.push(await copyOne(source, target, path, input.beforeCreate));
   const env = setupEnvironment(input.env ?? process.env, target);
   const commands: CommandRow[] = [];
   const deadline = Date.now() + (input.totalMs ?? setupLimits.totalMs);

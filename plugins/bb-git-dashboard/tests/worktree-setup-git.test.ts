@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { runSetup, setupEnvironment } from "../src/adapters/bb/worktree-setup-git.ts";
@@ -99,6 +99,26 @@ test("a link, a link on a parent, a folder, a file over 1 MiB and a destination 
     assert.equal(existsSync(join(outside, "ok2.env")), false);
     assert.equal(existsSync(join(f.target, "link.env")), false);
     assert.equal(existsSync(join(f.target, "big.env")), false);
+  } finally { f.done(); }
+});
+
+test("a folder swapped for a link out of the worktree after the check: refused, nothing outside is created or written", async () => {
+  const f = fixture();
+  try {
+    f.make();
+    const outside = join(f.base, "outside");
+    mkdirSync(outside);
+    mkdirSync(join(f.source, "conf"));
+    writeFileSync(join(f.source, "conf", "app.env"), secret);
+    writeFileSync(join(f.source, "plain.env"), "x");
+    const swap = async (destination: string) => {
+      if (destination !== join(f.target, "conf")) return;
+      rmSync(destination, {recursive: true, force: true});
+      symlinkSync(outside, destination);
+    };
+    const report = await f.go(f.setup({copy: ["conf/app.env", "plain.env"]}), {beforeCreate: swap});
+    assert.deepEqual(report.copy.map(row => [row.path, row.status, row.code]), [["conf/app.env", "rejected", "DESTINATION_LINK"], ["plain.env", "copied", undefined]]);
+    assert.deepEqual(readdirSync(outside), []);
   } finally { f.done(); }
 });
 
