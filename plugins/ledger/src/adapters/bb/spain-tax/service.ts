@@ -344,6 +344,12 @@ export function createSpainTax(deps: SpainTaxDeps) {
       if ((declaration.model !== "303" && declaration.model !== "130") || declaration.quarter === null) {
         throw new SpainTaxError("invalid", "Результат вносится для квартальной 303 или 130.");
       }
+      // Art. 115.Uno LIVA: a refund is asked for the balance at 31 December — the 303 of the IV quarter only.
+      if (filed.outcome === "refund" && (declaration.model !== "303" || declaration.quarter !== 4)) {
+        throw new SpainTaxError("invalid", declaration.model === "303"
+          ? `Возврат по 303 запрашивается только за последний период года — IV квартал (ст. 115.Uno LIVA); за ${["I", "II", "III"][declaration.quarter - 1]} квартал выберите «A compensar».`
+          : "Вид результата «возврат» — только для 303 за IV квартал.");
+      }
       return registryTransaction(db, () => {
         const changed = store.filed.save(filed);
         if (changed) store.record(actor.id, "recordFiled", filed);
