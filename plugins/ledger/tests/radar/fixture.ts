@@ -38,6 +38,8 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   const archived = new Set<string>();
   /** Threads whose archiving BB refuses for now (a temporary error), and how many archive calls came. */
   const refuseArchive = new Set<string>();
+  /** Threads whose archiving BB refuses for good (a definite answer, not a failure of the moment). */
+  const forbidArchive = new Set<string>();
   const archiveCalls: string[] = [];
   const gone = new Set<string>();
   /** Threads BB does not answer about for now, and threads whose agent is working. */
@@ -81,6 +83,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   harness.inspection.sdk.stub("threads.archive", ((args: any) => {
     archiveCalls.push(args.threadId);
     if (refuseArchive.has(args.threadId)) throw Object.assign(new Error("temporarily unavailable"), { code: "unavailable" });
+    if (forbidArchive.has(args.threadId)) throw Object.assign(new Error("archiving refused"), { code: "forbidden" });
     archived.add(args.threadId);
     return { ok: true };
   }) as never);
@@ -126,7 +129,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   }
   /** Lets the main chat's summary, refreshed in the background, settle. */
   const settle = () => new Promise(resolve => setImmediate(resolve)).then(() => new Promise(resolve => setImmediate(resolve)));
-  return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun, mains, sent, cleared, archived, refuseArchive, archiveCalls, gone,
+  return { bb, harness, call, relogin, db, saveRule, endRule, spawned, pushes, tool, requestOf, configure, fullRun, mains, sent, cleared, archived, refuseArchive, forbidArchive, archiveCalls, gone,
     hidden, updates, refuseUpdate, unpinned,
     flaky, working, opened, settle };
 }

@@ -27,6 +27,13 @@ export function missingThread(error: unknown) {
   const { code, status, message } = error as { code?: unknown; status?: unknown; message?: unknown };
   return code === "not_found" || status === 404 || (typeof message === "string" && /\bnot[ _-]?found\b/iu.test(message));
 }
+/** A failure of the moment (BB unreachable, timing out, failing inside): not BB's answer — asked again, never counted. */
+export function momentaryFailure(error: unknown) {
+  if (!error || typeof error !== "object") return true;
+  const { code, status } = error as { code?: unknown; status?: unknown };
+  if (typeof status === "number") return status >= 500 || status === 408 || status === 429;
+  return code === undefined || ["unavailable", "timeout", "internal", "handler_error", "rate_limited", "aborted"].includes(String(code));
+}
 const busy = new Set(["active", "starting", "pending", "stopping"]);
 /** Scheduled runs that ask BB again to archive a run's threads before the radar gives up on them. */
 export const archiveTryLimit = 5;
@@ -110,10 +117,11 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
     const days = store.settings().archiveAfterDays;
     if (days === null) return;
     const edge = new Date(deps.now().getTime() - days * 86_400_000).toISOString();
-    for (const run of store.runs(200).filter(row => !row.archived && row.finishedAt !== null && row.finishedAt < edge)) {
+    for (const run of store.runs(200).filter(row => !row.archived && !row.archiveGaveUp && row.finishedAt !== null && row.finishedAt < edge)) {
       // A run is archived only when each of its threads is: a temporary refusal leaves it for the next run, which asks again
       // only for the threads BB does not show archived yet.
       let all = true;
+      let refused = false;
       for (const id of [run.researcher?.threadId, run.verifier?.threadId]) {
         if (!id) continue;
         const state = await deps.host.get(id).catch(error => missingThread(error) ? "gone" as const : null);
@@ -121,15 +129,18 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
         try {
           await deps.host.archive(id);
         } catch (error) {
-          if (!missingThread(error)) all = false;
+          if (missingThread(error)) continue;
+          all = false;
+          if (!momentaryFailure(error)) refused = true;
         }
       }
       if (all) store.putRun({ ...run, archived: true });
+      else if (!refused) record("radar.mainThread.archiveLater", { run: run.id });
       else {
-        // A refusal that does not pass: after the limit the run is left as it is, said once, and never asked again.
+        // A refusal that does not pass: after the limit the run stays not archived, said once, and never asked again.
         const tries = (run.archiveTries ?? 0) + 1;
         const gaveUp = tries >= archiveTryLimit;
-        store.putRun({ ...run, archiveTries: tries, archived: gaveUp });
+        store.putRun({ ...run, archiveTries: tries, ...gaveUp ? { archiveGaveUp: true as const } : {} });
         record(gaveUp ? "radar.mainThread.archiveGaveUp" : "radar.mainThread.archiveRetry", { run: run.id, tries });
       }
     }
