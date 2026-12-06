@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cashflowView, type CashflowInput, type CashOperation } from "../../src/core/cashflow/view.ts";
+import type { CashflowInput, CashOperation } from "../../src/core/cashflow/view.ts";
+// «Обзор» with the one distribution of tax payments, as `cashflowState` counts it (review 3: no second path).
+import { settledView as cashflowView } from "../helpers/settled.ts";
 import { cashflowViewSchema } from "../../src/core/cashflow/contract.ts";
 
 const today = "2026-12-03";

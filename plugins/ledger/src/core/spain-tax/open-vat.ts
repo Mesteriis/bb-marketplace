@@ -5,8 +5,11 @@
 import { filingDeadline, periodFor } from "../tax-forecast/calendar.ts";
 import { dayText, euro, romanQuarter } from "./text.ts";
 
-/** How many quarters before today's one are still looked at: a year of possible debts. */
-export const openVatLookback = 4;
+/**
+ * How many quarters before today's one are looked at: an unpaid quarter does not leave by its age. Twenty quarters — the
+ * four years of prescription after the filing period (art. 66 LGT) and a margin; the activity's start bounds it too.
+ */
+export const openVatLookback = 20;
 
 export type VatQuarterFigure = {
   year: number; quarter: number;
@@ -38,7 +41,8 @@ export const vatDueOn = (year: number, quarter: number) => filingDeadline(period
 
 /**
  * Today's quarter as Ledger estimates it, and every earlier quarter with something to pay: its filed result when entered,
- * else Ledger's estimate. What paid them is not decided here: `settleTaxes` does it for every reader by one rule.
+ * else Ledger's estimate. What paid them is not decided here: the one distribution of tax payments (`settleTaxObligations`)
+ * does it for every reader.
  */
 export function openVat(input: { today: string; quarters: readonly VatQuarterFigure[] }): OpenVat[] {
   const now = quartersUpTo(input.today, 0)[0];

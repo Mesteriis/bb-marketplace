@@ -3,11 +3,11 @@
 // payment (the AEAT archive, the bank's «Pago de impuestos», the owner's word) and their one distribution. «Обзор», the
 // budget of any month and the forecast take rows from this result; none counts its own.
 import { annualObligation, taxDues, type TaxDue, type TaxObligationView } from "../../../core/budget/mandatory.ts";
-import { advanceObligations, archiveTaxPayments, romanQuarter, targetYear, taxDebits, yearTaxTarget } from "../../../core/cashflow/tax.ts";
+import { advanceObligations, distributeTaxes, romanQuarter, targetYear, yearTaxTarget } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { openVatLine, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
 import { filingDeadline, periodFor } from "../../../core/tax-forecast/calendar.ts";
-import { settleTaxObligations, type TaxLink, type TaxSettlement } from "../../../core/taxes/settlement.ts";
+import type { TaxLink, TaxSettlement } from "../../../core/taxes/settlement.ts";
 
 export type TaxStateDeps = {
   /** Model 303 of today's quarter and the earlier ones with something to pay. */
@@ -49,7 +49,9 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
   if (deps.annual) {
     const known = { input, target: yearTaxTarget(plain) };
     const today = Number(input.today.slice(0, 4));
-    for (const year of [today - 2, today - 1, today]) {
+    // Model 100 of every year since the activity (at most the five before today): an unpaid return does not leave by age.
+    const start = input.regime.startsOn ? Number(input.regime.startsOn.slice(0, 4)) : today - 2;
+    for (let year = Math.max(start, today - 5); year <= today; year++) {
       try {
         const own = annualObligation(year, await deps.annual(year, known));
         if (own) obligations.push(own);
@@ -58,8 +60,8 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
       }
     }
   }
-  const settlement = settleTaxObligations({ obligations, archive: archiveTaxPayments(input.archivePayments), bank: taxDebits(input.operations),
-    links: deps.taxLinks?.() ?? [] });
+  // The 130 of the years in view come with the distribution itself: the rest are the obligations above.
+  const settlement = distributeTaxes(plain, { obligations: obligations.filter(row => row.model !== "130"), links: deps.taxLinks?.() ?? [] });
   // «Налоги» on «Обзор»: what is left of each 303 not paid; today's quarter alone is exactly its own line, as before.
   const vatLine = deps.vatQuarters ? openVatLine(open.map(row => {
     const own = settlement.obligations.find(item => item.key === `303:${row.year}:${row.quarter}`);

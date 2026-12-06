@@ -61,7 +61,7 @@ test("Z: подано 180 € без платежа — цель: подано 1
   const annual = annualEstimate({ year: 2026, residence: residenceFor([], 2026), settings: defaultSettings(2026), method: "simplified",
     incomeMinor: "1000000", expensesMinor: "0", quarters: view.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor,
       estimateMinor: row.estimateMinor, state: row.state, unpaidMinor: row.unpaidMinor })) });
-  assert.equal(annual.advances[2].note, "Подан 180,00 €, не оплачено 180,00 € — можно ли вычесть неоплаченный аванс в 100, сверьте с бухгалтером.");
+  assert.equal(annual.advances[2].note, "Подан 180,00 €, по архиву AEAT не оплачено 180,00 € — если оплачено банком, внесите платёж в архив; можно ли вычесть неоплаченный аванс в 100, сверьте с бухгалтером.");
 });
 
 test("сверка: внесённый результат 130 — графа 19, а не casilla 71 из 303", () => {

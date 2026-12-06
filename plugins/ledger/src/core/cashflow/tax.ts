@@ -9,7 +9,7 @@ import { filingDeadline, periodFor } from "../tax-forecast/calendar.ts";
 import { forecastTax, type VatEntry } from "../tax-forecast/index.ts";
 import { simplifiedAllowance } from "../tax-forecast/irpf.ts";
 import type { TaxTarget } from "./contract.ts";
-import { settleTaxObligations, type ArchiveTaxPayment, type BankTaxDebit, type TaxObligation, type TaxSettlement } from "../taxes/settlement.ts";
+import { settleTaxObligations, type ArchiveTaxPayment, type BankTaxDebit, type TaxLink, type TaxObligation, type TaxSettlement } from "../taxes/settlement.ts";
 
 export type CashOperation = {
   account: string; id: string; date: string; minor: string; currency: string; description: string; accountTitle: string;
@@ -147,9 +147,14 @@ export type IncomeRecognition = { criteria: ReadonlyMap<number, "accrual" | "cas
 
 const noSettlement: TaxSettlement = { obligations: [], debits: [] };
 const advanceKey = (year: number, quarter: number) => `130:${year}:${quarter}`;
-/** Whether the target looks at the year before too (its quarters may still be unpaid): not before the activity. */
-const withPrevious = (input: TargetInput, year: number) =>
-  year === Number(input.today.slice(0, 4)) && !(input.regime.startsOn && input.regime.startsOn > `${year - 1}-12-31`);
+/** How many years before the target one are looked at: an unpaid advance does not leave by its age (art. 66 LGT, 4 years). */
+export const advanceLookbackYears = 5;
+/** The earlier years whose quarters may still be unpaid, oldest first: not before the activity, at most five. */
+const earlierYears = (input: TargetInput, year: number) => {
+  const start = input.regime.startsOn ? Number(input.regime.startsOn.slice(0, 4)) : year - advanceLookbackYears;
+  const from = Math.max(start, year - advanceLookbackYears);
+  return Array.from({ length: Math.max(0, year - from) }, (_, index) => from + index);
+};
 
 /** The bank's «Pago de impuestos» in EUR of Spain the owner did not exclude: what may have paid a tax. */
 export function taxDebits(operations: readonly CashOperation[]): BankTaxDebit[] {
@@ -166,26 +171,35 @@ export function archiveTaxPayments(rows: readonly ArchivePayment[]): ArchiveTaxP
 export function advanceObligations(input: TargetInput): TaxObligation[] {
   const year = targetYear(input.today);
   const plain = { ...input, settlement: noSettlement };
-  return (withPrevious(input, year) ? [year - 1, year] : [year]).flatMap(own => computeYear(plain, own).quarters
+  return [...earlierYears(input, year), year].flatMap(own => computeYear(plain, own).quarters
     .filter(row => row.accruedMinor !== null && row.accruedMinor !== "0" && row.state !== "before_start" && row.state !== "upcoming")
     .map(row => ({ key: advanceKey(own, row.quarter), model: "130" as const, year: own, quarter: row.quarter, filed: row.filedMinor !== null,
       instalments: [{ opensOn: row.opensOn, dueOn: row.dueOn, minor: row.accruedMinor! }] })));
 }
 
 /**
+ * The one distribution of every tax payment (the AEAT archive, the bank's tax debits, the owner's word) over model 130 of
+ * the years in view and the other obligations given (303, 100): `cashflowState` counts it once for every reader.
+ */
+export function distributeTaxes(input: TargetInput, more: { obligations?: readonly TaxObligation[]; links?: readonly TaxLink[] } = {}): TaxSettlement {
+  return settleTaxObligations({ obligations: [...advanceObligations(input), ...more.obligations ?? []], archive: archiveTaxPayments(input.archivePayments),
+    bank: taxDebits(input.operations), links: more.links ?? [] });
+}
+
+/**
  * The year in play, and the quarters of the year before still not paid after their deadline: a debt does not vanish
  * with the turn of the year. What paid them is `input.settlement` — the one distribution of every tax payment over every
- * obligation; without it, the same distribution over model 130 alone.
+ * obligation; without it, the AEAT archive alone (readers that show the payment state take the target from `cashflowState`).
  */
 export function yearTaxTarget(input: TargetInput): TaxTarget {
-  const own: TargetInput = input.settlement ? input : { ...input, settlement: settleTaxObligations({ obligations: advanceObligations(input),
-    archive: archiveTaxPayments(input.archivePayments), bank: taxDebits(input.operations), links: [] }) };
+  // No second distribution: without the one of every tax payment (`cashflowState`) only the AEAT archive is known — the
+  // accrual is the same, a bank payment is not matched here.
+  const own: TargetInput = input.settlement ? input : { ...input, settlement: noSettlement };
   const year = targetYear(input.today);
   const target = computeYear(own, year);
-  if (!withPrevious(input, year)) return target;
-  const previous = computeYear(own, year - 1);
-  const carryover = previous.quarters.filter(row => (row.state === "overdue" || row.state === "review") && row.unpaidMinor !== null && row.unpaidMinor !== "0")
-    .map(row => ({ year: year - 1, quarter: row.quarter, dueOn: row.dueOn, unpaidMinor: row.unpaidMinor!, ...row.state === "review" ? { review: true as const } : {} }));
+  const carryover = earlierYears(input, year).flatMap(earlier => computeYear(own, earlier).quarters
+    .filter(row => (row.state === "overdue" || row.state === "review") && row.unpaidMinor !== null && row.unpaidMinor !== "0")
+    .map(row => ({ year: earlier, quarter: row.quarter, dueOn: row.dueOn, unpaidMinor: row.unpaidMinor!, ...row.state === "review" ? { review: true as const } : {} })));
   if (!carryover.length) return target;
   return { ...target, carryover,
     notes: [...carryover.map(row => row.review

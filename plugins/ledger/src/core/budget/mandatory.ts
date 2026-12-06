@@ -219,7 +219,8 @@ export function mandatoryMonth(input: {
     seen.add(tax.key);
     rows.ES.push({ key: tax.key, kind: "tax", title: tax.label, date: tax.dueOn, minor: tax.minor, minMinor: null, maxMinor: null, currency: "EUR",
       status: tax.status === "expected" && tax.dueOn < input.today ? "overdue" : tax.status as MandatoryStatus, source: null, subscriptionId: null,
-      category: "taxes", review: "needs_review", note: carried ? [tax.status === "review" ? `Срок ${dayText(tax.dueOn)} прошёл.` : `Просрочено: срок ${dayText(tax.dueOn)}.`, tax.note]
+      category: "taxes", review: "needs_review", note: carried ? [tax.status === "review" ? `Срок ${dayText(tax.dueOn)} прошёл.` : `Просрочено: срок ${dayText(tax.dueOn)}.`,
+        daysBetween(tax.dueOn, input.today) > 365 ? "Срок прошёл больше года назад — проверьте оплату или отметьте решение." : null, tax.note]
         .filter(Boolean).join(" ") : tax.note,
       ...tax.reconcile && (tax.status !== "paid" || tax.reconcile.owner) ? { reconcile: tax.reconcile } : {} });
   }

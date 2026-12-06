@@ -2,7 +2,9 @@
 // year, deductions only from what the owner marked, the deadline of the quarter due now, «не учитывать», empty accounts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cashflowView, type CashflowInput, type CashOperation } from "../../src/core/cashflow/view.ts";
+import type { CashflowInput, CashOperation } from "../../src/core/cashflow/view.ts";
+// «Обзор» with the one distribution of tax payments, as `cashflowState` counts it (review 3: no second path).
+import { settledView as cashflowView } from "../helpers/settled.ts";
 
 const invoice = { archive: "a", year: 2026, number: 1 };
 const normal = { method: "normal" as const, activity: "professional" as const, startsOn: null, source: "Синтетический режим", confirmed: false };

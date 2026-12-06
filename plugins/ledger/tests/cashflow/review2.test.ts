@@ -2,7 +2,9 @@
 // window without the archive is a probable advance waiting for confirmation, not an overdue quarter.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cashflowView, type CashflowInput, type CashOperation } from "../../src/core/cashflow/view.ts";
+import type { CashflowInput, CashOperation } from "../../src/core/cashflow/view.ts";
+// «Обзор» with the one distribution of tax payments, as `cashflowState` counts it (review 3: no second path).
+import { settledView as cashflowView } from "../helpers/settled.ts";
 
 const invoice = { archive: "a", year: 2026, number: 1 };
 const simplified = { method: "simplified" as const, activity: "professional" as const, startsOn: "2026-06-02", source: "Синтетический профиль",

@@ -91,7 +91,7 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor,
     note: row.filedMinor !== null
       ? row.unpaidMinor && row.unpaidMinor !== "0"
-        ? `Подан ${euro(row.filedMinor)}, не оплачено ${euro(row.unpaidMinor)} — можно ли вычесть неоплаченный аванс в 100, сверьте с бухгалтером.`
+        ? `Подан ${euro(row.filedMinor)}, по архиву AEAT не оплачено ${euro(row.unpaidMinor)} — если оплачено банком, внесите платёж в архив; можно ли вычесть неоплаченный аванс в 100, сверьте с бухгалтером.`
         : null
       : row.state === "before_start" ? "До начала деятельности."
       : row.estimateMinor !== null && row.estimateMinor !== "0" ? `Ещё не подан: оценка ${euro(row.estimateMinor)} — не вычтена.`
