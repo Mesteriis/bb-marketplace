@@ -95,3 +95,16 @@
 /* Sums break between words («· по среднему»), never inside a number: its spaces are no-break ones. */
 .ledger-forecast-table .ledger-data-table td, .ledger-forecast-table .ledger-data-table td::before { overflow-wrap: normal; }
 .ledger-forecast-table .ledger-button { white-space: nowrap; }
+
+/* «Требует сверки» of a tax: the owner's word under the row. */
+.ledger-budget-tax-word {
+  display: grid;
+  gap: var(--ledger-space-1, 4px);
+  margin: var(--ledger-space-1, 4px) 0 0;
+  padding: var(--ledger-space-2, 8px);
+  border: 1px solid var(--border, color-mix(in srgb, currentColor 18%, transparent));
+  border-radius: 6px;
+  min-width: 0;
+}
+.ledger-budget-tax-word legend { padding: 0 4px; font-size: 0.85em; font-weight: 600; }
+.ledger-budget-tax-candidate { display: flex; gap: 6px; align-items: center; font-size: 0.9em; }

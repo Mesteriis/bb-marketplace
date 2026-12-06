@@ -21,7 +21,7 @@ async function profile(t: TestContext) {
 }
 
 test("исторические копии: все сборки владельца и промежуточные, менявшие схему, восстанавливаются текущим кодом", async t => {
-  assert.equal(revisions.length, 64);
+  assert.equal(revisions.length, 65);
   for (const revision of owned) assert.ok(revisions.includes(revision), revision);
   for (const revision of revisions) {
     const { storage, db } = await profile(t);

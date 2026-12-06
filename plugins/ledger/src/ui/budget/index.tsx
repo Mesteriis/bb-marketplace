@@ -1,5 +1,6 @@
 // «Бюджет»: the month's family budget, Spain and Russia apart, with the mandatory payments, the limits and cash; the
 // savings goals and the 12-month forecast on their own tabs.
+import type { TaxLinkInput } from "../../core/budget/contract.ts";
 import { useState } from "react";
 import type { BudgetMonthView } from "../../core/budget/contract.ts";
 import type { ForecastView } from "../../core/forecast/contract.ts";
@@ -33,6 +34,9 @@ export interface BudgetScreenProps extends LimitActions, CashActions, CashBlockA
   onMonth(month: string): void;
   data: Resource<BudgetMonthView>;
   setMandatory(subscriptionId: string, mandatory: boolean | null): Promise<void>;
+  /** The owner's word on a tax that «требует сверки», and taking it back. */
+  taxLink(input: TaxLinkInput): Promise<void>;
+  taxUnlink(obligation: string): Promise<void>;
   /** «Личные финансы» on the category's operations of the month (`null` — without a category). */
   openCategory(region: Region, category: string | null): void;
 }
@@ -86,6 +90,7 @@ function MonthTab(props: BudgetScreenProps & { open: Open | null; setOpen(open: 
         onCount={wallet => setOpen({ kind: "count", region, wallet })}
         onCategory={category => props.openCategory(region, category)}
         onMandatory={(id, value) => act(() => props.setMandatory(id, value))}
+        onTax={{ link: input => void act(() => props.taxLink(input)), unlink: obligation => void act(() => props.taxUnlink(obligation)) }}
         cash={props} act={run => void act(run)} />)}
     </div>}
     {view && <ExchangePanel view={view} actions={props} act={run => void act(run)} />}

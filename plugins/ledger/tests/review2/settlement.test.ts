@@ -189,3 +189,12 @@ test("свойства на 3 000 случайных наборах: по спи
     assert.deepEqual(again, result, `seed ${seed}: the order of the input changed the result`);
   }
 });
+
+test("бюджет: строка «требует сверки» в месяце «сегодня» — «срок прошёл», а не «просрочено»", async () => {
+  const { mandatoryMonth } = await import("../../src/core/budget/mandatory.ts");
+  const { dues, quarterly: due, bank: paid } = await import("./dues.ts");
+  const taxes = dues([due("303", 2026, 3, "2026-10-20", "21000")], { bank: [paid("2026-10-19", "25000")] });
+  const month = mandatoryMonth({ month: "2026-12", today: "2026-12-03", categories: [], recurring: [], taxes, credits: [] });
+  assert.deepEqual(month.ES.rows.map(row => [row.key, row.status, row.note?.split(".")[0]]), [["303:2026-10-20", "review", "Срок 20"]]);
+  assert.match(month.ES.rows[0].note!, /^Срок 20\.10\.2026 прошёл\. Требует сверки/u);
+});

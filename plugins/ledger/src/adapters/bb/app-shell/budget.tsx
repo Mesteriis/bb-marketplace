@@ -94,6 +94,8 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
       await explained(call("budget.proposeLimits", { month, region })))}
     saveLimits={(region, from, limits) => change("budget.saveLimits", { region, from, limits })}
     setMandatory={(subscriptionId, mandatory) => change("budget.setMandatory", { subscriptionId, mandatory })}
+    taxLink={input => change("budget.taxLink", input)}
+    taxUnlink={obligation => change("budget.taxUnlink", { obligation })}
     openWallet={async (region, opening) => {
       const currency = region === "ES" ? "EUR" : "RUB";
       const wallet = await explained(call("accounts.create", { bank: `Наличные ${currency}`, country: region, purpose: "personal", kind: "cash",

@@ -7,13 +7,14 @@ import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import { CashBlock, type CashBlockActions } from "./cash.tsx";
+import { TaxWord, type TaxWordActions } from "./tax-word.tsx";
 import { freeFigure, leftText, mandatoryDetail, paceText, planText, regionTitles, share, statusTone } from "./model.ts";
 
 
-export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount, onCategory, onMandatory, cash, act }: {
+export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount, onCategory, onMandatory, onTax, cash, act }: {
   view: BudgetMonthView; region: "ES" | "RU"; notes: readonly string[];
   onPropose(): void; onLimit(category?: string): void; onCount(wallet: string): void; onCategory(category: string | null): void;
-  onMandatory(id: string, value: boolean | null): void; cash: CashBlockActions; act(run: () => Promise<void>): void;
+  onMandatory(id: string, value: boolean | null): void; onTax: TaxWordActions; cash: CashBlockActions; act(run: () => Promise<void>): void;
 }) {
   const own: RegionBudgetView = view[region];
   const { currency } = own;
@@ -53,6 +54,7 @@ export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount,
           <span className="ledger-budget-row-title">{row.title}</span>
           <small className="ledger-budget-row-detail" data-tone={statusTone[row.status]}>{mandatoryDetail(row)}</small>
           {row.note && <small className="ledger-budget-row-detail">{row.note}</small>}
+          {row.reconcile && <TaxWord title={row.title} reconcile={row.reconcile} actions={onTax} />}
         </div>
         <strong className="ledger-budget-sum">{row.minor === null ? "—" : amount(row.minor, row.currency)}</strong>
         <div className="ledger-budget-row-actions">
