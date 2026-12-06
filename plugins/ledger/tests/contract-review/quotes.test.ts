@@ -93,3 +93,70 @@ test("проверка 2: «CLÁUSULA PRIMERA…» распознаются; «C
   assert.equal(checkClause(letters, "b)", quote), "ok");
   assert.equal(checkClause(letters, "a)", quote), "elsewhere");
 });
+
+test("проверка 3: буквенные подпункты «а) б)»/«a) b)» принадлежат родителю; «30 Días» в переносе — не пункт (литералы зонда)", () => {
+  const es = ["CONTRATO", "CLÁUSULA PRIMERA. Objeto.", "El PROFESIONAL prestará servicios de desarrollo para el CLIENTE.",
+    "CLÁUSULA QUINTA. Penalizaciones.", "Serán penalizaciones:", "a) Por cada día de retraso se abonará el medio por ciento del importe.",
+    "b) Por incumplimiento grave se abonará el diez por ciento del precio.", "CLÁUSULA SEXTA. Jurisdicción.", "Juzgados y tribunales de Madrid capital."].join("\n");
+  assert.equal(checkClause(es, "CLÁUSULA QUINTA", "Por cada día de retraso se abonará el medio"), "ok");
+  assert.equal(checkClause(es, "Quinta, a)", "Por cada día de retraso se abonará el medio"), "ok");
+  assert.equal(checkClause(es, "5", "Por incumplimiento grave se abonará el diez"), "ok");
+  assert.equal(checkClause(es, "CLÁUSULA SEXTA", "Por cada día de retraso se abonará el medio"), "elsewhere");
+  const ru = ["ДОГОВОР", "Статья 1. Предмет", "1.1. Исполнитель оказывает услуги по разработке программного обеспечения.",
+    "Статья 5. Ответственность", "5.1. Исполнитель отвечает за:", "а) просрочку оказания услуг свыше десяти рабочих дней;", "б) разглашение конфиденциальной информации третьим лицам.",
+    "5.2. Неустойка составляет 0,1 % за каждый день просрочки.", "Статья 6. Срок", "6.1. Договор действует один год с даты подписания."].join("\n");
+  for (const clause of ["Статья 5", "5.1", "п. 5.1 «б»"]) assert.equal(checkClause(ru, clause, "разглашение конфиденциальной информации третьим лицам"), "ok", clause);
+  assert.equal(checkClause(ru, "5.2", "Неустойка составляет 0,1 % за каждый день"), "ok");
+  assert.equal(checkClause(ru, "Статья 6", "Неустойка составляет 0,1 % за каждый день"), "elsewhere");
+  assert.equal(checkClause(ru, "6.1", "разглашение конфиденциальной информации третьим лицам"), "elsewhere");
+  const wrapped = ["CLÁUSULA PRIMERA. Pago.", "1.1 El pago se realizará en un plazo máximo de", "30 Días naturales desde la recepción de la factura conforme a la ley.",
+    "CLÁUSULA SEGUNDA. Duración.", "2.1 El contrato durará un año desde la firma de ambas partes."].join("\n");
+  assert.equal(checkClause(wrapped, "1.1", "Días naturales desde la recepción de la factura"), "ok");
+  assert.equal(checkClause(wrapped, "CLÁUSULA PRIMERA", "Días naturales desde la recepción de la factura"), "ok");
+});
+
+test("проверка 3: свойство — фрагмент ≥ 20 знаков из пункта N принимается с N и любым предком, с чужим пунктом — нет", () => {
+  let state = 20261206;
+  const next = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 2 ** 32; };
+  const ordinals = ["PRIMERA", "SEGUNDA", "TERCERA", "CUARTA", "QUINTA", "SEXTA", "SÉPTIMA", "OCTAVA"];
+  const lettersRu = ["а", "б", "в", "г"];
+  const lettersEs = ["a", "b", "c", "d"];
+  /** Random words: any window of 30 characters of a line is found in that line only. */
+  const words = (count: number) => Array.from({ length: count }, () => Array.from({ length: 4 + Math.floor(next() * 5) },
+    () => "abcdefghijklmnoprstuvz"[Math.floor(next() * 22)]).join("")).join(" ");
+  for (let round = 0; round < 80; round++) {
+    const style = Math.floor(next() * 3);
+    const lines: string[] = [];
+    const facts: { line: string; ids: string[]; top: number }[] = [];
+    const tops = 2 + Math.floor(next() * 4);
+    for (let top = 1; top <= tops; top++) {
+      lines.push(style === 0 ? `Статья ${top}. Раздел номер ${top}` : style === 1 ? `CLÁUSULA ${ordinals[top - 1]}. Materia ${top}.` : `${top}. Section ${top}`);
+      const subs = Math.floor(next() * 3);
+      for (let sub = 1; sub <= subs; sub++) {
+        const text = `${top}.${sub}. ${words(8)}.`;
+        lines.push(text);
+        facts.push({ line: text.slice(text.indexOf(" ") + 1), ids: [`${top}.${sub}`, String(top)], top });
+        const letters = Math.floor(next() * 3);
+        for (let letter = 0; letter < letters; letter++) {
+          const mark = style === 0 ? lettersRu[letter] : lettersEs[letter];
+          const item = `${mark}) ${words(7)};`;
+          lines.push(item);
+          facts.push({ line: item.slice(3), ids: [`п. ${top}.${sub} «${mark}»`, `${top}.${sub}`, String(top)], top });
+        }
+      }
+      if (!subs) {
+        const text = words(8);
+        lines.push(text);
+        facts.push({ line: text, ids: [String(top)], top });
+      }
+    }
+    const text = lines.join("\n");
+    for (const fact of facts) {
+      const start = Math.floor(next() * Math.max(1, fact.line.length - 30));
+      const quote = fact.line.slice(start, start + 30).trim();
+      for (const id of fact.ids) assert.equal(checkClause(text, id, quote), "ok", `${id} ← «${quote}»\n${text}`);
+      const other = fact.top === tops ? 1 : fact.top + 1;
+      assert.equal(checkClause(text, String(other), quote), "elsewhere", `${other} ← «${quote}»\n${text}`);
+    }
+  }
+});

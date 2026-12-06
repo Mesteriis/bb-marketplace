@@ -73,18 +73,38 @@ type Section = { id: string; line: number; title: string };
 export function clauseSections(text: string) {
   const lines = text.split("\n");
   const sections: Section[] = [];
+  // A bare number without a dot («30 Días …») is a clause only when it goes on with the numbering; a letter («а)», «b)») is
+  // a sub-item of the last numbered clause — its text belongs to that clause too.
+  let lastTop = 0;
+  let parent: string | null = null;
   lines.forEach((line, index) => {
     const prefixed = headingPrefix.test(line);
     const rest = line.replace(headingPrefix, "");
     const number = numberHeading.exec(rest);
-    if (number) return sections.push({ id: number[1], line: index, title: line });
+    if (number) {
+      const bare = !number[1].includes(".") && !/^\s*\d{1,3}[.:\-–—]/u.test(rest);
+      const top = Number(number[1].split(".")[0]);
+      if (!bare || prefixed || top === lastTop + 1) {
+        if (!number[1].includes(".")) lastTop = top;
+        parent = number[1];
+        return sections.push({ id: number[1], line: index, title: line });
+      }
+    }
     const word = ordinalHeading.exec(rest);
     const ordinal = word && ordinalNumbers[plainWord(word[1])];
-    if (ordinal && (prefixed || word![1] === word![1].toUpperCase())) return sections.push({ id: String(ordinal), line: index, title: line });
+    if (ordinal && (prefixed || word![1] === word![1].toUpperCase())) {
+      lastTop = ordinal;
+      parent = String(ordinal);
+      return sections.push({ id: parent, line: index, title: line });
+    }
     const roman = romanHeading.exec(rest);
-    if (roman) return sections.push({ id: String(romanNumber(roman[1])), line: index, title: line });
+    if (roman) {
+      lastTop = romanNumber(roman[1]);
+      parent = String(lastTop);
+      return sections.push({ id: parent, line: index, title: line });
+    }
     const letter = letterHeading.exec(line);
-    if (letter) sections.push({ id: letter[1], line: index, title: line });
+    if (letter) sections.push({ id: parent ? `${parent}.${letter[1]}` : letter[1], line: index, title: line });
   });
   const within = (id: string, other: string) => other === id || other.startsWith(`${id}.`);
   return {
