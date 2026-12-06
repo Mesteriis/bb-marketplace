@@ -241,8 +241,9 @@ export function createIrpf(deps: IrpfDeps) {
   /** What a closed year was counted from; `null` — open (or no record kept). */
   const frozenOf = (year: number) => locked(year) ? deps.closedYears?.get(year) ?? null : null;
   const closedNote = (fixed: ClosedYear) => fixed.reason === "migration"
-    ? `Год ${fixed.year} закрыт до обновления Ledger: оценка зафиксирована при обновлении ${dayText(fixed.at.slice(0, 10))} по данным на ту дату, а не при закрытии — сверьте с поданной декларацией. Правки анкеты и данных её не меняют. Исправить — «Открыть год заново».`
-    : `Год ${fixed.year} закрыт ${dayText(fixed.at.slice(0, 10))}: расчёт зафиксирован при закрытии — правки анкеты и данных его не меняют. Исправить — «Открыть год заново».`;
+    ? `Год ${fixed.year} закрыт до обновления Ledger: оценка зафиксирована при обновлении ${dayText((fixed.viewAt ?? fixed.at).slice(0, 10))} по данным на ту дату, а не при закрытии — сверьте с поданной декларацией. Правки анкеты и данных её не меняют. Исправить — «Открыть год заново».`
+    : `Год ${fixed.year} закрыт ${dayText(fixed.at.slice(0, 10))}: расчёт зафиксирован ${fixed.viewAt && fixed.viewAt.slice(0, 10) !== fixed.at.slice(0, 10)
+      ? `${dayText(fixed.viewAt.slice(0, 10))} по данным на ту дату` : "при закрытии"} — правки анкеты и данных его не меняют. Исправить — «Открыть год заново».`;
 
   /** Writes what the year is counted from now, inside the caller's transaction; the estimate itself is added after. */
   function fixInputs(year: number, reason: ClosedYear["reason"]) {
@@ -262,7 +263,8 @@ export function createIrpf(deps: IrpfDeps) {
     const view = await count(actor, year, undefined, false);
     registryTransaction(db, () => {
       const current = deps.closedYears!.get(year);
-      if (current && current.at === fixed.at && current.view === null) deps.closedYears!.save({ ...current, view, deductions });
+      // Counted now, possibly later than the inputs were fixed (a start cut off in between): the note names this moment.
+      if (current && current.at === fixed.at && current.view === null) deps.closedYears!.save({ ...current, view, deductions, viewAt: new Date().toISOString() });
     });
   }
 

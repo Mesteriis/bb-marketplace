@@ -30,6 +30,8 @@ export const closedYear = z.strictObject({
   view: z.unknown().nullable(),
   /** The year's deductions as they were at the closing (the `irpf.deductions` view); absent — fixed with the estimate. */
   deductions: z.unknown().nullable().optional(),
+  /** When the estimate and deductions above were counted (the day of the data they stand on); absent — at `at`. */
+  viewAt: z.iso.datetime().optional(),
 });
 export type ClosedYear = z.output<typeof closedYear>;
 
