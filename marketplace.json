@@ -1054,7 +1054,7 @@
     {
       "id": "notifications-pro",
       "displayName": "Notifications Pro",
-      "description": "Desktop OS notifications, Dock badge, and an in-app notification center for thread attention and assigned tasks.",
+      "description": "Desktop OS notifications, Dock badge, and an in-app notification center for thread attention, assigned tasks and records from other plugins.",
       "icon": {
         "url": "./plugins/notifications-pro/assets/icon.svg"
       },

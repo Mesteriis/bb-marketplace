@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { threadNeedsAttention } from "./attention";
 import { openTasksPluginTask } from "./assigned-tasks";
 import { closeThreadOsNotification } from "./desktop-alerts";
+import { openInternalHref } from "./external-toast";
 import {
   applyUnreadBadgeCount,
   useNotificationEngine,
@@ -30,12 +31,14 @@ function relativeTime(epochMs: number, now: number): string {
   return `${days}d ago`;
 }
 
-function sourceLabel(source: NotificationRow["source"]): string {
-  switch (source) {
+function sourceLabel(item: NotificationRow): string {
+  switch (item.source) {
     case "thread":
       return "Thread";
     case "assigned_task":
       return "Task";
+    case "external":
+      return item.sourceLabel ?? "Plugin";
   }
 }
 
@@ -133,7 +136,15 @@ export function NotificationCenter() {
     }
     if (item.targetKind === "thread") {
       await clearThreadAttention(item.targetId);
+      if (item.href) {
+        openInternalHref(item.href);
+        return;
+      }
       navigate.toThread(item.targetId);
+      return;
+    }
+    if (item.href) {
+      openInternalHref(item.href);
       return;
     }
     openTasksPluginTask(item.targetId);
@@ -271,7 +282,7 @@ export function NotificationCenter() {
                       {item.body}
                     </p>
                     <p className="mt-1 pl-3.5 text-xs text-muted-foreground">
-                      {sourceLabel(item.source)} ·{" "}
+                      {sourceLabel(item)} ·{" "}
                       {relativeTime(item.createdAt, now)}
                     </p>
                   </button>

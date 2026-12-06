@@ -31,9 +31,11 @@ import {
   closeThreadOsNotification,
   ensureNotificationPermission,
   showAssignedTaskNotification,
+  showExternalNotification,
   showThreadResponseNotification,
   syncAppBadge,
 } from "./desktop-alerts";
+import { externalToastFor, openInternalHref } from "./external-toast";
 import { threadIdIsMuted } from "./muted-labels";
 
 export type NotificationEngineState = {
@@ -305,6 +307,8 @@ export function useNotificationEngine(): NotificationEngineState {
     (settings.values?.osNotifications as boolean | undefined) ?? true;
   const badgeEnabled =
     (settings.values?.appBadge as boolean | undefined) ?? true;
+  const externalEnabled =
+    (settings.values?.sourceExternal as boolean | undefined) ?? true;
 
   useEffect(() => {
     const listener = (count: number) => {
@@ -379,6 +383,20 @@ export function useNotificationEngine(): NotificationEngineState {
       typeof payload.targetId === "string"
     ) {
       closeThreadOsNotification(payload.targetId);
+    }
+    // Records from other plugins: toast with the same switches as the rest.
+    const toast = externalToastFor(event, {
+      osEnabled,
+      sourceEnabled: externalEnabled,
+    });
+    if (toast) {
+      void (async () => {
+        await ensureNotificationPermission();
+        showExternalNotification(toast, () => {
+          openInternalHref(toast.href);
+          void rpc.call("markRead", { id: toast.id }).catch(() => undefined);
+        });
+      })();
     }
     if (payload?.type === "mute-labels-changed") {
       void rpc

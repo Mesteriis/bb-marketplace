@@ -3,6 +3,7 @@ import type { PluginSidebarThread } from "@get-bb/plugin-sdk";
 import {
   closeThreadOsNotification,
   showAssignedTaskNotification,
+  showExternalNotification,
   showThreadResponseNotification,
   syncAppBadge,
 } from "./desktop-alerts";
@@ -223,5 +224,56 @@ describe("showAssignedTaskNotification", () => {
       body: "Assigned to you · NP-2",
       tag: "bb-notifications-pro:assigned_task:tid_1",
     });
+  });
+});
+
+describe("showExternalNotification", () => {
+  it("creates a tagged toast and runs onOpen on click", () => {
+    const instances: Array<{ onclick: null | (() => void) }> = [];
+    const NotificationMock = vi.fn(function NotificationMock(
+      this: { onclick: null | (() => void); close: () => void },
+      _title: string,
+      _opts: unknown,
+    ) {
+      this.onclick = null;
+      this.close = vi.fn();
+      instances.push(this);
+    });
+    Object.assign(NotificationMock, {
+      permission: "granted" as NotificationPermission,
+    });
+    vi.stubGlobal("Notification", NotificationMock);
+    vi.stubGlobal("window", { focus: vi.fn() });
+    const onOpen = vi.fn();
+
+    expect(
+      showExternalNotification(
+        {
+          title: "Assigned: TB-1",
+          body: "Write the report",
+          tag: "bb-notifications-pro:external:tb1",
+        },
+        onOpen,
+      ),
+    ).toBe(true);
+    expect(NotificationMock).toHaveBeenCalledWith("Assigned: TB-1", {
+      body: "Write the report",
+      tag: "bb-notifications-pro:external:tb1",
+    });
+    instances[0]?.onclick?.();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns false without permission", () => {
+    const NotificationMock = vi.fn();
+    Object.assign(NotificationMock, {
+      permission: "denied" as NotificationPermission,
+    });
+    vi.stubGlobal("Notification", NotificationMock);
+    vi.stubGlobal("window", {});
+    expect(
+      showExternalNotification({ title: "t", body: "", tag: "x" }, () => {}),
+    ).toBe(false);
+    expect(NotificationMock).not.toHaveBeenCalled();
   });
 });

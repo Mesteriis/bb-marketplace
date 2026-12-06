@@ -26,12 +26,51 @@ integration with [Labels Pro](https://github.com/kr3t3n/bb-plugin-labels-pro).
   the nav and Dock badge. **Mark all read** also marks live attention threads
   read and clears the app/tab badge, so bb’s unread/pending favicon attention
   drops with the center.
+- **Records from other plugins** — another plugin can log a notification
+  through the `record` RPC (`source: "external"`). It appears in the center
+  with its own source label, raises a desktop toast and a Web Push, and a click
+  opens the plugin's own route. See [Recording from another plugin](#recording-from-another-plugin).
 - **Settings** — enable/disable OS toasts, badge, thread source, assigned-task
-  source, and phone web push independently.
+  source, other-plugin source (`sourceExternal`), and phone web push
+  independently.
 - **Mute by Labels Pro label** — choose labels whose threads never raise OS
   toast, web push, or center attention edges. Suggests muting `automation`
   when that label exists (Labels Pro auto-tag). Graceful when Labels Pro is
   missing. Mark-all-read still clears non-muted threads only.
+
+### Recording from another plugin
+
+Local extension of the fork (see `LOCAL_FORK.md`). Call the `record` RPC of
+plugin `notifications-pro`:
+
+```ts
+await bb.sdk.plugins.callRpc("notifications-pro", "record", {
+  id: "taskboard:assigned:TB-1",     // required, stable: a repeat is not shown again
+  source: "external",                // "thread" | "assigned_task" | "external"
+  sourceLabel: "Taskboard",          // optional, <= 40 chars
+  title: "Assigned: TB-1",           // required, <= 120 chars
+  body: "Write the report",          // <= 500 chars
+  targetKind: "task",                // "thread" | "task"
+  targetId: "TB-1",
+  href: "/plugins/taskboard/tasks/TB-1", // optional internal route
+});
+// -> { item: {…, sourceLabel, href}, created: true }
+```
+
+- `id` is the dedupe key. A repeated `id` returns `created: false` with the
+  stored item and shows no toast or push.
+- For `source: "external"` the title, body and label are untrusted: markup,
+  control and bidi characters are removed, whitespace is collapsed, and the
+  text is cut to the limits above. A title that is empty after cleaning is
+  rejected. Other sources are stored unchanged.
+- `href` is accepted only as an internal route: it must start with `/plugins/`,
+  with no scheme, `//`, `..`, backslash, whitespace or control characters
+  (512 characters at most). Anything else fails validation. A click in the
+  center, on the desktop toast and on the Web Push opens `href`; without it
+  the old route for `targetKind` is used.
+- The desktop toast follows `osNotifications` and `sourceExternal`; it is
+  raised by the page that receives the `recorded` event, so it needs a
+  mounted BB window with notification permission.
 
 ### Labels Pro (optional)
 
