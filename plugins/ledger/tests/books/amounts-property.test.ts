@@ -100,7 +100,12 @@ test("K2a, свойство покупки: расход IRPF + вычет = д�
     const business = percent === null ? whole : (whole * BigInt(percent) + 50n) / 100n;
     const cost = BigInt(counted.costMinor);
     const deductible = BigInt(counted.deductibleMinor);
-    if (regime === "es_vat") assert.ok(cost + deductible - business <= 1n && business - cost - deductible <= 1n, `набор ${round}: ${cost} + ${deductible} ≠ ${business}`);
+    // es_vat: the cost is the base of the business part — the same figure as the entry's base; base and IVA parts within a
+    // cent of the business part of the price (each part rounded once).
+    if (regime === "es_vat") {
+      assert.equal(cost, BigInt(counted.baseMinor), `набор ${round}: расход ≠ база`);
+      assert.ok(cost + deductible - business <= 1n && business - cost - deductible <= 1n, `набор ${round}: ${cost} + ${deductible} ≠ ${business}`);
+    }
     else assert.equal(cost, business, `набор ${round}: ${regime}`);
     assert.ok(BigInt(counted.quotaMinor) >= deductible || regime === "es_vat", `набор ${round}: вычет больше квоты`);
     assert.ok(cost <= whole, `набор ${round}: расход больше цены`);

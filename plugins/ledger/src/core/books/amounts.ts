@@ -85,12 +85,12 @@ export function purchaseAmounts(purchase: PurchaseDocument, amount: string): Amo
     case "es_vat": {
       const vat = purchase.currency === "EUR" ? purchase.vat : null;
       if (!vat || vat.vatMinor === "0") return plain("missing_vat");
+      // One rule of shares: each part of the invoice by the share, half a cent away from zero. The IVA of the business part
+      // is deducted whole, so its cost for IRPF is exactly the base of that part — one figure in one entry.
       const base = businessShare(BigInt(vat.baseMinor), percent);
       const deductible = businessShare(BigInt(vat.vatMinor), percent);
-      // The cost is the business part of the price less the IVA deducted: the base of that part.
-      const cost = businessShare(BigInt(vat.baseMinor) + BigInt(vat.vatMinor), percent) - deductible;
       return { treatment: "es_vat", baseMinor: base.toString(), rate: vat.rate, quotaMinor: "0", deductibleMinor: deductible.toString(), boxes: ["28", "29"],
-        costMinor: cost.toString() };
+        costMinor: base.toString() };
     }
     case "eu_reverse":
     case "foreign_reverse": {

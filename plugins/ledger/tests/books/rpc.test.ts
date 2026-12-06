@@ -266,3 +266,25 @@ test("K2a, проверка 1, найдено: оплата 7 734,00 + коми�
     ["доход (сбор года модели 130)", "6 400,00 €", "6 391,74 €", null], ["расходы и амортизация (сбор года модели 130)", "10,00 €", "0,00 €", null],
     ["доход (модель 100)", "6 400,00 €", "6 391,74 €", null], ["расходы и амортизация (модель 100)", "10,00 €", "0,00 €", null]]);
 });
+
+test("проверка 2 K2a, 2: покупка 940,60 + 197,53 при доле 86 % — запись: база 808,92, к вычету 169,88, расход 808,92; сверка зелёная", async t => {
+  const stand = await settlementStand(t, []);
+  await purchase(stand, "p1", "2026-11-20", { baseMinor: "94060", rate: "21", vatMinor: "19753", businessPercent: 86 }, "113813");
+  await stand.call("books.post");
+  const [entry] = (await stand.call("books.view", { book: "received", year: 2026, quarter: null })).entries;
+  assert.deepEqual([entry.vat.baseMinor, entry.vat.deductibleMinor, entry.irpf.minor], ["80892", "16988", "80892"]);
+  assert.deepEqual(await stand.call("books.reconcile"), clean);
+});
+
+// DEFECT OF THE CALCULATION (review 2 of K2a, 3; fixed by another slice): when it is fixed in main, the calculation's figure
+// here becomes 250,00 and this test turns into a green reconciliation.
+test("проверка 2 K2a, 3, найдено: услуга из Ирландии 500,00 € при доле 50 % — книга: расход 250,00; расчёт: 500,00 (дефект расчёта, не исправлен)", async t => {
+  const stand = await settlementStand(t, []);
+  await stand.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "eu1", supplier: "SYNTHCLOUD LTD", category: "other", date: "2026-11-20",
+    minor: "50000", currency: "EUR", basis: "Cloud (sintética)", vat: { baseMinor: "50000", rate: "0", vatMinor: "0", businessPercent: 50 } } });
+  await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "eu1", regime: "eu_reverse", supplierName: "Synthcloud Ltd", country: "IE",
+    vatNumber: "IE9999999W", reference: "SC-1" });
+  const result = await stand.call("books.reconcile");
+  assert.deepEqual([result.ok, result.differences.map((row: any) => [row.area, row.title, row.book, row.calc, row.explained])], [false, [
+    ["IRPF", "расходы и амортизация (сбор года модели 130)", "250,00 €", "500,00 €", null], ["IRPF", "расходы и амортизация (модель 100)", "250,00 €", "500,00 €", null]]]);
+});
