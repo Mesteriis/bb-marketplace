@@ -199,7 +199,7 @@ export default function plugin(bb: BbPluginApi) {
   }
   const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
   const settlements = openSettlements(owner.scoped("archive"), { db, accounting, resolveActor: requireArchive, warn: message => bb.log.warn(message) });
-  let filedInvoices = async () => new Map<string, { year: number; quarter: number; deducted?: boolean }>() as ReadonlyMap<string, { year: number; quarter: number; deducted?: boolean }>;
+  let filedInvoices = async () => new Map<string, { year: number; quarter: number; deducted?: boolean; certain?: boolean }>() as ReadonlyMap<string, { year: number; quarter: number; deducted?: boolean; certain?: boolean }>;
   const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses, () => filedInvoices());
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
     archive: config.archive, resolveActor: requireTime, registry,

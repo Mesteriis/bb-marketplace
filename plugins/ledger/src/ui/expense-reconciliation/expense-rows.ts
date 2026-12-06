@@ -127,10 +127,12 @@ export function savedMonth(date: string, shown: string) {
 }
 
 export const romanQuarter = ["I", "II", "III", "IV"];
-/** What the owner reads on an expense whose invoice a filed 303 took in. */
-export function filedNotice(filedIn: { year: number; quarter: number; deducted: boolean }) {
+/** What the owner reads on an expense whose invoice a filed 303 claimed a deduction for (review 3, finding 2). */
+export function filedNotice(filedIn: { year: number; quarter: number; deducted: boolean; certain?: boolean }) {
   const name = `${romanQuarter[filedIn.quarter - 1]} квартал ${filedIn.year}`;
-  return filedIn.deducted
-    ? `Счёт вошёл в поданную 303 за ${name}: дата получения, доля и другие правки IVA сохраняются как сведения, вычет остаётся в ${romanQuarter[filedIn.quarter - 1]} квартале ${filedIn.year}; изменить можно только complementaria.`
-    : `Счёт вошёл в поданную 303 за ${name} без вычета: вычет возможен только complementaria за ${name}; правки IVA сохраняются как сведения.`;
+  const tail = "Если вычет по счёту вырос, остаток учитывается в следующем незафиксированном квартале (ст. 99.Tres LIVA, в течение четырёх лет); "
+    + "уменьшение: поправка следующим периодом или complementaria — решение владельца.";
+  return filedIn.certain === false
+    ? `Счёт в составе 303 за ${name}, который Ledger зафиксировал не по поданной форме, — сверьте с ней. Дата получения, доля и другие правки IVA сохраняются как сведения. ${tail}`
+    : `Счёт в поданной 303 за ${name}, вычет заявлен там: дата получения, доля и другие правки IVA сохраняются как сведения. ${tail}`;
 }

@@ -13,7 +13,7 @@ import { filedInput, type FiledInput, type InvoiceView, type SupplierView, type 
 import { invoiceDecision, invoiceHint, invoiceId, type InvoiceDecision } from "../../../core/spain-tax/invoices.ts";
 import { isEuCountry } from "../../../core/spain-tax/places.ts";
 import { matchDebits } from "../../../core/spain-tax/purchases.ts";
-import { claimedInvoices, envelopeVat, filedMark, vatQuarter, type ClaimedQuarter, type UnknownClaim, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
+import { claimedInvoices, envelopeVat, filedNoteAt, vatQuarter, type ClaimedQuarter, type UnknownClaim, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
 import { openVat, openVatLine, quartersUpTo, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
 import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/scope.ts";
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
@@ -249,8 +249,15 @@ export function createSpainTax(deps: SpainTaxDeps) {
   function claims(ctx: Context): { pins: Map<string, ClaimedQuarter>; unknown: UnknownClaim[] } {
     // A filing recorded with its list only carries no quarter view: its rows are then unknown (`[]`).
     const fixed = ctx.filings.filter(row => row.model === "303").map(row => ({ filing: row, rows: (row.view as VatQuarterView | null)?.rows ?? [] }));
+    // Known for sure only from the owner's record of the form with no differing result entered (review 3, finding 2b).
+    const certain = (filing: Filing) => {
+      if (filing.provisional || filing.derived) return false;
+      const result = ctx.filed.find(row => row.year === filing.year && row.quarter === filing.quarter)?.resultMinor ?? null;
+      const fixedResult = (filing.view as VatQuarterView | null)?.resultMinor ?? null;
+      return result === null || fixedResult === null || result === fixedResult;
+    };
     const followed = claimedInvoices(fixed.map(({ filing, rows }) => ({ year: filing.year, quarter: filing.quarter, at: filing.record.at,
-      rows: rows.filter(row => filing.documents.has(rowKey({ kind: row.kind, id: row.id }))) })), expenseMoves(db));
+      certain: certain(filing), rows: rows.filter(row => filing.documents.has(rowKey({ kind: row.kind, id: row.id }))) })), expenseMoves(db));
     const pins = new Map<string, ClaimedQuarter>();
     const unknown: UnknownClaim[] = [];
     for (const { filing, rows } of [...fixed].sort((x, y) => x.filing.year - y.filing.year || x.filing.quarter - y.filing.quarter)) {
@@ -267,9 +274,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
           unknown.push({ id, year: filing.year, quarter: filing.quarter, several: own.length > 1 });
           continue;
         }
-        const row = rows.find(item => item.kind === "purchase" && item.id === id);
-        const deducted = row ? BigInt(row.deductibleMinor) !== 0n : true;
-        if (!pins.has(traced[0])) pins.set(traced[0], { year: filing.year, quarter: filing.quarter, deducted });
+        const claim = followed.get(traced[0]);
+        if (!pins.has(traced[0])) pins.set(traced[0], claim ?? { year: filing.year, quarter: filing.quarter, deducted: true, certain: certain(filing) });
       }
     }
     return { pins, unknown };
@@ -355,7 +361,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
         outside, recorded: !f303.derived && !f303.provisional, ...f303.provisional ? { provisional: { documentOn: f303.record.filedOn ?? null } } : {} });
     }
     // An invoice it took in with a later date or no deduction: the owner reads why it stays here (review 2, finding 2).
-    const pinned = f303 ? [...live.rows.flatMap(row => row.note?.includes(filedMark) ? [`${row.title}: ${row.note.slice(row.note.indexOf(filedMark))}`] : []),
+    const pinned = f303 ? [...live.rows.flatMap(row => filedNoteAt(row.note) >= 0 ? [`${row.title}: ${row.note!.slice(filedNoteAt(row.note))}`] : []),
       ...claims(ctx).unknown.filter(row => row.year === year && row.quarter === quarter).map(unknownText)] : [];
     if (pinned.length) view = { ...view, issues: [...view.issues, ...pinned] };
     const form349 = f349 ? f349.view as VatQuarterView["form349"] : live.form349;

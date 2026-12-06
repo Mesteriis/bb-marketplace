@@ -200,8 +200,12 @@ test("Расходы → «Изменить» у счёта поданной 303
   const row = body.locator("tbody tr").filter({ hasText: "Synthtools SL" }).first();
   await row.getByRole("button", { name: "Изменить", exact: true }).click();
   const form = page.getByRole("form", { name: "Изменить расход Synthtools SL" });
-  await form.getByText("Счёт вошёл в поданную 303 за III квартал 2026: дата получения, доля и другие правки IVA сохраняются как сведения, вычет остаётся в III квартале 2026; изменить можно только complementaria.").waitFor();
-  await form.getByText("Сведение: вычет остаётся в поданной 303 за III квартал 2026", { exact: true }).waitFor();
+  // The declaration is only in the archive (K1's provisional list): what the form held is not known for sure.
+  await form.getByText("Счёт в составе 303 за III квартал 2026, который Ledger зафиксировал не по поданной форме, — сверьте с ней. Дата получения, доля и другие правки IVA "
+    + "сохраняются как сведения. Если вычет по счёту вырос, остаток учитывается в следующем незафиксированном квартале (ст. 99.Tres LIVA, в течение четырёх лет); "
+    + "уменьшение: поправка следующим периодом или complementaria — решение владельца.").waitFor();
+  await form.getByText("Сведение: вычет по счёту — в составе 303 за III квартал 2026", { exact: true }).waitFor();
+  assert.equal(await form.getByText("только complementaria", { exact: false }).count(), 0);
   assert.equal(await form.getByText("Вычет IVA — с квартала получения", { exact: false }).count(), 0);
   await layout(page, form, "expense-filed");
   assert.deepEqual(errors, []);

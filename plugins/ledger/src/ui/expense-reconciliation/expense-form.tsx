@@ -27,7 +27,7 @@ export interface ExpenseFormProps {
   submit(value: Expense, clientId: string | null | undefined): Promise<string>;
   onCancel(): void;
   /** The filed 303 that took its invoice in: its IVA edits are only facts (review 2 of the second queue, finding 2). */
-  filedIn?: { year: number; quarter: number; deducted: boolean };
+  filedIn?: { year: number; quarter: number; deducted: boolean; certain?: boolean };
 }
 
 
@@ -131,7 +131,7 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
     }
   }}>
     <fieldset disabled={action.busy}>
-      {filedIn && <Notice tone="info" label="Вошёл в поданную 303">{filedNotice(filedIn)}</Notice>}
+      {filedIn && <Notice tone="info" label="Счёт в составе поданной 303">{filedNotice(filedIn)}</Notice>}
       <FieldGrid>
         <Field label="Где учитывать">{control => <select {...control} name="place" value={place}
           onChange={event => setPlace(event.currentTarget.value)}>
@@ -154,7 +154,7 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
           <Field label="IVA">{control => <input {...control} name="iva" inputMode="decimal" required maxLength={24} value={iva}
             onChange={event => setEditedVat(event.currentTarget.value)} />}</Field>
           <Field label="Сумма">{control => <input {...control} value={total} readOnly />}</Field>
-          <Field label="Счёт получен" hint={filedIn ? `Сведение: вычет остаётся в поданной 303 за ${romanQuarter[filedIn.quarter - 1]} квартал ${filedIn.year}`
+          <Field label="Счёт получен" hint={filedIn ? `Сведение: вычет по счёту — в составе 303 за ${romanQuarter[filedIn.quarter - 1]} квартал ${filedIn.year}`
             : "Вычет IVA — с квартала получения (ст. 99.Cuatro LIVA); пусто — не задано"}>{control =>
             <DateField {...control} name="receivedOn" defaultValue={initial?.vat?.receivedOn} />}</Field>
           <Field label="Доля делового использования, %" hint="Пусто — не задано (вычет полный); легковой авто — презумпция 50 % (ст. 95 LIVA)">{control =>

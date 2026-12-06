@@ -12,24 +12,48 @@ const invoices = new Map<string, InvoiceDecision>([[invoiceId(invoice), { projec
   country: "ES", vatNumber: null, reference: "ST-9" }]]);
 const quarter = (q: number, claimed: Map<string, ClaimedQuarter>, expense = invoice) => vatQuarter({ year: 2026, quarter: q, sales: [], expenses: [expense],
   debits: [], decisions: new Map(), invoices, filed: [], claimed });
-const filedWith = (deducted: boolean) => new Map([[invoiceId(invoice), { year: 2026, quarter: 3, deducted }]]);
+// Review 3 of the second queue, finding 2: a pin carries what the filed quarter claimed (its parts), whether the form is known
+// (`certain`) and where a rest of the deduction counts (art. 99.Tres LIVA).
+const filedWith = (deductibleMinor: string, certain = true) => new Map([[invoiceId(invoice), { year: 2026, quarter: 3, deducted: deductibleMinor !== "0",
+  parts: [{ year: 2026, quarter: 3, deductibleMinor, baseMinor: deductibleMinor === "0" ? "0" : "100000" }], restIn: { year: 2026, quarter: 4 }, certain }]]);
+const correction = "поправка следующим периодом или complementaria — решение владельца";
 
 test("поданный III кв.: строка счёта говорит, что дата получения — сведение; IV кв. называет счёт в замечаниях, без строки", () => {
-  const q3 = quarter(3, filedWith(true));
-  assert.equal(q3.rows[0].note, "Вошёл в поданную 303 за III квартал 2026: дата получения 05.10.2026 — сведение, вычет остаётся в III квартале; изменить — только complementaria.");
-  const q4 = quarter(4, filedWith(true));
+  const q3 = quarter(3, filedWith("21000"));
+  assert.equal(q3.rows[0].note, `В поданной 303 за III квартал 2026 по этому счёту заявлено 210,00 €; дата получения 05.10.2026 — сведение; ${correction}.`);
+  const q4 = quarter(4, filedWith("21000"));
   assert.deepEqual(q4.rows, []);
-  assert.ok(q4.issues.includes("Synthtools SL: счёт 15.09.2026 получен 05.10.2026 — вошёл в поданную 303 за III квартал 2026, вычет остаётся там; изменить — только complementaria."));
+  assert.ok(q4.issues.includes(`Synthtools SL: счёт 15.09.2026 получен 05.10.2026 — в составе 303 за III квартал 2026, вычет заявлен там; ${correction}.`));
 });
 
 test("строки IRPF: у счёта поданного квартала нет текста «вычет с квартала получения»", () => {
-  const [row] = purchaseRows({ expenses: [invoice], debits: [], decisions: new Map(), invoices }, date => date.startsWith("2026"), false, filedWith(true));
-  assert.equal(row.note, "Вошёл в поданную 303 за III квартал 2026: дата получения 05.10.2026 — сведение, вычет остаётся в III квартале; изменить — только complementaria.");
+  const [row] = purchaseRows({ expenses: [invoice], debits: [], decisions: new Map(), invoices }, date => date.startsWith("2026"), false, filedWith("21000"));
+  assert.equal(row.note, `В поданной 303 за III квартал 2026 по этому счёту заявлено 210,00 €; дата получения 05.10.2026 — сведение; ${correction}.`);
 });
 
-test("поданный с нулевым вычетом: «вычет возможен только complementaria за III квартал»", () => {
-  const q3 = quarter(3, filedWith(false));
-  assert.equal(q3.rows[0].note, "Вошёл в поданную 303 за III квартал 2026 без вычета: вычет возможен только complementaria за III квартал 2026; дата получения 05.10.2026 — сведение.");
+test("подан с вычетом 0, теперь вычет 210 €: в поданном квартале прежние 0, остаток 210 € — в IV кв. (ст. 99.Tres LIVA), без «только complementaria»", () => {
+  const q3 = quarter(3, filedWith("0"));
+  assert.equal(q3.rows[0].deductibleMinor, "0");
+  assert.equal(q3.rows[0].note, "В поданной 303 за III квартал 2026 по этому счёту заявлено 0,00 €; дата получения 05.10.2026 — сведение; остаток 210,00 € учтён в IV квартале 2026 "
+    + "(ст. 99.Tres LIVA: в последующих периодах в течение четырёх лет — период вправе выбрать владелец с бухгалтером).");
+  const q4 = quarter(4, filedWith("0"));
+  assert.deepEqual(q4.rows.map(row => [row.id, row.deductibleMinor, row.outputMinor]), [["inv-9", "21000", "0"]]);
+  assert.match(q4.rows[0].note ?? "", /^Остаток вычета по счёту из состава 303 за III квартал 2026: 210,00 €/u);
+  assert.doesNotMatch(JSON.stringify([q3, q4]), /только complementaria/u);
+});
+
+test("состав зафиксирован не по форме (предварительный, при обновлении, расхождение): текст условный — «сверьте с поданной формой»", () => {
+  const q3 = quarter(3, filedWith("0", false));
+  assert.match(q3.rows[0].note ?? "", /^В зафиксированном составе 303 за III квартал 2026 вычет по этому счёту 0,00 € — сверьте с поданной формой; /u);
+  assert.doesNotMatch(q3.rows[0].note ?? "", /вошёл|без вычета/u);
+});
+
+test("вычета нет по существу и ничего не менялось (нет фактуры): пометки нет, остаётся «не вычитается»", () => {
+  const plain = { ...invoice, vat: { baseMinor: "100000", rate: "21" as const, vatMinor: "21000" } };
+  const noInvoice = new Map<string, InvoiceDecision>([[invoiceId(plain), { ...invoices.get(invoiceId(invoice))!, regime: "no_invoice" }]]);
+  const q3 = vatQuarter({ year: 2026, quarter: 3, sales: [], expenses: [plain], debits: [], decisions: new Map(), invoices: noInvoice, filed: [], claimed: filedWith("0") });
+  assert.equal(q3.rows[0].note, "Нет фактуры с IVA: не вычитается.");
+  assert.deepEqual(vatQuarter({ year: 2026, quarter: 4, sales: [], expenses: [plain], debits: [], decisions: new Map(), invoices: noInvoice, filed: [], claimed: filedWith("0") }).rows, []);
 });
 
 test("через RPC: строка расхода знает поданный квартал, экраны кварталов и IRPF называют пометку", async t => {
@@ -50,21 +74,25 @@ test("через RPC: строка расхода знает поданный к
     filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
   await call("spainTax.recordFiled", { declarationId: "dec-303", resultMinor: "-21000", pendingMinor: "0", outcome: "compensate" });
   await call("expenses.update", { projectId: "_general", expenseId: "inv-9", expense: { ...expense, vat: { ...expense.vat, receivedOn: "2026-10-05" } } });
-  assert.deepEqual((await call("expenses.compensationLedger", { year: 2026 })).rows[0].filedIn, { year: 2026, quarter: 3, deducted: true });
+  // Merged onto K1: the declaration in the archive gives a provisional list — what the form held is not known for sure.
+  assert.deepEqual((await call("expenses.compensationLedger", { year: 2026 })).rows[0].filedIn, { year: 2026, quarter: 3, deducted: true, certain: false });
   const q3 = await call("spainTax.quarter", { year: 2026, quarter: 3 });
-  assert.ok(q3.issues.includes("Synthtools SL: Вошёл в поданную 303 за III квартал 2026: дата получения 05.10.2026 — сведение, вычет остаётся в III квартале; изменить — только complementaria."));
+  assert.ok(q3.issues.includes("Synthtools SL: В зафиксированном составе 303 за III квартал 2026 вычет по этому счёту 210,00 € — сверьте с поданной формой; "
+    + "дата получения 05.10.2026 — сведение; поправка следующим периодом или complementaria — решение владельца."), JSON.stringify(q3.issues));
   const q4 = await call("spainTax.quarter", { year: 2026, quarter: 4 });
-  assert.ok(q4.issues.includes("Synthtools SL: счёт 15.09.2026 получен 05.10.2026 — вошёл в поданную 303 за III квартал 2026, вычет остаётся там; изменить — только complementaria."));
+  assert.ok(q4.issues.includes("Synthtools SL: счёт 15.09.2026 получен 05.10.2026 — в составе 303 за III квартал 2026, вычет заявлен там; поправка следующим периодом или complementaria — решение владельца."), JSON.stringify(q4.issues));
   const deductions = await call("irpf.deductions", { year: 2026 });
   const row = deductions.rows.find((item: any) => item.expense?.expenseId === "inv-9");
   assert.doesNotMatch(row.note ?? "", /вычет с квартала получения/u);
-  assert.match(row.note ?? "", /Вошёл в поданную 303 за III квартал 2026: дата получения 05\.10\.2026 — сведение/u);
+  assert.match(row.note ?? "", /В зафиксированном составе 303 за III квартал 2026 вычет по этому счёту 210,00 € — сверьте с поданной формой; дата получения 05\.10\.2026 — сведение/u);
 });
 
 test("форма расхода: пометка о поданном квартале — с вычетом и без", async () => {
   const { filedNotice } = await import("../../src/ui/expense-reconciliation/expense-rows.ts");
-  assert.equal(filedNotice({ year: 2026, quarter: 3, deducted: true }),
-    "Счёт вошёл в поданную 303 за III квартал 2026: дата получения, доля и другие правки IVA сохраняются как сведения, вычет остаётся в III квартале 2026; изменить можно только complementaria.");
-  assert.equal(filedNotice({ year: 2026, quarter: 3, deducted: false }),
-    "Счёт вошёл в поданную 303 за III квартал 2026 без вычета: вычет возможен только complementaria за III квартал 2026; правки IVA сохраняются как сведения.");
+  assert.equal(filedNotice({ year: 2026, quarter: 3, deducted: true, certain: true }),
+    "Счёт в поданной 303 за III квартал 2026, вычет заявлен там: дата получения, доля и другие правки IVA сохраняются как сведения. Если вычет по счёту вырос, "
+    + "остаток учитывается в следующем незафиксированном квартале (ст. 99.Tres LIVA, в течение четырёх лет); уменьшение: поправка следующим периодом или complementaria — решение владельца.");
+  assert.equal(filedNotice({ year: 2026, quarter: 3, deducted: true, certain: false }),
+    "Счёт в составе 303 за III квартал 2026, который Ledger зафиксировал не по поданной форме, — сверьте с ней. Дата получения, доля и другие правки IVA сохраняются как сведения. "
+    + "Если вычет по счёту вырос, остаток учитывается в следующем незафиксированном квартале (ст. 99.Tres LIVA, в течение четырёх лет); уменьшение: поправка следующим периодом или complementaria — решение владельца.");
 });

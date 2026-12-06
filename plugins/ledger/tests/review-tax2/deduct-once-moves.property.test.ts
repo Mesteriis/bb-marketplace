@@ -78,7 +78,12 @@ test("свойство: перенос расхода не снимает зак
         if (!now) bad.push(`set ${set} ${row.expense.expenseId} left filed ${year}Q${quarter}`);
       }
     }
-    for (const [id, list] of deducted) if (list.length > 1) bad.push(`set ${set} ${id}: ${list.join(", ")}`);
+    // Review 3, finding 2a (art. 99.Tres LIVA): the rest of a deduction may come in a later quarter — never above what the
+    // invoice can deduct.
+    for (const [id, list] of deducted) {
+      const total = list.reduce((sum, item) => sum + BigInt(item.split("=")[1]), 0n);
+      if (total > most.get(id)!) bad.push(`set ${set} ${id}: ${list.join(", ")}`);
+    }
   }
   assert.deepEqual(bad.slice(0, 5), []);
 });

@@ -120,5 +120,5 @@ test("подача, записанная владельцем (recordFiling): п
   const q4 = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual([box(q3, "29"), q3.afterFiling.rows], ["21000", []]);
   assert.deepEqual([box(q4, "29"), q4.rows.filter((row: any) => row.id === "inv-9")], ["0", []]);
-  assert.deepEqual((await call("expenses.compensationLedger", { year: 2026 })).rows[0].filedIn, { year: 2026, quarter: 3, deducted: true });
+  assert.deepEqual((await call("expenses.compensationLedger", { year: 2026 })).rows[0].filedIn, { year: 2026, quarter: 3, deducted: true, certain: true });
 });
