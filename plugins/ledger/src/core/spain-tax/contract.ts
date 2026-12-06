@@ -36,6 +36,11 @@ export const vatRow = z.strictObject({
   rectifies: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), declaredMinor: unsignedMinor }).optional(),
   /** Counts in this model only: a voided sale placed apart for 303 and 349 when only one of them was filed. */
   form: z.enum(["303", "349"]).optional(),
+  /**
+   * An operation of a filed 349's period that its list does not hold (review 4 of the K1 audit): no line of this
+   * quarter's 349 but a complementaria of that period (RIVA art. 81, Orden EHA/769/2010).
+   */
+  late: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4) }).optional(),
 });
 export type VatRow = z.output<typeof vatRow>;
 
@@ -50,8 +55,13 @@ export const form349Rectification = z.strictObject({
   key: z.enum(["S", "I"]), country: z.string(), vatNumber: z.string().nullable(), name: z.string(), year: z.int(), period: z.string(),
   declaredMinor: unsignedMinor, correctedMinor: unsignedMinor,
 });
+/** Operations a filed 349 did not hold: filed by a complementaria of their own period, never summed in this quarter. */
+export const form349Complementary = z.strictObject({
+  key: z.enum(["S", "I"]), country: z.string(), vatNumber: z.string().nullable(), name: z.string(), year: z.int(), period: z.string(),
+  baseMinor: signedMinor,
+});
 export const form349 = z.strictObject({ needed: z.boolean(), rows: form349Row.array(), rectifications: form349Rectification.array().optional(),
-  notes: z.string().array() });
+  complementary: form349Complementary.array().optional(), notes: z.string().array() });
 export type Form349 = z.output<typeof form349>;
 
 export const vatQuarterView = z.strictObject({

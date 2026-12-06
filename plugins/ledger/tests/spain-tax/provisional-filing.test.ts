@@ -1,7 +1,8 @@
 // Review 4 of the K1 audit, 1–2: a declaration in the AEAT archive whose filing is not recorded protects its quarter.
 // When it enters the archive, a provisional list of the quarter's documents is written once («по документу архива», the
 // document's day): from then on the quarter's figures do not move; what comes later is listed «подача не подтверждена» and
-// counted nowhere until the owner records the filing — the one allowed change, after which the list is fixed.
+// counted nowhere until the owner records the filing — the one allowed change, after which the list is fixed. A later
+// operation outside a filed 349 is no line of the next 349's sum: it is said apart, a complementaria of its own period.
 // Synthetic data; literals of the reviewer.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -83,6 +84,41 @@ test("проверка 4, 1: 303 III в архиве, подача не запи
   const journal = db.prepare(`SELECT detail FROM ${spainJournalTable} WHERE action='recordFiling'`).all().map(row => JSON.parse(String(row.detail)));
   assert.deepEqual(journal, [{ model: "303", year: 2026, quarter: 3, filedOn: "2026-10-20", documents: 1,
     replaced: { basis: "archive", filedOn: "2026-10-20", documents: 1 } }]);
+});
+
+test("проверка 4, 1–2: 349 III в архиве — поздняя продажа ЕС и поздняя покупка ЕС не меняют 349 III; после записи «не вошло» — complementaria за III, не в сумме IV", async t => {
+  const { call, db } = await stand(t);
+  await call("registry.add", { kind: "business", id: "biz", name: "Синтетическое дело" });
+  await call("registry.add", { kind: "client", id: "cl", businessId: "biz", name: "Kunde Synthese GmbH", country: "DE", taxKind: "eu_business", taxId: "DE999999999" });
+  await call("registry.add", { kind: "contract", id: "ct", clientId: "cl", reference: "C-1", importedArchive: "arch" });
+  const sale = (number: number, period: string, minor: string) =>
+    db.prepare("INSERT INTO imported_invoices VALUES ('arch', 2026, ?, ?, 'EUR', ?, x'00', 'h', x'00', 'p')").run(number, period, minor);
+  sale(1, "2026-09", "500000");
+  await archive(call, "303", "dec303", "2026-10-20");
+  await archive(call, "349", "dec349", "2026-10-20");
+  const money = (view: any) => ({ rows: view.rows, boxes: view.boxes, form349: view.form349, resultMinor: view.resultMinor });
+  const fourth = money(await call("spainTax.quarter", { year: 2026, quarter: 4 }));
+  sale(2, "2026-08", "100000");
+  await purchase("late-eu", "2026-09-20", 30_000, "eu_reverse")(call);
+  const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
+  assert.deepEqual(third.form349.rows.map((row: any) => [row.key, row.baseMinor]), [["S", "500000"]]);
+  assert.deepEqual(money(await call("spainTax.quarter", { year: 2026, quarter: 4 })), fourth);
+  for (const model of ["349", "303"] as const) {
+    const preview = await record(call, model, "2026-10-20", { "sale:arch:2026:2": "out", "purchase:late-eu": "out" });
+    assert.deepEqual(keys(preview.choose), ["sale:arch:2026:2", "purchase:late-eu"]);
+  }
+  assert.deepEqual((await call("spainTax.quarter", { year: 2026, quarter: 3 })).form349.rows.map((row: any) => [row.key, row.baseMinor]), [["S", "500000"]]);
+  const next = (await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349;
+  assert.deepEqual(next.rows, []);
+  assert.deepEqual(next.rectifications, undefined);
+  assert.deepEqual(next.complementary, [
+    { key: "I", country: "IE", vatNumber: "IE9999999X", name: "Synthtools SL", year: 2026, period: "3T", baseMinor: "30000" },
+    { key: "S", country: "DE", vatNumber: "DE999999999", name: "Kunde Synthese GmbH", year: 2026, period: "3T", baseMinor: "100000" },
+  ]);
+  assert.deepEqual(next.notes.filter((note: string) => note.startsWith("Не вошло")), ["Не вошло в поданную 349 за 3T 2026 — «Synthtools SL», ключ I, база 300,00 €: подаётся complementaria за тот период "
+    + "(ст. 81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит.",
+  "Не вошло в поданную 349 за 3T 2026 — «Kunde Synthese GmbH», ключ S, база 1 000,00 €: подаётся complementaria за тот период "
+    + "(ст. 81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит."]);
 });
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/archive-late-b38d3f11.json", import.meta.url), "utf8")) as { figures: Record<string, unknown> };

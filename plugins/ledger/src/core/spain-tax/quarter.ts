@@ -40,6 +40,8 @@ export type VatSale = {
   rectifies?: { year: number; quarter: number; declaredMinor: string };
   /** Counts in this model only: a void placed apart for 303 and 349 when only one of them was filed. */
   form?: "303" | "349";
+  /** Outside the filed 349 of that period: a complementaria there, no line of this quarter's sum. */
+  late?: { year: number; quarter: number };
 };
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
 export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string };
@@ -90,7 +92,7 @@ function saleRow(sale: VatSale): VatRow {
   const base = { kind: "sale" as const, id: sale.id, account: null, date: sale.date, title: sale.client?.name ?? `Счёт № ${sale.number}`,
     key: sale.client?.id ?? null, basis: "none" as const, expense: null, reference: sale.number, baseMinor: sale.minor, outputMinor: "0", deductibleMinor: "0", boxes: [] as string[],
     country: sale.client?.country ?? null, vatNumber: sale.client?.taxId ?? null, note: null as string | null,
-    ...sale.rectifies ? { rectifies: sale.rectifies } : {}, ...sale.form ? { form: sale.form } : {} };
+    ...sale.rectifies ? { rectifies: sale.rectifies } : {}, ...sale.form ? { form: sale.form } : {}, ...sale.late ? { late: sale.late } : {} };
   if (sale.currency !== "EUR") return { ...base, treatment: "foreign_currency", note: `Счёт в ${sale.currency}: нужна сумма в EUR.` };
   const treatment = sale.treatment ? { kind: sale.treatment, warning: null }
     : sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };

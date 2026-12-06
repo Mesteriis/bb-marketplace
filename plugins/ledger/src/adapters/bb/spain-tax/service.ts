@@ -347,7 +347,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const debits = ctx.debits.flatMap(row => { const at = date(row.id, row.date); return at === null ? [] : [{ ...row, date: at }]; });
     const purchases = vatQuarter({ year, quarter, sales: [], expenses, debits, decisions: ctx.decisions, invoices: ctx.invoices, filed: ctx.filed,
       residence: ctx.residence, activityFrom: ctx.activityFrom }).rows.filter(row => row.kind === "purchase").map(row => {
-      return row;
+      const late = ctx.by349.get(row.expense?.expenseId ?? row.id)?.late;
+      return late ? { ...row, late } : row;
     });
     return [...view.rows.filter(row => row.kind === "sale" && row.form !== "303"), ...purchases];
   }

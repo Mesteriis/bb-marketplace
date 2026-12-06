@@ -61,7 +61,8 @@ export function listsOf(all: readonly Filing[]): Lists {
 /**
  * The sales as 303 and 349 count them: each in the period the rule gives it for each model. One row when both agree;
  * otherwise a 303 row and a 349 row (`<id>:349`), or the one of them a provisional list does not hold (the other is held).
- * A row of 349 out of its own period is a rectification of that period.
+ * A correction of 349 out of its own period is a rectification of that period; an operation its filed 349 did not hold at
+ * all is a complementaria of that period (review 4), no line of the later one.
  */
 export function placeSales(rows: readonly { sale: VatSale; origin?: { date: string } }[], lists: Lists): VatSale[] {
   return rows.flatMap(({ sale, origin }) => {
@@ -71,7 +72,7 @@ export function placeSales(rows: readonly { sale: VatSale; origin?: { date: stri
     // 349 lists only intra-EU sales in euros: any other sale follows 303.
     const eu = sale.currency === "EUR" && (sale.treatment ?? (sale.client ? clientTreatment(sale.client).kind : null)) === "eu_b2b";
     const for349 = eu ? place(row, lists["349"], lists.provisional["349"]) : for303;
-    const moved349 = eu && for349?.moved ? { rectifies: { ...home, declaredMinor: "0" } } : {};
+    const moved349 = eu && for349?.moved ? origin ? { rectifies: { ...home, declaredMinor: "0" } } : { late: home } : {};
     if (for303 && for349 && for303.year === for349.year && for303.quarter === for349.quarter && for303.date === for349.date) {
       return [{ ...sale, date: for303.date, ...moved349 }];
     }
@@ -85,8 +86,8 @@ export function placePurchase(id: string, date: string, lists: Lists) {
   return place({ key: `purchase:${id}`, date }, lists["303"], lists.provisional["303"])?.date ?? null;
 }
 
-/** A purchase's period as 349 counts it (key I): `null` — held. */
-export function placePurchase349(id: string, date: string, lists: Lists): { date: string; late?: { year: number; quarter: number } } | null {
+/** A purchase's period as 349 counts it (key I): `null` — held; `late` — outside its period's filed 349. */
+export function placePurchase349(id: string, date: string, lists: Lists) {
   const at = place({ key: `purchase:${id}`, date }, lists["349"], lists.provisional["349"]);
-  return at && { date: at.date };
+  return at && { date: at.date, ...at.moved ? { late: quarterOf(date) } : {} };
 }

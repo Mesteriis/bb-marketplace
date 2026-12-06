@@ -84,10 +84,12 @@ test("проверка 3: счета до K1 (5 выпущенных, 3 пере
     taxKind: "eu_business" });
   db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 9, '2026-08', 'EUR', '25000', X'7B7D', 'x', X'25', 'y')`);
   assert.equal(fixMissingParties(db, "2026-12-05", "import"), 1);
-  // Not in the filed 349's list (review 3 of the K1 audit): III stays as filed, the invoice is a rectification in IV.
+  // Not in the filed 349's list (review 3 of the K1 audit): III stays as filed. Never declared, it is no rectification but
+  // a complementaria of III, apart from IV's sum (review 4, RIVA art. 81).
   assert.deepEqual(await third(), ["330000"]);
-  assert.deepEqual((await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349.rectifications.map((row: any) => [row.period, row.declaredMinor, row.correctedMinor]),
-    [["3T", "330000", "355000"]]);
+  const fourth = (await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349;
+  assert.deepEqual([fourth.rows.map((row: any) => row.baseMinor), fourth.rectifications, fourth.complementary.map((row: any) => [row.key, row.period, row.year, row.baseMinor])],
+    [["270000"], undefined, [["S", "3T", 2026, "25000"]]]);
   db.exec(`DELETE FROM imported_invoices WHERE number=9`);
   // A filed quarter whose invoice has no fixed parties (nothing to take them from): a warning, never a silent recount.
   db.prepare("DELETE FROM ledger_invoice_parties WHERE invoice_id=?").run("ledger:deal:2026-07:1");
