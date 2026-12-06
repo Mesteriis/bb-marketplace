@@ -90,7 +90,8 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
     async expense_create(value, context) {
       await check("expense_create", value.projectId, context);
       if (options?.placeExists && !options.placeExists(value.projectId)) refuse("not_found", missingPlaceMessage);
-      if (store.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
+      // Its own project first: a repeat there is «уже существует», whatever twin another project holds.
+      if (!store.find(value.projectId, value.id) && store.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
       return store.create(value) ?? refuse("conflict", "Расход с таким идентификатором уже существует.");
     },
     async expense_save(value, context) {
