@@ -15,6 +15,8 @@ const BIG = 8 * 1024 * 1024;
 /** A rebase reads the paths of every commit it replays; above this many it is refused rather than guessed at. */
 export const REPLAY_CEILING = 300;
 const GITLINK = "160000";
+/** The most paths one check reads (a cherry-pick, a revert or a rebase); more is refused, not let through. */
+export const MAX_PATHS = 20_000;
 
 type Change = {path: string; kindChanged: boolean};
 
@@ -51,10 +53,50 @@ async function commitChanges(git: GitRun, commit: string, mainline: number | und
   return between(git, parent || await emptyTree(git), commit);
 }
 
+/** The object type of `<revision>:<path>` for each path, one process; a path that is not there is left out. */
+async function typesAt(git: GitRun, revision: string, paths: readonly string[]) {
+  const types = new Map<string, string>();
+  if (!paths.length) return types;
+  const lines = (await git(["cat-file", "--batch-check=%(objecttype)"], {input: paths.map(path => revision + ":" + path).join("\n") + "\n", limit: BIG})).text.split("\n");
+  paths.forEach((path, index) => { const line = lines[index] ?? "missing"; if (!line.endsWith(" missing")) types.set(path, line); });
+  return types;
+}
+
+/**
+ * Whether a file could meet a directory (or the other way round) between the paths a step changes and the tree of `revision`:
+ * a changed path that is a directory there (or a submodule), or one of its parents that is not a directory there. Git then keeps one
+ * of the two under a name of its own (`d~<hash> (<subject>)`, with the commit's subject in it) and may write over another file; the
+ * guard refuses by construction, without modelling the name. Paths are checked in one `cat-file --batch-check`, parents as a set.
+ */
+async function meetsOtherKind(git: GitRun, revision: string, paths: readonly string[], parents: ReadonlySet<string>) {
+  const types = await typesAt(git, revision, [...new Set([...paths, ...parents])]);
+  return paths.some(path => { const type = types.get(path); return type !== undefined && type !== "blob"; })
+    || [...parents].some(parent => { const type = types.get(parent); return type !== undefined && type !== "tree"; });
+}
+
+/** A cherry-pick, a revert or a rebase is refused before it starts when a file against a directory is possible between its changes and these trees (and, for a rebase, among the replayed commits). */
+async function assertNoFileAgainstDirectory(git: GitRun, changed: readonly string[], revisions: readonly string[], among: boolean) {
+  const paths = [...new Set(changed)];
+  const parents = new Set<string>();
+  for (const path of paths) { const parts = path.split("/"); for (let end = 1; end < parts.length; end++) parents.add(parts.slice(0, end).join("/")); }
+  if (paths.length > MAX_PATHS || parents.size > MAX_PATHS * 4) {
+    throw new CodedError("RESET_BLOCKED", "Too many paths to check (" + paths.length + ", the limit is " + MAX_PATHS + "): do it in a terminal.");
+  }
+  // A path with a line break or a carriage return cannot be asked of `cat-file --batch-check` (it reads lines and cuts a trailing `\r`:
+  // `HEAD:d\r` would be asked as `HEAD:d`); it is refused with the rest, and so are its parents, which are made of the same paths.
+  const possible = paths.some(path => /[\r\n]/.test(path))
+    || (among && paths.some(path => parents.has(path)))
+    || (await Promise.all(revisions.map(revision => meetsOtherKind(git, revision, paths, parents)))).some(Boolean);
+  if (possible) {
+    throw new CodedError("RESET_BLOCKED", "A \"file against a directory\" conflict is possible: Git would keep one of the files under a name of its own and may overwrite another. Do it in a terminal.");
+  }
+}
+
 /** A cherry-pick or revert, before Git starts: refused over an ignored file, another kind or another spelling at any path the commit changes. */
 export async function assertPickSafe(git: GitRun, root: string, commit: string, mainline: number | undefined) {
   const changes = await commitChanges(git, commit, mainline);
   refuseSubmoduleChanges(changes);
+  await assertNoFileAgainstDirectory(git, changes.map(change => change.path), ["HEAD"], false);
   refuseInTheWay(await inTheWayOfPaths(git, root, changes.map(change => change.path)), "IGNORED_IN_THE_WAY");
 }
 
@@ -89,6 +131,8 @@ async function replayedChanges(git: GitRun, target: string) {
 export async function assertMergeSafe(git: GitRun, root: string, target: string, replay: boolean) {
   const changes = replay ? await replayedChanges(git, target) : [];
   refuseSubmoduleChanges(changes);
+  // A rebase replays commits through a merge of contents each: the target's tree, the local one and the commits among themselves.
+  if (replay) await assertNoFileAgainstDirectory(git, changes.map(change => change.path), [target, "HEAD"], true);
   refuseSubmodules(await submodulesChanged(git, await indexInfo(git), target, true));
   refuseInTheWay(await inTheWayOf(git, root, target, undefined, changes.map(change => change.path), true), "IGNORED_IN_THE_WAY");
 }

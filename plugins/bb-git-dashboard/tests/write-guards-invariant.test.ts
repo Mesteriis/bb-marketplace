@@ -41,7 +41,10 @@ function generator(seed: number) {
 }
 type Random = ReturnType<typeof generator>;
 
-const POOL = ["a", "b", "d", "d/f", "d/g", "e/x", "n.txt", "N.txt", "m.txt", "README.md", "readme.md", "l/y", "l"];
+// `d` and `l` are directories only here: an ordinary layout never has a file against a directory (those are built on purpose below).
+const POOL = ["a", "b", "d/f", "d/g", "e/x", "n.txt", "N.txt", "m.txt", "README.md", "readme.md", "l/y"];
+/** Every commit has this subject: Git's name for a file/directory conflict carries it (`d~<hash> (fix ~1 a_b)`), and it has a `~`. */
+const SUBJECT = "fix ~1 a/b";
 type Tree = Map<string, string>;
 const clash = (tree: Tree, path: string) => [...tree.keys()].some(other => other.startsWith(path + "/") || path.startsWith(other + "/"));
 function mutate(tree: Tree, random: Random, tag: string): Tree {
@@ -71,7 +74,7 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
     git("rm", "-rfq", "--ignore-unmatch", ".");
     for (const [path, text] of tree) writeFile(path, text);
     git("add", "-A");
-    git("commit", "-q", "--allow-empty", "-m", message);
+    git("commit", "-q", "--allow-empty", "-m", SUBJECT);
     log.push(message + ": " + JSON.stringify([...tree.keys()]));
     return rev("HEAD");
   };
@@ -85,7 +88,10 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
     const renamed = random.chance(0.3);
     // A file against a directory: one line has `d/f` (or a file `d`), main ends with the other kind; roles chosen at random.
     const fd = fileAgainstDir || random.chance(0.25);
-    const theirsPath = random.chance(0.5) ? "d/f" : "d", oursPath = theirsPath === "d" ? "d/f" : "d";
+    // Git names the file it saves aside with the commit's hash and subject (`d~2c104a1 (fix ~1 a_b)`) when the other side's file `d` meets our directory `d/`:
+    // for a pick, a revert and a rebase that role is the one built, so that the name is exactly the one placed below.
+    const theirsFile = ["cherryPick", "revert", "rebase"].includes(action) || random.chance(0.5);
+    const theirsPath = theirsFile ? "d" : "d/f", oursPath = theirsFile ? "d/f" : "d";
     const scrub = (tree: Tree, path?: string, text = "") => { for (const name of FAMILY) tree.delete(name); if (path) tree.set(path, text); return tree; };
     const base = mutate(new Map([["c.txt", "base\n"]]), random, "t0-");
     if (renamed) { base.set("r/x.txt", "x\n"); base.set("r/y.txt", "y\n"); }
@@ -141,7 +147,7 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
       if (random.chance(0.3)) {
         git("switch", "-qc", "mc", "main");
         try {
-          git("merge", "-q", "--no-ff", "-X", "theirs", "-m", "merge", "side");
+          git("merge", "-q", "--no-ff", "-X", "theirs", "-m", SUBJECT, "side");
           commit = rev("HEAD");
           mainline = 1 + random.int(2);
           if (action === "cherryPick") { git("switch", "-q", "main"); git("branch", "-qD", "mc"); } else expected = commit;
@@ -170,16 +176,24 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
       if (how === "rebase") written.push(...git("ls-tree", "-r", "--name-only", side2).split("\n").filter(Boolean).filter(path => !exists(path)));
       request = {kind: "abort"};
     }
-    if (fd) for (const name of COMPANIONS) { hint.add(name); written.push(name); }
+    // The names Git gives for these actions carry the hash and the subject: computed exactly (a `/` becomes `_`).
+    const short = (commit: string) => git("rev-parse", "--short", commit);
+    const label = SUBJECT.replace("/", "_");
+    const themed = !fd ? [] : request.kind === "cherryPick" ? ["d~" + short(request.commit) + " (" + label + ")"]
+      : request.kind === "revert" ? ["d~parent of " + short(request.commit) + " (" + label + ")"]
+      : request.kind === "rebase" ? [side1, side2].map(commit => "d~" + short(commit) + " (" + label + ")") : [];
+    // Only the exact names for these three (a classic `d~HEAD` beside would be caught by the second line, the rule about names, and hide the first).
+    if (fd) for (const name of themed.length ? themed : COMPANIONS) { hint.add(name); written.push(name); }
     if (renamed) { hint.add("r2/n.txt"); if (action !== "stashApply" && action !== "stashPop") written.push("r2/n.txt"); }
     // Ignored (or, sometimes, untracked) files at paths the action may write: preferably ones that are not on disk now.
     const placed: string[] = [];
     if (fd && aim === "collide") {
-      // Where Git would put the loser of the conflict: always taken in the aimed layouts.
-      const name = random.pick(COMPANIONS);
-      writeFile(name, "mine " + name + "\n");
-      appendFileSync(join(root, ".git", "info", "exclude"), "/" + name + "\n");
-      placed.push(name);
+      // Where Git would put the loser of the conflict: always taken in the aimed layouts (every name Git may use for a rebase's commits).
+      for (const name of themed.length ? themed : [random.pick(COMPANIONS)]) {
+        writeFile(name, "mine " + name + "\n");
+        appendFileSync(join(root, ".git", "info", "exclude"), "/" + name + "\n");
+        placed.push(name);
+      }
     }
     for (let want = 1 + random.int(3); want > 0; want--) {
       // "collide": at a path the action writes; "harmless": only where nothing is written (the guard has no reason to refuse).
@@ -208,6 +222,8 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
       assert.ok(exists(path), "lost " + path + " (" + outcome + ")");
       assert.equal(readFileSync(join(root, path), "utf8"), text, "changed " + path + " (" + outcome + ")");
     }
+    // An ordinary layout (no file against a directory) is never refused by the file/directory check of a pick, a revert or a rebase.
+    if (!fd && ["cherryPick", "revert", "rebase"].includes(action)) assert.notEqual(outcome, "RESET_BLOCKED", "a false refusal");
     if (GUARD_CODES.has(outcome)) assert.equal(everything(), snapshot, "a refusal changed something (" + outcome + ")");
     return {skipped: false as const, outcome};
   } catch (error) {

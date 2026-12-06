@@ -330,13 +330,16 @@ for (const kind of ["cherryPick", "revert", "merge", "rebase", "stashApply", "st
   test(kind + " is refused before it changes anything when the name Git gives a file/directory conflict is taken", async () => {
     const request = await fileAgainstDirectory(kind, companionOf[kind]);
     const before = snapshot();
-    await assert.rejects(localGit(root, request), (error: Error) => ["UNTRACKED_IN_THE_WAY", "IGNORED_IN_THE_WAY"].includes(error.message));
+    // A pick, a revert and a rebase refuse earlier, at any possible file against a directory (`file-dir-guard-git.test.ts`).
+    const codes = ["cherryPick", "revert", "rebase"].includes(kind) ? ["RESET_BLOCKED"] : ["UNTRACKED_IN_THE_WAY", "IGNORED_IN_THE_WAY"];
+    await assert.rejects(localGit(root, request), (error: Error) => codes.includes(error.message));
     assert.equal(snapshot(), before);
     assert.equal(read(companionOf[kind]), "mine\n");
   });
-  test("control: " + kind + " goes on with the file/directory conflict when nothing has the companion's name", async () => {
+  test("control: " + kind + " goes on (or, for a pick, a revert and a rebase, is refused as a possible file against a directory) when nothing has the companion's name", async () => {
     const request = await fileAgainstDirectory(kind, null);
-    await localGit(root, request);
+    if (["cherryPick", "revert", "rebase"].includes(kind)) await assert.rejects(localGit(root, request), (error: Error) => error.message === "RESET_BLOCKED");
+    else await localGit(root, request);
   });
 }
 
