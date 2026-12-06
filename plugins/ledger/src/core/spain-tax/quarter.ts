@@ -244,6 +244,9 @@ export function purchaseRows(input: Purchases, inside: (date: string) => boolean
 const sumOf = (rows: readonly VatRow[], field: "baseMinor" | "outputMinor" | "deductibleMinor", treatments: readonly VatRow["treatment"][]) =>
   rows.filter(row => treatments.includes(row.treatment)).reduce((sum, row) => sum + BigInt(row[field]), 0n);
 
+/** Said by a quarter whose carry from the filed 303 before it is not known (that result not entered). */
+export const carryUnknownIssue = "Перенос из прошлого квартала неизвестен: внесите результат поданной 303.";
+
 /** The credit carried in from the filed 303 of the quarter before (the IV quarter of last year for the first). */
 function carryIn(year: number, quarter: number, filed: Input["filed"], activityFrom: string | null) {
   const previous = quarter === 1 ? { year: year - 1, quarter: 4 } : { year, quarter: quarter - 1 };
@@ -362,7 +365,7 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...stateless ? [`Контрагенты ЕС без страны для 349: ${stateless}.`] : [],
     ...converted ? [`База в валюте по курсу банка, не официальному (ст. 79.Once LIVA): ${converted} — ждёт PBA.`] : [],
     ...reimbursed ? [`Возмещаемые клиентом расходы: ${reimbursed} — IVA как обычный расход, ждёт PBA.`] : [],
-    ...carry.known ? [] : ["Перенос из прошлого квартала неизвестен: внесите результат поданной 303."],
+    ...carry.known ? [] : [carryUnknownIssue],
     ...carry.issue ? [carry.issue] : [],
     ...unreceived ? [`Дата получения счёта не задана: ${unreceived} — вычет взят по дате счёта; по закону — с квартала получения (ст. 99.Cuatro LIVA). Не задано — ждёт бухгалтера.`] : [],
     ...unshared ? [`Доля делового использования не задана: ${unshared} — вычет полный; при смешанном использовании закон ограничивает вычет долей, для легкового авто презумпция 50 % (ст. 95 LIVA). Не задано — ждёт бухгалтера.`] : [],

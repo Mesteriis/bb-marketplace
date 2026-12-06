@@ -16,9 +16,20 @@ test("проверка 3, 5: поданные кварталы, зафиксир
   const token = await unlock();
   const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<unknown>;
   restore(bb.storage.database() as unknown as ImportDatabase, decode(Buffer.from(fixture.snapshot, "utf8")));
-  for (const quarter of [1, 2, 3]) {
+  for (const quarter of [1, 2]) {
     assert.equal(JSON.stringify(await call("spainTax.quarter", { year: 2026, quarter })), fixture.answers[`spainTax.quarter ${quarter}`], `303 ${quarter}`);
   }
+  // III, fixed before the result of II was entered: its figures stay byte for byte; the one named change (review of slice A,
+  // finding 1) — its carry note and issue no longer say the II result «не внесён», they say it came after the fixing.
+  const third = await call("spainTax.quarter", { year: 2026, quarter: 3 }) as { carry: { inMinor: string; note: string }; issues: string[] };
+  const was = JSON.parse(fixture.answers["spainTax.quarter 3"]) as typeof third;
+  assert.deepEqual([was.carry.note, was.issues], ["Перенос неизвестен: результат поданной 303 за II квартал 2026 не внесён.",
+    ["Перенос из прошлого квартала неизвестен: внесите результат поданной 303."]]);
+  assert.deepEqual(third.carry, { inMinor: "0", note: "В зафиксированном составе перенос 0,00 €: результат поданной 303 за II квартал 2026 внесён после фиксации. "
+    + "По внесённому результату — 42,00 € (Из поданной 303 за II квартал 2026: −42,00 € a compensar.) В поданной форме — то, что в ней указано: "
+    + "сверьте; поправка следующим периодом или complementaria — решение владельца, Ledger ничего не применяет сам." });
+  assert.deepEqual(third.issues, ["III квартал 2026: перенос из II квартала 2026 в зафиксированном составе 0,00 €, по внесённому результату 42,00 € — сверьте с поданной формой."]);
+  assert.equal(JSON.stringify({ ...third, carry: was.carry, issues: was.issues }), fixture.answers["spainTax.quarter 3"], "303 3");
   // The open IV quarter, merged with the second queue: only its named changes — the deadline on the next working day
   // (item 21: 30.01.2027 is a Saturday) and the two «не задано» warnings of the input IVA (item 15); nothing else moves.
   const deadline = (text: string) => text.replaceAll("2027-01-30", "2027-02-01").replaceAll("30.01.2027", "01.02.2027");

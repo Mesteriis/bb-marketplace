@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin from "../../server.ts";
+import { isolatePluginEnv } from "../support/plugin-env.ts";
 
 const loader = fileURLToPath(new URL("../../tools/part1-load/run.ts", import.meta.url));
 const execute = promisify(execFile);
@@ -56,8 +57,7 @@ async function setup(t: TestContext) {
 
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger", dataDir: root });
   t.after(() => harness.lifecycle.dispose());
-  const previous = process.env.LEDGER_TRUST_LOCAL_BB;
-  process.env.LEDGER_TRUST_LOCAL_BB = "1";
+  const end = isolatePluginEnv({ LEDGER_TRUST_LOCAL_BB: "1" });
   try {
     await plugin({
       ...bb, http: { ...bb.http, route(method, path, handler, options) {
@@ -68,8 +68,7 @@ async function setup(t: TestContext) {
       } },
     });
   } finally {
-    if (previous === undefined) delete process.env.LEDGER_TRUST_LOCAL_BB;
-    else process.env.LEDGER_TRUST_LOCAL_BB = previous;
+    end();
   }
 
   const calls: string[] = [];

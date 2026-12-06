@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin from "../../server.ts";
+import { isolatePluginEnv } from "../support/plugin-env.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -63,8 +64,8 @@ harness.sdk.stub("plugins.callRpc", ({ pluginId, method, input }) => {
   throw new Error(method);
 });
 const credential = "A".repeat(43);
-process.env.LEDGER_OWNER_VERIFIER_SHA256 = createHash("sha256").update(credential).digest("hex");
-delete process.env.LEDGER_AUTONAME_CONFIG;
+// The plugin's own environment only, never the live plugin's from the shell.
+const endEnv = isolatePluginEnv({ LEDGER_OWNER_VERIFIER_SHA256: createHash("sha256").update(credential).digest("hex") });
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const responses = [];
 try {
@@ -289,5 +290,6 @@ try {
 } finally {
   await browser.close();
   await harness.lifecycle.dispose();
+  endEnv();
   globalThis.fetch = originalFetch;
 }

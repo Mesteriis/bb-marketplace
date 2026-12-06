@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import plugin from "../../server.ts";
 import { setup } from "../server/fixture.ts";
+import { isolatePluginEnv } from "../support/plugin-env.ts";
 
 const autonomo = { clientId: "client", contractId: "autonomo" };
 const employment = { clientId: "employer", contractId: "employment" };
@@ -22,7 +23,7 @@ async function connect(harness: Harness, bb: { storage: { database(): ReturnType
 
 /** The plugin started again on the same storage, as after an update. */
 async function restart(harness: Harness) {
-  process.env.LEDGER_OWNER_VERIFIER_SHA256 = createHash("sha256").update("A".repeat(43)).digest("hex");
+  const end = isolatePluginEnv({ LEDGER_OWNER_VERIFIER_SHA256: createHash("sha256").update("A".repeat(43)).digest("hex") });
   try {
     let next: Parameters<typeof connect>[1] | undefined;
     const replaced = await harness.lifecycle.reload(async host => {
@@ -31,7 +32,7 @@ async function restart(harness: Harness) {
     });
     return connect(replaced.harness, next!);
   } finally {
-    delete process.env.LEDGER_OWNER_VERIFIER_SHA256;
+    end();
   }
 }
 

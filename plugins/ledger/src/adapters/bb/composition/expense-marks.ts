@@ -138,7 +138,8 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     }),
     "expenses.create": ({ expense: value, clientId }) => registryTransaction(db, () => {
       if (!expensePlaceExists(db, value.projectId)) refuse("not_found", missingPlaceMessage);
-      if (expenses.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
+      // Its own project first: a repeat there is «уже существует», whatever twin another project holds.
+      if (!expenses.find(value.projectId, value.id) && expenses.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
       if (!expenses.create(value)) refuse("conflict", "Расход с таким идентификатором уже существует.");
       const key = { projectId: value.projectId, expenseId: value.id };
       applyClient(key, clientId);
