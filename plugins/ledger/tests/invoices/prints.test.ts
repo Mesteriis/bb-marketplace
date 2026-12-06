@@ -6,14 +6,13 @@ import { test } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { extractText, getDocumentProxy } from "unpdf";
 import { settlementStand } from "../settlements/fixture.ts";
+import { inOrder, shown } from "./print-order.ts";
 
 /** The text of the PDF as a reader gets it (pdf.js through the ToUnicode map), line by line. */
 async function text(file: { contentBase64: string }) {
   const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(file.contentBase64, "base64"))), { mergePages: true });
   return String(pages).split("\n").map(line => line.trim());
 }
-/** A text of the document found in it, whatever the layout wrapped (labels and values of one row are on one line). */
-const shown = (lines: readonly string[], fragment: string) => lines.join(" ").replace(/\s+/gu, " ").includes(fragment);
 
 test("печать: счёт DEAL/2026/1 с реквизитами, исправительный DEAL/2026/R/1 со ссылкой и причиной, акт и квитанция; повтор — тот же файл", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "100.00" }], "2026-12-21T10:00:00Z");
@@ -26,22 +25,21 @@ test("печать: счёт DEAL/2026/1 с реквизитами, исправ
   const first = await call("invoices.print", { id: invoice.id });
   const pdf = await text(first);
   assert.ok(Buffer.from(first.contentBase64, "base64").toString("latin1").startsWith("%PDF-1.4"));
-  for (const line of ["FACTURA", "Número de factura DEAL/2026/1", "Fecha de expedición 01/12/2026", "EMISOR Synthetic Autónomo NIF/VAT: X1234567L",
+  inOrder(pdf, ["FACTURA", "Número de factura DEAL/2026/1", "Fecha de expedición 01/12/2026", "EMISOR Synthetic Autónomo NIF/VAT: X1234567L",
     "Calle Falsa 1, Valencia", "DESTINATARIO Синтетический клиент NIF/VAT: DE999999999 (DE) Musterstraße 1, 10115 Berlin",
     "Concepto Cant. Precio unitario Base imponible Tipo IVA Cuota IVA",
-    "Consultoría diciembre 1 7.856,00 EUR 7.856,00 EUR — ¹ —", "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE",
-    "Soporte local 1 100,00 EUR 100,00 EUR 21 % 21,00 EUR",
-    "Base imponible total 7.956,00 EUR", "Cuota IVA total 21,00 EUR", "Total factura 7.977,00 EUR"]) {
-    assert.ok(shown(pdf, line), line);
-  }
+    "Consultoría diciembre 1 7.856,00 EUR 7.856,00 EUR — ¹ —", "Soporte local 1 100,00 EUR 100,00 EUR 21 % 21,00 EUR",
+    // The mention is the footnote under the table, its marker in the rate column.
+    "¹ Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE",
+    "Base imponible total 7.956,00 EUR", "Cuota IVA total 21,00 EUR", "Total factura 7.977,00 EUR"]);
   assert.equal(first.name, "DEAL-2026-1.pdf");
   assert.deepEqual(await call("invoices.print", { id: invoice.id }), first);
 
   const input = { id: invoice.id.slice("manual:".length), on: "2026-12-21", reason: "Descuento acordado", lines: [{ index: 0, minor: "-100000" }] };
   const corrected = await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
   const rectifying = await text(await call("invoices.print", { id: corrected.rectifications[0].id }));
-  for (const line of ["FACTURA RECTIFICATIVA", "Número de factura DEAL/2026/R/1", "Factura rectificada DEAL/2026/1 de 01/12/2026", "Motivo Descuento acordado",
-    "Importe de la rectificación -1.000,00 EUR"]) assert.ok(shown(rectifying, line), line);
+  inOrder(rectifying, ["FACTURA RECTIFICATIVA", "Número de factura DEAL/2026/R/1", "Factura rectificada DEAL/2026/1 de 01/12/2026", "Motivo Descuento acordado",
+    "Importe de la rectificación -1.000,00 EUR"]);
 
   const act = await call("invoices.previewDocument", { invoiceId: invoice.id, kind: "act", on: "2026-12-21" });
   const made = await call("invoices.createDocument", { requestId: randomUUID(), invoiceId: invoice.id, kind: "act", on: "2026-12-21", confirmation: act.token });
@@ -49,14 +47,12 @@ test("печать: счёт DEAL/2026/1 с реквизитами, исправ
   assert.ok(shown(actText, "Número DEAL/2026/1/1"));
   // Tax audit, documents: the act is the issuer's; it does not pass for the client's acceptance unless signed.
   assert.ok(!actText.some(line => line.includes("de conformidad")), "акт не утверждает согласие клиента");
-  for (const line of ["Documento emitido por el prestador.", "No acredita la conformidad del cliente salvo su firma.",
-    "Conforme, el cliente (firma y fecha):"]) assert.ok(shown(actText, line), line);
+  inOrder(actText, ["Documento emitido por el prestador.", "No acredita la conformidad del cliente salvo su firma.",
+    "Conforme, el cliente (firma y fecha):"]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "10000" }]);
   const receipt = (await call("invoices.documents", { invoiceId: invoice.id })).find((row: any) => row.kind === "receipt");
   const printed = await text(await call("invoices.print", { id: receipt.id }));
-  for (const line of ["RECIBO DE PAGO", "Número DEAL/2026/1/2", "Importe recibido 100,00 EUR", "Pendiente tras el pago 7.877,00 EUR" /* the rest on the payment's date 10.12, before the rectification of 21.12 */]) {
-    assert.ok(shown(printed, line), line);
-  }
+  inOrder(printed, ["RECIBO DE PAGO", "Número DEAL/2026/1/2", "Importe recibido 100,00 EUR", "Pendiente tras el pago 7.877,00 EUR" /* the rest on the payment's date 10.12, before the rectification of 21.12 */]);
   // Every print was kept at its record's writing: four files.
   assert.equal(Number((bb.storage.database() as unknown as ImportDatabase).prepare("SELECT count(*) AS n FROM ledger_invoice_prints").get()?.n), 4);
 });
@@ -71,8 +67,8 @@ test("режим «по клиенту» на печати — во что он 
   const eu = await stand.issue("2026-12-01", [{ description: "Consultoría", minor: "10000" }]);
   const euText = await pdfOf(call, eu.id);
   // A client outside Spain, no language set: English, the requisites and the mention in Spanish beside.
-  for (const line of ["NIF/VAT: DE999999999 (DE)", "Consultoría 1 100.00 EUR 100.00 EUR — ¹ —",
-    "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE (Reverse charge: the recipient accounts for the VAT)"]) assert.ok(shown(euText, line), line);
+  inOrder(euText, ["NIF/VAT: DE999999999 (DE)", "Consultoría 1 100.00 EUR 100.00 EUR — ¹ —",
+    "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE (Reverse charge: the recipient accounts for the VAT)"]);
   await client({ country: "US", taxId: "98-7654321", taxKind: "non_eu_business", address: "1 Main Street, Springfield" });
   const outside = await stand.issue("2026-12-02", [{ description: "Consultoría", minor: "10000" }]);
   assert.ok(shown(await pdfOf(call, outside.id), "Operación no sujeta al IVA español: art. 69 Ley 37/1992 (lugar de realización del servicio) "
@@ -81,7 +77,7 @@ test("режим «по клиенту» на печати — во что он 
   const domestic = await stand.issue("2026-12-03", [{ description: "Consultoría", minor: "10000" }]);
   const domesticText = await pdfOf(call, domestic.id);
   // A Spanish client: Spanish by default.
-  for (const line of ["FACTURA", "Consultoría 1 100,00 EUR 100,00 EUR 21 % 21,00 EUR", "Total factura 121,00 EUR"]) assert.ok(shown(domesticText, line), line);
+  inOrder(domesticText, ["FACTURA", "Consultoría 1 100,00 EUR 100,00 EUR 21 % 21,00 EUR", "Total factura 121,00 EUR"]);
   assert.equal(shown(domesticText, "INVOICE"), false);
   assert.ok(!domesticText.some(line => line.includes("Sin IVA español")));
 });
@@ -138,15 +134,15 @@ test("исправительный счёт печатает по строкам
   const input = { id, on: "2026-12-21", reason: "Descuento", lines: [{ index: 0, minor: "-10000" }, { index: 1, minor: "-5000" }] };
   const card = await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
   const corrected = await pdfOf(call, card.rectifications[0].id);
-  for (const line of ["Soporte local 1 -100.00 EUR -100.00 EUR 21 % -21.00 EUR", "Consultoría 1 -50.00 EUR -50.00 EUR — ¹ —",
+  inOrder(corrected, ["Soporte local 1 -100.00 EUR -100.00 EUR 21 % -21.00 EUR", "Consultoría 1 -50.00 EUR -50.00 EUR — ¹ —",
     "Taxable base of the correction / Base imponible de la rectificación -150.00 EUR", "VAT of the correction / Cuota IVA de la rectificación -21.00 EUR",
-    "Amount of the correction / Importe de la rectificación -171.00 EUR"]) assert.ok(shown(corrected, line), line);
+    "Amount of the correction / Importe de la rectificación -171.00 EUR"]);
   const voiding = { id, on: "2026-12-21", reason: "Anulación" };
   const voided = await call("invoices.void", { requestId: randomUUID(), ...voiding, confirmation: (await call("invoices.previewVoid", voiding)).token });
   const whole = await pdfOf(call, voided.voided.id);
-  for (const line of ["Whole invoice cancelled / Anulación total de la factura rectificada", "Soporte local 1 -400.00 EUR -400.00 EUR 21 % -84.00 EUR",
+  inOrder(whole, ["Whole invoice cancelled / Anulación total de la factura rectificada", "Soporte local 1 -400.00 EUR -400.00 EUR 21 % -84.00 EUR",
     "Consultoría 1 -250.00 EUR -250.00 EUR — ¹ —", "Base imponible de la rectificación -650.00 EUR",
-    "Cuota IVA de la rectificación -84.00 EUR", "Importe de la rectificación -734.00 EUR"]) assert.ok(shown(whole, line), line);
+    "Cuota IVA de la rectificación -84.00 EUR", "Importe de la rectificación -734.00 EUR"]);
 });
 
 test("аудит K1-тех-10: печать берёт снимок реквизитов на выпуске — позже изменённый клиент на счёте не появляется", async t => {
@@ -157,8 +153,8 @@ test("аудит K1-тех-10: печать берёт снимок реквиз
   await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Другое имя", country: "US", taxId: "98-7654321",
     taxKind: "non_eu_business", address: "1 Main Street, Springfield" });
   const lines = await pdfOf(call, invoice.id);
-  for (const line of ["RECIPIENT / DESTINATARIO Синтетический клиент NIF/VAT: DE999999999 (DE) Musterstraße 1, 10115 Berlin",
-    "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE"]) assert.ok(shown(lines, line), line);
+  inOrder(lines, ["RECIPIENT / DESTINATARIO Синтетический клиент NIF/VAT: DE999999999 (DE) Musterstraße 1, 10115 Berlin",
+    "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE"]);
   assert.equal(shown(lines, "Другое имя"), false);
 });
 
@@ -208,7 +204,7 @@ test("налоговый аудит 20: услуга 30.09, период 09.2026
   assert.deepEqual(preview.warnings, ["Срок выставления — до 15.10.2026 (ст. 11 RD 1619/2012: до 16-го числа месяца после операции 30.09.2026): счёт выставляется с опозданием."]);
   const issued = await call("invoices.issue", { id, confirmation: preview.token });
   const printed = await pdfOf(call, issued.id);
-  for (const line of ["Issue date / Fecha de expedición 20/10/2026", "Date of supply / Fecha de operación 30/09/2026", "Period 2026-09"]) assert.ok(shown(printed, line), line);
+  inOrder(printed, ["Issue date / Fecha de expedición 20/10/2026", "Date of supply / Fecha de operación 30/09/2026", "Period 2026-09"]);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(third.form349.rows.map((row: any) => row.baseMinor), ["10000"]);
   assert.deepEqual(third.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.date, row.baseMinor]), [["2026-09-30", "10000"]]);

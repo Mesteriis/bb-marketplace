@@ -331,7 +331,9 @@ export function createIrpf(deps: IrpfDeps) {
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
     // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
     const criterion = own ? target.notes.filter(note => note.startsWith("Критерий")) : [];
-    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...otherwise, ...view.notes] };
+    // A client's overpayment the income holds (small slice 3): the same words as next to 130.
+    const overpaid = own ? target.notes.filter(note => note.startsWith("Переплата клиента")) : [];
+    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...otherwise, ...view.notes] };
   }
 
   return {

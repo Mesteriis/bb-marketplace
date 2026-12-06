@@ -29,6 +29,7 @@ import { createTaxPlanningStore } from "../../src/adapters/bb/tax-planning/store
 import { createLedgerBackup } from "../../src/adapters/bb/backup/index.ts";
 import { createBackupVault } from "../../src/adapters/bb/backup-vault/index.ts";
 import { sha256 } from "../../src/adapters/bb/mactower-snapshot.ts";
+import { pluginEnvFor } from "../support/plugin-env.ts";
 
 const owner = { id: "owner", role: "owner" } as const;
 const incoming = Buffer.from("%PDF-1.7\nSynthetic incoming original\n%%EOF");
@@ -37,6 +38,8 @@ const month = { contractId: "contract", month: "2026-10" };
 const documentKey = { ...month, version: 1, revision: 1 };
 
 function profile(t: TestContext) {
+  // Its own fake host, not the fixture: it isolates the live plugin's variables itself (LEDGER_AUTONAME_CONFIG is read below).
+  pluginEnvFor(t);
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
   t.after(() => harness.lifecycle.dispose());
   const storage = bb.storage.database();
