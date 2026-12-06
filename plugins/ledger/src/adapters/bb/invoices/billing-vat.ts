@@ -6,6 +6,7 @@ import type { StoredMove } from "../../../core/settlements/corrections.ts";
 import type { ImportDatabase } from "../import.ts";
 import { domesticClients, type InvoiceCatalog } from "./catalog.ts";
 import { settlementMovesTable } from "../settlements/schema.ts";
+import { overpaidReceipts } from "../settlements/receivables.ts";
 
 /** Invoices to Spanish clients whose total has no IVA: issued from a month's calculation or carried over. */
 export function withoutVat(db: ImportDatabase, catalog: InvoiceCatalog) {
@@ -22,6 +23,8 @@ export function advanceWithVat(db: ImportDatabase, stored: readonly StoredMove[]
     if (move.invoiceId !== null || !domestic(move.clientId)) continue;
     pools.set(move.contractId, (pools.get(move.contractId) ?? 0n) - BigInt(move.minor));
   }
+  // An overpayment a correction made is not an advance to invoice: the accountant's question, said apart (small slice 3).
+  for (const row of overpaidReceipts(db)) if (pools.has(row.contractId)) pools.set(row.contractId, pools.get(row.contractId)! - BigInt(row.minor));
   return [...pools].filter(([, minor]) => minor > 0n).map(([contract]) => contract).sort();
 }
 
@@ -45,6 +48,11 @@ export function advancesWithVatIn(db: ImportDatabase, from: string, to: string) 
     const pool = pools.get(key) ?? { contractId: String(move.contract_id), currency: String(move.currency), minor: 0n };
     pool.minor -= BigInt(String(move.minor));
     pools.set(key, pool);
+  }
+  // The same here: what a correction freed is said by its own note in 303 (small slice 3).
+  for (const row of overpaidReceipts(db)) {
+    const pool = pools.get(`${row.contractId}\u0000${row.currency}`);
+    if (pool && row.date >= from && row.date <= to) pool.minor -= BigInt(row.minor);
   }
   return [...pools.values()].filter(row => row.minor > 0n).sort((a, b) => a.contractId.localeCompare(b.contractId))
     .map(row => `Не учтено: авансы — договор ${row.contractId}: аванс ${amountText(row.minor)} ${row.currency} получен в квартале; `

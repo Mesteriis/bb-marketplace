@@ -40,11 +40,13 @@ test("стенды с переменными живого плагина в ок
       LEDGER_AUTONAME_CONFIG: join(dir, "missing.json"), LEDGER_BACKUP_KEY: "x", LEDGER_BACKUP_GIT_DIR: join(dir, "git"),
       LEDGER_BACKUP_PRIVATE_GIT_DIR: join(dir, "private"), LEDGER_RESTORE_PROFILE: "x", LEDGER_PDF_TEXT_CHILD: "1" };
     assert.deepEqual(Object.keys(hostile).sort(), [...pluginEnvNames].sort());
-    // Every kind of stand: the fixture, a restart, the backup with its own host, a migration, the load, the GitHub copy.
+    // Every kind of stand: the fixture, a restart, the backup with its own host (and its config file), a migration, the load, the GitHub copy.
     const files = ["tests/review-tax3/duplicate-id.test.ts", "tests/review-tax1/received-after-filing.test.ts", "tests/settlements/restart.test.ts",
       "tests/goals/backup.test.ts", "tests/accounts/migration.test.ts", "tests/invoices/legacy-receipts.test.ts", "tests/part1-load/load.test.ts",
       "tests/github-backup/backup.test.ts", "tests/github-backup/release.test.ts", "tests/audit-fix/github-backup-reason.test.ts",
-      "tests/backup-host/rpc.test.ts", "tests/review-tax4/personal-repeat.test.ts", "tests/review-tax2/move-after-filing.test.ts"];
+      "tests/backup-host/rpc.test.ts", "tests/review-tax4/personal-repeat.test.ts", "tests/review-tax2/move-after-filing.test.ts",
+      // A stand of its own fake host that reads the config file (small slice 3: a missing LEDGER_AUTONAME_CONFIG failed it).
+      "tests/backup/backup.test.ts"];
     const run = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--test", ...files], { cwd: root, encoding: "utf8",
       // Not as a subtest of this run (node:test passes its context down through NODE_TEST_CONTEXT).
       env: { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT")), ...hostile }, maxBuffer: 64 * 1024 * 1024 });

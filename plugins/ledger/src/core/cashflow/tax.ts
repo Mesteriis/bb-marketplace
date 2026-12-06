@@ -11,6 +11,7 @@ import { simplifiedAllowance } from "../tax-forecast/irpf.ts";
 import type { TaxTarget } from "./contract.ts";
 import { settleTaxObligations, type ArchiveTaxPayment, type BankTaxDebit, type TaxLink, type TaxObligation, type TaxSettlement } from "../taxes/settlement.ts";
 import { russiaIncomeDecision } from "../russia-tax/decision.ts";
+import { overpaidIncomeNote } from "../settlements/overpaid.ts";
 
 export type CashOperation = {
   account: string; id: string; date: string; minor: string; currency: string; description: string; accountTitle: string;
@@ -20,6 +21,8 @@ export type CashOperation = {
   invoice: unknown | null; expense: unknown | null; subscription: { id: string; title: string } | null;
   /** A client's receipt of an invoice with Spanish IVA: the activity's income without the IVA (K1); absent — all of it. */
   incomeMinor?: string;
+  /** What the receipt brought beyond the invoices it paid (the client's advance in the register), within `incomeMinor`. */
+  overpaidMinor?: string;
 };
 export type SubscriptionFact = {
   id: string; title: string; region: "ES" | "RU"; currency: string; sphere: "personal" | "business"; category: string | null;
@@ -234,6 +237,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   if (model) for (const row of model.rows) if (row.date >= from && row.date <= until) expenses.push({ ...row });
   const bankTaxes: CashOperation[] = [];
   let foreignIncome = 0;
+  let overpaid = 0n;
   for (const row of input.operations) {
     if (row.region !== "ES") continue;
     const debit = row.minor.startsWith("-");
@@ -249,7 +253,10 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       minor: abs(row.minor) };
     if (!debit && row.minor !== "0" && row.invoice) {
       if (row.currency !== "EUR") foreignIncome++;
-      else income.push(row.incomeMinor === undefined ? source : { ...source, minor: row.incomeMinor });
+      else {
+        income.push(row.incomeMinor === undefined ? source : { ...source, minor: row.incomeMinor });
+        overpaid += BigInt(row.overpaidMinor ?? "0");
+      }
       continue;
     }
     if (!debit || row.currency !== "EUR" || row.category === "taxes" || neutralSpheres.has(row.sphere)) continue;
@@ -452,6 +459,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     notes.push(`Декларация 130 за ${romanQuarter[index - 1]} квартал в архиве, платёж не внесён — добавьте платёж (для negativa — платёж 0,00 €).`);
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
+  // Devengo counts the invoices, never a receipt: an overpayment is income only by cobros.
+  if (overpaid > 0n && criterion !== "accrual") notes.push(overpaidIncomeNote(overpaid));
   if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));
   notes.push(criterion === "accrual"
     ? `Критерий ${year}: начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта, расходы по дате счёта.`
