@@ -226,8 +226,11 @@ test("an abort signal stops a running command", async () => {
   try {
     f.make();
     const abort = new AbortController();
-    setTimeout(() => abort.abort(), 300);
-    const report = await f.go(f.setup({commands: [{argv: ["node", "-e", "setInterval(()=>{},1000)"], timeoutMs: 60_000}]}), {signal: abort.signal});
+    const started = join(f.base, "started");
+    // Abort only once the command is really running, however loaded the machine is.
+    const watch = setInterval(() => { if (existsSync(started)) abort.abort(); }, 20);
+    const code = "require('fs').writeFileSync(" + JSON.stringify(started) + ",'1');setInterval(()=>{},1000)";
+    const report = await f.go(f.setup({commands: [{argv: ["node", "-e", code], timeoutMs: 60_000}]}), {signal: abort.signal}).finally(() => clearInterval(watch));
     assert.equal(report.commands[0]!.status, "cancelled");
   } finally { f.done(); }
 });
