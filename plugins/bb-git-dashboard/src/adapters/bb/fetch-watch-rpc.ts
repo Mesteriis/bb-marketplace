@@ -2,6 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { autoFetchMinutes, autoFetchSettings, COPY_TIMEOUT_MS, httpsAccountFor } from "../../core/fetch-watch.ts";
 import type { Language } from "../../core/i18n/language.ts";
+import { repositoryKey } from "../../core/project-workspace.ts";
 import type { Account } from "../../core/providers.ts";
 import { failureFor, type Copy } from "../../core/workspace.ts";
 import { createFetchWatch, type Seen, type WatchCopy } from "./fetch-watch-service.ts";
@@ -42,7 +43,7 @@ export function fetchWatchHandlers(bb: BbPluginApi, deps: Deps, registry?: Setti
       const copies = await deps.copies();
       byId.clear();
       for (const copy of copies) byId.set(copy.id, copy);
-      return copies.map(copy => ({id: copy.id, repository: copy.hostId + "/" + (copy.repository ?? copy.id),
+      return copies.map(copy => ({id: copy.id, repository: repositoryKey(copy),
         name: copy.repositoryName || copy.root.split(/[\\/]/).pop() || copy.root}));
     },
     async read(watched, mode, signal): Promise<Seen> {

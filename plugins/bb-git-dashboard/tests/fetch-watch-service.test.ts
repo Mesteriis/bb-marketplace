@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { fetchOrigin, indexBusy } from "../src/adapters/bb/catalog-host.ts";
-import { localGit } from "../src/adapters/bb/local-git.ts";
+import { localGit, worktreeIdentity } from "../src/adapters/bb/local-git.ts";
 import { createFetchWatch, SUMMARY_KEY, type FetchDeps, type Seen, type WatchCopy } from "../src/adapters/bb/fetch-watch-service.ts";
 import { CYCLE_CEILING_MS, MAX_PAUSE_MS, type FetchMemo } from "../src/core/fetch-watch.ts";
 
@@ -142,7 +142,31 @@ test("a branch and project name with control and direction characters reaches th
   assert.equal(h.sent.map(text => text.body)[0], "proU+2066jectU+0007: branch featU+202Eevil is 1 behind its upstream");
 });
 
-test("two copies of one repository are fetched once a cycle; each copy still reports its own branch", async () => {
+test("the repository key of a real copy is its git-common-dir: two separate clones are both fetched, a clone and its linked worktree once", async () => {
+  git(dir("one"), "worktree", "add", "-q", dir("linked"), "-b", "side");
+  const key = async (name: string) => (await worktreeIdentity(dir(name))).repository;
+  const [one, two, linked] = [await key("one"), await key("two"), await key("linked")];
+  assert.notEqual(one, two);
+  assert.equal(one, linked);
+  const paths = {one: dir("one"), two: dir("two"), linked: dir("linked")};
+  const clones: string[] = [];
+  const separate = harness([copyOf("one", one), copyOf("two", two)], realRead(paths, clones));
+  await separate.watch.cycle(new AbortController().signal);
+  assert.deepEqual(clones.sort(), ["one:fetch", "two:fetch"]);
+  const shared: string[] = [];
+  const same = harness([copyOf("one", one), copyOf("linked", linked)], realRead(paths, shared));
+  await same.watch.cycle(new AbortController().signal);
+  assert.deepEqual(shared.map(line => line.split(":")[1]).sort(), ["fetch", "status"]);
+  // a notice for the second clone's own branch works: it is fetched on its own
+  advance("news");
+  const notices = harness([copyOf("one", one, "first"), copyOf("two", two, "second")], realRead(paths, []));
+  await notices.watch.cycle(new AbortController().signal);
+  advance("more");
+  await notices.watch.cycle(new AbortController().signal);
+  assert.deepEqual(bodies(notices).sort(), ["first: branch main is 2 behind its upstream", "second: branch main is 2 behind its upstream"]);
+});
+
+test("copies sharing one repository key are fetched once a cycle; each copy still reports its own branch", async () => {
   const log: string[] = [];
   const h = harness([copyOf("one", "same"), copyOf("two", "same")], realRead({one: dir("one"), two: dir("two")}, log));
   await h.watch.cycle(new AbortController().signal);

@@ -14,10 +14,10 @@ const NOW = "2026-12-06T10:00:00Z";
 test("the first round and a kind never read before only record a baseline; later arrivals alert once each", () => {
   const first = diffPeople(null, {review_requested: [pr("a1")], assigned: [pr("b1")]}, NOW);
   assert.deepEqual(first.alerts, []);
-  assert.deepEqual(first.next, {review_requested: ["a1"], assigned: ["b1"]});
+  assert.deepEqual(first.next, {review_requested: {ids: ["a1"], gone: {}}, assigned: {ids: ["b1"], gone: {}}});
   // a kind that was not in the baseline (merged) is a baseline too, whatever it holds
   const second = diffPeople(first.next, {review_requested: [pr("a1"), pr("a2")], assigned: [pr("b1")], merged: [pr("m1", {mergedAt: "2026-12-05T00:00:00Z"})]}, NOW);
-  assert.deepEqual(second.alerts.map(alert => [alert.kind, alert.id, alert.repo, alert.number, alert.detail]), [["review_requested", "a2:review_requested:2026-12-01T00:00:00Z", "o/r", 2, "Title a2"]]);
+  assert.deepEqual(second.alerts.map(alert => [alert.kind, alert.id, alert.repo, alert.number, alert.detail]), [["review_requested", "a2:review_requested:0", "o/r", 2, "Title a2"]]);
   const third = diffPeople(second.next, {review_requested: [pr("a1"), pr("a2")], assigned: [pr("b1"), pr("b2")], merged: [pr("m1"), pr("m2", {mergedAt: "2026-12-06T09:00:00Z"})],
     closed: [pr("c1")]}, NOW);
   assert.deepEqual(third.alerts.map(alert => alert.kind + ":" + alert.number), ["assigned:2", "merged:2"]);
@@ -26,11 +26,16 @@ test("the first round and a kind never read before only record a baseline; later
 });
 
 test("a pull request that left the review list and came back alerts again; a kind that was not read keeps its state", () => {
-  const state: PeopleState = {review_requested: ["a1"], assigned: ["b1"]};
-  const gone = diffPeople(state, {review_requested: [], }, NOW);
-  assert.deepEqual(gone.next, {review_requested: [], assigned: ["b1"]});
+  const state: PeopleState = {review_requested: {ids: ["a1"], gone: {}}, assigned: {ids: ["b1"], gone: {}}};
+  const gone = diffPeople(state, {review_requested: []}, NOW);
+  assert.deepEqual(gone.next, {review_requested: {ids: [], gone: {a1: 1}}, assigned: {ids: ["b1"], gone: {}}});
   const back = diffPeople(gone.next, {review_requested: [pr("a1")]}, NOW);
-  assert.deepEqual(back.alerts.map(alert => alert.kind), ["review_requested"]);
+  assert.deepEqual(back.alerts.map(alert => [alert.kind, alert.id]), [["review_requested", "a1:review_requested:1"]]);
+  // and again after a second absence: a third id
+  const again = diffPeople(diffPeople(back.next, {review_requested: []}, NOW).next, {review_requested: [pr("a1")]}, NOW);
+  assert.deepEqual(again.alerts.map(alert => alert.id), ["a1:review_requested:2"]);
+  // an older state that was a bare list is still read
+  assert.deepEqual(diffPeople({review_requested: ["a1"]}, {review_requested: [pr("a1"), pr("a2")]}, NOW).alerts.map(alert => alert.id), ["a2:review_requested:0"]);
   // the failing assigned list is neither forgotten nor alerted when it answers again
   assert.deepEqual(diffPeople(back.next, {assigned: [pr("b1")]}, NOW).alerts, []);
 });
@@ -44,7 +49,7 @@ test("headlines come from the dictionary in the reader's language; repository an
   assert.equal(alertHeadline({...alert, kind: "closed"}, "en"), "Closed · o/r#7");
   assert.equal(alertHeadline({...alert, kind: "ci"}, "ru"), "stored");
   assert.equal(alertHeadline({...alert, repo: "o/\u202Er\n"}, "en"), "Merged · o/U+202ErU+000A#7");
-  const {alerts} = diffPeople({review_requested: []}, {review_requested: [pr("a1", {title: "fix\u202E\u0000 it " + "x".repeat(500)})]}, NOW);
+  const {alerts} = diffPeople({review_requested: {ids: [], gone: {}}}, {review_requested: [pr("a1", {title: "fix\u202E\u0000 it " + "x".repeat(500)})]}, NOW);
   assert.equal(alerts[0]!.detail.startsWith("fixU+202EU+0000 it x"), true);
   assert.ok(alerts[0]!.detail.length <= 200);
 });
@@ -100,7 +105,7 @@ test("a failing list neither alerts nor forgets, a failing account does not stop
   swapped.data.set("inbox-people/a", r.data.get("inbox-people/a"));
   assert.deepEqual(await peopleRound(swapped.deps, true), []);
   const state = swapped.data.get("inbox-people/a") as {user: string; state: PeopleState};
-  assert.deepEqual([state.user, state.state.review_requested], ["someone-else", ["zz"]]);
+  assert.deepEqual([state.user, state.state.review_requested], ["someone-else", {ids: ["zz"], gone: {}}]);
   // a whole account failing
   const broken = rig(accounts, {});
   broken.deps.credential = async (id: string) => { if (id === "a") throw new Error("CREDENTIAL"); return {account: account(id), token: "t"}; };
@@ -128,4 +133,30 @@ test("the inbox tabs still list every account as before", async () => {
   const r = rig(accounts, {a: {review: [pr("a1")]}});
   const service = inboxService({accounts: async () => accounts, credential: r.deps.credential, inbox: r.deps.inbox});
   assert.equal((await service.list("review")).groups[0]!.items.length, 1);
+});
+
+test("a round: a pull request that left the review list and came back is announced again, exactly once, while the old alert is still in the list", async () => {
+  const {inboxRound} = await import("../src/adapters/bb/inbox-round.ts");
+  const r = rig([account("a")], {a: {}});
+  const kv = {...r.deps.kv, list: async (prefix: string) => [...r.data.keys()].filter(key => key.startsWith(prefix))};
+  const added: string[][] = [];
+  const settings = {get: async () => ({inboxNotifyCi: false, inboxNotifyComments: false, inboxIgnore: "", inboxNotifyPeople: true})};
+  const round = () => inboxRound({deps: r.deps, kv, settings, now: () => NOW, max: 50, added: async list => { added.push(list.map(alert => alert.id)); }});
+  const stored = async () => (r.data.get("inbox-alerts") as {id: string}[] | undefined)?.map(alert => alert.id) ?? [];
+  await round();                                              // baseline
+  r.lists.a = {review: [pr("a1")]};
+  await round();                                              // asked to review
+  assert.deepEqual(added, [["a1:review_requested:0"]]);
+  await round();                                              // still listed: silence
+  r.lists.a = {review: []};
+  await round();                                              // dropped off the list
+  r.lists.a = {review: [pr("a1")]};
+  await round();                                              // asked again
+  await round();                                              // and not a third time
+  assert.deepEqual(added, [["a1:review_requested:0"], ["a1:review_requested:1"]]);
+  assert.deepEqual(await stored(), ["a1:review_requested:1", "a1:review_requested:0"]);
+  // the same id is never added twice
+  r.data.set("inbox-people/a", {user: "a", state: {review_requested: {ids: [], gone: {}}}});
+  await round();
+  assert.equal(added.length, 2);
 });

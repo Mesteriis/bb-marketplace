@@ -85,17 +85,22 @@ export const peopleKinds = ["review_requested", "assigned", "merged", "closed"] 
 export type PeopleKind = typeof peopleKinds[number];
 /** The inbox tab each kind is read from: the same list the tab shows, no other request. */
 export const peopleTab = {review_requested: "review", assigned: "assigned", merged: "merged", closed: "closed"} as const satisfies Record<PeopleKind, string>;
-/** Per kind, the pull requests seen on its list at the last round (their ids); a kind that was not read is absent. */
-export type PeopleState = Partial<Record<PeopleKind, string[]>>;
+/**
+ * Per kind, the pull requests listed at the last round (`ids`) and how many times each left the list (`gone`, the
+ * "epoch" of its presence); a kind that was not read is absent. An older state that was a bare list of ids is read as `ids`.
+ */
+export type PeopleState = Partial<Record<PeopleKind, {ids: string[]; gone: Record<string, number>} | string[]>>;
 /** The most pull requests remembered per kind: the lists are cut short by the forges anyway. */
 const KEPT = 200;
-const versionOf = (kind: PeopleKind, pr: Pr) => kind === "merged" ? pr.mergedAt ?? "" : kind === "closed" ? pr.closedAt ?? "" : pr.createdAt;
+const versionOf = (kind: PeopleKind, pr: Pr, epoch: number) =>
+  kind === "merged" ? pr.mergedAt ?? "" : kind === "closed" ? pr.closedAt ?? "" : String(epoch);
 
 /**
  * Alerts for what appeared on the review, assigned, merged and closed lists since `prev`. A null `prev` (first round, or
  * another login), and a kind `prev` does not have (not read before), only record a baseline. A kind that was not read this
- * round (`rows` lacks it) keeps what it had, so a failing list neither alerts nor forgets. A pull request that leaves a list
- * and comes back (asked to review again) alerts again; one still listed does not.
+ * round (`rows` lacks it) keeps what it had, so a failing list neither alerts nor forgets. A pull request still listed does
+ * not alert again. One that left the review or assigned list and came back (asked to review again, assigned again) alerts
+ * again, as a new event: each time it leaves, its epoch grows, and the alert id (`<pr>:<kind>:<epoch>`) changes with it.
  */
 export function diffPeople(prev: PeopleState | null, rows: Partial<Record<PeopleKind, Pr[]>>, now: string): {alerts: Alert[]; next: PeopleState} {
   const next: PeopleState = {...(prev ?? {})};
@@ -103,13 +108,16 @@ export function diffPeople(prev: PeopleState | null, rows: Partial<Record<People
   for (const kind of peopleKinds) {
     const list = rows[kind];
     if (!list) continue;
-    const had = prev?.[kind];
-    const ids = list.map(pr => pr.id);
-    next[kind] = ids.slice(0, KEPT);
+    const saved = prev?.[kind];
+    const had = saved === undefined ? undefined : Array.isArray(saved) ? {ids: saved, gone: {}} : saved;
+    const present = new Set(list.map(pr => pr.id));
+    const gone: Record<string, number> = {...(had?.gone ?? {})};
+    for (const id of had?.ids ?? []) if (!present.has(id)) gone[id] = (gone[id] ?? 0) + 1;
+    next[kind] = {ids: list.map(pr => pr.id).slice(0, KEPT), gone: Object.fromEntries(Object.entries(gone).slice(-KEPT))};
     if (!had) continue;
     for (const pr of list) {
-      if (had.includes(pr.id)) continue;
-      alerts.push({id: `${pr.id}:${kind}:${versionOf(kind, pr)}`, kind, repo: pr.repo, number: pr.number, url: pr.url, seen: false, at: now,
+      if (had.ids.includes(pr.id)) continue;
+      alerts.push({id: `${pr.id}:${kind}:${versionOf(kind, pr, gone[pr.id] ?? 0)}`, kind, repo: pr.repo, number: pr.number, url: pr.url, seen: false, at: now,
         headline: alertHeadline({kind, repo: pr.repo, number: pr.number, headline: ""}, "en"), detail: clip(pr.title, 200)});
     }
   }
