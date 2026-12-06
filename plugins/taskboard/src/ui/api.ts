@@ -6,7 +6,8 @@ import type { CommentDraft, FeedItem, HumanStep, TaskRunStatus, WriteLogEntry, J
 export interface TaskboardApi {
   listJiraComments?(taskId: string): Promise<{ comments: JiraIssueComment[]; total: number }>;
   listCommentDrafts?(taskId: string): Promise<CommentDraft[]>;
-  getFeed?(): Promise<FeedItem[]>;
+  /** `today` is the owner's calendar day (YYYY-MM-DD), so due dates are judged by their own day, not UTC. */
+  getFeed?(today?: string): Promise<FeedItem[]>;
   markFeedSeen?(): Promise<void>;
   getRunStatus?(taskId: string): Promise<TaskRunStatus | null>;
   getHumanStep?(taskId: string): Promise<HumanStep | null>;

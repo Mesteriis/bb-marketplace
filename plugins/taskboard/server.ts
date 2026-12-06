@@ -222,7 +222,7 @@ export default async function plugin(bb: BbPluginApi) {
     time_entry_resolve: (input) => run(() => ({ worklog: markTimeEntryResolved(input, worklogDeps) })),
     jira_comments_list: ({ taskId }) => run(() => listJiraComments(taskId, syncDeps)),
     comment_drafts_list: ({ taskId }) => run(() => ({ drafts: commentDeps.drafts.listDraftsByTask(taskId) })),
-    feed_get: () => run(() => ({ items: getFeed(feedDeps) })),
+    feed_get: ({ today }) => run(() => ({ items: getFeed(feedDeps, today) })),
     feed_mark_seen: () => run(() => { markFeedSeen(feedDeps); return { ok: true as const }; }),
     task_run_status: ({ taskId }) => run(async () => ({ status: await taskRunStatus(taskId, runStatusDeps) })),
     human_step_get: ({ taskId }) => run(() => ({ step: humanStepDeps.steps.get(taskId) })),

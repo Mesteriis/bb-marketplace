@@ -175,7 +175,7 @@ export const rpcSchemas = {
     output: z.object({ entries: z.array(writeLogEntrySchema) }).strict(),
   },
   feed_get: {
-    input: z.object({}).strict(),
+    input: z.object({ today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict(),
     output: z.object({ items: z.array(z.object({ kind: z.enum(FEED_KINDS), taskId: idSchema, boardId: idSchema, key: z.string(), title: z.string(), dueDate: z.string().nullable(), atIso: z.string().nullable() }).strict()) }).strict(),
   },
   feed_mark_seen: {

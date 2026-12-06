@@ -34,8 +34,8 @@ describe("buildFeed", () => {
   });
 
   it("a new assignment is one created after the last look; none on the very first look", () => {
-    const tasks = [jira("a", { createdAt: "2026-06-05T00:00:00.000Z" }), jira("b", { createdAt: "2026-06-05T00:00:00.001Z" })];
-    expect(buildFeed({ tasks, doneStatusIds: new Set(), nowIso: NOW, seenAtIso: "2026-06-05T00:00:00.000Z" }).map((item) => item.taskId)).toEqual(["b"]);
+    const tasks = [jira("a", { createdAt: "2026-06-01T00:00:00.000Z" }), jira("b", { createdAt: "2026-06-05T00:00:00.000Z" }), jira("c", { createdAt: "2026-06-05T00:00:00.001Z" })];
+    expect(buildFeed({ tasks, doneStatusIds: new Set(), nowIso: NOW, seenAtIso: "2026-06-05T00:00:00.000Z" }).map((item) => item.taskId)).toEqual(["c"]);
     expect(buildFeed({ tasks, doneStatusIds: new Set(), nowIso: NOW, seenAtIso: null })).toEqual([]);
   });
 
@@ -68,7 +68,7 @@ describe("getFeed and markFeedSeen", () => {
     expect(getFeed(deps)).toEqual([]);
   });
 
-  it("looks at every board and treats the last column as done", () => {
+  it("looks at every board and treats the column named Done as done", () => {
     const { deps, board } = setup();
     deps.state.set("feed.seenAt", "2026-06-05T00:00:00.000Z");
     const overdue = createTask({ boardId: board.id, title: "Late", status: board.columns[0]!.id }, deps);
@@ -78,3 +78,56 @@ describe("getFeed and markFeedSeen", () => {
     expect(getFeed(deps).map((item) => item.key)).toEqual(["B-1"]);
   });
 });
+
+describe("first import is not news", () => {
+  it("tasks of a board's first import cohort (within 10 minutes of its earliest task) never count as new", () => {
+    const tasks = [
+      jira("a", { createdAt: "2026-06-09T10:00:00.000Z" }),
+      jira("b", { createdAt: "2026-06-09T10:04:00.000Z" }),
+      jira("later", { createdAt: "2026-06-09T10:11:00.000Z" }),
+      jira("other-board", { boardId: "b2", createdAt: "2026-06-09T10:12:00.000Z" }),
+    ];
+    const feed = buildFeed({ tasks, doneStatusIds: new Set(), nowIso: NOW, seenAtIso: "2026-06-01T00:00:00.000Z" });
+    expect(feed.map((item) => item.taskId)).toEqual(["later"]);
+  });
+
+  it("a seenAt created before the first Fetch does not make the first import news", () => {
+    const deps = setup().deps;
+    deps.state.set("feed.seenAt", "2026-06-10T11:00:00.000Z");
+    const board = deps.store.listBoards()[0]!;
+    for (const [i, id] of ["B-1", "B-2", "B-3"].entries()) {
+      const task = createTask({ boardId: board.id, title: "Imported " + i }, deps);
+      deps.store.saveTask({ ...task, origin: "jira", originKey: id, createdAt: "2026-06-10T11:30:0" + i + ".000Z" });
+    }
+    expect(getFeed(deps)).toEqual([]);
+  });
+});
+
+describe("the owner's own day and what counts as done", () => {
+  it("uses the day the caller gives instead of the UTC day", () => {
+    const tasks = [jira("t", { jiraFields: fields("2026-06-05") })];
+    const evening = "2026-06-06T03:00:00.000Z";
+    expect(buildFeed({ tasks, doneStatusIds: new Set(), nowIso: evening, seenAtIso: null }).map((item) => item.kind)).toEqual(["overdue"]);
+    expect(buildFeed({ tasks, doneStatusIds: new Set(), nowIso: evening, seenAtIso: null, today: "2026-06-05" }).map((item) => item.kind)).toEqual(["due_soon"]);
+    expect(buildFeed({ tasks, doneStatusIds: new Set(), nowIso: evening, seenAtIso: null, today: "garbage" }).map((item) => item.kind)).toEqual(["overdue"]);
+  });
+
+  it.each([["Done"], ["Closed"], ["Resolved"], ["Completed"], ["Готово"], ["Закрыто"]])("a column named %s is done", (name) => {
+    const { deps, board } = setup();
+    deps.state.set("feed.seenAt", "2026-06-05T00:00:00.000Z");
+    deps.store.saveColumns(board.id, [{ id: "c-open", boardId: board.id, name: "Open", order: 0 }, { id: "c-end", boardId: board.id, name, order: 1 }, { id: "c-last", boardId: board.id, name: "Review", order: 2 }]);
+    const task = createTask({ boardId: board.id, title: "T", status: "c-end" }, deps);
+    deps.store.saveTask({ ...task, origin: "jira", originKey: "B-1", createdAt: "2026-06-01T00:00:00.000Z", jiraFields: fields("2026-06-01") });
+    expect(getFeed(deps)).toEqual([]);
+  });
+
+  it("with no done-named column nothing is assumed done: an overdue task in Review still shows", () => {
+    const { deps, board } = setup();
+    deps.state.set("feed.seenAt", "2026-06-05T00:00:00.000Z");
+    deps.store.saveColumns(board.id, [{ id: "c-open", boardId: board.id, name: "Open", order: 0 }, { id: "c-last", boardId: board.id, name: "Review", order: 1 }]);
+    const task = createTask({ boardId: board.id, title: "T", status: "c-last" }, deps);
+    deps.store.saveTask({ ...task, origin: "jira", originKey: "B-1", createdAt: "2026-06-01T00:00:00.000Z", jiraFields: fields("2026-06-01") });
+    expect(getFeed(deps).map((item) => item.kind)).toEqual(["overdue"]);
+  });
+});
+

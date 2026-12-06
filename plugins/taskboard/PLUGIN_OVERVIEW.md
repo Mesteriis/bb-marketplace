@@ -6,8 +6,8 @@ issues, development threads and time tracking.
 List is the default view across Jira projects. Fetch loads
 all issues assigned to the authenticated user, paging through the full result.
 No project or JQL is needed at connection time.
-Search and filters cover project, origin, status and labels. Updates lists new
-assignments and overdue or soon-due Jira tasks. Reassigned issues
+Search and filters cover project, origin, status and labels. Updates lists Jira tasks
+newly fetched and those overdue or soon due. Reassigned issues
 are hidden after refresh; cached records, runs and time history stay intact. Jira descriptions and titles are read-only. Fetch also reads
 priority, due date, parent, subtask and link counts, estimates and fix
 versions, shown in task details and returned by `tasks_list`. Parent is Jira's
