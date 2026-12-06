@@ -12,7 +12,7 @@ import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
-import { disclaimer, limitations, modelSees, modelSeesAll, paragraphs, statusLabels, statusLine } from "./model.ts";
+import { afterSaving, disclaimer, limitations, modelSees, modelSeesAll, paragraphs, statusLabels, statusLine } from "./model.ts";
 import { ConfirmDialog } from "../kit/dialog.tsx";
 import { unconfirmedNote } from "../../core/contract-review/protocol.ts";
 import "./contract-review.css";
@@ -157,17 +157,19 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
   </>;
 }
 
-function SettingsForm({ port }: { port: ContractReviewPort }) {
+function SettingsForm({ port, onSaved }: { port: ContractReviewPort; onSaved(): void }) {
   const [state, setState] = useState<{ settings: ReviewSettings; projects: readonly { id: string; name: string }[] }>();
+  const [savedHides, setSavedHides] = useState<boolean>();
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string }>();
   useEffect(() => {
-    port.settings().then(setState, (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Настройки недоступны." }));
+    port.settings().then(loaded => { setState(loaded); setSavedHides(loaded.settings.maskNumbers); }, (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Настройки недоступны." }));
   }, [port]);
   if (!state) return message ? <Notice tone={message.tone}>{message.text}</Notice> : <p role="status">Загрузка настроек…</p>;
   const set = (patch: Partial<ReviewSettings>) => setState(current => current && { ...current, settings: { ...current.settings, ...patch } });
   return <form className="ledger-review-form" aria-label="Настройки оценки договоров" onSubmit={event => {
     event.preventDefault();
-    port.saveSettings(state.settings).then(() => setMessage({ tone: "info", text: "Настройки оценки сохранены." }),
+    const saving = state.settings;
+    port.saveSettings(saving).then(() => { setSavedHides(saving.maskNumbers); setMessage({ tone: "info", text: "Настройки оценки сохранены." }); onSaved(); },
       (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Настройки не сохранены." }));
   }}>
     <FieldGrid>
@@ -181,8 +183,9 @@ function SettingsForm({ port }: { port: ContractReviewPort }) {
       <Field label="Модель проверки">{control => <input {...control} value={state.settings.reviewModel} maxLength={120} required onChange={event => set({ reviewModel: event.target.value })} />}</Field>
     </FieldGrid>
     <label className="ledger-review-switch"><input type="checkbox" checked={state.settings.maskNumbers} onChange={event => set({ maskNumbers: event.target.checked })} />
-      Скрывать распознанные номера</label>
-    <p className="ledger-review-muted">{state.settings.maskNumbers ? modelSees : modelSeesAll}</p>
+      Скрывать IBAN и почту</label>
+    <p className="ledger-review-muted">{state.settings.maskNumbers === savedHides ? state.settings.maskNumbers ? modelSees : modelSeesAll
+      : afterSaving(state.settings.maskNumbers)}</p>
     <label className="ledger-review-switch"><input type="checkbox" checked={state.settings.showThreads} onChange={event => set({ showThreads: event.target.checked })} />
       Показывать треды оценки в списке BB</label>
     <div className="ledger-review-actions"><Button rank="secondary" type="submit">Сохранить настройки</Button></div>
@@ -297,6 +300,6 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
       </li>)}</ul>
     </Disclosure>}
     <p className="ledger-review-muted">{limitations}</p>
-    {canEdit && <Disclosure label="Настройки оценки договоров"><SettingsForm port={port} /></Disclosure>}
+    {canEdit && <Disclosure label="Настройки оценки договоров"><SettingsForm port={port} onSaved={refresh} /></Disclosure>}
   </section>;
 }

@@ -62,16 +62,16 @@ export function docxOf(text: string) {
   ]);
 }
 
-/** Identifiers of the fixtures Ledger recognizes exactly (checksums, e-mail): they never reach a task given to a model.
- * Names, addresses and phones of the fixtures do reach it — by the decision of review 2. */
-export const fixtureIdentifiers = ["X1234567L", "ES91 2100 0418 4502 0005 1332", "ES9121000418450200051332", "contractor@example.com", "B12345674", "12345678Z"];
+/** What Ledger hides in the fixtures — the IBAN and the e-mail address: they never reach a task given to a model. Names,
+ * addresses, phones, NIE, DNI and CIF of the fixtures do reach it — by the decision of review 3. */
+export const fixtureIdentifiers = ["ES91 2100 0418 4502 0005 1332", "ES9121000418450200051332", "contractor@example.com"];
 
 /** An assessment of `servicesText` (masked) that an honest agent would send: every quote is in the text. */
 export function honestAssessment(requestId: string) {
   return {
     requestId,
     summary: "Это договор на услуги разработки с американской компанией.\n\nОплата через 60 дней, все права на результат уходят клиенту.",
-    parties: { items: [{ label: "Northwind Example Labs LLC", role: "заказчик" }, { label: "Juan Ejemplo Ficticio ([NIE-1])", role: "исполнитель" }],
+    parties: { items: [{ label: "Northwind Example Labs LLC", role: "заказчик" }, { label: "Juan Ejemplo Ficticio ([EMAIL-1])", role: "исполнитель" }],
       law: "право штата Нью-Йорк", court: "суды округа Нью-Йорк" },
     terms: [
       { topic: "payment", said: "Оплата в течение 60 дней после получения счёта.", clause: "2.2", quote: "Invoices are payable within 60 days of receipt." },

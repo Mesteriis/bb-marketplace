@@ -162,7 +162,7 @@ export function createReviewRunner(deps: RunnerDeps) {
     const hide = store.settings().maskNumbers;
     const text = maskIdentifiers(read.text, { hide });
     if (!hide) {
-      run = { ...run, unmasked: true, notes: [...run.notes, "Номера не скрывались: настройка «Скрывать распознанные номера» выключена."].slice(-20) };
+      run = { ...run, unmasked: true, notes: [...run.notes, "IBAN и почта не скрывались: настройка «Скрывать IBAN и почту» выключена."].slice(-20) };
       store.putRun(run);
     }
     store.putText(run.sha256, text.masked, text.labels);
@@ -239,7 +239,7 @@ export function createReviewRunner(deps: RunnerDeps) {
           notAcceptedReason: reason, ...extra };
         store.putAssessment(stored);
         store.record("contract-review", "contractReview.notAccepted", { run: found.id, contract: found.contractId, version: stored.version, rejected: rejected.length, reason });
-        finish({ ...found, assessmentId: stored.id, rejected: rejected.slice(0, 200) }, "not_accepted",
+        finish({ ...found, assessmentId: stored.id, rejected: rejected.slice(0, 200), notAcceptedReason: reason }, "not_accepted",
           [`Оценка не принята: ${why}. Текущей остаётся прежняя версия.`]);
       });
       return { ok: true, text: reason === "empty" ? "Оценка не принята: пустой ответ."

@@ -40,7 +40,9 @@ test("загрузка договора → оценщик → проверка 
   assert.deepEqual(leaked(task.contractText, fixtureIdentifiers), []);
   assert.deepEqual(leaked(assessor.prompt, fixtureIdentifiers), []);
   for (const value of ["Д-c1", "Учебный клиент c1", "Учебное дело"]) assert.equal(assessor.prompt.includes(value), false, value);
-  assert.match(task.contractText, /\[NIE-1\]/u);
+  assert.match(task.contractText, /Email: \[EMAIL-1\]/u);
+  // NIE, names and phones reach the model as written (review 3).
+  assert.match(task.contractText, /NIE X1234567L/u);
   assert.match(task.contractText, /IBAN \[IBAN-1\]/u);
   assert.match(assessor.title, /^Ledger · оценка договора · оценщик · 06\.12\.2026$/u);
   assert.equal((await view(profile, "c1")).current.status, "assessing");
@@ -72,7 +74,7 @@ test("загрузка договора → оценщик → проверка 
   assert.equal(assessment.version, 1);
   assert.equal(assessment.seen, false);
   // Values put back for the owner, only on the server.
-  assert.equal(assessment.body.parties.items[1].label, "Juan Ejemplo Ficticio (X1234567L)");
+  assert.equal(assessment.body.parties.items[1].label, "Juan Ejemplo Ficticio (contractor@example.com)");
   assert.deepEqual(assessment.verdicts.map((row: any) => [row.itemId, row.verdict]), [["risk-1", "confirm"], ["risk-3", "disagree"], ["item-1", "inaccurate"]]);
   assert.equal(assessment.protocol[0].verdict.verdict, "inaccurate");
   assert.equal(assessment.body.norms[0].mark, "по памяти — сверить");
@@ -149,9 +151,9 @@ test("модель недоступна — статус без пустой о�
   profile.setModels(["claude-fable-5-2", "claude-opus-5-5"]);
   await profile.call("contractReview.retry", { contractId: "c1" });
   await profile.thread(1);
-  // The Spanish lease reached the agent masked.
-  assert.deepEqual(leaked(taskOf(profile.spawned[0].args.prompt).contractText, ["B12345674", "12345678Z"]), []);
-  assert.match(taskOf(profile.spawned[0].args.prompt).contractText, /CIF \[NIF-1\]/u);
+  // The Spanish lease has neither an IBAN nor an e-mail: it reaches the agent as written, CIF and DNI included (review 3).
+  assert.match(taskOf(profile.spawned[0].args.prompt).contractText, /CIF B12345674/u);
+  assert.match(taskOf(profile.spawned[0].args.prompt).contractText, /DNI 12345678Z/u);
 });
 
 test("инструмент: чужой тред, проект, запрос — отказ; неверные аргументы — понятная ошибка; тред без ответа — сбой; одна оценка за раз", { timeout: 60_000 }, async t => {
@@ -268,6 +270,7 @@ test("оценка, где проверка цитат отклонила всё
   const shown = await view(profile, "c1");
   assert.equal(profile.spawned.length, 3);
   assert.equal(shown.current.status, "not_accepted");
+  assert.equal(shown.current.notAcceptedReason, "all_rejected");
   assert.match(shown.current.notes.join(" "), /Оценка не принята: все пункты отклонены проверкой цитат \(8\)/u);
   assert.equal(shown.assessment.version, 1);
   assert.deepEqual(shown.versions.map((row: any) => [row.version, row.notAccepted]), [[2, true], [1, false]]);
@@ -275,34 +278,35 @@ test("оценка, где проверка цитат отклонила всё
   assert.deepEqual((await profile.call("contractReview.pending")).items, []);
 });
 
-test("проверка 2: DOCX с длинным тире — в разобранном задании нет номеров; выключенная настройка — текст как есть; метки хранятся по версии", { timeout: 60_000 }, async t => {
+test("проверка 2 и 3: DOCX с длинным тире и « - » — в разобранном задании нет IBAN; выключенная настройка — текст как есть; метки хранятся по версии", { timeout: 60_000 }, async t => {
   const profile = await configured(t);
   await profile.contract("c1");
-  const written = `${servicesText}\n8. Bank\n8.1 Account ES12–3456–7890–1234–5678–9012 and backup ES91–2100–0418–4502–0005–1332; DNI 12–345–678–Z; tel 600–123–456.`;
+  const written = `${servicesText}\n8. Bank\n8.1 Account ES12–3456–7890–1234–5678–9012 and backup ES91–2100–0418–4502–0005–1332; reserve ЕS91 - 2100 - 0418 - 4502 - 0005 - 1332; DNI 12–345–678–Z; tel 600–123–456.`;
   await profile.attach("c1-v1", docxOf(written), "a.docx", docx);
   await profile.thread(1);
   const task = taskOf(profile.spawned[0].args.prompt).contractText;
-  assert.deepEqual(leaked(task, ["ES91–2100–0418–4502–0005–1332", "12–345–678–Z", ...fixtureIdentifiers]), []);
-  // ES12 3456… has a wrong checksum: Ledger does not recognize it and says so in the rule — it stays as written.
+  assert.deepEqual(leaked(task, ["ES91–2100–0418–4502–0005–1332", "ЕS91 - 2100 - 0418 - 4502 - 0005 - 1332", ...fixtureIdentifiers]), []);
+  // ES12 3456… has a wrong checksum: it is no IBAN and stays as written; the DNI and the phone reach the model (review 3).
+  assert.ok(task.includes("DNI 12–345–678–Z"));
   assert.ok(task.includes("ES12–3456–7890–1234–5678–9012"));
   assert.ok(task.includes("600–123–456"));
   await profile.tool("ledger_contract_assessment", honestAssessment(profile.requestOf(0)), profile.spawned[0].id);
   await profile.thread(2);
   await profile.tool("ledger_contract_assessment_review", { requestId: profile.requestOf(1), verdicts: [] }, profile.spawned[1].id);
   const first = (await view(profile, "c1")).assessment;
-  assert.equal(first.body.parties.items[1].label, "Juan Ejemplo Ficticio (X1234567L)");
+  assert.equal(first.body.parties.items[1].label, "Juan Ejemplo Ficticio (contractor@example.com)");
   // Later rules (a damaged or rewritten table of the file) do not change what an earlier version shows.
-  profile.db.exec(`UPDATE ledger_contract_review_texts SET labels='{"[NIE-1]":"OTRO VALOR"}'`);
+  profile.db.exec(`UPDATE ledger_contract_review_texts SET labels='{"[EMAIL-1]":"OTRO VALOR"}'`);
   assert.equal((await profile.call("contractReview.version", { contractId: "c1", assessmentId: first.id })).body.parties.items[1].label,
-    "Juan Ejemplo Ficticio (X1234567L)");
+    "Juan Ejemplo Ficticio (contractor@example.com)");
 
   const { settings } = await profile.call("contractReview.settings");
   await profile.call("contractReview.saveSettings", { ...settings, maskNumbers: false });
   await profile.call("contractReview.start", { contractId: "c1", again: true });
   await profile.thread(3);
   const plain = taskOf(profile.spawned[2].args.prompt).contractText;
-  assert.ok(plain.includes("X1234567L") && plain.includes("ES91 2100 0418 4502 0005 1332"));
-  assert.match((await view(profile, "c1")).current.notes.join(" "), /Номера не скрывались: настройка «Скрывать распознанные номера» выключена/u);
+  assert.ok(plain.includes("contractor@example.com") && plain.includes("ES91 2100 0418 4502 0005 1332"));
+  assert.match((await view(profile, "c1")).current.notes.join(" "), /IBAN и почта не скрывались: настройка «Скрывать IBAN и почту» выключена/u);
 });
 
 test("проверка 2: пустая оценка не заменяет прежнюю — версия «Не принята: пустой ответ»", { timeout: 60_000 }, async t => {
@@ -319,6 +323,8 @@ test("проверка 2: пустая оценка не заменяет пре
   assert.match(said(await profile.tool("ledger_contract_assessment", empty, profile.spawned[2].id)), /не принята: пустой ответ/u);
   const shown = await view(profile, "c1");
   assert.equal(shown.current.status, "not_accepted");
+  // The tab names the real reason (review 3): the run carries it.
+  assert.equal(shown.current.notAcceptedReason, "empty");
   assert.match(shown.current.notes.join(" "), /Оценка не принята: пустой ответ \(ни одного условия, риска и пункта протокола\)/u);
   assert.equal(shown.assessment.version, 1);
   assert.equal(profile.spawned.length, 3);

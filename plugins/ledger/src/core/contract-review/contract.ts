@@ -35,7 +35,7 @@ const submittedTerm = z.strictObject({
   topic: termTopic.describe("Тема условия."),
   said: text(2000).describe("Что сказано, простым языком."),
   clause: clause.describe("Пункт договора, как он пронумерован в тексте (\"2.2\", \"TERCERA\"); \"—\", если пункта нет."),
-  quote: quote.describe("Дословная цитата из текста договора (метки вида [NIF-1] — как в тексте)."),
+  quote: quote.describe("Дословная цитата из текста договора (метки вида [IBAN-1] — как в тексте)."),
 });
 const submittedRisk = z.strictObject({
   severity: severity.describe("high | medium | low."),
@@ -134,8 +134,10 @@ export const reviewRun = z.strictObject({
   notes: z.string().max(300).array().max(20),
   /** The reviewer gave no verdicts (its thread ended, the request expired): the assessment stands, marked unreviewed. */
   reviewMissing: z.boolean(),
-  /** The numbers were not hidden for this run (the owner's setting). */
+  /** IBAN and e-mail were not hidden for this run (the owner's setting). */
   unmasked: z.literal(true).optional(),
+  /** Why the run's assessment was not accepted (status «not_accepted»); absent in runs before review 3 — all refused. */
+  notAcceptedReason: z.enum(["all_rejected", "empty"]).optional(),
 });
 export type ReviewRun = z.output<typeof reviewRun>;
 
@@ -170,7 +172,7 @@ export const reviewSettings = z.strictObject({
   reviewModel: z.string().min(1).max(120),
   requestTtlMinutes: z.int().min(10).max(720),
   showThreads: z.boolean(),
-  /** Hide the numbers Ledger recognizes exactly (checksums) and e-mail; off — the text goes to the model as written. */
+  /** «Скрывать IBAN и почту»: hide bank accounts IBAN and e-mail addresses; off — the text goes to the model as written. */
   maskNumbers: z.boolean().default(true),
 });
 export type ReviewSettings = z.output<typeof reviewSettings>;
@@ -203,7 +205,7 @@ export const contractReviewView = z.strictObject({
   versions: z.strictObject({ id: z.uuidv4(), version: z.int().positive(), createdAt: at, fileName: z.string().nullable(), notAccepted: z.boolean() }).array(),
   runs: runView.array(),
   profile: reviewProfile,
-  /** The owner's setting «Скрывать распознанные номера» now. */
+  /** The owner's setting «Скрывать IBAN и почту» now. */
   hidesNumbers: z.boolean(),
   /** What the buttons may do now. */
   actions: z.strictObject({ assess: z.boolean(), again: z.boolean(), retry: z.boolean() }),

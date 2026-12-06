@@ -28,3 +28,14 @@ test("строка состояния по статусам запуска", () 
 test("абзацы «Простыми словами»", () => {
   assert.deepEqual(paragraphs("Первый.\n\n  Второй.\n\n\n"), ["Первый.", "Второй."]);
 });
+
+test("проверка 3: «Не принята» называет настоящую причину — пустой ответ или отклонённые цитаты", () => {
+  const notAccepted = (reason: "empty" | "all_rejected", previous: boolean) => {
+    const view = run("not_accepted", ["Оценка не принята: пустой ответ (ни одного условия, риска и пункта протокола). Текущей остаётся прежняя версия."]);
+    return statusLine({ ...view, current: { ...view.current, notAcceptedReason: reason }, assessment: previous ? ({ id: "a" } as never) : null })?.text;
+  };
+  assert.equal(notAccepted("empty", false), "Оценка не принята: модель прислала пустой ответ — ни одного условия, риска и пункта протокола.");
+  assert.equal(notAccepted("empty", true), "Новая оценка не принята: модель прислала пустой ответ — ни одного условия, риска и пункта протокола. Показана прежняя версия.");
+  assert.equal(notAccepted("all_rejected", false), "Оценка не принята: проверка цитат отклонила все её пункты.");
+  assert.equal(notAccepted("all_rejected", true), "Новая оценка не принята: проверка цитат отклонила все её пункты. Показана прежняя версия.");
+});

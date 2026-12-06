@@ -13,34 +13,33 @@ import { fixtureIdentifiers, honestAssessment, leaseText, servicesText } from ".
 
 test("маскировка: идентификаторы заменены устойчивыми метками, обратная подстановка возвращает текст", () => {
   const { masked, labels } = maskIdentifiers(servicesText);
-  for (const value of ["X1234567L", "contractor@example.com", "ES91 2100 0418 4502 0005 1332"]) assert.equal(masked.includes(value), false, value);
-  assert.match(masked, /NIE \[NIE-1\]/u);
+  for (const value of ["contractor@example.com", "ES91 2100 0418 4502 0005 1332"]) assert.equal(masked.includes(value), false, value);
+  // By the decision of review 3 only IBAN and e-mail are hidden: the NIE reaches the model.
+  assert.match(masked, /NIE X1234567L,/u);
   assert.match(masked, /IBAN \[IBAN-1\]/u);
   assert.match(masked, /Email: \[EMAIL-1\]/u);
-  // By the decision of review 2 phones and addresses reach the model as written.
+  // Phones and addresses reach the model as written.
   assert.match(masked, /Phone: \+34 600 123 456\./u);
   assert.match(masked, /Calle Ficticia 12, 08001 Barcelona/u);
-  assert.equal(labels["[NIE-1]"], "X1234567L");
+  assert.equal(labels["[EMAIL-1]"], "contractor@example.com");
   assert.equal(labels["[IBAN-1]"], "ES91 2100 0418 4502 0005 1332");
   assert.equal(unmask(masked, labels), servicesText);
   // The same value twice — one label.
-  const twice = maskIdentifiers("NIE X1234567L y otra vez X-1234567-L; DNI 12345678Z.");
-  assert.equal(twice.masked, "NIE [NIE-1] y otra vez [NIE-1]; DNI [DNI-1].");
+  const twice = maskIdentifiers("IBAN ES91 2100 0418 4502 0005 1332 y otra vez ES9121000418450200051332; correo Ana@Ejemplo.es y ana@ejemplo.es.");
+  assert.equal(twice.masked, "IBAN [IBAN-1] y otra vez [IBAN-1]; correo [EMAIL-1] y [EMAIL-1].");
   // The rest of the contract stays: clause numbers, sums, days, dates.
   assert.match(masked, /2\.2 Invoices are payable within 60 days of receipt\./u);
   assert.match(masked, /a fee of 45 per hour/u);
 });
 
-test("маскировка испанского договора аренды и русских реквизитов", () => {
+test("испанский договор аренды без IBAN и почты и русские реквизиты: скрыта только почта", () => {
   const { masked, labels } = maskIdentifiers(leaseText);
-  for (const value of ["B12345674", "12345678Z"]) assert.equal(masked.includes(value), false, value);
+  assert.equal(masked, leaseText);
   assert.match(masked, /Calle Inventada 7, 08002 Barcelona/u);
-  assert.match(masked, /CIF \[NIF-1\]/u);
-  assert.match(masked, /DNI \[DNI-1\]/u);
   assert.match(masked, /900 euros/u);
   assert.equal(unmask(masked, labels), leaseText);
   const russian = maskIdentifiers("ИНН 7707083893, р/с 40702810900000000001, паспорт 4510 123456, тел. +7 (495) 123-45-67, почта ivan@example.ru");
-  assert.equal(russian.masked, "ИНН [INN-1], р/с 40702810900000000001, паспорт 4510 123456, тел. +7 (495) 123-45-67, почта [EMAIL-1]");
+  assert.equal(russian.masked, "ИНН 7707083893, р/с 40702810900000000001, паспорт 4510 123456, тел. +7 (495) 123-45-67, почта [EMAIL-1]");
 });
 
 test("цитата ищется с нормализацией пробелов, переносов, кавычек; пункт — отдельным номером", () => {

@@ -41,7 +41,7 @@ test("копия 914ec73d восстанавливается без таблиц
   const shown = await target.call("contractReview.view", { contractId: "old" });
   assert.deepEqual([shown.current.status, shown.assessment.version, shown.assessment.verdicts.length, shown.assessment.protocol[0].state, shown.profile.counterpartyKind],
     ["done", 1, 1, "exclude", "individual"]);
-  assert.equal(shown.assessment.body.parties.items[1].label, "Juan Ejemplo Ficticio (X1234567L)");
+  assert.equal(shown.assessment.body.parties.items[1].label, "Juan Ejemplo Ficticio (contractor@example.com)");
   assert.equal((await target.call("contractReview.settings")).settings.reviewModel, "claude-fable-5-2");
 
   target.db.exec(`UPDATE ledger_contract_review_assessments SET body=json_set(body, '$.version', 7)`);
