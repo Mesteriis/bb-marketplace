@@ -174,6 +174,16 @@ export const rpcSchemas = {
     input: z.object({ taskId: idSchema }).strict(),
     output: z.object({ entries: z.array(writeLogEntrySchema) }).strict(),
   },
+  time_report: {
+    input: z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), utcOffsetMinutes: z.number().int().min(-840).max(840) }).strict(),
+    output: z.object({
+      totalSeconds: z.number().int().min(0),
+      byDay: z.array(z.object({ day: z.string(), seconds: z.number().int() }).strict()),
+      byWeek: z.array(z.object({ weekStart: z.string(), seconds: z.number().int() }).strict()),
+      byProject: z.array(z.object({ project: z.string(), seconds: z.number().int() }).strict()),
+      rows: z.array(z.object({ day: z.string(), project: z.string(), key: z.string(), title: z.string(), seconds: z.number().int(), comment: z.string(), remote: z.boolean() }).strict()).max(5000),
+    }).strict(),
+  },
   feed_get: {
     input: z.object({ today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict(),
     output: z.object({ items: z.array(z.object({ kind: z.enum(FEED_KINDS), taskId: idSchema, boardId: idSchema, key: z.string(), title: z.string(), dueDate: z.string().nullable(), atIso: z.string().nullable() }).strict()) }).strict(),

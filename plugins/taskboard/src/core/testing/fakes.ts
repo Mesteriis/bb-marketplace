@@ -168,6 +168,9 @@ export function createFakeLifecycleStore(): LifecycleStore & {
     listWorklogsForTask(taskId) {
       return worklogs.filter((entry) => entry.taskId === taskId);
     },
+    listWorklogsBetween(fromIso, toIso) {
+      return worklogs.filter((entry) => entry.startedAtIso >= fromIso && entry.startedAtIso < toIso);
+    },
     claimCompletion(runId, completed, entry) {
       const existing = runs.find((run) => run.id === runId);
       if (existing !== undefined && existing.state !== "active") {

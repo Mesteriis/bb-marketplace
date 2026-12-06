@@ -3,15 +3,15 @@ issues, development threads and time tracking.
 
 ## Assigned-task List
 
-List is the default view across Jira projects. Fetch loads
-all issues assigned to the authenticated user, paging through the full result.
-No project or JQL is needed at connection time.
-Search and filters cover project, origin, status and labels. Updates lists Jira tasks
-newly fetched and those overdue or soon due. Reassigned issues
-are hidden after refresh; cached records, runs and time history stay intact. Jira descriptions and titles are read-only. Fetch also reads
-priority, due date, parent, subtask and link counts, estimates and fix
-versions, shown in task details and returned by `tasks_list`. Parent is Jira's
-parent field: on Server/Data Center it covers subtasks, not Epic Link.
+List is the default view across Jira projects. Fetch loads all issues assigned to
+you, paging through the full result; no project or JQL is needed. Search and
+filters cover project, origin, status and labels. Updates lists Jira tasks newly
+fetched and those overdue or soon due. Reassigned issues are hidden after
+refresh; cached records, runs and time history stay intact. Jira titles and
+descriptions are read-only. Fetch also reads priority, due date, parent, subtask
+and link counts, estimates and fix versions, shown in task details and returned
+by `tasks_list`. Parent is Jira's parent field: on Server/Data Center it covers
+subtasks, not Epic Link.
 
 ## Jira project Kanban
 
@@ -32,8 +32,7 @@ editable columns and List/Kanban. Narrow panels show details as an overlay.
 
 Cloud connects with email and API token; Server/Data Center with a personal
 access token and an HTTPS URL. Connections can be added, edited, tested, fetched
-and deleted. Credentials stay encrypted on the server. Deleting a connection
-keeps its cached tasks.
+and deleted. Credentials stay encrypted on the server. Deleting a connection keeps its tasks.
 
 ## Development workflow
 
@@ -50,8 +49,9 @@ after approval; ambiguous results are never blindly resubmitted.
 ## Direct time tracking and agent access
 
 Log time on any task takes seconds and a comment, with no run or status change.
-Confirm writes to Jira or local storage. Worklog history shows entries recorded
-through Taskboard; failed or unknown ones keep recovery controls.
+Confirm writes to Jira or local storage. History shows entries recorded through
+Taskboard; failed or unknown ones keep recovery controls. Time sums them by day,
+week and project, with CSV.
 
 Agents have boards_list, tasks_list, worklog_prepare, worklogs_list,
 time_entries_by_task and worklog_request_submit: a BB form shows you the exact

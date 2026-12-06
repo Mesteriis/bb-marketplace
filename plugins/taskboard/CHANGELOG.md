@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Time summary: a Time button opens totals of the worklogs recorded through Taskboard by day, week (Monday start) and project (Jira key prefix, or the board for local tasks) for this week, the last 7 days, this month or last month, with a Copy CSV button (spreadsheet formulas are defused). Days are the owner's own and an entry belongs to the day the work started. It does not include time logged in Jira outside Taskboard.
+
 - Updates: a button in the panel lists Jira tasks first fetched into Taskboard since the owner last looked (not the moment Jira assigned them: a reassignment between fetches is not seen, and a board's first import is never news), and Jira tasks overdue or due within two days, judged by the owner's own calendar day. Tasks in a column named Done, Closed, Resolved, Completed (or Готово, Закрыто, Закрыт, Выполнено) are left out; with no such column nothing is assumed done. Computed from the tasks when asked: no background process, no outside call. Escape or a click outside closes the list. Mentions in Jira and system notifications are not included.
 
 - Task details show the state of the agent thread of an active run (working, waiting, failed, archived, unknown; read from the host) with the branch, and a hint when it waits that the work may be ready for review. Read-only: nothing is completed or moved automatically. Pull request state is not shown yet.

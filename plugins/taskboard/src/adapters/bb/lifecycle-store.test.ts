@@ -78,3 +78,12 @@ it("migrates old time entries: a run's entry becomes run with the run's thread, 
   expect(store.getTimeEntry("standalone")).toMatchObject({ origin: "agent", threadId: null, durationSeconds: 90 });
 });
 
+it("lists the worklogs of every task whose start lies in a half-open range, oldest first", () => {
+  const store = makeStore();
+  const worklog = (id: string, startedAtIso: string) => ({ id, taskId: "t-" + id, runId: id, remote: false, remoteId: null, durationSeconds: 60, comment: "", startedAtIso, createdAtIso: startedAtIso });
+  store.saveWorklog(worklog("b", "2026-06-10T00:00:00.000Z"));
+  store.saveWorklog(worklog("a", "2026-06-09T23:59:59.000Z"));
+  store.saveWorklog(worklog("c", "2026-06-11T00:00:00.000Z"));
+  expect(store.listWorklogsBetween("2026-06-09T23:59:59.000Z", "2026-06-11T00:00:00.000Z").map((entry) => entry.id)).toEqual(["a", "b"]);
+});
+

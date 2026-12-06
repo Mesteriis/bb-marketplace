@@ -70,6 +70,8 @@ export interface LifecycleStore {
   listPendingTimeEntries(): TimeEntry[];
   saveWorklog(worklog: WorklogRecord): void;
   listWorklogsForTask(taskId: string): WorklogRecord[];
+  /** Worklogs whose start lies in [fromIso, toIso), for every task. */
+  listWorklogsBetween(fromIso: string, toIso: string): WorklogRecord[];
   /** Atomically marks a run completed and inserts its (unique) time entry. */
   claimCompletion(runId: string, completed: TaskRun, entry: TimeEntry): { claimed: boolean; existingEntry: TimeEntry | null };
   /** Durable pending -> submitting claim, persisting the exact submitted values. */

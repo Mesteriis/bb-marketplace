@@ -1,12 +1,13 @@
 import type { JiraBoard, JiraProject, JiraKanbanColumn } from "../core/jira-kanban.ts";
 // The host-free API surface the taskboard page consumes. app.tsx builds an
 // implementation from BB RPC; a test builds one from fakes.
-import type { CommentDraft, FeedItem, HumanStep, TaskRunStatus, WriteLogEntry, JiraIssueComment, BoardView, Column, Connection, ConnectionCreateInput, ConnectionUpdateInput, JiraTransition, Task, TaskRun, TimeEntry, WorklogRecord } from "../core/index.ts";
+import type { CommentDraft, FeedItem, TimeReport, HumanStep, TaskRunStatus, WriteLogEntry, JiraIssueComment, BoardView, Column, Connection, ConnectionCreateInput, ConnectionUpdateInput, JiraTransition, Task, TaskRun, TimeEntry, WorklogRecord } from "../core/index.ts";
 
 export interface TaskboardApi {
   listJiraComments?(taskId: string): Promise<{ comments: JiraIssueComment[]; total: number }>;
   listCommentDrafts?(taskId: string): Promise<CommentDraft[]>;
   /** `today` is the owner's calendar day (YYYY-MM-DD), so due dates are judged by their own day, not UTC. */
+  getTimeReport?(input: { from: string; to: string; utcOffsetMinutes: number }): Promise<TimeReport>;
   getFeed?(today?: string): Promise<FeedItem[]>;
   markFeedSeen?(): Promise<void>;
   getRunStatus?(taskId: string): Promise<TaskRunStatus | null>;

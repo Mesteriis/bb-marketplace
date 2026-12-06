@@ -49,6 +49,7 @@ export function createLifecycleStore(db: Database.Database): LifecycleStore {
     listPendingTimeEntries() { return (db.prepare("SELECT * FROM time_entries WHERE state = 'pending' ORDER BY created_at").all() as TimeEntryRow[]).map(toTimeEntry); },
     listTimeEntriesByTask(taskId) { return (db.prepare("SELECT * FROM time_entries WHERE task_id = ? ORDER BY created_at").all(taskId) as TimeEntryRow[]).map(toTimeEntry); },
     saveWorklog(worklog) { upsertWorklog.run({ id: worklog.id, taskId: worklog.taskId, runId: worklog.runId, remote: worklog.remote ? 1 : 0, remoteId: worklog.remoteId, durationSeconds: worklog.durationSeconds, comment: worklog.comment, startedAtIso: worklog.startedAtIso, createdAtIso: worklog.createdAtIso }); },
+    listWorklogsBetween(fromIso, toIso) { return (db.prepare("SELECT * FROM worklogs WHERE started_at >= ? AND started_at < ? ORDER BY started_at").all(fromIso, toIso) as WorklogRow[]).map(toWorklog); },
     listWorklogsForTask(taskId) { return (db.prepare("SELECT * FROM worklogs WHERE task_id = ? ORDER BY created_at").all(taskId) as WorklogRow[]).map(toWorklog); },
     claimCompletion(runId, completed, entry) {
       const run = db.transaction(() => {
