@@ -80,7 +80,8 @@ export function registryContracts(db: ImportDatabase): ContractFacts {
     contracts: () => db.prepare("SELECT body FROM ledger_registry_records WHERE kind='contract' ORDER BY sequence").all().flatMap(row => {
       const body = json(row.body);
       return body && typeof body.id === "string" && typeof body.clientId === "string"
-        ? [{ contractId: body.id, clientId: body.clientId, reference: String(body.reference ?? body.id) }] : [];
+        ? [{ contractId: body.id, clientId: body.clientId, clientName: String(record("client", body.clientId)?.name ?? body.clientId),
+          reference: String(body.reference ?? body.id) }] : [];
     }),
   };
 }

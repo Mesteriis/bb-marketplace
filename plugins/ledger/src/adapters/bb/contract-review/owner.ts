@@ -26,7 +26,7 @@ export type ContractFacts = {
   facts(contractId: string): LedgerFacts;
   defaultProfile(contractId: string): ReviewProfile;
   header(contractId: string): Omit<ProtocolHeader, "date" | "ownerRole" | "counterpartyRole">;
-  contracts(): { contractId: string; clientId: string; reference: string }[];
+  contracts(): { contractId: string; clientId: string; clientName: string; reference: string }[];
 };
 
 export function createReviewOwner(deps: { db: ImportDatabase; store: ContractReviewStore; runner: ReviewRunner; contracts: ContractFacts; now(): Date;
@@ -143,7 +143,7 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
     const known = new Map(contracts.contracts().map(row => [row.contractId, row]));
     return { items: store.unseen().flatMap(row => {
       const contract = known.get(row.contractId);
-      return contract ? [{ contractId: row.contractId, clientId: contract.clientId, reference: contract.reference, version: row.version, createdAt: row.createdAt }] : [];
+      return contract ? [{ contractId: row.contractId, clientId: contract.clientId, clientName: contract.clientName, reference: contract.reference, version: row.version, createdAt: row.createdAt }] : [];
     }) };
   }
 

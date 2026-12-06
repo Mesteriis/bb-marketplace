@@ -216,7 +216,7 @@ export const contractReviewRpcSchemas = {
     output: z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.string() }),
   },
   /** «Обзор»: ready assessments the owner has not opened. */
-  "contractReview.pending": { input: z.strictObject({}), output: z.strictObject({ items: z.strictObject({ contractId: id, clientId: id,
+  "contractReview.pending": { input: z.strictObject({}), output: z.strictObject({ items: z.strictObject({ contractId: id, clientId: id, clientName: z.string(),
     reference: z.string(), version: z.int().positive(), createdAt: at }).array() }) },
   "contractReview.settings": { input: z.strictObject({}), output: z.strictObject({ settings: reviewSettings,
     projects: z.strictObject({ id: z.string(), name: z.string() }).array() }) },

@@ -7,7 +7,7 @@ export const projectId = "proj-review";
 
 export async function reviewProfile(t: TestContext, options: { now?: string | null; models?: string[] } = {}) {
   if (options.now !== null) t.mock.timers.enable({ apis: ["Date"], now: new Date(options.now ?? "2026-12-06T10:00:00Z") });
-  const { bb, harness, rpc, unlock } = await setup(t);
+  const { bb, harness, rpc, unlock, post } = await setup(t);
   let token = await unlock();
   /** After a long tick of the clock the owner's session has ended: enter again. */
   const relogin = async () => { token = await unlock(); };
@@ -55,7 +55,7 @@ export async function reviewProfile(t: TestContext, options: { now?: string | nu
   /** The n-th agent thread (1-based) is opened and bound to its run: its tool calls are taken from now on. */
   const thread = (n: number) => until(() => spawned.length >= n && db.prepare(
     `SELECT 1 FROM ledger_contract_review_runs WHERE instr(body, ?) > 0`).get(`"threadId":"${spawned[n - 1].id}"`) !== undefined, `тред ${n}`);
-  return { bb, harness, db, call, relogin, tool, spawned, stopped, requestOf, contract, attach, thread,
+  return { bb, harness, db, call, relogin, rpc, post, token: () => token, tool, spawned, stopped, requestOf, contract, attach, thread,
     setModels(value: string[] | null) { models = value; }, setRefuseSpawn(value: boolean) { refuseSpawn = value; } };
 }
 

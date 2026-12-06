@@ -15,6 +15,8 @@ import { FileField } from "../kit/file-field.tsx";
 import { useContext } from "react";
 import { ContractSeries } from "./contract-series.tsx";
 import { WorkSelection } from "./index.tsx";
+import { Tabs } from "../kit/tabs.tsx";
+import { ContractReview } from "../contract-review/index.tsx";
 
 type RecordOf<K extends RegistryRecord["kind"]> = Extract<RegistryRecord, { kind: K }>;
 
@@ -82,7 +84,10 @@ function ContractDetails({ contract, registry, projects, projectId }: {
   const [editing, setEditing] = useState(false);
   const [opened, setOpened] = useState<Opened>();
   const { operations, canEdit, canAccessSignedFiles } = registry;
-  const seriesPort = useContext(WorkSelection)?.invoiceSeries;
+  const workspace = useContext(WorkSelection);
+  const seriesPort = workspace?.invoiceSeries;
+  const reviewPort = workspace?.contractReview;
+  const [tab, setTab] = useState(workspace?.reviewTab && workspace.contractId === contract.id ? "review" : "contract");
   const toggle = (next: Opened) => setOpened(current => current?.what === next.what && current.id === next.id ? undefined : next);
   const isOpen = (what: Opened["what"], id?: string) => opened?.what === what && opened.id === id;
 
@@ -161,9 +166,7 @@ function ContractDetails({ contract, registry, projects, projectId }: {
     </Form> : undefined,
   }));
 
-  return <section className="lw-card ledger-contract" aria-label={`Договор ${contract.reference}`}>
-    <div className="lw-card-head"><h2>{contract.reference}</h2>
-      {edit && <Button rank="quiet" aria-expanded={editing} onClick={() => setEditing(previous => !previous)}>Изменить договор</Button>}</div>
+  const details = <>
     {edit && editing ? <ContractForm rank="secondary" value={contract} operations={operations} records={registry.records} onDone={() => setEditing(false)} />
       : <dl className="ledger-contract-facts">
         <div><dt>Номер</dt><dd>{contract.reference}</dd></div>
@@ -223,6 +226,14 @@ function ContractDetails({ contract, registry, projects, projectId }: {
     ]} groups={[{ id: "rates", rows: rateRows }]} /> : <Empty>Для выбранных проектов ставок пока нет.</Empty>}
     {operations.rateOn && !!projects.length && <RateLookup key={`rate-lookup:${projectId ?? ""}`} contractId={contract.id}
       projectId={projectId} projects={projects} lookup={operations.rateOn} />}
+  </>;
+  return <section className="lw-card ledger-contract" aria-label={`Договор ${contract.reference}`}>
+    <div className="lw-card-head"><h2>{contract.reference}</h2>
+      {edit && <Button rank="quiet" aria-expanded={editing} onClick={() => setEditing(previous => !previous)}>Изменить договор</Button>}</div>
+    {reviewPort ? <Tabs label={`Разделы договора ${contract.reference}`} active={tab} onChange={setTab}
+      tabs={[{ id: "contract", label: "Договор" }, { id: "review", label: "Юридическая оценка" }]}>
+      {tab === "review" ? <ContractReview contractId={contract.id} port={reviewPort} canEdit={canEdit && canAccessSignedFiles} /> : details}
+    </Tabs> : details}
   </section>;
 }
 
