@@ -1,5 +1,5 @@
-Makosh Taskboard combines local tasks, Jira Cloud and Server/Data Center
-issues, development threads and time tracking.
+Makosh Taskboard: local tasks, Jira Cloud and Server/Data Center issues,
+development threads and time tracking.
 
 ## Assigned-task List
 
@@ -32,7 +32,7 @@ editable columns and List/Kanban. Narrow panels show details as an overlay.
 
 Cloud connects with email and API token; Server/Data Center with a personal
 access token and an HTTPS URL. Connections can be added, edited, tested, fetched
-and deleted. Credentials stay encrypted on the server. Deleting a connection keeps its tasks.
+and deleted; credentials stay encrypted on the server; deleting one keeps tasks.
 
 ## Development workflow
 
@@ -41,10 +41,10 @@ an issue-key branch and opens an agent thread, whose state (working, waiting,
 failed) task details show. Completion uses finish_work or Complete; idle or
 failed turns never complete a task.
 
-Explicit completion transitions the issue and opens an editable draft of the
-thread's real working time (when the agent was active; your waiting is not
-counted; runs without recorded activity use elapsed time). Time is submitted only
-after approval; ambiguous results are never blindly resubmitted.
+Completion transitions the issue and opens an editable draft of the thread's real
+working time (when the agent was active; your waiting is not counted; runs without
+recorded activity use elapsed time). Time is submitted only after approval;
+ambiguous results are never blindly resubmitted.
 
 ## Direct time tracking and agent access
 
@@ -54,9 +54,9 @@ Taskboard; failed or unknown ones keep recovery controls. Time sums them by day,
 week and project, with CSV.
 
 Agents have boards_list, tasks_list, worklog_prepare, worklogs_list,
-time_entries_by_task and worklog_request_submit: a BB form shows you the exact
-entry and only your approval sends it. Entries from agents and runs go only
-through that form; Confirm sends only entries you typed.
+time_entries_by_task and worklog_request_submit: a BB form shows the exact entry
+and only your approval sends it. Agent and run entries go only through that
+form; Confirm sends only entries you typed.
 
 `jira_issue` reads a task's parent, subtasks, links, attachment metadata and 20
 newest comments; read-only, marked untrusted.
@@ -70,9 +70,10 @@ its task on every start; `task_bind` and `task_unbind` bind an existing thread.
 
 Task details read Jira comments when opened. An agent proposes one with
 `jira_comment_propose`; a BB form shows the exact text and only your approval
-sends it, once. The panel lists events (hash, length, no text; not who answered).
-A doubtful result is marked for you, never resent.
+sends it, once. The panel lists events (hash, length, no text). A doubtful
+result is marked for you, never resent.
 
 `human_step_request` asks you to do a step: a local task "waiting for you"; Mark
-done tells the agent's thread. Nothing goes to Jira. A local agent could mark
-it done itself.
+done tells the agent's thread. A local agent could mark it done itself.
+
+`bb taskboard list|show|move|worklogs` work in a terminal; none writes to Jira.

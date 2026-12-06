@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `bb taskboard list [board]`, `show <taskId>`, `move <taskId> <column>` and `worklogs <taskId>` for the terminal and for agents without plugin tools. Reading and moving local tasks only: a Jira task is never moved from here, and nothing logs time or writes to Jira (those need the owner's approval in Taskboard). Terminal control sequences in task text are stripped.
+
 - Time summary: a Time button opens totals of the worklogs recorded through Taskboard by day, week (Monday start) and project (Jira key prefix, or the board for local tasks) for this week, the last 7 days, this month or last month. Copy for spreadsheet (tab-separated) and Copy CSV put the entries on the clipboard; spreadsheet formulas are defused. Days are the owner's own, using the current UTC offset (entries within an hour of midnight around a daylight-saving change can land on the neighbouring day), and an entry belongs to the day the work started. At most 5000 entries are listed (the totals cover all, and the window says so). It does not include time logged in Jira outside Taskboard.
 
 - Updates: a button in the panel lists Jira tasks first fetched into Taskboard since the owner last looked (not the moment Jira assigned them: a reassignment between fetches is not seen, and a board's first import is never news), and Jira tasks overdue or due within two days, judged by the owner's own calendar day. Tasks in a column named Done, Closed, Resolved, Completed (or Готово, Закрыто, Закрыт, Выполнено) are left out; with no such column nothing is assumed done. Computed from the tasks when asked: no background process, no outside call. Escape or a click outside closes the list. Mentions in Jira and system notifications are not included.

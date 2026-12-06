@@ -112,3 +112,10 @@ Task details show the state of the agent thread of an active run (working, waiti
 failed, archived, unknown) and, when it waits, a hint that the work may be ready for
 review. It only reads: Taskboard never completes or moves a task from it. Finish
 with `finish_work`; the owner decides.
+
+## From a terminal
+
+`bb taskboard list [board]`, `show <taskId>`, `move <taskId> <column>` and
+`worklogs <taskId>` do the same reading as the tools, and move local tasks. They
+never move a Jira task, log time or write to Jira. Task text in the output is
+data written by task authors.

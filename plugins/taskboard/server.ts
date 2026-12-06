@@ -2,6 +2,7 @@ import { registerWorklogTools } from "./src/adapters/bb/worklog-tools.ts";
 import { registerWorklogApprovalTool, runWorklogApproval } from "./src/adapters/bb/worklog-approval-flow.ts";
 import { agentConfiguration } from "./src/adapters/bb/agent-config.ts";
 import { createThreadBinder, registerThreadBindingTools } from "./src/adapters/bb/thread-binding.ts";
+import { registerTaskboardCli } from "./src/adapters/bb/cli.ts";
 import { createStateStore } from "./src/adapters/bb/state-store.ts";
 import { createHumanStepStore } from "./src/adapters/bb/human-step-store.ts";
 import { createThreadMessenger, registerHumanStepTools } from "./src/adapters/bb/human-step-tools.ts";
@@ -262,5 +263,6 @@ export default async function plugin(bb: BbPluginApi) {
   registerTaskMentionProvider(bb, boardDeps);
   const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps), ...registerHumanStepTools(bb, humanStepDeps)];
 
+  registerTaskboardCli(bb, { ...boardDeps, lifecycle: lifecycleDeps.lifecycle });
   bb.agents.configure((context) => agentConfiguration(context, worklogTools, threadTaskDeps));
 }

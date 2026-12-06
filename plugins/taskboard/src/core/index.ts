@@ -14,6 +14,7 @@ export * from "./human-steps.ts";
 export * from "./run-status.ts";
 export * from "./feed.ts";
 export * from "./time-report.ts";
+export * from "./cli.ts";
 export * from "./connections.ts";
 export * from "./sync.ts";
 export * from "./lifecycle.ts";
