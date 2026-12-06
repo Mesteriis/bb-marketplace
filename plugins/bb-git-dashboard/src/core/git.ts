@@ -37,6 +37,7 @@ const resetMode = z.enum(["soft", "mixed", "hard", "keep"]);
 const reflogEntry = z.string().regex(/^\d{1,12}:[a-f0-9]{40}(?:[a-f0-9]{24})?:[a-f0-9]{40}(?:[a-f0-9]{24})?$/);
 /** A tag name: no leading dash, no space or control character; `git check-ref-format` has the last word in the adapter. */
 export const tagName = z.string().min(1).max(250).regex(/^[A-Za-z0-9_][A-Za-z0-9_./+-]*$/);
+const pullMode = z.enum(["ff-only", "merge", "rebase"]);
 export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("status")}),
   z.object({kind: z.literal("history")}),
@@ -58,7 +59,14 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("branch"), branch, base: revision}),
   z.object({kind: z.literal("worktree"), destination: path, branch, base: revision.optional()}),
   z.object({kind: z.literal("fetch")}),
-  z.object({kind: z.literal("fastForward")}),
+  /**
+   * Pull. Without `mode` (or `ff-only`) it only fast-forwards, as it always did. `merge` and `rebase` are confirmed with `expected` (the head the
+   * owner saw) and `upstream` (the upstream commit they saw); a rebase over local commits the server already has also needs `rewritePublished`.
+   */
+  z.object({kind: z.literal("fastForward"), mode: pullMode.optional(), expected: revision.optional(), upstream: revision.optional(), rewritePublished: z.boolean().optional(), author: author.optional()})
+    .refine(value => (value.mode ?? "ff-only") === "ff-only" || (value.expected !== undefined && value.upstream !== undefined), {message: "A merge or rebase pull needs the head and the upstream it was previewed at."}),
+  /** What a merge or rebase pull would do, written to nothing. */
+  z.object({kind: z.literal("pullPreview"), mode: z.enum(["merge", "rebase"])}),
   z.object({kind: z.literal("outgoing")}),
   z.object({kind: z.literal("localOrigin")}),
   /** `lease` is the hash the remote branch must still be at: the push then replaces it (`--force-with-lease=<ref>:<hash>`). Never without it. */
@@ -150,6 +158,13 @@ export const gitResult = z.object({
   sequence: sequence.optional(),
   /** A commit that reached the branch between the confirmation and the merge or rebase, which then took it in. */
   raced: z.string().optional(),
+  /** What a merge or rebase pull would do: what the merge preview says, the local commits a rebase rewrites (up to 50 listed) and how many of them the server already has. */
+  pullPreview: z.object({
+    mode: z.enum(["merge", "rebase"]), branch: z.string().max(250), upstream: z.string().max(260), head: revision, upstreamHead: revision,
+    incoming: z.number().int(), outgoing: z.number().int(), conflicts: z.array(path).max(200), fastForward: z.boolean(), upToDate: z.boolean(),
+    rewritten: z.object({count: z.number().int().nonnegative(), commits: z.array(z.object({hash: revision, subject: z.string().max(1000)})).max(50)}),
+    published: z.number().int().nonnegative(), dirty: z.boolean(),
+  }).optional(),
   /** What a merge would bring: commits in and out, and the files it would leave in conflict. */
   preview: z.object({incoming: z.number().int(), outgoing: z.number().int(), conflicts: z.array(path), fastForward: z.boolean(), upToDate: z.boolean()}).optional(),
   /** After an amend: the commit it replaced, and whether that commit had already reached the upstream. */
@@ -210,4 +225,4 @@ export const gitResult = z.object({
     binary: z.boolean(), current: z.string().nullable(), sha256: token.nullable()}).optional(),
 });
 export type GitResult = z.infer<typeof gitResult>;
-export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults", "reflog", "resetPreview", "tags", "tagPreview"]);
+export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults", "reflog", "resetPreview", "tags", "tagPreview", "pullPreview"]);

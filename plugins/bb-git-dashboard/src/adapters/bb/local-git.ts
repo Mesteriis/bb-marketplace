@@ -14,6 +14,7 @@ import { CodedError } from "../../core/workspace.ts";
 import { commitCheck, emptyTree } from "./commit-check-git.ts";
 import { assertKeepSafe, resetGit, type ResetAction } from "./reset-git.ts";
 import { reflogGit, type ReflogAction } from "./reflog-git.ts";
+import { pullGit, type PullAction } from "./pull-git.ts";
 import { pushTag, tagGit, type TagAction } from "./tag-git.ts";
 import { pullDefaultsGit } from "./pull-defaults-git.ts";
 
@@ -353,6 +354,10 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
   if (branchKinds.has(action.kind)) return branchGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
     check: name => assertBranch(git, name)}, action as BranchAction);
   if (resetKinds.has(action.kind)) return resetGit({git, root, status: () => status(git, root)}, action as ResetAction);
+  if (action.kind === "pullPreview" || (action.kind === "fastForward" && action.mode && action.mode !== "ff-only")) {
+    const merging = (merge: MergeAction) => mergeGit({git, root, status: () => status(git, root), filePath: file => filePath(root, file), guard: target => assertKeepSafe(git, root, target)}, merge);
+    return pullGit({git, root, status: () => status(git, root), merge: merging}, action as PullAction);
+  }
   if (tagKinds.has(action.kind)) return tagGit({git, root, status: () => status(git, root), origin: () => localOrigin(git)}, action as TagAction);
   if (reflogKinds.has(action.kind)) return reflogGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
     check: name => assertBranch(git, name)}, action as ReflogAction);
