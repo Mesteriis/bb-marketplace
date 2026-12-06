@@ -25,7 +25,7 @@ const expenseVat = z.strictObject({
   baseMinor: positiveMinor,
   rate: z.enum(expenseVatRates),
   vatMinor: z.union([z.literal("0"), positiveMinor]),
-  /** The day the invoice was received: input IVA is deducted from that quarter (art. 99.Cuatro LIVA); absent — not set. */
+  /** The day the invoice was received (art. 99.Cuatro LIVA): a fact — the deduction stays in the invoice date's quarter (slice A); absent — not set. */
   receivedOn: z.iso.date().optional(),
   /** The share of business use, whole percent (art. 95 LIVA; a car is presumed 50 %); absent — not set (deducted in full). */
   businessPercent: z.int().min(0).max(100).optional(),

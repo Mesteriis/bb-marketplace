@@ -180,7 +180,7 @@ test("Резервные копии: копия — выпуск GitHub; пра�
   assert.deepEqual(errors, []);
 });
 
-test("Расходы → «Изменить» у счёта поданной 303: пометка «вошёл в поданную 303» и подсказка даты получения", { timeout: 120_000 }, async t => {
+test("Расходы → «Изменить» у счёта поданной 303 (срез А): без пометки о составе; подсказка — дата получения только сведение", { timeout: 120_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-30T10:00:00Z") });
   const host = await setup(t);
   const token = await host.unlock();
@@ -200,13 +200,10 @@ test("Расходы → «Изменить» у счёта поданной 303
   const row = body.locator("tbody tr").filter({ hasText: "Synthtools SL" }).first();
   await row.getByRole("button", { name: "Изменить", exact: true }).click();
   const form = page.getByRole("form", { name: "Изменить расход Synthtools SL" });
-  // The declaration is only in the archive (K1's provisional list): what the form held is not known for sure.
-  await form.getByText("Счёт в составе 303 за III квартал 2026, который Ledger зафиксировал не по поданной форме, — сверьте с ней. Дата получения, доля и другие правки IVA "
-    + "сохраняются как сведения. Если вычет по счёту вырос, остаток учитывается в следующем незафиксированном квартале (ст. 99.Tres LIVA, в течение четырёх лет); "
-    + "уменьшение: поправка следующим периодом или complementaria — решение владельца.").waitFor();
-  await form.getByText("Сведение: вычет по счёту — в составе 303 за III квартал 2026", { exact: true }).waitFor();
-  assert.equal(await form.getByText("только complementaria", { exact: false }).count(), 0);
-  assert.equal(await form.getByText("Вычет IVA — с квартала получения", { exact: false }).count(), 0);
+  // Slice A: the deduction follows the invoice's date; the date of receipt is a fact and the form says Ledger does not count it.
+  await form.getByText("Сведение: вычет IVA — по дате счёта; с квартала получения (ст. 99.Tres–Cuatro LIVA) Ledger пока не считает; пусто — не задано", { exact: true }).waitFor();
+  assert.equal(await form.getByText("Счёт в составе 303", { exact: false }).count(), 0);
+  assert.equal(await form.getByText("остаток", { exact: false }).count(), 0);
   await layout(page, form, "expense-filed");
   assert.deepEqual(errors, []);
 });
