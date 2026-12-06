@@ -25,8 +25,10 @@ import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
-import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Model } from "./placed-sales.ts";
+import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
 import { form349Of } from "../../../core/spain-tax/form349.ts";
+import { dayText, euro } from "../../../core/spain-tax/text.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
@@ -147,13 +149,14 @@ export function createSpainTax(deps: SpainTaxDeps) {
         + "квартал считается открытым — запишите подачу (дата на форме и состав) в «Налогах Испании».";
       if (!quarterNotes.some(note => note.text === text)) quarterNotes.push({ year: row.year, quarter: row.quarter, text });
     }
-    // A filed quarter with an invoice whose client was never fixed (review of the K1 audit, 3): said, not silently recounted.
+    // A filed quarter with an invoice whose client was never fixed (review of the K1 audit, 3): said, not silently recounted —
+    // in that quarter (review 5, 4).
     for (const sale of result) {
       const catalogId = catalogIdOf(sale.id);
       const models = (["303", "349"] as const).filter(model => filedQuarter(model, sale.date));
       if (models.length && !fixed.get(catalogId)?.client) {
-        problems.push(`Квартал счёта № ${sale.number} от ${sale.date.split("-").reverse().join(".")} подан (${models.join(" и ")}), а реквизиты клиента `
-          + "у счёта не зафиксированы: 303 и 349 считают его по нынешней карточке клиента.");
+        quarterNotes.push({ ...quarterOf(sale.date), text: `Квартал счёта № ${sale.number} от ${sale.date.split("-").reverse().join(".")} подан (${models.join(" и ")}), `
+          + "а реквизиты клиента у счёта не зафиксированы: 303 и 349 считают его по нынешней карточке клиента." });
       }
     }
     // One document counts once (tax audit 15): the register's word on numbers — a duplicate, the side not chosen in a
@@ -161,8 +164,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const outOfDebt = invoicesOutOfDebt(db);
     const natural: { sale: VatSale; origin?: { date: string } }[] = [...result.map(sale => ({ sale })), ...manual.map(row => ({ sale: row.sale, ...row.origin ? { origin: row.origin } : {} }))]
       .filter(row => !outOfDebt.has(catalogIdOf(row.sale.id)));
-    const counted = placeSales(natural, lists);
-    return { sales: withDeclaredBases(counted), natural, problems, quarterNotes, filings: all, lists };
+    const held: Held = new Map();
+    const counted = placeSales(natural, lists, held);
+    return { sales: withDeclaredBases(counted), natural, problems, quarterNotes, filings: all, lists, held };
   }
 
   /**
@@ -199,7 +203,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     // IVA counts each purchase in the period the filings give it (review 3), none while a provisional list holds it back
     // (review 4); IRPF reads the natural dates.
     const placed = <T extends { date: string }>(rows: readonly T[], id: (row: T) => string) => rows.flatMap(row => {
-      const date = placePurchase(id(row), row.date, counted.lists);
+      const date = placePurchase(id(row), row.date, counted.lists, counted.held);
       return date === null ? [] : [{ ...row, date }];
     });
     const vatExpenses = placed(matched.expenses, row => row.expenseId);
@@ -252,7 +256,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
     for (const row of ctx.expenses) natural.set(`purchase:${row.expenseId}`, row.date);
     for (const row of ctx.debits) natural.set(`purchase:${row.id}`, row.date);
     const live = liveQuarterFrom(ctx, year, quarter);
-    const rows = model === "303" ? live.rows.filter(row => row.form !== "349") : rows349(ctx, live, year, quarter).filter(in349);
+    // A sale of an earlier filed period its 303 did not hold is that period's, not a document of this filing.
+    const rows = model === "303" ? live.rows.filter(row => row.form !== "349" && !row.late303) : rows349(ctx, live, year, quarter).filter(in349);
     const seen = new Set<string>();
     return rows.flatMap(row => {
       const key = rowKey({ kind: row.kind, id: row.form === "349" ? row.id.replace(/:349$/u, "") : row.id });
@@ -306,16 +311,53 @@ export function createSpainTax(deps: SpainTaxDeps) {
     let view = live;
     if (f303) {
       const result = ctx.filed.find(row => row.year === year && row.quarter === quarter)?.resultMinor ?? null;
-      const outside = ownRows(ctx, year, quarter).filter(row => !f303.documents.has(rowKey(row)));
+      const unlisted = ownRows(ctx, year, quarter).filter(row => !f303.documents.has(rowKey(row)));
+      // A provisional list holds what it lacks — but a correction made after the archive document's day is in its own period.
+      // A recorded list: a sale it lacks is corrected by an autoliquidación of this period (review 5), the rest counts later.
+      const omitted = new Set(ctx.sales.filter(sale => sale.late303 && sale.late303.year === year && sale.late303.quarter === quarter).map(sale => `sale:${sale.id}`));
+      const outside = f303.provisional ? unlisted.filter(row => ctx.held.has(rowKey(row))) : unlisted.filter(row => !omitted.has(rowKey(row)));
+      const complementary = f303.provisional ? [] : unlisted.filter(row => omitted.has(rowKey(row)));
+      const moved = f303.provisional ? unlisted.filter(row => !ctx.held.has(rowKey(row))) : [];
+      // The composition after a rectificativa: its documents are filed, said with the rectificativa, not as changes.
+      const amended = (f303.amendments ?? []).map(item => ({ filedOn: item.filedOn, resultMinor: item.resultMinor,
+        rows: live.rows.filter(row => row.form !== "349" && item.documents.includes(rowKey(row))) }));
       view = applyFiledVat(live, { at: f303.record.at, view: f303.view as VatQuarterView, reason: f303.record.reason, filedResultMinor: result,
-        outside, recorded: !f303.derived && !f303.provisional, ...f303.provisional ? { provisional: { documentOn: f303.record.filedOn ?? null } } : {} });
+        outside, complementary, amended, recorded: !f303.derived && !f303.provisional,
+        ...f303.provisional ? { provisional: { documentOn: f303.record.filedOn ?? null, moved } } : {} });
     }
     const form349 = f349 ? f349.view as VatQuarterView["form349"] : live.form349;
     const withForm = form349 === view.form349 ? view : { ...view, form349 };
     // A declaration in the archive waiting for the owner's record: said on the quarter, as on every screen using its figure.
+    const recorded = [f303, f349].flatMap(row => (row?.amendments ?? []).map(item => ({ model: item.model, n: item.n, filedOn: item.filedOn,
+      resultMinor: item.resultMinor, documents: item.documents.length })));
+    const withAmendments = recorded.length ? { ...withForm, amendments: recorded } : withForm;
     const waiting = [f303, f349].flatMap(row => row?.provisional ? [row.model] : []);
-    return waiting.length ? { ...withForm, unconfirmed: waiting, issues: [...withForm.issues, ...waiting.map(model =>
-      `${model} за ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».`)] } : withForm;
+    return waiting.length ? { ...withAmendments, unconfirmed: waiting, issues: [...withAmendments.issues, ...waiting.map(model =>
+      `${model} за ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».`)] } : withAmendments;
+  }
+
+  /**
+   * What provisional lists hold that goes to this quarter if the owner's record says the filed form did not have it
+   * (review 5): one group per holding quarter, with its base and IVA.
+   */
+  function heldInto(ctx: Context, year: number, quarter: number) {
+    const groups = new Map<string, { home: { year: number; quarter: number }; keys: Set<string> }>();
+    for (const [key, { home, target }] of ctx.held) {
+      if (target.year !== year || target.quarter !== quarter) continue;
+      const id = `${home.year}:${home.quarter}`;
+      const group = groups.get(id) ?? { home, keys: new Set<string>() };
+      group.keys.add(key);
+      groups.set(id, group);
+    }
+    return [...groups.values()].sort((a, b) => a.home.year - b.home.year || a.home.quarter - b.home.quarter).map(({ home, keys }) => {
+      const rows = ownRows(ctx, home.year, home.quarter).filter(row => keys.has(rowKey(row)));
+      const base = rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
+      const vat = rows.reduce((sum, row) => sum + BigInt(row.kind === "sale" ? row.outputMinor : row.deductibleMinor), 0n);
+      const period = `${["I", "II", "III", "IV"][home.quarter - 1]} квартал ${home.year}`;
+      return { home, count: keys.size, period,
+        text: `Удержано до записи подачи 303 за ${period} — ${keys.size}, база ${euro(base.toString())}, IVA ${euro(vat.toString())}: если не вошло в поданную форму, `
+          + "после записи подачи будет учтено в этом квартале." };
+    });
   }
 
   /** The rows of a quarter's own documents, before any filing moves them: the candidates of its filing. */
@@ -330,7 +372,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
     const advances = advancesWithVatIn(db, `${year}-${months[0]}-01`, lastDay(`${year}-${months[1]}`));
-    const problems = [...ctx.problems, ...advances, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text)];
+    const problems = [...ctx.problems, ...advances, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
+      ...heldInto(ctx, year, quarter).map(group => group.text)];
     const monthly = monthly349(ctx, year, quarter);
     const counted = ctx.by349.size ? { ...view, form349: form349Of(rows349(ctx, view, year, quarter)) } : view;
     const withProblems = problems.length ? { ...counted, complete: false, issues: [...counted.issues, ...problems] } : counted;
@@ -402,10 +445,106 @@ export function createSpainTax(deps: SpainTaxDeps) {
       .map(({ year, quarter }) => {
         const view = quarterFrom(ctx, year, quarter);
         const unconfirmed = ctx.filings.some(row => row.model === "303" && row.year === year && row.quarter === quarter && row.provisional);
+        const held = heldInto(ctx, year, quarter).map(group => `без ${group.count} ${group.count === 1 ? "документа" : "документов"}, удержанн${group.count === 1 ? "ого" : "ых"} `
+          + `до записи подачи 303 за ${group.period}`);
         return { year, quarter, estimate: view.rows.length ? envelopeVat(view) : null, filedMinor: filed.get(`${year}-${quarter}`) ?? null,
-          ...unconfirmed ? { unconfirmed } : {} };
+          ...unconfirmed ? { unconfirmed } : {}, ...held.length ? { held: held.join("; ") } : {} };
       });
-    return openVat({ today, quarters });
+    // «As soon as possible» is today in Madrid, as everywhere in K1 (review 7): the line does not slip into the next month.
+    return [...openVat({ today, quarters }), ...rectificativas(ctx, ledgerDay())];
+  }
+
+  /**
+   * Sales a filed 303 did not hold, for one model and period (review 6): what a rectificativa (349: a complementaria) of
+   * that period files — each with its base and quota as Ledger counts it.
+   */
+  function amendmentDocuments(ctx: Context, model: Model, year: number, quarter: number) {
+    const views = new Map<string, VatQuarterView>();
+    const viewOf = (date: string) => {
+      const at = quarterOf(date);
+      const key = `${at.year}:${at.quarter}`;
+      if (!views.has(key)) views.set(key, liveQuarterFrom(ctx, at.year, at.quarter));
+      return { view: views.get(key)!, ...at };
+    };
+    const natural = new Map(ctx.natural.map(({ sale }) => [sale.id, sale.date]));
+    const documents: { key: string; date: string; title: string; baseMinor: string; vatMinor: string }[] = [];
+    const same = (late?: { year: number; quarter: number }) => late?.year === year && late.quarter === quarter;
+    for (const sale of ctx.sales) {
+      if (model === "303" ? !same(sale.late303) || sale.form === "349" : !same(sale.late)) continue;
+      const row = viewOf(sale.date).view.rows.find(item => item.kind === "sale" && item.id === sale.id);
+      if (!row) continue;
+      const id = sale.id.replace(/:349$/u, "");
+      documents.push({ key: `sale:${id}`, date: sale.late303?.date ?? natural.get(id) ?? sale.date, title: row.title, baseMinor: row.baseMinor,
+        vatMinor: model === "303" ? row.outputMinor : "0" });
+    }
+    if (model === "349") {
+      const own = new Map([...ctx.expenses.map(row => [row.expenseId, row.date] as const), ...ctx.debits.map(row => [row.id, row.date] as const)]);
+      for (const [id, at] of ctx.by349) {
+        if (!at || !same(at.late)) continue;
+        const { view, year: y, quarter: q } = viewOf(at.date);
+        const row = rows349(ctx, view, y, q).find(item => item.kind === "purchase" && (item.expense?.expenseId ?? item.id) === id);
+        if (row) documents.push({ key: `purchase:${id}`, date: own.get(id) ?? at.date, title: row.title, baseMinor: row.baseMinor, vatMinor: "0" });
+      }
+    }
+    return documents.sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
+  }
+
+  /** What a rectificativa of the period would file now, refused when there is no filing to correct or nothing to file. */
+  function amendmentPlan(ctx: Context, input: { model: Model; year: number; quarter: number }) {
+    const { model, year, quarter } = input;
+    const period = `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}`;
+    const filing = ctx.filings.find(row => samePeriod(row, input));
+    if (!filing || filing.provisional) throw new SpainTaxError("conflict", `Подача ${model} за ${period} не записана: сначала запишите подачу.`);
+    const documents = amendmentDocuments(ctx, model, year, quarter);
+    if (!documents.length) throw new SpainTaxError("conflict", `За ${period} по ${model} подавать нечего.`);
+    const quotaMinor = documents.reduce((sum, row) => sum + BigInt(row.vatMinor), 0n).toString();
+    const token = createHash("sha256").update(JSON.stringify(["amend-v1", model, year, quarter, documents.map(row => [row.key, row.baseMinor, row.vatMinor])]))
+      .digest("hex");
+    return { model, year, quarter, documents, quotaMinor, token, filing };
+  }
+
+  /** A correction of a recorded rectificativa: refused when it does not exist or the day is not possible. */
+  function amendmentFix(input: { model: Model; year: number; quarter: number; n: number; filedOn: string; resultMinor: string | null }) {
+    const was = filedPeriods.amendments().find(row => samePeriod(row, input) && row.n === input.n);
+    if (!was) throw new SpainTaxError("not_found", "Такой записанной rectificativa нет.");
+    const end = lastDay(`${input.year}-${String(input.quarter * 3).padStart(2, "0")}`);
+    if (input.filedOn <= end) throw new SpainTaxError("invalid", "Дата подачи — после конца квартала.");
+    if (input.filedOn > deps.today()) throw new SpainTaxError("invalid", "Дата подачи позже сегодняшней.");
+    if (input.model === "349" && input.resultMinor !== null) throw new SpainTaxError("invalid", "У complementaria 349 результата к уплате нет.");
+    const before = { filedOn: was.filedOn, resultMinor: was.resultMinor };
+    const after = { filedOn: input.filedOn, resultMinor: input.resultMinor };
+    const token = createHash("sha256").update(JSON.stringify(["amend-fix-v1", input.model, input.year, input.quarter, input.n, before, after])).digest("hex");
+    return { model: input.model, year: input.year, quarter: input.quarter, n: input.n, before, after, token,
+      unchanged: before.filedOn === after.filedOn && before.resultMinor === after.resultMinor };
+  }
+
+  /**
+   * The rectificativas of 303 as obligations of the one distribution of tax payments (review 6): the quota of what a filed
+   * 303 did not hold, due as soon as possible (today); a rectificativa recorded filed, by its result (or its quota) and day.
+   */
+  function rectificativas(ctx: Context, today: string): OpenVat[] {
+    const result: OpenVat[] = [];
+    const name = (year: number, quarter: number) => `IVA 303 · ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} — autoliquidación rectificativa`;
+    const periods = new Map<string, { year: number; quarter: number }>();
+    for (const sale of ctx.sales) if (sale.late303) periods.set(`${sale.late303.year}:${sale.late303.quarter}`, sale.late303);
+    for (const { year, quarter } of [...periods.values()].sort((a, b) => a.year - b.year || a.quarter - b.quarter)) {
+      const filing = ctx.filings.find(row => row.model === "303" && row.year === year && row.quarter === quarter);
+      const quota = amendmentDocuments(ctx, "303", year, quarter).reduce((sum, row) => sum + BigInt(row.vatMinor), 0n);
+      if (!filing || quota <= 0n) continue;
+      const opensOn = filing.record.filedOn ?? filing.record.at.slice(0, 10);
+      // The number the record will take (review 7): one key for the obligation before and after «подана».
+      const n = filedPeriods.amendments().filter(item => item.model === "303" && item.year === year && item.quarter === quarter).length + 1;
+      result.push({ year, quarter, dueOn: today, current: false, minor: quota.toString(), filed: false, rectificativa: { n, opensOn: opensOn < today ? opensOn : today },
+        label: `${name(year, quarter)}: ${euro(quota.toString())} · возможна надбавка за просрочку — ст. 27 LGT, уточнить у бухгалтера` });
+    }
+    for (const item of filedPeriods.amendments()) {
+      if (item.model !== "303") continue;
+      const minor = item.resultMinor ?? item.quotaMinor;
+      if (BigInt(minor) <= 0n) continue;
+      result.push({ year: item.year, quarter: item.quarter, dueOn: item.filedOn, current: false, minor, filed: item.resultMinor !== null,
+        rectificativa: { n: item.n, opensOn: item.filedOn }, label: `${name(item.year, item.quarter)} подана ${dayText(item.filedOn)}: ${euro(minor)}` });
+    }
+    return result;
   }
 
   const input = () => cashflowInput(deps.cashflow);
@@ -485,6 +624,60 @@ export function createSpainTax(deps: SpainTaxDeps) {
         store.record(actor.id, "recordFiling", { model: input.model, year: input.year, quarter: input.quarter, filedOn: input.filedOn, documents: documents.length,
           ...replaced ? { replaced: { basis: "archive", filedOn: replaced.filedOn ?? null, documents: replaced.documents?.length ?? 0 } } : {} });
         return { model: input.model, year: input.year, quarter: input.quarter, documents: documents.length };
+      });
+    },
+    /**
+     * A rectificativa of 303 (a complementaria of 349) before it is recorded (review 6): the documents the filed list lacks,
+     * their base and quota.
+     */
+    async previewAmendment(input: { model: Model; year: number; quarter: number }) {
+      const { filing: _filing, ...plan } = amendmentPlan(await current(), input);
+      return plan;
+    },
+    /**
+     * Records the rectificativa filed: its day and result, its documents joining the period's composition by a record of its
+     * own. The same record again (its token) changes nothing.
+     */
+    async recordAmendment(actor: Actor, input: { model: Model; year: number; quarter: number; filedOn: string; resultMinor: string | null; confirmation: string }) {
+      const same = filedPeriods.amendments().find(row => samePeriod(row, input) && row.token === input.confirmation);
+      if (same) {
+        // The same record again changes nothing; the same token with another day or result is refused (review 7).
+        if (same.filedOn !== input.filedOn || same.resultMinor !== input.resultMinor) {
+          throw new SpainTaxError("conflict", `Эта ${input.model === "303" ? "rectificativa" : "complementaria"} уже записана: подана ${dayText(same.filedOn)}`
+            + `${same.resultMinor === null ? "" : `, результат ${euro(same.resultMinor)}`} — день или результат исправляются действием «Исправить запись».`);
+        }
+        return { model: input.model, year: input.year, quarter: input.quarter, n: same.n, documents: same.documents.length, changed: false };
+      }
+      const plan = amendmentPlan(await current(), input);
+      if (plan.token !== input.confirmation) throw new SpainTaxError("conflict", "Предпросмотр rectificativa устарел: посмотрите его снова.");
+      const end = lastDay(`${input.year}-${String(input.quarter * 3).padStart(2, "0")}`);
+      if (input.filedOn <= end) throw new SpainTaxError("invalid", "Дата подачи — после конца квартала.");
+      if (input.filedOn > deps.today()) throw new SpainTaxError("invalid", "Дата подачи позже сегодняшней.");
+      if (input.model === "349" && input.resultMinor !== null) throw new SpainTaxError("invalid", "У complementaria 349 результата к уплате нет.");
+      return registryTransaction(db, () => {
+        const row = filedPeriods.addAmendment({ model: input.model, year: input.year, quarter: input.quarter, at: new Date().toISOString(), filedOn: input.filedOn,
+          resultMinor: input.resultMinor, quotaMinor: plan.quotaMinor, documents: plan.documents.map(item => item.key), token: plan.token });
+        store.record(actor.id, "recordAmendment", { model: row.model, year: row.year, quarter: row.quarter, n: row.n, filedOn: row.filedOn,
+          resultMinor: row.resultMinor, documents: row.documents.length });
+        return { model: row.model, year: row.year, quarter: row.quarter, n: row.n, documents: row.documents.length, changed: true };
+      });
+    },
+    /**
+     * The correction of a recorded rectificativa's day and result (review 7): what it was and what it becomes, and a token.
+     * Its documents and its number stay; the obligation keeps its key.
+     */
+    previewAmendmentFix(input: { model: Model; year: number; quarter: number; n: number; filedOn: string; resultMinor: string | null }) {
+      return amendmentFix(input);
+    },
+    /** Applies it once by its token; the values before stay in the journal. */
+    fixAmendment(actor: Actor, input: { model: Model; year: number; quarter: number; n: number; filedOn: string; resultMinor: string | null; confirmation: string }) {
+      const plan = amendmentFix(input);
+      if (plan.unchanged) return { model: input.model, year: input.year, quarter: input.quarter, n: input.n, changed: false };
+      if (plan.token !== input.confirmation) throw new SpainTaxError("conflict", "Предпросмотр исправления устарел: посмотрите его снова.");
+      return registryTransaction(db, () => {
+        filedPeriods.fixAmendment(input, new Date().toISOString());
+        store.record(actor.id, "fixAmendment", { model: input.model, year: input.year, quarter: input.quarter, n: input.n, before: plan.before, after: plan.after });
+        return { model: input.model, year: input.year, quarter: input.quarter, n: input.n, changed: true };
       });
     },
     /**

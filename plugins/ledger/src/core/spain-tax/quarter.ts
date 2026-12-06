@@ -42,6 +42,8 @@ export type VatSale = {
   form?: "303" | "349";
   /** Outside the filed 349 of that period: a complementaria there, no line of this quarter's sum. */
   late?: { year: number; quarter: number };
+  /** Outside the filed 303 of that period (review 5): an autoliquidación of that period, no casilla of this quarter. */
+  late303?: { year: number; quarter: number; date: string };
 };
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
 export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string;
@@ -94,7 +96,8 @@ function saleRow(sale: VatSale): VatRow {
   const base = { kind: "sale" as const, id: sale.id, account: null, date: sale.date, title: sale.client?.name ?? `Счёт № ${sale.number}`,
     key: sale.client?.id ?? null, basis: "none" as const, expense: null, reference: sale.number, baseMinor: sale.minor, outputMinor: "0", deductibleMinor: "0", boxes: [] as string[],
     country: sale.client?.country ?? null, vatNumber: sale.client?.taxId ?? null, note: null as string | null,
-    ...sale.rectifies ? { rectifies: sale.rectifies } : {}, ...sale.form ? { form: sale.form } : {}, ...sale.late ? { late: sale.late } : {} };
+    ...sale.rectifies ? { rectifies: sale.rectifies } : {}, ...sale.form ? { form: sale.form } : {}, ...sale.late ? { late: sale.late } : {},
+    ...sale.late303 ? { late303: sale.late303 } : {} };
   if (sale.currency !== "EUR") return { ...base, treatment: "foreign_currency", note: `Счёт в ${sale.currency}: нужна сумма в EUR.` };
   const treatment = sale.treatment ? { kind: sale.treatment, warning: null }
     : sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };
@@ -274,8 +277,9 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...input.sales.filter(row => inside(row.date)).map(saleRow),
     ...purchaseRows(input, inside),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  // A row placed for 349 only is not in 303, and the other way round.
-  const vat303 = rows.filter(row => row.form !== "349");
+  // A row placed for 349 only is not in 303, and the other way round. A sale its filed 303 did not hold is in no casilla.
+  const vat303 = rows.filter(row => row.form !== "349" && !row.late303);
+  const omitted = rows.filter(row => row.kind === "sale" && row.form !== "349" && row.late303);
 
   const entries: VatEntry[] = vat303.flatMap(row => [
     ...row.outputMinor !== "0" ? [{ side: "output" as const, recognizedOn: row.date, vatMinor: row.outputMinor }] : [],
@@ -365,6 +369,10 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...unknownClients ? [`Клиенты без режима IVA: ${unknownClients}.`] : [],
     ...foreign ? [`Списания не в EUR без суммы в EUR: ${foreign}.`] : [],
     ...general === null ? [`Правила IVA ${year} года не заведены: итог не считается.`] : [],
+    ...omitted.map(row => `Не вошло в поданную 303 за ${romanQuarter[row.late303!.quarter - 1]} квартал ${row.late303!.year} — «${row.title}», `
+      + `счёт № ${row.reference ?? row.id} от ${dayText(row.late303!.date)}, база ${euro(row.baseMinor)}, IVA ${euro(row.outputMinor)}: подаётся autoliquidación `
+      + "rectificativa за тот период — та же 303 с отметкой rectificativa (Orden HAC/819/2024; ст. 120.3 и 122.2 LGT, ст. 74 bis RIVA — RD 117/2024), "
+      + "в 303 этого квартала не входит."),
   ];
   let dueOn: string | null = null;
   try {
@@ -377,6 +385,8 @@ export function vatQuarter(input: Input): VatQuarterView {
     carry: { inMinor: carry.inMinor.toString(), note: carry.note }, resultMinor: general === null ? null : (general - applied).toString(),
     complete: !unclassified && !hinted && !bySupplier && !missingVat && !unknownClients && !foreign && !stateless && carry.known && general !== null, unclassified, issues, assumptions: vatAssumptions,
     review: "needs_review", residence: { country: residence.country, source: residence.source },
+    ...omitted.length ? { complementary: omitted.map(row => ({ kind: "sale" as const, id: row.id, date: row.late303!.date, title: row.title,
+      reference: row.reference, year: row.late303!.year, quarter: row.late303!.quarter, baseMinor: row.baseMinor, vatMinor: row.outputMinor })) } : {},
   };
 }
 

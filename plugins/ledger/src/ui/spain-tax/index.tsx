@@ -1,4 +1,4 @@
-import type { FiledInput, FilingPreview, InvoiceView, ReconcileView, SupplierView, VatQuarterView } from "../../core/spain-tax/contract.ts";
+import type { AmendmentPreview, FiledInput, FilingPreview, InvoiceView, ReconcileView, SupplierView, VatQuarterView } from "../../core/spain-tax/contract.ts";
 import type { InvoiceDecision } from "../../core/spain-tax/invoices.ts";
 import type { SupplierDecision } from "../../core/spain-tax/suppliers.ts";
 import { DataTable } from "../kit/data-table.tsx";
@@ -14,6 +14,7 @@ import { basisLabels, boxValue, resultText, sectionsOf, treatmentLabels } from "
 import { NotCountedBlock } from "./not-counted.tsx";
 import { ReconcileBlock } from "./reconcile.tsx";
 import { FilingBlock, type FilingInput } from "./filing.tsx";
+import { AmendmentBlock, amendmentsOf, RecordedAmendments, type AmendmentFixInput, type AmendmentFixPlan, type AmendmentInput } from "./amendment.tsx";
 import "./spain-tax.css";
 
 export type Data<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -31,6 +32,10 @@ export interface SpainTaxScreenProps {
   recordFiled(input: FiledInput): Promise<void>;
   previewFiling(input: FilingInput): Promise<FilingPreview>;
   recordFiling(input: FilingInput & { choices: Record<string, "in" | "out">; confirmation: string }): Promise<void>;
+  previewAmendment(input: AmendmentInput): Promise<AmendmentPreview>;
+  recordAmendment(input: AmendmentInput & { filedOn: string; resultMinor: string | null; confirmation: string }): Promise<void>;
+  previewAmendmentFix(input: AmendmentFixInput): Promise<AmendmentFixPlan>;
+  fixAmendment(input: AmendmentFixInput & { confirmation: string }): Promise<void>;
 }
 
 /** «Налоги Испании»: IVA 303 of a quarter from Ledger's data, its sources, 349, the classification and the filed. */
@@ -49,6 +54,10 @@ export function SpainTaxScreen(props: SpainTaxScreenProps) {
     {quarter.status === "ready" && <QuarterBlock view={quarter.value} />}
     {quarter.status === "ready" && <FilingBlock key={`${quarter.value.year}-${quarter.value.quarter}`} year={quarter.value.year} quarter={quarter.value.quarter}
       unconfirmed={quarter.value.unconfirmed ?? []} previewFiling={props.previewFiling} recordFiling={props.recordFiling} />}
+    {quarter.status === "ready" && <AmendmentBlock key={`a-${quarter.value.year}-${quarter.value.quarter}`} periods={amendmentsOf(quarter.value)}
+      previewAmendment={props.previewAmendment} recordAmendment={props.recordAmendment} />}
+    {quarter.status === "ready" && <RecordedAmendments key={`f-${quarter.value.year}-${quarter.value.quarter}`} year={quarter.value.year} quarter={quarter.value.quarter}
+      amendments={quarter.value.amendments ?? []} previewAmendmentFix={props.previewAmendmentFix} fixAmendment={props.fixAmendment} />}
     <InvoicesBlock {...props} />
     <SuppliersBlock {...props} />
     <ReconcileBlock {...props} />
@@ -140,7 +149,7 @@ function Form349Block({ view }: { view: VatQuarterView }) {
       <ul className="ledger-spain-tax-list" aria-label="Complementaria 349">{form349.complementary.map(row =>
         <li key={`${row.year}:${row.period}:${row.key}:${row.vatNumber ?? row.name}`}>{row.period} {row.year} · {row.name} ({row.key}
           {row.vatNumber ? `, ${row.vatNumber}` : ""}): база {amount(row.baseMinor, "EUR")}</li>)}</ul>
-      <p>Эти операции не вошли в поданную 349 своего периода: подаётся complementaria за тот период (ст. 81 RIVA, Orden EHA/769/2010).
+      <p>Эти операции не вошли в поданную 349 своего периода: подаётся complementaria за тот период (ст. 78–81 RIVA, Orden EHA/769/2010).
         В строки этого квартала они не входят.</p>
     </Notice>}
     {form349.notes.filter(note => !note.startsWith("Не вошло в поданную 349")).map(note => <p key={note} className="ledger-spain-tax-muted">{note}</p>)}

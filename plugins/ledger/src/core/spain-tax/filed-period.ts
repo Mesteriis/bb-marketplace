@@ -15,14 +15,23 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   outside?: readonly VatRow[];
   /** A filing the owner recorded with its list, not a view fixed before. */
   recorded?: boolean;
+  /** Sales its list lacks (review 5): corrected by an autoliquidación of this period, never carried to the next 303. */
+  complementary?: readonly VatRow[];
+  /** Rectificativas recorded filed (review 6): their documents are the composition after them, said with each, not changes. */
+  amended?: readonly { filedOn: string; resultMinor: string | null; rows: readonly VatRow[] }[];
   /** A provisional list (review 4 of the K1 audit): the declaration is in the archive (its document's day), the filing not
    *  recorded — what the list does not hold is held, counted nowhere until the owner records the filing. */
-  provisional?: { documentOn: string | null } }): VatQuarterView {
+  provisional?: { documentOn: string | null;
+    /** Corrections made after the archive document's day (review 5): not in the filed form, counted in their own period. */
+    moved?: readonly VatRow[] } }): VatQuarterView {
   const of303 = (row: VatRow) => row.form !== "349";
   const before = new Map(filed.view.rows.filter(of303).map(row => [`${row.kind}:${row.id}`, row]));
-  const now = new Map(live.rows.filter(of303).map(row => [`${row.kind}:${row.id}`, row]));
+  const amendedKeys = new Set((filed.amended ?? []).flatMap(item => item.rows.map(row => `${row.kind}:${row.id}`)));
+  const now = new Map(live.rows.filter(of303).filter(row => !amendedKeys.has(`${row.kind}:${row.id}`)).map(row => [`${row.kind}:${row.id}`, row]));
   const rows: NonNullable<VatQuarterView["afterFiling"]>["rows"] = [];
   const outside: typeof rows = (filed.outside ?? []).filter(of303).filter(row => !now.has(`${row.kind}:${row.id}`) && !before.has(`${row.kind}:${row.id}`))
+    .map(row => ({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: row.baseMinor, vatMinor: vatOf(row).toString() }));
+  const omitted: typeof rows = (filed.complementary ?? []).filter(of303).filter(row => !now.has(`${row.kind}:${row.id}`) && !before.has(`${row.kind}:${row.id}`))
     .map(row => ({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: row.baseMinor, vatMinor: vatOf(row).toString() }));
   for (const [key, row] of now) {
     const was = before.get(key);
@@ -36,12 +45,23 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   }
   const total = (list: typeof rows, field: "baseMinor" | "vatMinor") => list.reduce((sum, row) => sum + BigInt(row[field]), 0n);
   // A recorded filing: what the list does not hold, then what changed in what it holds — each said for what it is.
+  const amendedText = (filed.amended ?? []).filter(item => item.rows.length).map(item => {
+    const base = item.rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
+    const vat = item.rows.reduce((sum, row) => sum + vatOf(row), 0n);
+    return `Rectificativa подана ${dayText(item.filedOn)} — ${item.rows.length}, база ${euro(base.toString())}, IVA ${euro(vat.toString())}`
+      + `${item.resultMinor === null ? "" : `, результат ${euro(item.resultMinor)}`}: состав после rectificativa — исходный список и эти документы.`;
+  }).join(" ");
   const recordedText = [
+    omitted.length ? `Не вошло в декларацию — ${omitted.length}, база ${euro(total(omitted, "baseMinor").toString())}, IVA ${euro(total(omitted, "vatMinor").toString())}: подаётся autoliquidación rectificativa за этот период (ст. 120.3 и 122.2 LGT, ст. 74 bis RIVA) — в следующую 303 не переносится.` : "",
     outside.length ? `Не вошло в декларацию — ${outside.length}, база ${euro(total(outside, "baseMinor").toString())}, IVA ${euro(total(outside, "vatMinor").toString())}: учтено в периоде исправления.` : "",
     rows.length ? `Изменилось после подачи — ${rows.length}, база ${euro(total(rows, "baseMinor").toString())}, IVA ${euro(total(rows, "vatMinor").toString())}: в поданной форме прежние цифры; поправка следующим периодом или complementaria — решение владельца, Ledger ничего не применяет сам.` : "",
   ].filter(Boolean).join(" ");
   // Provisional: the declaration is in the archive, the owner has not said what it held.
+  const moved = (filed.provisional?.moved ?? []).filter(of303);
+  const movedVat = moved.reduce((sum, row) => sum + vatOf(row), 0n);
+  const movedBase = moved.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
   const provisionalText = [
+    moved.length ? `Исправления после документа архива — ${moved.length}, база ${euro(movedBase.toString())}, IVA ${euro(movedVat.toString())}: в поданной форме их быть не могло — учтены в периоде исправления.` : "",
     outside.length ? `Не вошло в предварительный состав — ${outside.length}, база ${euro(total(outside, "baseMinor").toString())}, IVA ${euro(total(outside, "vatMinor").toString())}: подача не подтверждена — не учтено ни в одном периоде, пока вы не запишете подачу.` : "",
     rows.length ? `Изменилось после документа архива — ${rows.length}, база ${euro(total(rows, "baseMinor").toString())}, IVA ${euro(total(rows, "vatMinor").toString())}: подача не подтверждена — в предварительном составе прежние цифры.` : "",
   ].filter(Boolean).join(" ");
@@ -50,7 +70,7 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   const fixedRows = rows.length;
   const fixedBase = total(rows, "baseMinor");
   const fixedVat = total(rows, "vatMinor");
-  rows.push(...outside);
+  rows.push(...outside, ...omitted);
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const base = total(rows, "baseMinor");
   const vat = total(rows, "vatMinor");
@@ -77,7 +97,7 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
     : filed.filedResultMinor === null
       ? `Подан до обновления Ledger: зафиксировано при обновлении ${day}, цифры подачи не внесены — внесите результат поданной формы.`
       : `Подан до обновления Ledger: состав зафиксирован при обновлении ${day} по данным на ту дату.`;
-  const note = [head, difference, changes].filter(Boolean).join(" ");
+  const note = [head, difference, amendedText, changes].filter(Boolean).join(" ");
   const issues = difference ? [...filed.view.issues, `${romanQuarter[filed.view.quarter - 1]} квартал ${filed.view.year}: ${difference}`] : filed.view.issues;
   return { ...filed.view, issues, afterFiling: { filedAt: filed.at, basis: filed.reason, filedResultMinor: filed.filedResultMinor, rows,
     baseMinor: base.toString(), vatMinor: vat.toString(), note, ...filed.provisional ? { unconfirmed: true as const } : {} } };

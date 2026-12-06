@@ -147,7 +147,7 @@ export type IncomeRecognition = { criteria: ReadonlyMap<number, "accrual" | "cas
 
 
 
-const noSettlement: TaxSettlement = { obligations: [], debits: [] };
+const noSettlement: TaxSettlement = { obligations: [], overpaid: [], debits: [] };
 const advanceKey = (year: number, quarter: number) => `130:${year}:${quarter}`;
 /** How many years before the target one are looked at: an unpaid advance does not leave by its age (art. 66 LGT, 4 years). */
 export const advanceLookbackYears = 5;

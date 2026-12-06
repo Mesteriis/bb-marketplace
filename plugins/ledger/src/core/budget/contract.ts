@@ -21,7 +21,7 @@ export const mandatoryRow = z.strictObject({
   warning: z.string().optional(),
 });
 /** The owner's word on what paid a tax obligation: the debits he chose, «оплачено иначе» or «не оплачено». */
-export const taxObligationKey = z.string().regex(/^(130|303):[0-9]{4}:[1-4]$|^100:[0-9]{4}$/u);
+export const taxObligationKey = z.string().regex(/^(130|303):[0-9]{4}:[1-4]$|^100:[0-9]{4}$|^303r:[0-9]{4}:[1-4]:[1-9][0-9]?$/u);
 export const taxLinkInput = z.union([
   z.strictObject({ obligation: taxObligationKey, debits: z.strictObject({ account: z.string().min(1).max(200), id: z.string().min(1).max(200) }).array().min(1).max(20) }),
   z.strictObject({ obligation: taxObligationKey, mark: z.enum(["paid_elsewhere", "unpaid"]) }),

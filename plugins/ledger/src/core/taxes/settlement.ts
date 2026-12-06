@@ -45,6 +45,8 @@ export type SettledObligation = {
 };
 export type TaxSettlement = {
   obligations: SettledObligation[];
+  /** What an archive payment left over all the obligations of its model and period (review 7 of the K1 audit): shown, never lost. */
+  overpaid: { payment: string; minor: string }[];
   /** Each bank debit and the obligation it paid (`twin` — it is an archive payment's own operation); absent — none. */
   debits: { account: string; id: string; obligation: string | null; twin: boolean }[];
 };
@@ -96,16 +98,32 @@ export function settleTaxObligations(input: {
   // (a) The archive, payments in order of day and id; the 100 of a year is one obligation.
   const archive = [...input.archive].sort((a, b) => a.paidOn.localeCompare(b.paidOn) || a.id.localeCompare(b.id));
   const debitsByKey = new Map(bank.map(row => [debitKey(row), row]));
+  // A period may have more than one obligation of its model (its 303 and rectificativas of it, review 6–7 of the K1 audit):
+  // the payment pays the one with exactly its amount left, else each of them in order until its sum is spent; what is left
+  // over all of them is an overpayment, said, never lost.
+  const overpaid: TaxSettlement["overpaid"] = [];
+  const chosenFor = new Map<string, string | null>();
   for (const payment of archive) {
-    const own = obligations.find(row => row.model === payment.model && row.year === payment.year && (row.model === "100" || row.quarter === payment.quarter));
-    if (own && left(own) > 0n) pay(own, { kind: "archive", id: payment.id, date: payment.paidOn }, BigInt(payment.minor));
+    const same = obligations.filter(row => row.model === payment.model && row.year === payment.year && (row.model === "100" || row.quarter === payment.quarter));
+    let rest = BigInt(payment.minor);
+    const exact = same.find(row => left(row) === rest);
+    const chosen: string[] = [];
+    for (const row of exact ? [exact] : same) {
+      if (rest <= 0n || left(row) <= 0n) continue;
+      const part = rest < left(row) ? rest : left(row);
+      pay(row, { kind: "archive", id: payment.id, date: payment.paidOn }, part);
+      rest -= part;
+      chosen.push(row.key);
+    }
+    if (same.length && rest > 0n) overpaid.push({ payment: payment.id, minor: rest.toString() });
+    chosenFor.set(payment.id, chosen[0] ?? same[0]?.key ?? null);
     if (payment.bank) {
       const twin = debitsByKey.get(debitKey({ account: payment.bank.account, id: payment.bank.operationId }));
-      if (twin && !used.has(debitKey(twin))) used.set(debitKey(twin), { obligation: own?.key ?? null, twin: true });
+      if (twin && !used.has(debitKey(twin))) used.set(debitKey(twin), { obligation: chosenFor.get(payment.id) ?? null, twin: true });
     }
   }
-  const ownerOf = (payment: ArchiveTaxPayment) => obligations.find(row => row.model === payment.model && row.year === payment.year
-    && (row.model === "100" || row.quarter === payment.quarter));
+  // The obligation an archive payment paid (its first, when it paid several rectificativas of a period — K1 review 7).
+  const ownerOf = (payment: ArchiveTaxPayment) => obligations.find(row => row.key === chosenFor.get(payment.id));
   const inWindow = (debit: BankTaxDebit, slot: Pick<Slot, "opensOn" | "dueOn">) => debit.date >= slot.opensOn && debit.date <= addDays(slot.dueOn, lateDays);
   const late = (debit: BankTaxDebit, slot: Pick<Slot, "dueOn">) => debit.date > addDays(slot.dueOn, lateDays) && daysBetween(slot.dueOn, debit.date) <= lateHorizonDays;
   const looseTwin = (payment: ArchiveTaxPayment, debit: BankTaxDebit) => !payment.bank && debit.minor === payment.minor
@@ -280,7 +298,7 @@ export function settleTaxObligations(input: {
     }
     return { ...base, status: "open", candidates: [], reason: null };
   });
-  return { obligations: settled, debits: bank.map(row => ({ account: row.account, id: row.id, obligation: used.get(debitKey(row))?.obligation ?? null,
+  return { obligations: settled, overpaid, debits: bank.map(row => ({ account: row.account, id: row.id, obligation: used.get(debitKey(row))?.obligation ?? null,
     twin: used.get(debitKey(row))?.twin ?? false })) };
 }
 

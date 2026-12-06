@@ -63,7 +63,12 @@ test("проверка 4, 1: 303 III в архиве, подача не запи
   assert.match(third.afterFiling.note, /^В архиве AEAT есть декларация 303 \(документ от 20\.10\.2026\), подача не записана: состав взят предварительно/u);
   assert.match(third.afterFiling.note, /Не вошло в предварительный состав — 1, база 200,00\s€, IVA 42,00\s€: подача не подтверждена — не учтено ни в одном периоде, пока вы не запишете подачу\./u);
   assert.ok(third.issues.includes("303 за III квартал 2026: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации»."));
-  assert.deepEqual(await call("spainTax.quarter", { year: 2026, quarter: 4 }), fourth);
+  // IV's figures do not move; it says what it will count if the owner's record says the filed form did not have it (review 5).
+  const money = (view: any) => ({ rows: view.rows, boxes: view.boxes, form349: view.form349, resultMinor: view.resultMinor });
+  const fourthNow = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(money(fourthNow), money(fourth));
+  assert.ok(fourthNow.issues.includes("Удержано до записи подачи 303 за III квартал 2026 — 1, база 200,00 €, IVA 42,00 €: если не вошло в поданную форму, "
+    + "после записи подачи будет учтено в этом квартале."));
   // The document entering the archive again (another copy, another day) does not write the list again.
   await archive(call, "303", "dec303-copy", "2026-11-05");
   assert.deepEqual(filedRow(db, "303:2026:3"), provisional);
@@ -116,9 +121,9 @@ test("проверка 4, 1–2: 349 III в архиве — поздняя пр
     { key: "S", country: "DE", vatNumber: "DE999999999", name: "Kunde Synthese GmbH", year: 2026, period: "3T", baseMinor: "100000" },
   ]);
   assert.deepEqual(next.notes.filter((note: string) => note.startsWith("Не вошло")), ["Не вошло в поданную 349 за 3T 2026 — «Synthtools SL», ключ I, база 300,00 €: подаётся complementaria за тот период "
-    + "(ст. 81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит.",
+    + "(ст. 78–81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит.",
   "Не вошло в поданную 349 за 3T 2026 — «Kunde Synthese GmbH», ключ S, база 1 000,00 €: подаётся complementaria за тот период "
-    + "(ст. 81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит."]);
+    + "(ст. 78–81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит."]);
 });
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/archive-late-b38d3f11.json", import.meta.url), "utf8")) as { figures: Record<string, unknown> };

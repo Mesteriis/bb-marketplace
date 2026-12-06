@@ -35,6 +35,22 @@ export const filedPeriod = z.strictObject({
 export type FiledPeriod = z.output<typeof filedPeriod>;
 const keyOf = (model: string, year: number, quarter: number) => `${model}:${year}:${quarter}`;
 
+/**
+ * An autoliquidación rectificativa of 303 (or a complementaria of 349) the owner recorded filed for a period (review 6 of
+ * the K1 audit): the documents its list lacked join the period's composition by this record — the filing's own list is never
+ * rewritten. `resultMinor` — the result on the rectificativa (303), `null` — not entered; `quotaMinor` — Ledger's quota of
+ * its documents. Kept in the same table under `amend:<model>:<year>:<quarter>:<n>`.
+ */
+export const filedAmendment = z.strictObject({
+  model: z.enum(["303", "349"]), year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4), n: z.int().min(1).max(99),
+  at: z.iso.datetime(), filedOn: z.iso.date(), resultMinor: z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u).nullable(),
+  quotaMinor: z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u), documents: z.array(z.string().min(1).max(500)).min(1).max(20_000), token: z.hash("sha256"),
+  /** The day or the result corrected by the owner's explicit action (review 7): when; the values before are journalled. */
+  corrected: z.iso.datetime().optional(),
+});
+export type FiledAmendment = z.output<typeof filedAmendment>;
+const amendmentKey = (value: Pick<FiledAmendment, "model" | "year" | "quarter" | "n">) => `amend:${value.model}:${value.year}:${value.quarter}:${value.n}`;
+
 export function openFiledPeriods(db: ImportDatabase) {
   db.exec(filedPeriodsDdl);
   return {
@@ -67,6 +83,32 @@ export function openFiledPeriods(db: ImportDatabase) {
       db.prepare(`UPDATE ${filedPeriodsTable} SET body=?, at=? WHERE id=?`).run(JSON.stringify(filedPeriod.parse(value)), value.at, keyOf(value.model, value.year, value.quarter));
       return was;
     },
+    /** Every recorded rectificativa (complementaria), in order. */
+    amendments(): FiledAmendment[] {
+      return db.prepare(`SELECT body FROM ${filedPeriodsTable} WHERE id LIKE 'amend:%' ORDER BY at, id`).all().flatMap(row => {
+        try {
+          const parsed = filedAmendment.safeParse(JSON.parse(String(row.body))).data;
+          return parsed ? [parsed] : [];
+        } catch {
+          return [];
+        }
+      });
+    },
+    /** A new rectificativa of the period: numbered after the ones before it, never replacing one. */
+    addAmendment(value: Omit<FiledAmendment, "n">): FiledAmendment {
+      const n = this.amendments().filter(row => row.model === value.model && row.year === value.year && row.quarter === value.quarter).length + 1;
+      const row = filedAmendment.parse({ ...value, n });
+      db.prepare(`INSERT INTO ${filedPeriodsTable} (id, body, at) VALUES (?, ?, ?)`).run(amendmentKey(row), JSON.stringify(row), row.at);
+      return row;
+    },
+    /** The owner's correction of a recorded rectificativa's day and result (review 7): the same record, its key unchanged. */
+    fixAmendment(value: Pick<FiledAmendment, "model" | "year" | "quarter" | "n" | "filedOn" | "resultMinor">, at: string) {
+      const was = this.amendments().find(row => amendmentKey(row) === amendmentKey(value));
+      if (!was) return null;
+      const row = filedAmendment.parse({ ...was, filedOn: value.filedOn, resultMinor: value.resultMinor, corrected: at });
+      db.prepare(`UPDATE ${filedPeriodsTable} SET body=? WHERE id=?`).run(JSON.stringify(row), amendmentKey(row));
+      return { before: was, after: row };
+    },
     /** Written once: a period filed keeps its first record. */
     add(value: FiledPeriod) {
       const id = keyOf(value.model, value.year, value.quarter);
@@ -81,6 +123,11 @@ export type FiledPeriods = ReturnType<typeof openFiledPeriods>;
 /** Backup check: every row reads as a filed period under its own key. */
 export function verifyFiledPeriodRows(db: ImportDatabase) {
   for (const row of db.prepare(`SELECT id, body FROM main.${filedPeriodsTable}`).all()) {
+    if (String(row.id).startsWith("amend:")) {
+      const amendment = filedAmendment.safeParse(parseJson(row.body)).data;
+      requireIntegrity(amendment && amendmentKey(amendment) === row.id);
+      continue;
+    }
     const parsed = filedPeriod.safeParse(parseJson(row.body)).data;
     requireIntegrity(parsed && keyOf(parsed.model, parsed.year, parsed.quarter) === row.id);
   }

@@ -61,14 +61,17 @@ export function buildQuarterPackage(request: QuarterRequest, data: ReturnType<ty
     return first;
   }
 
-  const income = data.invoices.map(row => {
+  const incomeRow = (row: IssuedInvoice) => {
     const original = addDocuments("income", row.id, row.originals);
     if (!original) questions.push([row.id, "Falta el original de la factura emitida."]);
     if (!row.tax) questions.push([row.id, "Confirmar la valoración fiscal de la factura."]);
     if (row.note) questions.push([row.id, row.note]);
     return [row.id, row.number, row.client, row.documentOn, row.operationOn, row.currency, integer(row.minor),
       nullableInteger(row.taxableBaseMinor), nullableInteger(row.vatMinor), ...taxCells(row.tax), ...exchangeCells(row.contractRate), original];
-  });
+  };
+  // A document of an earlier filed period's rectificativa (review 6 of the K1 audit) is no line of this quarter's income.
+  const income = data.invoices.filter(row => !row.amends).map(incomeRow);
+  const amended = data.invoices.filter(row => row.amends).map(row => [`${row.amends!.quarter}T ${row.amends!.year}`, ...incomeRow(row)]);
 
   const valuations = new Map((request.expenseTax ?? []).map(row => [row.expenseId, row.value]));
   const expenseRows: Cell[][] = [];
@@ -118,6 +121,8 @@ export function buildQuarterPackage(request: QuarterRequest, data: ReturnType<ty
       ...documents.map(doc => [doc.kind, doc.recordId, doc.id, doc.name, doc.sha256, doc.bytes, { link: doc.path }])] },
     { name: "Ingresos sin factura", rows: [["Cuenta", "Movimiento", "Fecha de abono", "Moneda",
       "Importe (unidad menor)", "Concepto", "Motivo"], ...classified] },
+    ...amended.length ? [{ name: "Rectificativas", rows: [["Período rectificado", "ID versión", "N.º factura", "Cliente", "Fecha factura", "Fecha de operación",
+      "Moneda", "Importe (unidad menor)", "Base imponible (unidad menor)", "IVA (céntimos EUR)", ...taxFields, ...contractFields, "Original"], ...amended] }] : [],
   ]);
   const manifest = {
     schemaVersion: 1, id: request.id, version, issuedAt,

@@ -3,7 +3,7 @@
 // already filed quarter is no line here but a rectification of that quarter: the base declared then and the base it
 // is now (AEAT, manual del IVA, modelo 349, «Rectificaciones»).
 // An operation a filed 349 of its period did not hold at all (review 4 of the K1 audit) is no rectification and no line
-// of this quarter: it is filed by a complementaria of its own period (RIVA art. 81, Orden EHA/769/2010) — said apart.
+// of this quarter: it is filed by a complementaria of its own period (RIVA arts. 78–81, Orden EHA/769/2010) — said apart.
 import type { Form349, VatRow } from "./contract.ts";
 import { euro } from "./text.ts";
 
@@ -53,7 +53,7 @@ export function form349Of(rows: readonly VatRow[]): Form349 {
     || a.name.localeCompare(b.name));
   const apart = complementary.length ? { complementary } : {};
   const lateNotes = complementary.map(row => `Не вошло в поданную 349 за ${row.period} ${row.year} — «${row.name}», ключ ${row.key}, база ${euro(row.baseMinor)}: `
-    + "подаётся complementaria за тот период (ст. 81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит.");
+    + "подаётся complementaria за тот период (ст. 78–81 RIVA, Orden EHA/769/2010), в сумму этого квартала не входит.");
   if (!result.length && !stateless.length && !rectifications.length) {
     return { needed: false, rows: [], ...apart, notes: [...complementary.length ? [] : ["Контрагентов из ЕС в квартале нет: 349 не нужна."], ...lateNotes] };
   }
