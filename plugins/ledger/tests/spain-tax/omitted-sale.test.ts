@@ -20,8 +20,8 @@ test("проверка 5, 3: счёт MacTower за ноябрь (испанск
   assert.deepEqual([boxesOf(fourth, ["07", "09"]), fourth.resultMinor], [{ "07": "100000", "09": "21000" }, "21000"]);
   assert.match(fourth.afterFiling.note, /Не вошло в декларацию — 1, база 250,00 €, IVA 52,50 €: подаётся autoliquidación rectificativa \(complementaria\) за этот период \(ст\. 122 LGT\) — в следующую 303 не переносится\./u);
   // Not a document of I's filing: the preview of 303 I does not offer it.
-  const preview = await call("spainTax.previewFiling", { model: "303", year: 2027, quarter: 1, filedOn: null }).catch((error: Error) => error);
-  assert.ok(preview instanceof Error || ![...preview.included, ...preview.excluded, ...preview.choose].some((row: any) => row.key === "sale:arch:2026:2"));
+  const preview = await call("spainTax.previewFiling", { model: "303", year: 2027, quarter: 1, filedOn: null });
+  assert.deepEqual([preview.included, preview.excluded, preview.choose], [[], [], []]);
 });
 
 test("проверка 5, 3 (литерал C): тот же счёт клиенту ЕС после подачи 303 и 349 IV — 59 I без него, отдельно в 303 и в 349 за 4T", async t => {
