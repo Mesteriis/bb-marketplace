@@ -66,6 +66,19 @@ function rowOf(vat: VatRow, reason: DeductionRow["reason"], reimbursed: boolean,
     note: [vat.note, reimbursed ? reimbursedDebitNote : null].filter(Boolean).join(" ") || null };
 }
 
+/**
+ * A purchase used for the activity in part is its expense only in that part (small slice 5, item 3): art. 28.1 LIRPF → art.
+ * 10.3 LIS, and art. 22.3 RIRPF — «la afectación se entenderá limitada a aquella parte de los mismos que realmente se utilice en
+ * la actividad». A Spanish invoice (es_vat) has its base cut by the share already (art. 95 LIVA, in 303); any other regime —
+ * a reverse charge, an EU supplier's IVA, no invoice — carried the whole sum. Half a cent away from zero, as 303 cuts it.
+ */
+function businessShare(row: DeductionRow, percent: number | undefined): DeductionRow {
+  if (percent === undefined || row.treatment === "es_vat" || row.irpfMinor === null) return row;
+  const minor = BigInt(row.irpfMinor);
+  const part = (minor < 0n ? -((-minor * BigInt(percent) + 50n) / 100n) : (minor * BigInt(percent) + 50n) / 100n).toString();
+  return { ...row, irpfMinor: part, note: [row.note, `Расход IRPF — доля делового использования ${percent} % (ст. 22.3 RIRPF).`].filter(Boolean).join(" ") };
+}
+
 export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const { year } = input;
   const inYear = (date: string) => date.startsWith(`${year}-`);
@@ -89,7 +102,8 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
       const looksLike = expense && (expense.category === "equipment" || equipmentSellers.test(expense.supplier));
       const candidate = !assetId && looksLike && amount >= candidateFromMinor
         ? "Похоже на оборудование от 300 € — проверьте: амортизировать как основное средство?" : null;
-      return byMark(rowOf(vat, "expense", false, assetId, candidate), input.compensations?.get(id), year, input.earlierRuleYears?.has(year) ?? false);
+      return byMark(businessShare(rowOf(vat, "expense", false, assetId, candidate), expense?.vat?.businessPercent), input.compensations?.get(id), year,
+        input.earlierRuleYears?.has(year) ?? false);
     }
     const debit = vat.account ? debitInfo.get(keyOf(vat.account, vat.id)) : undefined;
     return rowOf(vat, debit?.reason ?? "business", Boolean(debit?.reimbursed), null, null);
