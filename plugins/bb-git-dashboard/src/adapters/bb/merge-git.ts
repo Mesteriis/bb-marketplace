@@ -6,7 +6,10 @@ import type { GitAction, GitResult } from "../../core/git.ts";
 import { hasMarkers, mergeMessage } from "../../core/merge/conflicts.ts";
 import type { GitRun } from "./git-process.ts";
 import { readReviewFile, writeReviewFile } from "./review-files.ts";
-import { CodedError } from "../../core/workspace.ts";
+import { gitPath, sequenceActive } from "./sequence-state.ts";
+import { assertAbortSafe, assertMergeSafe } from "./write-guard-git.ts";
+
+export { sequenceActive };
 
 type Sequence = NonNullable<GitResult["sequence"]>;
 type Conflict = Sequence["conflicts"][number];
@@ -24,9 +27,6 @@ const zdiff3 = ["-c", "merge.conflictStyle=zdiff3"];
 // Replaying commits may take minutes on a large branch: a cut-off run would leave the sequence half done.
 const long = 10 * 60_000;
 
-async function gitPath(git: GitRun, name: string) {
-  return (await git(["rev-parse", "--path-format=absolute", "--git-path", name])).text.replace(/\n$/, "");
-}
 const readText = (path: string) => readFile(path, "utf8").then(text => text.trim(), () => null);
 
 /** The merge, rebase, cherry-pick or revert in progress, with the files still in conflict; null when none is. */
@@ -81,28 +81,17 @@ async function preview(git: GitRun, ref: string, target: string): Promise<NonNul
 
 /**
  * The worktree may start a merge or rebase: no operation of any kind in progress, nothing uncommitted, still at the
- * head that was shown, and no ignored file where the other side has one (Git would overwrite it without a word).
+ * head that was shown, and nothing ignored, of another kind or of another spelling where Git would write (`assertMergeSafe`:
+ * the tree of the other side, the index and, for a rebase, every path the replayed commits touch).
  */
-async function ready(context: Context, expected: string, target: string) {
+async function ready(context: Context, expected: string, target: string, replay: boolean) {
   const {git} = context;
   if (await sequenceActive(git)) fail("GIT_SEQUENCE_ACTIVE");
   const state = await context.status();
   if (state.head !== expected) fail("STALE_HEAD");
   if (state.files?.length) fail("DIRTY_WORKTREE");
-  const changed = (await git(["diff", "--name-only", "-z", "--no-renames", "HEAD", target], {limit: 8 * 1024 * 1024})).text.split("\0").filter(Boolean);
-  if (changed.length) {
-    const ignored = (await git(["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ...changed], {limit: 8 * 1024 * 1024})).text.split("\0").filter(Boolean);
-    if (ignored.length) throw new CodedError("IGNORED_IN_THE_WAY", "Ignored files the other side tracks: " + ignored.slice(0, 20).join(", ") + (ignored.length > 20 ? " and " + (ignored.length - 20) + " more" : ""));
-  }
+  await assertMergeSafe(git, context.root, target, replay);
   return state;
-}
-
-/** Whether a merge, rebase, cherry-pick, revert or their sequencer state is in the way of a new one. */
-export async function sequenceActive(git: GitRun) {
-  for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]) {
-    if (await lstat(await gitPath(git, marker)).then(() => true, () => false)) return true;
-  }
-  return false;
 }
 
 /** The hash of a file's bytes as it is now; null when it is missing. A link or folder in its place is refused. */
@@ -187,7 +176,7 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
     case "conflict": return {root: context.root, conflict: await conflict(context, action.path)};
     case "merge": {
       await verifiedRef(git, action.ref, action.target);
-      const state = await ready(context, action.expected, action.target);
+      const state = await ready(context, action.expected, action.target, false);
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
       const merged = await git([...zdiff3, "merge", "--no-autostash", "--no-verify-signatures", "--no-edit", action.fastForward ? "--ff" : "--no-ff",
         "-m", mergeMessage(action.ref, state.branch ?? null), action.target], {codes: [0, 1], author: identity, timeout: long});
@@ -198,7 +187,7 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
     }
     case "rebase": {
       await verifiedRef(git, action.ref, action.target);
-      const state = await ready(context, action.expected, action.target);
+      const state = await ready(context, action.expected, action.target, true);
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
       const rebased = await git([...zdiff3, "rebase", "--no-autostash", "--no-autosquash", "--no-update-refs", action.target], {codes: [0, 1], committer: identity, timeout: long});
       const result = await answer();
@@ -207,6 +196,7 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
     }
     case "abort": {
       const current = await sequenceOf(git) ?? fail("NO_SEQUENCE");
+      await assertAbortSafe(git, context.root, current.kind, current.head);
       await git([current.kind, "--abort"], {timeout: long});
       return answer();
     }

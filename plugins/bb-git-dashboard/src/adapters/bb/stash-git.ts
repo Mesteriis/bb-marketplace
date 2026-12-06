@@ -2,6 +2,7 @@ import type { GitAction, GitResult } from "../../core/git.ts";
 import type { GitRun } from "./git-process.ts";
 import { conflictsOf, sequenceActive } from "./merge-git.ts";
 import { assertStashSafe, refuseIntentToAdd } from "./reset-git.ts";
+import { assertStashApplySafe } from "./write-guard-git.ts";
 
 export type StashAction = Extract<GitAction, {kind: "stashList" | "stashShow" | "stashSave" | "stashApply" | "stashPop" | "stashDrop"}>;
 /** What the stash work needs of the worktree: its Git, its root and a status read. */
@@ -81,6 +82,8 @@ export async function stashGit(context: Context, action: StashAction): Promise<G
       const state = await context.status();
       if (state.files?.some(file => file.index === "U" || file.worktree === "U")) fail("UNMERGED_PATH");
       if (await sequenceActive(git)) fail("GIT_SEQUENCE_ACTIVE");
+      // Git writes over an ignored file or a file of another spelling without a word: refused here, the entry stays.
+      await assertStashApplySafe(git, root, action.stash);
       // The entry is applied by its hash, not by a position that another worktree's stash could shift.
       const went = await git([...zdiff3, "stash", "apply", "--quiet", action.stash], {codes: [0, 1], timeout: long})
         .catch(error => error instanceof Error && error.message === "GIT_REJECTED" ? fail("STASH_BLOCKED") : Promise.reject(error));

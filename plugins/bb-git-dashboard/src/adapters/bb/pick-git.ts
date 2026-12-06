@@ -1,6 +1,8 @@
 import type { GitAction, GitResult } from "../../core/git.ts";
 import type { GitRun } from "./git-process.ts";
-import { conflictsOf, sequenceActive, sequenceOf } from "./merge-git.ts";
+import { conflictsOf, sequenceOf } from "./merge-git.ts";
+import { sequenceActive } from "./sequence-state.ts";
+import { assertPickSafe } from "./write-guard-git.ts";
 
 export type PickAction = Extract<GitAction, {kind: "cherryPick" | "revert"}>;
 /** What the work needs of the worktree: its Git, its root and a status read. */
@@ -34,6 +36,8 @@ export async function pickGit(context: Context, action: PickAction): Promise<Git
   const files = state.files ?? [];
   if (files.some(file => file.index === "U" || file.worktree === "U")) fail("UNMERGED_PATH");
   if (!action.noCommit && files.some(file => file.index !== "?")) fail("DIRTY_WORKTREE");
+  // Git overwrites an ignored file at a path the commit changes without a word; the changed paths are checked before it starts.
+  await assertPickSafe(git, context.root, action.commit, action.mainline);
   const identity = action.noCommit ? undefined : action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
   const before = action.noCommit ? (await git(["write-tree"])).text.trim() : null;
   // A cherry-pick keeps the commit's author and is committed by the owner; a revert is the owner's own commit.

@@ -8,7 +8,7 @@ import type { GitAction, GitResult } from "../../core/git.ts";
 import { protectedBranchNames } from "../../core/merge/branches.ts";
 import { CodedError } from "../../core/workspace.ts";
 import type { GitRun } from "./git-process.ts";
-import { sequenceActive } from "./merge-git.ts";
+import { sequenceActive } from "./sequence-state.ts";
 
 export type ResetAction = Extract<GitAction, {kind: "resetPreview" | "reset"}>;
 export type ResetMode = "soft" | "mixed" | "hard" | "keep";
@@ -62,8 +62,8 @@ async function kindsOf(root: string, paths: string[]) {
 }
 
 /** The index as Git has it: every entry with its mode and object, the paths, and the files marked assume-unchanged or skip-worktree. */
-type IndexInfo = {entries: string; ids: Map<string, string>; paths: string[]; assumed: string[]; skipped: string[]};
-async function indexInfo(git: GitRun): Promise<IndexInfo> {
+export type IndexInfo = {entries: string; ids: Map<string, string>; paths: string[]; assumed: string[]; skipped: string[]};
+export async function indexInfo(git: GitRun): Promise<IndexInfo> {
   const entries = (await git(["ls-files", "-s", "-z"], {limit: BIG})).text;
   const ids = new Map<string, string>(), all = new Set<string>();
   for (const record of entries.split("\0")) {
@@ -89,7 +89,7 @@ async function indexInfo(git: GitRun): Promise<IndexInfo> {
  * where a file is), differs from the index (a hard reset overwrites it), those marked skip-worktree (Git leaves them as they
  * are), and flagged files that are a directory on disk (what is in it is unknown to Git's listing).
  */
-async function hiddenOf(git: GitRun, root: string, info: IndexInfo) {
+export async function hiddenOf(git: GitRun, root: string, info: IndexInfo) {
   const blobs = new Map<string, string>();
   for (const [path, id] of info.ids) blobs.set(path, id);
   const kinds = await kindsOf(root, [...info.assumed, ...info.skipped]);
@@ -146,11 +146,14 @@ async function treeOf(git: GitRun, revision: string) {
  * same entry in all three (a pointer moved, a submodule added or removed, a file or directory in its place). Git's untracked
  * listing does not go inside a gitlink, and a hard reset removes or writes over its directory, so it is refused by construction.
  */
-export async function submodulesChanged(git: GitRun, info: IndexInfo, target: string) {
+export async function submodulesChanged(git: GitRun, info: IndexInfo, target: string, pointerMovesAreFine = false) {
   const [head, tree] = await Promise.all([treeOf(git, "HEAD"), treeOf(git, target)]);
   const links = new Set<string>();
   for (const entries of [head, tree, info.ids]) for (const [path, entry] of entries) if (entry.startsWith("160000")) links.add(path);
-  return [...links].filter(path => tree.get(path) !== info.ids.get(path) || tree.get(path) !== head.get(path)).sort();
+  // A merge, rebase or abort only moves the pointer of a submodule that is one in all three places and leaves its directory alone.
+  const link = (entry: string | undefined) => !!entry?.startsWith("160000");
+  return [...links].filter(path => tree.get(path) !== info.ids.get(path) || tree.get(path) !== head.get(path))
+    .filter(path => !(pointerMovesAreFine && link(tree.get(path)) && link(head.get(path)) && link(info.ids.get(path)))).sort();
 }
 
 /**
@@ -164,13 +167,27 @@ export async function submodulesChanged(git: GitRun, info: IndexInfo, target: st
  * and probed where it cannot say: under a directory listed as one entry, for parents that are symbolic links (a link that is
  * itself tracked is replaced like any tracked path and is no obstacle), and for tracked or flagged files that are directories.
  */
-export async function inTheWayOf(git: GitRun, root: string, target: string, known?: {info: IndexInfo; flaggedDirs: ReadonlySet<string>}) {
-  const list = async (args: string[]) => (await git(args, {limit: BIG})).text.split("\0").filter(Boolean);
+export async function inTheWayOf(git: GitRun, root: string, target: string, known?: {info: IndexInfo; flaggedDirs: ReadonlySet<string>}, extra: readonly string[] = []) {
   const info = known?.info ?? await indexInfo(git);
   const flaggedDirs = known?.flaggedDirs ?? (await hiddenOf(git, root, info)).flaggedDirs;
-  const tree = await list(["ls-tree", "-r", "-z", "--name-only", target]);
+  const tree = (await git(["ls-tree", "-r", "-z", "--name-only", target], {limit: BIG})).text.split("\0").filter(Boolean);
+  return conflictsAmong(git, root, {paths: [...new Set([...tree, ...info.paths, ...extra])], added: [...tree, ...extra]}, info, flaggedDirs);
+}
+
+/**
+ * The same check for a step whose written paths are known outright (a cherry-pick, a revert, a stash applied): `paths` are those
+ * the step may write, and nothing else is looked at, apart from what is wrong with the disk as a whole (a tracked file that is a
+ * directory now, a name the disk spells differently).
+ */
+export async function inTheWayOfPaths(git: GitRun, root: string, paths: readonly string[]) {
+  const info = await indexInfo(git);
+  return conflictsAmong(git, root, {paths: [...new Set(paths)], added: paths}, info, (await hiddenOf(git, root, info)).flaggedDirs);
+}
+
+async function conflictsAmong(git: GitRun, root: string, written: {paths: string[]; added: readonly string[]}, info: IndexInfo, flaggedDirs: ReadonlySet<string>) {
+  const list = async (args: string[]) => (await git(args, {limit: BIG})).text.split("\0").filter(Boolean);
+  const {paths} = written;
   const indexed = info.paths;
-  const paths = [...new Set([...tree, ...indexed])];
   if (!paths.length) return [];
   const tracked = new Set(indexed);
   // Without --exclude-standard nothing is left out: ignored files are listed with the untracked ones; a directory with none of
@@ -199,7 +216,7 @@ export async function inTheWayOf(git: GitRun, root: string, target: string, know
   const found = new Set([...resetConflicts(paths, untracked, {seen, links, directories}), ...twins]);
   // Ask the disk by the exact name.
   const trackedDirs = new Set(parentDirs(indexed));
-  const added = tree.filter(path => !tracked.has(path));
+  const added = written.added.filter(path => !tracked.has(path));
   for (const [path, kind] of await kindsOf(root, added)) if (!(kind === "dir" && trackedDirs.has(path))) found.add(path);
   for (const [path, kind] of await kindsOf(root, parentDirs(added))) if (kind !== "dir" && !tracked.has(path)) found.add(path);
   return [...found].sort();
@@ -278,8 +295,8 @@ export async function assertNoSubmodules(git: GitRun, target: string) {
 }
 
 /** Refuses, naming what is in the way, when there is anything. */
-export function refuseInTheWay(files: string[]) {
-  if (files.length) throw new CodedError("UNTRACKED_IN_THE_WAY", "In the way: " + files.slice(0, 20).map(file => visibleControls(file)).join(", ") + (files.length > 20 ? " and " + (files.length - 20) + " more" : ""));
+export function refuseInTheWay(files: string[], code = "UNTRACKED_IN_THE_WAY") {
+  if (files.length) throw new CodedError(code, "In the way: " + files.slice(0, 20).map(file => visibleControls(file)).join(", ") + (files.length > 20 ? " and " + (files.length - 20) + " more" : ""));
 }
 
 /**
