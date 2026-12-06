@@ -47,7 +47,7 @@ const sourceRow = z.strictObject({
   account: z.string(), accountTitle: z.string(), id: z.string(), date: day, description: z.string(), minor: unsignedMinor,
 });
 /** `asset` — depreciation of a fixed asset to the day (slice B). */
-export const expenseReason = z.enum(["expense", "subscription", "business", "asset"]);
+export const expenseReason = z.enum(["expense", "subscription", "business", "asset", "bank_fee"]);
 const sourceList = <T extends z.ZodType>(row: T) => z.strictObject({
   /** All the rows counted; `rows` holds the latest 50. */
   count: z.int().nonnegative(), rows: row.array(),

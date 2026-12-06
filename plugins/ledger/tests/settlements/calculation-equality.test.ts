@@ -53,6 +53,45 @@ function withoutSecondQueue(answer: string) {
   }));
 }
 
+/**
+ * Small slice 5, item 1: a bank fee kept out of a client's payment is an expense of its own and the income is the whole base
+ * share — on these invoices without IVA: the receipt's income row higher by the fee, a «bank_fee» expense row of the fee,
+ * the target's income and expenses each higher by it, the net the same. Taken back exactly; every other figure stays.
+ */
+function withoutFees(answer: string) {
+  const view = JSON.parse(answer);
+  const target = view.taxTarget;
+  const fees = target.sources.expenses.rows.filter((row: { reason: string }) => row.reason === "bank_fee");
+  let sum = 0n;
+  for (const fee of fees) {
+    const income = target.sources.income.rows.find((row: { id: string }) => row.id === fee.id);
+    assert.ok(income, `доход поступления ${fee.id}`);
+    income.minor = (BigInt(income.minor) - BigInt(fee.minor)).toString();
+    sum += BigInt(fee.minor);
+  }
+  target.sources.expenses.rows = target.sources.expenses.rows.filter((row: { reason: string }) => row.reason !== "bank_fee");
+  target.sources.expenses.count -= fees.length;
+  target.incomeMinor = (BigInt(target.incomeMinor) - sum).toString();
+  target.expensesMinor = (BigInt(target.expensesMinor) - sum).toString();
+  return JSON.stringify(view);
+}
+
+/** The fees of the target (cashflow) are the same in model 100: its income and expenses, each higher by their sum. */
+function annualWithoutFees(answer: string, cashflow: string) {
+  const sum = JSON.parse(cashflow).taxTarget.sources.expenses.rows.filter((row: { reason: string }) => row.reason === "bank_fee")
+    .reduce((total: bigint, row: { minor: string }) => total + BigInt(row.minor), 0n);
+  const view = JSON.parse(answer);
+  if (!sum) return answer;
+  // The two figures and the lines that show them (Ingresos, Gastos).
+  for (const key of ["incomeMinor", "expensesMinor"]) {
+    if (view[key] === null) continue;
+    const before = view[key];
+    view[key] = (BigInt(before) - sum).toString();
+    for (const line of view.lines ?? []) if (line.minor === before) line.minor = view[key];
+  }
+  return JSON.stringify(view);
+}
+
 for (const seed of Object.keys(expected)) {
   test(`расчётные RPC на случайном наборе ${seed} без ручных счетов — побайтно как в b38d3f11, кроме ожидаемых поступлений`, async t => {
     const { answers, bb, call } = await randomProfile(t, Number(seed));
@@ -72,7 +111,8 @@ for (const seed of Object.keys(expected)) {
     }
     for (const [call, answer] of Object.entries(expected[seed])) {
       if (call.startsWith("forecast.view")) assert.equal(withoutSecondQueue(withoutReceipts(actual[call])), withoutSecondQueue(withoutReceipts(answer)), call);
-      else if (call.startsWith("cashflow.view")) assert.equal(withoutSecondQueue(withoutReceivable(actual[call])), withoutSecondQueue(answer), call);
+      else if (call.startsWith("cashflow.view")) assert.equal(withoutSecondQueue(withoutFees(withoutReceivable(actual[call]))), withoutSecondQueue(answer), call);
+      else if (call.startsWith("irpf.annual")) assert.equal(withoutSecondQueue(annualWithoutFees(actual[call], actual["cashflow.view {}"])), withoutSecondQueue(answer), call);
       else assert.equal(withoutSecondQueue(actual[call]), withoutSecondQueue(answer), call);
     }
   });

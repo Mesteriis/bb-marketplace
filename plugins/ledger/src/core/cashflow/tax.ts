@@ -20,6 +20,8 @@ export type CashOperation = {
   invoice: unknown | null; expense: unknown | null; subscription: { id: string; title: string } | null;
   /** A client's receipt of an invoice with Spanish IVA: the activity's income without the IVA (K1); absent — all of it. */
   incomeMinor?: string;
+  /** The bank fee kept out of this receipt (marked in its payment): an expense of the activity, whole (small slice 5). */
+  feeMinor?: string;
 };
 export type SubscriptionFact = {
   id: string; title: string; region: "ES" | "RU"; currency: string; sphere: "personal" | "business"; category: string | null;
@@ -243,7 +245,11 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       minor: abs(row.minor) };
     if (!debit && row.minor !== "0" && row.invoice) {
       if (row.currency !== "EUR") foreignIncome++;
-      else income.push(row.incomeMinor === undefined ? source : { ...source, minor: row.incomeMinor });
+      else {
+        income.push(row.incomeMinor === undefined ? source : { ...source, minor: row.incomeMinor });
+        // The fee is no IVA (art. 20.Uno.18º LIVA): the whole of it, on the receipt's day — by cobros and by devengo alike.
+        if (row.feeMinor) expenses.push({ ...source, minor: row.feeMinor, reason: "bank_fee" });
+      }
       continue;
     }
     if (!debit || row.currency !== "EUR" || row.category === "taxes" || neutralSpheres.has(row.sphere)) continue;
