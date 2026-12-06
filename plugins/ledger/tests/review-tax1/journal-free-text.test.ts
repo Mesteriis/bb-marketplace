@@ -42,3 +42,21 @@ test("миграция: прежние записи с названием про
   assert.deepEqual(db.prepare("SELECT after_body FROM ledger_registry_journal ORDER BY sequence").all().map(row => JSON.parse(String((row as { after_body: string }).after_body))), [
     { kind: "project", id: "pr3", clientId: "co", name: "Скрыто" }, { kind: "contract", id: "c3", clientId: "co", reference: "Скрыто" }]);
 });
+
+// Review 2 of the second queue, finding 4 (probe m2): an entry an earlier migration already rewrote keeps its list of
+// changed fields; the new one joins it — the fact that the name changed is not lost.
+test("миграция: запись, уже переписанная прежней версией, получает «name» к своему списку изменённых полей", async t => {
+  const { bb } = await setup(t);
+  const db = bb.storage.database();
+  db.prepare(`INSERT INTO ledger_registry_journal (actor_id, at, kind, record_id, action, before_body, after_body)
+    VALUES ('owner', '2026-12-01T00:00:00.000Z', 'business', 'biz', 'update', ?, ?)`)
+    .run(JSON.stringify({ kind: "business", id: "biz", name: "Olga Sinteticheskaya" }), JSON.stringify({ kind: "business", id: "biz", name: "Olga S., autónoma" }));
+  const sequence = Number((db.prepare("SELECT max(sequence) AS n FROM ledger_registry_journal").get() as { n: number }).n);
+  db.exec("CREATE TABLE IF NOT EXISTS ledger_registry_journal_fields (sequence INTEGER PRIMARY KEY NOT NULL, fields TEXT NOT NULL CHECK(json_valid(fields))) STRICT");
+  db.prepare("INSERT INTO ledger_registry_journal_fields (sequence, fields) VALUES (?, ?)").run(sequence, JSON.stringify(["taxId", "address"]));
+  const ledger = { exec: (sql: string) => db.exec(sql), prepare: (sql: string) => db.prepare(sql) } as never;
+  assert.equal(redactJournals(ledger), 1);
+  assert.equal(redactJournals(ledger), 0);
+  assert.deepEqual(JSON.parse(String((db.prepare("SELECT fields FROM ledger_registry_journal_fields WHERE sequence=?").get(sequence) as { fields: string }).fields)),
+    ["taxId", "address", "name"]);
+});

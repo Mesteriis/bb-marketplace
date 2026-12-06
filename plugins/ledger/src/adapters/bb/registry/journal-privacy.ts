@@ -63,7 +63,12 @@ export function redactJournals(db: ImportDatabase, taxJournal?: string) {
       const personal = registryPersonalKind(kind, before, after);
       if (!personal || !after || !(hasPersonal(before, personal, requiredOf(kind)) || hasPersonal(after, personal, requiredOf(kind)))) continue;
       const kept = registryJournalBodies(kind, before, after);
-      db.prepare(`INSERT OR IGNORE INTO ${journalFieldsTable} (sequence, fields) VALUES (?, ?)`).run(Number(row.sequence), JSON.stringify(kept.changed));
+      // An entry an earlier rewrite already listed keeps its list; the fields found now join it (review 2, finding 4).
+      const listed = db.prepare(`SELECT fields FROM ${journalFieldsTable} WHERE sequence=?`).get(Number(row.sequence));
+      const earlier: string[] = listed ? JSON.parse(String(listed.fields)) as string[] : [];
+      const fields = [...earlier, ...kept.changed.filter(field => !earlier.includes(field))];
+      db.prepare(`INSERT INTO ${journalFieldsTable} (sequence, fields) VALUES (?, ?) ON CONFLICT(sequence) DO UPDATE SET fields=excluded.fields`)
+        .run(Number(row.sequence), JSON.stringify(fields));
       db.prepare("UPDATE ledger_registry_journal SET before_body=?, after_body=? WHERE sequence=?")
         .run(kept.before === null ? null : JSON.stringify(kept.before), JSON.stringify(kept.after), Number(row.sequence));
       rewritten++;
