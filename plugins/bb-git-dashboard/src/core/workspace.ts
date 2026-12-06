@@ -125,6 +125,15 @@ const next: Record<string, string> = {
   UNTRACKED_IN_THE_WAY: "Untracked or ignored files are where Git would write: move them out of the way first.",
   RESET_BLOCKED: "Git refused: a local change is in the way of this reset. Commit or stash it, or reset mixed or soft.",
   UNDO_REFUSED: "This entry cannot be undone now: the detail says why. Reload the reflog.",
+  INVALID_TAG: "Choose a tag name Git accepts: no spaces, no leading dash, no `..`, `~`, `^`, `:` or a `.lock` ending.",
+  TAG_EXISTS: "A tag with that name exists. Choose another name: an existing tag is never replaced.",
+  STALE_TAG: "The tag changed since it was listed. Reload the tags and choose it again.",
+  TAG_DIFFERS: "The server has a different tag under this name. It is left as it is: choose another name.",
+  STALE_UPSTREAM: "The upstream moved since the preview. Preview the pull again.",
+  DETACHED_HEAD: "HEAD is not on a branch: switch to a branch first.",
+  NOTHING_TO_PULL: "There is no commit on this branch yet.",
+  PUBLISHED_REWRITE: "Some local commits are already on the server. A rebase rewrites them: confirm that, or pull with a merge instead.",
+  SWITCH_BLOCKED: "Git refused to switch. The carried changes are back where they were.",
   SCAFFOLDS_CHANGED: "The templates repository has a new revision: look at the template again, then check it.",
 };
 /** An error with a code `failureFor` knows and a `detail` for the agent. */

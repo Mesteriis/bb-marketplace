@@ -14,6 +14,7 @@ import { CodedError } from "../../core/workspace.ts";
 import { commitCheck, emptyTree } from "./commit-check-git.ts";
 import { assertKeepSafe, resetGit, type ResetAction } from "./reset-git.ts";
 import { reflogGit, type ReflogAction } from "./reflog-git.ts";
+import { switchCarrying } from "./autostash-git.ts";
 import { pullGit, type PullAction } from "./pull-git.ts";
 import { pushTag, tagGit, type TagAction } from "./tag-git.ts";
 import { pullDefaultsGit } from "./pull-defaults-git.ts";
@@ -403,6 +404,7 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
       await assertBranch(git, action.branch);
       const occupied = (await listedWorktrees(git)).find(tree => tree.branch === action.branch && tree.path !== root);
       if (occupied) return {root, worktrees: [occupied], text: "BRANCH_OCCUPIED"};
+      if (action.autostash) return switchCarrying({git, root, status: () => status(git, root)}, action.branch);
       if ((await status(git, root)).files?.length) gitError("DIRTY_WORKTREE");
       await git(["switch", "--no-guess", "--", action.branch]);
       return status(git, root);

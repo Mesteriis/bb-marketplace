@@ -55,7 +55,8 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("compare"), base: revision, head: revision}),
   /** What a new pull request of the current branch starts from (0.21): title, description, template and issue numbers, read locally above `base` (a branch name). */
   z.object({kind: z.literal("pullDefaults"), forge: z.enum(["github", "gitlab", "gitea", "azure"]), base: branch}),
-  z.object({kind: z.literal("switch"), branch}),
+  /** `autostash` carries the tracked changes over: stashed, switched, put back; the stash is dropped by its hash only once it applied cleanly. */
+  z.object({kind: z.literal("switch"), branch, autostash: z.boolean().optional()}),
   z.object({kind: z.literal("branch"), branch, base: revision}),
   z.object({kind: z.literal("worktree"), destination: path, branch, base: revision.optional()}),
   z.object({kind: z.literal("fetch")}),
@@ -197,6 +198,8 @@ export const gitResult = z.object({
   tags: z.object({entries: z.array(tagRow), more: z.boolean(), truncated: z.boolean().optional()}).optional(),
   /** What a tag would be made on. */
   tagPreview: z.object({name: z.string().max(250), /** The tag as it is now (its own object); null when there is none. */ object: revision.nullable(), target: revision, targetSubject: z.string().max(1000), exists: z.boolean()}).optional(),
+  /** After a switch with `autostash`: `carried` (back in the tree, the stash gone), `kept` (the stash is still there, named by its hash; with a conflict the tree shows it) or `none` (there were no tracked changes to carry). */
+  autostash: z.object({outcome: z.enum(["carried", "kept", "none"]), stash: revision.nullable(), conflicts: z.array(path)}).optional(),
   /** What a reset would do: nothing is written by it. */
   resetPreview: z.object({
     mode: resetMode, head: revision, target: revision, targetSubject: z.string().max(1000), upstream: z.string().nullable(),

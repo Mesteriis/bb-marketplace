@@ -1,6 +1,7 @@
 import type { GitAction, GitResult } from "../../core/git.ts";
 import type { GitRun } from "./git-process.ts";
 import { conflictsOf, sequenceActive } from "./merge-git.ts";
+import { assertNothingInTheWay } from "./reset-git.ts";
 
 export type StashAction = Extract<GitAction, {kind: "stashList" | "stashShow" | "stashSave" | "stashApply" | "stashPop" | "stashDrop"}>;
 /** What the stash work needs of the worktree: its Git, its root and a status read. */
@@ -11,7 +12,7 @@ const fail = (code: string): never => { throw new Error(code); };
 const zdiff3 = ["-c", "merge.conflictStyle=zdiff3"];
 const long = 10 * 60_000;
 
-async function entries(git: GitRun): Promise<Entry[]> {
+export async function entries(git: GitRun): Promise<Entry[]> {
   const {text} = await git(["stash", "list", "--format=%H%x1f%cI%x1f%gs"]);
   return text.split("\n").filter(Boolean).map(line => {
     const [hash, date, ...message] = line.split("\u001f");
@@ -27,7 +28,7 @@ async function locate(git: GitRun, hash: string) {
 }
 
 /** Drops an entry by its hash: found right before, and put back if another writer shifted the list under the drop. */
-async function dropEntry(git: GitRun, hash: string) {
+export async function dropEntry(git: GitRun, hash: string) {
   const index = await locate(git, hash);
   const {text} = await git(["stash", "drop", "stash@{" + index + "}"]);
   const dropped = /\(([0-9a-f]{40,64})\)/.exec(text)?.[1];
@@ -66,6 +67,8 @@ export async function stashGit(context: Context, action: StashAction): Promise<G
         : files.some(file => file.index !== "?");
       if (!has) fail("NOTHING_TO_STASH");
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
+      // `git stash push` resets the tree to HEAD, which writes a file the index lost (`git rm`) back over an untracked or ignored one of the same name.
+      if (state.head) await assertNothingInTheWay(git, root, state.head);
       await git(["stash", "push", ...(action.mode === "untracked" ? ["--include-untracked"] : []), ...(action.mode === "staged" ? ["--staged"] : []),
         ...(action.message ? ["-m", action.message] : [])], {author: identity, magicPathspecs: true});
       return answer();
