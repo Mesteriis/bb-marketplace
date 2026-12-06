@@ -168,13 +168,38 @@ export function createIrpf(deps: IrpfDeps) {
     return value;
   }
 
-  /** The years' criteria of imputation and, for devengo, the invoices to clients in EUR by issue date (their base). */
+  const signedEuro = (minor: string) => {
+    const value = BigInt(minor);
+    const digits = (value < 0n ? -value : value).toString().padStart(3, "0");
+    return `${value < 0n ? "−" : ""}${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${digits.slice(-2)} €`;
+  };
+  const day = (date: string) => date.split("-").reverse().join(".");
+  /** A correction of a later year counted, by devengo, in the year of the invoice: the accountant decides, Ledger says so. */
+  const correctionYearNote = (sale: { number: string; date: string; minor: string }, invoiceOn: string, countedOn: string) =>
+    `Исправление счёта ${sale.number} от ${day(sale.date)} (счёт от ${day(invoiceOn)}) при начислении отнесено к ${countedOn.slice(0, 4)} году `
+    + `(${signedEuro(sale.minor)}): к году счёта или к году исправления — вопрос бухгалтеру (исправление ошибки — к году операции, скидка, данная `
+    + "позже, — к году, когда дана). Ledger не выбирает и считает как раньше.";
+
+  /** The years' criteria of imputation and, for devengo, the invoices to clients in EUR by the date of the operation (their base). */
   async function recognitionOf(cash: CashflowInput): Promise<IncomeRecognition> {
     const criteria = new Map(store.years.all().flatMap(row => row.incomeCriterion ? [[row.year, row.incomeCriterion] as const] : []));
     if (![...criteria.values()].includes("accrual")) return { criteria, accrual: [] };
-    const { sales } = await deps.spainTax.purchases(cash);
-    return { criteria, accrual: sales.filter(row => row.currency === "EUR")
-      .map(row => ({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` })) };
+    const { sales, natural } = await deps.spainTax.purchases(cash);
+    // Small slice 5, item 4: by devengo a sale is income of the year of the operation and of no other (art. 14.1.b LIRPF →
+    // art. 11.1 LIS) — its own date, every document once, never the period 303 places a late one in (a December invoice
+    // imported after IV was filed went to 303 I and so into two years). A rectifying invoice of a later year: which year it
+    // belongs to is the accountant's question — counted as before (where 303 places it), and said.
+    const placed = new Map(sales.filter(row => !row.id.endsWith(":349")).map(row => [row.id, row]));
+    const accrual: IncomeRecognition["accrual"][number][] = [];
+    const notes: { year: number; text: string }[] = [];
+    for (const { sale, origin } of natural) {
+      if (sale.currency !== "EUR") continue;
+      const row = origin ? placed.get(sale.id) : sale;
+      if (!row) continue;
+      accrual.push({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` });
+      if (origin && row.date.slice(0, 4) !== sale.date.slice(0, 4)) notes.push({ year: Number(row.date.slice(0, 4)), text: correctionYearNote(sale, origin.date, row.date) });
+    }
+    return { criteria, accrual, notes };
   }
 
   async function countExtras(cash: CashflowInput): Promise<Extras> {
@@ -331,7 +356,7 @@ export function createIrpf(deps: IrpfDeps) {
       ? [`По действующему правилу было бы ${euro(today_.resultMinor)} (совместная база с убытком деятельности, ст. 48 и 84.5 LIRPF): год закрыт прежней версией Ledger и не пересчитывается — ждёт бухгалтера.`] : [];
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
     // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
-    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий")) : [];
+    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий") || note.startsWith("Исправление счёта")) : [];
     // The client's money beyond the contract's invoices today, within the year's income (small slice 4): as next to 130.
     const overpaid = own && cash.today <= yearEnd ? excessTodayNotes(cash.clientExcess, extras.incomeRecognition?.criteria.get(year) ?? null) : [];
     return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...otherwise, ...view.notes] };
