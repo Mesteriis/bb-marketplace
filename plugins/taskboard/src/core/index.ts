@@ -11,6 +11,7 @@ export * from "./agent-tasks.ts";
 export * from "./mention.ts";
 export * from "./thread-task.ts";
 export * from "./human-steps.ts";
+export * from "./run-status.ts";
 export * from "./connections.ts";
 export * from "./sync.ts";
 export * from "./lifecycle.ts";

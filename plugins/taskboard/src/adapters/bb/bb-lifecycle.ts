@@ -1,6 +1,6 @@
 // BB implementations of the lifecycle ports (projects, run spawn, worklog).
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { jiraClientFor, type ProjectProvider, type ThreadActivityProbe, type RunSpawner, type SyncDeps, type WorklogSink } from "../../core/index.ts";
+import { jiraClientFor, type ProjectProvider, type ThreadActivityProbe, type ThreadStatusReader, type RunSpawner, type SyncDeps, type WorklogSink } from "../../core/index.ts";
 import { hostContract } from "./host-contract.ts";
 import { reconcileThreadByRunId } from "./thread-reconcile.ts";
 
@@ -66,6 +66,20 @@ export function createThreadActivityProbe(bb: BbPluginApi): ThreadActivityProbe 
       try {
         const thread = await bb.sdk.threads.get({ threadId });
         return thread.status === "active" || thread.status === "starting";
+      } catch {
+        return undefined;
+      }
+    },
+  };
+}
+
+/** Reads a thread's status and whether it was archived; undefined when the host cannot say. */
+export function createThreadStatusReader(bb: BbPluginApi): ThreadStatusReader {
+  return {
+    async status(threadId) {
+      try {
+        const thread = await bb.sdk.threads.get({ threadId });
+        return { status: thread.status, archived: thread.archivedAt != null };
       } catch {
         return undefined;
       }

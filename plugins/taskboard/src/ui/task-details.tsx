@@ -1,6 +1,7 @@
 import { TaskComments } from "./task-comments.tsx";
 import { WriteLogList } from "./write-log.tsx";
 import { HumanStepBlock } from "./human-step-block.tsx";
+import { RunStatusBlock } from "./run-status-block.tsx";
 import { TaskWorklogs } from "./task-worklogs.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -164,6 +165,8 @@ export function TaskDetails({
             <span className="text-xs text-muted-foreground">Connection removed — remote moves are unavailable</span>
           )}
         </div>
+
+        <RunStatusBlock key={"run-" + task.id + (run?.id ?? "")} taskId={task.id} api={api} notify={notify} />
 
         <HumanStepBlock key={"step-" + task.id} taskId={task.id} api={api} notify={notify} />
 

@@ -5,6 +5,7 @@ import { prepareWorklogSchema } from "./manual-worklogs.ts";
 import { z } from "zod";
 import { commentDraftSchema } from "./jira-comments.ts";
 import { humanStepSchema } from "./human-steps.ts";
+import { RUN_THREAD_STATES } from "./run-status.ts";
 import { writeLogEntrySchema } from "./write-approval.ts";
 import { taskRunSchema, timeEntrySchema, worklogSchema } from "./lifecycle.ts";
 import {
@@ -171,6 +172,10 @@ export const rpcSchemas = {
   write_log_list: {
     input: z.object({ taskId: idSchema }).strict(),
     output: z.object({ entries: z.array(writeLogEntrySchema) }).strict(),
+  },
+  task_run_status: {
+    input: z.object({ taskId: idSchema }).strict(),
+    output: z.object({ status: z.object({ taskId: idSchema, runId: idSchema, threadId: z.string(), branchName: z.string().nullable(), thread: z.enum(RUN_THREAD_STATES), hint: z.string().nullable() }).strict().nullable() }).strict(),
   },
   human_step_get: {
     input: z.object({ taskId: idSchema }).strict(),

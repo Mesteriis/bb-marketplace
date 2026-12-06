@@ -7,8 +7,7 @@ List is the default view across Jira projects. Fetch loads
 all issues assigned to the authenticated user, paging through the full result.
 No project or JQL is needed at connection time.
 Search and filters cover project, origin, status and labels. Reassigned issues
-are hidden after refresh; cached records, development runs and time history
-remain intact. Jira descriptions and titles are read-only. Fetch also reads
+are hidden after refresh; cached records, runs and time history stay intact. Jira descriptions and titles are read-only. Fetch also reads
 priority, due date, parent, subtask and link counts, estimates and fix
 versions, shown in task details and returned by `tasks_list`. Parent is Jira's
 parent field: on Server/Data Center it covers subtasks, not Epic Link.
@@ -27,8 +26,7 @@ Drag a card or pick a column, then choose an available Jira transition.
 ## Local tasks and connections
 
 Local tasks support create, edit, move and confirmed delete. Local boards keep
-editable columns and List/Kanban. Narrow panels show details as an overlay;
-cards support keyboard access.
+editable columns and List/Kanban. Narrow panels show details as an overlay.
 
 Cloud connects with email and API token; Server/Data Center with a personal
 access token and an HTTPS URL. Connections can be added, edited, tested, fetched
@@ -39,10 +37,10 @@ Deleting a Jira task removes only its local copy.
 
 ## Development workflow
 
-Take into work chooses a BB project and start/completion statuses, creates an
-owned worktree with an issue-key branch and opens an agent thread. Completion
-uses the thread-scoped finish_work tool or Complete; idle or failed turns never
-complete a task.
+Take into work chooses a BB project and statuses, creates an owned worktree with
+an issue-key branch and opens an agent thread, whose state (working, waiting,
+failed) task details show. Completion uses finish_work or Complete; idle or
+failed turns never complete a task.
 
 Explicit completion transitions the issue and opens an editable draft of the
 thread's real working time (when the agent was active; your waiting is not

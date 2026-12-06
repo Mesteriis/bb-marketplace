@@ -105,3 +105,10 @@ this thread (with the owner's optional note, as data) and you can continue. Up t
 thread; nothing goes to an outside system. Do not mark a step done yourself
 (shell, `bb plugin rpc`): that would pretend to be the owner, and the plugin
 cannot stop it. If the thread could not be reached, the owner can notify again.
+
+## Agent status on a task
+
+Task details show the state of the agent thread of an active run (working, waiting,
+failed, archived) and, when it waits, a hint that the work may be ready for
+review. It only reads: Taskboard never completes or moves a task from it. Finish
+with `finish_work`; the owner decides.

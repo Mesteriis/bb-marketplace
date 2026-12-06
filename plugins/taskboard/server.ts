@@ -67,6 +67,8 @@ import {
   submitManualTimeEntry,
   approvalThreadFor,
   completeHumanStep,
+  taskRunStatus,
+  type RunStatusDeps,
   type HumanStepDeps,
   type ThreadTaskDeps,
   type WorklogDeps,
@@ -80,7 +82,7 @@ import {
   type LifecycleDeps,
   type SyncDeps,
 } from "./src/core/index.ts";
-import { createProjectProvider, createRunSpawner, createThreadActivityProbe, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
+import { createProjectProvider, createRunSpawner, createThreadStatusReader, createThreadActivityProbe, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
 import { createWriteLog } from "./src/adapters/bb/write-log.ts";
 import { registerJiraCommentTools } from "./src/adapters/bb/jira-comment-tools.ts";
 import { createCommentDraftStore } from "./src/adapters/bb/comment-draft-store.ts";
@@ -131,6 +133,7 @@ export default async function plugin(bb: BbPluginApi) {
     idgen,
   };
   const worklogDeps: WorklogDeps = { ...lifecycleDeps, log: writeLog };
+  const runStatusDeps: RunStatusDeps = { ...boardDeps, lifecycle: lifecycleDeps.lifecycle, threads: createThreadStatusReader(bb) };
   const humanStepDeps: HumanStepDeps = { ...boardDeps, steps: createHumanStepStore(db), messenger: createThreadMessenger(bb) };
   const threadTaskDeps: ThreadTaskDeps = { store, lifecycle: lifecycleDeps.lifecycle, idgen, clock, binder: createThreadBinder(bb) };
   const recoveredDrafts = commentDeps.drafts.recoverSubmittingDrafts();
@@ -214,6 +217,7 @@ export default async function plugin(bb: BbPluginApi) {
     time_entry_resolve: (input) => run(() => ({ worklog: markTimeEntryResolved(input, worklogDeps) })),
     jira_comments_list: ({ taskId }) => run(() => listJiraComments(taskId, syncDeps)),
     comment_drafts_list: ({ taskId }) => run(() => ({ drafts: commentDeps.drafts.listDraftsByTask(taskId) })),
+    task_run_status: ({ taskId }) => run(async () => ({ status: await taskRunStatus(taskId, runStatusDeps) })),
     human_step_get: ({ taskId }) => run(() => ({ step: humanStepDeps.steps.get(taskId) })),
     human_step_done: (input) => run(() => completeHumanStep(input, humanStepDeps)),
     write_log_list: ({ taskId }) => run(() => ({ entries: commentDeps.log.listByTask(taskId) })),
