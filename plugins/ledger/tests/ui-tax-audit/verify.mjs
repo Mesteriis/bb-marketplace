@@ -206,3 +206,46 @@ test("Расходы → «Изменить» у счёта поданной 303
   await layout(page, form, "expense-filed");
   assert.deepEqual(errors, []);
 });
+
+test("Бюджет: слово владельца как платёж архива без связи — видимая строка «проверьте» у обоих сроков 303", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const host = await setup(t);
+  const token = await host.unlock();
+  const call = (method, input = {}) => host.rpc(method, { token, ...input });
+  await call("registry.add", { kind: "business", id: "biz", name: "Синтетическое дело" });
+  await call("registry.add", { kind: "client", id: "cl", businessId: "biz", name: "Cliente Síntesis S.L.", country: "ES", taxKind: "es_business" });
+  await call("registry.add", { kind: "contract", id: "ct", clientId: "cl", reference: "C-1", importedArchive: "arch" });
+  const db = host.bb.storage.database();
+  for (const [number, month] of [[1, "2026-06"], [2, "2026-09"]]) {
+    db.prepare("INSERT INTO imported_invoices VALUES ('arch', 2026, ?, ?, 'EUR', '100000', x'00', 'h', x'00', 'p')").run(number, month);
+  }
+  const { id: es } = await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "personal", kind: "current",
+    currencies: ["EUR"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  const content = "id,date,amount,currency,description\nt1,2026-10-18,-210.00,EUR,Pago de impuestos · Nrc. 0000AAAA1111\n";
+  const preview = await call("accounts.previewImport", { id: es, format: "csv", content });
+  await call("accounts.applyImport", { id: es, format: "csv", content, confirmation: preview.token });
+  await call("budget.taxLink", { obligation: "303:2026:2", debits: [{ account: es, id: "t1" }] });
+  const pdf = Buffer.from("%PDF-1").toString("base64");
+  await call("taxArchive.add", { kind: "period", id: "per-q3", taxpayerId: "tp", year: 2026, code: "3T" });
+  await call("taxArchive.add", { kind: "document", id: "doc-q3", periodId: "per-q3", name: "q3.pdf", contentType: "application/pdf", issuedOn: "2026-10-20", contentBase64: pdf });
+  await call("taxArchive.add", { kind: "declaration", id: "dec-q3", periodId: "per-q3", documentId: "doc-q3", model: "303", formVersion: "2026",
+    filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  await call("taxArchive.add", { kind: "payment", id: "pay-q3", periodId: "per-q3", declarationId: "dec-q3", documentId: "doc-q3", paidOn: "2026-10-20", minor: "21000", reference: "Recibo" });
+  const { page, body, go, errors } = await enter(t, host, "2026-12-03T10:00:00Z");
+  await go("Бюджет");
+  const switcher = body.getByRole("group", { name: "Месяц бюджета" });
+  // December → October (two months back), then → July (three more).
+  for (const [back, text] of [[2, "Платёж архива AEAT без связи с выпиской той же суммы и даты, что и списание, выбранное вами для 303:2026:2, — проверьте, что он оплатил этот срок."],
+    [3, "Выбранное вами списание той же суммы и даты, что и платёж архива AEAT за 303:2026:3 без связи с выпиской, — проверьте, что это не он."]]) {
+    for (let step = 0; step < back; step++) {
+      const previous = switcher.getByRole("button", { name: "Предыдущий месяц" });
+      await previous.click();
+      await page.waitForFunction(element => !element.disabled, await previous.elementHandle());
+    }
+    const line = body.getByRole("note").filter({ hasText: text });
+    await line.waitFor();
+    assert.equal(await line.getAttribute("data-tone"), "warning");
+  }
+  await layout(page, body.locator(".ledger-budget-rows").first(), "budget-alike");
+  assert.deepEqual(errors, []);
+});

@@ -59,5 +59,6 @@ test("O1: слово «18.10 — это II квартал», затем архи
   assert.deepEqual(await vat("2026-12"), []);
   const row = (await call<BudgetMonthView>("budget.month", { month: "2026-07" })).ES.mandatory.rows.find(item => item.key === "303:2026-07-20")!;
   assert.equal(row.status, "paid");
-  assert.match(row.note ?? "", /Проверьте: выбранное вами списание той же суммы и даты, что и платёж архива AEAT за 303:2026:3 без связи с выпиской/u);
+  // Review 2 of the second queue, finding 6: the likeness is a visible line of its own.
+  assert.equal(row.warning, "Выбранное вами списание той же суммы и даты, что и платёж архива AEAT за 303:2026:3 без связи с выпиской, — проверьте, что это не он.");
 });

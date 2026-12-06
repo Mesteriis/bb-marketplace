@@ -117,6 +117,8 @@ export function settleTaxObligations(input: {
   const owner = new Map<string, SettledObligation["owner"]>();
   const conflicts = new Map<string, { debit: BankTaxDebit; archive: string }>();
   const alike = new Map<string, string>();
+  /** The other side: the term the archive payment paid, and the term the owner's debit went to. */
+  const alikeArchive = new Map<string, string>();
   for (const link of [...input.links].sort((a, b) => a.obligation.localeCompare(b.obligation))) {
     const own = obligations.find(row => row.key === link.obligation);
     if (!own || owner.has(own.key)) continue;
@@ -140,7 +142,10 @@ export function settleTaxObligations(input: {
       // An archive payment of the same sum within 10 days without its bank line is a guess: the owner's word wins, the
       // likeness is said (review 1 of the second queue, finding 4).
       const guess = archive.filter(payment => looseTwin(payment, debit)).map(ownerOf).find(row => row && row.key !== own.key)?.key ?? null;
-      if (guess) alike.set(own.key, guess);
+      if (guess) {
+        alike.set(own.key, guess);
+        alikeArchive.set(guess, own.key);
+      }
       used.set(debitKey(debit), { obligation: own.key, twin: false });
       if (left(own) > 0n) pay(own, { kind: "owner", id: `${debit.account}:${debit.id}`, date: debit.date }, BigInt(debit.minor));
     }
@@ -240,8 +245,11 @@ export function settleTaxObligations(input: {
       sources: sources.get(row.key)!, owner: owner.get(row.key) ?? null };
     if (remaining <= 0n) {
       const guess = alike.get(row.key);
+      const chosen = alikeArchive.get(row.key);
       return { ...base, status: "paid", candidates: [], reason: guess
-        ? `выбранное вами списание той же суммы и даты, что и платёж архива AEAT за ${guess} без связи с выпиской, — проверьте, что это не он` : null };
+        ? `выбранное вами списание той же суммы и даты, что и платёж архива AEAT за ${guess} без связи с выпиской, — проверьте, что это не он`
+        : chosen ? `платёж архива AEAT без связи с выпиской той же суммы и даты, что и списание, выбранное вами для ${chosen}, — проверьте, что он оплатил этот срок`
+        : null };
     }
     const conflict = conflicts.get(row.key);
     if (conflict) {

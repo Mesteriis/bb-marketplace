@@ -37,6 +37,8 @@ export type TaxDue = { key: string; label: string; dueOn: string; minor: string;
   filed?: boolean;
   /** The obligation of the distribution the row belongs to (`settleTaxObligations`). */
   obligation?: string;
+  /** Paid, but the owner should check it (review 2 of the second queue, finding 6). */
+  warning?: string;
   /** For the owner's word: the candidates of an obligation that «требует сверки», or what he already said. */
   reconcile?: { obligation: string; candidates: BankTaxDebit[]; owner: TaxSettlement["obligations"][number]["owner"] } };
 export type CreditDebt = { account: string; title: string; region: Region; currency: string; debtMinor: string };
@@ -89,8 +91,9 @@ export function taxDues(obligations: readonly TaxObligationView[], settlement: T
     const own = settlement.obligations.find(item => item.key === row.key);
     let paid = own ? BigInt(own.paidMinor) : 0n;
     const sources = own?.sources ?? [];
-    const alike = own?.status === "paid" && own.reason ? ` Проверьте: ${own.reason}.` : "";
-    const paidNote = sources.length ? `Оплачено ${sources.map(sourceText).join(", ")}${sources.some(item => item.kind === "auto") ? " — подтвердите в архиве AEAT" : ""}.${alike}` : null;
+    // A paid term the owner should still check (a debit like an archive payment without its line): a visible line of its own.
+    const warning = own?.status === "paid" && own.reason ? `${own.reason[0].toUpperCase()}${own.reason.slice(1)}.` : undefined;
+    const paidNote = sources.length ? `Оплачено ${sources.map(sourceText).join(", ")}${sources.some(item => item.kind === "auto") ? " — подтвердите в архиве AEAT" : ""}.` : null;
     const review = own?.status === "review";
     const candidates = own?.candidates.map(item => `${euroText(BigInt(item.minor))} от ${dayText(item.date)}`) ?? [];
     const waiting = review ? [`Требует сверки: ${own!.reason}.`, candidates.length ? `Возможные списания: ${candidates.join(", ")}.` : null].filter(Boolean).join(" ")
@@ -101,6 +104,7 @@ export function taxDues(obligations: readonly TaxObligationView[], settlement: T
       const covered = paid < minor ? paid : minor;
       paid -= covered;
       const base: TaxDue = { key: keyOf(row, index), label: row.labels[index] ?? row.labels[0], dueOn: item.dueOn, minor: item.minor, status: "expected",
+        ...warning ? { warning } : {},
         note: row.note, model: row.model, year: row.year, quarter: row.quarter, ...row.filed ? { filed: true } : {}, obligation: row.key,
         ...reconcile ? { reconcile } : {} };
       if (covered === minor) return [{ ...base, status: "paid", note: [paidNote, row.note].filter(Boolean).join(" ") || null }];
@@ -234,7 +238,7 @@ export function mandatoryMonth(input: {
       category: "taxes", review: "needs_review", note: carried ? [tax.status === "review" ? `Срок ${dayText(tax.dueOn)} прошёл.` : `Просрочено: срок ${dayText(tax.dueOn)}.`,
         daysBetween(tax.dueOn, input.today) > 365 ? "Срок прошёл больше года назад — проверьте оплату или отметьте решение." : null, tax.note]
         .filter(Boolean).join(" ") : tax.note,
-      ...tax.reconcile && (tax.status !== "paid" || tax.reconcile.owner) ? { reconcile: tax.reconcile } : {} });
+      ...tax.reconcile && (tax.status !== "paid" || tax.reconcile.owner) ? { reconcile: tax.reconcile } : {}, ...tax.warning ? { warning: tax.warning } : {} });
   }
   for (const credit of input.credits) {
     if (credit.debtMinor === "0") continue;
