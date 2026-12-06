@@ -41,6 +41,11 @@ export const vatRow = z.strictObject({
    * quarter's 349 but a complementaria of that period (RIVA art. 81, Orden EHA/769/2010).
    */
   late: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4) }).optional(),
+  /**
+   * A sale a filed 303 of that period did not hold at all (review 5): no casilla of this quarter — its output IVA is
+   * corrected by an autoliquidación of its own period (LGT art. 122, LIVA art. 89.Cinco). `date` — its own date.
+   */
+  late303: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), date: day }).optional(),
 });
 export type VatRow = z.output<typeof vatRow>;
 
@@ -93,6 +98,9 @@ export const vatQuarterView = z.strictObject({
      * held — counted in no period until the owner records the filing. */
     unconfirmed: z.literal(true).optional(),
   }).optional(),
+  /** Sales of filed earlier periods their 303 did not hold (review 5): shown here, counted in no casilla of this quarter. */
+  complementary: z.strictObject({ kind: z.literal("sale"), id: z.string(), date: day, title: z.string(), reference: z.string().nullable(),
+    year: z.int(), quarter: z.int().min(1).max(4), baseMinor: signedMinor, vatMinor: signedMinor }).array().optional(),
   /** The models whose declaration of this quarter is in the AEAT archive and counted by a provisional list (review 4):
    *  the owner is asked to record the filing. Absent — none. */
   unconfirmed: z.enum(["303", "349"]).array().optional(),

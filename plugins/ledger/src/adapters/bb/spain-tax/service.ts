@@ -254,7 +254,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
     for (const row of ctx.expenses) natural.set(`purchase:${row.expenseId}`, row.date);
     for (const row of ctx.debits) natural.set(`purchase:${row.id}`, row.date);
     const live = liveQuarterFrom(ctx, year, quarter);
-    const rows = model === "303" ? live.rows.filter(row => row.form !== "349") : rows349(ctx, live, year, quarter).filter(in349);
+    // A sale of an earlier filed period its 303 did not hold is that period's, not a document of this filing.
+    const rows = model === "303" ? live.rows.filter(row => row.form !== "349" && !row.late303) : rows349(ctx, live, year, quarter).filter(in349);
     const seen = new Set<string>();
     return rows.flatMap(row => {
       const key = rowKey({ kind: row.kind, id: row.form === "349" ? row.id.replace(/:349$/u, "") : row.id });
@@ -310,10 +311,13 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const result = ctx.filed.find(row => row.year === year && row.quarter === quarter)?.resultMinor ?? null;
       const unlisted = ownRows(ctx, year, quarter).filter(row => !f303.documents.has(rowKey(row)));
       // A provisional list holds what it lacks — but a correction made after the archive document's day is in its own period.
-      const outside = f303.provisional ? unlisted.filter(row => ctx.held.has(rowKey(row))) : unlisted;
+      // A recorded list: a sale it lacks is corrected by an autoliquidación of this period (review 5), the rest counts later.
+      const omitted = new Set(ctx.sales.filter(sale => sale.late303 && sale.late303.year === year && sale.late303.quarter === quarter).map(sale => `sale:${sale.id}`));
+      const outside = f303.provisional ? unlisted.filter(row => ctx.held.has(rowKey(row))) : unlisted.filter(row => !omitted.has(rowKey(row)));
+      const complementary = f303.provisional ? [] : unlisted.filter(row => omitted.has(rowKey(row)));
       const moved = f303.provisional ? unlisted.filter(row => !ctx.held.has(rowKey(row))) : [];
       view = applyFiledVat(live, { at: f303.record.at, view: f303.view as VatQuarterView, reason: f303.record.reason, filedResultMinor: result,
-        outside, recorded: !f303.derived && !f303.provisional,
+        outside, complementary, recorded: !f303.derived && !f303.provisional,
         ...f303.provisional ? { provisional: { documentOn: f303.record.filedOn ?? null, moved } } : {} });
     }
     const form349 = f349 ? f349.view as VatQuarterView["form349"] : live.form349;

@@ -15,6 +15,8 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   outside?: readonly VatRow[];
   /** A filing the owner recorded with its list, not a view fixed before. */
   recorded?: boolean;
+  /** Sales its list lacks (review 5): corrected by an autoliquidación of this period, never carried to the next 303. */
+  complementary?: readonly VatRow[];
   /** A provisional list (review 4 of the K1 audit): the declaration is in the archive (its document's day), the filing not
    *  recorded — what the list does not hold is held, counted nowhere until the owner records the filing. */
   provisional?: { documentOn: string | null;
@@ -25,6 +27,8 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   const now = new Map(live.rows.filter(of303).map(row => [`${row.kind}:${row.id}`, row]));
   const rows: NonNullable<VatQuarterView["afterFiling"]>["rows"] = [];
   const outside: typeof rows = (filed.outside ?? []).filter(of303).filter(row => !now.has(`${row.kind}:${row.id}`) && !before.has(`${row.kind}:${row.id}`))
+    .map(row => ({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: row.baseMinor, vatMinor: vatOf(row).toString() }));
+  const omitted: typeof rows = (filed.complementary ?? []).filter(of303).filter(row => !now.has(`${row.kind}:${row.id}`) && !before.has(`${row.kind}:${row.id}`))
     .map(row => ({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: row.baseMinor, vatMinor: vatOf(row).toString() }));
   for (const [key, row] of now) {
     const was = before.get(key);
@@ -39,6 +43,7 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   const total = (list: typeof rows, field: "baseMinor" | "vatMinor") => list.reduce((sum, row) => sum + BigInt(row[field]), 0n);
   // A recorded filing: what the list does not hold, then what changed in what it holds — each said for what it is.
   const recordedText = [
+    omitted.length ? `Не вошло в декларацию — ${omitted.length}, база ${euro(total(omitted, "baseMinor").toString())}, IVA ${euro(total(omitted, "vatMinor").toString())}: подаётся autoliquidación rectificativa (complementaria) за этот период (ст. 122 LGT) — в следующую 303 не переносится.` : "",
     outside.length ? `Не вошло в декларацию — ${outside.length}, база ${euro(total(outside, "baseMinor").toString())}, IVA ${euro(total(outside, "vatMinor").toString())}: учтено в периоде исправления.` : "",
     rows.length ? `Изменилось после подачи — ${rows.length}, база ${euro(total(rows, "baseMinor").toString())}, IVA ${euro(total(rows, "vatMinor").toString())}: в поданной форме прежние цифры; поправка следующим периодом или complementaria — решение владельца, Ledger ничего не применяет сам.` : "",
   ].filter(Boolean).join(" ");
@@ -56,7 +61,7 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
   const fixedRows = rows.length;
   const fixedBase = total(rows, "baseMinor");
   const fixedVat = total(rows, "vatMinor");
-  rows.push(...outside);
+  rows.push(...outside, ...omitted);
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const base = total(rows, "baseMinor");
   const vat = total(rows, "vatMinor");
