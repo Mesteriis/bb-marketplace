@@ -5,6 +5,7 @@
 // the owner's decision. A row of 349 alone is not 303's: 349 keeps its own filing.
 import type { VatQuarterView, VatRow } from "./contract.ts";
 import { dayText, euro, romanQuarter } from "./text.ts";
+import { carryUnknownIssue } from "./quarter.ts";
 
 const vatOf = (row: VatRow) => BigInt(row.kind === "sale" ? row.outputMinor : row.deductibleMinor);
 
@@ -98,7 +99,29 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
       ? `Подан до обновления Ledger: зафиксировано при обновлении ${day}, цифры подачи не внесены — внесите результат поданной формы.`
       : `Подан до обновления Ledger: состав зафиксирован при обновлении ${day} по данным на ту дату.`;
   const note = [head, difference, amendedText, changes].filter(Boolean).join(" ");
-  const issues = difference ? [...filed.view.issues, `${romanQuarter[filed.view.quarter - 1]} квартал ${filed.view.year}: ${difference}`] : filed.view.issues;
-  return { ...filed.view, issues, afterFiling: { filedAt: filed.at, basis: filed.reason, filedResultMinor: filed.filedResultMinor, rows,
+  const own = `${romanQuarter[filed.view.quarter - 1]} квартал ${filed.view.year}`;
+  const carried = carryAfterFiling(filed.view, live);
+  const issues = [...filed.view.issues.filter(issue => !(carried && issue === carryUnknownIssue)),
+    ...difference ? [`${own}: ${difference}`] : [], ...carried ? [`${own}: ${carried.issue}`] : []];
+  return { ...filed.view, ...carried ? { carry: { ...filed.view.carry, note: carried.note } } : {}, issues, afterFiling: { filedAt: filed.at, basis: filed.reason, filedResultMinor: filed.filedResultMinor, rows,
     baseMinor: base.toString(), vatMinor: vat.toString(), note, ...filed.provisional ? { unconfirmed: true as const } : {} } };
+}
+
+/**
+ * The carry of a filed quarter when the result of the 303 before it came, or changed, after its composition was fixed
+ * (review of slice A, finding 1): the filed figures stay, the note says what was fixed, what the entered result gives now
+ * and that the owner decides. `null` — nothing to say (the carry as fixed is what the result gives, or it is still unknown).
+ */
+function carryAfterFiling(fixed: VatQuarterView, live: VatQuarterView) {
+  const wasUnknown = fixed.issues.includes(carryUnknownIssue);
+  if (live.issues.includes(carryUnknownIssue) || (!wasUnknown && live.carry.inMinor === fixed.carry.inMinor)) return null;
+  const previous = fixed.quarter === 1 ? { year: fixed.year - 1, quarter: 4 } : { year: fixed.year, quarter: fixed.quarter - 1 };
+  const name = `${romanQuarter[previous.quarter - 1]} квартал ${previous.year}`;
+  const at = `${romanQuarter[previous.quarter - 1]} квартала ${previous.year}`;
+  return {
+    note: `В зафиксированном составе перенос ${euro(fixed.carry.inMinor)}: результат поданной 303 за ${name} ${wasUnknown ? "внесён" : "изменён"} после фиксации. `
+      + `По внесённому результату — ${euro(live.carry.inMinor)} (${live.carry.note}) В поданной форме — то, что в ней указано: сверьте; `
+      + "поправка следующим периодом или complementaria — решение владельца, Ledger ничего не применяет сам.",
+    issue: `перенос из ${at} в зафиксированном составе ${euro(fixed.carry.inMinor)}, по внесённому результату ${euro(live.carry.inMinor)} — сверьте с поданной формой.`,
+  };
 }
