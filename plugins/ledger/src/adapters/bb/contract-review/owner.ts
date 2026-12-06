@@ -73,7 +73,7 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
       assessment: latest && assessmentView(latest),
       versions: assessments.map(row => ({ id: row.id, version: row.version, createdAt: row.createdAt, fileName: contracts.fileName(row.fileId),
         notAccepted: row.notAccepted === true })),
-      runs: runs.map(runView), profile: profileOf(contractId), hidesNumbers: store.settings().maskNumbers,
+      runs: runs.map(runView), profile: profileOf(contractId),
       actions: { assess: !!file && !open && !fileDone && !(current && current.sha256 === file.sha256 && runner.isFailed(current)),
         again: !!file && !open && fileDone, retry: !!file && !open && !!current && current.sha256 === file.sha256 && runner.isFailed(current) },
     };

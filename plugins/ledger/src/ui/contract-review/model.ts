@@ -2,13 +2,10 @@
 import type { ContractReviewView, RunStatus } from "../../core/contract-review/contract.ts";
 
 export const disclaimer = "Оценка модели, не юридическое заключение. Решения принимает владелец; значимые договоры показывайте юристу.";
-/** What leaves Ledger, said before the first run, in the settings and in the spec — one phrase (decision of review 3). */
-export const modelSees = "Модель видит текст договора целиком: названия сторон, адреса, телефоны, номера документов. Ledger заменяет метками только банковские счета IBAN и адреса электронной почты.";
-/** The same when the owner turned the hiding off. */
-export const modelSeesAll = "Скрытие IBAN и почты выключено: модель видит текст договора целиком, включая банковские счета IBAN и адреса электронной почты.";
-/** The settings' switch while its draft differs from what is saved: the plate of the tab says the saved state. */
-export const afterSaving = (hides: boolean) => `После сохранения настроек: ${hides ? modelSees : modelSeesAll}`;
-export const limitations = "Ограничения: сканы без текстового слоя не читаются; PDF в две колонки не проверен; договор длиннее 120\u00a0000 знаков не оценивается; IBAN с опечаткой (неверные контрольные цифры или длина) не распознаётся и не скрывается.";
+/** What leaves Ledger — one phrase on the tab, in the settings and in the spec, whatever the switch (the owner's decision
+ * of 06.12.2026: requisites are open data; hiding IBAN and e-mail is an option, off by default). The switch shows its state. */
+export const modelSees = "Модель видит текст договора целиком, включая реквизиты. При желании Ledger может заменять метками банковские счета IBAN и адреса почты.";
+export const limitations = "Ограничения: сканы без текстового слоя не читаются; PDF в две колонки не проверен; договор длиннее 120\u00a0000 знаков не оценивается; при включённом скрытии IBAN с опечаткой (неверные контрольные цифры или длина) не распознаётся и остаётся в тексте.";
 
 export const statusLabels: Record<RunStatus, string> = {
   queued: "В очереди", assessing: "Идёт оценка", reviewing: "Проверяется", done: "Готово", failed: "Не удалось", expired: "Не удалось",

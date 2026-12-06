@@ -172,12 +172,13 @@ export const reviewSettings = z.strictObject({
   reviewModel: z.string().min(1).max(120),
   requestTtlMinutes: z.int().min(10).max(720),
   showThreads: z.boolean(),
-  /** «Скрывать IBAN и почту»: hide bank accounts IBAN and e-mail addresses; off — the text goes to the model as written. */
-  maskNumbers: z.boolean().default(true),
+  /** «Скрывать IBAN и почту»: hide bank accounts IBAN and e-mail addresses. Off by default — the owner's decision of
+   * 06.12.2026: the contract's requisites are open data, the text goes to the model as written. */
+  maskNumbers: z.boolean().default(false),
 });
 export type ReviewSettings = z.output<typeof reviewSettings>;
 export const defaultReviewSettings: ReviewSettings = { projectId: null, providerId: "claude-code", model: "claude-fable-5-2",
-  reviewModel: "claude-opus-5-5", requestTtlMinutes: 120, showThreads: false, maskNumbers: true };
+  reviewModel: "claude-opus-5-5", requestTtlMinutes: 120, showThreads: false, maskNumbers: false };
 
 export const discrepancy = z.strictObject({ topic: z.enum(["payment", "currency", "compensation", "irpf"]), contract: z.string(), ledger: z.string(),
   note: z.string() });
@@ -205,8 +206,6 @@ export const contractReviewView = z.strictObject({
   versions: z.strictObject({ id: z.uuidv4(), version: z.int().positive(), createdAt: at, fileName: z.string().nullable(), notAccepted: z.boolean() }).array(),
   runs: runView.array(),
   profile: reviewProfile,
-  /** The owner's setting «Скрывать IBAN и почту» now. */
-  hidesNumbers: z.boolean(),
   /** What the buttons may do now. */
   actions: z.strictObject({ assess: z.boolean(), again: z.boolean(), retry: z.boolean() }),
 });

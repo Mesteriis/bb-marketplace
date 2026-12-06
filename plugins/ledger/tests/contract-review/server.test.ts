@@ -13,10 +13,11 @@ import { leaked, projectId, reviewProfile, taskOf, until } from "./fixture.ts";
 const pdf = "application/pdf";
 const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+/** A configured profile with the hiding of IBAN and e-mail ON (the owner's opt-in): the masking path is tested here. */
 async function configured(t: Parameters<typeof reviewProfile>[0], options: Parameters<typeof reviewProfile>[1] = {}) {
   const profile = await reviewProfile(t, options);
   const { settings } = await profile.call("contractReview.settings");
-  await profile.call("contractReview.saveSettings", { ...settings, projectId });
+  await profile.call("contractReview.saveSettings", { ...settings, projectId, maskNumbers: true });
   return profile;
 }
 const said = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value);
@@ -328,4 +329,18 @@ test("проверка 2: пустая оценка не заменяет пре
   assert.match(shown.current.notes.join(" "), /Оценка не принята: пустой ответ \(ни одного условия, риска и пункта протокола\)/u);
   assert.equal(shown.assessment.version, 1);
   assert.equal(profile.spawned.length, 3);
+});
+
+test("решение владельца 06.12.2026: по умолчанию скрытие выключено — текст договора, включая IBAN и почту, уходит модели как есть", { timeout: 60_000 }, async t => {
+  const profile = await reviewProfile(t);
+  const { settings } = await profile.call("contractReview.settings");
+  assert.equal(settings.maskNumbers, false);
+  await profile.call("contractReview.saveSettings", { ...settings, projectId });
+  await profile.contract("c1");
+  await profile.attach("c1-v1", docxOf(servicesText), "a.docx", docx);
+  await profile.thread(1);
+  const task = taskOf(profile.spawned[0].args.prompt).contractText;
+  for (const value of ["ES91 2100 0418 4502 0005 1332", "contractor@example.com", "NIE X1234567L"]) assert.ok(task.includes(value), value);
+  assert.equal(/\[(?:IBAN|EMAIL)-\d+\]/u.test(task), false);
+  assert.equal((await view(profile, "c1")).current.unmasked, true);
 });

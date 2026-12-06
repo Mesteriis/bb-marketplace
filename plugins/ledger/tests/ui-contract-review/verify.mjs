@@ -19,7 +19,8 @@ const now = "2026-12-06T10:00:00Z";
 
 async function seed(profile) {
   const { settings } = await profile.call("contractReview.settings");
-  await profile.call("contractReview.saveSettings", { ...settings, projectId });
+  // Hiding IBAN and e-mail is off by default (the owner's decision of 06.12.2026); the stand turns it on to show the values put back.
+  await profile.call("contractReview.saveSettings", { ...settings, projectId, maskNumbers: true });
   await profile.call("registry.add", { kind: "business", id: "biz", name: "Учебное дело" });
   await profile.call("registry.add", { kind: "client", id: "cl", businessId: "biz", name: "Клиент оценки", legalName: "Northwind Example Labs LLC", taxKind: "non_eu_business" });
   let n = 0;
@@ -172,25 +173,26 @@ test("юридическая оценка: шесть состояний, стр
     await look(reference, review);
   }
   await (await tab("Д-сбой")).getByRole("button", { name: "Повторить", exact: true }).waitFor();
-  // Before the first run: what the model sees, word for word (review 3); the setting in the settings, on by default.
-  const sees = "Модель видит текст договора целиком: названия сторон, адреса, телефоны, номера документов. Ledger заменяет метками только банковские счета IBAN и адреса электронной почты.";
-  const seesAll = "Скрытие IBAN и почты выключено: модель видит текст договора целиком, включая банковские счета IBAN и адреса электронной почты.";
+  // Before the first run: what the model sees, word for word — one phrase whatever the switch, before and after saving.
+  const sees = "Модель видит текст договора целиком, включая реквизиты. При желании Ledger может заменять метками банковские счета IBAN и адреса почты.";
   const empty = await tab("Д-пусто");
-  await empty.getByLabel("Что видит модель").getByText(sees, { exact: true }).waitFor();
+  const plate = empty.getByLabel("Что видит модель");
+  await plate.getByText(sees, { exact: true }).waitFor();
   await empty.getByText("Настройки оценки договоров", { exact: true }).click();
-  const hide = empty.getByRole("checkbox", { name: "Скрывать IBAN и почту" });
+  const form = empty.getByRole("form", { name: "Настройки оценки договоров" });
+  const hide = form.getByRole("checkbox", { name: "Скрывать IBAN и почту" });
   await hide.waitFor();
   assert.equal(await hide.isChecked(), true);
-  await empty.getByRole("form", { name: "Настройки оценки договоров" }).getByText(sees, { exact: true }).waitFor();
+  await form.getByText(sees, { exact: true }).waitFor();
   await hide.uncheck();
-  // Until saved, the plate says the saved state and the switch says what saving will change: no contradiction (review 3).
-  const form = empty.getByRole("form", { name: "Настройки оценки договоров" });
-  await form.getByText(`После сохранения настроек: ${seesAll}`, { exact: true }).waitFor();
-  await empty.getByLabel("Что видит модель").getByText(sees, { exact: true }).waitFor();
+  await form.getByText(sees, { exact: true }).waitFor();
+  await plate.getByText(sees, { exact: true }).waitFor();
   await look("до-первого-запуска", empty);
   await form.getByRole("button", { name: "Сохранить настройки" }).click();
-  await empty.getByLabel("Что видит модель").getByText(seesAll, { exact: true }).waitFor();
-  await form.getByText(seesAll, { exact: true }).waitFor();
+  await form.getByText("Настройки оценки сохранены.", { exact: true }).waitFor();
+  await plate.getByText(sees, { exact: true }).waitFor();
+  await form.getByText(sees, { exact: true }).waitFor();
+  assert.equal(await hide.isChecked(), false);
   await look("скрытие-выключено", empty);
   assert.deepEqual(errors, []);
 });

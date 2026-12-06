@@ -12,7 +12,7 @@ import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
-import { afterSaving, disclaimer, limitations, modelSees, modelSeesAll, paragraphs, statusLabels, statusLine } from "./model.ts";
+import { disclaimer, limitations, modelSees, paragraphs, statusLabels, statusLine } from "./model.ts";
 import { ConfirmDialog } from "../kit/dialog.tsx";
 import { unconfirmedNote } from "../../core/contract-review/protocol.ts";
 import "./contract-review.css";
@@ -159,17 +159,15 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
 
 function SettingsForm({ port, onSaved }: { port: ContractReviewPort; onSaved(): void }) {
   const [state, setState] = useState<{ settings: ReviewSettings; projects: readonly { id: string; name: string }[] }>();
-  const [savedHides, setSavedHides] = useState<boolean>();
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string }>();
   useEffect(() => {
-    port.settings().then(loaded => { setState(loaded); setSavedHides(loaded.settings.maskNumbers); }, (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Настройки недоступны." }));
+    port.settings().then(setState, (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Настройки недоступны." }));
   }, [port]);
   if (!state) return message ? <Notice tone={message.tone}>{message.text}</Notice> : <p role="status">Загрузка настроек…</p>;
   const set = (patch: Partial<ReviewSettings>) => setState(current => current && { ...current, settings: { ...current.settings, ...patch } });
   return <form className="ledger-review-form" aria-label="Настройки оценки договоров" onSubmit={event => {
     event.preventDefault();
-    const saving = state.settings;
-    port.saveSettings(saving).then(() => { setSavedHides(saving.maskNumbers); setMessage({ tone: "info", text: "Настройки оценки сохранены." }); onSaved(); },
+    port.saveSettings(state.settings).then(() => { setMessage({ tone: "info", text: "Настройки оценки сохранены." }); onSaved(); },
       (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Настройки не сохранены." }));
   }}>
     <FieldGrid>
@@ -184,8 +182,7 @@ function SettingsForm({ port, onSaved }: { port: ContractReviewPort; onSaved(): 
     </FieldGrid>
     <label className="ledger-review-switch"><input type="checkbox" checked={state.settings.maskNumbers} onChange={event => set({ maskNumbers: event.target.checked })} />
       Скрывать IBAN и почту</label>
-    <p className="ledger-review-muted">{state.settings.maskNumbers === savedHides ? state.settings.maskNumbers ? modelSees : modelSeesAll
-      : afterSaving(state.settings.maskNumbers)}</p>
+    <p className="ledger-review-muted">{modelSees}</p>
     <label className="ledger-review-switch"><input type="checkbox" checked={state.settings.showThreads} onChange={event => set({ showThreads: event.target.checked })} />
       Показывать треды оценки в списке BB</label>
     <div className="ledger-review-actions"><Button rank="secondary" type="submit">Сохранить настройки</Button></div>
@@ -258,7 +255,7 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
       {value.file && <span className="ledger-review-muted">Файл: {value.file.name}{assessment ? ` · версия оценки ${assessment.version} от ${dayOf(assessment.createdAt)}` : ""}</span>}
     </div>}
     {message && <Notice tone={message.tone}>{message.text}</Notice>}
-    {!value.runs.length && <Notice label="Что видит модель">{value.hidesNumbers ? modelSees : modelSeesAll}</Notice>}
+    {!value.runs.length && <Notice label="Что видит модель">{modelSees}</Notice>}
     {value.versions.filter(row => !row.notAccepted).length > 1 && <Field label="Версия оценки">{control => <select {...control} value={assessment?.id ?? ""} disabled={busy}
       onChange={event => {
         const id = event.target.value;
@@ -280,7 +277,7 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
           <Field label="Контрагент">{control => <select {...control} name="counterpartyKind" defaultValue={value.profile.counterpartyKind}>
             {Object.entries(counterpartyLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>}</Field>
         </FieldGrid>
-        <p className="ledger-review-muted">{value.hidesNumbers ? modelSees : modelSeesAll} Кроме текста модели уходят только эта роль, вид контрагента и ваш статус autónomo в Испании.</p>
+        <p className="ledger-review-muted">{modelSees} Кроме текста модели уходят только эта роль, вид контрагента и ваш статус autónomo в Испании.</p>
         <div className="ledger-review-actions"><Button rank="secondary" type="submit" disabled={busy}>Сохранить контекст</Button></div>
       </form>
     </Disclosure>}
