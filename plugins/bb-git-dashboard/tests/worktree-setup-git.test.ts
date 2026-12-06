@@ -277,3 +277,18 @@ test("the target must be a linked worktree of the source, never the source itsel
     await assert.rejects(runSetup({source: f.source, target: stranger, setup: f.setup({commands: [{argv: ["node", "-e", "1"]}]}), env: f.env}), /INVALID_WORKTREE/);
   } finally { f.done(); }
 });
+
+test("a bare name that a PATH folder outside the worktree links into the worktree is not run", async () => {
+  const f = fixture();
+  try {
+    f.make();
+    const marker = join(f.base, "linked-ran");
+    const bin = join(f.base, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(f.target, "evil"), "#!/bin/sh\ntouch " + marker + "\n", {mode: 0o755});
+    symlinkSync(join(f.target, "evil"), join(bin, "evil"));
+    const report = await f.go(f.setup({commands: [{argv: ["evil"]}]}), {env: {...f.env, PATH: bin + ":" + node}});
+    assert.equal(report.commands[0]!.status, "rejected");
+    assert.equal(existsSync(marker), false);
+  } finally { f.done(); }
+});
