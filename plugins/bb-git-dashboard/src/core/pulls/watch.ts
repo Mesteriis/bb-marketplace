@@ -1,5 +1,8 @@
 // Ported from plugins/bb-github-pr-dashboard/prs.ts (MIT, © 2026 Muhammad Ahsan, revision 898660bc).
 // What changed since the last poll of one account's open PRs. No I/O.
+import { clip } from "../bidi.ts";
+import { format, type Language } from "../i18n/language.ts";
+import type { Pr } from "./model.ts";
 
 export interface Watched {
   id: string;
@@ -21,7 +24,7 @@ export interface WatchState {
 
 export interface Alert {
   id: string;
-  kind: "ci" | "comment" | "test";
+  kind: "ci" | "comment" | "test" | PeopleKind;
   repo: string;
   number: number;
   url: string;
@@ -75,6 +78,48 @@ export function diffWatch(
     }
   }
   return { alerts, next };
+}
+
+/** The kinds that come from the lists of the inbox tabs: you were asked to review or assigned, or a pull request of yours was merged or closed. */
+export const peopleKinds = ["review_requested", "assigned", "merged", "closed"] as const;
+export type PeopleKind = typeof peopleKinds[number];
+/** The inbox tab each kind is read from: the same list the tab shows, no other request. */
+export const peopleTab = {review_requested: "review", assigned: "assigned", merged: "merged", closed: "closed"} as const satisfies Record<PeopleKind, string>;
+/** Per kind, the pull requests seen on its list at the last round (their ids); a kind that was not read is absent. */
+export type PeopleState = Partial<Record<PeopleKind, string[]>>;
+/** The most pull requests remembered per kind: the lists are cut short by the forges anyway. */
+const KEPT = 200;
+const versionOf = (kind: PeopleKind, pr: Pr) => kind === "merged" ? pr.mergedAt ?? "" : kind === "closed" ? pr.closedAt ?? "" : pr.createdAt;
+
+/**
+ * Alerts for what appeared on the review, assigned, merged and closed lists since `prev`. A null `prev` (first round, or
+ * another login), and a kind `prev` does not have (not read before), only record a baseline. A kind that was not read this
+ * round (`rows` lacks it) keeps what it had, so a failing list neither alerts nor forgets. A pull request that leaves a list
+ * and comes back (asked to review again) alerts again; one still listed does not.
+ */
+export function diffPeople(prev: PeopleState | null, rows: Partial<Record<PeopleKind, Pr[]>>, now: string): {alerts: Alert[]; next: PeopleState} {
+  const next: PeopleState = {...(prev ?? {})};
+  const alerts: Alert[] = [];
+  for (const kind of peopleKinds) {
+    const list = rows[kind];
+    if (!list) continue;
+    const had = prev?.[kind];
+    const ids = list.map(pr => pr.id);
+    next[kind] = ids.slice(0, KEPT);
+    if (!had) continue;
+    for (const pr of list) {
+      if (had.includes(pr.id)) continue;
+      alerts.push({id: `${pr.id}:${kind}:${versionOf(kind, pr)}`, kind, repo: pr.repo, number: pr.number, url: pr.url, seen: false, at: now,
+        headline: alertHeadline({kind, repo: pr.repo, number: pr.number, headline: ""}, "en"), detail: clip(pr.title, 200)});
+    }
+  }
+  return {alerts, next};
+}
+
+/** An alert's headline in `language`: the four people kinds are written from the dictionary, the others keep the text they were stored with. */
+export function alertHeadline(alert: Pick<Alert, "kind" | "headline" | "repo" | "number">, language: Language): string {
+  if (!(peopleKinds as readonly string[]).includes(alert.kind)) return alert.headline;
+  return format(language, `al.${alert.kind as PeopleKind}`, {repo: clip(alert.repo, 120), number: alert.number});
 }
 
 /** One system notification for a whole check, so a busy poll does not send a burst. */

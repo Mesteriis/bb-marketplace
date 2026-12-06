@@ -1,6 +1,6 @@
 import { inboxTabs, type InboxPage, type InboxTab, type PullInbox } from "../../core/pulls/inbox.ts";
 import type { InboxPr } from "../../core/pulls/model.ts";
-import { diffWatch, type Alert, type WatchState } from "../../core/pulls/watch.ts";
+import { diffPeople, diffWatch, peopleKinds, peopleTab, type Alert, type PeopleKind, type PeopleState, type WatchState } from "../../core/pulls/watch.ts";
 import type { Account } from "../../core/providers.ts";
 import { azureInbox } from "./forges/inbox/azure.ts";
 import { giteaInbox } from "./forges/inbox/gitea.ts";
@@ -101,6 +101,39 @@ export async function watchRound(deps: Credentials & {kv: Kv; now(): string; key
       const previous = saved?.viewer === watched.viewer ? saved.state : null;
       const {alerts: fresh, next} = diffWatch(previous, watched.prs, deps.now(), {ci: settings.ci, comments: settings.comments});
       await deps.kv.set(key, {viewer: watched.viewer, state: next});
+      alerts.push(...fresh.map(alert => ({...alert, accountId: account.id})));
+    } catch { /* This account is retried next round; the others are not held up. */ }
+  }
+  return alerts;
+}
+
+/**
+ * One round of the people alerts (review requested, assigned, merged, closed) over every account, read from the same lists
+ * the inbox tabs show: one list read per kind. Each account keeps its own baseline, keyed by its username, so a first round,
+ * a new account or another login only records a baseline; a list that fails keeps its last state. Off: baselines are forgotten.
+ */
+export async function peopleRound(deps: Credentials & {kv: Kv; now(): string; keys?(): Promise<string[]>}, enabled: boolean): Promise<InboxAlert[]> {
+  const accounts = await deps.accounts();
+  const known = new Set(accounts.map(account => "inbox-people/" + account.id));
+  for (const key of await deps.keys?.().catch(() => [] as string[]) ?? []) {
+    if (key.startsWith("inbox-people/") && (!enabled || !known.has(key))) await deps.kv.delete(key);
+  }
+  if (!enabled) return [];
+  const alerts: InboxAlert[] = [];
+  for (const account of accounts) {
+    try {
+      const {token} = await deps.credential(account.id);
+      const inbox = (deps.inbox ?? inboxOf)(account, token);
+      const rows: Partial<Record<PeopleKind, Awaited<ReturnType<PullInbox["list"]>>["items"]>> = {};
+      for (const kind of peopleKinds) {
+        // One list failing leaves that kind out of this round; the others still count.
+        try { rows[kind] = (await inbox.list(peopleTab[kind])).items; } catch { /* kept as it was */ }
+      }
+      const key = "inbox-people/" + account.id;
+      const saved = await deps.kv.get<{user: string; state: PeopleState}>(key);
+      const previous = saved?.user === account.username ? saved.state : null;
+      const {alerts: fresh, next} = diffPeople(previous, rows, deps.now());
+      await deps.kv.set(key, {user: account.username, state: next});
       alerts.push(...fresh.map(alert => ({...alert, accountId: account.id})));
     } catch { /* This account is retried next round; the others are not held up. */ }
   }

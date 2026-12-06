@@ -24,6 +24,8 @@ import { interfaceHandlers } from "./src/adapters/bb/interface-rpc.ts";
 import { codeReviewHandlers } from "./src/adapters/bb/code-review-rpc.ts";
 import { codeReviewRunTools, codeReviewTools, namesRun, registerCodeReviewTools } from "./src/adapters/bb/code-review-tools.ts";
 import { inboxHandlers } from "./src/adapters/bb/inbox-rpc.ts";
+import { fetchWatchHandlers } from "./src/adapters/bb/fetch-watch-rpc.ts";
+import type { Language } from "./src/core/i18n/language.ts";
 import { setupForNewWorktree, setupHandlers, withSetup, worktreeSetupService } from "./src/adapters/bb/worktree-setup-service.ts";
 import { settingsHandlers, settingsRegistry } from "./src/adapters/bb/settings-rpc.ts";
 import { reviewHandlers } from "./src/adapters/bb/review-rpc.ts";
@@ -145,6 +147,7 @@ export default function plugin(bb: BbPluginApi) {
   const forge = forgeLinking(bb,linkKey,() => remote);
   const remote = remoteService(bb,loadCopy,saveCopy,forge.originMatches);
   const settingsWriters = settingsRegistry();
+  const interfaceLanguage: {language?: () => Promise<Language>} = {};
   const catalog = projectCatalog(bb, settingsWriters);
   const ci = ciHandlers(bb, {
     copy: linkedCopy,
@@ -231,10 +234,15 @@ export default function plugin(bb: BbPluginApi) {
     ...scaffolds,
     ...codeReview.handlers,
     ...historyHandlers(bb, linkedCopy),
-    ...interfaceHandlers(bb, settingsWriters),
+    ...interfaceHandlers(bb, settingsWriters, interfaceLanguage),
+    ...fetchWatchHandlers(bb, {
+      copies: async () => Promise.all((await Promise.all((await kv.list("copy/")).map(key => kv.get<Copy>(key)))).filter(copy => copy !== undefined).map(enrich)),
+      accounts: remote.accountList, rules: async () => ({root: (await catalog.rules()).root}),
+      language: async () => interfaceLanguage.language ? interfaceLanguage.language() : "en",
+    }, settingsWriters),
     ...settingsHandlers(settingsWriters),
     ...setupHandlers(worktreeSetup, linkedCopy, createdWorktree),
-    ...inboxHandlers(bb, {accounts: remote.accountList, credential: remote.credential}, settingsWriters),
+    ...inboxHandlers(bb, {accounts: remote.accountList, credential: remote.credential, language: async () => interfaceLanguage.language ? interfaceLanguage.language() : "en"}, settingsWriters),
     ...catalogHandlers(bb, {rules: catalog.rules, accounts: remote.accountList, repositories: remote.repositories, pulls: remote.pulls}),
     ...reviewHandlers(bb, {credential: remote.credential, mirror: codeReview.service}),
     checkConnection: (input,context) => clientOnly(context) ? remote.checkConnection(input) : denied(),

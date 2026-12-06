@@ -1,4 +1,4 @@
-import { readFile, realpath } from "node:fs/promises";
+import { access, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, sep } from "node:path";
 import { parseConfigRemotes, type LocalProject } from "../../core/catalog/catalog.ts";
@@ -50,7 +50,18 @@ async function inside(projectsRoot: string, root: string, signal?: AbortSignal) 
   return validateWorktree(real, signal);
 }
 
-export type CatalogGitAction = "status" | "fetch" | "pull";
+export type CatalogGitAction = "status" | "fetch" | "pull" | "autoFetch";
+
+/** Whether another Git command holds the copy's index right now (its lock file exists). */
+export async function indexBusy(project: string, signal?: AbortSignal): Promise<boolean> {
+  const lock = (await gitRunner(project, signal)(["rev-parse", "--git-path", "index.lock"])).text.replace(/\n$/, "");
+  return access(isAbsolute(lock) ? lock : join(project, lock)).then(() => true, () => false);
+}
+
+/** The one fetch every path uses: the configured origin's branches only, no tags or submodules; the working tree and local branches stay as they are. */
+export async function fetchOrigin(project: string, transport: Transport | undefined, signal?: AbortSignal, timeout = 2 * 60_000) {
+  await gitRunner(project, signal, transport)(["fetch", "--no-tags", "--no-recurse-submodules", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"], {timeout});
+}
 
 /**
  * Status, fetch or pull (fast-forward only) of one project of the catalog. Fetch reaches the origin over SSH with the
@@ -59,6 +70,8 @@ export type CatalogGitAction = "status" | "fetch" | "pull";
 export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: {username: string} | null, signal?: AbortSignal): Promise<GitResult> {
   const project = await inside(projectsRoot, root, signal);
   if (action === "status") return localGit(project, {kind: "status"}, signal);
+  // The background fetch leaves a copy alone while another Git command works on it.
+  if (action === "autoFetch" && await indexBusy(project, signal)) fail("INDEX_BUSY");
   const origin = await originUrl(project, signal);
   const remote = parseRemote(origin);
   const transport: Transport | null = !remote ? null : remote.transport === "ssh" ? {ssh: true}
@@ -66,7 +79,7 @@ export async function catalogGit(projectsRoot: string, root: string, action: Cat
   if (!transport) fail(remote ? "ACCOUNT_TRANSPORT_REQUIRED" : "NO_ORIGIN");
   if ("helper" in transport! && process.platform !== "darwin") fail("CREDENTIAL_HELPER_UNAVAILABLE");
   // The configured origin (its URL already checked by the copy's safe config), its branches only, no tags or submodules.
-  await gitRunner(project, signal, transport!)(["fetch", "--no-tags", "--no-recurse-submodules", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"], {timeout: 2 * 60_000});
+  await fetchOrigin(project, transport!, signal, action === "autoFetch" ? 90_000 : undefined);
   if (action === "pull") {
     const state = await localGit(project, {kind: "status"}, signal);
     // Only a branch that follows origin was brought up to date by this fetch: one following another remote is left as it is.

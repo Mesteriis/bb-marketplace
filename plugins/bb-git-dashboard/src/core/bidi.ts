@@ -21,3 +21,6 @@ const QUOTE_MARKS = /["“”„‟«»`]/g;
  */
 export const visibleControls = (text: string) =>
   text.replace(HIDDEN, char => "U+" + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")).replace(QUOTE_MARKS, "");
+
+/** `text` with control and direction characters shown as code points (see `visibleControls`), cut to `length` characters. */
+export const clip = (text: string, length: number) => Array.from(visibleControls(text)).slice(0, length).join("");
