@@ -61,7 +61,7 @@ export async function fileBlame(context: FileContext, input: {path: string; revi
   if (blob.text.slice(0, 8000).includes("\0")) fail("BLAME_BINARY");
   const count = blob.text.split("\n").length - (blob.text.endsWith("\n") || blob.text === "" ? 1 : 0);
   if (count > blameLimits.lines) fail("BLAME_TOO_LARGE");
-  const blame = await git(["-c", "blame.ignoreRevsFile=", "blame", "--porcelain", "--no-textconv", commit, "--", path],
+  const blame = await git(["-c", "blame.ignoreRevsFile=", "-c", "core.quotePath=false", "blame", "--porcelain", "--no-textconv", commit, "--", path],
     {limit: fileReadLimits.blame, timeout: 60_000}).catch(error =>
     error instanceof Error && error.message === "GIT_OUTPUT_LIMIT" ? fail("BLAME_TOO_LARGE") : Promise.reject(error));
   return {path, revision: commit, ...parseBlame(blame.text)};
