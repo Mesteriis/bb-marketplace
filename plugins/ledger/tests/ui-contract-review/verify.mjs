@@ -54,6 +54,7 @@ async function seed(profile) {
   await contract("going", "Д-идёт");
   await attach("going", docxOf(leaseText.replace("900 euros", "950 euros")), "going.docx");
   await profile.thread(++n);
+  await contract("empty", "Д-пусто");
   await contract("queued", "Д-очередь");
   await attach("queued", docxOf(leaseText.replace("900 euros", "990 euros")), "queued.docx");
   await waitStatus(profile, "queued", "queued");
@@ -171,5 +172,17 @@ test("юридическая оценка: шесть состояний, стр
     await look(reference, review);
   }
   await (await tab("Д-сбой")).getByRole("button", { name: "Повторить", exact: true }).waitFor();
+  // Before the first run: what the model sees, word for word (review 2); the setting in the settings, on by default.
+  const sees = "Модель видит текст договора целиком, с названиями сторон, адресами, телефонами и номерами паспортов. Ledger заменяет метками только то, что распознаёт точно: IBAN, номера карт, NIF/NIE/DNI/CIF, ИНН, СНИЛС и адреса почты.";
+  const empty = await tab("Д-пусто");
+  await empty.getByLabel("Что видит модель").getByText(sees, { exact: true }).waitFor();
+  await empty.getByText("Настройки оценки договоров", { exact: true }).click();
+  const hide = empty.getByRole("checkbox", { name: "Скрывать распознанные номера" });
+  await hide.waitFor();
+  assert.equal(await hide.isChecked(), true);
+  await empty.getByRole("form", { name: "Настройки оценки договоров" }).getByText(sees, { exact: true }).waitFor();
+  await hide.uncheck();
+  await empty.getByText(/^Скрытие номеров выключено: модель видит текст договора как есть/u).waitFor();
+  await look("до-первого-запуска", empty);
   assert.deepEqual(errors, []);
 });
