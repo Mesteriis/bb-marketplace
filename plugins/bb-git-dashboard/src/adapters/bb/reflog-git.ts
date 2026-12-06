@@ -5,7 +5,7 @@ import { visibleControls } from "../../core/bidi.ts";
 import { CodedError } from "../../core/workspace.ts";
 import type { GitRun } from "./git-process.ts";
 import { sequenceActive } from "./merge-git.ts";
-import { assertNoSubmodules, assertNothingInTheWay, commitOf, runReset } from "./reset-git.ts";
+import { assertKeepSafe, commitOf, runReset } from "./reset-git.ts";
 
 export type ReflogAction = Extract<GitAction, {kind: "reflog" | "reflogUndo"}>;
 type Worktree = {path: string; branch?: string | undefined};
@@ -69,9 +69,13 @@ async function switchBack(context: Context, from: string, previous: string): Pro
   if (branch) {
     const held = (await context.branches()).find(tree => tree.branch === from && tree.path !== root);
     if (held) return {root, worktrees: [held], text: "BRANCH_OCCUPIED"};
+    // `git switch` overwrites an ignored file or removes a submodule's directory where the branch has something else: refused first,
+    // as for a reset to that commit.
+    await assertKeepSafe(git, root, await commitOf(git, "refs/heads/" + from));
     await git(["switch", "--no-guess", "--", from]);
   } else if (/^[a-f0-9]{7,64}$/.test(from)) {
     const hash = await commitOf(git, from);
+    await assertKeepSafe(git, root, hash);
     await git(["switch", "--detach", hash]);
   } else {
     // Not a branch (a tag, or another name that is a commit): it cannot be returned to as one. Otherwise the branch was deleted.
@@ -104,7 +108,7 @@ export async function reflogGit(context: Context, action: ReflogAction): Promise
   if (!plan.undoable) throw new CodedError("UNDO_REFUSED", undoReasonText[plan.reason]);
   if (plan.how === "switch") return switchBack(context, plan.switchTo!, state.head);
   const target = await commitOf(git, plan.target!);
-  if (plan.how === "keep") { await assertNoSubmodules(git, target); await assertNothingInTheWay(git, root, target); }
+  if (plan.how === "keep") await assertKeepSafe(git, root, target);
   await runReset(git, target, plan.how);
   return {...await context.status(), moved: {previous: state.head, target, how: plan.how}};
 }

@@ -10,8 +10,9 @@
 // content, with other content, with another kind (file, link, submodule) or with only the execute bit changed: the holes of
 // earlier rounds were all in paths that are the same in HEAD and the target. A failure prints the seed and the whole scenario.
 //
-// `RESET_FUZZ_CASES` and `RESET_FUZZ_SEED` change the size and the start. The committed default is a small fixed set (about
-// 30 cases) plus REGRESSION_SEEDS, the seeds that found a hole or killed a mutant of the check: those always run. A generator that
+// `RESET_FUZZ_CASES` and `RESET_FUZZ_SEED` change the size and the start. The committed default is 28 cases from a fixed seed plus
+// REGRESSION_SEEDS, the seeds that found a hole or killed a mutant of the check (six of them lie inside the range of the fixed seed,
+// so 33 different seeds run, and about one in three of them also makes an undo case). A generator that
 // cannot build a layout cannot find its hole: when a hole is found by hand, add the layout here.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -25,8 +26,10 @@ process.env.GIT_CONFIG_GLOBAL = "/dev/null";
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 const CASES = Number(process.env.RESET_FUZZ_CASES ?? 28);
 const SEED = Number(process.env.RESET_FUZZ_SEED ?? 20261205);
+/** The share of seeds that also make an undo case. */
+const UNDO_SHARE = 0.3;
 /** Seeds that found a hole (by hand or through a mutant of the check) and always run. */
-const REGRESSION_SEEDS: number[] = [20261216, 20261220, 20261230, 20261247, 20261254, 20261257, 20261260];
+const REGRESSION_SEEDS: number[] = [20261211, 20261216, 20261218, 20261220, 20261223, 20261230, 20261247, 20261254, 20261257, 20261260, 20261277];
 
 /** A small seeded generator (mulberry32): the same seed gives the same scenario on every machine. */
 function generator(seed: number) {
@@ -143,9 +146,9 @@ function snapshot(root: string): Map<string, Seen> {
 }
 const same = (a: Map<string, Seen>, b: Map<string, Seen>) => a.size === b.size && [...a].every(([path, entry]) => { const other = b.get(path); return other?.kind === entry.kind && other.data === entry.data; });
 
-type Scenario = { seed: number; head: Tree; target: Tree; ops: string[]; mode: "hard" | "keep" };
+type Scenario = { seed: number; head: Tree; target: Tree; ops: string[]; mode: "hard" | "keep"; /** The step an undo case undoes. */ undo?: "switch" | "merge" | "reset" };
 
-function operate(root: string, outside: string, random: Random, scenario: Scenario) {
+function operate(root: string, outside: string, random: Random, scenario: Scenario, most = 6) {
   const names = [...new Set([...POOL, ...scenario.head.keys(), ...scenario.target.keys(), ...[...scenario.head.keys(), ...scenario.target.keys()].flatMap(parents)])];
   const tracked = () => run(root, "ls-files", "-z").split("\0").filter(Boolean);
   const attempt = (description: string, action: () => void) => { try { action(); scenario.ops.push(description); } catch { /* an operation that does not fit this layout is skipped */ } };
@@ -159,7 +162,7 @@ function operate(root: string, outside: string, random: Random, scenario: Scenar
   const ordinary = (path: string, files: string[]) => { if (!files.includes(path) || lstatSync(join(root, path)).isSymbolicLink() || !lstatSync(join(root, path)).isFile()) throw new Error("not a tracked file"); };
   // Paths that are the same in HEAD and the target: where `git diff HEAD target` says nothing, and the old holes were.
   const shared = [...scenario.head].filter(([path, node]) => JSON.stringify(scenario.target.get(path)) === JSON.stringify(node)).map(([path]) => path);
-  const count = random.int(6);
+  const count = random.int(most);
   for (let step = 0; step < count; step++) {
     const path = random.chance(0.05) ? "sm" : random.pick(names);
     const files = tracked();
@@ -217,11 +220,10 @@ function operate(root: string, outside: string, random: Random, scenario: Scenar
   }
 }
 
-/** Builds the layout, resets, and returns what went wrong (an empty list when nothing did). */
-async function runCase(seed: number, parent: string): Promise<{ problems: string[]; scenario: Scenario; outcome: string }> {
-  const random = generator(seed);
-  const root = join(parent, "w" + seed);
-  const outside = join(parent, "outside" + seed);
+/** The repository of a case: two commits (`main`, `target`), the working copy at `main`, clean. The random stream is the caller's, drawn in this order. */
+function layout(seed: number, parent: string, name: string, random: Random) {
+  const root = join(parent, name + seed);
+  const outside = join(parent, "outside-" + name + seed);
   mkdirSync(outside);
   writeFileSync(join(outside, "keep.txt"), "outside");
   run(parent, "init", "-q", "-b", "main", root);
@@ -235,16 +237,103 @@ async function runCase(seed: number, parent: string): Promise<{ problems: string
   run(root, "read-tree", "main");
   for (const [path, node] of scenario.head) put(root, path, node);
   try { run(root, "update-index", "-q", "--refresh"); } catch { /* a submodule that is not at its pointer is not clean: fine */ }
-  operate(root, outside, random, scenario);
+  return { root, outside, scenario, headCommit, target };
+}
 
-  const { localGit } = await import("../src/adapters/bb/local-git.ts");
+/** What the working copy held that must not be lost: untracked and ignored files, and untracked empty directories. */
+function precious(root: string) {
   const before = snapshot(root);
-  const indexBefore = run(root, "ls-files", "-s", "-z");
   const indexPaths = new Set(run(root, "ls-files", "-z").split("\0").filter(Boolean));
-  const skipped = new Set(run(root, "ls-files", "-v", "-z").split("\0").filter(record => record[0] === "S" || record[0] === "s").map(record => record.slice(2)));
   const untracked = [...before].filter(([path, entry]) => entry.kind !== "dir" && !indexPaths.has(path));
   const emptyDirs = [...before].filter(([path, entry]) => entry.kind === "dir" && !indexPaths.has(path)
     && ![...before.keys()].some(other => other.startsWith(path + "/")) && ![...indexPaths].some(other => other.startsWith(path + "/")));
+  return { before, indexPaths, untracked, emptyDirs };
+}
+function lost(problems: string[], root: string, held: ReturnType<typeof precious>) {
+  const after = snapshot(root);
+  for (const [path, entry] of held.untracked) {
+    const now = after.get(path);
+    if (!now) problems.push("LOST untracked or ignored " + entry.kind + " " + path);
+    else if (now.kind !== entry.kind || now.data !== entry.data) problems.push("CHANGED untracked or ignored " + path);
+  }
+  for (const [path] of held.emptyDirs) if (after.get(path)?.kind !== "dir") problems.push("LOST untracked empty directory " + path);
+  return after;
+}
+
+/**
+ * A reflog undo case: HEAD is moved by a switch, a fast-forward merge or a hard reset to the target (the working copy is clean, so
+ * Git does it), the same random things are done to the working copy, and the undo of that step is asked for. Same invariant.
+ */
+async function runUndoCase(seed: number, parent: string): Promise<{ problems: string[]; scenario: Scenario; outcome: string }> {
+  const random = generator(seed + 7_000_000);
+  const { root, outside, scenario, headCommit } = layout(seed, parent, "u", random);
+  const kind = random.pick(["switch", "merge", "reset"] as const);
+  scenario.undo = kind;
+  try {
+    if (kind === "switch") run(root, "switch", "-q", "target");
+    else if (kind === "merge") run(root, "merge", "-q", "--ff-only", "target");
+    else run(root, "reset", "-q", "--hard", "target");
+  } catch { return { problems: [], scenario, outcome: "undo: the step itself was refused by Git" }; }
+  // Fewer things than in a reset case: a switch is refused for any change at all, and the case should go through often enough to count.
+  if (random.chance(kind === "switch" ? 0.7 : 0.4)) operateQuietly(root, random, scenario); else operate(root, outside, random, scenario, 3);
+  const { localGit } = await import("../src/adapters/bb/local-git.ts");
+  const held = precious(root);
+  const indexBefore = run(root, "ls-files", "-s", "-z");
+  const now = run(root, "rev-parse", "HEAD");
+  const problems: string[] = [];
+  // Half of the merge cases ask the older undo (back to ORIG_HEAD) instead of the reflog's.
+  const older = kind === "merge" && random.chance(0.5);
+  const top = older ? { id: "", undoable: true, reason: undefined } : (await localGit(root, { kind: "reflog" }).catch((error: Error) => { problems.push("the reflog failed: " + error.message); return null; }))?.reflog?.entries[0];
+  if (!top) return { problems, scenario, outcome: "undo: no reflog" };
+  if (!top.undoable) return { problems, scenario, outcome: "undo: not undoable (" + top.reason + ")" };
+  let refused: string | null = null;
+  try { await localGit(root, older ? { kind: "undo", to: headCommit, expected: now } : { kind: "reflogUndo", entry: top.id, expected: now }); } catch (error) { refused = (error as Error).message; }
+  const after = snapshot(root);
+  if (refused !== null) {
+    if (!["UNTRACKED_IN_THE_WAY", "RESET_BLOCKED", "UNDO_REFUSED", ...(older ? ["GIT_REJECTED", "GIT_SEQUENCE_ACTIVE"] : [])].includes(refused)) problems.push("refused with an unexpected code: " + refused);
+    if (!same(held.before, after)) problems.push("a refused undo changed the working copy");
+    if (run(root, "rev-parse", "HEAD") !== now) problems.push("a refused undo moved HEAD");
+    if (run(root, "ls-files", "-s", "-z") !== indexBefore) problems.push("a refused undo changed the index");
+    return { problems, scenario, outcome: "undo " + (older ? "merge (older action)" : kind) + ": refused " + refused };
+  }
+  lost(problems, root, held);
+  if (run(root, "rev-parse", "HEAD") !== headCommit) problems.push("HEAD is not where it was before the step");
+  return { problems, scenario, outcome: "undo " + (older ? "merge (older action)" : kind) + ": went through" };
+}
+
+/**
+ * Things that leave `git status` clean (an ignored file or directory, an empty directory, work inside a submodule), so that an undo of a
+ * switch, which Git's own care and the plugin's `dirty` refusal otherwise stop at the first change, is still asked for.
+ */
+function operateQuietly(root: string, random: Random, scenario: Scenario) {
+  const names = [...new Set([...POOL, ...scenario.head.keys(), ...scenario.target.keys()])];
+  const tracked = new Set(run(root, "ls-files", "-z").split("\0").filter(Boolean));
+  // The paths the undo brings back: tracked at `main`, not in the tree the working copy is at now.
+  const coming = [...scenario.head.keys()].filter(path => !scenario.target.has(path));
+  for (let step = random.int(4) + 1; step > 0; step--) {
+    const path = coming.length && random.chance(0.6) ? random.pick(coming) : random.pick(names), tag = String(random.int(100000));
+    try {
+      if (lstatOrNull(join(root, path)) || tracked.has(path)) continue;
+      const kind = random.int(4);
+      if (kind === 0) { appendFileSync(join(root, ".git", "info", "exclude"), "/" + path + "\n"); put(root, path, { kind: "file", data: "ignored:" + tag, exec: false }); scenario.ops.push("ignored file " + path); }
+      else if (kind === 1) { appendFileSync(join(root, ".git", "info", "exclude"), "/" + path + "/\n"); put(root, path + "/cache.bin", { kind: "file", data: "ignored:" + tag, exec: false }); scenario.ops.push("ignored directory " + path); }
+      else if (kind === 2) { mkdirSync(join(root, path), { recursive: true }); scenario.ops.push("empty directory " + path); }
+      else if (lstatOrNull(join(root, "sm", ".git"))) { writeFileSync(join(root, "sm", "work.txt"), "work:" + tag); scenario.ops.push("work inside the submodule"); }
+    } catch { /* does not fit this layout */ }
+  }
+}
+
+/** Builds the layout, resets, and returns what went wrong (an empty list when nothing did). */
+async function runCase(seed: number, parent: string): Promise<{ problems: string[]; scenario: Scenario; outcome: string }> {
+  const random = generator(seed);
+  const { root, outside, scenario, headCommit, target } = layout(seed, parent, "w", random);
+  operate(root, outside, random, scenario);
+
+  const { localGit } = await import("../src/adapters/bb/local-git.ts");
+  const held = precious(root);
+  const { before, indexPaths } = held;
+  const indexBefore = run(root, "ls-files", "-s", "-z");
+  const skipped = new Set(run(root, "ls-files", "-v", "-z").split("\0").filter(record => record[0] === "S" || record[0] === "s").map(record => record.slice(2)));
   const problems: string[] = [];
   let outcome = "went through";
   const preview = await localGit(root, { kind: "resetPreview", target, mode: scenario.mode }).catch((error: Error) => { problems.push("the preview failed: " + error.message); return null; });
@@ -262,12 +351,7 @@ async function runCase(seed: number, parent: string): Promise<{ problems: string
     if (run(root, "ls-files", "-s", "-z") !== indexBefore) problems.push("a refused reset changed the index");
     return { problems, scenario, outcome };
   }
-  for (const [path, entry] of untracked) {
-    const now = after.get(path);
-    if (!now) problems.push("LOST untracked or ignored " + entry.kind + " " + path);
-    else if (now.kind !== entry.kind || now.data !== entry.data) problems.push("CHANGED untracked or ignored " + path);
-  }
-  for (const [path] of emptyDirs) if (after.get(path)?.kind !== "dir") problems.push("LOST untracked empty directory " + path);
+  lost(problems, root, held);
   if (run(root, "rev-parse", "HEAD") !== target) problems.push("HEAD is not the target");
   if (scenario.mode === "hard") {
     for (const [path, node] of scenario.target) {
@@ -293,14 +377,18 @@ test("a reset that goes through never loses an untracked or ignored file; a refu
   const seeds = [...new Set([...REGRESSION_SEEDS, ...Array.from({ length: CASES }, (_, index) => SEED + index)])];
   try {
     for (const seed of seeds) {
-      const { problems, scenario, outcome } = await runCase(seed, parent);
-      outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
-      if (problems.length) failures.push("seed " + seed + " (" + scenario.mode + ")\n  head:   " + describe(scenario.head) + "\n  target: " + describe(scenario.target)
-        + "\n  then:   " + (scenario.ops.join("; ") || "(nothing)") + "\n  " + problems.join("\n  "));
-      rmSync(join(parent, "w" + seed), { recursive: true, force: true });
+      // Every seed makes a reset case; about one in three also an undo case (its own random stream, so a seed's reset case never changes).
+      const cases = [() => runCase(seed, parent), ...(generator(seed ^ 0x9e3779b9).chance(UNDO_SHARE) ? [() => runUndoCase(seed, parent)] : [])];
+      for (const make of cases) {
+        const { problems, scenario, outcome } = await make();
+        outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1);
+        if (problems.length) failures.push("seed " + seed + " (" + (scenario.undo ? "undo of a " + scenario.undo : scenario.mode) + ")\n  head:   " + describe(scenario.head) + "\n  target: " + describe(scenario.target)
+          + "\n  then:   " + (scenario.ops.join("; ") || "(nothing)") + "\n  " + problems.join("\n  "));
+      }
+      for (const name of ["w", "u"]) rmSync(join(parent, name + seed), { recursive: true, force: true });
     }
   } finally { rmSync(parent, { recursive: true, force: true }); }
   const seconds = Math.round((performance.now() - started) / 100) / 10;
-  console.log("reset invariant: " + seeds.length + " cases (" + REGRESSION_SEEDS.length + " regression seeds, " + CASES + " from seed " + SEED + ") in " + seconds + " s; " + [...outcomes].map(([name, value]) => value + " " + name).join(", "));
+  console.log("reset invariant: " + seeds.length + " seeds (" + REGRESSION_SEEDS.length + " regression seeds, " + CASES + " from seed " + SEED + ") in " + seconds + " s; " + [...outcomes].map(([name, value]) => value + " " + name).join(", "));
   assert.equal(failures.length, 0, failures.length + " of " + seeds.length + " cases broke the invariant (RESET_FUZZ_SEED replays):\n" + failures.slice(0, 8).join("\n"));
 });

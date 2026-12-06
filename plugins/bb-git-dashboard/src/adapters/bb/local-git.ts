@@ -12,7 +12,7 @@ import { branchFormat } from "../../core/merge/branches.ts";
 import { describeFindings } from "../../core/commit-check.ts";
 import { CodedError } from "../../core/workspace.ts";
 import { commitCheck, emptyTree } from "./commit-check-git.ts";
-import { resetGit, type ResetAction } from "./reset-git.ts";
+import { assertKeepSafe, resetGit, type ResetAction } from "./reset-git.ts";
 import { reflogGit, type ReflogAction } from "./reflog-git.ts";
 import { pullDefaultsGit } from "./pull-defaults-git.ts";
 
@@ -344,7 +344,7 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
   if (root !== path) gitError("INVALID_WORKTREE");
   const git = gitRunner(root, signal);
   if (mergeKinds.has(action.kind)) {
-    return mergeGit({git, root, status: () => status(git, root), filePath: file => filePath(root, file)}, action as MergeAction);
+    return mergeGit({git, root, status: () => status(git, root), filePath: file => filePath(root, file), guard: target => assertKeepSafe(git, root, target)}, action as MergeAction);
   }
   if (stashKinds.has(action.kind)) return stashGit({git, root, status: () => status(git, root)}, action as StashAction);
   if (branchKinds.has(action.kind)) return branchGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),

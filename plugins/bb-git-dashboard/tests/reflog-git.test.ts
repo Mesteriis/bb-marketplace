@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -420,3 +420,106 @@ for (const variant of ["an untracked file", "an edit of a tracked file"] as cons
     assert.equal(existsSync(join(root, "sm", ".git")), true);
   });
 }
+
+/** A branch `f` that has no tracked `path` (the ignore rule is committed there), the working copy left on `f`; main tracks `path` as a file. */
+function branchWithout(path: string, ignore: string) {
+  commitOn(path, "v\n", "main tracks " + path);
+  git("switch", "-qc", "f");
+  git("rm", "-q", path);
+  writeFileSync(join(root, ".gitignore"), ignore + "\n");
+  git("add", "-A");
+  git("commit", "-qm", "f does not track " + path);
+  git("switch", "-q", "main");
+  git("switch", "-q", "f");
+}
+const refusedUndo = async (pattern: RegExp) => {
+  const { localGit } = await service();
+  const top = (await reflog()).entries[0]!;
+  assert.deepEqual({ kind: top.kind, how: top.how, undoable: top.undoable }, { kind: "switch", how: "switch", undoable: true });
+  await assert.rejects(localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() }), pattern);
+  assert.equal(git("branch", "--show-current"), "f");
+};
+
+test("an undo of a switch is refused where the branch it goes back to would overwrite an ignored file", async () => {
+  branchWithout("cfg.local", "cfg.local");
+  writeFileSync(join(root, "cfg.local"), "SECRET\n");
+  await refusedUndo(/UNTRACKED_IN_THE_WAY/);
+  assert.equal(read("cfg.local"), "SECRET\n");
+});
+
+test("an undo of a switch is refused where an ignored directory stands in place of a file of the branch it goes back to", async () => {
+  branchWithout("build", "build/");
+  mkdirSync(join(root, "build"));
+  writeFileSync(join(root, "build", "cache.bin"), "cache\n");
+  await refusedUndo(/UNTRACKED_IN_THE_WAY/);
+  assert.equal(read("build/cache.bin"), "cache\n");
+});
+
+test("an undo of a switch is refused where a submodule would be replaced by a file of the branch it goes back to", async () => {
+  commitOn("sm", "a file\n", "A file named sm");
+  const pointer = run(root, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "pointer");
+  git("switch", "-qc", "f");
+  git("rm", "-q", "sm");
+  git("update-index", "--add", "--cacheinfo", "160000," + pointer + ",sm");
+  git("commit", "-qm", "sm becomes a submodule");
+  git("switch", "-q", "main");
+  git("switch", "-q", "f");
+  execFileSync("git", ["init", "-q", join(root, "sm")]);
+  writeFileSync(join(root, "sm", "work.txt"), "work\n");
+  await refusedUndo(/RESET_BLOCKED/);
+  assert.equal(read("sm/work.txt"), "work\n");
+  assert.equal(existsSync(join(root, "sm", ".git")), true);
+});
+
+test("an undo of a switch with nothing in the way still goes through, over an ignored file of another name", async () => {
+  branchWithout("cfg.local", "cfg.local\nother.log");
+  writeFileSync(join(root, "other.log"), "log\n");
+  const { localGit } = await service();
+  const top = (await reflog()).entries[0]!;
+  await localGit(root, { kind: "reflogUndo", entry: top.id, expected: head() });
+  assert.equal(git("branch", "--show-current"), "main");
+  assert.equal(read("other.log"), "log\n");
+  assert.equal(read("cfg.local"), "v\n");
+});
+
+/** The merge `main` ← `topic` that is a fast-forward and turns the file `sm` into a submodule, with work in the new directory. */
+function mergeIntoSubmodule() {
+  commitOn("sm", "a file\n", "A file named sm");
+  const before = head();
+  const pointer = run(root, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "pointer");
+  git("switch", "-qc", "topic");
+  git("rm", "-q", "sm");
+  git("update-index", "--add", "--cacheinfo", "160000," + pointer + ",sm");
+  git("commit", "-qm", "sm becomes a submodule");
+  git("switch", "-q", "main");
+  git("merge", "-q", "--ff-only", "topic");
+  execFileSync("git", ["init", "-q", join(root, "sm")]);
+  writeFileSync(join(root, "sm", "work.txt"), "work\n");
+  return { before, merged: head() };
+}
+
+test("the older undo of a finished merge is refused where it would remove a submodule's work", async () => {
+  const { localGit } = await service();
+  const { before, merged } = mergeIntoSubmodule();
+  await assert.rejects(localGit(root, { kind: "undo", to: before, expected: merged }), /RESET_BLOCKED/);
+  assert.equal(head(), merged);
+  assert.equal(read("sm/work.txt"), "work\n");
+  assert.equal(existsSync(join(root, "sm", ".git")), true);
+});
+
+test("the older undo is refused over an ignored file where the merged branch brought a tracked one, and goes through when nothing is in the way", async () => {
+  const { localGit } = await service();
+  git("switch", "-qc", "topic");
+  commitOn("added.txt", "from topic\n", "Topic adds a file");
+  git("switch", "-q", "main");
+  const before = head();
+  git("merge", "-q", "--ff-only", "topic");
+  const merged = head();
+  // Going back removes `added.txt`; an ignored file elsewhere is not in the way.
+  writeFileSync(join(root, ".git", "info", "exclude"), "other.log\n");
+  writeFileSync(join(root, "other.log"), "log\n");
+  await localGit(root, { kind: "undo", to: before, expected: merged });
+  assert.equal(head(), before);
+  assert.equal(read("other.log"), "log\n");
+  assert.equal(existsSync(join(root, "added.txt")), false);
+});

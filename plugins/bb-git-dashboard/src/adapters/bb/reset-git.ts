@@ -282,6 +282,15 @@ export function refuseInTheWay(files: string[]) {
   if (files.length) throw new CodedError("UNTRACKED_IN_THE_WAY", "In the way: " + files.slice(0, 20).map(file => visibleControls(file)).join(", ") + (files.length > 20 ? " and " + (files.length - 20) + " more" : ""));
 }
 
+/**
+ * The refusals of a step that moves HEAD to `target` and rewrites the working copy without Git's own care for ignored files and
+ * submodules (`reset --keep`, `git switch`): a submodule that differs, and anything untracked or ignored in the way.
+ */
+export async function assertKeepSafe(git: GitRun, root: string, target: string) {
+  await assertNoSubmodules(git, target);
+  await assertNothingInTheWay(git, root, target);
+}
+
 /** Refuses while something untracked or ignored sits where the reset would write. */
 export async function assertNothingInTheWay(git: GitRun, root: string, target: string) {
   refuseInTheWay(await inTheWayOf(git, root, target));

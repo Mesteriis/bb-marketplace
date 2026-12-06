@@ -12,7 +12,9 @@ type Sequence = NonNullable<GitResult["sequence"]>;
 type Conflict = Sequence["conflicts"][number];
 export type MergeAction = Extract<GitAction, {kind: "sequence" | "mergePreview" | "conflict" | "merge" | "rebase" | "abort" | "continue" | "skip" | "resolve" | "take" | "undo"}>;
 /** What the merge work needs of the worktree: its Git, its root, a status read, and a checked literal path. */
-type Context = {git: GitRun; root: string; status(): Promise<GitResult>; filePath(path: string): Promise<string>};
+type Context = {git: GitRun; root: string; status(): Promise<GitResult>; filePath(path: string): Promise<string>;
+  /** Refuses (throws) a step back to this commit that would write over an ignored file, an untracked one or a submodule. */
+  guard?(target: string): Promise<void>};
 
 const fail = (code: string): never => { throw new Error(code); };
 const states: Record<string, Conflict["state"]> = {UU: "both modified", AA: "both added", DD: "both deleted", AU: "added by us", UA: "added by them",
@@ -236,7 +238,8 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
       if (await sequenceOf(git)) fail("GIT_SEQUENCE_ACTIVE");
       const [head, orig] = await Promise.all(["HEAD", "ORIG_HEAD"].map(async name => (await git(["rev-parse", "--verify", "--quiet", name], {codes: [0, 1]})).text.trim()));
       if (head !== action.expected || orig !== action.to) fail("STALE_HEAD");
-      // --keep refuses rather than drops a local change the reset would touch.
+      // --keep refuses rather than drops a local change the reset would touch, but not an ignored file, a submodule or a name twin.
+      await context.guard?.(action.to);
       await git(["reset", "--keep", action.to]);
       return answer();
     }
