@@ -9,6 +9,7 @@ import { Time } from "./time.tsx";
 import { ClientsScreen } from "./clients.tsx";
 import { ClientBalanceCard, type ClientBalances } from "../settlements/client-balance.tsx";
 import type { SeriesPort } from "./contract-series.tsx";
+import type { ContractReviewPort } from "../contract-review/index.tsx";
 import { Empty, describeIssue } from "./primitives.tsx";
 import type { WorkScreensProps } from "./types.ts";
 import "./work.css";
@@ -32,6 +33,10 @@ export const WorkSelection = createContext<{
   clientBalances?: (clientId: string, signal: AbortSignal) => Promise<ClientBalances>;
   /** The contract's invoice series (K1c); absent without the archive right. */
   invoiceSeries?: SeriesPort;
+  /** «Юридическая оценка» of a contract; absent without the registry right. */
+  contractReview?: ContractReviewPort;
+  /** Open the chosen contract's card on «Юридическая оценка» (from «Обзор»). */
+  reviewTab?: boolean;
   /** The owner's accounts to pick a contract's settlement account from; absent without the right to read them. */
   accountChoices?: () => Promise<readonly AccountChoice[]>;
   contractId?: string;

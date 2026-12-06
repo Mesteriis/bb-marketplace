@@ -1,0 +1,45 @@
+/* «Юридическая оценка»: blocks read top to bottom; a quote is set off by a rule, the reviewer's word sits under its item. */
+.ledger-review { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-review h3, .ledger-review h4 { margin: 0; }
+.ledger-review h4 { font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); overflow-wrap: anywhere; }
+.ledger-review .ledger-review-block {
+  display: grid; gap: var(--ledger-space-2, 8px); min-width: 0;
+  padding-block-start: var(--ledger-space-3, 12px); border-block-start: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-review .ledger-review-block h3 { font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-review .ledger-review-text { margin: 0; max-width: 80ch; overflow-wrap: anywhere; white-space: pre-line; }
+.ledger-review .ledger-review-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); max-width: 80ch; overflow-wrap: anywhere; }
+.ledger-review .ledger-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
+.ledger-review .ledger-review-status { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ledger-review .ledger-review-status[data-tone="warning"] strong { color: var(--ledger-warning-ink, inherit); }
+.ledger-review .ledger-review-status[data-tone="error"] strong { color: var(--ledger-negative, inherit); }
+.ledger-review .ledger-review-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ledger-space-3, 12px); min-width: 0; }
+.ledger-review .ledger-review-item { display: grid; gap: var(--ledger-space-1, 4px); min-width: 0; }
+.ledger-review .ledger-review-item[data-state="exclude"] > :not(.ledger-contract-head) { opacity: .6; }
+.ledger-review .ledger-review-bullets { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.ledger-review .ledger-review-quote {
+  margin: 0; padding-inline-start: var(--ledger-space-2, 8px); border-inline-start: 2px solid var(--ledger-line, GrayText);
+  overflow-wrap: anywhere; white-space: pre-line; font-style: italic;
+}
+.ledger-review .ledger-review-clause { display: block; font-style: normal; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-review .ledger-review-lines { margin: 0; display: grid; gap: var(--ledger-space-1, 4px); }
+.ledger-review .ledger-review-lines > div { display: grid; grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr); gap: var(--ledger-space-2, 8px); }
+.ledger-review .ledger-review-lines dt { color: var(--ledger-muted, inherit); }
+.ledger-review .ledger-review-lines dd { margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.ledger-review .ledger-review-severity { font-variant-caps: all-small-caps; letter-spacing: .02em; }
+.ledger-review .ledger-review-severity[data-severity="high"] { color: var(--ledger-negative, inherit); }
+.ledger-review .ledger-review-severity[data-severity="medium"] { color: var(--ledger-warning-ink, inherit); }
+.ledger-review .ledger-review-verdict { margin: 0; font-size: var(--ledger-text-secondary, 12px); overflow-wrap: anywhere; color: var(--ledger-muted, inherit); }
+.ledger-review .ledger-review-verdict[data-verdict="confirm"] { color: var(--ledger-positive, inherit); }
+.ledger-review .ledger-review-verdict[data-verdict="disagree"] { color: var(--ledger-negative, inherit); }
+.ledger-review .ledger-review-verdict[data-verdict="inaccurate"] { color: var(--ledger-warning-ink, inherit); }
+/* Doubled class: wins over the work screens' generic label grid (a checkbox sits beside its words). */
+.ledger-review label.ledger-review-switch.ledger-review-switch {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0; color: inherit; font-size: var(--ledger-text, 13px); font-weight: 400; overflow-wrap: anywhere;
+}
+.ledger-review .ledger-review-form { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+@container (max-width: 640px) {
+  .ledger-review .ledger-review-lines > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+.ledger-review-ready { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ledger-space-1, 4px); }
+.ledger-review-ready li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); overflow-wrap: anywhere; }

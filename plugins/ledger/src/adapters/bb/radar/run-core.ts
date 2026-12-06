@@ -7,6 +7,9 @@ import { madridDay } from "../../../core/radar/schedule.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { RadarStore } from "./store.ts";
+import { requestIdOf, refusedArguments, spawnTimeoutMs, spawnWithin, type ToolAnswer } from "../agent-run/spawn.ts";
+
+export { requestIdOf, refusedArguments, spawnTimeoutMs, type ToolAnswer };
 
 export class RadarError extends Error {
   readonly code: "invalid" | "conflict" | "not_found" | "forbidden";
@@ -36,18 +39,12 @@ export type RunCoreDeps = {
   settled?(run: RadarRun): void;
 };
 export type ToolContext = { threadId: string; projectId: string };
-export type ToolAnswer = { ok: boolean; text: string };
 
-/** BB answers a thread start in seconds; past this the run fails and the radar is free again. */
-export const spawnTimeoutMs = 60_000;
 export const unavailableRequest = "Запрос радара недоступен для этого треда или истёк.";
 const activeStatuses = new Set<RadarRun["status"]>(["researching", "verifying"]);
 const note = (text: string) => text.slice(0, 500);
 export const requestOf = (run: RadarRun) => run.status === "verifying" ? run.verifier : run.researcher;
 const closeRequest = (request: AgentRequest | null) => request && { ...request, closed: true };
-export const requestIdOf = (input: unknown) => input !== null && typeof input === "object" && "requestId" in input
-  && typeof input.requestId === "string" ? input.requestId : null;
-export const refusedArguments = (error: string) => `Аргументы не приняты: ${error.replace(/\.$/u, "")}. Исправьте и вызовите инструмент снова.`;
 export const emptyCounts = () => ({ proposed: 0, verified: 0, rejected: 0, duplicates: 0, droppedSources: 0, pushed: 0 });
 
 const roleWords: Record<Role, string> = { researcher: "исследователь", verifier: "проверяющий" };
@@ -98,16 +95,10 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
         requestId: own.requestId, parentThreadId,
         title: `Радар · ${label} · ${roleWords[role]} · ${madridDay(deps.now()).split("-").reverse().join(".")}` });
     })();
-    const outcome = await Promise.race([
-      started.then(value => ({ kind: "thread" as const, threadId: value.threadId }), () => ({ kind: "failed" as const })),
-      deps.delay(spawnTimeoutMs).then(() => ({ kind: "timeout" as const })),
-    ]);
+    const outcome = await spawnWithin(started, deps);
     const stored = store.run(run.id) ?? run;
     const latest = notes.length ? { ...stored, notes: [...stored.notes, ...notes.map(note)].slice(-20) } : stored;
-    if (outcome.kind === "timeout") {
-      void started.then(value => deps.stop(value.threadId), () => undefined).catch(() => undefined);
-      return finish(latest, "failed", [`BB не ответил на запуск треда ${who} за ${spawnTimeoutMs / 1000} с.`]);
-    }
+    if (outcome.kind === "timeout") return finish(latest, "failed", [`BB не ответил на запуск треда ${who} за ${spawnTimeoutMs / 1000} с.`]);
     if (outcome.kind === "failed") return finish(latest, "failed", [`BB не открыл тред ${who}.`]);
     const bound = role === "researcher" ? { ...latest, researcher: { ...latest.researcher!, threadId: outcome.threadId } }
       : { ...latest, verifier: { ...latest.verifier!, threadId: outcome.threadId } };

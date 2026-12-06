@@ -5,10 +5,10 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { opportunitiesTool, opportunitiesToolSchema, opportunityVerdictsTool, opportunityVerdictsToolSchema } from "../../../core/radar/opportunity-contract.ts";
 import type { AgentToolSelection } from "../composition/agent-tools.ts";
 import type { OpportunityRunner } from "./opportunity-runner.ts";
-import type { ToolAnswer } from "./run-core.ts";
+import { toolResult } from "../agent-run/spawn.ts";
 import { roleOf } from "./tools.ts";
 
-const answer = ({ ok, text }: ToolAnswer) => ok ? text : { isError: true, content: [{ type: "text" as const, text }] };
+const answer = toolResult;
 
 export function registerOpportunityTools(bb: BbPluginApi, runner: OpportunityRunner, selection: AgentToolSelection) {
   bb.agents.registerTool({
