@@ -45,7 +45,8 @@ export async function switchCarrying(context: Context, branch: string): Promise<
   if (await sequenceActive(git)) fail("GIT_SEQUENCE_ACTIVE");
   if (state.files?.some(file => file.index === "U" || file.worktree === "U")) fail("UNMERGED_PATH");
   const target = await commitOf(git, "refs/heads/" + branch);
-  await assertKeepSafe(git, context.root, target);
+  // The changes are put back by a merge of contents: the names Git gives a file/directory conflict are checked too.
+  await assertKeepSafe(git, context.root, target, true);
   const none = async (): Promise<GitResult> => {
     await git(["switch", "--no-guess", "--", branch]);
     return {...await context.status(), autostash: {outcome: "none", stash: null, conflicts: []}};

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstat, readdir, readlink } from "node:fs/promises";
 import { join } from "node:path";
 import { visibleControls } from "../../core/bidi.ts";
-import { parentDirs, probesFor, resetConflicts } from "../../core/reset-conflicts.ts";
+import { companionNames, parentDirs, probesFor, resetConflicts } from "../../core/reset-conflicts.ts";
 import type { GitAction, GitResult } from "../../core/git.ts";
 import { protectedBranchNames } from "../../core/merge/branches.ts";
 import { CodedError } from "../../core/workspace.ts";
@@ -167,11 +167,11 @@ export async function submodulesChanged(git: GitRun, info: IndexInfo, target: st
  * and probed where it cannot say: under a directory listed as one entry, for parents that are symbolic links (a link that is
  * itself tracked is replaced like any tracked path and is no obstacle), and for tracked or flagged files that are directories.
  */
-export async function inTheWayOf(git: GitRun, root: string, target: string, known?: {info: IndexInfo; flaggedDirs: ReadonlySet<string>}, extra: readonly string[] = []) {
+export async function inTheWayOf(git: GitRun, root: string, target: string, known?: {info: IndexInfo; flaggedDirs: ReadonlySet<string>}, extra: readonly string[] = [], companions = false) {
   const info = known?.info ?? await indexInfo(git);
   const flaggedDirs = known?.flaggedDirs ?? (await hiddenOf(git, root, info)).flaggedDirs;
   const tree = (await git(["ls-tree", "-r", "-z", "--name-only", target], {limit: BIG})).text.split("\0").filter(Boolean);
-  return conflictsAmong(git, root, {paths: [...new Set([...tree, ...info.paths, ...extra])], added: [...tree, ...extra]}, info, flaggedDirs);
+  return conflictsAmong(git, root, {paths: [...new Set([...tree, ...info.paths, ...extra])], added: [...tree, ...extra]}, info, flaggedDirs, companions);
 }
 
 /**
@@ -181,10 +181,10 @@ export async function inTheWayOf(git: GitRun, root: string, target: string, know
  */
 export async function inTheWayOfPaths(git: GitRun, root: string, paths: readonly string[]) {
   const info = await indexInfo(git);
-  return conflictsAmong(git, root, {paths: [...new Set(paths)], added: paths}, info, (await hiddenOf(git, root, info)).flaggedDirs);
+  return conflictsAmong(git, root, {paths: [...new Set(paths)], added: paths}, info, (await hiddenOf(git, root, info)).flaggedDirs, true);
 }
 
-async function conflictsAmong(git: GitRun, root: string, written: {paths: string[]; added: readonly string[]}, info: IndexInfo, flaggedDirs: ReadonlySet<string>) {
+async function conflictsAmong(git: GitRun, root: string, written: {paths: string[]; added: readonly string[]}, info: IndexInfo, flaggedDirs: ReadonlySet<string>, companions: boolean) {
   const list = async (args: string[]) => (await git(args, {limit: BIG})).text.split("\0").filter(Boolean);
   const {paths} = written;
   const indexed = info.paths;
@@ -213,7 +213,15 @@ async function conflictsAmong(git: GitRun, root: string, written: {paths: string
     if (!entries.has(path.slice(slash + 1))) twins.add(path);
   }
   for (const [path, kind] of await kindsOf(root, parentDirs(paths))) if (kind === "link" && !tracked.has(path)) links.add(path);
-  const found = new Set([...resetConflicts(paths, untracked, {seen, links, directories}), ...twins]);
+  // The names Git gives the loser of a file/directory conflict (`d~HEAD`), for the actions that merge contents (not a reset, which makes none): beside every stem, whatever has such a name is in the way.
+  const stems = companions ? [...new Set([...paths, ...indexed, ...parentDirs(paths)])] : [];
+  const holding = new Map<string, readonly string[]>();
+  for (const stem of stems) {
+    const slash = stem.lastIndexOf("/");
+    const dir = slash < 0 ? "" : stem.slice(0, slash);
+    if (!holding.has(dir)) holding.set(dir, await readdir(join(root, dir || ".")).catch(() => [] as string[]));
+  }
+  const found = new Set([...resetConflicts(paths, untracked, {seen, links, directories}), ...twins, ...companionNames(holding, stems, tracked)]);
   // Ask the disk by the exact name.
   const trackedDirs = new Set(parentDirs(indexed));
   const added = written.added.filter(path => !tracked.has(path));
@@ -303,14 +311,14 @@ export function refuseInTheWay(files: string[], code = "UNTRACKED_IN_THE_WAY") {
  * The refusals of a step that moves HEAD to `target` and rewrites the working copy without Git's own care for ignored files and
  * submodules (`reset --keep`, `git switch`): a submodule that differs, and anything untracked or ignored in the way.
  */
-export async function assertKeepSafe(git: GitRun, root: string, target: string) {
+export async function assertKeepSafe(git: GitRun, root: string, target: string, companions = false) {
   await assertNoSubmodules(git, target);
-  await assertNothingInTheWay(git, root, target);
+  await assertNothingInTheWay(git, root, target, companions);
 }
 
 /** Refuses while something untracked or ignored sits where the reset would write. */
-export async function assertNothingInTheWay(git: GitRun, root: string, target: string) {
-  refuseInTheWay(await inTheWayOf(git, root, target));
+export async function assertNothingInTheWay(git: GitRun, root: string, target: string, companions = false) {
+  refuseInTheWay(await inTheWayOf(git, root, target, undefined, [], companions));
 }
 
 /**

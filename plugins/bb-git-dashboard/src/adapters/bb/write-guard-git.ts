@@ -90,7 +90,7 @@ export async function assertMergeSafe(git: GitRun, root: string, target: string,
   const changes = replay ? await replayedChanges(git, target) : [];
   refuseSubmoduleChanges(changes);
   refuseSubmodules(await submodulesChanged(git, await indexInfo(git), target, true));
-  refuseInTheWay(await inTheWayOf(git, root, target, undefined, changes.map(change => change.path)), "IGNORED_IN_THE_WAY");
+  refuseInTheWay(await inTheWayOf(git, root, target, undefined, changes.map(change => change.path), true), "IGNORED_IN_THE_WAY");
 }
 
 /**

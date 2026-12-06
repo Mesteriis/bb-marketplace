@@ -102,3 +102,25 @@ export function resetConflicts(paths: readonly string[], untracked: readonly str
   }
   return [...found].sort();
 }
+
+/**
+ * The names Git gives the loser of a conflict between a file and a directory of one name: `<stem>~<label>` (`d~HEAD`, `d~side`,
+ * `d~Updated upstream`, `d~Stashed changes`, `d~HEAD_0`), written beside the stem, over whatever has that name. Such a name is not a
+ * path of either side, so no list of changed paths holds it; the rule is deliberately wide: any entry of a directory that holds a
+ * stem, with a `~` after the stem (the last one in the name, any text after it) and not tracked, is in the way (an empty label, `file~` of an editor, is not a name Git gives). `listings` is the
+ * names in each directory (the adapter reads the directories that hold a stem); `stems` are the paths of both sides, the paths the
+ * action writes and the directories above them. Folded like the rest (case, Unicode form); linear in the entries.
+ */
+export function companionNames(listings: ReadonlyMap<string, readonly string[]>, stems: Iterable<string>, tracked: ReadonlySet<string>): string[] {
+  const wanted = new Set<string>();
+  for (const stem of stems) wanted.add(fold(stem));
+  const found: string[] = [];
+  for (const [dir, names] of listings) {
+    const prefix = dir ? dir + "/" : "";
+    for (const name of names) {
+      const at = name.lastIndexOf("~");
+      if (at > 0 && at < name.length - 1 && !tracked.has(prefix + name) && wanted.has(fold(prefix + name.slice(0, at)))) found.push(prefix + name);
+    }
+  }
+  return found.sort();
+}

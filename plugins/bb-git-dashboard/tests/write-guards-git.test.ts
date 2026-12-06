@@ -285,3 +285,67 @@ for (const kind of ["cherryPick", "revert", "merge", "rebase", "stashApply", "st
     assert.equal(read("newdir/n.txt"), "mine\n");
   });
 }
+
+// ---- a file against a directory: Git moves the loser aside as `<name>~<label>`, over whatever has that name ----
+
+/**
+ * main has a file `d` (ours), the other line a directory `d/` with `d/f` (theirs); `companion`, when given, is an ignored file standing
+ * where Git would put the loser. Returns the request and the name Git uses.
+ */
+async function fileAgainstDirectory(kind: Moved, companion: string | null) {
+  let request: Parameters<typeof localGit>[1];
+  if (kind === "stashApply" || kind === "stashPop") {
+    write("d/f", "inside\n");
+    git("add", "d/f");
+    git("stash", "push", "-q");
+    request = {kind, stash: git("rev-parse", "stash@{0}")};
+    write("d", "file d\n");
+    commit("Add file d");
+  } else if (kind === "revert") {
+    write("d/f", "inside\n");
+    commit("Add d/f");
+    git("rm", "-q", "d/f");
+    request = {kind, commit: commit("Delete d/f"), expected: "", noCommit: false};
+    write("d", "file d\n");
+    commit("Add file d");
+  } else {
+    git("switch", "-qc", "side");
+    write("d/f", "inside\n");
+    const theirs = commit("Add d/f");
+    git("switch", "-q", "main");
+    write("d", "file d\n");
+    commit("Add file d");
+    if (kind === "rebase") git("switch", "-q", "side");
+    request = kind === "cherryPick" ? {kind, commit: theirs, expected: "", noCommit: false}
+      : kind === "merge" ? {kind, ref: "refs/heads/side", target: theirs, expected: "", fastForward: false}
+      : {kind, ref: "refs/heads/main", target: rev("main"), expected: ""};
+  }
+  (request as {expected?: string}).expected = rev("HEAD");
+  if (companion) { ignore(companion); write(companion, "mine\n"); }
+  return request;
+}
+
+const companionOf = {cherryPick: "d~HEAD", revert: "d~HEAD", merge: "d~HEAD", rebase: "d~HEAD", stashApply: "d~Updated upstream", stashPop: "d~Updated upstream"} as const;
+for (const kind of ["cherryPick", "revert", "merge", "rebase", "stashApply", "stashPop"] as const) {
+  test(kind + " is refused before it changes anything when the name Git gives a file/directory conflict is taken", async () => {
+    const request = await fileAgainstDirectory(kind, companionOf[kind]);
+    const before = snapshot();
+    await assert.rejects(localGit(root, request), (error: Error) => ["UNTRACKED_IN_THE_WAY", "IGNORED_IN_THE_WAY"].includes(error.message));
+    assert.equal(snapshot(), before);
+    assert.equal(read(companionOf[kind]), "mine\n");
+  });
+  test("control: " + kind + " goes on with the file/directory conflict when nothing has the companion's name", async () => {
+    const request = await fileAgainstDirectory(kind, null);
+    await localGit(root, request);
+  });
+}
+
+test("controls: a `~` name that is no companion of anything in play, and an editor's backup, do not stop a merge", async () => {
+  const request = await fileAgainstDirectory("merge", null);
+  ignore("zz~HEAD", "a.txt~");
+  write("zz~HEAD", "mine\n");
+  write("a.txt~", "backup\n");
+  await localGit(root, request);
+  assert.equal(read("zz~HEAD"), "mine\n");
+  assert.equal(read("a.txt~"), "backup\n");
+});

@@ -54,7 +54,11 @@ function mutate(tree: Tree, random: Random, tag: string): Tree {
   return out;
 }
 
-async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harmless" | "collide") {
+/** The names Git gives the loser of a file/directory conflict (`d` against `d/`). */
+const COMPANIONS = ["d~HEAD", "d~side", "d~Updated upstream", "d~Stashed changes", "d~HEAD_0"];
+const FAMILY = ["d", "d/f", "d/g"];
+
+async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harmless" | "collide", fileAgainstDir = false) {
   const random = generator(seed);
   const log: string[] = [];
   const root = realpathSync(mkdtempSync(join(tmpdir(), "write-guards-fuzz-")));
@@ -79,22 +83,36 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
     git("config", "user.email", "fixture@example.invalid");
     // A directory that main renames while the other line adds a file to it: Git would carry the file into the new directory.
     const renamed = random.chance(0.3);
+    // A file against a directory: one line has `d/f` (or a file `d`), main ends with the other kind; roles chosen at random.
+    const fd = fileAgainstDir || random.chance(0.25);
+    const theirsPath = random.chance(0.5) ? "d/f" : "d", oursPath = theirsPath === "d" ? "d/f" : "d";
+    const scrub = (tree: Tree, path?: string, text = "") => { for (const name of FAMILY) tree.delete(name); if (path) tree.set(path, text); return tree; };
     const base = mutate(new Map([["c.txt", "base\n"]]), random, "t0-");
     if (renamed) { base.set("r/x.txt", "x\n"); base.set("r/y.txt", "y\n"); }
+    if (fd) scrub(base, theirsPath, "base\n");
     commitTree(base, "base");
     git("switch", "-qc", "side");
     const sideTree = mutate(base, random, "s1-");
     sideTree.set("c.txt", "side\n");
     if (renamed) sideTree.set("r/n.txt", "new\n");
+    if (fd) scrub(sideTree, theirsPath, "side\n");
+    // An abort has something to put back when the other line deleted a file that the base had and main kept.
+    const victim = action === "abort" ? [...base.keys()].find(path => path !== "c.txt" && !path.startsWith("r/") && !FAMILY.includes(path)) : undefined;
+    if (victim) sideTree.delete(victim);
     const side1 = commitTree(sideTree, "side one");
     const side2Tree = mutate(sideTree, random, "s2-");
     if (renamed) side2Tree.set("r/n.txt", "new\n");
+    if (fd) scrub(side2Tree, theirsPath, "side2\n");
+    if (victim) side2Tree.delete(victim);
     const side2 = commitTree(side2Tree, "side two");
     git("switch", "-q", "main");
     const mainTree = mutate(base, random, "m1-");
     mainTree.set("c.txt", "main\n");
+    if (fd) scrub(mainTree);
+    if (victim && base.has(victim)) mainTree.set(victim, base.get(victim)!);
     const main1 = commitTree(mainTree, "main one");
     const main2Tree = mutate(mainTree, random, "m2-");
+    if (fd) scrub(main2Tree, oursPath, "ours\n");
     if (renamed) for (const path of ["r/x.txt", "r/y.txt"]) { main2Tree.delete(path); main2Tree.set("r2/" + path.slice(2), "moved\n"); }
     const main2 = commitTree(main2Tree, "main two");
     const hint = new Set<string>([...main2Tree.keys(), ...side2Tree.keys(), ...sideTree.keys(), ...base.keys()]);
@@ -102,13 +120,16 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
     let written: string[] = [];
     let request: Parameters<typeof localGit>[1];
     if (action === "stashApply" || action === "stashPop") {
-      const stashed = mutate(main2Tree, random, "st-");
+      // For a file against a directory the stash is made on the commit before main's last, and applied after main moved on.
+      if (fd) git("reset", "-q", "--hard", main1);
+      const stashed = fd ? scrub(mutate(mainTree, random, "st-"), theirsPath, "stash\n") : mutate(main2Tree, random, "st-");
       git("rm", "-rfq", "--ignore-unmatch", ".");
       for (const [path, text] of stashed) writeFile(path, text);
       if (random.chance(0.7)) git("add", "-A");
       const untracked = random.chance(0.4);
       git("stash", "push", "-q", ...(untracked ? ["-u"] : []));
       git("clean", "-fdxq");
+      if (fd) git("reset", "-q", "--hard", main2);
       if (!git("stash", "list")) return {skipped: true as const};
       written = [...stashed.keys()].filter(path => main2Tree.get(path) !== stashed.get(path));
       request = {kind: action, stash: git("rev-parse", "stash@{0}")};
@@ -124,7 +145,7 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
           commit = rev("HEAD");
           mainline = 1 + random.int(2);
           if (action === "cherryPick") { git("switch", "-q", "main"); git("branch", "-qD", "mc"); } else expected = commit;
-        } catch { git("merge", "--abort"); git("switch", "-q", "main"); git("branch", "-qD", "mc"); }
+        } catch { try { git("merge", "--abort"); } catch { git("reset", "-q", "--hard"); } git("switch", "-q", "main"); git("branch", "-qD", "mc"); }
       }
       written = changedBy(commit, mainline ?? 1);
       request = {kind: action, commit, expected, noCommit: random.chance(0.3), ...(mainline ? {mainline} : {})};
@@ -149,9 +170,17 @@ async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harml
       if (how === "rebase") written.push(...git("ls-tree", "-r", "--name-only", side2).split("\n").filter(Boolean).filter(path => !exists(path)));
       request = {kind: "abort"};
     }
+    if (fd) for (const name of COMPANIONS) { hint.add(name); written.push(name); }
     if (renamed) { hint.add("r2/n.txt"); if (action !== "stashApply" && action !== "stashPop") written.push("r2/n.txt"); }
     // Ignored (or, sometimes, untracked) files at paths the action may write: preferably ones that are not on disk now.
     const placed: string[] = [];
+    if (fd && aim === "collide") {
+      // Where Git would put the loser of the conflict: always taken in the aimed layouts.
+      const name = random.pick(COMPANIONS);
+      writeFile(name, "mine " + name + "\n");
+      appendFileSync(join(root, ".git", "info", "exclude"), "/" + name + "\n");
+      placed.push(name);
+    }
     for (let want = 1 + random.int(3); want > 0; want--) {
       // "collide": at a path the action writes; "harmless": only where nothing is written (the guard has no reason to refuse).
       const free = (aim === "collide" ? written : [...hint].filter(path => !written.includes(path))).filter(path => !exists(path));
@@ -194,8 +223,9 @@ test("write guards: nothing untracked or ignored is lost, a refusal changes noth
   };
   for (let index = 0; index < CASES; index++) {
     const action = ONLY ?? ACTIONS[index % ACTIONS.length]!;
-    // The first round of actions places files where nothing is written, the next ones where the action writes.
-    note(action, await runCase(SEED + index, action, index < ACTIONS.length && !ONLY ? "harmless" : "collide"));
+    const round = ONLY ? 1 : Math.floor(index / ACTIONS.length);
+    // The first round places files where nothing is written; the second where the action writes, with a file against a directory for the six that merge.
+    note(action, await runCase(SEED + index, action, round === 0 ? "harmless" : "collide", round === 1 && action !== "abort"));
   }
   console.log("guards fuzz seed " + SEED + ", " + CASES + " cases: " + JSON.stringify(Object.fromEntries([...outcomes].sort())));
   // Both sides of every action must be seen: a guard that always refuses (or never does) would pass the invariant. An action that
@@ -206,7 +236,7 @@ test("write guards: nothing untracked or ignored is lost, a refusal changes noth
   for (const action of ACTIONS) {
     for (const refused of [false, true]) {
       for (let extra = 0; extra < 8 && !count(action, refused); extra++) {
-        note(action, await runCase(SEED + 1000 + extra, action, refused ? "collide" : "harmless"));
+        note(action, await runCase(SEED + 1000 + extra, action, refused ? "collide" : "harmless", refused && extra % 2 === 0 && action !== "abort"));
       }
       assert.ok(count(action, refused), action + (refused ? " was never refused" : " never went through"));
     }
