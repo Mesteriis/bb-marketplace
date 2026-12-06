@@ -45,7 +45,9 @@ export async function proposeTransition(input: { taskId: string; transition: str
   return { taskId: task.id, issueKey, title: task.title, fromStatus: from, transitionId: match.id, transitionName: match.name, toName: match.toName, hash: transitionContentHash(task.id, issueKey, match.id, match.toName) };
 }
 
-function failureState(error: unknown): "failed" | "unknown" {
+function failureState(error: unknown, requestSent: boolean): "failed" | "unknown" {
+  // After the request went out, only Jira's own refusal proves nothing happened; a later local error does not.
+  if (requestSent && !(error instanceof DomainError && error.kind === "invalid")) return "unknown";
   if (error instanceof DomainError && (error.kind === "auth" || error.kind === "not_found" || error.kind === "invalid" || error.kind === "conflict")) return "failed";
   return "unknown";
 }
@@ -57,19 +59,27 @@ function failureState(error: unknown): "failed" | "unknown" {
  */
 export async function performApprovedTransition(input: { taskId: string; transitionId: string; hash: string }, deps: TransitionDeps): Promise<Task> {
   const { issueKey, connectionId } = jiraTaskTarget(input.taskId, deps);
-  const current = (await jiraClientFor(connectionId, deps).getTransitions(issueKey)).find((candidate) => candidate.id === input.transitionId);
-  if (current === undefined) throw new DomainError("not_found", "Jira no longer offers that transition");
-  if (transitionContentHash(input.taskId, issueKey, current.id, current.toName) !== input.hash) throw new DomainError("invalid", "The approval does not match this transition");
-  const record = (outcome: "submitted" | "failed" | "unknown") => deps.log.add({
+  const record = (outcome: "submitted" | "failed" | "unknown" | "mismatch", length: number) => deps.log.add({
     id: deps.idgen.newId(), atIso: deps.clock.now().toISOString(), taskId: input.taskId, kind: "jira_transition", draftId: input.taskId,
-    contentHash: input.hash, length: current.toName.length, outcome, path: "form", remoteId: null,
+    contentHash: input.hash, length, outcome, path: "form", remoteId: null,
   });
+  const current = (await jiraClientFor(connectionId, deps).getTransitions(issueKey)).find((candidate) => candidate.id === input.transitionId);
+  if (current === undefined) {
+    record("mismatch", 0);
+    throw new DomainError("not_found", "Jira no longer offers that transition");
+  }
+  if (transitionContentHash(input.taskId, issueKey, current.id, current.toName) !== input.hash) {
+    record("mismatch", current.toName.length);
+    throw new DomainError("invalid", "The approval does not match this transition");
+  }
+  let requestSent = false;
+  const watched: SyncDeps = { ...deps, fetchFn: (url, init) => { if ((init.method ?? "GET") === "POST") requestSent = true; return deps.fetchFn!(url, init); } };
   try {
-    const moved = await applyTransition(connectionId, issueKey, current.id, deps);
-    record("submitted");
+    const moved = await applyTransition(connectionId, issueKey, current.id, watched);
+    record("submitted", current.toName.length);
     return moved;
   } catch (error) {
-    record(failureState(error));
+    record(failureState(error, requestSent), current.toName.length);
     throw error;
   }
 }

@@ -63,7 +63,7 @@ describe("performApprovedTransition: only the approved transition goes out", () 
     await expect(performApprovedTransition({ taskId: task.id, transitionId: "11", hash: proposal.hash }, deps)).rejects.toMatchObject({ kind: "invalid" });
     await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: "0".repeat(64) }, deps)).rejects.toMatchObject({ kind: "invalid" });
     expect(calls.filter((call) => call.method === "POST")).toEqual([]);
-    expect(log.entries).toEqual([]);
+    expect(log.entries.map((entry) => entry.outcome)).toEqual(["mismatch", "mismatch"]);
   });
 
   it("moves the issue once, updates the local card, and journals it (hash and length, no text)", async () => {
@@ -81,7 +81,7 @@ describe("performApprovedTransition: only the approved transition goes out", () 
     setTransitions([{ id: "31", name: "Finish", to: { name: "Rejected", id: "9" } }]);
     await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toMatchObject({ kind: "invalid" });
     expect(calls.filter((call) => call.method === "POST")).toEqual([]);
-    expect(log.entries).toEqual([]);
+    expect(log.entries.map((entry) => entry.outcome)).toEqual(["mismatch"]);
   });
 
   it("journals a rejected move as failed and a lost connection as unknown", async () => {
@@ -93,6 +93,17 @@ describe("performApprovedTransition: only the approved transition goes out", () 
     const b = await proposeTransition({ taskId: lost.task.id, transition: "31" }, lost.deps);
     await expect(performApprovedTransition({ taskId: lost.task.id, transitionId: "31", hash: b.hash }, lost.deps)).rejects.toMatchObject({ kind: "network" });
     expect(lost.log.entries.map((entry) => entry.outcome)).toEqual(["unknown"]);
+  });
+
+  it("a local failure after the request went out is unknown, not failed", async () => {
+    const { deps, task, log } = setup();
+    const proposal = await proposeTransition({ taskId: task.id, transition: "31" }, deps);
+    const store = deps.store;
+    const save = store.saveTask.bind(store);
+    store.saveTask = () => { throw new Error("disk full"); };
+    await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toThrow("disk full");
+    store.saveTask = save;
+    expect(log.entries.map((entry) => entry.outcome)).toEqual(["unknown"]);
   });
 
   it("hashes the task, issue, transition and target", () => {

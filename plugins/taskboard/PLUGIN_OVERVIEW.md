@@ -26,7 +26,7 @@ Drag a card or pick a column, then choose an available Jira transition.
 ## Local tasks and connections
 
 Local tasks support create, edit, move and confirmed delete; deleting a Jira task
-removes only its local copy. Local boards keep editable columns and List/Kanban.
+removes only its local copy. Local boards keep editable columns.
 
 Cloud connects with email and API token; Server/Data Center with a personal
 access token and an HTTPS URL. Connections can be added, edited, tested, fetched
@@ -72,7 +72,7 @@ sends it, once. The panel lists events (hash, length, no text). A doubtful
 result is marked for you, never resent.
 
 `jira_transition_propose` asks to move a task to another status: a BB form shows
-the move, only your approval makes it, once.
+the move, only your approval makes it. Panel RPCs are unguarded.
 
 `human_step_request` asks you for a step; Mark done tells the thread. A local
 agent could mark it done itself.

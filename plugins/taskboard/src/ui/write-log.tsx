@@ -28,6 +28,6 @@ export function WriteLogList({ taskId, api, notify }: { taskId: string; api: Tas
   if (entries.length === 0) return null;
   return <div aria-label="Sent from Taskboard" className="flex flex-col gap-1 border-t border-border pt-2 text-xs">
     <span className="font-medium text-muted-foreground">Sent from Taskboard</span>
-    {entries.map((entry) => <p key={entry.id} className="text-muted-foreground">{entry.atIso} · {THING[entry.kind]} {OUTCOME[entry.outcome]} · {entry.length} characters · {PATH[entry.path]}</p>)}
+    {entries.map((entry) => <p key={entry.id} className="text-muted-foreground">{entry.atIso} · {THING[entry.kind]} {OUTCOME[entry.outcome]} · {entry.kind === "jira_transition" ? "status move" : entry.length + " characters"} · {PATH[entry.path]}</p>)}
   </div>;
 }
