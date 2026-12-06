@@ -33,7 +33,6 @@ import {
   listJiraComments,
   markCommentPosted,
   discardComment,
-
   fetchJiraKanban,
   jiraKanbanClientFor,
   prepareWorklog,
@@ -76,13 +75,11 @@ import {
   type RunStatusDeps,
   type HumanStepDeps,
   type ThreadTaskDeps,
-
   takeIntoWork,
   recoverLifecycle,
   markTimeEntryResolved,
   retryTimeEntry,
   updateTimeEntry,
-
 } from "./src/core/index.ts";
 import { createThreadStatusReader } from "./src/adapters/bb/bb-lifecycle.ts";
 import { composeDeps } from "./src/adapters/bb/compose.ts";

@@ -134,6 +134,26 @@ describe("performApprovedTransition: only the approved transition goes out", () 
     expect(log.entries.map((entry) => entry.outcome)).toEqual(["failed"]);
   });
 
+  it("a task removed after Jira accepted the move is unknown, never failed", async () => {
+    const { deps, task, log } = setup();
+    const proposal = await proposeTransition({ taskId: task.id, transition: "31" }, deps);
+    const inner = deps.fetchFn!;
+    deps.fetchFn = async (url, init) => {
+      const response = await inner(url, init);
+      if ((init.method ?? "GET") === "POST") deps.store.deleteTask(task.id);
+      return response;
+    };
+    await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toMatchObject({ kind: "network" });
+    expect(log.entries.map((entry) => entry.outcome)).toEqual(["unknown"]);
+  });
+
+  it.each([500, 502, 429])("Jira answering %i to the move may still have applied it: unknown", async (status) => {
+    const { deps, task, log } = setup({ postStatus: status });
+    const proposal = await proposeTransition({ taskId: task.id, transition: "31" }, deps);
+    await expect(performApprovedTransition({ taskId: task.id, transitionId: "31", hash: proposal.hash }, deps)).rejects.toMatchObject({ kind: "http" });
+    expect(log.entries.map((entry) => entry.outcome)).toEqual(["unknown"]);
+  });
+
   it("hashes the task, issue, transition and target", () => {
     expect(transitionContentHash("t1", "B-1", "31", "Done")).toBe(sha("t1", "B-1", "31", "Done"));
     expect(transitionContentHash("t1", "B-1", "31", "Done")).not.toBe(transitionContentHash("t1", "B-1", "31", "Closed"));
