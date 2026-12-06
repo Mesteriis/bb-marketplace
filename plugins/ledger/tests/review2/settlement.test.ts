@@ -45,8 +45,11 @@ test("q4: платёж 130 в архиве и его строка в выпис�
     const twin = debit("2026-10-20", "287221");
     const result = settle([quarterly("130", 2026, 3, "2026-10-01", "2026-10-20", "287221"), quarterly("303", 2026, 3, "2026-10-01", "2026-10-20", minor)],
       [twin], [archived("130", 3, "2026-10-20", "287221", link ? { account: "es", operationId: twin.id } : null)]);
-    assert.deepEqual(states(result), [["130:2026:3", "paid", "287221", "0"], ["303:2026:3", "open", "0", minor]], `${minor} ${link}`);
-    assert.deepEqual(result.debits, [{ account: "es", id: twin.id, obligation: "130:2026:3", twin: true }]);
+    // Review 3: an archive payment with no linked line whose sum is also exactly another tax's — the line may be either:
+    // that tax «требует сверки» with it as candidate, not paid and not a debt. Linked, or of another sum, it is the archive's.
+    const doubt = minor === "287221" && !link;
+    assert.deepEqual(states(result), [["130:2026:3", "paid", "287221", "0"], ["303:2026:3", doubt ? "review" : "open", "0", minor]], `${minor} ${link}`);
+    assert.deepEqual(result.debits, [{ account: "es", id: twin.id, obligation: doubt ? null : "130:2026:3", twin: !doubt }]);
   }
 });
 
@@ -90,10 +93,10 @@ test("q3 H: II квартал просрочен и III по 210 €, одно �
   assert.deepEqual(states(settle([q2, q3], [debit("2026-10-18", "21000")])), [["303:2026:2", "review", "0", "21000"], ["303:2026:3", "review", "0", "21000"]]);
 });
 
-test("q3 K, K′: архив 303 III и его близнец; взнос 100 на 400 € или 210 € — не оплачен близнецом", () => {
-  for (const minor of ["40000", "21000"]) {
+test("q3 K, K′: архив 303 III и его близнец; взнос 100 на 400 € — не оплачен; на ту же сумму 210 € — «требует сверки» (проверка 3)", () => {
+  for (const [minor, status] of [["40000", "open"], ["21000", "review"]]) {
     assert.deepEqual(states(settle([q3, second(minor)], [debit("2026-10-19", "21000")], [archived("303", 3, "2026-10-19", "21000")])),
-      [["303:2026:3", "paid", "21000", "0"], ["100:2025", "open", "0", minor]], minor);
+      [["303:2026:3", "paid", "21000", "0"], ["100:2025", status, "0", minor]], minor);
   }
 });
 
@@ -176,7 +179,11 @@ test("свойства на 3 000 случайных наборах: по спи
         sums.set(source.id, (sums.get(source.id) ?? 0n) + BigInt(source.minor));
       }
       // A paid or partly paid obligation is never also a candidate holder of a debit something else took.
-      for (const candidate of row.candidates) assert.equal(result.debits.find(item => item.id === candidate.id && item.account === candidate.account)?.obligation, null, `seed ${seed}`);
+      // (A twin of an archive payment may be a candidate: the owner chose it for another obligation — a conflict to resolve.)
+      for (const candidate of row.candidates) {
+        const ref = result.debits.find(item => item.id === candidate.id && item.account === candidate.account)!;
+        assert.ok(ref.obligation === null || ref.twin, `seed ${seed}`);
+      }
     }
     for (const [id, keys] of byDebit) {
       assert.equal(keys.size, 1, `seed ${seed}: ${id} pays ${[...keys]}`);
