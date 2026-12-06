@@ -1,12 +1,15 @@
 // The printed PDF of an issued invoice, a rectifying invoice and a document at an invoice (K1c): made once, when the
 // record is written (or on the first print of a record written before), kept with its checksum; a print again gives the
-// same file. Forms: core/invoices/forms.ts; the PDF: billing/pdf.ts with the embedded DejaVu Sans subset.
-import { documentForm, invoiceForm, lineRegime, rectificationForm, type FormParties, type Party } from "../../../core/invoices/forms.ts";
+// same file. Documents: core/invoices/print-document.ts (the contract's language); the PDF: billing/layout-pdf.ts with the embedded
+// DejaVu Sans subset. A print kept before is never made again: its bytes and checksum stay.
+import { lineRegime, type FormParties, type Party } from "../../../core/invoices/forms.ts";
+import { attachedDocument, documentLanguageOf, documentText, invoiceDocument as invoicePrintDocument, rectificationDocument, type DocumentLanguage, type PrintDocument } from "../../../core/invoices/print-document.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import { invoiceDocument, invoiceRectification, invoiceVoid, type InvoiceParties, type InvoiceView } from "../../../core/invoices/model.ts";
 import { formatInvoiceNumber, parseInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
-import { documentPdf, requirePrintable, UnprintableError } from "../billing/pdf.ts";
+import { requirePrintable, UnprintableError } from "../billing/pdf.ts";
+import { layoutPdf } from "../billing/layout-pdf.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { readInvoiceCatalog } from "./catalog.ts";
@@ -59,6 +62,14 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     return { issuer: party(business, "—"), recipient: party(client, "—"), treatment };
   }
 
+  /** The language of the invoice's documents: the contract's, or by the recipient's country. */
+  function languageOf(invoice: InvoiceView, recipient: Party): DocumentLanguage {
+    const chosen = invoice.contractId ? db.prepare("SELECT json_extract(body, '$.documentLanguage') AS language FROM ledger_registry_records WHERE kind='contract' AND id=?")
+      .get(invoice.contractId)?.language : undefined;
+    return documentLanguageOf(chosen === "en" || chosen === "es" ? chosen : undefined, recipient.country);
+  }
+  const invoicePrint = (invoice: InvoiceView, forms: FormParties) => invoicePrintDocument(invoice, forms, languageOf(invoice, forms.recipient));
+
   /**
    * Before an issue (its preview and the issue itself): the invoice can be printed as the law asks — the parties'
    * addresses and the issuer's NIF (RD 1619/2012 art. 6.1.d, 6.1.e), the recipient's NIF-IVA on a reverse-charge line
@@ -89,7 +100,7 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
         + "а курса в Ledger нет — выпустите счёт в евро.");
     }
     try {
-      requirePrintable(invoiceForm(invoice, forms));
+      requirePrintable(documentText(invoicePrint(invoice, forms)));
     } catch (error) {
       if (error instanceof UnprintableError) throw new SettlementError("invalid", error.message);
       throw error;
@@ -97,7 +108,7 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
   }
 
   /** The lines of the record's form and the file's name; null when the id names no printable record. */
-  function form(id: string): { lines: string[]; name: string } | null {
+  function form(id: string): { document: PrintDocument; name: string } | null {
     const catalog = readInvoiceCatalog(db);
     const invoiceOf = (invoiceId: string) => {
       const found = catalog.invoices.find(row => row.id === invoiceId);
@@ -108,15 +119,16 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     const invoice = catalog.invoices.find(row => row.id === id && row.source === "manual");
     if (invoice) {
       if (invoice.state === "draft" || !invoice.reference) throw new SettlementError("invalid", "Печатается только выпущенный счёт с номером серии.");
-      return { lines: invoiceForm(invoice, parties(invoice)), name: file(invoice.reference) };
+      return { document: invoicePrint(invoice, parties(invoice)), name: file(invoice.reference) };
     }
     const rectification = tableExists(db, invoiceRectificationsTable) ? db.prepare(`SELECT body FROM ${invoiceRectificationsTable} WHERE id=?`).get(id) : undefined;
     if (rectification) {
       const row = invoiceRectification.parse(JSON.parse(String(rectification.body)));
       const target = invoiceOf(`manual:${row.invoiceId}`);
       const reference = formatInvoiceNumber({ ...row.number, rectification: true });
-      return { lines: rectificationForm(target, { reference, on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: row.lines,
-        ...row.ground ? { ground: row.ground } : {}, ...row.type ? { type: row.type } : {} }, parties(target)),
+      const forms = parties(target);
+      return { document: rectificationDocument(target, { reference, on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: row.lines,
+        ...row.ground ? { ground: row.ground } : {}, ...row.type ? { type: row.type } : {} }, forms, languageOf(target, forms.recipient)),
         name: file(reference) };
     }
     const voided = tableExists(db, invoiceVoidsTable) ? db.prepare(`SELECT body FROM ${invoiceVoidsTable} WHERE id=?`).get(id) : undefined;
@@ -125,8 +137,9 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
       if (!row.number || !row.amountMinor) throw new SettlementError("invalid", "Аннулирование без номера серии не печатается.");
       const target = invoiceOf(`manual:${row.invoiceId}`);
       const reference = formatInvoiceNumber({ ...row.number, rectification: true });
-      return { lines: rectificationForm(target, { reference, on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: null }, parties(target)),
-        name: file(reference) };
+      const forms = parties(target);
+      return { document: rectificationDocument(target, { reference, on: row.on, reason: row.reason, amountMinor: row.amountMinor, lines: null }, forms,
+        languageOf(target, forms.recipient)), name: file(reference) };
     }
     const document = tableExists(db, invoiceDocumentsTable) ? db.prepare(`SELECT body FROM ${invoiceDocumentsTable} WHERE id=?`).get(id) : undefined;
     if (document) {
@@ -135,7 +148,9 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
       const base = target.reference ? parseInvoiceNumber(target.reference) : null;
       if (!base) throw new SettlementError("invalid", "У счёта нет номера серии.");
       const number = formatInvoiceNumber({ ...base, document: row.k });
-      return { lines: documentForm(target, { number, kind: row.kind, on: row.on, content: row.content }, parties(target)), name: file(number) };
+      const forms = parties(target);
+      return { document: attachedDocument(target, { number, kind: row.kind, on: row.on, content: row.content }, forms, languageOf(target, forms.recipient)),
+        name: file(number) };
     }
     return null;
   }
@@ -158,7 +173,7 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     if (!made) throw new SettlementError("not_found", "Документ для печати не найден.");
     let bytes: Buffer;
     try {
-      bytes = documentPdf(made.lines);
+      bytes = layoutPdf(made.document);
     } catch (error) {
       if (error instanceof UnprintableError) throw new SettlementError("invalid", error.message);
       throw error;
