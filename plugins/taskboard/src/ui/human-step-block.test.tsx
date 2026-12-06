@@ -25,7 +25,7 @@ function api(overrides: Partial<TaskboardApi>): TaskboardApi {
 
 async function open(overrides: Partial<TaskboardApi>) {
   render(<TaskboardPage api={api(overrides)} />);
-  fireEvent.click(await screen.findByText("Approve DNS", { selector: "h3,p,span,div" }).catch(() => screen.findByText("Approve DNS")));
+  fireEvent.click(await screen.findByText("Approve DNS"));
 }
 
 describe("a step an agent asked for", () => {
