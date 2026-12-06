@@ -67,7 +67,8 @@ export function createServerCheck(deps: CheckDeps) {
           const seen = await deps.read(copy, known === undefined, AbortSignal.any([signal, AbortSignal.timeout(COPY_TIMEOUT_MS)]));
           const heads = known ?? seen.heads;
           if (known === undefined) { asked.set(copy.repository, seen.heads ?? {}); checked++; }
-          const serverSha = seen.branch !== null && heads ? heads[seen.branch] ?? null : null;
+          // Own properties only: a branch named `constructor` or `__proto__` is not a property every object has.
+          const serverSha = seen.branch !== null && heads && Object.hasOwn(heads, seen.branch) ? heads[seen.branch]! : null;
           const news = serverNews(memo, baselined.has(copy.id), {branch: seen.branch, localSha: seen.localSha, serverSha});
           await kv.set(MEMO + copy.id, {branch: seen.branch, failures: 0, nextAt: 0, lastOkAt: deps.now(), announced: news.announced} satisfies CheckMemo);
           if (news.notify && seen.branch !== null)

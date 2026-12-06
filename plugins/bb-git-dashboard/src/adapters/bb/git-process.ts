@@ -13,7 +13,7 @@ export type GitRun = (args: string[], options?: {input?: string; index?: string;
   magicPathspecs?: boolean;
   /** How long the command may run, 25 s unless it replays commits (a merge or rebase of a large branch). */
   timeout?: number;
-  /** A folder Git may not search above for a repository (a command run in a new empty folder must not find one). */
+  /** A folder Git may not search above for a repository (a command run in `/` must not find one). */
   ceiling?: string}) => Promise<{text: string; code: number; truncated?: boolean}>;
 
 /**

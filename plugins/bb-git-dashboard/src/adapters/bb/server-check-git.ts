@@ -2,12 +2,9 @@
 // branches are at and compares the copy's branch with the answer; it writes nothing to the copy.
 //
 // The process that carries the account's credential never sees the copy: the address is read from the copy's config as
-// text, checked, and `git ls-remote` runs in a new empty folder, with no repository, no system or global config and the
+// text, checked, and `git ls-remote` runs with `/` as its working directory, with no repository, no system or global config and the
 // protocol and credential settings the plugin's other network commands use. So no key of the copy's config (`http.<url>.*`,
 // `remote.<name>.*`, `url.<x>.insteadOf`, a proxy, `core.sshCommand`, an `include`) can take part.
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 import { backgroundRemote } from "../../core/server-check.ts";
 import { gitRunner, type Transport } from "./git-process.ts";
 
@@ -30,19 +27,26 @@ export type ServerCheckInput = {
 };
 export type ServerCheckOutput = {branch: string | null; localSha: string | null; heads: Record<string, string> | null};
 
-/** `git ls-remote --heads` of `url`, run in an empty folder of its own; returns the branches by name. */
+/** The longest branch name kept: the host's answer schema takes no longer key, and one such name must not fail the whole check. */
+const MAX_NAME = 250;
+
+/**
+ * `git ls-remote --heads` of `url`, returns the branches by name (as own properties of a plain object). It runs with `/` as
+ * its working directory and as the ceiling for the repository search: Git looks for `/.git`, which nobody can create without
+ * root, so there is no repository, and no folder that another process could prepare first. No system or global config.
+ */
 export async function lsRemoteHeads(url: string, transport: Transport | undefined, signal?: AbortSignal): Promise<Record<string, string>> {
-  const folder = await mkdtemp(join(tmpdir(), "server-check-"));
-  try {
-    const run = gitRunner(folder, signal, transport);
-    const {text} = await run(["ls-remote", "--heads", "--", url], {timeout: 60_000, limit: 4 * 1024 * 1024, ceiling: dirname(folder)});
-    const heads: Record<string, string> = {};
-    for (const line of text.split("\n")) {
-      const [sha, ref] = line.split("\t");
-      if (sha && ref?.startsWith("refs/heads/") && SHA.test(sha) && Object.keys(heads).length < MAX_HEADS) heads[ref.slice("refs/heads/".length)] = sha;
-    }
-    return heads;
-  } finally { await rm(folder, {recursive: true, force: true}); }
+  const run = gitRunner("/", signal, transport);
+  const {text} = await run(["ls-remote", "--heads", "--", url], {timeout: 60_000, limit: 4 * 1024 * 1024, ceiling: "/"});
+  const found: [string, string][] = [];
+  for (const line of text.split("\n")) {
+    const [sha, ref] = line.split("\t");
+    if (!sha || !ref?.startsWith("refs/heads/") || !SHA.test(sha)) continue;
+    const name = ref.slice("refs/heads/".length);
+    if (name.length > MAX_NAME) continue;
+    if (found.length < MAX_HEADS) found.push([name, sha]);
+  }
+  return Object.fromEntries(found);
 }
 
 export async function serverCheck(input: ServerCheckInput): Promise<ServerCheckOutput> {

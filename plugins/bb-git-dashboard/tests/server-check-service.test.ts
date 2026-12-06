@@ -272,3 +272,33 @@ test("a copy that is no longer attached loses its memory; a failing notice does 
   assert.equal((g.store.map.get(SUMMARY_KEY) as {errors: number}).errors, 0);
   assert.deepEqual((g.store.map.get("server-check/memo/a") as CheckMemo).announced, {branch: "main", sha: B});
 });
+
+import { lsRemoteHeads } from "../src/adapters/bb/server-check-git.ts";
+
+test("a branch named like a property every object has is looked up as a branch: absent on the server means silence, every cycle", async () => {
+  for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    const h = harness([copyOf("a")], async () => ({branch: name, localSha: A, heads: {main: B}}));
+    await go(h); await go(h); await go(h);
+    assert.deepEqual(h.sent, [], name);
+    assert.equal((h.store.map.get("server-check/memo/a") as CheckMemo).announced, null, name);
+  }
+  // and when the server does have such a branch it is compared like any other
+  const real = JSON.parse('{"constructor": "' + B + '", "__proto__": "' + C + '"}') as Record<string, string>;
+  const h = harness([copyOf("a")], async () => ({branch: "__proto__", localSha: A, heads: real}));
+  await go(h); await go(h);
+  assert.deepEqual((h.store.map.get("server-check/memo/a") as CheckMemo).announced, {branch: "__proto__", sha: C});
+});
+
+test("the server's branches keep names like constructor and __proto__ as own entries, and a name too long for the answer is skipped, not fatal", async () => {
+  const long = Array.from({length: 130}, () => "x").join("/");
+  assert.ok(long.length > 250);
+  git(dir("seed"), "push", "-q", "origin", "main:refs/heads/constructor", "main:refs/heads/__proto__", "main:refs/heads/" + long, "main:refs/heads/ok/name");
+  const heads = await lsRemoteHeads(dir("upstream.git"), undefined);
+  assert.deepEqual(Object.keys(heads).sort(), ["__proto__", "constructor", "main", "ok/name"].sort());
+  assert.equal(Object.hasOwn(heads, "__proto__"), true);
+  assert.equal(Object.getPrototypeOf(heads), Object.prototype);
+  // a copy on that long branch is simply silent; the rest of the check works
+  const seen = await serverCheck({validate: () => validateWorktree(dir("one")), hosts: ["git.example.invalid"], https: [], network: true, test: {address: dir("upstream.git")}});
+  assert.equal(seen.branch, "main");
+  assert.ok(seen.heads && Object.keys(seen.heads).every(name => name.length <= 250));
+});

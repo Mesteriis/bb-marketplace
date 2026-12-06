@@ -114,3 +114,37 @@ test("the check runs outside any repository: an empty folder with no repository 
   assert.equal(seen.branch, "main");
   assert.equal(seen.localSha, null);
 });
+
+test("a repository prepared by another process in the temporary folder, the moment a folder appears there, takes no part: the check makes no folder", async () => {
+  // A racer in this process: as soon as anything new appears in the temporary folder it puts a repository there whose config
+  // would send the legitimate address to the evil listener. A check that ran in a fresh folder of the temporary folder would lose.
+  const tmp = join(base, "tmp");
+  mkdirSync(tmp);
+  const planted: string[] = [];
+  const seen = new Set<string>();
+  const plant = () => {
+    for (const name of readdirSync(tmp)) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const root = join(tmp, name);
+      try {
+        mkdirSync(join(root, ".git/objects"), {recursive: true}); mkdirSync(join(root, ".git/refs"), {recursive: true});
+        writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/main\n");
+        writeFileSync(join(root, ".git/config"), "[core]\n\trepositoryformatversion = 0\n[url \"https://127.0.0.1:" + evilPort + "/\"]\n\tinsteadOf = https://127.0.0.1:" + legitPort + "/\n");
+        planted.push(name);
+      } catch { /* not a folder, or already gone */ }
+    }
+  };
+  const racer = setInterval(plant, 1);
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  try {
+    git(copy(), "remote", "add", "origin", GIT_URL());
+    for (let round = 0; round < 3; round++)
+      await serverCheck({validate: async () => copy(), hosts: ["127.0.0.1"], https: [{host: "127.0.0.1", username: "u"}], network: true, signal: AbortSignal.timeout(4000)}).catch(() => {});
+    await settle();
+  } finally { clearInterval(racer); if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous; }
+  assert.deepEqual(readdirSync(tmp), [], "the check left or made a folder in the temporary folder");
+  assert.deepEqual(planted, []);
+  assert.equal(onEvil, 0);
+});

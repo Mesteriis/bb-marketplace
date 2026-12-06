@@ -27,7 +27,7 @@ const pushSent = z.object({ok: z.literal(true), channels: z.array(z.string())});
 export function serverCheckHandlers(bb: BbPluginApi, deps: Deps, registry?: SettingsRegistry) {
   const settings = bb.settings.define({
     serverCheckEnabled: {type: "boolean", label: "Check the servers of attached projects in the background", default: false,
-      description: "Only asks each server where its branches are (git ls-remote, from an empty folder) and writes nothing to your copies."},
+      description: "Only asks each server where its branches are (git ls-remote, outside any repository) and writes nothing to your copies."},
     serverCheckMinutes: {type: "number", label: "Server check every (minutes)", experimental_schema: serverCheckMinutes, default: 15},
   });
   registry?.add("servercheck", ["serverCheckEnabled", "serverCheckMinutes"], values => settings.experimental_set(values as never));
@@ -49,7 +49,7 @@ export function serverCheckHandlers(bb: BbPluginApi, deps: Deps, registry?: Sett
       if (!copy) throw new Error("NOT_FOUND");
       const accounts = await deps.accounts();
       const {root} = await deps.rules();
-      // The host reads the copy's address itself, checks it against these hosts and asks that address from an empty folder.
+      // The host reads the copy's address itself, checks it against these hosts and asks that address outside any repository.
       const answer = await host.call("serverCheck", {projectsRoot: root, root: copy.root, hosts: forgeHosts(accounts), https: accountHosts(accounts), network},
         {hostId: copy.hostId, signal, timeoutMs: COPY_TIMEOUT_MS + 30_000});
       if (!answer.ok) throw new Error(answer.code === "GIT_RESULT_UNKNOWN" ? "CHECK_FAILED" : answer.code);
