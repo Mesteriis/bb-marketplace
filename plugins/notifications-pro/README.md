@@ -60,8 +60,9 @@ await bb.sdk.plugins.callRpc("notifications-pro", "record", {
 - `id` is the dedupe key. A repeated `id` returns `created: false` with the
   stored item and shows no toast or push.
 - For `source: "external"` the title, body and label are untrusted: hidden
-  characters (controls, zero-width, bidi, variation selectors, Unicode tag
-  characters) are removed first, then markup tags until none are left,
+  characters (controls, zero-width space, bidi marks, variation selectors
+  FE00-FE0E, Unicode tag characters) are removed first (ZWJ, ZWNJ and the
+  emoji selector FE0F are kept for emoji and scripts that need them), then markup tags until none are left,
   whitespace is collapsed, and the text is cut to the limits above (input
   beyond 8 times a limit is dropped before cleaning). A title that is empty
   after cleaning is rejected. Other sources are stored unchanged.

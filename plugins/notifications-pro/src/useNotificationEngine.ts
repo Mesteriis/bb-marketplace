@@ -36,6 +36,7 @@ import {
   syncAppBadge,
 } from "./desktop-alerts";
 import { externalToastFor, openInternalHref } from "./external-toast";
+import { itemOpenRoute } from "./open-route";
 import { threadIdIsMuted } from "./muted-labels";
 
 export type NotificationEngineState = {
@@ -393,7 +394,13 @@ export function useNotificationEngine(): NotificationEngineState {
     });
     if (toast) {
       showExternalNotification(toast, () => {
-        openInternalHref(toast.href);
+        const route = itemOpenRoute({
+          ...toast,
+          href: toast.href ?? undefined,
+        });
+        if (route.kind === "href") openInternalHref(route.href);
+        else if (route.kind === "thread") navigate.toThread(route.threadId);
+        else openTasksPluginTask(route.taskKey);
         void rpc.call("markRead", { id: toast.id }).catch(() => undefined);
       });
     }

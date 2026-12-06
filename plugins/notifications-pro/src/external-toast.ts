@@ -7,6 +7,10 @@ export type ExternalToast = {
   tag: string;
   /** Validated internal route, or null when the record carries none. */
   href: string | null;
+  /** For the fallback route when there is no href (see itemOpenRoute). */
+  source: "external";
+  targetKind: string;
+  targetId: string;
 };
 
 const SHOWN_IDS_LIMIT = 500;
@@ -50,6 +54,8 @@ export function externalToastFor(
         title?: unknown;
         body?: unknown;
         href?: unknown;
+        targetKind?: unknown;
+        targetId?: unknown;
       }
     | null
     | undefined;
@@ -69,5 +75,8 @@ export function externalToastFor(
     body: typeof item.body === "string" ? item.body : "",
     tag: externalToastTag(item.id),
     href: isSafeInternalHref(item.href) ? item.href : null,
+    source: "external",
+    targetKind: typeof item.targetKind === "string" ? item.targetKind : "task",
+    targetId: typeof item.targetId === "string" ? item.targetId : "",
   };
 }

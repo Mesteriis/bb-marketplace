@@ -12,8 +12,9 @@ export const EXTERNAL_HREF_MAX = 512;
 const HREF_PREFIX = "/plugins/";
 
 /**
- * Hidden characters: C0, DEL and C1 controls, zero-width, bidi and other
- * invisible formatting, variation selectors and Unicode "tag" characters
+ * Hidden characters: C0, DEL and C1 controls, zero-width space, bidi marks,
+ * variation selectors FE00-FE0E and Unicode "tag" characters (ZWJ, ZWNJ and
+ * FE0F are kept on purpose: emoji and Persian text need them)
  * (used to smuggle text).
  */
 const INVISIBLE =

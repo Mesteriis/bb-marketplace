@@ -31,6 +31,9 @@ describe("externalToastFor", () => {
       body: "Write the report",
       tag: "bb-notifications-pro:external:taskboard:assigned:TB-1",
       href: "/plugins/taskboard/tasks/TB-1",
+      source: "external",
+      targetKind: "task",
+      targetId: "TB-1",
     });
   });
 
