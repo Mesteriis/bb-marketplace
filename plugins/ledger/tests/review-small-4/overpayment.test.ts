@@ -91,3 +91,34 @@ test("одно поступление на два счёта, исправлен
   assert.deepEqual((await stand.call("settlements.check")).overpaidIncome,
     [{ contractId: "deal", invoiceIds: [second.id], date: "2026-11-20", currency: "EUR", minor: "36300" }]);
 });
+
+test("переплата III квартала, зачтённая в IV: 303 III называет её переплатой до зачёта и авансом после, 303 IV — только новый счёт", async t => {
+  // The parent's decision after small slice 4: the notes follow the register as it is now — this behaviour is kept, written down.
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-08-20", amount: "1210.00" }], "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  await call("registry.update", spanish);
+  const invoice = await stand.issue("2026-08-10", [{ description: "Honorarios", minor: "100000", vat: "domestic", rate: "21" }]);
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "121000" }]);
+  await rectify(stand, invoice.id, "-20000");
+  const quarters = async () => Promise.all([3, 4].map(async quarter => {
+    const view = await call("spainTax.quarter", { year: 2026, quarter });
+    return { boxes: ["07", "09", "27"].map(id => box(view, id)),
+      notes: view.issues.filter((note: string) => note.startsWith("С переплаты") || note.startsWith("Не учтено: авансы")) };
+  }));
+  assert.deepEqual(await quarters(), [
+    { boxes: ["80000", "16800", "16800"],
+      notes: ["С переплаты клиента 242,00 € (договор deal) IVA не начислен: она учтена как доход — аванс или возврат, вопрос бухгалтеру."] },
+    { boxes: ["0", "0", "0"], notes: [] },
+  ]);
+  const next = await stand.issue("2026-12-21", [{ description: "Consultas", minor: "50000", vat: "domestic", rate: "21" }]);
+  await offset(stand, next.id, "24200");
+  // Set off, the overpayment is an advance spent on the new invoice: 303 III names the advance of its receipt, as any
+  // advance; 303 IV holds the new invoice with its IVA and no note. The boxes of III do not move.
+  assert.deepEqual(await quarters(), [
+    { boxes: ["80000", "16800", "16800"],
+      notes: ["Не учтено: авансы — договор deal: аванс 242,00 EUR получен в квартале; IVA начисляется при получении (LIVA ст. 75.Dos) — нужен счёт на аванс."] },
+    { boxes: ["50000", "10500", "10500"], notes: [] },
+  ]);
+  const target = (await call("cashflow.view")).taxTarget;
+  assert.deepEqual([target.incomeMinor, target.notes.filter((note: string) => note.startsWith("Переплата"))], ["104200", []]);
+});
