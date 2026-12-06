@@ -4,9 +4,10 @@ import { mandatoryMonth, mandatoryRefs, type RecurringPayment } from "../../src/
 import type { BudgetOperation } from "../../src/core/budget/month.ts";
 import { forecastMonthList, forecastMonths } from "../../src/core/forecast/build.ts";
 import { forecastRegion } from "../../src/core/forecast/forecast.ts";
+import { bestCpu } from "../speed-measure.ts";
 import { categoryList } from "../../src/core/personal/categories.ts";
 
-test("скорость: прогноз 12 месяцев обоих регионов на 20 000 операций ≤ 200 мс (лучший из пяти тёплых прогонов)", () => {
+test("скорость: прогноз 12 месяцев обоих регионов на 20 000 операций ≤ 200 мс (процессорное время, лучший из семи тёплых прогонов)", () => {
   const categories = categoryList([]);
   const spend = ["groceries", "cafe", "transport", "health", "home", null];
   const operations: BudgetOperation[] = Array.from({ length: 20_000 }, (_, index) => {
@@ -33,11 +34,7 @@ test("скорость: прогноз 12 месяцев обоих регион
         mandatory: new Map(months.map((month, index) => [month, mandatory[index][region]])), receipts: [], payslips: [] }) }));
   };
   run();
-  let best = Infinity;
-  for (let round = 0; round < 5; round++) {
-    const started = performance.now();
-    run();
-    best = Math.min(best, performance.now() - started);
-  }
-  assert.ok(best <= 200, `прогноз: ${best.toFixed(1)} мс`);
+  // The CPU time of the forecast, the best of seven runs: the bound holds under the machine's load (tests/speed-measure.ts).
+  const best = bestCpu(run).elapsed;
+  assert.ok(best <= 200, `прогноз: ${best.toFixed(1)} мс процессорного времени`);
 });

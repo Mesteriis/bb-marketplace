@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { balancesOf, turnoverOf } from "../../src/core/settlements/balance.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { openSettlementTables, storedMoves } from "../../src/adapters/bb/settlements/register.ts";
+import { bestCpu } from "../speed-measure.ts";
 import { clientBalances } from "../../src/adapters/bb/settlements/receivables.ts";
 
 test("остаток клиента и список движений на 20 000 операций и 500 счетах — не дольше 100 мс; часть «Обзора» — меньше 20 мс", () => {
@@ -22,17 +23,8 @@ test("остаток клиента и список движений на 20 000
       "payment", `inv-${invoice}`, `pay-${index}`, "-100");
   }
   sqlite.exec("COMMIT");
-  // The best of three runs: the suite runs files in parallel and a single run may wait for the CPU.
-  const timed = <T>(run: () => T) => {
-    let best = Infinity;
-    let result: T | undefined;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const started = performance.now();
-      result = run();
-      best = Math.min(best, performance.now() - started);
-    }
-    return { result: result as T, elapsed: best };
-  };
+  // The CPU time of the call, the best of seven runs: the bound holds under the machine's load (tests/speed-measure.ts).
+  const timed = <T>(run: () => T) => bestCpu(run);
   const client = timed(() => {
     const moves = storedMoves(db, { clientId: "client-3" });
     return { moves, balance: balancesOf(moves), turnover: turnoverOf(moves, "2026-06-01", "2026-06-30") };

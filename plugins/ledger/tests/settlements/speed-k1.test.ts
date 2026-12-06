@@ -1,11 +1,12 @@
 // The accounting core at volume (tech audit 23): 5 000 invoices of Ledger and 20 000 payments (25 000 moves) over ten
-// contracts. Reads ≤ 200 ms (kept per database version), posting again without a change ≤ 100 ms — the best of three warm runs (the suite runs
-// files in parallel). The data: one invoice and one payment made through the RPC, their bodies copied in SQL.
+// contracts. Reads ≤ 200 ms (kept per database version), posting again without a change ≤ 100 ms — CPU time, the best of seven warm
+// runs (the suite runs files in parallel, tests/speed-measure.ts). The data: one invoice and one payment made through the RPC, their bodies copied in SQL.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { postSettlements } from "../../src/adapters/bb/settlements/register.ts";
+import { bestCpuAsync } from "../speed-measure.ts";
 import { settlementStand } from "./fixture.ts";
 
 test("скорость K1: 5 000 счетов и 25 000 движений — чтения ≤ 200 мс, повторное проведение без изменений ≤ 100 мс", { timeout: 600_000 }, async t => {
@@ -36,16 +37,8 @@ test("скорость K1: 5 000 счетов и 25 000 движений — ч�
   db.exec("COMMIT");
   postSettlements(db, "2026-12-21T10:00:00.000Z");
   assert.equal(Number(db.prepare("SELECT count(*) AS n FROM ledger_settlement_moves").get()!.n), 25_000);
-  const timed = async <T>(run: () => Promise<T> | T) => {
-    let best = Infinity;
-    let result: T | undefined;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const started = performance.now();
-      result = await run();
-      best = Math.min(best, performance.now() - started);
-    }
-    return { result: result as T, elapsed: best };
-  };
+  // The CPU time of each read, the best of seven runs: the bound holds under the machine's load (tests/speed-measure.ts).
+  const timed = <T>(run: () => Promise<T> | T) => bestCpuAsync(run);
   const scope = { clientId: "client", contractId: "deal" };
   // The first read after a change (nothing kept yet): the register is computed again from the documents — printed for
   // the report only (~0.1–0.5 s alone on the maintainer's machine, several seconds under the whole suite's load).
