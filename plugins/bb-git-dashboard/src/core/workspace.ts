@@ -10,6 +10,8 @@ export const operation = z.object({
   id, actor: z.string(), copyId: id, kind: z.string(), at: z.string(),
   state: z.enum(["pending", "succeeded", "failed", "unknown"]),
   code: z.string().optional(),
+  /** How the worktree setup ended (never its output). */
+  setup: z.enum(["done", "failed", "not-confirmed", "error"]).optional(),
   before: z.string().nullable().optional(),
   after: z.string().nullable().optional(),
 });

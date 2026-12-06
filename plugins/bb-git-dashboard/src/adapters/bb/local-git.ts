@@ -299,7 +299,7 @@ async function assertBranch(git: GitRun, branch: string) {
   await git(["check-ref-format", "refs/heads/" + branch]).catch(() => gitError("INVALID_BRANCH"));
 }
 
-async function listedWorktrees(git: GitRun) {
+export async function listedWorktrees(git: GitRun) {
   return (await git(["worktree", "list", "--porcelain", "-z"])).text.split("\0\0").flatMap(block => {
     const lines = block.split("\0");
     const path = lines.find(line => line.startsWith("worktree "))?.slice(9);

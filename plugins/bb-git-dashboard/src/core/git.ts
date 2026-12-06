@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { pullDefaults } from "./pull-defaults.ts";
+import { setupReport } from "./worktree-setup/model.ts";
 import { fileBlame, fileHistoryDepth, fileHistoryLimit, fileHistoryPage, filePathSchema, fileRevision } from "./history/file.ts";
 
 export const path = z.string().min(1).max(4096).refine(value => !value.includes("\0"));
@@ -59,7 +60,8 @@ export const gitAction = z.discriminatedUnion("kind", [
   /** `autostash` carries the tracked changes over: stashed, switched, put back; the stash is dropped by its hash only once it applied cleanly. */
   z.object({kind: z.literal("switch"), branch, autostash: z.boolean().optional()}),
   z.object({kind: z.literal("branch"), branch, base: revision}),
-  z.object({kind: z.literal("worktree"), destination: path, branch, base: revision.optional()}),
+  /** `setupHash`: the hash of the setup the owner saw and confirmed in the dialog (see worktree-setup); without it a setup not yet confirmed does not run. */
+  z.object({kind: z.literal("worktree"), destination: path, branch, base: revision.optional(), setupHash: token.optional()}),
   z.object({kind: z.literal("fetch")}),
   /**
    * Pull. Without `mode` (or `ff-only`) it only fast-forwards, as it always did. `merge` and `rebase` are confirmed with `expected` (the head the
@@ -164,6 +166,9 @@ export const gitResult = z.object({
   text: z.string().optional(),
   hunks: z.array(z.object({token, text: z.string()})).optional(),
   worktrees: z.array(z.object({path, head: z.string().optional(), branch: z.string().optional()})).optional(),
+  /** The new worktree's setup: what was copied and run, for the owner (tails are cleaned), or why it did not run. */
+  setup: setupReport.optional(),
+  setupSkipped: z.enum(["not-confirmed", "error"]).optional(),
   sequence: sequence.optional(),
   /** A commit that reached the branch between the confirmation and the merge or rebase, which then took it in. */
   raced: z.string().optional(),
