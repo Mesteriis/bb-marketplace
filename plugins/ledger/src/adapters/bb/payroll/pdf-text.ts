@@ -41,6 +41,8 @@ export const pdfMaxPages = 200;
 export const pdfInflateBudgetMb = 256;
 export const pdfRssLimitMb = 512;
 const childFlag = "LEDGER_PDF_TEXT_CHILD";
+/** The argument the parent gives its child: the variable alone (say, left in a shell) never makes a process the child. */
+const childArgument = "--ledger-pdf-text-child";
 const watchEveryMs = 100;
 
 type Failure = "encrypted" | "unreadable" | "pages" | "bomb";
@@ -97,7 +99,7 @@ async function answer({ pdf, maxPages, inflateBudget }: Request): Promise<Answer
 }
 
 // The child: watch the parent, say it runs, answer one request and leave.
-if (process.env[childFlag] === "1" && process.send) {
+if (process.env[childFlag] === "1" && process.argv.includes(childArgument) && process.send) {
   new Worker(watchdogSource, { eval: true, workerData: { parent: process.ppid } }).unref();
   process.once("disconnect", () => process.exit(1));
   process.send({ ready: true } satisfies Answer);
@@ -138,7 +140,7 @@ function extract(bytes: Uint8Array, options: PdfTextOptions): Promise<Piece[][]>
     let child: ChildProcess;
     try {
       const module = options.childModule ?? fileURLToPath(import.meta.url);
-      child = fork(module, [], {
+      child = fork(module, [childArgument], {
         execArgv: [], stdio: ["ignore", "ignore", "ignore", "ipc"],
         env: { [childFlag]: "1", ELECTRON_RUN_AS_NODE: "1", PATH: process.env.PATH ?? "" },
       });
