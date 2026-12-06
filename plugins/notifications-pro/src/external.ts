@@ -17,7 +17,7 @@ const HREF_PREFIX = "/plugins/";
  * (used to smuggle text).
  */
 const INVISIBLE =
-  /[\u0000-\u001F\u007F-\u009F\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+  /[\u0000-\u001F\u007F-\u009F\u061C\u180E\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFE00-\uFE0E\uFEFF\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
 const HTML_COMMENT = /<!--[\s\S]*?-->/g;
 const HTML_TAG = /<\/?[A-Za-z][^<>]*>/g;
 /** Raw input beyond this many times the limit is dropped before any regex runs. */
@@ -62,6 +62,7 @@ export function sanitizeExternalText(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
   let text = value
     .slice(0, max * RAW_INPUT_FACTOR)
+    .replace(/[\uD800-\uDBFF]$/, "")
     .replace(/[\t\n\r\u000B\u000C\u2028\u2029]+/g, " ")
     .replace(INVISIBLE, "");
   for (let pass = 0; pass < 32; pass += 1) {

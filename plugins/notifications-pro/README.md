@@ -72,7 +72,7 @@ await bb.sdk.plugins.callRpc("notifications-pro", "record", {
   `external`.
 - `href` is accepted only as an internal route: it must start with `/plugins/`,
   with no scheme, `//`, `.`/`..` segments (also percent-encoded: `%2e`, `%2f`,
-  `%5c`, `%25`, encoded controls), backslash, whitespace or control characters
+  `%5c`, `%25`, encoded controls), backslash, ASCII whitespace or control characters
   (512 characters at most). Anything else fails validation. A click in the
   center, on the desktop toast and on the Web Push opens `href`; without it
   the old route for `targetKind` is used.

@@ -30,6 +30,6 @@ Kept on top of the base revision; re-apply them when merging a newer upstream.
 - `notification_external` is the last statement of `bb.storage.migrate`
   (append-only; keep new statements after it). Rolling back to the upstream
   build leaves `source: "external"` rows that its schema rejects, so `list`
-  would fail until `clearDismissed` / a manual delete removes them.
+  would fail; only a manual `DELETE` of those rows fixes it.
 - `sourceLabel` and `href` are rejected for non-`external` sources; the RPC
   does not authenticate callers (as before).

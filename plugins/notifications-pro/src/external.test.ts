@@ -118,9 +118,20 @@ describe("sanitizeExternalText", () => {
 
   it("strips unicode tag characters and other hidden formatting", () => {
     expect(sanitizeExternalText("a\u{E0041}\u{E0042}b", 50)).toBe("ab");
-    expect(sanitizeExternalText("a\u061Cb\u180Ec\uFE0Fd\u{E0100}e", 50)).toBe(
+    expect(sanitizeExternalText("a\u061Cb\u180Ec\uFE0Ed\u{E0100}e", 50)).toBe(
       "abcde",
     );
+  });
+
+  it("keeps emoji presentation, ZWJ and ZWNJ in legitimate text", () => {
+    expect(sanitizeExternalText("\u2764\uFE0F ok", 50)).toBe("\u2764\uFE0F ok");
+    expect(sanitizeExternalText("\u{1F468}\u200D\u{1F469}", 50)).toBe("\u{1F468}\u200D\u{1F469}");
+    expect(sanitizeExternalText("\u0645\u06CC\u200C\u062E", 50)).toBe("\u0645\u06CC\u200C\u062E");
+  });
+
+  it("does not leave a lone surrogate when the raw input is cut", () => {
+    const out = sanitizeExternalText("\u200B".repeat(959) + "\u{1F600}abc", 120);
+    expect(out).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
   });
 
   it("stays fast and bounded on a huge input", () => {

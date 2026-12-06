@@ -13,6 +13,7 @@ import { threadNeedsAttention } from "./attention";
 import { openTasksPluginTask } from "./assigned-tasks";
 import { closeThreadOsNotification } from "./desktop-alerts";
 import { openInternalHref } from "./external-toast";
+import { itemOpenRoute } from "./open-route";
 import {
   applyUnreadBadgeCount,
   useNotificationEngine,
@@ -134,20 +135,14 @@ export function NotificationCenter() {
     if (item.readAt == null) {
       await rpc.call("markRead", { id: item.id }).catch(() => undefined);
     }
-    if (item.targetKind === "thread" && item.source !== "external") {
-      await clearThreadAttention(item.targetId);
-      if (item.href) {
-        openInternalHref(item.href);
-        return;
-      }
-      navigate.toThread(item.targetId);
+    const route = itemOpenRoute(item);
+    if (route.kind === "task") {
+      openTasksPluginTask(route.taskKey);
       return;
     }
-    if (item.href) {
-      openInternalHref(item.href);
-      return;
-    }
-    openTasksPluginTask(item.targetId);
+    if (route.clearAttention) await clearThreadAttention(item.targetId);
+    if (route.kind === "href") openInternalHref(route.href);
+    else navigate.toThread(route.threadId);
   };
 
   const markAllRead = async () => {
