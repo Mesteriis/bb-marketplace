@@ -2,9 +2,10 @@
 // counters, the overview, «Кешфлоу» and the clients' registry. Read only; no register yet is no debt.
 import type { ImportDatabase } from "../import.ts";
 import { annulledInvoices } from "../invoices/annulled.ts";
-import { readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
+import { domesticClients, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
 import { settlementMovesTable } from "./schema.ts";
 import { incomeShares } from "../../../core/settlements/income.ts";
+import type { ClientExcess } from "../../../core/settlements/excess.ts";
 
 const registerExists = (db: ImportDatabase) =>
   Boolean(db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='${settlementMovesTable}'`).get());
@@ -92,6 +93,43 @@ export function receivablesOf(db: ImportDatabase) {
   return balances.map(row => ({ clientId: row.clientId, client: names.get(row.clientId) ?? row.clientId, currency: row.currency, minor: row.minor }));
 }
 
+/** Invoices with IVA in their total as their rectifying invoices left them (K1 audit). */
+function correctedIvaInvoices(db: ImportDatabase) {
+  return readInvoiceCatalog(db).invoices.filter(row => row.baseMinor !== undefined && row.state !== "draft")
+    .map(row => {
+      const corrections = row.rectifications ?? [];
+      const total = BigInt(row.totalMinor) + corrections.reduce((sum, item) => sum + BigInt(item.amountMinor), 0n);
+      const base = BigInt(row.baseMinor!) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
+      return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString() };
+    });
+}
+
+/** The bank operation (`account\u0000operation`) of a move's document: a payment document, or an earlier `["bank", …]` link. */
+function paymentOperations(db: ImportDatabase) {
+  const operations = new Map(db.prepare("SELECT id, account, operation_id FROM ledger_settlement_payments").all()
+    .map(row => [String(row.id), `${String(row.account)}\u0000${String(row.operation_id)}`]));
+  return (document: string) => {
+    const legacy = document.startsWith("[") ? JSON.parse(document) as string[] : null;
+    return legacy?.[0] === "bank" ? `${legacy[1]}\u0000${legacy[2]}` : operations.get(document);
+  };
+}
+
+/**
+ * What each contract's client paid beyond its invoices by `through` (inclusive; absent — today, every move): the register's
+ * moves dated by then — invoices, payments, corrections, voids, set-offs (a set-off nets to nothing) — summed by contract
+ * and currency. Spanish clients only: their IVA is the question. A later event never changes an earlier date's sum: a
+ * correction is dated its day, a payment moved to another invoice keeps its own date (small slice 4).
+ */
+export function clientExcess(db: ImportDatabase, through?: string): ClientExcess[] {
+  if (!registerExists(db)) return [];
+  const domestic = domesticClients(db);
+  return db.prepare(`SELECT client_id, contract_id, currency, -sum(CAST(minor AS INTEGER)) AS excess FROM ${settlementMovesTable}
+    WHERE (? IS NULL OR date <= ?) GROUP BY client_id, contract_id, currency HAVING excess > 0 ORDER BY contract_id, currency, client_id`)
+    .all(through ?? null, through ?? null)
+    .filter(row => domestic(String(row.client_id)))
+    .map(row => ({ contractId: String(row.contract_id), currency: String(row.currency), minor: String(row.excess) }));
+}
+
 /**
  * Income without IVA (K1): for each receipt that pays an invoice holding Spanish IVA, the activity's income — the
  * receipt less the IVA share of what it paid. Empty while no such invoice is issued.
@@ -101,17 +139,10 @@ export function ivaIncome(db: ImportDatabase, receipts: readonly { account: stri
   if (!registerExists(db)) return result;
   // The IVA share of what a receipt pays is that of the invoice as its rectifying invoices left it (K1 audit): a line
   // with IVA taken off leaves the rest without IVA.
-  const invoices = readInvoiceCatalog(db).invoices.filter(row => row.baseMinor !== undefined && row.state !== "draft")
-    .map(row => {
-      const corrections = row.rectifications ?? [];
-      const total = BigInt(row.totalMinor) + corrections.reduce((sum, item) => sum + BigInt(item.amountMinor), 0n);
-      const base = BigInt(row.baseMinor!) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
-      return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString() };
-    });
+  const invoices = correctedIvaInvoices(db);
   if (!invoices.length) return result;
   const wanted = new Set(invoices.map(row => row.invoiceId));
-  const operationOf = new Map(db.prepare("SELECT id, account, operation_id FROM ledger_settlement_payments").all()
-    .map(row => [String(row.id), `${String(row.account)}\u0000${String(row.operation_id)}`]));
+  const operationOf = paymentOperations(db);
   const moves = db.prepare(`SELECT id, kind, invoice_id, document, minor, reverses FROM ${settlementMovesTable}
     WHERE kind IN ('payment', 'fee') ORDER BY date, rowid`).all();
   const reversed = new Set(moves.flatMap(row => row.reverses === null ? [] : [String(row.reverses)]));
@@ -119,8 +150,7 @@ export function ivaIncome(db: ImportDatabase, receipts: readonly { account: stri
   for (const row of moves) {
     if (row.reverses !== null || reversed.has(String(row.id)) || !wanted.has(String(row.invoice_id))) continue;
     const document = String(row.document);
-    const legacy = document.startsWith("[") ? JSON.parse(document) as string[] : null;
-    const operation = legacy?.[0] === "bank" ? `${legacy[1]}\u0000${legacy[2]}` : operationOf.get(document);
+    const operation = operationOf(document);
     if (!operation) continue;
     const key = JSON.stringify([document, row.invoice_id]);
     const entry = byDocument.get(key) ?? { operation, invoiceId: String(row.invoice_id), netMinor: 0n, feeMinor: 0n };

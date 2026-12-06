@@ -120,7 +120,10 @@ export const invoiceView = z.strictObject({
   projectId: z.string(), expenseId: z.string(), supplier: z.string(), date: day, currency: z.string(), minor: unsignedMinor,
   /** The EUR debit linked to the expense, if any: the base of a reverse charge. */
   debitMinor: unsignedMinor.nullable(),
-  vat: z.strictObject({ baseMinor: unsignedMinor, rate: z.string(), vatMinor: unsignedMinor }).nullable(),
+  /** The invoice's IVA as the expense holds it, with the facts of its deduction when entered: the day it was received and the
+   *  share of business use (small slice 3: an expense with them failed this view). */
+  vat: z.strictObject({ baseMinor: unsignedMinor, rate: z.string(), vatMinor: unsignedMinor, receivedOn: z.iso.date().optional(),
+    businessPercent: z.int().min(0).max(100).optional() }).nullable(),
   originals: z.string().array(), decision: invoiceDecision.nullable(),
   hint: z.strictObject({ regime: invoiceRegime.nullable(), country: z.string().nullable(), reason: z.string() }),
 });

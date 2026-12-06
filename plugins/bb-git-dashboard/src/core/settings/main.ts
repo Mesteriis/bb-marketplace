@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { serverCheckMinutes } from "../server-check.ts";
 import { RUN_PERMISSION_MODES } from "../code-review/runs.ts";
 
 /**
@@ -11,7 +12,10 @@ export const mainSettings = z.object({
   overviewView: z.enum(["list", "board"]),
   inboxNotifyCi: z.boolean(),
   inboxNotifyComments: z.boolean(),
+  inboxNotifyPeople: z.boolean(),
   aiPermissionMode: z.enum(RUN_PERMISSION_MODES),
   ciTemplatesFolder: z.string().trim().max(1000),
+  serverCheckEnabled: z.boolean(),
+  serverCheckMinutes: serverCheckMinutes,
 }).partial().strict().refine(values => Object.keys(values).length > 0);
 export type MainSettings = z.infer<typeof mainSettings>;

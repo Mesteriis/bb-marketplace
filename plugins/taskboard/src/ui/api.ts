@@ -1,9 +1,21 @@
 import type { JiraBoard, JiraProject, JiraKanbanColumn } from "../core/jira-kanban.ts";
 // The host-free API surface the taskboard page consumes. app.tsx builds an
 // implementation from BB RPC; a test builds one from fakes.
-import type { BoardView, Column, Connection, ConnectionCreateInput, ConnectionUpdateInput, JiraTransition, Task, TaskRun, TimeEntry, WorklogRecord } from "../core/index.ts";
+import type { CommentDraft, FeedItem, TimeReport, HumanStep, TaskRunStatus, WriteLogEntry, JiraIssueComment, BoardView, Column, Connection, ConnectionCreateInput, ConnectionUpdateInput, JiraTransition, Task, TaskRun, TimeEntry, WorklogRecord } from "../core/index.ts";
 
 export interface TaskboardApi {
+  listJiraComments?(taskId: string): Promise<{ comments: JiraIssueComment[]; total: number }>;
+  listCommentDrafts?(taskId: string): Promise<CommentDraft[]>;
+  /** `today` is the owner's calendar day (YYYY-MM-DD), so due dates are judged by their own day, not UTC. */
+  getTimeReport?(input: { from: string; to: string; utcOffsetMinutes: number }): Promise<TimeReport>;
+  getFeed?(today?: string): Promise<FeedItem[]>;
+  markFeedSeen?(): Promise<void>;
+  getRunStatus?(taskId: string): Promise<TaskRunStatus | null>;
+  getHumanStep?(taskId: string): Promise<HumanStep | null>;
+  completeHumanStep?(input: { taskId: string; note?: string }): Promise<{ step: HumanStep; notified: boolean }>;
+  listWriteLog?(taskId: string): Promise<WriteLogEntry[]>;
+  resolveComment?(input: { draftId: string; remoteId?: string }): Promise<CommentDraft>;
+  discardComment?(draftId: string): Promise<void>;
   prepareWorklog?(input: { taskId: string; durationSeconds: number; comment: string }): Promise<TimeEntry>;
   listWorklogs?(taskId: string): Promise<WorklogRecord[]>;
   jiraProjects?(connectionId: string): Promise<JiraProject[]>;
@@ -32,7 +44,10 @@ export interface TaskboardApi {
   listRuns(taskId: string): Promise<TaskRun[]>;
   completeRun(input: { runId: string; deliveredSummary?: string }): Promise<TimeEntry>;
   updateTimeEntry(input: { entryId: string; durationSeconds: number; comment: string }): Promise<TimeEntry>;
-  submitTimeEntry(input: { entryId: string; durationSeconds: number; comment: string }): Promise<WorklogRecord>;
+  /** Sends a manual entry's stored content. Agent and run entries are refused: they need the BB approval form. */
+  submitTimeEntry(input: { entryId: string }): Promise<WorklogRecord>;
+  /** Opens the BB approval form in the entry's thread for an agent or run entry; the owner answers there. */
+  requestTimeApproval?(entryId: string): Promise<{ threadId: string }>;
   listPendingTimeEntries(): Promise<TimeEntry[]>;
   listTimeEntriesByTask(taskId: string): Promise<TimeEntry[]>;
   retryTimeEntry(entryId: string): Promise<TimeEntry>;

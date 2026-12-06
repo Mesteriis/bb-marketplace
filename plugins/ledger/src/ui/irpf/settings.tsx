@@ -23,7 +23,7 @@ export function SettingsBlock(props: IrpfScreenProps) {
         <ul className="ledger-irpf-list ledger-irpf-muted" aria-label="Резидентство по годам">
           {residence.value.map(row => <li key={row.year}>{row.year}: Испания — {statusText[row.es.status]}, Россия — {statusText[row.ru.status]}
             {row.ru.daysInRussia === null ? "" : ` (${row.ru.daysInRussia} дн.)`}{row.stored ? "" : " (по умолчанию)"} ·
-            {" "}{row.review === "confirmed" ? "подтверждено" : "ждёт PBA и юристов"}{row.includeForeign ? " · Россия учитывается в расчётах" : ""}</li>)}
+            {" "}{row.review === "confirmed" ? "подтверждено" : "ждёт PBA и юристов"}{row.includeForeign ? " · включён учёт дохода из России — противоречит решению от 06.12.2026" : ""}</li>)}
         </ul>
       </>}
     </section>

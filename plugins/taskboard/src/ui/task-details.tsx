@@ -1,3 +1,7 @@
+import { TaskComments } from "./task-comments.tsx";
+import { WriteLogList } from "./write-log.tsx";
+import { HumanStepBlock } from "./human-step-block.tsx";
+import { RunStatusBlock } from "./run-status-block.tsx";
 import { TaskWorklogs } from "./task-worklogs.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +35,37 @@ interface TaskDetailsProps {
   onResolveTime: () => void;
   onOpenTimeEntry: () => void;
   onPreparedTimeEntry?: (entry: TimeEntry) => void;
+}
+
+function hoursText(seconds: number): string {
+  const totalMinutes = Math.round(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return hours === 0 ? minutes + "m" : minutes === 0 ? hours + "h" : hours + "h " + minutes + "m";
+}
+
+function JiraFieldsBlock({ fields }: { fields: NonNullable<Task["jiraFields"]> }) {
+  const rows: Array<[string, string]> = [];
+  if (fields.priority !== null) rows.push(["Priority", fields.priority]);
+  if (fields.dueDate !== null) rows.push(["Due", fields.dueDate]);
+  if (fields.parent !== null) rows.push(["Parent", (fields.parent.key + " " + fields.parent.summary).trim()]);
+  if (fields.estimateSeconds !== null) rows.push(["Estimate", hoursText(fields.estimateSeconds)]);
+  if (fields.remainingSeconds !== null) rows.push(["Remaining", hoursText(fields.remainingSeconds)]);
+  if (fields.subtaskCount === null && fields.linkCount === null) rows.push(["Subtasks and links", "count unknown"]);
+  if (fields.subtaskCount !== null && fields.subtaskCount > 0) rows.push(["Subtasks", fields.subtaskCount + (fields.subtaskCount === 1 ? " subtask" : " subtasks")]);
+  if (fields.linkCount !== null && fields.linkCount > 0) rows.push(["Links", fields.linkCount + (fields.linkCount === 1 ? " link" : " links")]);
+  if (fields.fixVersions.length > 0) rows.push(["Fix versions", fields.fixVersions.join(", ")]);
+  if (rows.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs" aria-label="Jira fields">
+      {rows.map(([name, value]) => (
+        <div key={name} className="contents">
+          <dt className="text-muted-foreground">{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 export function TaskDetails({
@@ -131,6 +166,12 @@ export function TaskDetails({
           )}
         </div>
 
+        <RunStatusBlock key={"run-" + task.id + (run?.id ?? "")} taskId={task.id} api={api} notify={notify} />
+
+        <HumanStepBlock key={"step-" + task.id} taskId={task.id} api={api} notify={notify} />
+
+        {isJira && task.jiraFields !== null && task.jiraFields !== undefined && <JiraFieldsBlock fields={task.jiraFields} />}
+
         {task.labels.length > 0 && (
           <div className="flex flex-wrap gap-1.5" aria-label="Labels">
             {task.labels.map((label) => (
@@ -143,6 +184,10 @@ export function TaskDetails({
           <span className="text-xs font-medium text-muted-foreground">Description</span>
           <p className="whitespace-pre-wrap text-sm">{task.description !== "" ? task.description : "No description"}</p>
         </div>
+
+        {isJira && connectionPresent && <TaskComments key={task.id} taskId={task.id} api={api} notify={notify} />}
+
+        <WriteLogList key={"log-" + task.id} taskId={task.id} api={api} notify={notify} />
 
         <div className="flex flex-col gap-2 border-t border-border pt-3">
           {onPreparedTimeEntry && <TaskWorklogs key={task.id} taskId={task.id} api={api} notify={notify} onPrepared={onPreparedTimeEntry} />}

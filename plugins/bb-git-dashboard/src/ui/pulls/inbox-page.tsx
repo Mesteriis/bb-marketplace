@@ -5,6 +5,7 @@ import { en, type MessageKey } from "../../core/i18n/dictionary.ts";
 import type { Language } from "../../core/i18n/language.ts";
 import { ago } from "../../core/i18n/time.ts";
 import { filterCounts, inboxFilters, matchesFilter, rowStates, type InboxFilter, type RowState } from "../../core/pulls/inbox-view.ts";
+import { alertHeadline } from "../../core/pulls/watch.ts";
 import { useLanguage, useT } from "../i18n/use-t.tsx";
 import { PageHead } from "../shell/page-head.tsx";
 import { Icon } from "../system/icon.tsx";
@@ -170,12 +171,12 @@ export function InboxPage({api, alerts, onSeen, onOpen}: {api: InboxApi; alerts:
     <div role="tabpanel" id="git-inbox-panel" aria-labelledby={"git-inbox-" + tab} className="git-inbox-body">
       {unseen.length > 0 && <section className="g-banner git-inbox-new" aria-label={t("in.new")}>
         <Icon name="BellDot" small/><strong>{t("in.new")}</strong>
-        <span className="git-inbox-new-first g-bad">{unseen[0]!.url ? <a href={unseen[0]!.url} target="_blank" rel="noreferrer">{unseen[0]!.headline}</a> : unseen[0]!.headline}
+        <span className="git-inbox-new-first g-bad">{unseen[0]!.url ? <a href={unseen[0]!.url} target="_blank" rel="noreferrer">{alertHeadline(unseen[0]!, language)}</a> : alertHeadline(unseen[0]!, language)}
           {unseen[0]!.detail ? " · " + unseen[0]!.detail : ""}</span>
         {unseen.length > 1 && <button type="button" className="g-btn ghost sm" aria-expanded={alertsOpen} onClick={() => setAlertsOpen(value => !value)}>{t("in.new-more", {n: unseen.length - 1})}</button>}
         <button type="button" className="g-btn sm" onClick={onSeen}>{t("in.seen")}</button>
         {alertsOpen && <ul className="git-inbox-new-list">{unseen.slice(1, 10).map(alert => <li key={alert.id}>
-          {alert.url ? <a href={alert.url} target="_blank" rel="noreferrer">{alert.headline}</a> : <strong>{alert.headline}</strong>} <span className="g-muted">{alert.detail}</span></li>)}</ul>}
+          {alert.url ? <a href={alert.url} target="_blank" rel="noreferrer">{alertHeadline(alert, language)}</a> : <strong>{alertHeadline(alert, language)}</strong>} <span className="g-muted">{alert.detail}</span></li>)}</ul>}
       </section>}
       {!terminal && list && <div className="git-inbox-filters" role="group" aria-label={t("in.filters")}>
         <span className="g-muted">{t("in.filters")}:</span>
@@ -251,6 +252,7 @@ function Row({item, tab, t, language, now, current, bind, onFocus, onOpen}: {ite
 
 /** Alerts that arrived while BB is open, shown for a few seconds; Open goes to the pull request in Makosh Git. */
 export function InboxToasts({alerts, onOpen}: {alerts: AlertSummary | null; onOpen(alert: AlertSummary["alerts"][number]): void}) {
+  const {language} = useLanguage();
   const [shown, setShown] = useState<AlertSummary["alerts"]>([]);
   const known = useRef<Set<string> | null>(null);
   // Alerts made after the toasts mounted are new even when the first summary read arrives late (its first try failed).
@@ -274,7 +276,7 @@ export function InboxToasts({alerts, onOpen}: {alerts: AlertSummary | null; onOp
   if (!shown.length) return null;
   return <div className="git-inbox-toasts" role="status" aria-live="polite">
     {shown.map(alert => <div key={alert.id} className="git-inbox-toast">
-      <div className="git-inbox-toast-text"><strong>{alert.headline}</strong><span>{alert.detail}</span></div>
+      <div className="git-inbox-toast-text"><strong>{alertHeadline(alert, language)}</strong><span>{alert.detail}</span></div>
       <div className="git-row">
         <button type="button" onClick={() => { dismiss(alert.id); onOpen(alert); }}>Open</button>
         <button type="button" className="git-link" aria-label="Close" onClick={() => dismiss(alert.id)}>×</button>

@@ -12,13 +12,26 @@ import { branchFormat } from "../../core/merge/branches.ts";
 import { describeFindings } from "../../core/commit-check.ts";
 import { CodedError } from "../../core/workspace.ts";
 import { commitCheck, emptyTree } from "./commit-check-git.ts";
+import { assertKeepSafe, resetGit, type ResetAction } from "./reset-git.ts";
+import { reflogGit, type ReflogAction } from "./reflog-git.ts";
+import { switchCarrying } from "./autostash-git.ts";
+import { pullGit, type PullAction } from "./pull-git.ts";
+import { pushTag, tagGit, type TagAction } from "./tag-git.ts";
+import { assertAccountHost, type AccountRef } from "./account-host.ts";
 import { pullDefaultsGit } from "./pull-defaults-git.ts";
+import { fileBlame, fileHistory } from "./file-history-git.ts";
 
 const mergeKinds = new Set<GitAction["kind"]>(["sequence", "mergePreview", "conflict", "merge", "rebase", "abort", "continue", "skip", "resolve", "take", "undo"]);
 
 const stashKinds = new Set<GitAction["kind"]>(["stashList", "stashShow", "stashSave", "stashApply", "stashPop", "stashDrop"]);
 
 const branchKinds = new Set<GitAction["kind"]>(["branchRename", "branchDelete", "branchCleanup", "branchCleanupDelete"]);
+
+const resetKinds = new Set<GitAction["kind"]>(["resetPreview", "reset"]);
+
+const tagKinds = new Set<GitAction["kind"]>(["tags", "tagPreview", "tagCreate", "tagDelete", "tagPush"]);
+
+const reflogKinds = new Set<GitAction["kind"]>(["reflog", "reflogUndo"]);
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const gitError = (code: string): never => { throw new Error(code); };
@@ -57,10 +70,12 @@ async function safeConfig(git: GitRun, catalog = false) {
   // Accept conventional clone/worktree config and reject executable overrides.
   const {text} = await git(["config", "--local", "--no-includes", "--null", "--name-only", "--list"])
     .catch(() => gitError("INVALID_WORKTREE"));
-  const safe = /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|autocrlf|safecrlf|eol|symlinks|abbrev|commentchar|quotepath|protecthfs|protectntfs)|extensions\.(?:objectformat|refstorage)|user\.(?:name|email)|remote\..+\.(?:url|fetch)|branch\..+\.(?:remote|merge)|init\.defaultbranch)$/i;
+  // A remote's name is plain: one named like an address (`remote."https://host/o/r".url`) would be picked up by every command that
+  // reaches that address and send it somewhere else.
+  const safe = /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|autocrlf|safecrlf|eol|symlinks|abbrev|commentchar|quotepath|protecthfs|protectntfs)|extensions\.(?:objectformat|refstorage)|user\.(?:name|email)|remote\.[A-Za-z0-9._-]+\.(?:url|fetch)|branch\..+\.(?:remote|merge)|init\.defaultbranch)$/i;
   // These keys are inert for rev-parse and worktree list. Never extend the
   // policy for status, transport or mutations with catalog-only exceptions.
-  const metadata = /^(?:credential\.helper|extensions\.worktreeconfig|branch\..+\.bbowned|remote\..+\.gh-resolved)$/i;
+  const metadata = /^(?:credential\.helper|extensions\.worktreeconfig|branch\..+\.bbowned|remote\.[A-Za-z0-9._-]+\.gh-resolved)$/i;
   const check = (keys:string[]) => {
     if (keys.some(key => key && !safe.test(key) && !(catalog && metadata.test(key)))) {
       gitError("UNSUPPORTED_REPOSITORY_CONFIG");
@@ -287,7 +302,7 @@ async function assertBranch(git: GitRun, branch: string) {
   await git(["check-ref-format", "refs/heads/" + branch]).catch(() => gitError("INVALID_BRANCH"));
 }
 
-async function listedWorktrees(git: GitRun) {
+export async function listedWorktrees(git: GitRun) {
   return (await git(["worktree", "list", "--porcelain", "-z"])).text.split("\0\0").flatMap(block => {
     const lines = block.split("\0");
     const path = lines.find(line => line.startsWith("worktree "))?.slice(9);
@@ -338,12 +353,26 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
   if (root !== path) gitError("INVALID_WORKTREE");
   const git = gitRunner(root, signal);
   if (mergeKinds.has(action.kind)) {
-    return mergeGit({git, root, status: () => status(git, root), filePath: file => filePath(root, file)}, action as MergeAction);
+    return mergeGit({git, root, status: () => status(git, root), filePath: file => filePath(root, file), guard: target => assertKeepSafe(git, root, target)}, action as MergeAction);
   }
   if (stashKinds.has(action.kind)) return stashGit({git, root, status: () => status(git, root)}, action as StashAction);
   if (branchKinds.has(action.kind)) return branchGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
     check: name => assertBranch(git, name)}, action as BranchAction);
+  if (resetKinds.has(action.kind)) return resetGit({git, root, status: () => status(git, root)}, action as ResetAction);
+  if (action.kind === "pullPreview" || (action.kind === "fastForward" && action.mode && action.mode !== "ff-only")) {
+    const merging = (merge: MergeAction) => mergeGit({git, root, status: () => status(git, root), filePath: file => filePath(root, file), guard: target => assertKeepSafe(git, root, target)}, merge);
+    return pullGit({git, root, status: () => status(git, root), merge: merging}, action as PullAction);
+  }
+  if (tagKinds.has(action.kind)) return tagGit({git, root, status: () => status(git, root), origin: () => localOrigin(git)}, action as TagAction);
+  if (reflogKinds.has(action.kind)) return reflogGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
+    check: name => assertBranch(git, name)}, action as ReflogAction);
   if (action.kind === "cherryPick" || action.kind === "revert") return pickGit({git, root, status: () => status(git, root)}, action as PickAction);
+  if (action.kind === "fileHistory" || action.kind === "fileBlame") {
+    const context = {git, root, filePath: (file: string) => filePath(root, file)};
+    return action.kind === "fileHistory"
+      ? {root, fileHistory: await fileHistory(context, {path: action.path, revision: action.revision, offset: action.offset ?? 0, limit: action.limit ?? 100})}
+      : {root, fileBlame: await fileBlame(context, {path: action.path, revision: action.revision})};
+  }
   switch (action.kind) {
     case "status": return status(git, root);
     case "history": return {root, text: (await git(["log", "-n", "75", "--format=%H %as %s", "--no-show-signature"], {codes: [0, 128]})).text};
@@ -385,6 +414,7 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
       await assertBranch(git, action.branch);
       const occupied = (await listedWorktrees(git)).find(tree => tree.branch === action.branch && tree.path !== root);
       if (occupied) return {root, worktrees: [occupied], text: "BRANCH_OCCUPIED"};
+      if (action.autostash) return switchCarrying({git, root, status: () => status(git, root)}, action.branch);
       if ((await status(git, root)).files?.length) gitError("DIRTY_WORKTREE");
       await git(["switch", "--no-guess", "--", action.branch]);
       return status(git, root);
@@ -428,34 +458,39 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
 }
 
 /** The HTTPS transport of an account: a plain address and the system credential helper, keyed by the address's path. */
-export async function httpsOrigin(clone: string, username: string, platform: NodeJS.Platform = process.platform) {
+export async function httpsOrigin(clone: string, account: AccountRef, platform: NodeJS.Platform = process.platform) {
+  const {username} = account;
   const url = new URL(clone);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || !/^[^\s\r\n:=]+$/.test(username)) {
     return gitError("INVALID_REMOTE");
   }
+  // The account's credential goes only to its own server.
+  await assertAccountHost(url.href, account.host);
   // This transport explicitly selects a system credential helper. It never reads
   // personal Git configuration or falls back to a credential for another account.
   if (platform !== "darwin") return gitError("CREDENTIAL_HELPER_UNAVAILABLE");
   return {url:url.href, config:{username, helper:"osxkeychain"}};
 }
 
-export async function cloneHttps(clone: string, username: string, destination: string, signal?: AbortSignal) {
-  const {url, config} = await httpsOrigin(clone, username);
+export async function cloneHttps(clone: string, account: AccountRef, destination: string, signal?: AbortSignal) {
+  const {url, config} = await httpsOrigin(clone, account);
   const target = await safeDestination(destination, "/dev/null");
   await gitRunner(dirname(target), signal, config)(["clone", "--no-recurse-submodules", "--", url, target]);
   return validateWorktree(target, signal);
 }
 
-export async function exchangeHttps(path: string, clone: string, username: string,
-  action: {kind: "fetch"} | {kind: "push"; expected: string; branch: string; lease?: string | undefined}, signal?: AbortSignal) {
+export async function exchangeHttps(path: string, clone: string, account: AccountRef,
+  action: {kind: "fetch"} | {kind: "push"; expected: string; branch: string; lease?: string | undefined} | {kind: "pushTag"; name: string; expected: string}, signal?: AbortSignal) {
   const root = await validateWorktree(path, signal);
   if (root !== path) return gitError("INVALID_WORKTREE");
-  const {url, config} = await httpsOrigin(clone, username);
+  const {url, config} = await httpsOrigin(clone, account);
   const git = gitRunner(root, signal, config);
   const origin = (await git(["remote", "get-url", "origin"]).catch(() => gitError("NO_ORIGIN"))).text.replace(/\n$/, "");
   if (origin !== url) return gitError("REMOTE_MISMATCH");
   if (action.kind === "fetch") {
-    await git(["fetch", "--no-tags", "--no-recurse-submodules", "--", url, "refs/heads/*:refs/remotes/origin/*"]);
+    await git(["fetch", "--no-tags", "--no-recurse-submodules", "--refmap=", "--", url, "refs/heads/*:refs/remotes/origin/*"]);
+  } else if (action.kind === "pushTag") {
+    return {...await status(git, root), text: await pushTag(git, url, action.name, action.expected)};
   } else {
     await assertBranch(git, action.branch);
     const current = await status(git, root);

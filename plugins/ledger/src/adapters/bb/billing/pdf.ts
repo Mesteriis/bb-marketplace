@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { deflateSync } from "node:zlib";
 import { currencyPlaces } from "../../../core/money.ts";
 import { calculationTotal, type Calculation } from "../../../core/billing/calculation.ts";
 import { dejaVuSansBase64 } from "./dejavu-sans.ts";
@@ -53,7 +51,7 @@ function refuse(chars: Iterable<string>) {
 }
 
 /** Writes the objects in order with the cross-reference table; the same objects give the same bytes. */
-function assemblePdf(objects: readonly (string | Buffer)[]) {
+export function assemblePdf(objects: readonly (string | Buffer)[]) {
   const parts: Buffer[] = [Buffer.from("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n", "latin1")];
   let offset = parts[0].length;
   const offsets = objects.map((object, index) => {
@@ -68,107 +66,22 @@ function assemblePdf(objects: readonly (string | Buffer)[]) {
     + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`, "latin1"));
   return Buffer.concat(parts);
 }
-const stream = (dictionary: string, data: Buffer) =>
+export const stream = (dictionary: string, data: Buffer) =>
   Buffer.concat([Buffer.from(`<< ${dictionary} /Length ${data.length} >>\nstream\n`, "latin1"), data, Buffer.from("\nendstream", "latin1")]);
 
-const size = 11;
-const leading = 14;
-const perPage = 47;
-/** The text width of the page: A4 (595 pt) without the margins of 44 pt. */
-const width = 595 - 2 * 44;
 let loaded: TrueTypeFont | undefined;
-const font = () => loaded ??= parseTrueType(Buffer.from(dejaVuSansBase64, "base64"));
+/** DejaVu Sans, parsed once: the printed documents' font (billing/layout-pdf.ts). */
+export const font = () => loaded ??= parseTrueType(Buffer.from(dejaVuSansBase64, "base64"));
 
-/** The width of a line in points at the documents' size. */
-export function pageTextWidth(line: string) {
-  const face = font();
-  return [...line].reduce((sum, char) => sum + face.advance(face.glyphOf(char.codePointAt(0)!)), 0) * size / face.unitsPerEm;
-}
-
-/** Splits a line at spaces so that no part is wider than the page; a word wider than the page is split by characters. */
-function wrap(line: string) {
-  if (pageTextWidth(line) <= width) return [line];
-  const indent = /^ */u.exec(line)![0];
-  const rows: string[] = [];
-  let current = indent;
-  for (const word of line.slice(indent.length).split(/ +/u)) {
-    const next = current.trim() ? `${current} ${word}` : `${current}${word}`;
-    if (pageTextWidth(next) <= width) {
-      current = next;
-      continue;
-    }
-    if (current.trim()) rows.push(current);
-    current = `${indent}  `;
-    for (const char of word) {
-      if (pageTextWidth(current + char) > width && current.trim()) {
-        rows.push(current);
-        current = `${indent}  `;
-      }
-      current += char;
-    }
-  }
-  if (current.trim()) rows.push(current);
-  return rows;
-}
-
-/**
- * A text PDF of the printed forms: DejaVu Sans embedded as a subset of the glyphs used (CIDFontType2, Identity-H) with a
- * ToUnicode map, so the text copies and searches as written; lines wrapped by width, 47 to a page. A character the
- * font has not is refused by name.
- */
 /** A multi-line field prints as lines: a line break starts a new one, a tab is four spaces; other controls stay. */
 const asLines = (source: readonly string[]) => source.flatMap(line => line.replace(/\t/gu, "    ").split(/\r\n|\r|\n/u));
 
-/** Refuses lines with a character the documents' font has not, naming each (as `documentPdf` would). */
+/** Refuses lines with a character the documents' font has not, naming each. */
 export function requirePrintable(source: readonly string[]) {
   const face = font();
   const missing = asLines(source).flatMap(line => [...line].filter(char => char.codePointAt(0)! < 0x20 || char.codePointAt(0) === 0x7f
     || !face.glyphOf(char.codePointAt(0)!)));
   if (missing.length) refuse(missing);
-}
-
-export function documentPdf(source: readonly string[]): Buffer {
-  const face = font();
-  requirePrintable(source);
-  const lines = asLines(source).flatMap(wrap);
-  const unicode = new Map<number, number>();
-  for (const char of lines.join("")) unicode.set(face.glyphOf(char.codePointAt(0)!), char.codePointAt(0)!);
-  const glyphs = [...unicode.keys()].sort((a, b) => a - b);
-  const tag = [...createHash("sha256").update(glyphs.join(",")).digest()].slice(0, 6).map(byte => String.fromCharCode(65 + byte % 26)).join("");
-  const name = `/${tag}+DejaVuSans`;
-  const scale = (value: number) => Math.round(value * 1000 / face.unitsPerEm);
-  const program = face.subset(glyphs);
-  const hex = (value: number) => value.toString(16).toUpperCase().padStart(4, "0");
-  const map = [];
-  for (let start = 0; start < glyphs.length; start += 100) {
-    const chunk = glyphs.slice(start, start + 100);
-    map.push(`${chunk.length} beginbfchar\n${chunk.map(glyph => `<${hex(glyph)}> <${hex(unicode.get(glyph)!)}>`).join("\n")}\nendbfchar`);
-  }
-  const cmap = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
-/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${map.join("\n")}
-endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n`;
-  const objects: (string | Buffer)[] = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "",
-    `<< /Type /Font /Subtype /Type0 /BaseFont ${name} /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 7 0 R >>`,
-    `<< /Type /Font /Subtype /CIDFontType2 /BaseFont ${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>`
-      + ` /FontDescriptor 5 0 R /CIDToGIDMap /Identity /DW 1000 /W [${glyphs.map(glyph => `${glyph} [${scale(face.advance(glyph))}]`).join(" ")}] >>`,
-    `<< /Type /FontDescriptor /FontName ${name} /Flags 32 /FontBBox [${face.bbox.map(scale).join(" ")}] /ItalicAngle 0`
-      + ` /Ascent ${scale(face.ascent)} /Descent ${scale(face.descent)} /CapHeight ${scale(face.capHeight)} /StemV 80 /FontFile2 6 0 R >>`,
-    stream(`/Filter /FlateDecode /Length1 ${program.length}`, deflateSync(program, { level: 9 })),
-    stream("", Buffer.from(cmap, "latin1")),
-  ];
-  const pages: number[] = [];
-  for (let start = 0; start < Math.max(lines.length, 1); start += perPage) {
-    const page = objects.length + 1;
-    pages.push(page);
-    const text = lines.slice(start, start + perPage).map(line =>
-      `<${[...line].map(char => hex(face.glyphOf(char.codePointAt(0)!))).join("")}> Tj T*`).join("\n");
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${page + 1} 0 R >>`,
-      stream("", Buffer.from(`BT /F1 ${size} Tf ${leading} TL 44 788 Td\n${text}\nET\n`, "latin1")));
-  }
-  objects[1] = `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map(page => `${page} 0 R`).join(" ")}] >>`;
-  return assemblePdf(objects);
 }
 
 /**

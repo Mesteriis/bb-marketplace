@@ -73,8 +73,10 @@ test("ст. 80 LIRPF: российский налог больше испанс�
 test("неполные данные России (нет листка за месяц) — включено: итог помечен неполным; выключено — основной итог без пометки", () => {
   const foreignWork = { incomeMinor: "2000000", taxMinor: "260000", source: "Листки и курс ЦБ РФ", complete: false };
   const on = annualEstimate({ ...base, foreignWork, residence: { ...residenceFor([], 2026), includeForeign: true, foreignCredit: "art80" } });
-  assert.deepEqual([on.foreign.state === "counted" && on.foreign.complete, on.notes.at(-1)],
-    [false, "Доход из России учтён не полностью (нет листков или курса) — итог неполный."]);
+  // The switch on: the incomplete figures are said, then that it contradicts the owner's decision of 06.12.2026.
+  assert.deepEqual([on.foreign.state === "counted" && on.foreign.complete, on.notes.slice(-2)],
+    [false, ["Доход из России учтён не полностью (нет листков или курса) — итог неполный.",
+      "Включён учёт дохода из России за 2026 — противоречит решению от 06.12.2026. Решение за владельцем: выключить — во вкладке «Россия и резидентство»."]]);
   const off = annualEstimate({ ...base, foreignWork });
   assert.deepEqual([off.resultMinor, off.notes.some(note => note.includes("не полностью"))], ["243540", false]);
 });

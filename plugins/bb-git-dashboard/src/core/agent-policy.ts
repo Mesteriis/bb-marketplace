@@ -4,6 +4,8 @@ import type { PullMutation } from "./providers.ts";
 
 /** The writes an agent may run, with write permission on the worktree. Every other write is the owner's, made in the interface. */
 const agentWrites = new Set<GitAction["kind"]>(["hunk", "stage", "commit"]);
+// `reset` (every mode, soft and mixed too) and `reflogUndo` are not listed on purpose: moving a branch back rewrites history the way an
+// amend does, which an agent may not do. It may read `reflog` and `resetPreview` to see where things stand and tell the owner.
 
 /**
  * Whether an agent may run `action` on a worktree it holds `permission` for. Reads need any permission; a new kind of

@@ -10,6 +10,8 @@ export const operation = z.object({
   id, actor: z.string(), copyId: id, kind: z.string(), at: z.string(),
   state: z.enum(["pending", "succeeded", "failed", "unknown"]),
   code: z.string().optional(),
+  /** How the worktree setup ended (never its output). */
+  setup: z.enum(["done", "failed", "not-confirmed", "error"]).optional(),
   before: z.string().nullable().optional(),
   after: z.string().nullable().optional(),
 });
@@ -35,6 +37,9 @@ const next: Record<string, string> = {
   SOURCE_REJECTED:"BB отклонил удаление источника. Проверьте настройки проекта.",
   INVALID_WORKTREE: "Choose the absolute root of an existing Git worktree.",
   INVALID_PATH: "Select a literal path inside this worktree.",
+  BLAME_TOO_LARGE: "This file is too large to blame (over 2 MiB or 20,000 lines).",
+  BLAME_BINARY: "This file is binary or not UTF-8 text: there is nothing to blame line by line.",
+  NOT_A_FILE: "Blame reads a regular file: this is a folder, a link or a submodule.",
   STALE_HUNK: "Reload the diff and select the hunk again.",
   STALE_INDEX: "Review the updated index before committing.",
   STALE_HEAD: "The branch or pull request changed since it was read. Refresh it and review it again.",
@@ -55,9 +60,11 @@ const next: Record<string, string> = {
   CONFLICT_MARKERS: "Answer every conflict: the text still has conflict markers.",
   NO_SEQUENCE: "No merge, rebase or cherry-pick is in progress. Refresh the working copy.",
   UNMERGED_PATH: "Resolve every conflicted file before continuing.",
+  UNSUITABLE_REMOTE: "Its origin must be an https or ssh address of a server you have an account for.",
   OUTSIDE_PROJECTS: "Only projects inside the projects folder can be fetched or pulled from the catalog.",
+  ACCOUNT_HOST_MISMATCH: "This account is for another server than the repository's origin: nothing was sent. Choose the account of the origin's server.",
   NO_ACCOUNT: "Connect an account for this repository's server to fetch it over HTTPS, or use an SSH remote.",
-  IGNORED_IN_THE_WAY: "Move the ignored files the other side tracks out of the way, then try again: Git would overwrite them.",
+  IGNORED_IN_THE_WAY: "Ignored or untracked files (or others of the same name) are where Git would write: move them out of the way, then try again.",
   SEQUENCE_STOPPED: "Git did not go on: the commit may be empty after the resolution. Skip it, or Abort.",
   CANCELLED: "The operation was cancelled before execution.",
   AUTHOR_REQUIRED: "Enter the Git author name and email, or set them in this repository’s local Git config.",
@@ -119,6 +126,21 @@ const next: Record<string, string> = {
   BRANCH_CURRENT: "This branch is checked out here. Switch to another branch first.",
   BRANCH_NOT_MERGED: "The branch has commits that are not merged. Merge it first, or delete it with force if you are sure.",
   BRANCH_NAME_TAKEN: "A branch with that name exists. Choose another name.",
+  STALE_WORKTREE: "The working copy changed since the preview. Preview the reset again.",
+  STALE_ENTRY: "That reflog entry is gone or changed. Reload the reflog.",
+  NOTHING_TO_RESET: "There is no commit to reset yet.",
+  UNTRACKED_IN_THE_WAY: "Untracked or ignored files are where Git would write: move them out of the way first.",
+  RESET_BLOCKED: "Git refused: a local change is in the way of this reset. Commit or stash it, or reset mixed or soft.",
+  UNDO_REFUSED: "This entry cannot be undone now: the detail says why. Reload the reflog.",
+  INVALID_TAG: "Choose a tag name Git accepts: no spaces, no leading dash, no `..`, `~`, `^`, `:` or a `.lock` ending.",
+  TAG_EXISTS: "A tag with that name exists. Choose another name: an existing tag is never replaced.",
+  STALE_TAG: "The tag changed since it was listed. Reload the tags and choose it again.",
+  TAG_DIFFERS: "The server has a different tag under this name. It is left as it is: choose another name.",
+  STALE_UPSTREAM: "The upstream moved since the preview. Preview the pull again.",
+  DETACHED_HEAD: "HEAD is not on a branch: switch to a branch first.",
+  NOTHING_TO_PULL: "There is no commit on this branch yet.",
+  PUBLISHED_REWRITE: "Some local commits are already on the server. A rebase rewrites them: confirm that, or pull with a merge instead.",
+  SWITCH_BLOCKED: "Git refused to switch. The carried changes are back where they were.",
   SCAFFOLDS_CHANGED: "The templates repository has a new revision: look at the template again, then check it.",
 };
 /** An error with a code `failureFor` knows and a `detail` for the agent. */
@@ -133,7 +155,7 @@ const known = new Set([...Object.keys(next), "INVALID_REMOTE", "GIT_PROCESS_UNAV
   "GIT_UNSUPPORTED_ENCODING", "INVALID_BRANCH", "INVALID_DESTINATION", "DESTINATION_EXISTS",
   "UNMERGED_PATH", "NOTHING_STAGED", "INVALID_INPUT", "ACCOUNT_EXISTS", "PROVIDER_DENIED", "PROVIDER_UNAVAILABLE",
   "PROVIDER_REJECTED", "PROVIDER_UNSUPPORTED", "ACCOUNT_UNCONFIGURED", "CREDENTIAL_HELPER_UNAVAILABLE",
-  "REMOTE_MISMATCH", "NO_REMOTE_BRANCH", "PREVIEW_EXPIRED", "REPO_LIMIT"]);
+  "REMOTE_MISMATCH", "ACCOUNT_HOST_MISMATCH", "NO_REMOTE_BRANCH", "PREVIEW_EXPIRED", "REPO_LIMIT"]);
 
 export function failureFor(error: unknown, fallback: string, operationId?: string): Failure {
   const reason = error instanceof Error ? error.message : "";

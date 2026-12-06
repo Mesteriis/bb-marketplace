@@ -16,15 +16,38 @@ export function remoteKey(url: string): string | null {
   return (remote.host + "/" + remote.path).toLowerCase();
 }
 
-/** Every `url` inside a `[remote "…"]` section of a git config file, origin's first: fetch and pull use origin. */
+/** A config value as Git reads it: an unquoted `#` or `;` starts a comment, double quotes group text, edges are trimmed. */
+function configValue(raw: string): string {
+  let value = "", quoted = false;
+  for (let index = 0; index < raw.length; index++) {
+    const char = raw[index]!;
+    if (char === "\\" && index + 1 < raw.length) { value += raw[++index]; continue; }
+    if (char === '"') { quoted = !quoted; continue; }
+    if (!quoted && (char === "#" || char === ";")) break;
+    value += char;
+  }
+  return value.trim();
+}
+
+/**
+ * Every `url` inside a `[remote "…"]` (or the old `[remote.…]`) section of a git config file, origin's first. For showing a
+ * project's remotes only: the account and the network call of a fetch take origin from Git (`git remote get-url origin`).
+ */
 export function parseConfigRemotes(config: string): string[] {
   const urls: {name: string; url: string}[] = [];
   let remote: string | null = null;
   for (const raw of config.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line.startsWith("[")) { remote = /^\[remote\s+"([^"]*)"\]$/.exec(line)?.[1] ?? null; continue; }
-    const match = remote !== null ? /^url\s*=\s*(.+)$/.exec(line) : null;
-    if (match) urls.push({name: remote!, url: match[1]!.trim()});
+    let line = raw.trim();
+    if (line.startsWith("[")) {
+      const header = /^\[\s*remote(?:\s+"((?:[^"\\]|\\.)*)"|\.([^\s\]"]+))\s*\](.*)$/i.exec(line);
+      remote = header ? (header[1] ?? header[2]!.toLowerCase()) : null;
+      // Git reads what follows the header on the same line as the next line of the section.
+      line = header ? header[3]!.trim() : "";
+      if (!line) continue;
+    }
+    const match = remote !== null ? /^url\s*=(.*)$/i.exec(line) : null;
+    const url = match ? configValue(match[1]!) : "";
+    if (url) urls.push({name: remote!, url});
   }
   return [...urls.filter(entry => entry.name === "origin"), ...urls.filter(entry => entry.name !== "origin")].map(entry => entry.url);
 }

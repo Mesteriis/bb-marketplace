@@ -13,21 +13,23 @@ import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
 import { lawyerQuestion, treatyNote, treatySources } from "../../core/russia-tax/treaty.ts";
 import { annualResult } from "./model.ts";
+import { russiaIncludedWarning, russiaIncomeDecision } from "../../core/russia-tax/decision.ts";
 
 const stateText = { ok: "по листку", missing: "нет данных", unrecognized: "листок не прочитан" } as const;
 const statusText = { resident: "резидент", nonresident: "нерезидент" } as const;
 const rub = (minor: string | null) => minor === null ? "—" : amount(minor, "RUB");
 const eur = (minor: string | null) => minor === null ? "—" : amount(minor, "EUR");
 
-/** «Россия и резидентство»: statuses by year, НДФЛ by the payslips, ЭКОС for model 100 and the switch «Учитывать в расчётах». */
+/** «Россия и резидентство»: statuses by year, НДФЛ by the payslips, the switch «Учитывать в расчётах» (off by the owner's decision of
+ * 06.12.2026) and, folded, what ЭКОС would give in model 100. */
 export function RussiaBlock({ russia, annual, residence, saveResidence }: IrpfScreenProps) {
   if (russia.status === "loading") return <p role="status">Загрузка данных России…</p>;
   if (russia.status === "error") return <Notice tone="error">{russia.message}</Notice>;
   const view = russia.value;
   return <div className="ledger-irpf-block">
-    <Notice tone="warning" label="Справочно, ждёт юристов">
-      <strong>Справочно, ждёт юристов.</strong> НДФЛ и доход из России посчитаны по расчётным листкам; статус в России и правило
-      ставки решают юристы. Цель 130 этот раздел не меняет никогда.
+    <Notice tone="info" label="Справочно">
+      <strong>Справочно.</strong> НДФЛ и доход из России посчитаны по расчётным листкам; статус в России и правило ставки НДФЛ решают
+      юристы. {russiaIncomeDecision} Цель 130 этот раздел не меняет никогда.
     </Notice>
     <section className="ledger-irpf-block" aria-label="Резидентство по годам">
       <h2>Резидентство</h2>
@@ -85,27 +87,31 @@ function SpainSection({ view, annual, save }: { view: RussiaYearView; annual: An
   const foreign = annual?.foreign.state === "counted" ? annual.foreign : null;
   return <section className="ledger-irpf-block" aria-label="Доход из России в модели 100">
     <h2>Доход из России в модели 100</h2>
-    {spain.months.length === 0 ? <p className="ledger-irpf-muted">Листков нет: модель 100 берёт доход и налог России за год из вкладки
-      «Решения года», если они указаны.</p> : <><Metrics label="Доход из России" items={[
-      { id: "rub", label: "Доход, ₽", value: rub(spain.rubMinor), note: "по листкам" },
-      { id: "eur", label: "Доход, €", value: eur(spain.eurMinor), note: spain.complete ? "по курсу ЦБ РФ" : "неполно", tone: spain.complete ? undefined : "warning" },
-      { id: "tax", label: "НДФЛ, €", value: eur(spain.taxEurMinor), note: rub(spain.ndflRubMinor) },
-    ]} />
-    <p className="ledger-irpf-muted">{spain.rateNote}</p></>}
-    {spain.issues.length > 0 && <Notice tone="warning" label="Пересчёт в евро неполный">
-      <ul className="ledger-irpf-list">{spain.issues.map(text => <li key={text}>{text}</li>)}</ul>
-    </Notice>}
-    {spain.months.length > 0 && <DataTable label="Пересчёт в евро по месяцам" columns={[
-      { key: "month", label: "Месяц" }, { key: "rub", label: "Доход, ₽", align: "end" }, { key: "rate", label: "Курс ЦБ РФ" },
-      { key: "eur", label: "Доход, €", align: "end" }, { key: "tax", label: "НДФЛ, €", align: "end" },
-    ]} groups={[{ id: "months", rows: spain.months.map(row => ({ id: row.month, muted: row.rate === null, cells: {
-      month: monthTitle(row.month), rub: rub(row.rubMinor),
-      rate: row.rate ? <span>{row.rate.value.replace(".", ",")} ₽ за {row.rate.nominal} € · выплата {formatDay(row.rateDate)}<br />
-        <a href={row.rate.source} target="_blank" rel="noreferrer">ЦБ РФ на {row.rate.date}</a></span> : `нет курса на ${formatDay(row.rateDate)}`,
-      eur: eur(row.eurMinor), tax: eur(row.ndflEurMinor),
-    } })) }]} />}
-    {foreign && annual && <>
-      <dl className="ledger-irpf-lines-list" aria-label="Итоги модели 100">
+    <p>{russiaIncomeDecision}</p>
+    {view.residence.includeForeign && <Notice tone="warning" label="Учёт дохода из России включён">{russiaIncludedWarning(view.year)}</Notice>}
+    {annual && <p className="ledger-irpf-muted">Основной итог модели 100 сейчас: {annualResult(annual).value} ({annualResult(annual).note}).</p>}
+    <Switch view={view} save={save} />
+    <Disclosure label="Справочно: если бы доход из России учитывался">
+      {spain.months.length === 0 ? <p className="ledger-irpf-muted">Листков нет: справочный расчёт берёт доход и налог России за год из вкладки
+        «Решения года», если они указаны.</p> : <><Metrics label="Доход из России" items={[
+        { id: "rub", label: "Доход, ₽", value: rub(spain.rubMinor), note: "по листкам" },
+        { id: "eur", label: "Доход, €", value: eur(spain.eurMinor), note: spain.complete ? "по курсу ЦБ РФ" : "неполно", tone: spain.complete ? undefined : "warning" },
+        { id: "tax", label: "НДФЛ, €", value: eur(spain.taxEurMinor), note: rub(spain.ndflRubMinor) },
+      ]} />
+      <p className="ledger-irpf-muted">{spain.rateNote}</p></>}
+      {spain.issues.length > 0 && <Notice tone="warning" label="Пересчёт в евро неполный">
+        <ul className="ledger-irpf-list">{spain.issues.map(text => <li key={text}>{text}</li>)}</ul>
+      </Notice>}
+      {spain.months.length > 0 && <DataTable label="Пересчёт в евро по месяцам" columns={[
+        { key: "month", label: "Месяц" }, { key: "rub", label: "Доход, ₽", align: "end" }, { key: "rate", label: "Курс ЦБ РФ" },
+        { key: "eur", label: "Доход, €", align: "end" }, { key: "tax", label: "НДФЛ, €", align: "end" },
+      ]} groups={[{ id: "months", rows: spain.months.map(row => ({ id: row.month, muted: row.rate === null, cells: {
+        month: monthTitle(row.month), rub: rub(row.rubMinor),
+        rate: row.rate ? <span>{row.rate.value.replace(".", ",")} ₽ за {row.rate.nominal} € · выплата {formatDay(row.rateDate)}<br />
+          <a href={row.rate.source} target="_blank" rel="noreferrer">ЦБ РФ на {row.rate.date}</a></span> : `нет курса на ${formatDay(row.rateDate)}`,
+        eur: eur(row.eurMinor), tax: eur(row.ndflEurMinor),
+      } })) }]} />}
+      {foreign && annual && <dl className="ledger-irpf-lines-list" aria-label="Итоги модели 100">
         {([["Средняя ставка (ст. 80.2 LIRPF)", null, `${(foreign.averageRateBps / 100).toFixed(2).replace(".", ",")} %`],
           ["Зачёт налога России (ст. 80 LIRPF)", foreign.creditMinor, null],
           ["Добавочный налог Испании с зачётом", foreign.extraMinor, null], ["Добавочный налог Испании без зачёта", foreign.noCredit.extraMinor, null]] as const)
@@ -116,20 +122,14 @@ function SpainSection({ view, annual, save }: { view: RussiaYearView; annual: An
           {foreign.variant !== "art80" && <span className="ledger-irpf-muted">справочно</span>}</dt>
           <dd className="ledger-irpf-amount">{eur(foreign.resultWithMinor)}</dd></div>
         <div data-line="result" data-variant="none"><dt><span>Итог с Россией, без зачёта</span>
-          <span className="ledger-irpf-muted">{foreign.variant === "none" ? "если налог России не подлежит зачёту по договору"
-            : "справочно: если Испания сочтёт налог России не подлежащим зачёту по договору"}</span></dt>
+          {foreign.variant !== "none" && <span className="ledger-irpf-muted">справочно</span>}</dt>
           <dd className="ledger-irpf-amount">{eur(foreign.noCredit.resultMinor)}</dd></div>
-      </dl>
-    </>}
-    <Notice tone="warning" label="Договор Испания–Россия">
-      <p>{treatyNote}</p>
-      <p><strong>{lawyerQuestion}</strong></p>
-    </Notice>
-    <Disclosure label="Источники по договору и зачёту">
-      <ul className="ledger-irpf-list ledger-irpf-muted">{treatySources.map(text => <li key={text}>{text}</li>)}</ul>
+      </dl>}
+      <h3>Договор Испания–Россия</h3>
+      <p className="ledger-irpf-muted">{treatyNote}</p>
+      <p className="ledger-irpf-muted">{lawyerQuestion}</p>
+      <ul className="ledger-irpf-list ledger-irpf-muted" aria-label="Источники по договору и зачёту">{treatySources.map(text => <li key={text}>{text}</li>)}</ul>
     </Disclosure>
-    {annual && <p className="ledger-irpf-muted">Основной итог модели 100 сейчас: {annualResult(annual).value} ({annualResult(annual).note}).</p>}
-    <Switch view={view} save={save} />
   </section>;
 }
 
@@ -139,7 +139,7 @@ function withoutRussia(main: string | null, foreign: { variant: "art80" | "none"
   return (BigInt(main) - BigInt(foreign.variant === "art80" ? foreign.extraMinor : foreign.noCredit.extraMinor)).toString();
 }
 
-const variantText = { art80: "с зачётом по ст. 80 LIRPF", none: "без зачёта (консервативно)" } as const;
+const variantText = { art80: "с зачётом по ст. 80 LIRPF", none: "без зачёта" } as const;
 
 function Switch({ view, save }: { view: RussiaYearView; save: IrpfScreenProps["saveResidence"] }) {
   const action = useAction();
@@ -162,12 +162,13 @@ function Switch({ view, save }: { view: RussiaYearView; save: IrpfScreenProps["s
         setAsking(false);
         return on ? "Выключено." : `Включено: ${variantText[variant!]}.`;
       })}>
-      <p>{on ? "Основной итог модели 100 снова станет итогом без России." : "Основной итог модели 100 станет итогом с доходом из России. Выберите вариант зачёта налога России — ни один не выбран заранее."}
-        {" "}Цель 130, конверты и кешфлоу не меняются. Это решение юристов: справочно, ждёт PBA.</p>
+      <p>{on ? `Основной итог модели 100 снова станет итогом без России. ${russiaIncomeDecision}`
+        : "Основной итог модели 100 станет итогом с доходом из России — это противоречит решению от 06.12.2026. Выберите вариант зачёта налога России — ни один не выбран заранее."}
+        {" "}Цель 130, конверты и кешфлоу не меняются.</p>
       {!on && <fieldset className="ledger-irpf-groups" aria-label="Вариант зачёта">
         <legend>Вариант зачёта</legend>
         <label className="ledger-irpf-check-row"><input type="radio" name="foreign-credit" checked={variant === "none"}
-          onChange={() => setVariant("none")} />Без зачёта — консервативно (договор, ст. 15)</label>
+          onChange={() => setVariant("none")} />Без зачёта</label>
         <label className="ledger-irpf-check-row"><input type="radio" name="foreign-credit" checked={variant === "art80"}
           onChange={() => setVariant("art80")} />С зачётом по ст. 80 LIRPF</label>
       </fieldset>}

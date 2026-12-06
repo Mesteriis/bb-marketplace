@@ -108,8 +108,8 @@ const check = z.strictObject({
   withoutVat: z.array(z.string()),
   /** Receipts a share of which went to an invoice no contract claims: in no client's balance. */
   unassignedPayments: z.array(z.string()),
-  /** Contracts of Spanish clients holding an advance: its IVA counts as income for model 130 (no refund in K1). */
-  advanceWithVat: z.array(z.string()),
+  /** The client's money beyond the contract's invoices today, by contract and currency (Spanish clients): an advance or a refund — the accountant's question. */
+  clientExcess: z.array(z.strictObject({ contractId: z.string(), currency: z.string(), minor: z.string().regex(/^[1-9][0-9]*$/u) })).optional(),
   /** Carried-over invoices with the number, year, currency and total of one issued in Ledger for the same contract: replaced by it. */
   duplicates: z.array(z.string()),
   /** Two different invoices with one number and year (a carried-over one and one issued in Ledger): `choice: null` — not decided. */

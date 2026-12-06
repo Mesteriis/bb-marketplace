@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { answer } from "../answer.ts";
+import { peopleKinds } from "./watch.ts";
 
 export const inboxTab = z.enum(["open", "review", "reviewed", "assigned", "merged", "closed"]);
 const kind = z.enum(["github", "gitlab", "gitea", "azure"]);
@@ -13,7 +14,7 @@ export const inboxPr = z.object({
   unresolvedThreads: z.number().int(), notes: z.array(z.string()), reviewDecision: z.string().nullable(), conflicts: z.boolean(),
   blockers: z.array(z.string()), myReview: z.object({state: z.string(), stale: z.boolean()}).nullable(), forge: kind, accountId: z.string(),
 });
-export const inboxAlert = z.object({id: z.string(), kind: z.enum(["ci", "comment", "test"]), repo: z.string(), number: z.number().int(),
+export const inboxAlert = z.object({id: z.string(), kind: z.enum(["ci", "comment", "test", ...peopleKinds]), repo: z.string(), number: z.number().int(),
   url: z.string(), headline: z.string(), detail: z.string(), at: z.string(), seen: z.boolean(), accountId: z.string()});
 const alerts = {alerts: z.array(inboxAlert), unseen: z.number().int(), toasts: z.boolean(), badge: z.boolean()};
 

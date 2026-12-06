@@ -1,7 +1,10 @@
 // In-memory implementations of the core's ports for tests.
 import type { TaskRun, TimeEntry, WorklogRecord } from "../lifecycle.ts";
 import type { Board, Column, Connection, Task } from "../model.ts";
-import type { Clock, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink } from "../ports.ts";
+import type { CommentDraft } from "../jira-comments.ts";
+import type { HumanStep } from "../human-steps.ts";
+import type { WriteLogEntry } from "../write-approval.ts";
+import type { Clock, CommentDraftStore, HumanStepStore, StateStore, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, WorklogSink, WriteLog } from "../ports.ts";
 
 export function createFakeClock(start?: Date): Clock & { advance(ms: number): void } {
   let now = start ?? new Date("2026-01-01T00:00:00.000Z");
@@ -103,7 +106,9 @@ export function createFakeLifecycleStore(): LifecycleStore & {
   runs: TaskRun[];
   timeEntries: TimeEntry[];
   worklogs: WorklogRecord[];
+  activity: Array<{ runId: string; startedAtIso: string; endedAtIso: string | null }>;
 } {
+  const activity: Array<{ runId: string; startedAtIso: string; endedAtIso: string | null }> = [];
   const runs: TaskRun[] = [];
   const timeEntries: TimeEntry[] = [];
   const worklogs: WorklogRecord[] = [];
@@ -111,6 +116,20 @@ export function createFakeLifecycleStore(): LifecycleStore & {
     runs,
     timeEntries,
     worklogs,
+    activity,
+    openActivity(runId, startedAtIso) {
+      if (!activity.some((entry) => entry.runId === runId && entry.endedAtIso === null)) activity.push({ runId, startedAtIso, endedAtIso: null });
+    },
+    closeActivity(runId, endedAtIso) {
+      const open = activity.find((entry) => entry.runId === runId && entry.endedAtIso === null);
+      if (open !== undefined) open.endedAtIso = endedAtIso;
+    },
+    listOpenActivityRunIds() {
+      return [...new Set(activity.filter((entry) => entry.endedAtIso === null).map((entry) => entry.runId))];
+    },
+    listActivity(runId) {
+      return activity.filter((entry) => entry.runId === runId).map(({ startedAtIso, endedAtIso }) => ({ startedAtIso, endedAtIso }));
+    },
     saveRun(run) {
       const index = runs.findIndex((entry) => entry.id === run.id);
       if (index >= 0) runs[index] = run;
@@ -148,6 +167,9 @@ export function createFakeLifecycleStore(): LifecycleStore & {
     },
     listWorklogsForTask(taskId) {
       return worklogs.filter((entry) => entry.taskId === taskId);
+    },
+    listWorklogsBetween(fromIso, toIso) {
+      return worklogs.filter((entry) => entry.startedAtIso >= fromIso && entry.startedAtIso < toIso);
     },
     claimCompletion(runId, completed, entry) {
       const existing = runs.find((run) => run.id === runId);
@@ -227,4 +249,69 @@ export function createFakeWorklogSink(): WorklogSink & { calls: Array<{ connecti
       return { id: "wl_" + calls.length };
     },
   };
+}
+
+export function createFakeCommentDrafts(): CommentDraftStore {
+  const drafts: CommentDraft[] = [];
+  const find = (id: string) => drafts.find((draft) => draft.id === id);
+  return {
+    saveDraft(draft) {
+      const index = drafts.findIndex((entry) => entry.id === draft.id);
+      if (index >= 0) drafts[index] = draft;
+      else drafts.push(draft);
+    },
+    getDraft: (id) => { const draft = find(id); return draft === undefined ? null : { ...draft }; },
+    listDraftsByTask: (taskId) => drafts.filter((draft) => draft.taskId === taskId).map((draft) => ({ ...draft })),
+    claimDraft(id) {
+      const draft = find(id);
+      if (draft === undefined || (draft.state !== "pending" && draft.state !== "failed")) return false;
+      draft.state = "submitting";
+      return true;
+    },
+    finishDraft(id, state, remoteId, atIso) {
+      const draft = find(id);
+      if (draft === undefined) return;
+      draft.state = state;
+      if (state === "submitted") { draft.remoteId = remoteId; draft.submittedAtIso = atIso; }
+    },
+    deleteDraft(id) {
+      const index = drafts.findIndex((entry) => entry.id === id);
+      if (index >= 0) drafts.splice(index, 1);
+    },
+    recoverSubmittingDrafts() {
+      let count = 0;
+      for (const draft of drafts) if (draft.state === "submitting") { draft.state = "unknown"; count += 1; }
+      return count;
+    },
+  };
+}
+
+export function createFakeWriteLog(): WriteLog & { entries: WriteLogEntry[] } {
+  const entries: WriteLogEntry[] = [];
+  return {
+    entries,
+    add: (entry) => { entries.push(entry); },
+    listByTask: (taskId) => entries.filter((entry) => entry.taskId === taskId),
+  };
+}
+
+export function createFakeHumanSteps(): HumanStepStore {
+  const steps = new Map<string, HumanStep>();
+  return {
+    save: (step) => { steps.set(step.taskId, { ...step }); },
+    get: (taskId) => { const step = steps.get(taskId); return step === undefined ? null : { ...step }; },
+    countWaitingByThread: (threadId) => [...steps.values()].filter((step) => step.threadId === threadId && step.state === "waiting").length,
+    claimDone(taskId, atIso, note) {
+      const step = steps.get(taskId);
+      if (step === undefined || step.state !== "waiting") return false;
+      step.state = "done"; step.doneAtIso = atIso; step.note = note;
+      return true;
+    },
+    setNotified(taskId) { const step = steps.get(taskId); if (step !== undefined) step.notified = true; },
+  };
+}
+
+export function createFakeStateStore(): StateStore {
+  const values = new Map<string, string>();
+  return { get: (key) => values.get(key) ?? null, set: (key, value) => { values.set(key, value); } };
 }

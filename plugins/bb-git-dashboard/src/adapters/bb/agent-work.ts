@@ -5,7 +5,8 @@ import { failureFor, id, type Copy } from "../../core/workspace.ts";
 import { hostContract } from "./host-contract.ts";
 import { approve } from "./approve.ts";
 
-const schema = z.object({
+/** What an agent may ask. There is no field for files to copy or commands to run, and no setup of the worktree runs from here (the owner prepares it from the interface). */
+export const startWorkInput = z.object({
   operationId:id, title:z.string().trim().min(1).max(150), prompt:z.string().trim().min(1).max(8000),
   target:z.discriminatedUnion("kind", [
     z.object({kind:z.literal("create"),branch,base:revision,destination:path}),
@@ -15,7 +16,9 @@ const schema = z.object({
 type Binding = {copy:Copy; permission:"none"|"read"|"write"};
 type Result =
   | {state:"pending"|"unknown",copy?:Copy}
-  | {state:"completed",copy:Copy,threadId:string,environmentId:string|null};
+  | {state:"completed",copy:Copy,threadId:string,environmentId:string|null,
+    /** Always this word: the owner's worktree preparation (files, commands) is not run from here; the owner runs it from the interface. */
+    setup:"NOT_RUN_FROM_AGENT"};
 
 export function registerAgentWork(bb:BbPluginApi, context:(threadId:string)=>Promise<Binding>,
   save:(hostId:string,root:string,identity:string)=>Promise<Copy>) {
@@ -24,8 +27,8 @@ export function registerAgentWork(bb:BbPluginApi, context:(threadId:string)=>Pro
   const running = new Set<string>();
   bb.agents.registerTool({
     name:"git_dashboard_start_work",
-    description:"Request approval to start a BB agent in a new or existing linked worktree of this repository. Reuse the same operation key for status.",
-    parameters:schema,
+    description:"Request approval to start a BB agent in a new or existing linked worktree of this repository. Reuse the same operation key for status. The answer carries `setup: NOT_RUN_FROM_AGENT`: the owner's worktree preparation is never run from here; the owner runs it from the interface if wanted.",
+    parameters:startWorkInput,
     async execute(input,{threadId,signal}) {
       const fail = (code:string) => JSON.stringify(failureFor(undefined,code,input.operationId));
       const key = "agent-work/" + threadId + "/" + input.operationId;
@@ -77,7 +80,7 @@ export function registerAgentWork(bb:BbPluginApi, context:(threadId:string)=>Pro
           const record = spawned as {threadId?:string;id?:string;environmentId?:string|null};
           const child = record.threadId ?? record.id;
           if (!child) return fail("OUTCOME_UNKNOWN");
-          const resultValue:Result = {state:"completed",copy:attached,threadId:child,environmentId:record.environmentId ?? null};
+          const resultValue:Result = {state:"completed",copy:attached,threadId:child,environmentId:record.environmentId ?? null,setup:"NOT_RUN_FROM_AGENT"};
           await kv.set(key,resultValue);
           return JSON.stringify({...resultValue,operationId:input.operationId});
         } catch {

@@ -11,6 +11,17 @@ export function useTaskboardApi(rpc: TaskboardRpc): TaskboardApi {
   const rpcRef = useRef(rpc);
   useEffect(() => { rpcRef.current = rpc; }, [rpc]);
   const api: TaskboardApi = useMemo<TaskboardApi>(() => ({
+    listJiraComments: (taskId) => rpcRef.current.call("jira_comments_list", { taskId }),
+    listCommentDrafts: (taskId) => rpcRef.current.call("comment_drafts_list", { taskId }).then((result) => result.drafts),
+    getTimeReport: (input) => rpcRef.current.call("time_report", input),
+    getFeed: (today) => rpcRef.current.call("feed_get", today === undefined ? {} : { today }).then((result) => result.items),
+    markFeedSeen: () => rpcRef.current.call("feed_mark_seen", {}).then(() => undefined),
+    getRunStatus: (taskId) => rpcRef.current.call("task_run_status", { taskId }).then((result) => result.status),
+    getHumanStep: (taskId) => rpcRef.current.call("human_step_get", { taskId }).then((result) => result.step),
+    completeHumanStep: (input) => rpcRef.current.call("human_step_done", input),
+    listWriteLog: (taskId) => rpcRef.current.call("write_log_list", { taskId }).then((result) => result.entries),
+    resolveComment: (input) => rpcRef.current.call("comment_resolve", input).then((result) => result.draft),
+    discardComment: (draftId) => rpcRef.current.call("comment_discard", { draftId }).then(() => undefined),
     jiraProjects: (connectionId) => rpcRef.current.call("jira_projects", { connectionId }).then(r => r.projects),
     jiraBoards: (connectionId, projectKey) => rpcRef.current.call("jira_boards", { connectionId, projectKey }).then(r => r.boards),
     jiraKanban: (connectionId, projectKey, jiraBoardId) => rpcRef.current.call("jira_kanban", { connectionId, projectKey, jiraBoardId }),
@@ -40,7 +51,8 @@ export function useTaskboardApi(rpc: TaskboardRpc): TaskboardApi {
     updateTimeEntry: (input) => rpcRef.current.call("time_entry_update", input).then((result) => result.timeEntry),
     prepareWorklog: (input) => rpcRef.current.call("worklog_prepare", input).then((result) => result.timeEntry),
     listWorklogs: (taskId) => rpcRef.current.call("worklogs_list", { taskId }).then((result) => result.worklogs),
-    submitTimeEntry: (input) => rpcRef.current.call("time_entry_submit", input).then((result) => result.worklog),
+    submitTimeEntry: (input) => rpcRef.current.call("time_entry_submit", { entryId: input.entryId }).then((result) => result.worklog),
+    requestTimeApproval: (entryId) => rpcRef.current.call("time_entry_request_approval", { entryId }),
     listPendingTimeEntries: () => rpcRef.current.call("time_entries_pending", {}).then((result) => result.entries),
     listTimeEntriesByTask: (taskId) => rpcRef.current.call("time_entries_by_task", { taskId }).then((result) => result.entries),
     retryTimeEntry: (entryId) => rpcRef.current.call("time_entry_retry", { entryId }).then((result) => result.timeEntry),

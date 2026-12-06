@@ -1,6 +1,7 @@
 // «IRPF» over the plugin's stores: the deductions of a year from the purchases «Налоги Испании» reads, the fixed assets,
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
+import { excessTodayNotes } from "../../../core/settlements/excess.ts";
 import { dataVersion } from "../data-version.ts";
 import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
@@ -331,7 +332,9 @@ export function createIrpf(deps: IrpfDeps) {
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
     // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
     const criterion = own ? target.notes.filter(note => note.startsWith("Критерий")) : [];
-    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...otherwise, ...view.notes] };
+    // The client's money beyond the contract's invoices today, within the year's income (small slice 4): as next to 130.
+    const overpaid = own && cash.today <= yearEnd ? excessTodayNotes(cash.clientExcess, extras.incomeRecognition?.criteria.get(year) ?? null) : [];
+    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...otherwise, ...view.notes] };
   }
 
   return {

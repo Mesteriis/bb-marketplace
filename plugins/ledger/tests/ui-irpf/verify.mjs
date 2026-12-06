@@ -122,7 +122,8 @@ test("IRPF: вычеты по кварталам, основное средст�
     ["Cuota", `0,00${nb}€`], ["Авансы 130", `2${nb}817,85${nb}€`], ["Итог", `2${nb}817,85${nb}€`],
   ]);
   await annual.locator(".ledger-metric").nth(2).getByText("к возврату", { exact: true }).waitFor();
-  await screen.getByRole("region", { name: "Доход из России" }).getByText(/^Данных нет: ни расчётных листков/u).waitFor();
+  // The owner's decision of 06.12.2026: income from Russia is not counted; the main screen says so, nothing else.
+  await screen.getByRole("region", { name: "Доход из России" }).getByText("По решению владельца от 06.12.2026 доход из России в испанских расчётах не учитывается. Справочно — во вкладке «Россия и резидентство».", { exact: true }).waitFor();
   await widths(page, screen, "annual");
 
   // The year's figures of Russia (no payslips in this profile): a reference line, the main result stays.
@@ -138,9 +139,10 @@ test("IRPF: вычеты по кварталам, основное средст�
   await decisions.getByText("Сохранено.", { exact: true }).waitFor();
   await widths(page, screen, "settings");
   await screen.getByRole("tab", { name: "Модель 100" }).click();
+  // The reference totals with Russia are no longer on the main screen of the estimate.
   const foreign = screen.getByRole("region", { name: "Доход из России" });
-  await foreign.getByText("Зачёт налога России (ст. 80)", { exact: true }).waitFor();
-  await foreign.getByText(/^Справочно, в основной итог не входит\./u).waitFor();
+  await foreign.getByText(/^По решению владельца от 06\.12\.2026/u).waitFor();
+  assert.equal(await screen.getByRole("region", { name: "Модель 100 · 2026" }).getByText(/ст\. 80|Итог с Россией/u).count(), 0);
   const unchanged = [["Cuota", `0,00${nb}€`], ["Авансы 130", `2${nb}817,85${nb}€`], ["Итог", `2${nb}817,85${nb}€`]];
   assert.deepEqual(await metrics(screen.getByRole("region", { name: "Модель 100 · 2026" })), unchanged);
 
@@ -150,16 +152,20 @@ test("IRPF: вычеты по кварталам, основное средст�
   await screen.getByText("За 2026 год расчётных листков нет: НДФЛ не считается.", { exact: true }).waitFor();
   await russia.getByLabel("Учитывать в расчётах 2026 года").click();
   const dialog = page.getByRole("dialog", { name: "Учитывать Россию в расчётах?" });
-  await dialog.getByText(/Цель 130, конверты и кешфлоу не меняются/u).waitFor();
+  await dialog.getByText(/это противоречит решению от 06\.12\.2026.*Цель 130, конверты и кешфлоу не меняются/u).waitFor();
   // No variant of the credit is chosen in advance: «Включить» waits for one.
   assert.equal(await dialog.getByRole("button", { name: "Включить" }).isDisabled(), true);
-  await dialog.getByLabel("Без зачёта — консервативно (договор, ст. 15)").check();
+  await dialog.getByLabel("Без зачёта", { exact: true }).check();
   await dialog.getByRole("button", { name: "Включить" }).click();
-  await russia.getByText("Включено: без зачёта (консервативно).", { exact: true }).waitFor();
+  await russia.getByText("Включено: без зачёта.", { exact: true }).waitFor();
+  // On: nothing is turned off silently — the warning names the decision.
+  await russia.getByText("Включён учёт дохода из России за 2026 — противоречит решению от 06.12.2026. Решение за владельцем: выключить — во вкладке «Россия и резидентство».", { exact: true }).waitFor();
   assert.equal(await russia.getByLabel("Учитывать в расчётах 2026 года").isChecked(), true);
-  await screen.getByRole("status", { name: "Договор Испания–Россия" }).getByText(/^Вопрос юристам:/u).waitFor();
+  // The reference totals and the lawyers' question: folded, on this tab only.
+  await russia.getByText("Справочно: если бы доход из России учитывался", { exact: true }).click();
+  await russia.getByText(/^Вопрос юристам:/u).waitFor();
   await russia.getByText("Журнал выключателя", { exact: true }).click();
-  await russia.getByText(/^04\.12\.2026 10:00 UTC — включено, без зачёта \(консервативно\)$/u).waitFor();
+  await russia.getByText(/^04\.12\.2026 10:00 UTC — включено, без зачёта$/u).waitFor();
   const withRussia = await russia.locator('[data-line="result"][data-variant="none"] dd').textContent();
   assert.notEqual(withRussia, await russia.locator('[data-line="result"][data-variant="art80"] dd').textContent());
   await widths(page, screen, "russia");
@@ -172,6 +178,8 @@ test("IRPF: вычеты по кварталам, основное средст�
   const credit = screen.getByRole("region", { name: "Расчёт модели 100" }).locator('[data-line="credit"]');
   await credit.getByText("Deducción por doble imposición internacional (art. 80 LIRPF)", { exact: true }).waitFor();
   assert.equal(await credit.locator("dd").textContent(), `0,00${nb}€`);
+  await screen.getByRole("region", { name: "Доход из России" }).getByRole("status", { name: "Учёт дохода из России включён" })
+    .getByText(/противоречит решению от 06\.12\.2026/u).waitFor();
 
   // 2027: the advance rate waits for PBA.
   await screen.getByRole("button", { name: "Следующий год" }).click();
@@ -285,7 +293,7 @@ test("IRPF: Россия и резидентство — НДФЛ по лист�
   const screen = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
   await screen.getByRole("tab", { name: "Россия и резидентство" }).click();
   // The first read parses the payslips (seconds on a cold profile): the tab shows its loading state meanwhile.
-  await screen.getByRole("status", { name: "Справочно, ждёт юристов" }).waitFor({ timeout: 30_000 });
+  await screen.getByRole("status", { name: "Справочно" }).waitFor({ timeout: 30_000 });
   const ndfl = screen.getByRole("region", { name: "НДФЛ 2026", exact: true });
   await ndfl.getByRole("table", { name: "НДФЛ по месяцам" }).waitFor();
   // 3 300 000 ₽ by the scale of art. 224 p. 3.1: 2 400 000 × 13 % + 900 000 × 15 % = 447 000 ₽; withheld 439 000 ₽.
@@ -295,6 +303,7 @@ test("IRPF: Россия и резидентство — НДФЛ по лист�
   ]);
   await ndfl.getByText(/шкала ст\. 224 п\. 3\.1 НК РФ/u).first().waitFor();
   const spain = screen.getByRole("region", { name: "Доход из России в модели 100" });
+  await spain.getByText("Справочно: если бы доход из России учитывался", { exact: true }).click();
   const rates = spain.getByRole("table", { name: "Пересчёт в евро по месяцам" });
   await rates.getByText("ЦБ РФ на 30.10.2026", { exact: true }).first().waitFor();
   // 300 000 ₽ / 89,8167 = 3 340,14 €: rubles and euros in separate columns, never one sum.

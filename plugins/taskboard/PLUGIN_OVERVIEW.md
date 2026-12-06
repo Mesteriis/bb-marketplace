@@ -1,61 +1,80 @@
-Makosh Taskboard combines persistent local tasks, Jira Cloud and Jira
-Server/Data Center issues, development threads and time tracking.
+Makosh Taskboard: local tasks, Jira Cloud and Server/Data Center issues,
+development threads and time tracking.
 
 ## Assigned-task List
 
-List is the default and the only general view across Jira projects. Fetch loads
-all issues assigned to the authenticated user, paging through the full result.
-No project or JQL is required at connection time; older scopes are ignored.
-Search and filters cover project, origin, status and labels. Reassigned issues
-are hidden after refresh; cached records, development runs and time history
-remain intact. Jira descriptions and titles are read-only.
+List is the default view across Jira projects. Fetch loads all issues assigned to
+you, paging through the full result; no project or JQL is needed. Search and
+filters cover project, origin, status and labels. Updates lists Jira tasks newly
+fetched and those overdue or soon due. Reassigned issues are hidden after
+refresh; cached records, runs and time history stay intact. Jira titles and
+descriptions are read-only. Fetch also reads priority, due date, parent, subtask
+and link counts, estimates and fix versions, shown in task details and
+`tasks_list`. Parent is Jira's parent field, not Epic Link.
 
 ## Jira project Kanban
 
 Board offers only projects with tasks assigned to you after the latest Fetch.
-Select a project and a real Kanban board when several
-exist. Names, order, status-ID mappings and WIP limits come from the board's
-actual Jira configuration. Several statuses may share one column; Taskboard
-never adds synthetic or other-project columns to this view.
+Select a project and a real Kanban board when several exist. Names, order,
+status-ID mappings and WIP limits come from the board's Jira configuration.
+Several statuses may share a column; no synthetic columns are added.
 
-Issues come from the selected board, scoped to the selected project, including
-teammates' tasks. These do not enter the assigned-task List. Unmapped/backlog
-statuses are reported without extra columns. Drag a card or select a destination
-column, then choose an available Jira workflow transition.
+Issues come from the selected board and project, teammates' tasks included, and
+stay out of the assigned-task List. Unmapped/backlog statuses add no columns.
+Drag a card or pick a column, then choose an available Jira transition.
 
 ## Local tasks and connections
 
-Local tasks support create, edit, move and confirmed delete. Local boards retain
-editable, ordered columns and List/Kanban. Narrow panels use a full-width task
-details overlay; task cards support keyboard access.
+Local tasks support create, edit, move and confirmed delete; deleting a Jira task
+removes only its local copy. Local boards: editable columns, List/Board.
 
-Cloud connects to https://example.atlassian.net using email and API token.
-Server/Data Center uses a personal access token and an HTTPS URL, including a
-context path. Connections support add, edit, test, fetch and delete. Credentials
-are encrypted on the server and never returned to the frontend. Deleting a
-connection preserves its cached tasks and disables remote operations.
-
-Deleting a Jira task deletes only its local copy, never the Jira issue.
+Cloud connects with email and API token; Server/Data Center with a personal
+access token, HTTPS. Connections can be added, edited, tested, fetched
+and deleted; credentials stay encrypted on the server; deleting one keeps tasks.
 
 ## Development workflow
 
-Take into work chooses a BB project and start/completion statuses. Taskboard
-creates an owned worktree with an issue-key branch, opens an agent thread and
-persists its association. Completion uses the thread-scoped finish_work tool or
-the Complete action. Idle or failed turns never complete a task.
+Take into work chooses a BB project and statuses, creates an owned worktree with
+an issue-key branch and opens an agent thread, whose state (working, waiting,
+failed) task details show. Completion uses finish_work or Complete; idle or
+failed turns never complete a task.
 
-Explicit completion transitions the issue and opens an editable elapsed-time
-draft. Time is submitted only on Confirm. Interrupted or ambiguous external
-operations keep recovery state to avoid blind duplicate submissions.
+Completion transitions the issue and opens an editable draft of the thread's real
+working time (when the agent was active; your waiting is not counted; runs without
+recorded activity use elapsed time). Time is submitted only after approval;
+ambiguous results are never blindly resubmitted.
 
 ## Direct time tracking and agent access
 
-Log time on any task accepts seconds and a comment, without a development run
-or status change. Confirm writes to Jira Cloud/Server or local storage. Worklog
-history shows entries recorded through Taskboard, not pre-existing Jira entries.
-Failed and unknown results retain owner recovery controls.
+Log time on any task takes seconds and a comment, with no run or status change.
+Confirm writes to Jira or local storage. History shows entries recorded through
+Taskboard; failed or unknown ones keep recovery controls. Time sums them by day,
+week and project, with CSV.
 
-Agents have boards_list, tasks_list, worklog_prepare, worklog_submit,
-worklogs_list and time_entries_by_task. Prepare saves a draft with a stable
-unique entryId; submit records authorized time. Reuse that ID for retries and
-never blindly repeat an unknown Jira result.
+Agents have boards_list, tasks_list, worklog_prepare, worklogs_list,
+time_entries_by_task and worklog_request_submit: a BB form shows the exact entry
+and only your approval sends it. Agent and run entries go only through that
+form; Confirm sends only entries you typed.
+
+`jira_issue` reads a task's parent, subtasks, links, attachment metadata and 20
+newest comments; read-only, marked untrusted.
+
+`task_create`, `task_update` and `task_move` record work such as a found bug on
+a local board; Jira boards and tasks are refused.
+
+Type `@` in the composer to mention a task by title or Jira key; the agent gets
+its key, status, board, labels and description, marked untrusted. A thread knows
+its task on every start; `task_bind` and `task_unbind` bind an existing thread.
+
+Task details read Jira comments when opened. An agent proposes one with
+`jira_comment_propose`; a BB form shows the exact text and only your approval
+sends it, once. The panel lists events (hash, length, no text). A doubtful
+result is marked for you, never resent.
+
+`jira_transition_propose` asks to move a task to another status: a BB form shows
+the move, only your approval makes it. Panel moves are logged, unguarded.
+
+`human_step_request` asks you for a step; Mark done tells the thread. A local
+agent could mark it done itself.
+
+`bb taskboard list|show|move|worklogs` work in a terminal; none writes to Jira.

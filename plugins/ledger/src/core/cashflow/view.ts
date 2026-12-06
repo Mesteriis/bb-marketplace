@@ -13,6 +13,7 @@ import {
   type TaxRegime, type IncomeRecognition, type AdvanceFacts,
 } from "./tax.ts";
 import type { TaxSettlement } from "../taxes/settlement.ts";
+import { excessTodayNotes, type ClientExcess } from "../settlements/excess.ts";
 
 export type { ArchiveDeclaration, ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact, TaxRegime };
 export type CashflowInput = {
@@ -25,6 +26,8 @@ export type CashflowInput = {
   receivables?: readonly Receivable[];
   /** «Взаиморасчёты не сверены…» while a discrepancy waits for the owner; null otherwise. */
   receivablesWarning?: string | null;
+  /** The client's money beyond each contract's invoices today (small slice 4): said next to 130. */
+  clientExcess?: readonly ClientExcess[];
   archivePayments: readonly ArchivePayment[];
   /** Declarations of the AEAT archive: a filed 130 outranks the estimate of its quarter. */
   archiveDeclarations?: readonly ArchiveDeclaration[];
@@ -47,11 +50,14 @@ export function cashflowView(input: CashflowInput): CashflowView {
   const { today } = input;
   const facts = new Map(input.subscriptions.map(row => [row.id, row]));
   const money = regionLines(input.accounts, input.balances, today);
-  const taxTarget = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments,
+  const target = yearTaxTarget({ today, operations: input.operations, subscriptions: facts, archivePayments: input.archivePayments,
     archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions, advanceRates: input.advanceRates,
     ...input.taxSettlement ? { settlement: input.taxSettlement } : {},
     ...input.incomeRecognition ? { incomeRecognition: input.incomeRecognition } : {},
     ...input.advanceFacts ? { advanceFacts: input.advanceFacts } : {} });
+  // Small slice 4: the client's money beyond the contract's invoices, as today — beside the income it is in.
+  const excess = excessTodayNotes(input.clientExcess, input.incomeRecognition?.criteria.get(target.year) ?? null);
+  const taxTarget = excess.length ? { ...target, notes: [...target.notes, ...excess] } : target;
 
   const esAccounts = accountsEnvelope("ES", money.ES);
   const taxes = taxesEnvelope(taxTarget, input.vat ? quarterVat(today, input.vat) : input.vatLine ?? null);

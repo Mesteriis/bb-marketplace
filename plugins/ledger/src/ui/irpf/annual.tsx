@@ -5,14 +5,18 @@ import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
 import { annualResult, romanQuarter } from "./model.ts";
 import { FilingBlock } from "./filing.tsx";
+import { russiaIncludedWarning, russiaIncomeDecision } from "../../core/russia-tax/decision.ts";
 
-/** «Модель 100»: the Spanish part of the year's return, line by line; Russia only as a reference line. */
+/** «Модель 100»: the Spanish part of the year's return, line by line; income from Russia is not counted (decision of 06.12.2026). */
 export function AnnualBlock(props: IrpfScreenProps) {
   const { annual } = props;
   if (annual.status === "loading") return <p role="status">Загрузка годовой оценки…</p>;
   if (annual.status === "error") return <Notice tone="error">{annual.message}</Notice>;
   const view = annual.value;
   const result = annualResult(view);
+  // The switch of the year on (decision of 06.12.2026 says off): said once, in the block «Доход из России» below.
+  const included = view.foreign.state === "missing" || (view.foreign.state === "counted" && view.foreign.included);
+  const notes = view.notes.filter(note => note !== russiaIncludedWarning(view.year));
   return <div className="ledger-irpf-block">
     <Metrics label={`Модель 100 · ${view.year}`} items={[
       { id: "cuota", label: "Cuota", value: view.cuotaMinor === null ? "не считается" : amount(view.cuotaMinor, "EUR"),
@@ -20,8 +24,8 @@ export function AnnualBlock(props: IrpfScreenProps) {
       { id: "advances", label: "Авансы 130", value: amount(view.advancesMinor, "EUR"), note: "поданные" },
       { id: "result", label: "Итог", value: result.value, note: result.note, tone: result.tone },
     ]} />
-    {view.notes.length > 0 && <Notice tone={view.status === "estimated" ? "info" : "warning"} label="Пояснения к годовой оценке">
-      <ul className="ledger-irpf-list">{view.notes.map(note => <li key={note}>{note}</li>)}</ul>
+    {notes.length > 0 && <Notice tone={view.status === "estimated" ? "info" : "warning"} label="Пояснения к годовой оценке">
+      <ul className="ledger-irpf-list">{notes.map(note => <li key={note}>{note}</li>)}</ul>
     </Notice>}
     {view.status === "estimated" && <FilingBlock view={view} actions={props} />}
     {view.lines.length > 0 && <section className="ledger-irpf-block" aria-label="Расчёт модели 100">
@@ -42,24 +46,8 @@ export function AnnualBlock(props: IrpfScreenProps) {
     <section className="ledger-irpf-block" aria-label="Доход из России">
       <h2>Доход из России</h2>
       <p className="ledger-irpf-muted">Резидентство {view.year}: {view.residence.country === "ES" ? "Испания" : "Россия"} — {view.residence.source}</p>
-      {view.foreign.state === "off" && <p className="ledger-irpf-muted">Данных нет: ни расчётных листков, ни сумм года в «Решениях года».</p>}
-      {view.foreign.state === "missing" && <Notice tone="warning">Учёт включён, но данных нет: загрузите расчётные листки или укажите доход
-        и налог России за год во вкладке «Решения года».</Notice>}
-      {view.foreign.state === "counted" && <>
-        <p className="ledger-irpf-muted">{view.foreign.included ? "Учитывается в расчётах: основной итог включает Россию." :
-          "Справочно, в основной итог не входит."} Включается во вкладке «Россия и резидентство»; зачёт по ст. 80 LIRPF под
-          вопросом из-за договора Испания–Россия — ждёт юристов.
-          Источник: {view.foreign.source}</p>
-        {!view.foreign.complete && <Notice tone="warning">Данные России неполные: итог с учётом России неполный.</Notice>}
-        <dl className="ledger-irpf-lines-list">
-          {[["Доход из России", view.foreign.incomeMinor], ["Rendimiento del trabajo (−2 000 €)", view.foreign.workNetMinor],
-            ["База с ним", view.foreign.baseWithMinor], ["Cuota с ним", view.foreign.cuotaWithMinor],
-            ["Зачёт налога России (ст. 80)", view.foreign.creditMinor], ["Добавочный налог Испании", view.foreign.extraMinor],
-            ["Итог с Россией, с зачётом по ст. 80", view.foreign.resultWithMinor],
-            ["Итог с Россией, без зачёта (договор Испания–Россия)", view.foreign.noCredit.resultMinor]]
-            .map(([label, minor]) => <div key={label}><dt><span>{label}</span></dt><dd className="ledger-irpf-amount">{amount(minor, "EUR")}</dd></div>)}
-        </dl>
-      </>}
+      <p>{russiaIncomeDecision} Справочно — во вкладке «Россия и резидентство».</p>
+      {included && <Notice tone="warning" label="Учёт дохода из России включён">{russiaIncludedWarning(view.year)}</Notice>}
     </section>
     <Disclosure label="Допущения">
       <ul className="ledger-irpf-list ledger-irpf-muted">{view.assumptions.map(text => <li key={text}>{text}</li>)}</ul>

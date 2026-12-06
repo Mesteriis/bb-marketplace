@@ -8,10 +8,13 @@ import { ConflictEditor } from "./merge/conflict-editor.tsx";
 import { RaceNotice, SequenceBar, type Sequence } from "./merge/merge-actions.tsx";
 import { Activity } from "./project/activity.tsx";
 import { Branches } from "./project/branches.tsx";
+import type { AccountSync } from "./project/account-sync.tsx";
 import { Changes } from "./project/changes.tsx";
 import { PushDialog } from "./project/project-head.tsx";
 import { leaseFor } from "./project/push-lease.ts";
 import { Worktrees } from "./project/worktrees.tsx";
+import type { SetupApi } from "./worktree-setup/setup-api.ts";
+import type { SetupReport } from "../core/worktree-setup/model.ts";
 import { Icon } from "./system/icon.tsx";
 
 export type RunGit = (action: GitAction) => Promise<GitResult>;
@@ -19,7 +22,11 @@ type View = "changes" | "branches" | "worktrees" | "activity";
 const views: View[] = ["changes", "branches", "worktrees", "activity"];
 
 /** A copy's Code: Changes, Branches, Worktrees and Activity as tabs, with the copy's machine and path; a merge or rebase in progress above them. */
-export function Worktree({copy, host, run, refresh, loadOperations, attach, pin, openReview, initialPath}: {
+export function Worktree({copy, host, run, refresh, loadOperations, attach, pin, openReview, initialPath, sync, setup}: {
+  /** The owner's setup of new worktrees for this repository. */
+  setup?: SetupApi;
+  /** The copy's linked account, for pushing a tag to a network origin. */
+  sync?: AccountSync;
   /** The changed file to show first. */
   initialPath?: string;
   copy: Copy;
@@ -42,6 +49,7 @@ export function Worktree({copy, host, run, refresh, loadOperations, attach, pin,
   const [pending, setPending] = useState(false);
   const [revision, setRevision] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [outcome, setOutcome] = useState<{report: SetupReport | null; skipped: GitResult["setupSkipped"] | null} | null>(null);
   const [push, setPush] = useState<{head: string; branch: string; origin: string; ahead: number; behind: number; lease: string | null} | null>(null);
   // A merge, rebase, cherry-pick or revert left in progress, and the conflicted file open in the editor.
   const [sequence, setSequence] = useState<Sequence | null>(null);
@@ -75,6 +83,8 @@ export function Worktree({copy, host, run, refresh, loadOperations, attach, pin,
     try {
       const result = await run(action);
       if (result.text === "BRANCH_OCCUPIED") { setError(t("pg.branch-occupied", {path: result.worktrees?.[0]?.path ?? ""})); return false; }
+      // A worktree made with its setup (or whose setup did not run): the owner reads how it ended.
+      if (result.setup || result.setupSkipped) setOutcome({report: result.setup ?? null, skipped: result.setupSkipped ?? null});
       reread();
       return true;
     } catch (cause) { report(cause); return false; }
@@ -136,14 +146,14 @@ export function Worktree({copy, host, run, refresh, loadOperations, attach, pin,
       onChanged={reread} onClose={() => setResolving(null)}/>}
     <div role="tabpanel" id={id + "panel"} aria-labelledby={id + view} className="git-code-panel">
       {!state ? <p className="g-muted" role="status">{t("pg.reading")}</p>
-        : view === "changes" ? <Changes initialPath={initialPath} state={state} sequence={sequence} run={run} pending={pending} revision={revision + refresh} act={act} actAll={actAll}
+        : view === "changes" ? <Changes initialPath={initialPath} sync={sync} copyId={copy.id} state={state} sequence={sequence} run={run} pending={pending} revision={revision + refresh} act={act} actAll={actAll}
           onResolve={setResolving} onError={report} onChanged={reread} openReview={openReview} canPush={canPush} onCommitted={pushToo => { if (pushToo) void askPush(); }}/>
         : view === "branches" ? (detail?.text !== undefined
           ? <Branches text={detail.text} state={state} sequence={sequence} run={run} pending={pending} act={act} onError={report} creating={creating} onCreating={setCreating}
             onChanged={result => { reread(); setRaced(result.raced ? {sha: result.raced, made: result.head ?? null} : null); if (result.sequence?.conflicts.length) setResolving(result.sequence.conflicts[0]!.path); }}/>
           : <p className="g-muted" role="status">{t("pg.reading-branches")}</p>)
         : view === "worktrees" ? (detail?.worktrees
-          ? <Worktrees copy={copy} host={host} trees={detail.worktrees} state={state} pending={pending} act={act} attach={attach} onError={report} creating={creating} onCreating={setCreating}/>
+          ? <Worktrees copy={copy} host={host} trees={detail.worktrees} state={state} pending={pending} act={act} attach={attach} onError={report} creating={creating} onCreating={setCreating} setup={setup} outcome={outcome} onOutcome={setOutcome}/>
           : <p className="g-muted" role="status">{t("pg.reading")}</p>)
         : <Activity operations={activity} now={Date.now()}/>}
     </div>

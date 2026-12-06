@@ -73,6 +73,16 @@ export function giteaInbox(account: Account, token: string, send: typeof fetch =
       items = await inBatches(items, 4, detailOrRow);
       return {items: linkStacks(items), counts, notice: null};
     },
+    /** Three searches and nothing else: no counts, no details; merged and closed come from one closed search. */
+    async people() {
+      const [review, assigned, closed] = await Promise.allSettled([read("review", 50), read("assigned", 50), read("merged", 30)]);
+      const done = closed.status === "fulfilled" ? rows(closed.value.payload) : null;
+      return {
+        ...(review.status === "fulfilled" ? {review: rows(review.value.payload)} : {}),
+        ...(assigned.status === "fulfilled" ? {assigned: rows(assigned.value.payload)} : {}),
+        ...(done ? {merged: done.filter(pr => pr.mergedAt !== null), closed: done.filter(pr => pr.mergedAt === null)} : {}),
+      };
+    },
     async watch() {
       const open = await inBatches(rows((await read("open", 50)).payload), 4, detailOrRow);
       const viewer = text(object((await http("/api/v1/user")).payload).login);

@@ -106,3 +106,6 @@
 .git-ws .git-cleanup-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; max-height: 40vh; overflow: auto; }
 .git-ws .git-check { display: grid; gap: 4px; }
 .git-ws .git-check ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.git-ws .git-changes-reflog .git-changes-reason { display: block; }
+.git-ws .git-reset-modes { border: 0; padding: 0; margin: 8px 0; display: grid; gap: 4px; }
+.git-ws .git-reset-commits, .git-ws .git-reset-paths { margin: 4px 0 8px; padding-left: 18px; }

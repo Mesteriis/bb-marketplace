@@ -38,7 +38,7 @@ describe("durable submission claim", () => {
     let release: (value: { id: string }) => void = () => {};
     const gate = new Promise<{ id: string }>((resolve) => { release = resolve; });
     deps.worklogs = { submitRemoteWorklog: () => gate } as typeof deps.worklogs;
-    const entry: TimeEntry = { id: "e1", runId: "r1", taskId: task.id, state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null };
+    const entry: TimeEntry = { id: "e1", runId: "r1", taskId: task.id, state: "pending", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null };
     lifecycle.saveTimeEntry(entry);
     const first = submitTimeEntry({ entryId: "e1", durationSeconds: 3600, comment: "done" }, deps);
     expect(lifecycle.getTimeEntry("e1")?.state).toBe("submitting");
@@ -50,7 +50,7 @@ describe("durable submission claim", () => {
 
   it("recovery marks a submitting entry unknown after a crash", () => {
     const { deps, lifecycle } = makeDeps();
-    const entry: TimeEntry = { id: "e1", runId: "r1", taskId: "t1", state: "submitting", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null };
+    const entry: TimeEntry = { id: "e1", runId: "r1", taskId: "t1", state: "submitting", durationSeconds: 3600, comment: "", createdAtIso: "x", submittedAtIso: null, origin: "manual", threadId: null };
     lifecycle.saveTimeEntry(entry);
     const result = recoverLifecycle(deps);
     expect(result.unknownEntries).toBe(1);
