@@ -115,8 +115,8 @@ function paymentOperations(db: ImportDatabase) {
 }
 
 /**
- * Receipts that paid an invoice with IVA and came in beyond it (small slice 3): the register's advance of the same
- * document. Income 130 counts the whole receipt and 303 charges no IVA on that part — said, never recalculated.
+ * Receipts that paid an invoice with IVA and came in beyond it once a correction lowered the invoice (small slice 3): the
+ * register's advance of the same document beyond the advance the payment declared. Income 130 counts the whole receipt and 303 charges no IVA on that part — said, never recalculated.
  * `operation` — the bank operation of the receipt, absent for a document without one.
  */
 export function overpaidReceipts(db: ImportDatabase): (OverpaidReceipt & { operation?: string })[] {
@@ -134,9 +134,14 @@ export function overpaidReceipts(db: ImportDatabase): (OverpaidReceipt & { opera
     paid.set(String(row.document), (paid.get(String(row.document)) ?? new Set()).add(String(row.invoice_id)));
   }
   const operationOf = paymentOperations(db);
+  // The advance the payment itself declared (paid beyond its invoices) is a real advance: only what a later correction of
+  // a paid invoice freed is the overpayment. An earlier `["bank", …]` link declares nothing: left as an advance.
+  const declared = new Map(db.prepare("SELECT id, json_extract(body, '$.advanceMinor') AS advance FROM ledger_settlement_payments").all()
+    .map(row => [String(row.id), BigInt(String(row.advance ?? "0"))]));
   return live.flatMap(row => {
     const invoices = paid.get(String(row.document));
-    const minor = -BigInt(String(row.minor));
+    const own = declared.get(String(row.document));
+    const minor = own === undefined ? 0n : -BigInt(String(row.minor)) - own;
     if (row.kind !== "advance" || row.invoice_id !== null || !invoices || minor <= 0n) return [];
     const operation = operationOf(String(row.document));
     return [{ contractId: String(row.contract_id), invoiceIds: [...invoices].sort(), date: String(row.date), currency: String(row.currency),

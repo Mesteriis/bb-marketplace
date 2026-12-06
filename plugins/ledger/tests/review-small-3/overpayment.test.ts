@@ -41,6 +41,42 @@ test("переплата после исправления: доход 130/100 �
   const check = await call("settlements.check");
   assert.deepEqual(check.overpaidIncome, [{ contractId: "deal", invoiceIds: [invoice.id], date: "2026-11-20", currency: "EUR", minor: "5484" }]);
   assert.equal(checkText(check).overpaid, "Переплата клиента 54,84 € (договор deal) учтена как доход: аванс или возврат — вопрос бухгалтеру.");
+  // The parent's decision after small slice 3: an overpayment a correction made is not an advance to invoice — the notes
+  // of an advance are not shown for it, the one question to the accountant stays.
+  assert.deepEqual(q4.issues.filter((note: string) => note.startsWith("Не учтено: авансы")), []);
+  assert.deepEqual(check.advanceWithVat, []);
+  assert.equal(checkText(check).advance, undefined);
+});
+
+test("настоящий аванс рядом с переплатой по исправлению: прежние заметки об авансе — только на аванс, новая — только на переплату", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-11-20", amount: "7744.00" }, { id: "r2", date: "2026-11-25", amount: "1500.00" }],
+    "2026-12-21T10:00:00Z");
+  const { call } = stand;
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999",
+    taxKind: "es_business", address: "Calle Real 1, València" });
+  const first = await stand.issue("2026-11-10", [{ description: "Honorarios", minor: "640000", vat: "domestic", rate: "21" }]);
+  const second = await stand.issue("2026-11-12", [{ description: "Consultas", minor: "100000", vat: "domestic", rate: "21" }]);
+  await stand.pay("r1", [{ invoiceId: first.id, minor: "774400" }]);
+  // Paid beyond the invoice at the payment: 290,00 is the client's advance, as before.
+  await stand.pay("r2", [{ invoiceId: second.id, minor: "121000" }]);
+  const before = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(before.issues.filter((note: string) => note.startsWith("Не учтено: авансы") || note.startsWith("С переплаты")),
+    ["Не учтено: авансы — договор deal: аванс 290,00 EUR получен в квартале; IVA начисляется при получении (LIVA ст. 75.Dos) — нужен счёт на аванс."]);
+  assert.deepEqual((await call("settlements.check")).advanceWithVat, ["deal"]);
+  assert.equal("overpaidIncome" in await call("settlements.check"), false);
+  assert.equal((await call("cashflow.view")).taxTarget.notes.some((note: string) => note.startsWith("Переплата")), false);
+  await rectify(stand, first.id);
+  const target = (await call("cashflow.view")).taxTarget;
+  // 6 409,52 + (1 000,00 + 290,00): the figures as before.
+  assert.equal(target.incomeMinor, "769952");
+  assert.equal(target.notes.filter((note: string) => note.startsWith("Переплата")).join("|"), incomeNote);
+  const q4 = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual([box(q4, "07"), box(q4, "09")], ["735468", "154448"]);
+  assert.deepEqual(q4.issues.filter((note: string) => note.startsWith("Не учтено: авансы") || note.startsWith("С переплаты")), [
+    "Не учтено: авансы — договор deal: аванс 290,00 EUR получен в квартале; IVA начисляется при получении (LIVA ст. 75.Dos) — нужен счёт на аванс.",
+    vatNote]);
+  const check = await call("settlements.check");
+  assert.deepEqual([check.advanceWithVat, check.overpaidIncome.map((row: { minor: string }) => row.minor)], [["deal"], ["5484"]]);
 });
 
 test("без переплаты заметок нет", async t => {
