@@ -67,6 +67,8 @@ export const assetInput = z.strictObject({
   /** Absent — a new asset. */
   id: z.string().min(1).max(256).nullable(),
   title: z.string().trim().min(1).max(255), group: assetGroup, inServiceOn: day, isNew: z.boolean(),
+  /** A software licence or another intangible item: never written off at once (art. 12.3.e LIS). */
+  intangible: z.boolean().optional(),
   /** From a Ledger expense: its cost is the expense's IRPF amount. */
   source: expenseKey.nullable(),
   /** Without a source: the IRPF cost (without the IVA deducted). */

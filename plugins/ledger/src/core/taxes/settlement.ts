@@ -3,6 +3,7 @@
 // result and only pick rows from it. Nothing is greedy: a payment that could belong to more than one obligation, or an
 // obligation more than one payment could pay, is tied to none — those obligations «требуют сверки» with their candidates,
 // neither paid nor a debt, until the owner says which.
+import { euro } from "../spain-tax/text.ts";
 import { addDays, daysBetween } from "../subscriptions/dates.ts";
 
 /**
@@ -121,15 +122,21 @@ export function settleTaxObligations(input: {
       if (twin && !used.has(debitKey(twin))) used.set(debitKey(twin), { obligation: chosenFor.get(payment.id) ?? null, twin: true });
     }
   }
-  // Archive payments with no linked operation: the earliest free debit of the same amount within 10 days is their own.
-  for (const payment of archive) {
-    if (payment.bank) continue;
-    const twin = bank.find(row => !used.has(debitKey(row)) && row.minor === payment.minor && Math.abs(daysBetween(payment.paidOn, row.date)) <= twinDays);
-    if (twin) used.set(debitKey(twin), { obligation: chosenFor.get(payment.id) ?? null, twin: true });
-  }
+  // The obligation an archive payment paid (its first, when it paid several rectificativas of a period — K1 review 7).
+  const ownerOf = (payment: ArchiveTaxPayment) => obligations.find(row => row.key === chosenFor.get(payment.id));
+  const inWindow = (debit: BankTaxDebit, slot: Pick<Slot, "opensOn" | "dueOn">) => debit.date >= slot.opensOn && debit.date <= addDays(slot.dueOn, lateDays);
+  const late = (debit: BankTaxDebit, slot: Pick<Slot, "dueOn">) => debit.date > addDays(slot.dueOn, lateDays) && daysBetween(slot.dueOn, debit.date) <= lateHorizonDays;
+  const looseTwin = (payment: ArchiveTaxPayment, debit: BankTaxDebit) => !payment.bank && debit.minor === payment.minor
+    && Math.abs(daysBetween(payment.paidOn, debit.date)) <= twinDays;
 
-  // (b) The owner's word.
+  // (b) The owner's word, before any guess: the debits he chose are his. A chosen debit that an archive payment of another
+  // obligation is (linked to it) or may be (its sum within 10 days, no linked line) is a conflict: the obligation «требует
+  // сверки» with that explanation — never paid by it silently, never a debt silently.
   const owner = new Map<string, SettledObligation["owner"]>();
+  const conflicts = new Map<string, { debit: BankTaxDebit; archive: string }>();
+  const alike = new Map<string, string>();
+  /** The other side: the term the archive payment paid, and the term the owner's debit went to. */
+  const alikeArchive = new Map<string, string>();
   for (const link of [...input.links].sort((a, b) => a.obligation.localeCompare(b.obligation))) {
     const own = obligations.find(row => row.key === link.obligation);
     if (!own || owner.has(own.key)) continue;
@@ -141,19 +148,47 @@ export function settleTaxObligations(input: {
     owner.set(own.key, "debits");
     for (const ref of [...link.debits].sort((a, b) => debitKey(a).localeCompare(debitKey(b)))) {
       const debit = debitsByKey.get(debitKey(ref));
-      if (!debit || used.has(debitKey(debit))) continue;
+      if (!debit) continue;
+      const linked = used.get(debitKey(debit));
+      // Taken by another word, or the archive payment of this very obligation (already paid by it): nothing to add.
+      if (linked && (!linked.twin || linked.obligation === own.key)) continue;
+      // The archive payment's own bank line (linked in the archive) is a fact: chosen for another term — a conflict.
+      if (linked?.twin) {
+        conflicts.set(own.key, { debit, archive: linked.obligation ?? "архива" });
+        continue;
+      }
+      // An archive payment of the same sum within 10 days without its bank line is a guess: the owner's word wins, the
+      // likeness is said (review 1 of the second queue, finding 4).
+      const guess = archive.filter(payment => looseTwin(payment, debit)).map(ownerOf).find(row => row && row.key !== own.key)?.key ?? null;
+      if (guess) {
+        alike.set(own.key, guess);
+        alikeArchive.set(guess, own.key);
+      }
       used.set(debitKey(debit), { obligation: own.key, twin: false });
       if (left(own) > 0n) pay(own, { kind: "owner", id: `${debit.account}:${debit.id}`, date: debit.date }, BigInt(debit.minor));
     }
   }
 
+  // Archive payments with no linked operation: the earliest free debit of the same amount within 10 days is their own —
+  // unless it is exactly what another obligation still open asks (in or after its window): then it may be either, and it
+  // is a candidate of that obligation, not silently the archive's.
+  const doubt = new Map<string, BankTaxDebit>();
+  for (const payment of archive) {
+    if (payment.bank) continue;
+    const twin = bank.find(row => !used.has(debitKey(row)) && !doubt.has(debitKey(row)) && looseTwin(payment, row));
+    if (!twin) continue;
+    const mine = ownerOf(payment)?.key ?? null;
+    const rival = obligations.some(row => row.key !== mine && left(row) > 0n && !owner.has(row.key)
+      && slotsOf(row, paid.get(row.key)!).some(slot => BigInt(twin.minor) === slot.minor && (inWindow(twin, slot) || late(twin, slot))));
+    if (rival) doubt.set(debitKey(twin), twin);
+    else used.set(debitKey(twin), { obligation: mine, twin: true });
+  }
+
   // (c) Automatic, on what is left, in rounds: each round takes every pair unique on both sides at once (so the order of
   // the input does not matter), then looks again at what is left — an obligation settled for sure no longer competes for
   // the debits after it (II quarter paid in its window, the III quarter's debit is then the III quarter's alone).
-  const inWindow = (debit: BankTaxDebit, slot: Pick<Slot, "opensOn" | "dueOn">) => debit.date >= slot.opensOn && debit.date <= addDays(slot.dueOn, lateDays);
-  const late = (debit: BankTaxDebit, slot: Pick<Slot, "dueOn">) => debit.date > addDays(slot.dueOn, lateDays) && daysBetween(slot.dueOn, debit.date) <= lateHorizonDays;
   const openNow = () => obligations.filter(row => left(row) > 0n && !owner.has(row.key));
-  const freeNow = () => bank.filter(row => !used.has(debitKey(row)));
+  const freeNow = () => bank.filter(row => !used.has(debitKey(row)) && !doubt.has(debitKey(row)));
   const take = (key: string, debits: readonly BankTaxDebit[]) => {
     const own = obligations.find(row => row.key === key)!;
     for (const debit of debits) {
@@ -161,11 +196,16 @@ export function settleTaxObligations(input: {
       pay(own, { kind: "auto", id: `${debit.account}:${debit.id}`, date: debit.date }, BigInt(debit.minor));
     }
   };
-  /** Every obligation a debit could have paid: exact in or after the window, any amount inside a window, or any amount after
-   * the deadline of one still unpaid (a late payment of another sum). */
+  /** A debit inside the window of some obligation (paid or not) belongs to that window: it is no late payment of another sum. */
+  const windowed = (debit: BankTaxDebit) => obligations.some(row => row.instalments.some(item => inWindow(debit, item)));
+  /**
+   * Every obligation a debit could have paid: exactly what it asks in or after its window; any amount inside its window; any
+   * amount after its deadline only when the debit is inside no obligation's window (a late payment of another sum, not the
+   * next quarter's payment). Without a candidate an unpaid obligation is «не внесено».
+   */
   const fitsOf = (debit: BankTaxDebit, open: readonly TaxObligation[], slots: readonly Slot[]) => new Set([
     ...slots.filter(slot => BigInt(debit.minor) === slot.minor && (inWindow(debit, slot) || late(debit, slot))).map(slot => slot.obligation),
-    ...open.filter(row => row.instalments.some(item => inWindow(debit, item) || late(debit, item))).map(row => row.key)]);
+    ...open.filter(row => row.instalments.some(item => inWindow(debit, item) || (!windowed(debit) && late(debit, item)))).map(row => row.key)]);
   for (let round = 0; round < 64; round++) {
     const open = openNow();
     const free = freeNow();
@@ -221,8 +261,31 @@ export function settleTaxObligations(input: {
     const done = paid.get(row.key)!;
     const base = { key: row.key, totalMinor: total(row).toString(), paidMinor: done.toString(), leftMinor: remaining.toString(),
       sources: sources.get(row.key)!, owner: owner.get(row.key) ?? null };
-    if (remaining <= 0n) return { ...base, status: "paid", candidates: [], reason: null };
+    if (remaining <= 0n) {
+      const guess = alike.get(row.key);
+      const chosen = alikeArchive.get(row.key);
+      return { ...base, status: "paid", candidates: [], reason: guess
+        ? `выбранное вами списание той же суммы и даты, что и платёж архива AEAT за ${guess} без связи с выпиской, — проверьте, что это не он`
+        : chosen ? `платёж архива AEAT без связи с выпиской той же суммы и даты, что и списание, выбранное вами для ${chosen}, — проверьте, что он оплатил этот срок`
+        : null };
+    }
+    const conflict = conflicts.get(row.key);
+    if (conflict) {
+      return { ...base, status: "review", candidates: [conflict.debit],
+        reason: `выбранное вами списание совпадает по сумме и дате с платежом архива AEAT за ${conflict.archive} — проверьте, что оно оплатило` };
+    }
+    const instalment = row.model === "100" && done === BigInt(row.instalments[0].minor);
+    if (owner.get(row.key) === "debits" && done > 0n && !row.filed && !instalment) {
+      return { ...base, status: "review", candidates: [],
+        reason: `выбранное списание меньше оценки Ledger на ${euro(remaining.toString())}, поданная сумма не внесена — внесите результат подачи или отметьте «оплачено иначе»` };
+    }
     if (owner.has(row.key)) return { ...base, status: "open", candidates: [], reason: null };
+    const doubtful = [...doubt.values()].filter(debit => slotsOf(row, done).some(slot => BigInt(debit.minor) === slot.minor
+      && (inWindow(debit, slot) || late(debit, slot))));
+    if (doubtful.length) {
+      return { ...base, status: "review", candidates: doubtful,
+        reason: "списание той же суммы, что и платёж архива AEAT без связи с выпиской, — это может быть он или оплата этого срока" };
+    }
     const candidates = rest.filter(debit => fitsOf(debit, finalOpen, finalSlots).has(row.key));
     if (candidates.length) {
       const lateOnly = candidates.every(debit => !row.instalments.some(item => inWindow(debit, item)));
@@ -230,7 +293,7 @@ export function settleTaxObligations(input: {
         : "есть налоговые списания, которые нельзя однозначно отнести к этому сроку" };
     }
     // Paid in part on Ledger's estimate: the filed sum is not known. The first instalment of 100 paid is no doubt.
-    if (done > 0n && !row.filed && !(row.model === "100" && done === BigInt(row.instalments[0].minor))) {
+    if (done > 0n && !row.filed && !instalment) {
       return { ...base, status: "review", candidates: [], reason: "оплачено не всё по оценке Ledger, поданная сумма не внесена — внесите результат подачи" };
     }
     return { ...base, status: "open", candidates: [], reason: null };

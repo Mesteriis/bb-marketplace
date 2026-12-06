@@ -27,6 +27,31 @@ export const irpfYearSettings = z.strictObject({
   closed: z.boolean().optional(),
   /** Individual or joint filing (art. 84 LIRPF); absent — joint where open (F2). */
   filing: z.enum(["individual", "joint"]).optional(),
+  /**
+   * The criterion of imputation of the year: devengo (art. 14.1.b LIRPF) or cobros y pagos (art. 7.2 RIRPF, chosen in the
+   * return for three years at least); absent — not set (income by payment, as before, with a warning).
+   */
+  incomeCriterion: z.enum(["accrual", "cash"]).optional(),
+  /** Model 130, casilla 06: the clients' IRPF withholdings of each quarter, cents; absent — not entered (0, as before). */
+  withholdingQuartersMinor: z.tuple([unsignedMinor, unsignedMinor, unsignedMinor, unsignedMinor]).optional(),
+  /**
+   * Model 130, casilla 13 (art. 110.3.c RIRPF): the activity's net income of the year before — `none`: there was no
+   * activity (counted as zero); absent — not entered (no reduction, as before, with a warning).
+   */
+  /**
+   * Art. 58 LIRPF: the owner confirms the children of the questionnaire meet its conditions in the year (under 25 at
+   * 31 December, living with him, income up to 8 000 €, no own return above 1 800 €); absent — not set (not counted).
+   */
+  childrenMinimum: z.enum(["yes", "no"]).optional(),
+  /**
+   * Art. 32.3 LIRPF («podrán»): the 20 % reduction of the net income of a new activity, the first positive year and the next
+   * (no activity the year before; not when more than half the income comes from the former employer); absent — not set.
+   */
+  startReduction: z.enum(["yes", "no"]).optional(),
+  /** Art. 62.2 RIRPF: model 100 paid whole or split 60/40 (the second part by 5 November); absent — not set (split, as before). */
+  annualPayment: z.enum(["whole", "split"]).optional(),
+  previousNet: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("none") }),
+    z.strictObject({ kind: z.literal("amount"), minor: unsignedMinor })]).optional(),
 });
 export type IrpfYearSettings = z.output<typeof irpfYearSettings>;
 

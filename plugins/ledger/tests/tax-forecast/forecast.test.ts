@@ -64,7 +64,7 @@ test("criterio de caja распределяет частичную оплату 
   const closing = forecastTax({ ...cash, date: "2026-12-31" });
   assert.equal(closing.estimate?.amountMinor, "1041");
   assert.equal(closing.deadline?.status, "statutory");
-  assert.equal(closing.deadline?.dueOn, "2027-01-30");
+  assert.equal(closing.deadline?.dueOn, "2027-02-01");
   assert.equal(closing.deadline?.filingYear, 2027);
   assert.equal(forecastTax({ ...cash, date: "2027-01-01" }).estimate?.amountMinor, "0");
 });
@@ -107,7 +107,7 @@ test("годовой IVA учитывает операции за календа
   assert.deepEqual(result.estimate, { kind: "vat-balance", amountMinor: "1997" });
   assert.deepEqual(result.period, { year: 2027, from: "2027-01-01", through: "2027-12-31" });
   assert.deepEqual(result.deadline, {
-    status: "statutory", filingYear: 2028, opensOn: "2028-01-01", dueOn: "2028-01-30",
+    status: "statutory", filingYear: 2028, opensOn: "2028-01-01", dueOn: "2028-01-31",
     debitBy: null, event: "filing",
   });
   assert.equal(result.form, null);
@@ -117,7 +117,7 @@ test("IRPF Q3 и Q4 2026 применяют разные лимиты расхо
   assert.equal(forecastTax({ ...direct, date: "2026-09-30" }).estimate?.amountMinor, "450000");
   const q4 = forecastTax({ ...direct, date: "2026-12-31" });
   assert.equal(q4.estimate?.amountMinor, "430000");
-  assert.equal(q4.deadline?.dueOn, "2027-01-30");
+  assert.equal(q4.deadline?.dueOn, "2027-02-01");
   assert.equal(q4.deadline?.debitBy, "2027-01-25");
 });
 

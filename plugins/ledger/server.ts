@@ -359,7 +359,8 @@ export default function plugin(bb: BbPluginApi) {
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
     vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input), vatQuarters: input => spainTax.openQuarters(input),
-    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor }, requireArchive);
+    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor,
+    annualPayment: year => irpf.settings(year).annualPayment ?? null }, requireArchive);
   registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow }, requireArchive);

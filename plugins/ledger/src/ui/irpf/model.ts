@@ -54,7 +54,17 @@ export function euroField(text: string): string | null {
   return parsed === null || parsed.startsWith("-") ? null : parsed;
 }
 
-export type SettingsDraft = { rate: string; withholding: string; income: string; tax: string; source: string };
+export type SettingsDraft = { rate: string; withholding: string; income: string; tax: string; source: string;
+  /** The criterion of imputation: "" — not set, "accrual" (devengo) or "cash" (cobros y pagos). */
+  criterion: "" | "accrual" | "cash";
+  /** Model 130, casilla 06: the withholdings of each quarter; all empty — not entered. */
+  quarters: [string, string, string, string];
+  /** Model 130, casilla 13: last year's net income — "" not entered, "none" no activity, "amount" the figure below. */
+  previous: "" | "none" | "amount"; previousAmount: string;
+  /** Art. 58 and art. 32.3 LIRPF: "" — not set, "yes", "no". */
+  children: "" | "yes" | "no"; start: "" | "yes" | "no";
+  /** Art. 62.2 RIRPF: "" — not set (60/40), "whole", "split". */
+  payment: "" | "whole" | "split" };
 
 export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
   rate: settings.advanceRatePercent ? String(settings.advanceRatePercent) : "",
@@ -62,6 +72,11 @@ export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
   income: settings.foreign ? euroText(settings.foreign.incomeMinor) : "",
   tax: settings.foreign ? euroText(settings.foreign.taxMinor) : "",
   source: settings.foreign?.source ?? "",
+  criterion: settings.incomeCriterion ?? "",
+  quarters: (settings.withholdingQuartersMinor?.map(minor => minor === "0" ? "" : euroText(minor)) ?? ["", "", "", ""]) as SettingsDraft["quarters"],
+  previous: settings.previousNet?.kind ?? "",
+  previousAmount: settings.previousNet?.kind === "amount" ? euroText(settings.previousNet.minor) : "",
+  children: settings.childrenMinimum ?? "", start: settings.startReduction ?? "", payment: settings.annualPayment ?? "",
 });
 
 /** The draft to the wire; a message when a field does not read. Russia's figures go together or not at all. */
@@ -80,7 +95,21 @@ export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearS
     foreign = { incomeMinor: income, taxMinor: tax, source: draft.source.trim() };
   }
   const rate = draft.rate === "19" ? 19 : draft.rate === "20" ? 20 : null;
-  return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review, ...closed ? { closed } : {} };
+  const quarters = draft.quarters.map(euroField);
+  const wrong = quarters.indexOf(null);
+  if (wrong >= 0) return `Удержания ${["I", "II", "III", "IV"][wrong]} квартала: введите сумму, например 150,00.`;
+  let previousNet: IrpfYearSettings["previousNet"];
+  if (draft.previous === "none") previousNet = { kind: "none" };
+  if (draft.previous === "amount") {
+    const minor = draft.previousAmount.trim() ? euroField(draft.previousAmount) : null;
+    if (minor === null) return "Доход прошлого года: введите сумму, например 9 500,00.";
+    previousNet = { kind: "amount", minor };
+  }
+  return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review, ...closed ? { closed } : {},
+    ...draft.criterion ? { incomeCriterion: draft.criterion } : {},
+    ...draft.quarters.some(value => value.trim()) ? { withholdingQuartersMinor: quarters as [string, string, string, string] } : {},
+    ...previousNet ? { previousNet } : {}, ...draft.children ? { childrenMinimum: draft.children } : {},
+    ...draft.start ? { startReduction: draft.start } : {}, ...draft.payment ? { annualPayment: draft.payment } : {} };
 }
 
 /** «1 234,56» for a form field. */

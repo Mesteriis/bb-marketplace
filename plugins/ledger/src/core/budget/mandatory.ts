@@ -5,6 +5,7 @@ import type { Category } from "../personal/categories.ts";
 import type { Region } from "../personal/summary.ts";
 import { addPeriods, daysBetween, periods } from "../subscriptions/dates.ts";
 import type { BankTaxDebit, TaxObligation, TaxSettlement } from "../taxes/settlement.ts";
+import { nextWorkingDay } from "../tax-forecast/calendar.ts";
 import type { Period } from "../subscriptions/model.ts";
 
 /** Categories whose regular payments are mandatory unless the owner says otherwise. */
@@ -36,6 +37,8 @@ export type TaxDue = { key: string; label: string; dueOn: string; minor: string;
   filed?: boolean;
   /** The obligation of the distribution the row belongs to (`settleTaxObligations`). */
   obligation?: string;
+  /** Paid, but the owner should check it (review 2 of the second queue, finding 6). */
+  warning?: string;
   /** For the owner's word: the candidates of an obligation that «требует сверки», or what he already said. */
   reconcile?: { obligation: string; candidates: BankTaxDebit[]; owner: TaxSettlement["obligations"][number]["owner"] } };
 export type CreditDebt = { account: string; title: string; region: Region; currency: string; debtMinor: string };
@@ -91,6 +94,8 @@ export function taxDues(obligations: readonly TaxObligationView[], settlement: T
     const own = settlement.obligations.find(item => item.key === row.key);
     let paid = own ? BigInt(own.paidMinor) : 0n;
     const sources = own?.sources ?? [];
+    // A paid term the owner should still check (a debit like an archive payment without its line): a visible line of its own.
+    const warning = own?.status === "paid" && own.reason ? `${own.reason[0].toUpperCase()}${own.reason.slice(1)}.` : undefined;
     const paidNote = sources.length ? `Оплачено ${sources.map(sourceText).join(", ")}${sources.some(item => item.kind === "auto") ? " — подтвердите в архиве AEAT" : ""}.` : null;
     const review = own?.status === "review";
     const candidates = own?.candidates.map(item => `${euroText(BigInt(item.minor))} от ${dayText(item.date)}`) ?? [];
@@ -102,6 +107,7 @@ export function taxDues(obligations: readonly TaxObligationView[], settlement: T
       const covered = paid < minor ? paid : minor;
       paid -= covered;
       const base: TaxDue = { key: keyOf(row, index), label: row.labels[index] ?? row.labels[0], dueOn: item.dueOn, minor: item.minor, status: "expected",
+        ...warning ? { warning } : {},
         note: row.note, model: row.model, year: row.year, quarter: row.quarter, ...row.filed ? { filed: true } : {}, obligation: row.key,
         ...reconcile ? { reconcile } : {} };
       if (covered === minor) return [{ ...base, status: "paid", note: [paidNote, row.note].filter(Boolean).join(" ") || null }];
@@ -113,16 +119,26 @@ export function taxDues(obligations: readonly TaxObligationView[], settlement: T
   });
 }
 
-/** Model 100 of `year` to pay as one obligation with its two instalments: 60 % by 30 June, 40 % by 5 November of the next
- * year (art. 62.2 RIRPF); the campaign opens in April; nothing when not to pay. */
-export function annualObligation(year: number, resultMinor: string | null): TaxObligationView | null {
+/**
+ * Model 100 of `year` to pay as one obligation: by the campaign's end (30 June of the next year) or, split without interest,
+ * 60 % then and 40 % by 5 November (art. 62.2 RIRPF — the taxpayer's choice on filing in time). `payment` — the owner's word;
+ * not set — split as before, and the obligation says so. Deadlines on a non-working day move to the next one.
+ */
+export function annualObligation(year: number, resultMinor: string | null, payment: "whole" | "split" | null = null): TaxObligationView | null {
   if (resultMinor === null || resultMinor.startsWith("-") || resultMinor === "0") return null;
   const total = BigInt(resultMinor);
   const first = total * 60n / 100n;
-  return { key: `100:${year}`, model: "100", year, quarter: null, filed: false, note: null,
+  const june = nextWorkingDay(`${year + 1}-06-30`);
+  const base = { key: `100:${year}`, model: "100" as const, year, quarter: null, filed: false };
+  if (payment === "whole") {
+    return { ...base, note: null, labels: [`Модель 100 за ${year} · целиком`],
+      instalments: [{ earliest: `${year + 1}-04-01`, opensOn: `${year + 1}-05-31`, dueOn: june, minor: total.toString() }] };
+  }
+  return { ...base, note: payment === "split" ? null
+      : "60/40 по умолчанию: ст. 62.2 RIRPF — выбор при подаче в срок (целиком до 30.06 или 60 % и 40 % до 05.11); укажите в «IRPF» → «Решения года».",
     labels: [`Модель 100 за ${year} · первый платёж (60 %)`, `Модель 100 за ${year} · второй платёж (40 %)`],
-    instalments: [{ earliest: `${year + 1}-04-01`, opensOn: `${year + 1}-05-31`, dueOn: `${year + 1}-06-30`, minor: first.toString() },
-      { earliest: `${year + 1}-07-01`, opensOn: `${year + 1}-10-06`, dueOn: `${year + 1}-11-05`, minor: (total - first).toString() }] };
+    instalments: [{ earliest: `${year + 1}-04-01`, opensOn: `${year + 1}-05-31`, dueOn: june, minor: first.toString() },
+      { earliest: `${year + 1}-07-01`, opensOn: `${year + 1}-10-06`, dueOn: nextWorkingDay(`${year + 1}-11-05`), minor: (total - first).toString() }] };
 }
 
 /** Dates of the payment's schedule inside the month, stepping by its period both ways from its next date. */
@@ -222,9 +238,10 @@ export function mandatoryMonth(input: {
     seen.add(tax.key);
     rows.ES.push({ key: tax.key, kind: "tax", title: tax.label, date: tax.dueOn, minor: tax.minor, minMinor: null, maxMinor: null, currency: "EUR",
       status: tax.status === "expected" && tax.dueOn < input.today ? "overdue" : tax.status as MandatoryStatus, source: null, subscriptionId: null,
-      category: "taxes", review: "needs_review", note: carried ? [tax.status === "review" ? `Срок ${dayText(tax.dueOn)} прошёл.` : `Просрочено: срок ${dayText(tax.dueOn)}.`, tax.note]
+      category: "taxes", review: "needs_review", note: carried ? [tax.status === "review" ? `Срок ${dayText(tax.dueOn)} прошёл.` : `Просрочено: срок ${dayText(tax.dueOn)}.`,
+        daysBetween(tax.dueOn, input.today) > 365 ? "Срок прошёл больше года назад — проверьте оплату или отметьте решение." : null, tax.note]
         .filter(Boolean).join(" ") : tax.note,
-      ...tax.reconcile && (tax.status !== "paid" || tax.reconcile.owner) ? { reconcile: tax.reconcile } : {} });
+      ...tax.reconcile && (tax.status !== "paid" || tax.reconcile.owner) ? { reconcile: tax.reconcile } : {}, ...tax.warning ? { warning: tax.warning } : {} });
   }
   for (const credit of input.credits) {
     if (credit.debtMinor === "0") continue;

@@ -41,7 +41,9 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   const known = async () => {
     const { taxes: own } = await counted();
     return { obligations: new Set(own.settlement.obligations.map(row => row.key)),
-      debits: new Set(own.settlement.debits.map(row => `${row.account}\u0000${row.id}`)) };
+      debits: new Set(own.settlement.debits.map(row => `${row.account}\u0000${row.id}`)),
+      // The bank lines that are an archive payment's own (linked, or its sum within 10 days with no rival): not the owner's to give.
+      twins: new Map(own.settlement.debits.filter(row => row.twin).map(row => [`${row.account}\u0000${row.id}`, row.obligation])) };
   };
   const taxWord = {
     async link(actor: Actor, input: TaxLinkInput) { return links.save(actor.id, input, await known()); },

@@ -9,7 +9,7 @@ import { filingDeadline, periodFor } from "../tax-forecast/calendar.ts";
 import { forecastTax, type VatEntry } from "../tax-forecast/index.ts";
 import { simplifiedAllowance } from "../tax-forecast/irpf.ts";
 import type { TaxTarget } from "./contract.ts";
-import { settleTaxObligations, type ArchiveTaxPayment, type BankTaxDebit, type TaxObligation, type TaxSettlement } from "../taxes/settlement.ts";
+import { settleTaxObligations, type ArchiveTaxPayment, type BankTaxDebit, type TaxLink, type TaxObligation, type TaxSettlement } from "../taxes/settlement.ts";
 
 export type CashOperation = {
   account: string; id: string; date: string; minor: string; currency: string; description: string; accountTitle: string;
@@ -53,8 +53,8 @@ export function assumptionsFor(regime: TaxRegime, year: number, deductions = fal
     ...regime.method === "simplified" ? [
       "Gastos de difícil justificación (estimación directa simplificada): 5 % чистого дохода до 2 000 € в год (ст. 30.2.4 RIRPF); на 2026 год +5 п. п. до 3 000 € (DA 67 LIRPF, RDL 43/2026), в авансе IV квартала 2026.",
     ] : [],
-    "Клиенты не удерживают IRPF: удержания 0.",
-    "Уменьшение по ст. 110.3(c) не применяется: доход прошлого года считается выше 12 000 €.",
+    "Удержания клиентов (графа 06) — внесённые владельцем по кварталам в «Решениях года»; не внесены — 0.",
+    "Уменьшение по ст. 110.3.c RIRPF (графа 13) — по чистому доходу прошлого года из «Решений года»; не внесён — не применяется.",
     deductions
       ? "Вычеты — модель вычетов IRPF («IRPF»): расходы без IVA, вычтенного в 303, по дате счёта; RETA и комиссии банка; амортизация основных средств по дням; возмещаемые клиентом — брутто."
       : "Вычеты — расходы Ledger, подписки autónomo и операции, размеченные владельцем как autónomo; амортизация, Amazon Business и IVA поставщиков — в части «Налоги Испании».",
@@ -115,13 +115,48 @@ type TargetInput = {
   advanceRates?: ReadonlyMap<number, 19 | 20>;
   /** What paid the taxes: the one distribution over every obligation (`settleTaxObligations`); absent — over model 130 alone. */
   settlement?: TaxSettlement;
+  incomeRecognition?: IncomeRecognition;
+  /** The owner's facts of model 130 per year (casillas 06 and 13); absent — none entered (0 and no reduction, as before). */
+  advanceFacts?: ReadonlyMap<number, AdvanceFacts>;
 };
+/**
+ * Model 130 facts of a year the owner enters from documents (AEAT instructions of model 130, casillas 06 and 13):
+ * `withholdingQuartersMinor` — the clients' IRPF withholdings of each quarter (casilla 06 sums them from 1 January);
+ * `previousNet` — the activity's net income of the year before (art. 110.3.c RIRPF; no activity — counted as zero).
+ */
+export type AdvanceFacts = {
+  withholdingQuartersMinor?: readonly [string, string, string, string] | readonly string[];
+  previousNet?: { kind: "none" } | { kind: "amount"; minor: string };
+};
+
+/** Casilla 13 (art. 110.3.c RIRPF): EUR 100/75/50/25 a quarter by last year's net income up to 9/10/11/12 thousand. */
+export function smallIncomeReduction(previous: AdvanceFacts["previousNet"]): bigint {
+  if (!previous) return 0n;
+  const net = previous.kind === "none" ? 0n : BigInt(previous.minor);
+  return net <= 900_000n ? 10_000n : net <= 1_000_000n ? 7_500n : net <= 1_100_000n ? 5_000n : net <= 1_200_000n ? 2_500n : 0n;
+}
+
+/**
+ * The year's criterion of imputation (the owner's word, waiting for the accountant): devengo — income by the invoice's
+ * date (art. 14.1.b LIRPF); cobros y pagos — by payment (art. 7.2 RIRPF: an option of the return, three years at least,
+ * for income and expenses alike); absent — not set: income by payment as before, with a warning. `accrual` — the
+ * invoices to clients in EUR, their base by issue date.
+ */
+export type IncomeRecognition = { criteria: ReadonlyMap<number, "accrual" | "cash">;
+  accrual: readonly { id: string; date: string; minor: string; description: string }[] };
+
+
 
 const noSettlement: TaxSettlement = { obligations: [], overpaid: [], debits: [] };
 const advanceKey = (year: number, quarter: number) => `130:${year}:${quarter}`;
-/** Whether the target looks at the year before too (its quarters may still be unpaid): not before the activity. */
-const withPrevious = (input: TargetInput, year: number) =>
-  year === Number(input.today.slice(0, 4)) && !(input.regime.startsOn && input.regime.startsOn > `${year - 1}-12-31`);
+/** How many years before the target one are looked at: an unpaid advance does not leave by its age (art. 66 LGT, 4 years). */
+export const advanceLookbackYears = 5;
+/** The earlier years whose quarters may still be unpaid, oldest first: not before the activity, at most five. */
+const earlierYears = (input: TargetInput, year: number) => {
+  const start = input.regime.startsOn ? Number(input.regime.startsOn.slice(0, 4)) : year - advanceLookbackYears;
+  const from = Math.max(start, year - advanceLookbackYears);
+  return Array.from({ length: Math.max(0, year - from) }, (_, index) => from + index);
+};
 
 /** The bank's «Pago de impuestos» in EUR of Spain the owner did not exclude: what may have paid a tax. */
 export function taxDebits(operations: readonly CashOperation[]): BankTaxDebit[] {
@@ -138,26 +173,35 @@ export function archiveTaxPayments(rows: readonly ArchivePayment[]): ArchiveTaxP
 export function advanceObligations(input: TargetInput): TaxObligation[] {
   const year = targetYear(input.today);
   const plain = { ...input, settlement: noSettlement };
-  return (withPrevious(input, year) ? [year - 1, year] : [year]).flatMap(own => computeYear(plain, own).quarters
+  return [...earlierYears(input, year), year].flatMap(own => computeYear(plain, own).quarters
     .filter(row => row.accruedMinor !== null && row.accruedMinor !== "0" && row.state !== "before_start" && row.state !== "upcoming")
     .map(row => ({ key: advanceKey(own, row.quarter), model: "130" as const, year: own, quarter: row.quarter, filed: row.filedMinor !== null,
       instalments: [{ opensOn: row.opensOn, dueOn: row.dueOn, minor: row.accruedMinor! }] })));
 }
 
 /**
+ * The one distribution of every tax payment (the AEAT archive, the bank's tax debits, the owner's word) over model 130 of
+ * the years in view and the other obligations given (303, 100): `cashflowState` counts it once for every reader.
+ */
+export function distributeTaxes(input: TargetInput, more: { obligations?: readonly TaxObligation[]; links?: readonly TaxLink[] } = {}): TaxSettlement {
+  return settleTaxObligations({ obligations: [...advanceObligations(input), ...more.obligations ?? []], archive: archiveTaxPayments(input.archivePayments),
+    bank: taxDebits(input.operations), links: more.links ?? [] });
+}
+
+/**
  * The year in play, and the quarters of the year before still not paid after their deadline: a debt does not vanish
  * with the turn of the year. What paid them is `input.settlement` — the one distribution of every tax payment over every
- * obligation; without it, the same distribution over model 130 alone.
+ * obligation; without it, the AEAT archive alone (readers that show the payment state take the target from `cashflowState`).
  */
 export function yearTaxTarget(input: TargetInput): TaxTarget {
-  const own: TargetInput = input.settlement ? input : { ...input, settlement: settleTaxObligations({ obligations: advanceObligations(input),
-    archive: archiveTaxPayments(input.archivePayments), bank: taxDebits(input.operations), links: [] }) };
+  // No second distribution: without the one of every tax payment (`cashflowState`) only the AEAT archive is known — the
+  // accrual is the same, a bank payment is not matched here.
+  const own: TargetInput = input.settlement ? input : { ...input, settlement: noSettlement };
   const year = targetYear(input.today);
   const target = computeYear(own, year);
-  if (!withPrevious(input, year)) return target;
-  const previous = computeYear(own, year - 1);
-  const carryover = previous.quarters.filter(row => (row.state === "overdue" || row.state === "review") && row.unpaidMinor !== null && row.unpaidMinor !== "0")
-    .map(row => ({ year: year - 1, quarter: row.quarter, dueOn: row.dueOn, unpaidMinor: row.unpaidMinor!, ...row.state === "review" ? { review: true as const } : {} }));
+  const carryover = earlierYears(input, year).flatMap(earlier => computeYear(own, earlier).quarters
+    .filter(row => (row.state === "overdue" || row.state === "review") && row.unpaidMinor !== null && row.unpaidMinor !== "0")
+    .map(row => ({ year: earlier, quarter: row.quarter, dueOn: row.dueOn, unpaidMinor: row.unpaidMinor!, ...row.state === "review" ? { review: true as const } : {} })));
   if (!carryover.length) return target;
   return { ...target, carryover,
     notes: [...carryover.map(row => row.review
@@ -210,6 +254,15 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     const reason = autonomoReason(row, subscription);
     if (reason) expenses.push({ ...source, reason });
   }
+  const criterion = input.incomeRecognition?.criteria.get(year) ?? null;
+  if (criterion === "accrual" && input.incomeRecognition) {
+    // Devengo: the invoices of the year by their date; a payment of an invoice is not income a second time.
+    income.length = 0;
+    for (const row of input.incomeRecognition.accrual) {
+      if (row.date >= from && row.date <= until) income.push({ account: "", accountTitle: "Счета клиентам", id: row.id, date: row.date,
+        description: row.description, minor: row.minor });
+    }
+  }
   const total = (rows: readonly { minor: string }[]) => rows.reduce((sum, row) => sum + BigInt(row.minor), 0n);
   // Depreciation of the year to a day (the activity's days only): the model gives it; the old way has none.
   const depreciation = (date: string) => model && date >= from ? model.depreciationThrough(date).minor : 0n;
@@ -245,10 +298,22 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   }
   for (const quarter of filed.keys()) unpaidDeclarations.delete(quarter);
 
-  // Cumulative 20 % to the end of each quarter (or today), less the earlier quarters' own advances.
+  // The casillas of model 130 (AEAT instructions), all from 1 January: 04 — 20 % of the net to the quarter's end (or
+  // today); 05 — the positive 07 of the earlier quarters (a filed one: its result plus the 13 and 15 it took, art. 110.1.a:
+  // the earlier payments as if 110.3.c had not applied); 06 — the withholdings; 07 = 04 − 05 − 06; 12 = 07 or 0;
+  // 14 = 12 − 13; 15 — the earlier negative 19 not yet deducted (up to 14); 19 = 14 − 15, negative — to deduct later.
   const currentQuarter = today <= yearEnd ? Math.ceil(Number(today.slice(5, 7)) / 3) : 4;
   const issues = new Set<string>();
+  const facts = input.advanceFacts?.get(year);
+  const reduction = smallIncomeReduction(facts?.previousNet);
+  // Art. 110.3.a RIRPF: the withholdings are deducted by professional activities. A business activity (confirmed) does not;
+  // not confirmed — as the owner entered them, and the accountant is asked (review 1 of the second queue, finding 8).
+  const entered = (facts?.withholdingQuartersMinor ?? []).some(minor => BigInt(minor) !== 0n);
+  const withholds = !(regime.confirmed && regime.activity !== "professional");
+  const withheldThrough = (quarter: number) => withholds ? (facts?.withholdingQuartersMinor ?? []).slice(0, quarter)
+    .reduce((sum, minor) => sum + BigInt(minor), 0n) : 0n;
   let accruedBefore = 0n;
+  let negativeLeft = 0n;
   let cumulative: bigint | null = 0n;
   const accrued: (bigint | null)[] = [];
   const estimates: (bigint | null)[] = [];
@@ -269,17 +334,28 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       priorAdvanceBeforeReductionMinor: "0", previousNetIncomeMinor: previousAboveReduction,
     });
     let estimate: bigint | null = null;
+    let box07: bigint | null = null;
+    let taken = 0n;
     if (!result.estimate || cumulative === null) {
       for (const issue of result.issues) issues.add(issue);
       cumulative = null;
     } else {
       cumulative = BigInt(result.estimate.amountMinor);
-      estimate = positive(cumulative - accruedBefore);
+      box07 = cumulative - accruedBefore - withheldThrough(quarter);
+      const box14 = positive(box07) - reduction;
+      taken = box14 > 0n ? (negativeLeft < box14 ? negativeLeft : box14) : 0n;
+      const box19 = box14 - taken;
+      estimate = positive(box19);
+      // A negative 19 of the fourth quarter is «negativa»: nothing carries into the next year.
+      negativeLeft = negativeLeft - taken + (box19 < 0n && quarter < 4 ? -box19 : 0n);
     }
     estimates.push(estimate);
-    const own = filed.get(quarter) ?? estimate;
+    const filedSum = filed.get(quarter);
+    const own = filedSum ?? estimate;
     accrued.push(own);
-    if (own !== null) accruedBefore += own;
+    // Casilla 05 of the later quarters: this quarter's positive 07. A filed sum stands for it with what 13 and 15 took.
+    if (filedSum !== undefined) accruedBefore += filedSum > 0n ? filedSum + reduction + taken : 0n;
+    else if (box07 !== null) accruedBefore += positive(box07);
   }
 
   // Payments: one distribution of every tax payment over every obligation (`settleTaxObligations`) says what paid each
@@ -349,6 +425,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const allowance = regime.method === "simplified" ? simplifiedAllowance(net, year, currentQuarter) : null;
   const status = advance !== null ? "estimated" : issues.has("unsupported-year") ? "unsupported" : "needs_data";
   const notes: string[] = [];
+  if (entered && !withholds) notes.push("Удержания клиентов (графа 06) не вычтены: деятельность — предпринимательская, а по ст. 110.3.a RIRPF их вычитают профессионалы — ждёт бухгалтера.");
+  if (entered && withholds && !regime.confirmed) notes.push("Удержания клиентов (графа 06) вычтены, но вид деятельности не подтверждён: по ст. 110.3.a RIRPF их вычитают только профессионалы — ждёт бухгалтера.");
   if (regime.startsOn && regime.startsOn > today) notes.push("Деятельность ещё не началась: авансов нет.");
   if (status === "unsupported") notes.push(`Правила IRPF ${year} года не заведены: аванс не считается.`);
   else if (status === "needs_data" && issues.has("comparison")) {
@@ -368,6 +446,14 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
   if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));
+  notes.push(criterion === "accrual"
+    ? `Критерий ${year}: начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта, расходы по дате счёта.`
+    : criterion === "cash"
+      ? `Критерий ${year}: кассовый (cobros y pagos, ст. 7.2 RIRPF) — выбор в декларации, для доходов и расходов, не меньше трёх лет; расходы в Ledger пока по дате счёта — сверьте с датой оплаты, ждёт бухгалтера.`
+      : `Критерий признания доходов ${year} не задан: доход 130 и 100 — по дате оплаты. При начислении (devengo, ст. 14.1.b LIRPF) счёт декабря, оплаченный в январе, — доход декабря; кассовый критерий — выбор в декларации на три года (ст. 7.2 RIRPF). Укажите в «IRPF» → «Решения года» — ждёт бухгалтера.`);
+  if (!facts?.previousNet) {
+    notes.push(`Уменьшение аванса (графа 13, ст. 110.3.c RIRPF) не применяется: чистый доход деятельности ${year - 1} не внесён. При доходе до 12 000 € — от 25 до 100 € в квартал; если деятельности в ${year - 1} не было, доход считается 0 — 100 €. Внесите в «IRPF» → «Решения года» — ждёт бухгалтера.`);
+  } else if (reduction > 0n) notes.push(`Графа 13: уменьшение ${reduction / 100n} € в квартал (ст. 110.3.c RIRPF) по доходу ${year - 1} из «Решений года».`);
   notes.push(`Годовая декларация ${year}: возможен учёт дохода из России — уточняется с PBA.`);
 
   // The quarter to pay next: one due now in its window (or overdue), otherwise the current one.

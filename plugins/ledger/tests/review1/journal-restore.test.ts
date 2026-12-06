@@ -16,7 +16,8 @@ test("p3: восстановленная копия a16f58ec с NIF и адре�
   snapshot.tables.ledger_registry_journal[0][7] = body;
   restore(db, snapshot);
   const journal = storage.prepare("SELECT after_body FROM ledger_registry_journal").all().map(row => String((row as { after_body: string }).after_body));
-  assert.deepEqual(journal.map(text => JSON.parse(text)), [{ kind: "business", id: "matrix-business", name: "Учебная организация" }]);
+  // The business's name is free text: not kept in the journal either (review 1 of the second queue, finding 10).
+  assert.deepEqual(journal.map(text => JSON.parse(text)), [{ kind: "business", id: "matrix-business", name: "Скрыто" }]);
   // The record itself keeps its values (it is the record, not a journal).
   assert.match(String((storage.prepare("SELECT body FROM ledger_registry_records").get() as { body: string }).body), /X0000000T/u);
   const fresh = JSON.parse(capture(db, "2026-12-06T10:00:00.000Z", 10_000_000).toString()) as { tables: Record<string, unknown[][]> };

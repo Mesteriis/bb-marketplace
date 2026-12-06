@@ -5,11 +5,11 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
 import { githubBackupContract, githubBackupHistory, githubBackupRecord, githubBackupSchedule } from "./contract.ts";
-import { publishGithubSnapshot } from "./publish.ts";
+import { pruneGithubReleases, publishGithubRelease } from "./publish.ts";
 import { BackupFailure, reasonText } from "./failure.ts";
 
 type Record = z.infer<typeof githubBackupRecord>;
-type Options = { enabled: boolean; dbPath: string; workDir: string; publish?: typeof publishGithubSnapshot };
+type Options = { enabled: boolean; dbPath: string; workDir: string; publish?: typeof publishGithubRelease; prune?: typeof pruneGithubReleases };
 const key = "github-backup-history";
 
 async function capture(source: string, target: string, signal: AbortSignal) {
@@ -28,7 +28,7 @@ async function capture(source: string, target: string, signal: AbortSignal) {
 }
 
 export function registerGithubBackups(bb: BbPluginApi, owner: BbPluginApi, {
-  enabled, dbPath, workDir, publish = publishGithubSnapshot,
+  enabled, dbPath, workDir, publish = publishGithubRelease, prune = pruneGithubReleases,
 }: Options) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -57,9 +57,17 @@ export function registerGithubBackups(bb: BbPluginApi, owner: BbPluginApi, {
       const target = join(temporary, "data.sqlite");
       await capture(dbPath, target, signal);
       failure = "upload_failed";
-      const stamp = record.startedAt.replace(/[^0-9TZ]/g, "");
-      const commit = await publish(target, `ledger-${stamp}-${record.id}.sqlite`, signal);
-      result = { ...record, status: "uploaded", commit };
+      const copy = await publish(target, record.startedAt, record.id, signal);
+      result = { ...record, status: "uploaded", release: { tag: copy.tag, sizeBytes: copy.sizeBytes, ...copy.hashChecked ? {} : { hash: "unchecked" as const } } };
+      // Only after the copy is uploaded and fully checked (size and hash); a failure here is the clean-up's, not the run's.
+      if (!copy.hashChecked) result.cleanup = { code: "hash_unchecked", deleted: 0, failed: 0 };
+      else try {
+        const pruned = await prune(new Date().toISOString(), copy.tag, signal);
+        result.cleanup = { code: pruned.failed ? "delete_failed" : "done", ...pruned };
+      } catch {
+        if (signal.aborted) throw signal.reason;
+        result.cleanup = { code: "list_failed", deleted: 0, failed: 0 };
+      }
     } catch (error) {
       // Only the safe code is kept: the text of an error may carry a token or a path.
       const reason = signal.aborted ? { code: "interrupted" as const } : error instanceof BackupFailure ? error.reason

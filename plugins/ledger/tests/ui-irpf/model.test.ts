@@ -51,3 +51,28 @@ test("модель 100: строка радара — взятые в работ
       estimate: `300,00${nb}€ — оценка агента, Ledger не проверял` },
   ]);
 });
+
+test("критерий признания доходов: по умолчанию «не задано», выбор сохраняется и читается обратно", () => {
+  const draft = settingsDraft(defaultSettings(2026));
+  assert.equal(draft.criterion, "");
+  assert.equal("incomeCriterion" in (settingsOf(2026, draft, "needs_review") as object), false);
+  assert.deepEqual(settingsOf(2026, { ...draft, criterion: "accrual" }, "needs_review"),
+    { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", incomeCriterion: "accrual" });
+  assert.equal(settingsDraft({ ...defaultSettings(2026), incomeCriterion: "cash" }).criterion, "cash");
+});
+
+test("графы 06 и 13 модели 130: пустые поля — «не внесено»; суммы по кварталам и доход прошлого года читаются туда и обратно", () => {
+  const draft = settingsDraft(defaultSettings(2026));
+  assert.deepEqual([draft.quarters, draft.previous, draft.previousAmount], [["", "", "", ""], "", ""]);
+  const plain = settingsOf(2026, draft, "needs_review") as object;
+  assert.equal("withholdingQuartersMinor" in plain || "previousNet" in plain, false);
+  assert.deepEqual(settingsOf(2026, { ...draft, quarters: ["", "150", "", ""], previous: "none" }, "needs_review"),
+    { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review",
+      withholdingQuartersMinor: ["0", "15000", "0", "0"], previousNet: { kind: "none" } });
+  assert.deepEqual((settingsOf(2026, { ...draft, previous: "amount", previousAmount: "9 500" }, "needs_review") as { previousNet: unknown }).previousNet,
+    { kind: "amount", minor: "950000" });
+  assert.equal(settingsOf(2026, { ...draft, previous: "amount", previousAmount: "" }, "needs_review"), "Доход прошлого года: введите сумму, например 9 500,00.");
+  assert.equal(settingsOf(2026, { ...draft, quarters: ["x", "", "", ""] }, "needs_review"), "Удержания I квартала: введите сумму, например 150,00.");
+  const back = settingsDraft({ ...defaultSettings(2026), withholdingQuartersMinor: ["0", "15000", "0", "0"], previousNet: { kind: "amount", minor: "950000" } });
+  assert.deepEqual([back.quarters, back.previous, back.previousAmount], [["", "150,00", "", ""], "amount", "9 500,00"]);
+});

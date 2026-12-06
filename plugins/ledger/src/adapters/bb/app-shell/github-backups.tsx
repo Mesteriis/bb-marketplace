@@ -21,6 +21,15 @@ const statuses: { [Status in BackupRecord["status"]]: string } = {
   interrupted: "Прервана",
 };
 const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
+const repository = "https://github.com/Mesteriis/ledger-backups";
+const cleanups: { [Code in NonNullable<BackupRecord["cleanup"]>["code"]]: (row: NonNullable<BackupRecord["cleanup"]>) => string } = {
+  done: row => row.deleted ? `очистка: удалено старых копий — ${row.deleted}` : "",
+  delete_failed: row => `очистка: удалено ${row.deleted}, не удалось удалить ${row.failed} — следующий запуск повторит`,
+  list_failed: () => "очистка: список выпусков не прочитан, ничего не удалено — следующий запуск повторит",
+  hash_unchecked: () => "хеш не сверён (GitHub не дал SHA-256): копия принята по размеру, старые копии не удалялись",
+};
+/** The clean-up of a run in words; empty — nothing to say. */
+export const cleanupText = (row: BackupRecord) => row.cleanup ? cleanups[row.cleanup.code](row.cleanup) : "";
 
 export function useGithubBackupHistory(call: Call) {
   return useFinanceData(async () =>
@@ -63,18 +72,31 @@ export function GithubBackupHistory({ call, records, refresh }: {
           tone: !latest ? undefined : latest.status === "uploaded" ? "success" : latest.status === "running" ? "warning" : "error" },
         { id: "schedule", label: "Расписание", value: "Ежедневно в 03:00", note: "по времени сервера · Mesteriis/ledger-backups" },
       ]} />
+      <div className="ledger-backup-retention" aria-label="Где лежат копии и что удаляется">
+        <p><strong>Где лежит.</strong> Каждая копия — отдельный выпуск (Releases) приватного хранилища{" "}
+          <a href={`${repository}/releases`} target="_blank" rel="noreferrer noopener">Mesteriis/ledger-backups</a> с одним файлом SQLite и тегом{" "}
+          <code>ledger-auto-…</code>. Копия принята, когда размер (и хеш SHA-256, если GitHub его дал) загруженного файла совпали с локальным снимком.</p>
+        <p><strong>Что хранится.</strong> Последняя копия каждого дня за последние 30 дней и последняя успешная копия каждого месяца — бессрочно.
+          Дни и месяцы считаются по UTC.</p>
+        <p><strong>Что удаляется.</strong> Остальные автоматические копии — выпуск вместе с тегом, только после новой копии со сверенными размером и хешем. Сбой
+          загрузки ничего не удаляет. Прежние копии в истории git (<code>snapshots/automatic/</code>), ручные копии и другие выпуски
+          не удаляются никогда.</p>
+      </div>
       {busy && <p role="status">Копирование…</p>}
       {error && <Notice tone="error">{error}</Notice>}
       {records.length ? <DataTable label="Копии в GitHub" columns={[
-        { key: "date", label: "Дата" }, { key: "state", label: "Состояние" }, { key: "commit", label: "Коммит", align: "end" },
+        { key: "date", label: "Дата" }, { key: "state", label: "Состояние" }, { key: "place", label: "Где лежит", align: "end" },
       ]} groups={[{ id: "records", rows: records.map(row => ({ id: row.id, cells: {
         date: <time dateTime={row.startedAt}>{date.format(new Date(row.startedAt))}</time>,
         state: <>
           <span className="ledger-badge" data-tone={row.status === "uploaded" ? "success" : row.status === "running" ? "warning" : "error"}>{statuses[row.status]}</span>
           {row.reason && <small className="ledger-backup-reason"> — {reasonText(row.reason)}</small>}
+          {cleanupText(row) && <small className="ledger-backup-reason" data-cleanup={row.cleanup!.code}> — {cleanupText(row)}</small>}
         </>,
-        commit: row.status === "uploaded" && row.commit
-          ? <a href={`https://github.com/Mesteriis/ledger-backups/commit/${row.commit}`}>Открыть коммит {row.commit.slice(0, 7)}</a> : "—",
+        place: row.status === "uploaded" && row.release
+          ? <a href={`${repository}/releases/tag/${row.release.tag}`} target="_blank" rel="noreferrer noopener">Открыть выпуск</a>
+          : row.status === "uploaded" && row.commit
+            ? <a href={`${repository}/commit/${row.commit}`}>Открыть коммит {row.commit.slice(0, 7)}</a> : "—",
       } })) }]} /> : <EmptyState>Автоматических копий пока нет.</EmptyState>}
     </div>
   </section>;

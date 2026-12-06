@@ -135,7 +135,12 @@ test("проверка 4, 1: 15 случайных профилей — 303 III 
     await late();
     const after = await figures(call);
     assert.deepEqual(after, before, `профиль ${seed}: поздний чек изменил цифры`);
-    assert.deepEqual(after, fixture.figures[String(seed)], `профиль ${seed}: не как в b38d3f11`);
+    // Merged with the second queue (item 21): the IV quarter is due on 01.02.2027, so the same reserve (`neededMinor`, as in
+    // b38d3f11) is set aside over three months, not two — the monthly share and «Свободно» follow; nothing else moves.
+    const spread = (value: Record<string, unknown>) => JSON.parse(JSON.stringify(value, (key, item) =>
+      key === ".monthlyMinor" || key === ".ES.freeMinor" ? undefined : item));
+    assert.deepEqual(spread(after), spread(fixture.figures[String(seed)] as Record<string, unknown>), `профиль ${seed}: не как в b38d3f11`);
+    if (seed === 1) assert.deepEqual([after.setAside[".monthlyMinor"], after.setAside[".neededMinor"], after.budget12[".ES.freeMinor"]], ["26833", "80499", "-26833"]);
     // The quarter waiting for the owner's record says so where its figure is used.
     assert.match(JSON.stringify(await call("budget.month", { month: "2026-12" })), /IVA 303 · III квартал 2026 · в архиве есть декларация, подача не записана — подтвердите состав/u);
   });

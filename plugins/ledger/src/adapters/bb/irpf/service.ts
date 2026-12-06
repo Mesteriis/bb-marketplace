@@ -2,7 +2,7 @@
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
 import { dataVersion } from "../data-version.ts";
-import { yearTaxTarget, type TaxDeductions } from "../../../core/cashflow/tax.ts";
+import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { annualEstimate } from "../../../core/irpf/annual.ts";
 import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
@@ -25,7 +25,7 @@ import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
 import { sha256 } from "../mactower-snapshot.ts";
-import type { ClosedYear, ClosedYears } from "./closed-years.ts";
+import { closedYearRules, type ClosedYear, type ClosedYears } from "./closed-years.ts";
 import { taxJournalDetail } from "../registry/journal-privacy.ts";
 import { openFiledPeriods } from "../spain-tax/filed-periods.ts";
 import { applyFiledDeductions } from "../../../core/irpf/filed-period.ts";
@@ -148,11 +148,12 @@ export function createIrpf(deps: IrpfDeps) {
     const purchases = await deps.spainTax.purchases(cash);
     const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
       decisions: purchases.decisions, invoices: purchases.invoices, assets: assetsForReading(), activityFrom: purchases.activityFrom,
-      compensations: compensationsOf(purchases.expenses), rules: rules() });
+      compensations: compensationsOf(purchases.expenses), rules: rules(), earlierRuleYears: earlierRuleYears() });
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
-  type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20> };
+  type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20>; incomeRecognition: IncomeRecognition;
+    advanceFacts: ReadonlyMap<number, AdvanceFacts> };
   // Counted again only when the data changed (any write on the plugin's database) or the day turned, as the context of
   // «Налоги Испании»: «Обзор» opened again reuses it.
   const version = () => dataVersion(db);
@@ -166,6 +167,15 @@ export function createIrpf(deps: IrpfDeps) {
     return value;
   }
 
+  /** The years' criteria of imputation and, for devengo, the invoices to clients in EUR by issue date (their base). */
+  async function recognitionOf(cash: CashflowInput): Promise<IncomeRecognition> {
+    const criteria = new Map(store.years.all().flatMap(row => row.incomeCriterion ? [[row.year, row.incomeCriterion] as const] : []));
+    if (![...criteria.values()].includes("accrual")) return { criteria, accrual: [] };
+    const { sales } = await deps.spainTax.purchases(cash);
+    return { criteria, accrual: sales.filter(row => row.currency === "EUR")
+      .map(row => ({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` })) };
+  }
+
   async function countExtras(cash: CashflowInput): Promise<Extras> {
     const year = Number(cash.today.slice(0, 4));
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
@@ -173,7 +183,11 @@ export function createIrpf(deps: IrpfDeps) {
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
       views[1].activityFrom, rules()),
-      advanceRates: rates };
+      advanceRates: rates, incomeRecognition: await recognitionOf(cash),
+      // Model 130 casillas 06 and 13 as the owner entered them.
+      advanceFacts: new Map(store.years.all().map(row => [row.year, {
+        ...row.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},
+        ...row.previousNet ? { previousNet: row.previousNet } : {} }] as const)) };
   }
 
   /** The asset an input describes: from a Ledger expense its cost is the expense's IRPF amount. */
@@ -199,7 +213,7 @@ export function createIrpf(deps: IrpfDeps) {
       const own = existing.find(item => item.source && invoiceId(item.source) === invoiceId(source));
       const id = input.id ?? own?.id ?? `expense:${source.projectId}:${source.expenseId}`;
       const asset = parse({ id, title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: row.irpfMinor, isNew: input.isNew,
-        source, review: "needs_review" });
+        ...input.intangible ? { intangible: true } : {}, source, review: "needs_review" });
       return { asset, expenseMinor: BigInt(row.irpfMinor), expenseYear: year, warning: null };
     }
     if (!input.costMinor) throw new IrpfError("invalid", "Укажите стоимость без IVA, вычтенного в 303.");
@@ -207,7 +221,7 @@ export function createIrpf(deps: IrpfDeps) {
     const same = existing.find(item => !item.source && item.title === input.title.trim() && item.inServiceOn === input.inServiceOn
       && item.costMinor === input.costMinor);
     const asset = parse({ id: input.id ?? same?.id ?? deps.newId(), title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: input.costMinor,
-      isNew: input.isNew, source: null, review: "needs_review" });
+      isNew: input.isNew, ...input.intangible ? { intangible: true } : {}, source: null, review: "needs_review" });
     return { asset, expenseMinor: 0n, expenseYear: null, warning: await twinExpense(asset) };
   }
 
@@ -240,6 +254,11 @@ export function createIrpf(deps: IrpfDeps) {
     || archiveDeclarations(db).some(row => row.model === "100" && row.year === year);
   /** What a closed year was counted from; `null` — open (or no record kept). */
   const frozenOf = (year: number) => locked(year) ? deps.closedYears?.get(year) ?? null : null;
+  /** Years closed with an earlier version: counted by the rules they were closed with, never by a later one. */
+  const earlierRuleYears = () => new Set(store.years.all().flatMap(row => {
+    const fixed = row.closed ? deps.closedYears?.get(row.year) : null;
+    return fixed && !fixed.rules ? [row.year] : [];
+  }));
   const closedNote = (fixed: ClosedYear) => fixed.reason === "migration"
     ? `Год ${fixed.year} закрыт до обновления Ledger: оценка зафиксирована при обновлении ${dayText((fixed.viewAt ?? fixed.at).slice(0, 10))} по данным на ту дату, а не при закрытии — сверьте с поданной декларацией. Правки анкеты и данных её не меняют. Исправить — «Открыть год заново».`
     : `Год ${fixed.year} закрыт ${dayText(fixed.at.slice(0, 10))}: расчёт зафиксирован ${fixed.viewAt && fixed.viewAt.slice(0, 10) !== fixed.at.slice(0, 10)
@@ -249,7 +268,8 @@ export function createIrpf(deps: IrpfDeps) {
   function fixInputs(year: number, reason: ClosedYear["reason"]) {
     if (!deps.closedYears || deps.closedYears.get(year)) return false;
     const { stored: _, ...settings } = settingsFor(store.years.all(), year);
-    deps.closedYears.save({ year, at: new Date().toISOString(), reason, view: null,
+    // Closed before the update (the start-up's migration): counted by the rules it was closed with.
+    deps.closedYears.save({ year, at: new Date().toISOString(), reason, view: null, ...reason === "migration" ? {} : { rules: closedYearRules },
       inputs: { family: deps.family?.familyStatus() ?? null, settings, residence: deps.residence.all().find(row => row.year === year) ?? null } });
     return true;
   }
@@ -295,13 +315,23 @@ export function createIrpf(deps: IrpfDeps) {
     const fixed = live ? null : frozenOf(year);
     const settings = fixed?.inputs.settings ?? settingsFor(store.years.all(), year);
     const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
-    const view = annualEstimate({ year, residence, settings,
+    const foreignWork = await deps.foreignWork?.(actor, year) ?? null;
+    const estimate = (earlierRules: boolean) => annualEstimate({ year, residence, settings, activityStart: cash.regime.startsOn, earlierRules,
       method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
-      quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state })) : [],
-      issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null,
+      quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state,
+        unpaidMinor: row.unpaidMinor })) : [],
+      issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork,
       ...deps.family ? { filing: { family: fixed ? fixed.inputs.family : deps.family.familyStatus(), selected: settings.filing ?? null } } : {} });
+    // Closed with an earlier version: its own rules; what today's would give is said, never applied.
+    const earlier = Boolean(fixed && !fixed.rules);
+    const view = estimate(earlier);
+    const today_ = earlier ? estimate(false) : view;
+    const otherwise = earlier && today_.resultMinor !== view.resultMinor && today_.resultMinor !== null
+      ? [`По действующему правилу было бы ${euro(today_.resultMinor)} (совместная база с убытком деятельности, ст. 48 и 84.5 LIRPF): год закрыт прежней версией Ledger и не пересчитывается — ждёт бухгалтера.`] : [];
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
-    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...view.notes] };
+    // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
+    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий")) : [];
+    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...otherwise, ...view.notes] };
   }
 
   return {

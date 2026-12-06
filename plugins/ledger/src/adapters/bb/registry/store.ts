@@ -9,7 +9,8 @@ import {
 import { isTimeZone } from "../../../core/time/time-zone.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "./migration.ts";
-import { journalFieldsTable, registryJournalBodies } from "./journal-privacy.ts";
+import { freeTextFields } from "../../../core/privacy/personal-fields.ts";
+import { journalFieldsDdl, journalFieldsTable, registryJournalBodies } from "./journal-privacy.ts";
 
 type Page = { after?: number; limit?: number };
 type SettlementRecord = Extract<RegistryRecord, { kind: "settlement" }>;
@@ -27,6 +28,19 @@ export function createRegistryStore(db: ImportDatabase) {
   function find(kind: RecordKind, id: string) {
     const row = db.prepare("SELECT body FROM ledger_registry_records WHERE kind=? AND id=?").get(kind, id);
     return row && decode(row.body);
+  }
+
+  /**
+   * A journal entry as the owner reads it: the free text the journal does not keep (a name, a reference) taken from the
+   * current record, when there is one — never written back.
+   */
+  function named(kind: RecordKind, id: string, after: RegistryRecord): RegistryRecord {
+    const fields: readonly string[] = (freeTextFields as Record<string, readonly string[]>)[kind] ?? [];
+    const current = fields.length ? find(kind, id) as Record<string, unknown> | undefined : undefined;
+    if (!current) return after;
+    const own: Record<string, unknown> = { ...after };
+    for (const field of fields) if (field in current) own[field] = current[field];
+    return own as RegistryRecord;
   }
 
   function requireRecord<K extends RecordKind>(kind: K, id: string): Extract<RegistryRecord, { kind: K }> {
@@ -80,6 +94,8 @@ export function createRegistryStore(db: ImportDatabase) {
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(actor.id, new Date().toISOString(), after.kind, after.id, action,
       kept.before === null ? null : JSON.stringify(kept.before), JSON.stringify(kept.after));
     if (kept.changed.length) {
+      // The table comes with the start-up migration; a store used before it (or without it) still keeps the names.
+      db.exec(journalFieldsDdl);
       db.prepare(`INSERT INTO ${journalFieldsTable} (sequence, fields) SELECT max(sequence), ? FROM ledger_registry_journal`).run(JSON.stringify(kept.changed));
     }
   }
@@ -386,7 +402,7 @@ export function createRegistryStore(db: ImportDatabase) {
       return pageRows(rows, limit, row => ({
         sequence: Number(row.sequence), actorId: String(row.actor_id), at: String(row.at),
         kind: row.kind as RecordKind, recordId: String(row.record_id), action: row.action as JournalEntry["action"],
-        before: row.before_body === null ? null : decode(row.before_body), after: decode(row.after_body),
+        before: row.before_body === null ? null : decode(row.before_body), after: named(row.kind as RecordKind, String(row.record_id), decode(row.after_body)),
         ...personalChanges(Number(row.sequence)),
       }));
     },

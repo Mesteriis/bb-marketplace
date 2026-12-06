@@ -19,6 +19,8 @@ export const fixedAsset = z.strictObject({
   costMinor: unsignedMinor.refine(value => value !== "0", "Стоимость больше нуля."),
   /** New (not second-hand): only a new item up to EUR 300 is written off at once. */
   isNew: z.boolean(),
+  /** Intangible (a software licence): the free write-off of art. 12.3.e LIS is for tangible items only — by the table. */
+  intangible: z.boolean().optional(),
   /** The Ledger expense it came from; it leaves the deductions, depreciation takes its place. */
   source: z.strictObject({ projectId: id, expenseId: id }).nullable(),
   review: z.enum(["needs_review", "confirmed"]),
@@ -64,6 +66,11 @@ export function writeOffs(assets: readonly FixedAsset[], rules: readonly LowValu
         source: snapshot.source }) : null,
         rule: `зафиксировано при закрытии периода: ${limit ? `до ${euro(limit)} за единицу, ` : ""}${snapshot.source}`,
         overridden: [], conflict: false });
+      continue;
+    }
+    if (asset.intangible) {
+      decided.set(asset.id, { free: false, rule: null, overridden: [], conflict: false,
+        note: "Нематериальный актив (программа, лицензия): свободное списание до 300 € — только для материальных (ст. 12.3.e LIS); по таблице." });
       continue;
     }
     const choice = chooseRule(rules, asset);

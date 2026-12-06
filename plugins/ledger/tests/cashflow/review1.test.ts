@@ -2,7 +2,9 @@
 // year, deductions only from what the owner marked, the deadline of the quarter due now, «не учитывать», empty accounts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cashflowView, type CashflowInput, type CashOperation } from "../../src/core/cashflow/view.ts";
+import type { CashflowInput, CashOperation } from "../../src/core/cashflow/view.ts";
+// «Обзор» with the one distribution of tax payments, as `cashflowState` counts it (review 3: no second path).
+import { settledView as cashflowView } from "../helpers/settled.ts";
 
 const invoice = { archive: "a", year: 2026, number: 1 };
 const normal = { method: "normal" as const, activity: "professional" as const, startsOn: null, source: "Синтетический режим", confirmed: false };
@@ -53,7 +55,7 @@ test("авансом 130 считается только списание на �
   assert.ok(target.notes.includes("Другие налоговые платежи не отнесены к авансам 130: renta, 303 или иное — ждёт PBA."));
   assert.deepEqual(target.quarters.map(row => [row.quarter, row.dueOn, row.accruedMinor, row.paidMinor, row.state]), [
     [1, "2026-04-20", "0", "0", "nothing"], [2, "2026-07-20", "0", "0", "nothing"], [3, "2026-10-20", "200000", "200000", "paid"],
-    [4, "2027-01-30", "0", "0", "accruing"],
+    [4, "2027-02-01", "0", "0", "accruing"],
   ]);
 });
 
@@ -81,13 +83,14 @@ test("прошедший срок без уплаты — «Не внесено�
   ]);
 });
 
-test("переход года: до 30 января виден аванс IV квартала прошлого года; новый год без сравнения — понятная строка", () => {
+test("переход года: до срока IV квартала (01.02.2027, 30.01 — суббота) виден аванс прошлого года; новый год без сравнения — понятная строка", () => {
   const january = view({ today: "2027-01-15", operations: [op({ date: "2026-11-10", minor: "1000000", invoice })] });
   assert.equal(january.taxTarget.year, 2026);
   assert.equal(january.taxTarget.status, "estimated");
-  assert.deepEqual(january.spain.envelopes.find(row => row.id === "taxes")!.lines[0], { label: "К уплате: IV квартал 2026, срок 30.01.2027", minor: "200000" });
-  assert.equal(january.setAside?.dueOn, "2027-01-30");
-  assert.equal(january.setAside?.months, 0);
+  assert.deepEqual(january.spain.envelopes.find(row => row.id === "taxes")!.lines[0], { label: "К уплате: IV квартал 2026, срок 01.02.2027", minor: "200000" });
+  assert.equal(january.setAside?.dueOn, "2027-02-01");
+  // January and February: the deadline moved to 01.02.
+  assert.equal(january.setAside?.months, 1);
 
   const march = view({ today: "2027-03-01", operations: [op({ date: "2027-02-10", minor: "1000000", invoice: { ...invoice, year: 2027 } })] });
   assert.equal(march.taxTarget.year, 2027);

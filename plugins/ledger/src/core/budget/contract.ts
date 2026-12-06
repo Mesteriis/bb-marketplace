@@ -17,6 +17,8 @@ export const mandatoryRow = z.strictObject({
   /** A tax the owner may settle by his word: its obligation, the bank debits that may have paid it, what he said already. */
   reconcile: z.strictObject({ obligation: z.string(), candidates: z.strictObject({ account: z.string(), id: z.string(), date: z.iso.date(),
     minor: unsignedMinor }).array(), owner: z.enum(["debits", "paid_elsewhere", "unpaid"]).nullable() }).optional(),
+  /** A paid tax the owner should still check: shown as a line of its own. */
+  warning: z.string().optional(),
 });
 /** The owner's word on what paid a tax obligation: the debits he chose, «оплачено иначе» or «не оплачено». */
 export const taxObligationKey = z.string().regex(/^(130|303):[0-9]{4}:[1-4]$|^100:[0-9]{4}$|^303r:[0-9]{4}:[1-4]:[1-9][0-9]?$/u);

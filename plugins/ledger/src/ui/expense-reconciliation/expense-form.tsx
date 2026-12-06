@@ -87,17 +87,23 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
     if (amount === undefined) return;
     const vatMinor = general ? readAmount(form, values, "iva", places) : undefined;
     if ((general && vatMinor === undefined) || !form.reportValidity()) return;
-    const vat = vatMinor === undefined ? undefined : { baseMinor: amount, rate, vatMinor };
+    // What the IVA deduction depends on (art. 95, 99.Cuatro and 79.Once LIVA); empty — not set.
+    const receivedOn = dataValue(values, "receivedOn");
+    const percent = dataValue(values, "businessPercent");
+    const facts = { ...receivedOn ? { receivedOn } : {}, ...percent ? { businessPercent: Number(percent) } : {} };
+    const vat = vatMinor === undefined ? undefined : { baseMinor: amount, rate, vatMinor, ...facts };
+    const fxRate = dataValue(values, "fxRate").replace(",", ".");
+    const fx = code !== "EUR" && fxRate ? { rate: fxRate, on: dataValue(values, "fxOn") || dataValue(values, "date"), source: dataValue(values, "fxSource") || "Banco de España, tipo vendedor" } : undefined;
     const client = dataValue(values, "client");
     void action.run(async () => {
       const id = initial?.id ?? draftId ?? newExpenseId();
       const value = expense.safeParse({
         id, projectId: place, currency: code, supplier: dataValue(values, "supplier"), date: dataValue(values, "date"),
         minor: vat ? (BigInt(vat.baseMinor) + BigInt(vat.vatMinor)).toString() : amount,
-        ...(vat ? { vat } : {}),
+        ...(vat ? { vat } : {}), ...(fx ? { fx } : {}),
         category: dataValue(values, "category"), basis: dataValue(values, "basis"),
       });
-      if (!value.success) throw new Error("Проверьте дату, поставщика, основание и положительную сумму расхода.");
+      if (!value.success) throw new Error("Проверьте дату, поставщика, основание, положительную сумму расхода, долю 0–100 % и курс.");
       setDraftId(id);
       // A new expense always says its client; a corrected one only when the owner changed it.
       const feedback = await submit(value.data, initial ? clientChange(initialClient, client) : client || null);
@@ -143,10 +149,20 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
           <Field label="IVA">{control => <input {...control} name="iva" inputMode="decimal" required maxLength={24} value={iva}
             onChange={event => setEditedVat(event.currentTarget.value)} />}</Field>
           <Field label="Сумма">{control => <input {...control} value={total} readOnly />}</Field>
+          <Field label="Счёт получен" hint="Сведение: вычет IVA — по дате счёта; с квартала получения (ст. 99.Tres–Cuatro LIVA) Ledger пока не считает; пусто — не задано">{control =>
+            <DateField {...control} name="receivedOn" defaultValue={initial?.vat?.receivedOn} />}</Field>
+          <Field label="Доля делового использования, %" hint="Пусто — не задано (вычет полный); легковой авто — презумпция 50 % (ст. 95 LIVA)">{control =>
+            <input {...control} name="businessPercent" inputMode="numeric" maxLength={3} defaultValue={initial?.vat?.businessPercent?.toString()} />}</Field>
         </> : <Field label="Сумма расхода">{control => <input {...control} name="amount" inputMode="decimal" required maxLength={24}
           defaultValue={initial ? decimalAmount(BigInt(initial.minor), initialPlaces) : undefined} />}</Field>}
         <Field label="Валюта">{control => <input {...control} name="currency" required maxLength={3} value={currency}
           onChange={event => { setCurrency(event.currentTarget.value); setEditedVat(undefined); }} />}</Field>
+        {currencyCode !== "EUR" && <>
+          <Field label="Курс EUR за единицу на дату devengo" hint="Курс продажи Banco de España (ст. 79.Once LIVA); пусто — по списанию банка">{control =>
+            <input {...control} name="fxRate" inputMode="decimal" maxLength={16} defaultValue={initial?.fx?.rate} />}</Field>
+          <Field label="Дата курса">{control => <DateField {...control} name="fxOn" defaultValue={initial?.fx?.on} />}</Field>
+          <Field label="Источник курса">{control => <input {...control} name="fxSource" maxLength={500} defaultValue={initial?.fx?.source} />}</Field>
+        </>}
         <Field label="Компенсирует клиент">{control => <select {...control} name="client" defaultValue={initialClient ?? ""}>
           <option value="">Не компенсируется</option>
           {clientOptions(clients, initialClient, clientNames).map(client => <option key={client.id} value={client.id}>{client.name}</option>)}

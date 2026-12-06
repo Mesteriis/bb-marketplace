@@ -4,7 +4,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { archiveInput } from "../../src/core/tax-archive/model.ts";
-import { cashflowView, type CashflowInput, type CashOperation } from "../../src/core/cashflow/view.ts";
+import type { CashflowInput, CashOperation } from "../../src/core/cashflow/view.ts";
+// «Обзор» with the one distribution of tax payments, as `cashflowState` counts it (review 3: no second path).
+import { settledView as cashflowView } from "../helpers/settled.ts";
 
 const invoice = { archive: "a", year: 2026, number: 1 };
 const simplified = { method: "simplified" as const, activity: "professional" as const, startsOn: "2026-06-02", source: "Синтетика", confirmed: true };
@@ -58,11 +60,11 @@ test("платёж после срока при просроченном ква�
 
   const fourth = op({ date: "2026-11-10", minor: "1000000", invoice });
   const year = cashflowView(input({ today: "2027-02-15", regime: normal, operations: [fourth, tax("2027-02-12", "-200000")] }));
-  assert.deepEqual(year.taxTarget.carryover, [{ year: 2026, quarter: 4, dueOn: "2027-01-30", unpaidMinor: "200000", review: true }]);
+  assert.deepEqual(year.taxTarget.carryover, [{ year: 2026, quarter: 4, dueOn: "2027-02-01", unpaidMinor: "200000", review: true }]);
   assert.deepEqual(year.taxTarget.sources.payments.rows.map(row => [row.kind, row.minor, row.quarter]), [["other", "200000", null]]);
   assert.ok(year.taxTarget.notes.includes("Аванс 130 за IV квартал 2026 требует сверки — выберите платёж в «Бюджете»."));
   assert.equal(year.taxTarget.notes.some(note => note.includes("внесите сразу")), false);
   const lines = year.spain.envelopes.find(row => row.id === "taxes")!.lines.map(row => row.label);
   assert.equal(lines.some(label => label.startsWith("Не внесено")), false);
-  assert.ok(lines.includes("Требует сверки: IV квартал 2026, срок 30.01.2027"));
+  assert.ok(lines.includes("Требует сверки: IV квартал 2026, срок 01.02.2027"));
 });

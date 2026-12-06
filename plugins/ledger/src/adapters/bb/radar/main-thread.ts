@@ -27,12 +27,16 @@ export function missingThread(error: unknown) {
   const { code, status, message } = error as { code?: unknown; status?: unknown; message?: unknown };
   return code === "not_found" || status === 404 || (typeof message === "string" && /\bnot[ _-]?found\b/iu.test(message));
 }
-/** A failure of the moment (BB unreachable, timing out, failing inside): not BB's answer — asked again, never counted. */
+/**
+ * A failure of the moment (BB unreachable, timing out, failing inside — said by its code or HTTP status): not BB's answer —
+ * asked again, never counted. An error that says nothing (no code, no status) is counted as a refusal: the limit of five
+ * holds for it too, so an unexplained failure is not asked forever.
+ */
 export function momentaryFailure(error: unknown) {
-  if (!error || typeof error !== "object") return true;
+  if (!error || typeof error !== "object") return false;
   const { code, status } = error as { code?: unknown; status?: unknown };
   if (typeof status === "number") return status >= 500 || status === 408 || status === 429;
-  return code === undefined || ["unavailable", "timeout", "internal", "handler_error", "rate_limited", "aborted"].includes(String(code));
+  return ["unavailable", "timeout", "internal", "handler_error", "rate_limited", "aborted"].includes(String(code));
 }
 const busy = new Set(["active", "starting", "pending", "stopping"]);
 /** Scheduled runs that ask BB again to archive a run's threads before the radar gives up on them. */
@@ -135,7 +139,13 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
         }
       }
       if (all) store.putRun({ ...run, archived: true });
-      else if (!refused) record("radar.mainThread.archiveLater", { run: run.id });
+      else if (!refused) {
+        // Said once per run: the next runs ask again quietly.
+        if (!run.archiveDelayed) {
+          store.putRun({ ...run, archiveDelayed: true });
+          record("radar.mainThread.archiveLater", { run: run.id });
+        }
+      }
       else {
         // A refusal that does not pass: after the limit the run stays not archived, said once, and never asked again.
         const tries = (run.archiveTries ?? 0) + 1;

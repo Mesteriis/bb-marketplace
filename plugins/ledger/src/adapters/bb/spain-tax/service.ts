@@ -33,6 +33,7 @@ import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
 import { openFiledPeriods } from "./filed-periods.ts";
+import { openTaxLinks } from "../taxes/links.ts";
 import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
 
 export class SpainTaxError extends Error {
@@ -236,7 +237,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
     return archiveDeclarations(db).flatMap(row => {
       const result = results.get(row.id);
       return row.model === "303" && row.quarter !== null && result
-        ? [{ year: row.year, quarter: row.quarter, resultMinor: result.resultMinor, pendingMinor: result.pendingMinor }] : [];
+        ? [{ year: row.year, quarter: row.quarter, resultMinor: result.resultMinor, pendingMinor: result.pendingMinor,
+          ...result.outcome ? { outcome: result.outcome } : {} }] : [];
     });
   }
 
@@ -513,8 +515,15 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const before = { filedOn: was.filedOn, resultMinor: was.resultMinor };
     const after = { filedOn: input.filedOn, resultMinor: input.resultMinor };
     const token = createHash("sha256").update(JSON.stringify(["amend-fix-v1", input.model, input.year, input.quarter, input.n, before, after])).digest("hex");
+    // A result of 0 or «a devolver» leaves no obligation (review 7, 8): the owner's word on its payment goes with it, said in
+    // the preview (review 8 of the K1 audit, 2).
+    const gone = input.model === "303" && after.resultMinor !== null && BigInt(after.resultMinor) <= 0n;
+    const word = gone ? openTaxLinks(db).all().find(row => row.obligation === `303r:${input.year}:${input.quarter}:${input.n}`) : undefined;
+    const what = !word ? null : "debits" in word ? "выбранное списание" : word.mark === "paid_elsewhere" ? "«оплачено иначе»" : "«не оплачено»";
+    const warning = what === null ? null : `Слово владельца об оплате этой rectificativa (${what}) перестанет действовать: обязательства не будет.`
+      + (word && "debits" in word ? " Списание снова свободно и может стать кандидатом других сроков — проверьте их после исправления." : "");
     return { model: input.model, year: input.year, quarter: input.quarter, n: input.n, before, after, token,
-      unchanged: before.filedOn === after.filedOn && before.resultMinor === after.resultMinor };
+      unchanged: before.filedOn === after.filedOn && before.resultMinor === after.resultMinor, warning };
   }
 
   /**
@@ -569,7 +578,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     /** What «IRPF» counts from: the purchases of the context, read once per data version and day. */
     async purchases(cash?: CashflowInput) {
       const ctx = cash ? fresh(cash.today) ?? remember(cash.today, context(cash)) : await current();
-      return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices,
+      return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, sales: ctx.sales,
         activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
     },
     async quarter(year: number, quarter: number) {
@@ -763,6 +772,12 @@ export function createSpainTax(deps: SpainTaxDeps) {
       if ((declaration.model !== "303" && declaration.model !== "130") || declaration.quarter === null) {
         throw new SpainTaxError("invalid", "Результат вносится для квартальной 303 или 130.");
       }
+      // Art. 115.Uno LIVA: a refund is asked for the balance at 31 December — the 303 of the IV quarter only.
+      if (filed.outcome === "refund" && (declaration.model !== "303" || declaration.quarter !== 4)) {
+        throw new SpainTaxError("invalid", declaration.model === "303"
+          ? `Возврат по 303 запрашивается только за последний период года — IV квартал (ст. 115.Uno LIVA); за ${["I", "II", "III"][declaration.quarter - 1]} квартал выберите «A compensar».`
+          : "Вид результата «возврат» — только для 303 за IV квартал.");
+      }
       return registryTransaction(db, () => {
         const changed = store.filed.save(filed);
         if (changed) store.record(actor.id, "recordFiled", filed);
@@ -778,7 +793,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const today = cash.today;
       const target = yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
         archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime,
-        deductions: cash.deductions, advanceRates: cash.advanceRates });
+        deductions: cash.deductions, advanceRates: cash.advanceRates, ...cash.incomeRecognition ? { incomeRecognition: cash.incomeRecognition } : {},
+        ...cash.advanceFacts ? { advanceFacts: cash.advanceFacts } : {} });
       const quarters = [1, 2, 3, 4].filter(quarter => periodFor(year, quarter * 3, "quarterly").from <= today);
       const ctx = fresh(today) ?? remember(today, context(cash));
       const view = reconcileYear({ year, quarters, today, activityFrom: cash.regime.startsOn, vat: quarters.map(quarter => quarterFrom(ctx, year, quarter)),

@@ -132,6 +132,11 @@ export const filedInput = z.strictObject({
   resultMinor: signedMinor,
   /** Casilla 87 of a 303: earlier credit still pending after it. */
   pendingMinor: unsignedMinor,
+  /**
+   * What the filed 303 chose for its result: to pay, a compensar, a refund asked for (art. 99.Cinco LIVA: then never
+   * compensated), or zero. Absent — not entered: a negative result is carried as before, with a warning.
+   */
+  outcome: z.enum(["pay", "compensate", "refund", "zero"]).optional(),
 });
 export type FiledInput = z.output<typeof filedInput>;
 
@@ -188,7 +193,9 @@ export const spainTaxRpcSchemas = {
   /** Records it filed (day, result of 303); the same token again changes nothing. */
   /** The correction of a recorded rectificativa's day and result (review 7): before, after and a token. */
   "spainTax.previewAmendmentFix": { input: amendmentFixInput, output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), n: z.int(),
-    before: amendmentValues, after: amendmentValues, token: z.hash("sha256"), unchanged: z.boolean() }) },
+    before: amendmentValues, after: amendmentValues, token: z.hash("sha256"), unchanged: z.boolean(),
+    /** What the correction undoes beside the figures (review 8: the owner's word on a payment of an obligation that goes). */
+    warning: z.string().nullable() }) },
   "spainTax.fixAmendment": { input: amendmentFixInput.extend({ confirmation: z.hash("sha256") }),
     output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), n: z.int(), changed: z.boolean() }) },
   "spainTax.recordAmendment": { input: amendmentPeriod.extend({ filedOn: z.iso.date(), resultMinor: signedMinor.nullable(), confirmation: z.hash("sha256") }),

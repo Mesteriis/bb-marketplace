@@ -54,6 +54,7 @@ export function RegionBudget({ view, region, notes, onPropose, onLimit, onCount,
           <span className="ledger-budget-row-title">{row.title}</span>
           <small className="ledger-budget-row-detail" data-tone={statusTone[row.status]}>{mandatoryDetail(row)}</small>
           {row.note && <small className="ledger-budget-row-detail">{row.note}</small>}
+          {row.warning && <small className="ledger-budget-row-detail" data-tone="warning" role="note">{row.warning}</small>}
           {row.reconcile && <TaxWord title={row.title} reconcile={row.reconcile} actions={onTax} />}
         </div>
         <strong className="ledger-budget-sum">{row.minor === null ? "—" : amount(row.minor, row.currency)}</strong>

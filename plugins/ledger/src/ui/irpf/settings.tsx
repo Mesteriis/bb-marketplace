@@ -124,8 +124,47 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
         {control => <select {...control} value={draft.rate} onChange={set("rate")}>
           <option value="">Нет данных — ждёт PBA</option><option value="19">19 %</option><option value="20">20 %</option>
         </select>}</Field> : <p className="ledger-irpf-muted ledger-irpf-wide">Ставка аванса 130 в {settings.year} году — 20 %.</p>}
+      <Field label="Критерий признания доходов" wide hint={`Начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта: счёт декабря,
+        оплаченный в январе, — доход декабря. Кассовый (cobros y pagos, ст. 7.2 RIRPF) — по дате оплаты; выбирается в декларации, для
+        доходов и расходов, не меньше чем на три года. Пока не задано, Ledger считает доход по дате оплаты — ждёт бухгалтера.`}>
+        {control => <select {...control} value={draft.criterion} onChange={set("criterion")}>
+          <option value="">Не задано — ждёт бухгалтера</option><option value="accrual">Начисление (devengo)</option>
+          <option value="cash">Кассовый (cobros y pagos)</option>
+        </select>}</Field>
       <Field label="Удержания IRPF за год, €" hint="Retenciones клиентов; обычно 0">{control => <input {...control} value={draft.withholding}
         inputMode="decimal" onChange={set("withholding")} />}</Field>
+      {(["I", "II", "III", "IV"] as const).map((name, index) => <Field key={name} label={`Удержания ${name} квартала, €`}
+        hint={index === 0 ? "Графа 06 модели 130: удержания IRPF клиентов за квартал; пусто — не внесено (0)" : undefined}>
+        {control => <input {...control} value={draft.quarters[index]} inputMode="decimal" onChange={event => {
+          const value = event.target.value;
+          setDraft(current => ({ ...current, quarters: current.quarters.map((item, at) => at === index ? value : item) as typeof current.quarters }));
+        }} />}</Field>)}
+      <Field label={`Доход деятельности ${settings.year - 1} года`} wide hint={`Графа 13 модели 130 (ст. 110.3.c RIRPF): при чистом доходе
+        ${settings.year - 1} года до 12 000 € аванс уменьшается на 25–100 € в квартал; без деятельности доход считается 0. Пока не внесено,
+        уменьшение не применяется — ждёт бухгалтера.`}>
+        {control => <select {...control} value={draft.previous} onChange={set("previous")}>
+          <option value="">Не внесён — ждёт бухгалтера</option><option value="none">Деятельности не было (0 €)</option>
+          <option value="amount">Сумма из декларации</option>
+        </select>}</Field>
+      {draft.previous === "amount" ? <Field label={`Чистый доход ${settings.year - 1}, €`} hint="Rendimiento neto de la actividad, из декларации 100">
+        {control => <input {...control} value={draft.previousAmount} inputMode="decimal" onChange={set("previousAmount")} />}</Field> : null}
+      <Field label="Минимум по детям (ст. 58)" wide hint="Дети из анкеты семьи до 25 лет на 31.12, живут с вами, доход ребёнка до 8 000 €, своя
+        декларация не больше 1 800 €. Первый — 2 400 €, второй — 2 700 €, до трёх лет ещё 2 800 €; при индивидуальной подаче — пополам с
+        супругом. Пока не задано, минимум не применяется — ждёт бухгалтера.">
+        {control => <select {...control} value={draft.children} onChange={set("children")}>
+          <option value="">Не задано — ждёт бухгалтера</option><option value="yes">Условия выполнены</option><option value="no">Не применять</option>
+        </select>}</Field>
+      <Field label="Уменьшение 20 % при начале деятельности (ст. 32.3)" wide hint="Первый год с положительным доходом и следующий; в прошлом году
+        деятельности не было; не больше половины выручки от прежнего работодателя; 20 % не больше чем от 100 000 €. Пока не задано, не
+        применяется — ждёт бухгалтера.">
+        {control => <select {...control} value={draft.start} onChange={set("start")}>
+          <option value="">Не задано — ждёт бухгалтера</option><option value="yes">Условия выполнены — применять</option><option value="no">Не применять</option>
+        </select>}</Field>
+      <Field label="Оплата модели 100 (ст. 62.2 RIRPF)" wide hint={`Целиком до 30.06.${settings.year + 1} или без процентов: 60 % до 30.06 и 40 % до
+        05.11 — только при подаче в срок. Пока не задано, бюджет делит 60/40 — ждёт решения при подаче.`}>
+        {control => <select {...control} value={draft.payment} onChange={set("payment")}>
+          <option value="">Не задано — бюджет делит 60/40</option><option value="whole">Целиком</option><option value="split">60 % и 40 %</option>
+        </select>}</Field>
       <Field label="Доход из России за год, €" hint="Если листков нет; в итог входит, только когда включено «Учитывать в расчётах»">{control =>
         <input {...control} value={draft.income} inputMode="decimal" onChange={set("income")} />}</Field>
       <Field label="Налог, уплаченный в России, €">{control => <input {...control} value={draft.tax} inputMode="decimal" onChange={set("tax")} />}</Field>

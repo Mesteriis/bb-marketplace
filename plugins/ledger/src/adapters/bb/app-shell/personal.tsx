@@ -6,6 +6,7 @@ import type { OperationFilter, PersonalOperation } from "../../../core/personal/
 import { PersonalScreen, type PersonalScreenProps } from "../../../ui/personal/index.tsx";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { LedgerClientError } from "../client/index.ts";
+import { createAndLink } from "./personal-expense.ts";
 import { defaultMonth } from "./context-bar.tsx";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
@@ -112,14 +113,8 @@ function PersonalData({ call, canExpenses, month, initial }: Pick<LedgerScreenPr
         const id = await expenseId(operation);
         const expense = { projectId: generalExpenseProject, id, supplier: draft.supplier.trim(), category: draft.kind,
           date: operation.date, minor: operation.minor.replace(/^-/u, ""), currency: operation.currency, basis: draft.basis.trim() };
-        try {
-          await call("expenses.create", { expense, clientId: null });
-        } catch (error) {
-          // A repeat after a lost answer: the expense of this operation already exists, only the link is left.
-          if (!(error instanceof LedgerClientError && error.code === "conflict")) throw error;
-        }
-        await explained(call("expenses.linkSpent", { projectId: generalExpenseProject, expenseId: id,
-          spent: { account: operation.account, operationId: operation.id } }));
+        // A repeat after a lost answer finds the first expense, wherever it is now; only the link is left.
+        await explained(createAndLink(call, operation, expense));
         await refreshOperations();
       },
       async choices(operation) {

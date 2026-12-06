@@ -556,9 +556,11 @@ test("История читает старый журнал и все виды �
     await feed.getByLabel("Раздел").selectOption("Реестр");
     const rows = feed.locator("tbody tr:not(.ledger-table-group)");
     assert.equal(await rows.count(), 30);
+    // A project's name is free text the journal does not keep (review 1 of the second queue, finding 10): every entry names
+    // the project by its current name, an earlier rename included.
     assert.deepEqual(await rows.evaluateAll(list => list.slice(0, 5).map(row => [...row.cells].slice(1).map(cell => cell.textContent))), [
       ["Завершена ставка", "Реестр", "Ставка · Без Jira"], ["Добавлена ставка", "Реестр", "Ставка · Без Jira"], ["Добавлен проект", "Реестр", "Без Jira"],
-      ["Изменён проект", "Реестр", "Учебный проект"], ["Изменён проект", "Реестр", "Новое название"],
+      ["Изменён проект", "Реестр", "Учебный проект"], ["Изменён проект", "Реестр", "Учебный проект"],
     ]);
     // The object leads to its section with its client and contract chosen, whatever was chosen before.
     await rows.first().getByRole("button", { name: "Открыть: Ставка · Без Jira" }).click();
@@ -593,9 +595,11 @@ test("История читает старый журнал и все виды �
   assert.equal(await feed.getByRole("button", { name: "Показать ещё" }).count(), 0);
   const texts = await rows.evaluateAll(list => list.map(row => [...row.cells].slice(1).map(cell => cell.textContent).join(" · ")));
   for (const wanted of ["Добавлен подписанный файл · Реестр · signed.pdf", "Изменён предприниматель · Реестр · Synthetic company",
-    "Изменён клиент · Реестр · Synthetic client", "Добавлен договор · Реестр · ITQ", "Добавлен проект · Реестр · Учебный проект"]) {
+    // The client had no type before this change: its name is personal and stays out of the journal (owner's word, 2nd queue).
+    "Изменён клиент · Реестр · Скрыто", "Добавлен договор · Реестр · ITQ", "Добавлен проект · Реестр · Учебный проект"]) {
     assert.ok(texts.includes(wanted), wanted);
   }
+  assert.equal(texts.some(text => text.includes("Synthetic client")), false);
 });
 
 test("Закрытие месяца называет причину ручного подтверждения курса", { timeout: 30_000 }, async t => {

@@ -24,7 +24,8 @@ test("после двух сохранений анкеты и создания 
   for (const value of secrets) assert.ok(!text.includes(value), value);
   const journal = await call<{ items: { action: string; changedPersonal?: string[]; after: Record<string, unknown> }[] }>("registry.journal", {});
   assert.deepEqual(journal.items.map(row => [row.action, row.changedPersonal ?? []]),
-    [["add", ["taxId", "address", "iban"]], ["update", ["address", "iban"]]]);
+    // The business's name is free text (review 1 of the second queue, finding 10): its addition is listed, its value is not kept.
+    [["add", ["name", "taxId", "address", "iban"]], ["update", ["address", "iban"]]]);
   const spain = bb.storage.database().prepare("SELECT action, detail FROM ledger_spain_tax_journal ORDER BY rowid").all()
     .map(row => { const own = row as { action: string; detail: string }; return [own.action, JSON.parse(own.detail)]; });
   assert.deepEqual(spain, [["irpf.saveFamily", { changed: ["marriedOn", "spouseResident", "spouseIncomeMinor", "children"] }],
@@ -56,5 +57,6 @@ test("миграция: журналы прежнего формата с лич
   const token = await unlock();
   const journal = await rpc("registry.journal", { token }) as { items: { changedPersonal?: string[]; after: Record<string, unknown> }[] };
   assert.deepEqual(journal.items.map(row => [row.after, row.changedPersonal]),
-    [[{ kind: "business", id: "biz", name: "Синтетическое дело" }, ["taxId", "address"]]]);
+    // No current record to read the name from: the placeholder stays.
+    [[{ kind: "business", id: "biz", name: "Скрыто" }, ["name", "taxId", "address"]]]);
 });

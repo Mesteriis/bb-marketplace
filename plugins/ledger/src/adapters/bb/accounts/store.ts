@@ -9,6 +9,7 @@ import type { StatementBalance } from "../../../core/accounts/statement.ts";
 import type { StoredBalance } from "../../../core/accounts/balances.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { accountJournalView } from "../registry/journal-privacy.ts";
 import { accountBalancesTable, accountTablesDdl, ownerAccountJournalTable, ownerAccountsTable } from "./schema.ts";
 
 type Actor = { id: string };
@@ -41,9 +42,10 @@ export function openAccountStore(db: ImportDatabase) {
       .run(account.id, origin, JSON.stringify(open), secret);
   }
 
-  function journal(actor: Actor, action: string, view: AccountView) {
+  /** The journal keeps the view without the holder (a personal field) and whether the holder changed against `before`. */
+  function journal(actor: Actor, action: string, view: AccountView, before: AccountView | null = view) {
     db.prepare(`INSERT INTO ${ownerAccountJournalTable} (actor_id, at, account, action, view) VALUES (?, ?, ?, ?, ?)`)
-      .run(actor.id, new Date().toISOString(), view.id, action, JSON.stringify(view));
+      .run(actor.id, new Date().toISOString(), view.id, action, JSON.stringify(accountJournalView(before, view)));
   }
 
   /** Every key a settlement or a statement used becomes an account; a business's IBAN moves into its account. */
@@ -231,7 +233,7 @@ export function openAccountStore(db: ImportDatabase) {
         if (sameWallet(account)) throw new AccountError("conflict", `Кошелёк ${account.currencies[0]} в этой стране уже есть.`);
         write(account, "owner");
         const view = viewOf(account, "owner");
-        journal(actor, "create", view);
+        journal(actor, "create", view, null);
         return view;
       });
     },
@@ -248,7 +250,7 @@ export function openAccountStore(db: ImportDatabase) {
       const account = parseInput(wanted, true);
       write(account, "owner");
       const view = viewOf(account, "owner");
-      journal(actor, "create", view);
+      journal(actor, "create", view, null);
       return view;
     },
     /** Without `requisites` and `credit` the stored ones are kept: the screen never holds them unless revealed. */
@@ -270,7 +272,7 @@ export function openAccountStore(db: ImportDatabase) {
         if (dropped.length) throw new AccountError("conflict", `У счёта есть операции в валюте ${dropped.join(", ")}.`);
         write(account, stored.origin);
         const view = viewOf(account, stored.origin);
-        journal(actor, "update", view);
+        journal(actor, "update", view, viewOf(stored.account, stored.origin));
         return view;
       });
     },

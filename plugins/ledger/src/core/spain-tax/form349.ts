@@ -14,6 +14,7 @@ export function form349Of(rows: readonly VatRow[]): Form349 {
   const fixes = new Map<string, NonNullable<Form349["rectifications"]>[number]>();
   const late = new Map<string, NonNullable<Form349["complementary"]>[number]>();
   const stateless: string[] = [];
+  const names = new Map<string, string[]>();
   for (const row of rows) {
     const key = keyOf(row);
     if (!key) continue;
@@ -36,10 +37,14 @@ export function form349Of(rows: readonly VatRow[]): Form349 {
       fixes.set(id, { ...fix, correctedMinor: (BigInt(fix.correctedMinor) + BigInt(row.baseMinor)).toString() });
       continue;
     }
-    const id = JSON.stringify([key, row.country, row.vatNumber, row.title]);
+    // One line per «NIF operador comunitario» and key (AEAT, instructions of model 349); the name only tells apart lines
+    // without a NIF-IVA. The first spelling is shown; other spellings of the same NIF-IVA are said for the check.
+    const nif = row.vatNumber?.replace(/\s+/gu, "").toUpperCase() ?? null;
+    const id = nif ? JSON.stringify([key, nif]) : JSON.stringify([key, row.country, null, row.title]);
     const line = lines.get(id) ?? { key, country: row.country, vatNumber: row.vatNumber, name: row.title, baseMinor: "0", netted: false };
     lines.set(id, { ...line, baseMinor: (BigInt(line.baseMinor) + BigInt(row.baseMinor)).toString(),
       netted: line.netted || (row.kind === "sale" && row.baseMinor.startsWith("-")) });
+    if (nif) names.set(id, [...new Set([...names.get(id) ?? [], row.title])]);
   }
   const result = [...lines.values()].filter(line => !(line.netted && line.baseMinor === "0")).map(({ netted: _netted, ...line }) => line)
     .sort((a, b) => a.key.localeCompare(b.key) || a.name.localeCompare(b.name));
@@ -55,6 +60,8 @@ export function form349Of(rows: readonly VatRow[]): Form349 {
   return { needed: true, rows: result, ...rectifications.length ? { rectifications } : {}, ...apart, notes: [
     ...stateless.map(name => `Нет страны у «${name}»: укажите её в «Клиентах» — без неё строка 349 не собирается.`),
     ...result.filter(row => !row.vatNumber).map(row => `Нет номера НДС у «${row.name}»: сверьте перед подачей 349.`),
+    ...[...names.entries()].filter(([, list]) => list.length > 1).map(([id, list]) =>
+      `Один NIF-IVA ${JSON.parse(id)[1]} под разными именами: ${list.map(name => `«${name}»`).join(", ")} — строка 349 одна, сверьте имя.`),
     ...rectifications.map(row => `Rectificación ${row.period} ${row.year} для «${row.name}»: заявлено ${row.declaredMinor}, исправленная база ${row.correctedMinor} (минорные единицы).`),
     ...lateNotes,
   ] };

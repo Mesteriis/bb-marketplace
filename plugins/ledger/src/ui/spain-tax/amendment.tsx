@@ -90,7 +90,7 @@ function AmendmentRow({ period, previewAmendment, recordAmendment }: { period: A
 
 export type AmendmentFixInput = AmendmentInput & { n: number; filedOn: string; resultMinor: string | null };
 export type AmendmentFixPlan = { before: { filedOn: string; resultMinor: string | null }; after: { filedOn: string; resultMinor: string | null }; token: string;
-  unchanged: boolean };
+  unchanged: boolean; warning: string | null };
 
 /**
  * The rectificativas recorded for this quarter (review 7): a day or a result written by mistake is corrected by an explicit
@@ -129,6 +129,7 @@ function FixRow({ period, row, previewAmendmentFix, fixAmendment }: { period: Am
     </div>
     {plan && (plan.unchanged ? <p>Ничего не меняется.</p> : <>
       <p>Было: {value(plan.before)}. Станет: {value(plan.after)}.</p>
+      {plan.warning && <Notice tone="warning">{plan.warning}</Notice>}
       <Button rank="primary" onClick={() => void fixAmendment({ ...input(), confirmation: plan.token }).then(() => {
         setPlan(undefined);
         setMessage({ tone: "info", text: `${name} исправлена.` });

@@ -25,6 +25,15 @@ const expenseVat = z.strictObject({
   baseMinor: positiveMinor,
   rate: z.enum(expenseVatRates),
   vatMinor: z.union([z.literal("0"), positiveMinor]),
+  /** The day the invoice was received (art. 99.Cuatro LIVA): a fact — the deduction stays in the invoice date's quarter (slice A); absent — not set. */
+  receivedOn: z.iso.date().optional(),
+  /** The share of business use, whole percent (art. 95 LIVA; a car is presumed 50 %); absent — not set (deducted in full). */
+  businessPercent: z.int().min(0).max(100).optional(),
+});
+/** The owner's rate for a foreign-currency invoice at the devengo day: EUR for one unit (art. 79.Once LIVA). */
+const expenseFx = z.strictObject({
+  rate: z.string().regex(/^(0|[1-9][0-9]{0,5})(\.[0-9]{1,8})?$/u).refine(value => Number(value) > 0, "Курс больше нуля."),
+  on: z.iso.date(), source: z.string().trim().min(1).max(500),
 });
 const expenseAmounts = z.object({ minor: positiveMinor, vat: expenseVat.optional() });
 
@@ -37,6 +46,7 @@ export const expense = z.strictObject({
   currency: z.string().regex(/^[A-Z]{3}$/),
   basis: z.string().trim().min(1).max(2000),
   vat: expenseVat.optional(),
+  fx: expenseFx.optional(),
 }).refine(({ vat, minor }) => !vat || BigInt(vat.baseMinor) + BigInt(vat.vatMinor) === BigInt(minor), {
   path: ["vat"],
   message: "База и IVA должны в сумме совпадать с суммой расхода.",
@@ -96,3 +106,7 @@ export const expenseRouteSchemas = {
 export type Expense = z.infer<typeof expense>;
 export type Original = z.infer<typeof original>;
 export type OriginalUpload = z.infer<typeof upload>;
+
+/** An expense id already used in another project (review 3 of the second queue, finding 3): a twin would be counted apart
+ *  from a filed composition naming the id; a move has its own path. */
+export const duplicateExpenseMessage = (id: string) => `Расход ${id} уже есть в другом проекте: перенести его — «Изменить» → «Где учитывать» у этого расхода.`;

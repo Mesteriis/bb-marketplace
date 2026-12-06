@@ -37,6 +37,22 @@ function withoutReceivable(answer: string) {
   return JSON.stringify(view);
 }
 
+/**
+ * Merged with the second queue (tax audit, 19b0fec7) onto K1, its named changes only: the IV quarter due on the next working
+ * day (item 21: 30.01.2027 is a Saturday → 01.02.2027) and so the same reserve (`neededMinor`) spread over one month more —
+ * the monthly share, its months and the «Отложить» line of «Свободно»; and texts (notes, assumptions, the notes of lines),
+ * which carry no figure. Every other figure stays byte for byte.
+ */
+function withoutSecondQueue(answer: string) {
+  const dated = answer.replaceAll("2027-01-30", "2027-02-01").replaceAll("30.01.2027", "01.02.2027");
+  return JSON.stringify(JSON.parse(dated, (key, value) => {
+    if (["notes", "assumptions", "note"].includes(key) || key === "monthlyMinor" || key === "months") return undefined;
+    if (key === "freeLines" && Array.isArray(value)) return value.filter((line: { label?: string }) => !line.label?.startsWith("Отложить"));
+    if (key === "freeMinor") return undefined;
+    return value;
+  }));
+}
+
 for (const seed of Object.keys(expected)) {
   test(`расчётные RPC на случайном наборе ${seed} без ручных счетов — побайтно как в b38d3f11, кроме ожидаемых поступлений`, async t => {
     const { answers, bb, call } = await randomProfile(t, Number(seed));
@@ -48,10 +64,16 @@ for (const seed of Object.keys(expected)) {
     // The one new envelope appears exactly when a client owes something in EUR.
     const owed = (await call("settlements.balances")).some((row: { currency: string; minor: string }) => row.currency === "EUR" && BigInt(row.minor) > 0n);
     assert.equal(JSON.parse(actual["cashflow.view {}"]).spain.envelopes.some((row: { id: string }) => row.id === "receivable"), owed);
+    // The spread itself, for one profile, by literals: the reserve of b38d3f11 over two months instead of one.
+    if (seed === "11") {
+      const aside = JSON.parse(actual["cashflow.view {}"]).setAside;
+      assert.deepEqual([aside.neededMinor, aside.months, aside.monthlyMinor, aside.dueOn], [JSON.parse(expected[seed]["cashflow.view {}"]).setAside.neededMinor, 2, "104580", "2027-02-01"]);
+      assert.equal(JSON.parse(expected[seed]["cashflow.view {}"]).setAside.monthlyMinor, "156870");
+    }
     for (const [call, answer] of Object.entries(expected[seed])) {
-      if (call.startsWith("forecast.view")) assert.equal(withoutReceipts(actual[call]), withoutReceipts(answer), call);
-      else if (call.startsWith("cashflow.view")) assert.equal(withoutReceivable(actual[call]), answer, call);
-      else assert.equal(actual[call], answer, call);
+      if (call.startsWith("forecast.view")) assert.equal(withoutSecondQueue(withoutReceipts(actual[call])), withoutSecondQueue(withoutReceipts(answer)), call);
+      else if (call.startsWith("cashflow.view")) assert.equal(withoutSecondQueue(withoutReceivable(actual[call])), withoutSecondQueue(answer), call);
+      else assert.equal(withoutSecondQueue(actual[call]), withoutSecondQueue(answer), call);
     }
   });
 }

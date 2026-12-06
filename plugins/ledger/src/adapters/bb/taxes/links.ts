@@ -45,13 +45,18 @@ export function openTaxLinks(db: ImportDatabase) {
      * a word on an obligation Ledger does not show, or on a debit that is no tax payment, is refused; a debit already chosen
      * for another obligation is a conflict. The same word again changes nothing.
      */
-    save(actor: string, value: TaxLinkInput, known: { obligations: ReadonlySet<string>; debits: ReadonlySet<string> }) {
+    save(actor: string, value: TaxLinkInput, known: { obligations: ReadonlySet<string>; debits: ReadonlySet<string>;
+      twins?: ReadonlyMap<string, string | null> }) {
       const link = taxLinkInput.parse(value);
       return registryTransaction(db, () => {
         if (!known.obligations.has(link.obligation)) throw new TaxLinkError("invalid", "Такого налогового срока в расчёте нет.");
         if ("debits" in link) {
           for (const ref of link.debits) {
             if (!known.debits.has(`${ref.account}\u0000${ref.id}`)) throw new TaxLinkError("invalid", "Это не налоговое списание выписки.");
+            const twin = known.twins?.get(`${ref.account}\u0000${ref.id}`);
+            if (twin !== undefined && twin !== link.obligation) {
+              throw new TaxLinkError("conflict", `Это списание — платёж из архива AEAT${twin ? ` за ${twin}` : ""}: выбрать его для другого срока нельзя. Если в архиве ошибка — исправьте запись архива.`);
+            }
             const other = read().find(row => row.obligation !== link.obligation && "debits" in row
               && row.debits.some(item => item.account === ref.account && item.id === ref.id));
             if (other) throw new TaxLinkError("conflict", `Это списание уже выбрано для срока ${other.obligation}.`);

@@ -11,9 +11,16 @@ import { cuotaIntegra, cuotaOf, scalesFor, type Scale } from "./scales.ts";
 import { filingFor, jointReduction, type FamilyStatus, type FilingKind } from "./family.ts";
 import type { IrpfYearSettings } from "./settings.ts";
 
-export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string };
+export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string;
+  /** What is left to pay of the quarter (filed or estimated); absent in older callers. Filed, paid and owed are three facts. */
+  unpaidMinor?: string | null };
 export type AnnualInput = {
   year: number; residence: ReturnType<typeof residenceFor>; settings: IrpfYearSettings; method: "normal" | "simplified";
+  /**
+   * A year closed with an earlier version: its joint base keeps the rule it was closed with (a loss of the activity not
+   * integrated). A closed period is never counted again by a later rule.
+   */
+  earlierRules?: boolean;
   /** Paid invoices to clients in EUR of the year (as the tax target counts them). */
   incomeMinor: string;
   /** IRPF deductions of the year: expenses and depreciation. */
@@ -26,7 +33,21 @@ export type AnnualInput = {
   foreignWork?: { incomeMinor: string; taxMinor: string; source: string; complete: boolean } | null;
   /** The family questionnaire and the owner's variant of the year; absent — individual only, as before F2. */
   filing?: { family: FamilyStatus | null; selected: FilingKind | null };
+  /** The day the activity began (the tax planning profile): when the 20 % reduction of art. 32.3 may apply. */
+  activityStart?: string | null;
 };
+
+/** Art. 58 LIRPF (BOE-A-2006-20764, checked 2026-12-06): 2 400, 2 700, 4 000, 4 500 € by order; +2 800 € under three. */
+const childAmounts = [240_000n, 270_000n, 400_000n, 450_000n];
+const underThree = 280_000n;
+/** Art. 32.3 LIRPF: 20 % of the positive net income, on at most 100 000 € a year. */
+const startCapMinor = 10_000_000n;
+
+/** The minimum for the children of the questionnaire under 25 at 31 December of the year (older first), cents. */
+export function childrenMinimum(year: number, family: FamilyStatus | null | undefined) {
+  const own = (family?.children ?? []).filter(row => row.birthYear <= year && year - row.birthYear < 25).sort((a, b) => a.birthYear - b.birthYear);
+  return own.reduce((sum, row, index) => sum + childAmounts[Math.min(index, 3)] + (year - row.birthYear < 3 ? underThree : 0n), 0n);
+}
 
 /** Other expenses of work income (art. 19.2.f LIRPF), for the Russian reference line. */
 const workExpensesMinor = 200_000n;
@@ -34,7 +55,7 @@ const workExpensesMinor = 200_000n;
 export const annualAssumptions = [
   "Испанская часть: доход деятельности — оплаты счетов клиентам в EUR; вычеты — модель вычетов IRPF и амортизация (срез B).",
   "Gastos de difícil justificación 2026: 10 % чистого дохода, не больше 3 000 € (DA 67 LIRPF; AEAT связывает 10 % для 2026 и с RDL 22/2026; RDL 43/2026 ждёт convalidación в Конгрессе) — ждёт PBA, перепроверить после convalidación.",
-  "Reducciones ст. 32.2 LIRPF и семейные минимумы не применяются; mínimo personal 5 550 € (ст. 57 LIRPF), при общей подаче — один на семью (ст. 84.2.2.º).",
+  "Reducciones ст. 32.2 LIRPF не применяются; ст. 32.3 (20 % при начале деятельности) и минимум по детям (ст. 58) — только по слову владельца в «Решениях года»; mínimo personal 5 550 € (ст. 57 LIRPF), при общей подаче — один на семью (ст. 84.2.2.º); убыток деятельности при общей подаче интегрируется в общую базу (ст. 48).",
   "Общая подача (tributación conjunta): база уменьшается на 3 400 € — сначала общая, без отрицательной, остаток — база сбережений (ст. 84.2.3.º LIRPF); доход супруги — по анкете; база сбережений в оценке 0.",
   "Шкалы 2026: государственная (ст. 63 LIRPF) и Cataluña (ст. 611-1 libro sexto Codi tributari, Decret-llei 5/2025).",
   "Авансы — поданные 130 года из архива AEAT (сумма платежей); неподанные кварталы не вычитаются.",
@@ -54,39 +75,57 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   const expenses = BigInt(input.expensesMinor);
   const previous = income - expenses;
   const allowance = input.method === "simplified" ? simplifiedAllowance(previous, year, 4) : 0n;
-  const net = previous - allowance;
+  const beforeStart = previous - allowance;
+  // Art. 32.3: the owner's word only; computed for the warning when not set.
+  const startCut = beforeStart > 0n ? ratio(beforeStart < startCapMinor ? beforeStart : startCapMinor, 20n, 100n) : 0n;
+  const startYears = input.activityStart ? [Number(input.activityStart.slice(0, 4)), Number(input.activityStart.slice(0, 4)) + 1] : [];
+  const start = settings.startReduction === "yes" ? startCut : 0n;
+  const net = beforeStart - start;
   const base = net > 0n ? net : 0n;
   const withholding = BigInt(settings.withholdingMinor);
   const option = input.filing ? filingFor(year, input.filing.family, input.filing.selected)
     : { available: false, selected: "individual" as const, reason: "Общая подача не рассматривается." };
   const spouse = option.available && input.filing?.family ? BigInt(input.filing.family.spouseIncomeMinor) : 0n;
-  const reduction = option.available ? jointReduction(base + spouse, 0n) : null;
+  // Art. 48 and 84.1: the members' income is integrated within the general base without limit — a loss of the activity too.
+  const integrated = input.earlierRules ? base + spouse : net + spouse;
+  const reduction = option.available ? jointReduction(integrated > 0n ? integrated : 0n, 0n) : null;
   const jointBase = reduction ? reduction.generalMinor : null;
   const selectedBase = option.selected === "joint" && jointBase !== null ? jointBase : base;
 
   const advances = input.quarters.map(row => ({
     quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor,
-    note: row.filedMinor !== null ? null
+    note: row.filedMinor !== null
+      ? row.unpaidMinor && row.unpaidMinor !== "0"
+        ? `Подан ${euro(row.filedMinor)}, по архиву AEAT не оплачено ${euro(row.unpaidMinor)} — если оплачено банком, внесите платёж в архив; можно ли вычесть неоплаченный аванс в 100, сверьте с бухгалтером.`
+        : null
       : row.state === "before_start" ? "До начала деятельности."
       : row.estimateMinor !== null && row.estimateMinor !== "0" ? `Ещё не подан: оценка ${euro(row.estimateMinor)} — не вычтена.`
       : "Ещё не подан.",
   }));
   const advancesTotal = advances.reduce((sum, row) => sum + BigInt(row.filedMinor ?? "0"), 0n);
   const scales = scalesFor(year);
-  const variant = (variantBase: bigint) => {
-    const cuota = scales ? cuotaFor(scales, variantBase) : null;
-    return { baseMinor: variantBase.toString(), minimumMinor: (scales?.minimumMinor ?? 0n).toString(), cuotaMinor: cuota === null ? null : cuota.toString(),
+  // Art. 58 and 61.1.ª: the children's minimum, when the owner confirmed the conditions; in an individual return split with
+  // a resident spouse who has the same right, in the joint one in full (art. 84.2).
+  const children = childrenMinimum(year, input.filing?.family);
+  const counted = settings.childrenMinimum === "yes" ? children : 0n;
+  const sharing = Boolean(input.filing?.family && input.filing.family.marriedOn !== null && input.filing.family.marriedOn <= `${year}-12-31`
+    && input.filing.family.spouseResident);
+  const minimumOf = (kind: FilingKind) => (scales?.minimumMinor ?? 0n) + (kind === "joint" || !sharing ? counted : counted / 2n);
+  const variant = (variantBase: bigint, kind: FilingKind) => {
+    const own = minimumOf(kind);
+    const cuota = scales ? cuotaIntegra(scales.state, variantBase, own) + cuotaIntegra(scales.catalonia, variantBase, own) : null;
+    return { baseMinor: variantBase.toString(), minimumMinor: own.toString(), cuotaMinor: cuota === null ? null : cuota.toString(),
       resultMinor: cuota === null ? null : (cuota - advancesTotal - withholding).toString() };
   };
-  const individual = variant(base);
-  const jointView = reduction && jointBase !== null ? { ...variant(jointBase), reductionMinor: (base + spouse - jointBase).toString(),
+  const individual = variant(base, "individual");
+  const jointView = reduction && jointBase !== null ? { ...variant(jointBase, "joint"), reductionMinor: ((integrated > 0n ? integrated : 0n) - jointBase).toString(),
     unusedMinor: reduction.unusedMinor.toString(), spouseIncomeMinor: spouse.toString() } : null;
   const chosen = input.filing?.selected != null && input.filing.selected === option.selected;
   const filing = { available: option.available, selected: option.selected, chosen, reason: option.reason, individual, joint: jointView,
     differenceMinor: jointView?.resultMinor != null && individual.resultMinor !== null
       ? (BigInt(jointView.resultMinor) - BigInt(individual.resultMinor)).toString() : null,
     children: input.filing?.family?.children.length ?? 0 };
-  const minimum = scales?.minimumMinor ?? 0n;
+  const minimum = minimumOf(option.selected === "joint" && jointView ? "joint" : "individual");
   const residenceView = { country: residence.country, source: residence.source, includeForeign: residence.includeForeign, stored: residence.stored };
   const common = {
     year, review: "needs_review" as const, residence: residenceView,
@@ -114,8 +153,20 @@ export function annualEstimate(input: AnnualInput): AnnualView {
   const pending = advances.filter(row => row.filedMinor === null && row.estimateMinor !== null && row.estimateMinor !== "0");
   if (pending.length) notes.push(`Не поданы 130 за ${pending.map(row => romanQuarter[row.quarter - 1]).join(", ")} квартал: их авансы не вычтены.`);
   if (!residence.stored) notes.push(residence.source);
+  const quarterly = settings.withholdingQuartersMinor?.reduce((sum, minor) => sum + BigInt(minor), 0n);
+  if (quarterly !== undefined && quarterly !== withholding) {
+    notes.push(`Удержания по кварталам (графа 06 модели 130) — ${euro(quarterly.toString())}, удержания года — ${euro(withholding.toString())}: модель 100 считает удержания года; сверьте в «Решениях года».`);
+  }
   if (option.selected === "joint") notes.push("Общая подача: оценка, ждёт PBA.");
-  if (option.selected === "joint" && filing.children) notes.push("Минимум по детям (ст. 58 LIRPF) не применяется — ждёт PBA.");
+  if (children > 0n && settings.childrenMinimum === undefined) {
+    notes.push(`Минимум по детям (ст. 58 LIRPF) не применяется: условия не подтверждены. При выполнении — ${euro(children.toString())} (до 25 лет на 31.12, живут с вами, доход ребёнка до 8 000 €, своя декларация не больше 1 800 €; при индивидуальной подаче — пополам с супругом). Отметьте в «IRPF» → «Решения года» — ждёт бухгалтера.`);
+  }
+  if (settings.childrenMinimum === "yes" && (input.filing?.family?.children ?? []).some(row => year - row.birthYear >= 25)) {
+    notes.push("Дети старше 25 лет в минимум не входят — только при инвалидности (ст. 58.1), это решение бухгалтера.");
+  }
+  if (settings.startReduction === undefined && startCut > 0n && startYears.includes(year)) {
+    notes.push(`Уменьшение 20 % при начале деятельности (ст. 32.3 LIRPF) не применяется: условия не подтверждены. При выполнении база меньше на ${euro(startCut.toString())} (первый год с положительным доходом и следующий; в прошлом году деятельности не было; не больше половины выручки от прежнего работодателя). Отметьте в «IRPF» → «Решения года» — ждёт бухгалтера.`);
+  }
   if (option.selected === "joint" && jointView && jointView.unusedMinor !== "0") notes.push("Уменьшение 3 400 € больше общей базы: остаток не использован (база сбережений в оценке 0).");
   notes.push(...input.issues ?? []);
 
@@ -125,6 +176,7 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     { key: "previous", label: "Rendimiento neto previo", minor: previous.toString(), note: null },
     { key: "allowance", label: "Provisiones y gastos de difícil justificación", minor: allowance.toString(),
       note: input.method === "simplified" ? "10 %, не больше 3 000 € (DA 67 LIRPF)" : "Только estimación directa simplificada." },
+    ...start ? [{ key: "start", label: "Reducción por inicio de actividad", minor: start.toString(), note: "20 %, ст. 32.3 LIRPF — по слову владельца, ждёт бухгалтера." }] : [],
     { key: "net", label: "Rendimiento neto", minor: net.toString(), note: null },
     ...option.selected === "joint" && jointView ? [
       ...spouse ? [{ key: "spouse", label: "Rendimientos del cónyuge", minor: spouse.toString(), note: "По анкете семьи." }] : [],
@@ -132,7 +184,9 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     ] : [],
     { key: "base", label: "Base liquidable general", minor: selectedBase.toString(), note: null },
     { key: "minimum", label: "Mínimo personal y familiar", minor: minimum.toString(),
-      note: option.selected === "joint" ? "Один на семью (ст. 84.2.2.º LIRPF)." : "Только mínimo del contribuyente." },
+      note: [option.selected === "joint" ? "Один mínimo del contribuyente на семью (ст. 84.2.2.º LIRPF)." : "Mínimo del contribuyente 5 550 €.",
+        counted ? `По детям (ст. 58) ${euro((minimum - (scales?.minimumMinor ?? 0n)).toString())}.` : null,
+        "Отдельные минимумы Cataluña не применяются — ждёт бухгалтера."].filter(Boolean).join(" ") },
     { key: "state", label: "Cuota íntegra estatal", minor: state.cuotaMinor, note: null },
     { key: "region", label: "Cuota íntegra autonómica (Cataluña)", minor: region.cuotaMinor, note: null },
     { key: "cuota", label: "Cuota líquida", minor: cuota.toString(), note: "Без вычетов (deducciones) — ждёт PBA." },

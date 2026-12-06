@@ -43,7 +43,7 @@ test("подписка поставщика третьей страны 200 € 
   assert.deepEqual(["12", "13", "27", "28", "29", "45", "46", "71"].map(code => box(result, code)),
     ["20000", "4200", "4200", "20000", "4200", "4200", "0", "0"]);
   assert.equal(result.form349.needed, false);
-  assert.deepEqual([result.rows[0].basis, result.complete, result.issues], ["supplier", false, ["Без счёта, по классификации поставщика: 1."]]);
+  assert.deepEqual([result.rows[0].basis, result.complete, result.issues], ["supplier", false, ["Без счёта, по классификации поставщика: 1 — право на вычет без счёта — вопрос бухгалтеру."]]);
 });
 
 test("поставщик ЕС 100 € — adquisición intracomunitaria: 21,00 начислено (10/11) и к вычету (36/37), 349 clave I", () => {

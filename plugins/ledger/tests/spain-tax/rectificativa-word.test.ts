@@ -39,11 +39,15 @@ test("проверка 7, 2 (Q4): rectificativa 52,50 подана и не оп�
   const preview = await call("spainTax.previewAmendment", { model: "303", year: 2026, quarter: 4 });
   await call("spainTax.recordAmendment", { model: "303", year: 2026, quarter: 4, filedOn: "2027-01-25", resultMinor: "5250", confirmation: preview.token });
   sale(3, "2026-12", "40000");
-  const tax = await rows(call);
-  assert.deepEqual(tax.map((row: any) => [row.key, row.minor]), [["303r:2026:4:1", "5250"], ["303r:2026:4:2", "8400"], ["303:2027-01-30", "21000"]]);
-  const budget = (await call("budget.month", { month: "2027-01" })).ES.mandatory.totalMinor;
+  // The 303 of the IV quarter is due on 01.02.2027 (30.01.2027 is a Saturday: the next working day, Ley 39/2015 art. 30.5 — calendar.ts).
+  const tax = [...await rows(call), ...await rows(call, "2027-02")];
+  assert.deepEqual(tax.map((row: any) => [row.key, row.minor]), [["303r:2026:4:1", "5250"], ["303r:2026:4:2", "8400"], ["303:2027-02-01", "21000"]]);
+  const month = async (id: string) => BigInt((await call("budget.month", { month: id })).ES.mandatory.totalMinor);
+  const budget = (await month("2027-01") + await month("2027-02")).toString();
   const reserve = (await call("cashflow.view")).setAside.neededMinor;
-  const forecast = (await call("forecast.view")).ES.base.rows[0].taxesMinor;
+  const forecastRows = (await call("forecast.view")).ES.base.rows;
+  assert.deepEqual(forecastRows.slice(0, 2).map((row: any) => [row.month, row.taxesMinor]), [["2027-01", "13650"], ["2027-02", "21000"]]);
+  const forecast = (BigInt(forecastRows[0].taxesMinor) + BigInt(forecastRows[1].taxesMinor)).toString();
   assert.deepEqual([budget, reserve, forecast], ["34650", "34650", "34650"]);
 });
 
@@ -53,8 +57,10 @@ test("проверка 7, 3: один платёж архива 4T 300,00 на 3
     { kind: "document", id: "f4", periodId: "p4", name: "303.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: "2027-01-20" },
     { kind: "declaration", id: "d4", periodId: "p4", model: "303", formVersion: "2026", documentId: "f4", filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null },
     { kind: "payment", id: "pay4", periodId: "p4", declarationId: "d4", documentId: "f4", paidOn: "2027-01-25", minor: "30000", reference: "Recibo" }]) await call("taxArchive.add", record);
-  assert.deepEqual((await rows(call)).map((row: any) => [row.key, row.status]), [["303r:2026:4:1", "paid"], ["303:2027-01-30", "paid"]]);
-  const note = "Платёж AEAT от 25.01.2027 (303, IV квартал 2026): переплата 37,50 € сверх обязательств периода — уточните у бухгалтера.";
+  assert.deepEqual([...await rows(call), ...await rows(call, "2027-02")].map((row: any) => [row.key, row.status]), [["303r:2026:4:1", "paid"], ["303:2027-02-01", "paid"]]);
+  // Review 8 of the K1 audit, 1: a payment above Ledger's figure is often Ledger's estimate falling short, not an overpayment.
+  const note = "Платёж AEAT от 25.01.2027 (303, IV квартал 2026) на 37,50 € больше, чем Ledger насчитал по обязательствам периода: возможно, "
+    + "оценка Ledger занижена — внесите результат подачи; если это переплата — уточните у бухгалтера.";
   assert.ok((await call("budget.month", { month: "2027-01" })).notes.includes(note));
   assert.ok((await call("forecast.view")).notes.includes(note));
 });

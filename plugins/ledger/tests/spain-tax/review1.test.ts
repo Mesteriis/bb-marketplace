@@ -56,7 +56,7 @@ test("F: сверка — кварталы до начала деятельно�
     irpf: [1, 2, 3, 4].map(quarter => ({ quarter, estimateMinor: "0" })), filed: [] });
   assert.deepEqual(view.rows.filter(row => row.model === "303").map(row => [row.quarter, row.filedSource]), [
     [1, "До начала деятельности (02.06.2026)"], [2, "Не подана: в архиве AEAT нет декларации"],
-    [3, "Не подана: в архиве AEAT нет декларации"], [4, "Срок подачи 30.01.2027"],
+    [3, "Не подана: в архиве AEAT нет декларации"], [4, "Срок подачи 01.02.2027"],
   ]);
 });
 
@@ -69,8 +69,8 @@ test("G: возврат поставщика уменьшает базу и вы
   assert.deepEqual(view.rows.map(row => [row.id, row.baseMinor, row.outputMinor, row.deductibleMinor]),
     [["d1", "20000", "4200", "4200"], ["r1", "-5000", "-1050", "-1050"]]);
   assert.deepEqual(["12", "13", "28", "29", "46"].map(code => box(view, code)), ["15000", "3150", "15000", "3150", "0"]);
-  assert.equal(view.rows[0].note, "Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт PBA.");
-  assert.deepEqual(view.issues, ["Без счёта, по классификации поставщика: 2.", "Возмещаемые клиентом расходы: 1 — IVA как обычный расход, ждёт PBA."]);
+  assert.equal(view.rows[0].note, "Счёта поставщика нет: право на вычет — вопрос бухгалтеру (ст. 97 LIVA; C-90/02 Bockemühl, C-95/07 Ecotrade). Ledger считает как раньше. Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт PBA.");
+  assert.deepEqual(view.issues, ["Без счёта, по классификации поставщика: 2 — право на вычет без счёта — вопрос бухгалтеру.", "Возмещаемые клиентом расходы: 1 — IVA как обычный расход, ждёт PBA."]);
 });
 
 const operation = (extra: Partial<CashOperation>): CashOperation => ({ account: "acc", id: "o", date: "2026-11-05", minor: "5000", currency: "EUR",

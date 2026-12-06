@@ -52,6 +52,8 @@ test("проверка 6, 1: 349 — complementaria подана — преду�
   assert.deepEqual([first.form349.complementary, first.form349.notes.some((note: string) => note.startsWith("Не вошло в поданную 349"))], [undefined, false]);
 });
 
+/** The monthly reserve of profiles 1–15 with the IV quarter's 303 due on 01.02.2027 (a third of the need, half a cent up). */
+const monthly0102 = ["38319", "90562", "27861", "135641", "65525", "85179", "104320", "78816", "77393", "119011", "94427", "121292", "64584", "100204", "25543"];
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/omitted-2e388b8d.json", import.meta.url), "utf8")) as
   { figures: Record<string, { before: any; after: any }> };
 test("проверка 6, 1: 15 профилей (303 III записана, затем августовский счёт) — резерв и «Свободно» как в 2e388b8d; квота — в бюджете текущего месяца", { timeout: 600_000 }, async t => {
@@ -64,10 +66,18 @@ test("проверка 6, 1: 15 профилей (303 III записана, за
     await late();
     const now = await moneyFigures(call);
     const was = fixture.figures[String(seed)].after;
-    assert.deepEqual([now.setAside, now.budget12.free, now.budget01.free], [was.setAside, was.budget12.free, was.budget01.free], `профиль ${seed}`);
-    // The quota moved from IV's 303 (due 30.01) to its own obligation due now: December holds it, January no longer.
+    // The one difference from 2e388b8d: the 303 of the IV quarter is due on 01.02.2027 (30.01.2027 is a Saturday), so the
+    // reserve is saved over December, January and February — three months, not two — and «Свободно» follows it.
+    const monthly = monthly0102[seed - 1];
+    assert.notEqual(monthly, was.setAside[".monthlyMinor"], `профиль ${seed}: эталон 2e388b8d`);
+    assert.deepEqual([now.setAside, now.budget12.free, now.budget01.free],
+      [{ ...was.setAside, ".monthlyMinor": monthly }, `-${monthly}`, `-${monthly}`], `профиль ${seed}`);
+    // The quota moved from IV's 303 (due 01.02.2027 here, 30.01 in 2e388b8d, whose February held no tax) to its own
+    // obligation due now: December holds it, January and February together no longer.
     const quota = BigInt(now.budget12.mandatory) - BigInt(was.budget12.mandatory);
     assert.ok(quota > 0n, `профиль ${seed}: квоты нет в бюджете декабря`);
-    assert.equal(BigInt(was.budget01.mandatory) - BigInt(now.budget01.mandatory), quota, `профиль ${seed}: январь`);
+    assert.equal(was.taxes[2], "0", `профиль ${seed}: февраль эталона`);
+    const february = BigInt((await call("budget.month", { month: "2027-02" })).ES.mandatory.totalMinor);
+    assert.equal(BigInt(was.budget01.mandatory) - BigInt(now.budget01.mandatory) - february, quota, `профиль ${seed}: январь и февраль`);
   });
 });

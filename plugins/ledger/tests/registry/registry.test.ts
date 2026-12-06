@@ -77,7 +77,9 @@ test("миграция сохраняет импорт; ставка выбир�
   assert.match(at, /^\d{4}-\d{2}-\d{2}T/);
   assert.deepEqual(change, {
     sequence: 11, actorId: "owner", kind: "rate", recordId: "gold-rate", action: "closeRate",
-    before: gold, after: { ...gold, endsBefore: "2027-01-01" },
+    // The rate's source is free text: not kept in the journal; the entry is read with the current record's (review 1 of the
+    // second queue, finding 10).
+    before: { ...gold, source: "Скрыто" }, after: { ...gold, endsBefore: "2027-01-01" },
   });
 });
 
@@ -221,9 +223,11 @@ test("правка записи сохраняет связи и пишет жу
   };
   // The journal keeps who changed what without the personal values (audit 2026-12-05 № 8): NIF, address, bank details.
   assert.deepEqual(items.map(({ action, before, after, changedPersonal }) => ({ action, before, after, changedPersonal })), [
-    { action: "update", before: client, after: { ...client, country: "DE", taxKind: "eu_business" },
+    // A client of no type may be a person (the owner's word, 06.12.2026): its name stays out while either version is not a company.
+    { action: "update", before: { ...client, name: "Скрыто" }, after: { ...client, name: "Скрыто", country: "DE", taxKind: "eu_business" },
       changedPersonal: ["legalName", "address", "taxId"] },
-    { action: "update", before: business, after: { ...business, timeZone: "Europe/Madrid" },
+    // The business's name is free text: kept out of the journal; read with the current record's name.
+    { action: "update", before: { ...business, name: "Скрыто" }, after: { ...business, timeZone: "Europe/Madrid" },
       changedPersonal: ["taxId", "address", "bankName", "iban", "bic"] },
   ]);
   assert.deepEqual(history(), before);

@@ -7,7 +7,7 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { SpainTaxScreenProps } from "./index.tsx";
-import { parseEuro } from "./model.ts";
+import { outcomeOptions, outcomeWarning, parseEuro } from "./model.ts";
 
 const roman = ["I", "II", "III", "IV"];
 const money = (minor: string | null) => minor === null ? "—" : amount(minor, "EUR");
@@ -57,7 +57,9 @@ function FiledForm({ row, declarationId, save }: { row: ReconcileRow; declaratio
   const action = useAction();
   const [result, setResult] = useState(row.filedMinor === null ? "" : amount(row.filedMinor, "EUR"));
   const [pending, setPending] = useState("0");
+  const [outcome, setOutcome] = useState<"" | NonNullable<FiledInput["outcome"]>>("");
   const [error, setError] = useState<string>();
+  const warning = outcomeWarning(outcome, parseEuro(result));
   return <form className="ledger-spain-tax-form" aria-label={`Результат поданной ${row.model}`} onSubmit={event => {
     event.preventDefault();
     const resultMinor = parseEuro(result);
@@ -67,14 +69,20 @@ function FiledForm({ row, declarationId, save }: { row: ReconcileRow; declaratio
       return;
     }
     setError(undefined);
-    void action.run(() => save({ declarationId, resultMinor, pendingMinor }));
+    void action.run(() => save({ declarationId, resultMinor, pendingMinor, ...outcome ? { outcome } : {} }));
   }}>
     <FieldGrid>
       <Field label={row.model === "303" ? "Результат, casilla 71" : "Результат декларации"} hint="Минус — a compensar или к возврату"
         error={error}>{control => <input {...control} value={result} inputMode="decimal" onChange={event => setResult(event.target.value)} />}</Field>
       {row.model === "303" && <Field label="Остаток к зачёту, casilla 87">{control => <input {...control} value={pending} inputMode="decimal"
         onChange={event => setPending(event.target.value)} />}</Field>}
+      {row.model === "303" && <Field label="Вид результата" hint={row.quarter === 4
+        ? "Возврат не переносится в следующий квартал (ст. 99.Cinco LIVA)" : "Возврат можно запросить только в IV квартале (ст. 115.Uno LIVA)"}>{control =>
+        <select {...control} value={outcome} onChange={event => setOutcome(event.target.value as typeof outcome)}>
+          {outcomeOptions(row.quarter).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>}</Field>}
     </FieldGrid>
+    {row.model === "303" && warning && <Notice tone="warning">{warning}</Notice>}
     <div className="ledger-spain-tax-actions">
       <Button rank="primary" type="submit" disabled={action.busy}>Сохранить результат</Button>
     </div>

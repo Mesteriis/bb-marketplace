@@ -119,6 +119,8 @@ export const radarRun = z.strictObject({
   archiveTries: z.int().nonnegative().optional(),
   /** After `archiveTryLimit` refusals the radar stopped asking: the threads are not archived (said in its journal). */
   archiveGaveUp: z.literal(true).optional(),
+  /** A failure of the moment was said in the journal once; the next runs ask again without a new entry. */
+  archiveDelayed: z.literal(true).optional(),
   /** Its record went into the main chat (or was not due); runs stored before it read as written, so no reload writes again. */
   announced: z.boolean().default(true),
 });

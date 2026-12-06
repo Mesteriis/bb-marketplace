@@ -62,11 +62,13 @@ export function ndflYear(input: NdflInput): NdflView {
         "Нерезидент, доход не от дистанционной работы на российскую организацию: 30 % (ст. 224 п. 3 НК РФ)."];
   // The base to date: «Общий облагаемый доход» when the payslip states it, else the previous one plus «Начислено».
   let cumulative = 0n;
+  const corrections: { month: string; from: bigint; to: bigint }[] = [];
   const months = span(input.year, input.today, input.months, input.startMonth ?? null).map(month => {
     const row = byMonth.get(month);
     const state = !row ? "missing" as const : row.accruedMinor === null || row.ndflMinor === null ? "unrecognized" as const : "ok" as const;
-    // A taxable income to date below the base so far does not read (never a negative month): «Начислено» instead.
-    const ytd = row?.taxableYtdMinor != null && BigInt(row.taxableYtdMinor) >= cumulative ? row.taxableYtdMinor : null;
+    // The payslip's taxable income to date is the base to date — a lower one too (a correction): read, and said to reconcile.
+    const ytd = row?.taxableYtdMinor ?? null;
+    if (ytd !== null && BigInt(ytd) < cumulative) corrections.push({ month, from: cumulative, to: BigInt(ytd) });
     const baseFrom = ytd !== null ? "taxable" as const : row?.accruedMinor != null ? "accrued" as const : null;
     const before = cumulative;
     if (baseFrom === "taxable") cumulative = BigInt(ytd!);
@@ -82,6 +84,9 @@ export function ndflYear(input: NdflInput): NdflView {
   const issues = gaps.length ? [`Нет данных за месяцы: ${gaps.map(row => monthText(row.month)).join(", ")} — итог неполный.`] : [];
   const accrued = months.filter(row => row.baseFrom === "accrued");
   if (accrued.length) issues.push(`База за ${accrued.map(row => monthText(row.month)).join(", ")} — «Начислено»: «Общий облагаемый доход» в листке не указан; необлагаемые выплаты (ст. 217 НК РФ) завысят базу.`);
+  for (const row of corrections) {
+    issues.push(`Нужна сверка: «Общий облагаемый доход» в листке ${monthText(row.month)} меньше прежнего (${rubText(row.from)} → ${rubText(row.to)}) — корректировка базы; проверьте документ работодателя, возврат по ней не доказан.`);
+  }
   const off = months.filter(row => row.differenceMinor !== null && row.differenceMinor !== "0");
   if (off.length) issues.push(`Удержание расходится с правилом по месяцам: ${off.map(row => {
     const difference = BigInt(row.differenceMinor!);
@@ -96,6 +101,6 @@ export function ndflYear(input: NdflInput): NdflView {
   const tax = taxOn(cumulative);
   const difference = tax - withheld;
   return { ...common, rule, taxMinor: tax.toString(), differenceMinor: difference.toString(),
-    result: difference > 0n ? "доплата" : difference < 0n ? "возврат" : "нет разницы", complete: gaps.length === 0 && months.length > 0,
+    result: difference > 0n ? "доплата" : difference < 0n ? "возврат" : "нет разницы", complete: gaps.length === 0 && months.length > 0 && !corrections.length,
     issues: months.length ? issues : ["Расчётных листков за год нет."], sources: [...rules!.sources] };
 }

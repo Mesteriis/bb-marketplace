@@ -94,6 +94,11 @@ export function openExpenseStore(db: ReturnType<BbPluginApi["storage"]["database
       save.run(value.projectId, value.id, JSON.stringify(value));
       return value;
     },
+    /** Another project holding an expense of this id (an id names one expense across projects: a move keeps it). */
+    elsewhere(projectId: string, id: string): string | null {
+      const row = db.prepare<[string, string], { project_id: string }>("SELECT project_id FROM ledger_expenses WHERE id=? AND project_id<>? LIMIT 1").get(id, projectId);
+      return row ? String(row.project_id) : null;
+    },
     list(projectId: string, after = "") {
       return list.all(projectId, after).map(row => expense.parse(JSON.parse(row.details)));
     },

@@ -16,6 +16,8 @@ export const closedYearsDdl = `
     year INTEGER PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), at TEXT NOT NULL
   ) STRICT;`;
 
+/** The rules a year closed with this version is counted by. */
+export const closedYearRules = "2026-12";
 export const closedYear = z.strictObject({
   year: z.int().min(2000).max(2100),
   /** When and why it was fixed. */
@@ -32,6 +34,11 @@ export const closedYear = z.strictObject({
   deductions: z.unknown().nullable().optional(),
   /** When the estimate and deductions above were counted (the day of the data they stand on); absent — at `at`. */
   viewAt: z.iso.datetime().optional(),
+  /**
+   * The rules the year is counted by: `2026-12` — those of the tax audit (the joint base takes the activity's loss, a
+   * compensation received next year leaves the expense); absent — closed with an earlier version, counted by its rules.
+   */
+  rules: z.literal(closedYearRules).optional(),
 });
 export type ClosedYear = z.output<typeof closedYear>;
 
