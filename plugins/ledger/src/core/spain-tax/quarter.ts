@@ -48,10 +48,25 @@ type Input = {
   residence?: readonly TaxResidence[];
   /** The start of the activity (alta): quarters before it carry nothing. */
   activityFrom?: string | null;
+  /** Invoices the filed 303 took in (`claimedInvoices`): each stays in its filed quarter. */
+  claimed?: ReadonlyMap<string, ClaimedQuarter>;
 };
 
 /** What the purchase rows read: invoices, debits and the owner's word on them. */
 type Purchases = Pick<Input, "expenses" | "debits" | "decisions" | "invoices">;
+/** A filed quarter that an invoice entered (by `invoiceId`): its IVA is deducted there once and nowhere else. */
+export type ClaimedQuarter = { year: number; quarter: number };
+
+/** The invoices each filed 303 took in, from the quarters as they were fixed: the first filed quarter wins. */
+export function claimedInvoices(filed: readonly Pick<VatQuarterView, "year" | "quarter" | "rows">[]): Map<string, ClaimedQuarter> {
+  const result = new Map<string, ClaimedQuarter>();
+  for (const view of [...filed].sort((a, b) => a.year - b.year || a.quarter - b.quarter)) {
+    for (const row of view.rows) {
+      if (row.kind === "purchase" && row.expense && !result.has(invoiceId(row.expense))) result.set(invoiceId(row.expense), { year: view.year, quarter: view.quarter });
+    }
+  }
+  return result;
+}
 
 const rate = 21n;
 /** 21 % of a base in cents, half a cent away from zero (a refund's quota is negative). */
@@ -200,13 +215,27 @@ function knownSuppliers(input: Purchases) {
 
 /** The purchase rows of the days `inside` lets in: every Ledger invoice (not a tax) and every debit no invoice stands
  * behind, each by its regime. The IRPF deductions (slice B) read the same rows. */
-export function purchaseRows(input: Purchases, inside: (date: string) => boolean, byReceipt = false): VatRow[] {
+export function purchaseRows(input: Purchases, inside: (date: string) => boolean, byReceipt = false,
+  claimed: ReadonlyMap<string, ClaimedQuarter> = new Map()): VatRow[] {
   const known = knownSuppliers(input);
   // For IVA a Spanish invoice received after its date is deducted from the quarter it was received in (art. 99.Cuatro LIVA);
   // the IRPF deductions keep the invoice's own date.
-  const day = (row: VatExpense) => byReceipt && row.vat?.receivedOn && row.vat.receivedOn > row.date ? row.vat.receivedOn : row.date;
+  const own = (row: VatExpense) => byReceipt && row.vat?.receivedOn && row.vat.receivedOn > row.date ? row.vat.receivedOn : row.date;
+  // An invoice a filed 303 took in stays in that quarter for IVA whatever its dates say now (art. 99.Tres–Cuatro LIVA: the
+  // right is exercised once): a later date of receipt or of the invoice is a fact, a correction is the owner's complementaria.
+  const anchor = (row: VatExpense) => byReceipt ? claimed.get(invoiceId(row)) : undefined;
+  const day = (row: VatExpense) => {
+    const quarter = anchor(row);
+    return quarter ? periodFor(quarter.year, quarter.quarter * 3, "quarterly").from : own(row);
+  };
+  const pinned = (row: VatExpense, vat: VatRow): VatRow => {
+    const quarter = anchor(row);
+    if (!quarter || inside(own(row))) return vat;
+    const note = `Вошёл в поданную 303 за ${romanQuarter[quarter.quarter - 1]} квартал ${quarter.year}: позднейшая дата (${dayText(own(row))}) вычет не переносит — исправление только complementaria.`;
+    return { ...vat, note: [vat.note, note].filter(Boolean).join(" ") };
+  };
   return [
-    ...input.expenses.filter(row => inside(day(row)) && !outsideExpenseKinds.has(row.category)).map(row => expenseRow(row, input, known)),
+    ...input.expenses.filter(row => inside(day(row)) && !outsideExpenseKinds.has(row.category)).map(row => pinned(row, expenseRow(row, input, known))),
     ...input.debits.filter(row => inside(row.date)).map(row => debitRow(row, input)),
   ];
 }
@@ -245,7 +274,7 @@ export function vatQuarter(input: Input): VatQuarterView {
   const inside = (date: string) => period.from <= date && date <= period.through;
   const rows = [
     ...input.sales.filter(row => inside(row.date)).map(saleRow),
-    ...purchaseRows(input, inside, true),
+    ...purchaseRows(input, inside, true, input.claimed),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
 
   const entries: VatEntry[] = rows.flatMap(row => [
