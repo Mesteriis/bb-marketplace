@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readInvoiceCatalog } from "../invoices/catalog.ts";
 // «Налоги Испании» over the plugin's stores: the autónomo's debits with their Ledger expenses, the invoices to clients,
 // the filed declarations of the AEAT archive and the owner's word, counted by `src/core/spain-tax`. Read mostly; the
 // owner's word is written idempotently and journalled.
@@ -595,35 +594,15 @@ export function createSpainTax(deps: SpainTaxDeps) {
     /** Today's 303 and the earlier ones not paid yet (across the turn of the quarter and the year). */
     openQuarters,
     /**
-     * The documents of 303 and 349 as Ledger places them now, quarter by quarter from the first document's quarter to today's
-     * (K2a: what the record books post) — the live rows of each quarter, never a filed quarter's fixed view, and the 349 rows;
-     * with each document's own day.
+     * The documents the record books count from (K2a, review 1) — never a sum of 303: the filings' lists (placement), the
+     * invoices of month calculations and of MacTower as their documents say, the Ledger expenses with the debit paying each
+     * (one purchase, one document), the autónomo debits no invoice stands behind, the costs outside IVA, the owner's word.
      */
-    async bookDocuments() {
+    async bookContext() {
       const ctx = await current();
-      const own = new Map<string, string>();
-      for (const { sale } of ctx.natural) own.set(`sale:${sale.id}`, sale.date);
-      for (const row of ctx.expenses) own.set(`purchase:${row.expenseId}`, row.date);
-      for (const row of ctx.debits) own.set(`purchase:${row.id}`, row.date);
-      const days = [...own.values(), ...ctx.sales.map(row => row.date), ...ctx.vatExpenses.map(row => row.date), ...ctx.vatDebits.map(row => row.date)].sort();
-      // A correction's own number (the rectifying invoice, art. 63.6 RIVA: recorded apart under its own number).
-      const numbers = new Map<string, string>();
-      const issued = deps.db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_invoices'").get();
-      for (const invoice of issued ? readInvoiceCatalog(deps.db).invoices : []) {
-        for (const row of invoice.rectifications ?? []) numbers.set(row.id, row.reference);
-        if (invoice.voided?.reference) numbers.set(`${invoice.id}:void`, invoice.voided.reference);
-      }
-      if (!days.length) return { quarters: [], own, numbers };
-      const first = quarterOf(days[0]);
-      const last = quarterOf(deps.today() > days.at(-1)! ? deps.today() : days.at(-1)!);
-      const quarters: { year: number; quarter: number; rows: VatRow[]; rows349: VatRow[] }[] = [];
-      for (let index = first.year * 4 + first.quarter - 1; index <= last.year * 4 + last.quarter - 1; index++) {
-        const year = Math.floor(index / 4);
-        const quarter = index % 4 + 1;
-        const view = liveQuarterFrom(ctx, year, quarter);
-        quarters.push({ year, quarter, rows: view.rows, rows349: rows349(ctx, view, year, quarter) });
-      }
-      return { quarters, own, numbers };
+      // Ledger invoices (`manual:…`) the books read from the invoices themselves.
+      return { lists: ctx.lists, documentSales: ctx.natural.filter(row => !row.sale.id.startsWith("manual:")).map(row => row.sale),
+        expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, activityFrom: ctx.activityFrom };
     },
     /**
      * A filing of 303 or 349 before it is recorded (review 3 of the K1 audit): every document of the quarter as Ledger

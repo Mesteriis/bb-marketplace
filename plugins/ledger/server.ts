@@ -326,7 +326,7 @@ export default function plugin(bb: BbPluginApi) {
   // «Книги» (K2a): the record books posted by the owner from the documents 303, 349 and the IRPF of the year count now,
   // reconciled with those calculations; the calculations do not read them yet.
   openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
-    tax: config.tax, spainTax, irpf, actor, taxpayer: () => ({ taxId: null, name: "" }) }, requireArchive);
+    tax: config.tax, spainTax, irpf, actor }, requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
     previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),

@@ -210,19 +210,13 @@ export function yearTaxTarget(input: TargetInput): TaxTarget {
       : `Не внесён аванс 130 за ${romanQuarter[row.quarter - 1]} квартал ${row.year} — внесите сразу.`), ...target.notes] };
 }
 
-/**
- * Every income and expense row the IRPF of a year counts (to today), not cut to the latest ones as `sources` are: what the
- * record books post (K2a). The same collection as the year's target — `computeYear` hands its rows over.
- */
-export function yearSources(input: TargetInput, year: number) {
-  const own: TargetInput = input.settlement ? input : { ...input, settlement: noSettlement };
-  let rows: { income: TaxTarget["sources"]["income"]["rows"]; expenses: TaxTarget["sources"]["expenses"]["rows"]; from: string; until: string } | null = null;
-  const target = computeYear(own, year, value => { rows = value; });
-  return { ...rows!, incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor };
+/** The year's IRPF totals as its target counts them (to today): what the record books are reconciled with (K2a). */
+export function yearTotals(input: TargetInput, year: number) {
+  const target = computeYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
+  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor };
 }
 
-function computeYear(input: TargetInput, year: number, capture?: (rows: { income: TaxTarget["sources"]["income"]["rows"];
-  expenses: TaxTarget["sources"]["expenses"]["rows"]; from: string; until: string }) => void): TaxTarget {
+function computeYear(input: TargetInput, year: number): TaxTarget {
   const { today, regime } = input;
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -428,7 +422,6 @@ function computeYear(input: TargetInput, year: number, capture?: (rows: { income
         minor: row.minor.toString(), reason: "asset" });
     }
   }
-  capture?.({ income: [...income], expenses: [...expenses], from, until });
   const incomeTotal = total(income);
   const expenseTotal = total(expenses);
   const net = incomeTotal - expenseTotal;

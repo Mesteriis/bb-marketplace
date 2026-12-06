@@ -1,7 +1,7 @@
 // Wire contract of «Книги» (K2a): the books' entries by book and period, posting, the guard and the reconciliation with
 // the calculations, the AEAT-format workbook.
 import { z } from "zod";
-import { bookEntry, bookKind } from "./model.ts";
+import { bookEntry, bookKind, bookPeriod } from "./model.ts";
 
 const year = z.int().min(2000).max(2100);
 const difference = z.strictObject({ area: z.enum(["303", "349", "IRPF"]), period: z.string(), document: z.string().nullable(), title: z.string(),
@@ -11,14 +11,19 @@ export const booksView = z.strictObject({
   entries: bookEntry.array(),
   /** Totals by quarter and for the year (Orden HAC/773/2019 art. 9.1): base, IVA, deductible IVA, IRPF. */
   totals: z.strictObject({ quarter: z.int().min(1).max(4).nullable(), baseMinor: z.string(), vatMinor: z.string(), deductibleMinor: z.string(),
-    irpfMinor: z.string(), outside: z.int() }).array(),
+    irpfMinor: z.string(), withheldMinor: z.string(), amountMinor: z.string(), outside: z.int() }).array(),
+  /** Investment goods: the running quarter's depreciation to today — an estimate, never an entry. */
+  estimates: z.strictObject({ asset: z.string(), title: z.string(), period: bookPeriod, minor: z.string() }).array(),
   /** Entries posting now would add (0 — the books are up to date). */
   pending: z.int(),
   years: year.array(),
 });
 export type BooksView = z.output<typeof booksView>;
-export const booksCheck = z.strictObject({ ok: z.boolean(), problems: z.string().array() });
-export const booksReconcile = z.strictObject({ ok: z.boolean(), check: booksCheck, differences: difference.array() });
+/** `problems` — errors of the books; `pending` — what waits for «Провести» (no error). */
+export const booksCheck = z.strictObject({ ok: z.boolean(), problems: z.string().array(), pending: z.string().array() });
+export const booksReconcile = z.strictObject({ ok: z.boolean(), check: booksCheck, differences: difference.array(),
+  /** Documents in another currency without a rate: out of the Spanish books, with their own amount and sign. */
+  outside: z.strictObject({ document: z.string(), title: z.string(), period: bookPeriod, currency: z.string(), minor: z.string() }).array() });
 export type BooksReconcile = z.output<typeof booksReconcile>;
 
 export const booksRpcSchemas = {
@@ -27,6 +32,7 @@ export const booksRpcSchemas = {
   "books.post": { input: z.strictObject({}), output: z.strictObject({ added: z.int() }) },
   "books.check": { input: z.strictObject({}), output: booksCheck },
   "books.reconcile": { input: z.strictObject({}), output: booksReconcile },
-  /** The year's books as the AEAT format (LSI.xlsx): the workbook in base64 and its file name. */
-  "books.export": { input: z.strictObject({ year }), output: z.strictObject({ name: z.string(), contentBase64: z.base64() }) },
+  /** One book of a year in the columns of the AEAT format tipo (LSI.xlsx): the workbook, its file name and what it lacks. */
+  "books.export": { input: z.strictObject({ year, book: bookKind }), output: z.strictObject({ name: z.string(), contentBase64: z.base64(),
+    gaps: z.string().array() }) },
 } as const;

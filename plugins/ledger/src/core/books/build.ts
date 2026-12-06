@@ -1,0 +1,127 @@
+// The lines the books hold now (K2a, review 1), built from the source documents by the books' own functions: the IVA part
+// of each sale and purchase (amounts.ts), the IRPF part — income by devengo or by collection (income.ts), costs after 303,
+// depreciation of closed quarters (depreciation.ts) — and the suplidos. The period of an IVA part is where placement put
+// the document (shared with 303 and 349, the only shared rule); an IRPF-only line stands in the quarter of its own day.
+import { purchaseAmounts, purchaseEuro, saleAmounts } from "./amounts.ts";
+import { periodOfDay, quarterQuotas, type QuarterQuota } from "./depreciation.ts";
+import type { BookSources, Placed, PurchaseDocument, SaleDocument } from "./documents.ts";
+import { collections, invoiceTotals } from "./income.ts";
+import type { BookLine, BookPeriod, VatPart } from "./model.ts";
+
+const neg = (value: string) => value === "0" ? "0" : value.startsWith("-") ? value.slice(1) : `-${value}`;
+
+/** 349 of an intra-EU document as placement gives it. */
+function form349(placed: Placed, key: "S" | "I", country: string | null, vatNumber: string | null): VatPart["form349"] {
+  if (!placed.in349) return undefined;
+  return { key, country: country ?? "", vatNumber, period: placed.in349.period, rectifies: placed.in349.rectifies, complementary: placed.in349.complementary };
+}
+
+/** Where the line stands and what its IVA part says of the filings: the 303 period, the 349 one when 303 holds it, or — no
+ * IVA period — the quarter of its own day. */
+function where(placed: Placed, own: string, eu: boolean): { period: BookPeriod; held303: boolean; held: boolean } {
+  if (placed.period303) return { period: placed.period303, held303: false, held: false };
+  if (eu && placed.in349) return { period: placed.in349.period, held303: true, held: false };
+  return { period: periodOfDay(own), held303: false, held: true };
+}
+
+function saleLine(sale: SaleDocument, irpf: BookLine["irpf"]): BookLine {
+  const party = sale.client ? { name: sale.client.name, taxId: sale.client.taxId } : null;
+  const head = { book: "issued" as const, document: sale.key, number: sale.number, title: sale.client?.name ?? `Счёт № ${sale.number}`, counterparty: party,
+    operationOn: sale.date, ...sale.issuedOn !== sale.date ? { issuedOn: sale.issuedOn } : {}, currency: sale.currency, invoice: sale.number };
+  if (sale.currency !== "EUR") {
+    return { ...head, period: periodOfDay(sale.date), vat: null, irpf: null, outside: "no_rate", foreign: { currency: sale.currency, minor: sale.baseMinor } };
+  }
+  const amounts = saleAmounts(sale);
+  const eu = amounts.treatment === "eu_b2b";
+  const at = where(sale.placed, sale.date, eu);
+  const vat: VatPart | null = at.held ? null : { treatment: amounts.treatment, baseMinor: amounts.baseMinor, rate: amounts.rate, quotaMinor: amounts.quotaMinor,
+    deductibleMinor: "0", boxes: amounts.boxes,
+    ...eu ? { form349: form349(sale.placed, "S", sale.client?.country ?? null, sale.client?.taxId ?? null) } : {},
+    ...sale.placed.late303 ? { amends: sale.placed.late303 } : {}, ...at.held303 ? { held303: true as const } : {} };
+  if (vat && !vat.form349) delete vat.form349;
+  return { ...head, period: at.period, vat, irpf, ...at.held ? { held: true as const } : {}, ...sale.placed.filed303 ? { filed: true as const } : {} };
+}
+
+function purchaseLine(purchase: PurchaseDocument, activityFrom: string | null): BookLine {
+  const head = { book: "received" as const, document: purchase.key, number: purchase.number, title: purchase.title,
+    counterparty: purchase.supplier ? { name: purchase.supplier.name, taxId: purchase.supplier.taxId } : null, operationOn: purchase.date,
+    ...purchase.vat?.receivedOn && purchase.vat.receivedOn !== purchase.date ? { issuedOn: purchase.vat.receivedOn } : {} };
+  const amount = purchaseEuro(purchase);
+  if (amount === null) {
+    const own = purchase.kind === "debit" ? neg(purchase.minor) : purchase.minor;
+    return { ...head, period: periodOfDay(purchase.date), currency: purchase.currency, vat: null, irpf: null, outside: "no_rate",
+      foreign: { currency: purchase.currency, minor: own } };
+  }
+  const amounts = purchaseAmounts(purchase, amount);
+  const eu = amounts.treatment === "eu_services";
+  const at = where(purchase.placed, purchase.date, eu);
+  const vat: VatPart | null = at.held ? null : { treatment: amounts.treatment, baseMinor: amounts.baseMinor, rate: amounts.rate, quotaMinor: amounts.quotaMinor,
+    deductibleMinor: amounts.deductibleMinor, boxes: amounts.boxes,
+    ...eu ? { form349: form349(purchase.placed, "I", purchase.supplier?.country ?? null, purchase.supplier?.taxId ?? null) } : {},
+    ...at.held303 ? { held303: true as const } : {} };
+  if (vat && !vat.form349) delete vat.form349;
+  // A cost before the activity began, or one turned into a fixed asset, is no IRPF expense (the asset is depreciated).
+  const counted = !purchase.asset && (!activityFrom || purchase.date >= activityFrom);
+  return { ...head, period: at.period, currency: "EUR", vat, irpf: counted ? { minor: amounts.costMinor, date: purchase.date } : null,
+    ...at.held ? { held: true as const } : {}, ...purchase.placed.filed303 ? { filed: true as const } : {} };
+}
+
+/** A depreciation quota of a closed quarter: one entry of the book of investment goods. */
+const quotaLine = (quota: QuarterQuota): BookLine => ({ book: "assets", document: `asset:${quota.asset.id}:${quota.period.year}Q${quota.period.quarter}`,
+  number: null, title: quota.asset.title, counterparty: null, operationOn: quota.asset.inServiceOn, period: quota.period, currency: "EUR", vat: null,
+  irpf: { minor: quota.minor, date: `${quota.period.year}-${String(quota.period.quarter * 3).padStart(2, "0")}-${quota.period.quarter === 1 || quota.period.quarter === 4 ? "31" : "30"}` } });
+
+export function buildBooks(sources: BookSources) {
+  const criterion = (date: string) => sources.criteria.get(Number(date.slice(0, 4))) ?? "cash";
+  const lines: BookLine[] = [];
+  // Sales: the IVA part; by devengo also the IRPF income on the part's own day, with the invoice's retention.
+  for (const sale of sources.sales) {
+    const accrual = sale.currency === "EUR" && criterion(sale.date) === "accrual";
+    lines.push(saleLine(sale, accrual ? { minor: sale.baseMinor, date: sale.date,
+      ...sale.retention ? { withheldMinor: sale.retention.minor, retentionRate: sale.retention.rate } : {} } : null));
+  }
+  // Collections: the IRPF income of a year counted by cobros, with the retention's share.
+  const totals = invoiceTotals(sources.sales, sources.suplidos);
+  const parties = new Map(sources.sales.map(sale => [sale.invoice, sale.client]));
+  for (const row of collections(sources.payments, totals)) {
+    const { payment, invoice } = row;
+    const client = parties.get(invoice.invoice) ?? null;
+    const head = { book: "issued" as const, document: `income:${payment.key}`, number: invoice.number, title: `Cobro · ${client?.name ?? invoice.number}`,
+      counterparty: client ? { name: client.name, taxId: client.taxId } : null, operationOn: payment.date, period: periodOfDay(payment.date), vat: null,
+      invoice: invoice.number };
+    if (payment.currency !== "EUR" || invoice.currency !== "EUR") {
+      lines.push({ ...head, currency: payment.currency, irpf: null, outside: "no_rate", foreign: { currency: payment.currency, minor: payment.netMinor } });
+      continue;
+    }
+    if (criterion(payment.date) !== "cash") continue;
+    lines.push({ ...head, currency: "EUR", amountMinor: (BigInt(payment.netMinor) + BigInt(payment.feeMinor)).toString(),
+      irpf: { minor: row.incomeMinor, date: payment.date,
+        ...row.withheldMinor !== "0" ? { withheldMinor: row.withheldMinor, ...invoice.retentionRate ? { retentionRate: invoice.retentionRate } : {} } : {} } });
+  }
+  for (const suplido of sources.suplidos) {
+    lines.push({ book: "provisions", document: `suplido:${suplido.key}`, number: suplido.number, title: suplido.description,
+      counterparty: suplido.client ? { name: suplido.client.name, taxId: suplido.client.taxId } : null, operationOn: suplido.date, period: periodOfDay(suplido.date),
+      currency: suplido.currency, vat: null, irpf: null, invoice: suplido.number, amountMinor: suplido.minor });
+  }
+  for (const purchase of sources.purchases) {
+    lines.push(purchaseLine(purchase, sources.activityFrom));
+    // Reimbursed by the client outside an invoice: the recovery lowers the costs on its day (art. 28.1 LIRPF).
+    const amount = purchaseEuro(purchase);
+    if (purchase.compensation?.state === "settled" && amount !== null && !purchase.asset && (!sources.activityFrom || purchase.date >= sources.activityFrom)) {
+      const cost = BigInt(purchaseAmounts(purchase, amount).costMinor);
+      if (cost > 0n) lines.push({ book: "received", document: `compensation:${purchase.key}`, number: purchase.number, title: `Возмещение клиентом: ${purchase.title}`,
+        counterparty: null, operationOn: purchase.compensation.on, period: periodOfDay(purchase.compensation.on), currency: "EUR", vat: null,
+        irpf: { minor: (-cost).toString(), date: purchase.compensation.on } });
+    }
+  }
+  for (const cost of sources.costs) {
+    if (sources.activityFrom && cost.date < sources.activityFrom) continue;
+    const head = { book: "received" as const, document: `cost:${cost.key}`, number: null, title: cost.title, counterparty: null, operationOn: cost.date,
+      period: periodOfDay(cost.date), vat: null };
+    lines.push(cost.currency === "EUR" ? { ...head, currency: "EUR", irpf: { minor: cost.minor, date: cost.date } }
+      : { ...head, currency: cost.currency, irpf: null, outside: "no_rate", foreign: { currency: cost.currency, minor: cost.minor } });
+  }
+  const quotas = quarterQuotas(sources.assets, sources.rules, sources.today, sources.activityFrom);
+  for (const quota of quotas) if (!quota.running) lines.push(quotaLine(quota));
+  return { lines, running: quotas.filter(quota => quota.running) };
+}

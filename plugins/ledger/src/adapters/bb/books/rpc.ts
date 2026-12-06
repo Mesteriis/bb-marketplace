@@ -3,10 +3,9 @@ import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } fr
 import { z } from "zod";
 import { booksRpcSchemas } from "../../../core/books/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
-import { booksWorkbook } from "./workbook.ts";
 import { BooksError, type BooksService } from "./service.ts";
 
-export function registerBooks(bb: BbPluginApi, books: BooksService, resolveActor: () => Actor, taxpayer: () => { taxId: string | null; name: string }) {
+export function registerBooks(bb: BbPluginApi, books: BooksService, resolveActor: () => Actor) {
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
     const actor = resolveActor();
     try {
@@ -22,6 +21,6 @@ export function registerBooks(bb: BbPluginApi, books: BooksService, resolveActor
     "books.post": () => run(actor => books.post(actor)),
     "books.check": () => run(() => books.check()),
     "books.reconcile": () => run(() => books.reconcile()),
-    "books.export": ({ year }) => run(async () => booksWorkbook(year, await books.entries(), taxpayer())),
+    "books.export": input => run(() => books.export(input)),
   });
 }

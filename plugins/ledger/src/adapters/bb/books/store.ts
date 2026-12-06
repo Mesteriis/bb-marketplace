@@ -14,11 +14,24 @@ export const booksDdl = `
 export function openBooks(db: ImportDatabase) {
   db.exec(booksDdl);
   return {
-    all(): BookEntry[] {
-      return db.prepare(`SELECT body FROM ${booksTable} ORDER BY seq`).all().flatMap(row => {
-        const parsed = bookEntry.safeParse(parseJson(row.body)).data;
-        return parsed ? [parsed] : [];
-      });
+    /** The entries that read; `damaged` — numbers of rows that do not (the guard names them, posting never reuses them). */
+    read(): { entries: BookEntry[]; damaged: number[]; lastSeq: number } {
+      const entries: BookEntry[] = [];
+      const damaged: number[] = [];
+      let lastSeq = 0;
+      for (const row of db.prepare(`SELECT seq, book, document, body FROM ${booksTable} ORDER BY seq`).all()) {
+        const seq = Number(row.seq);
+        lastSeq = Math.max(lastSeq, seq);
+        let parsed: BookEntry | undefined;
+        try {
+          parsed = bookEntry.safeParse(JSON.parse(String(row.body))).data;
+        } catch {
+          parsed = undefined;
+        }
+        if (parsed && parsed.seq === seq && parsed.book === row.book && parsed.document === row.document) entries.push(parsed);
+        else damaged.push(seq);
+      }
+      return { entries, damaged, lastSeq };
     },
     /** Appends entries numbered after the last; a number already taken is refused (the books are never rewritten). */
     add(entries: readonly BookEntry[], at: string) {
