@@ -28,7 +28,21 @@ export type VatExpense = InvoiceExpense & {
   date: string; currency: string; minor: string; category: string;
   debit: { account: string; id: string; minor: string; currency: string } | null;
 };
-export type VatSale = { id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string };
+export type VatSale = {
+  id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string;
+  /** A manual invoice's line regime when it is not «by the client»; absent — by the client's type in the registry. */
+  treatment?: "domestic" | "eu_b2b" | "non_eu";
+  /** The IVA the invoice itself charges on this base (fixed at issue); absent — 21 % counted here. */
+  quotaMinor?: string;
+  /** The Spanish rate of that IVA (K1 audit): 303 places base and quota in the boxes of the rate; absent — 21 %. */
+  rate?: "21" | "10" | "4";
+  /** A voided sale of a filed earlier quarter: the quarter it corrects and the base declared there. */
+  rectifies?: { year: number; quarter: number; declaredMinor: string };
+  /** Counts in this model only: a void placed apart for 303 and 349 when only one of them was filed. */
+  form?: "303" | "349";
+  /** Outside the filed 349 of that period: a complementaria there, no line of this quarter's sum. */
+  late?: { year: number; quarter: number };
+};
 /** The result of a filed 303 (casilla 71) and the earlier credit still pending after it (casilla 87). */
 export type FiledVat = { year: number; quarter: number; resultMinor: string; pendingMinor: string };
 
@@ -67,15 +81,25 @@ export const vatAssumptions = [
   "Номера casillas — модель 303, инструкции AEAT на 2026 год.",
 ];
 
+/**
+ * The 303 boxes of Spanish IVA by rate (base, cuota; the tipo between them): 4 % — 01/03, 10 % — 04/06, 21 % — 07/09.
+ * AEAT, Modelo 303, instrucciones 2026, «(3) Liquidación – Régimen general»:
+ * https://sede.agenciatributaria.gob.es/Sede/todas-gestiones/impuestos-tasas/iva/modelo-303-iva-autoliquidacion_/instrucciones-2026.html
+ */
+const rateBoxes = { "4": ["01", "03"], "10": ["04", "06"], "21": ["07", "09"] } as const satisfies Record<string, readonly string[]>;
+
 function saleRow(sale: VatSale): VatRow {
   const base = { kind: "sale" as const, id: sale.id, account: null, date: sale.date, title: sale.client?.name ?? `Счёт № ${sale.number}`,
     key: sale.client?.id ?? null, basis: "none" as const, expense: null, reference: sale.number, baseMinor: sale.minor, outputMinor: "0", deductibleMinor: "0", boxes: [] as string[],
-    country: sale.client?.country ?? null, vatNumber: sale.client?.taxId ?? null, note: null as string | null };
+    country: sale.client?.country ?? null, vatNumber: sale.client?.taxId ?? null, note: null as string | null,
+    ...sale.rectifies ? { rectifies: sale.rectifies } : {}, ...sale.form ? { form: sale.form } : {}, ...sale.late ? { late: sale.late } : {} };
   if (sale.currency !== "EUR") return { ...base, treatment: "foreign_currency", note: `Счёт в ${sale.currency}: нужна сумма в EUR.` };
-  const treatment = sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };
+  const treatment = sale.treatment ? { kind: sale.treatment, warning: null }
+    : sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };
   switch (treatment.kind) {
     case "domestic":
-      return { ...base, treatment: "domestic", outputMinor: quotaOf(BigInt(sale.minor)).toString(), boxes: ["07", "09"], note: treatment.warning };
+      return { ...base, treatment: "domestic", outputMinor: sale.quotaMinor ?? quotaOf(BigInt(sale.minor)).toString(),
+        boxes: [...rateBoxes[sale.rate ?? "21"]], note: treatment.warning };
     case "eu_b2b":
       return { ...base, treatment: "eu_b2b", boxes: ["59"], country: sale.client?.country ?? countryOfVatNumber(sale.client?.taxId) };
     case "non_eu":
@@ -209,8 +233,10 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...input.sales.filter(row => inside(row.date)).map(saleRow),
     ...purchaseRows(input, inside),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  // A row placed for 349 only is not in 303, and the other way round.
+  const vat303 = rows.filter(row => row.form !== "349");
 
-  const entries: VatEntry[] = rows.flatMap(row => [
+  const entries: VatEntry[] = vat303.flatMap(row => [
     ...row.outputMinor !== "0" ? [{ side: "output" as const, recognizedOn: row.date, vatMinor: row.outputMinor }] : [],
     ...row.deductibleMinor !== "0" ? [{ side: "deductible" as const, recognizedOn: row.date, vatMinor: row.deductibleMinor }] : [],
   ]);
@@ -219,31 +245,43 @@ export function vatQuarter(input: Input): VatQuarterView {
   const carry = carryIn(year, quarter, input.filed, input.activityFrom ?? null);
   const applied = general !== null && general > 0n ? (general < carry.inMinor ? general : carry.inMinor) : 0n;
 
-  const domestic = sumOf(rows, "outputMinor", ["domestic"]);
-  const euOut = sumOf(rows, "outputMinor", ["eu_services"]);
-  const ispOut = sumOf(rows, "outputMinor", ["isp"]);
-  const interiorDeductible = sumOf(rows, "deductibleMinor", ["es_vat", "isp"]);
-  const euDeductible = sumOf(rows, "deductibleMinor", ["eu_services"]);
+  const domestic = sumOf(vat303, "outputMinor", ["domestic"]);
+  const euOut = sumOf(vat303, "outputMinor", ["eu_services"]);
+  const ispOut = sumOf(vat303, "outputMinor", ["isp"]);
+  const interiorDeductible = sumOf(vat303, "deductibleMinor", ["es_vat", "isp"]);
+  const euDeductible = sumOf(vat303, "deductibleMinor", ["eu_services"]);
   const money = (box: string, label: string, minor: bigint | null): VatBox => ({ box, label, minor: minor === null ? null : minor.toString(), text: null });
   const text = (box: string, label: string, value: string): VatBox => ({ box, label, minor: null, text: value });
   const after = (value: (general: bigint) => bigint) => general === null ? null : value(general);
+  // Spanish IVA by rate: each rate's base and quota in its own boxes; 4 % and 10 % shown only when used.
+  const byBox = (box: string, field: "baseMinor" | "outputMinor") => vat303.filter(row => row.treatment === "domestic" && row.boxes.includes(box))
+    .reduce((sum, row) => sum + BigInt(row[field]), 0n);
+  const reduced = (["4", "10"] as const).filter(rate => vat303.some(row => row.treatment === "domestic" && row.boxes.includes(rateBoxes[rate][0])))
+    .flatMap(rate => {
+      const [baseBox, quotaBox] = rateBoxes[rate];
+      const middle = String(Number(baseBox) + 1).padStart(2, "0");
+      const name = rate === "4" ? "superreducido 4 %" : "reducido 10 %";
+      return [money(baseBox, `Régimen general ${name} · base imponible`, byBox(baseBox, "baseMinor")), text(middle, "Tipo %", rate),
+        money(quotaBox, `Régimen general ${name} · cuota`, byBox(quotaBox, "outputMinor"))];
+    });
   const boxes: VatBox[] = [
-    money("07", "Régimen general 21 % · base imponible", sumOf(rows, "baseMinor", ["domestic"])),
+    ...reduced,
+    money("07", "Régimen general 21 % · base imponible", byBox("07", "baseMinor")),
     text("08", "Tipo %", "21"),
-    money("09", "Régimen general 21 % · cuota", domestic),
-    money("10", "Adquisiciones intracomunitarias de bienes y servicios · base", sumOf(rows, "baseMinor", ["eu_services"])),
+    money("09", "Régimen general 21 % · cuota", byBox("09", "outputMinor")),
+    money("10", "Adquisiciones intracomunitarias de bienes y servicios · base", sumOf(vat303, "baseMinor", ["eu_services"])),
     money("11", "Adquisiciones intracomunitarias de bienes y servicios · cuota", euOut),
-    money("12", "Otras operaciones con inversión del sujeto pasivo · base", sumOf(rows, "baseMinor", ["isp"])),
+    money("12", "Otras operaciones con inversión del sujeto pasivo · base", sumOf(vat303, "baseMinor", ["isp"])),
     money("13", "Otras operaciones con inversión del sujeto pasivo · cuota", ispOut),
     money("27", "Total cuota devengada", domestic + euOut + ispOut),
-    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", sumOf(rows, "baseMinor", ["es_vat", "isp"])),
+    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", sumOf(vat303, "baseMinor", ["es_vat", "isp"])),
     money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interiorDeductible),
-    money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(rows, "baseMinor", ["eu_services"])),
+    money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(vat303, "baseMinor", ["eu_services"])),
     money("37", "Adquisiciones intracomunitarias de bienes y servicios corrientes · cuota", euDeductible),
     money("45", "Total a deducir", interiorDeductible + euDeductible),
     money("46", "Resultado régimen general", general),
-    money("59", "Entregas intracomunitarias de bienes y servicios", sumOf(rows, "baseMinor", ["eu_b2b"])),
-    money("120", "Operaciones no sujetas por reglas de localización", sumOf(rows, "baseMinor", ["non_eu"])),
+    money("59", "Entregas intracomunitarias de bienes y servicios", sumOf(vat303, "baseMinor", ["eu_b2b"])),
+    money("120", "Operaciones no sujetas por reglas de localización", sumOf(vat303, "baseMinor", ["non_eu"])),
     money("64", "Suma de resultados", general),
     text("65", "% atribuible a la Administración del Estado", "100"),
     money("66", "Atribuible a la Administración del Estado", general),
@@ -285,7 +323,7 @@ export function vatQuarter(input: Input): VatQuarterView {
     dueOn = null;
   }
   return {
-    year, quarter, from: period.from, through: period.through, dueOn, rows, boxes, form349: form349Of(rows),
+    year, quarter, from: period.from, through: period.through, dueOn, rows, boxes, form349: form349Of(rows.filter(row => row.form !== "303")),
     carry: { inMinor: carry.inMinor.toString(), note: carry.note }, resultMinor: general === null ? null : (general - applied).toString(),
     complete: !unclassified && !hinted && !bySupplier && !missingVat && !unknownClients && !foreign && !stateless && carry.known && general !== null, unclassified, issues, assumptions: vatAssumptions,
     review: "needs_review", residence: { country: residence.country, source: residence.source },

@@ -56,6 +56,8 @@ export type JiraConnection = z.infer<typeof jiraConnection>;
 const contract = z.strictObject({
   kind: z.literal("contract"), id, clientId: id, reference: label,
   paymentTermDays: z.int().min(0).max(365).optional(),
+  /** The client's IRPF retention on the fees (tax audit 24): 15 % or 7 %; absent — not set, no retention. */
+  irpfRetention: z.enum(["15", "7"]).optional(),
   importedArchive: id.optional(),
   conversion: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("none") }),

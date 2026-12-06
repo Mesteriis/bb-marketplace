@@ -40,6 +40,9 @@ import { agentToolSelection } from "./src/adapters/bb/composition/agent-tools.ts
 import { radarCalculations } from "./src/adapters/bb/radar/calculations.ts";
 import { openRadar } from "./src/adapters/bb/composition/radar.ts";
 import { openFamilyStore } from "./src/adapters/bb/irpf/family.ts";
+import { openSettlements } from "./src/adapters/bb/composition/settlements.ts";
+import { clientBalances, type ClientBalance } from "./src/adapters/bb/settlements/receivables.ts";
+import { settlementWarning } from "./src/adapters/bb/settlements/pending.ts";
 
 import { ledgerConfig } from "./src/adapters/bb/composition/config.ts";
 import { guardJira, ledgerTimeZone, resolveLedgerTarget } from "./src/adapters/bb/composition/time.ts";
@@ -104,7 +107,7 @@ export default function plugin(bb: BbPluginApi) {
       recordTwins: (account, twins, incoming) => zenmoney.ledger.recordTwins(account, twins as ReturnType<typeof zenmoney.ledger.twins>, incoming) });
   const expenses = openExpenseStore(storage);
   const archive = createTaxArchiveStore(db);
-  const billing = issuedBilling(openBillingStore(db), registry, actor, config);
+  const billing = issuedBilling(openBillingStore(db), registry, actor, config, db);
 
   const timeZone = ledgerTimeZone(registry, actor);
   const resolveTarget = registryAvailable ? resolveLedgerTarget(registry, actor) : () => [];
@@ -195,6 +198,7 @@ export default function plugin(bb: BbPluginApi) {
     }
   }
   const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
+  const settlements = openSettlements(owner.scoped("archive"), { db, accounting, resolveActor: requireArchive, warn: message => bb.log.warn(message) });
   const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
     archive: config.archive, resolveActor: requireTime, registry,
@@ -215,6 +219,7 @@ export default function plugin(bb: BbPluginApi) {
       const input = { view: "month", anchor: `${month}-01` };
       return timeSchemas["time.calendar"].output.parse(await owner.invoke("time.calendar", input, signal));
     },
+    afterAttach: settlements.post,
   });
   owner.scoped("time").rpc.register(defineRpcContract({
     "billing.manualRequirement": { input: billingSelection, output: manualRequirement },
@@ -283,7 +288,7 @@ export default function plugin(bb: BbPluginApi) {
   registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"),
     async record => archiveSettled?.(record));
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
-  registerBank(owner.scoped("archive"), bank, requireArchive);
+  registerBank(owner.scoped("archive"), bank, requireArchive, settlements.post);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
   registerPayroll(owner.scoped("archive"), payroll, requireArchive);
   // The owner's accounts: every settlement or statement key of earlier versions becomes an account on start.
@@ -337,7 +342,9 @@ export default function plugin(bb: BbPluginApi) {
   // Quarters and years filed before this version: fixed with what the data says at this start, before any new filing.
   const filedMigration = (async () => {
     await irpf.freezeFiled("migration");
-    await spainTax.freezeFiled("migration");
+    // 303 and 349: a quarter is filed by the filing the owner records (review 3 of the K1 audit); quarters fixed before
+    // keep their record. A declaration in the archive without either gets its provisional list (review 4).
+    await spainTax.provisionalFilings();
     // Years closed before: their estimate fixed from the inputs fixed at this start.
     await irpf.fixClosedViews(actor);
   })().catch(error => bb.log.warn(`Поданные кварталы не зафиксированы при запуске: ${error instanceof Error ? error.name : "ошибка"}.`));
@@ -345,7 +352,8 @@ export default function plugin(bb: BbPluginApi) {
     await filedMigration;
     if (record.kind !== "declaration") return;
     if (record.model === "130") await irpf.freezeFiled("declaration");
-    if (record.model === "303") await spainTax.freezeFiled("declaration");
+    // A 303 or 349 entering the archive protects its quarter until the owner records the filing (review 4 of the K1 audit).
+    if (record.model === "303" || record.model === "349") await spainTax.provisionalFilings();
     if (record.model === "100") await irpf.fixClosedViews(actor);
   };
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
@@ -354,7 +362,7 @@ export default function plugin(bb: BbPluginApi) {
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor }, requireArchive);
   registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
-    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow, billing: openBillingStore(db) }, requireArchive);
+    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token),
@@ -397,6 +405,11 @@ export default function plugin(bb: BbPluginApi) {
     "workspace.registry": { input: z.strictObject({}), output: z.json() },
   }), {
     "workspace.registry"() {
+      // K1: what each client owes by the settlements register, and the warning while it waits for a correction.
+      const receivablesOfRegistry = (): { receivables: ClientBalance[]; receivablesWarning?: string } => {
+        const warning = settlementWarning(db);
+        return { receivables: clientBalances(db), ...warning ? { receivablesWarning: warning } : {} };
+      };
       const records = (kind: "business" | "client" | "contract" | "project") => {
         let after: number | undefined;
         const items = [];
@@ -408,7 +421,9 @@ export default function plugin(bb: BbPluginApi) {
         return items;
       };
       return { timeZone, businesses: records("business"), clients: records("client"), contracts: records("contract"), projects: records("project"),
-        archive: config.archive };
+        archive: config.archive,
+        // K1: what each client owes by the settlements register; only with the archive right.
+        ...permitted("archive") ? receivablesOfRegistry() : {} };
     },
   });
   owner.scoped("archive").rpc.register(defineRpcContract({
@@ -447,7 +462,7 @@ export default function plugin(bb: BbPluginApi) {
           : row.taxpayerId === taxpayer && Boolean(accounting.taxSelection(row.taxpayerId, selection?.clientId)))
           .map(row => ({ taxpayerId: row.taxpayerId, on: row.through })),
         settlement: current ?? null,
-        insights: current ? workspace.confirmedInsights(current, invoiceArchive, config.archive, invoices, bank.balance) : [],
+        insights: current ? workspace.confirmedInsights(current, invoiceArchive, config.archive) : [],
       };
     },
   });
@@ -476,6 +491,8 @@ export default function plugin(bb: BbPluginApi) {
       };
       return overviewOf({
         db, timeZone, permitted, compensationDue: clientId => expenseMarks.due(clientId),
+        receivable: binding => clientBalances(db, binding).map(({ currency, minor, advanceMinor }) => ({ currency, minor, advanceMinor })),
+        receivableWarning: () => settlementWarning(db),
         settlement(clientId, contractId) {
           const owned = accounting.contract(contractId);
           return owned?.clientId === clientId ? accounting.current({ clientId, contractId }) ?? null : null;
@@ -483,8 +500,7 @@ export default function plugin(bb: BbPluginApi) {
         received(binding) {
           if (binding.contour === "employment") return payrollRead()?.received ?? new Map();
           const selection = { clientId: binding.clientId, contractId: binding.contractId };
-          const { invoices } = bank.invoiceCatalog(selection);
-          const [insight] = workspace.confirmedInsights(binding, accounting.invoiceArchive(selection), config.archive, invoices, bank.balance);
+          const [insight] = workspace.confirmedInsights(binding, accounting.invoiceArchive(selection), config.archive);
           return new Map((insight?.periods ?? []).map(row => [row.id, BigInt(row.receivedMinor ?? "0")]));
         },
         unmatched: (account, binding) => binding.contour === "employment" ? []
@@ -532,7 +548,11 @@ export default function plugin(bb: BbPluginApi) {
   }), {
     "import.source": () => importAction(() => importSource(directory, config.archive)),
     "import.preview": ({ mapping }) => importAction(() => importer.preview(mapping)),
-    "import.apply": ({ confirmation, mapping }) => importAction(() => importer.apply(confirmation, mapping)),
+    "import.apply": ({ confirmation, mapping }) => importAction(() => {
+      const applied = importer.apply(confirmation, mapping);
+      settlements.post();
+      return applied;
+    }),
     "import.journal": () => importAction(importer.journal),
   });
 }

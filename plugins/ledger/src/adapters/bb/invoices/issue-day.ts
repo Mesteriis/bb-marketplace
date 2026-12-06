@@ -1,0 +1,42 @@
+// The date of an invoice's issue, one check for both ways of issuing (the new issue and the earlier `billing.attach`,
+// tech audit 15): not after today in Ledger's time zone; not in a quarter whose 303 or 349 is filed (a filed period is
+// never recomputed); not before the last invoice the series numbered in that year (numbers and dates in one order).
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
+import { SettlementError } from "../../../core/settlements/payment.ts";
+import { archiveDeclarations } from "../cashflow/source.ts";
+import type { ImportDatabase } from "../import.ts";
+import { openInvoiceSeries } from "./series.ts";
+
+const dayText = (day: string) => day.split("-").reverse().join(".");
+const quarterEnd = (year: number, quarter: number) => new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+export function requireIssueDay(db: ImportDatabase, contractId: string, issuedOn: string, now: string) {
+  const today = ledgerDay(now);
+  if (issuedOn > today) throw new SettlementError("invalid", `Дата выпуска позже сегодняшней (${dayText(today)}).`);
+  const year = Number(issuedOn.slice(0, 4));
+  const quarter = Math.floor((Number(issuedOn.slice(5, 7)) - 1) / 3) + 1;
+  const filed = [...new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.year === year && row.quarter === quarter)
+    .map(row => row.model))].sort();
+  if (filed.length) {
+    throw new SettlementError("invalid", `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} подан (${filed.join(" и ")}): счёт выпускается датой `
+      + `открытого периода — не раньше ${dayText(nextDay(quarterEnd(year, quarter)))}.`);
+  }
+  const last = openInvoiceSeries(db, () => now).lastIssuedOn(contractId, year);
+  if (last && issuedOn < last) {
+    throw new SettlementError("invalid", `Дата выпуска раньше последнего счёта серии за этот год (${dayText(last)}): номера и даты идут в одном порядке.`);
+  }
+}
+
+/** The operation's date (tax audit 20) is never in a quarter whose 303 or 349 is filed: Ledger does not recompute a filed period. */
+export function requireOperationDay(db: ImportDatabase, operationOn: string | null | undefined) {
+  if (!operationOn) return;
+  const year = Number(operationOn.slice(0, 4));
+  const quarter = Math.floor((Number(operationOn.slice(5, 7)) - 1) / 3) + 1;
+  const filed = [...new Set(archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.year === year && row.quarter === quarter)
+    .map(row => row.model))].sort();
+  if (filed.length) {
+    throw new SettlementError("invalid", `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} подан (${filed.join(" и ")}): дата операции `
+      + `${dayText(operationOn)} в поданном периоде — счёт за неё оформляется исправлением поданной декларации, Ledger его не выпускает.`);
+  }
+}

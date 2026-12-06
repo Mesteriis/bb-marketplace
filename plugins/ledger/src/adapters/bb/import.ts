@@ -1,5 +1,7 @@
 import { invoiceAction, summarize, worklogAction } from "../../core/import-plan.ts";
 import type { Action, Invoice, Worklog } from "../../core/import-plan.ts";
+import { fixMissingParties } from "./invoices/parties.ts";
+import { ledgerDay } from "../../core/settlements/ledger-day.ts";
 import { ImportError, type MacTowerMapping, loadMacTowerSnapshot, sha256 } from "./mactower-snapshot.ts";
 
 type Binding = string | number | null | Uint8Array;
@@ -195,6 +197,8 @@ export function createImporter(db: ImportDatabase, directory: string) {
           throw new ImportError("Сохранённые списания не прошли сверку. Партия отменена.");
         }
       }
+      // Carried-over invoices of a contract's archive keep the client's parties as of the import (review of the K1 audit, 2).
+      fixMissingParties(db, ledgerDay(), "import");
       saveReceipt.run(token, new Date().toISOString(), JSON.stringify({ ...summary, appliedMapping: fingerprint }));
       return summary;
     }),

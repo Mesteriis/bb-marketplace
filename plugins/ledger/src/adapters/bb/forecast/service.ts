@@ -19,6 +19,8 @@ export type ForecastDeps = {
   accounts: { views(): AccountView[]; balances(): StoredBalance[] };
   taxes?: ((month: string) => Promise<BudgetTaxes>) & { ready?(month: string): Promise<BudgetTaxes> | null };
   invoices(): ExpectedReceipt[];
+  /** «Взаиморасчёты не сверены…» while the register waits for the owner's correction. */
+  settlementWarning?(): string | null;
   payslips(): PayslipFigure[];
 };
 
@@ -96,6 +98,8 @@ export function createForecast(deps: ForecastDeps) {
         return { base: forecastRegion(input), scenario: touched ? forecastRegion(input, scenario) : null };
       };
       const notes = [...data.notes];
+      const unsettled = deps.settlementWarning?.();
+      if (unsettled) notes.push(unsettled);
       for (const region of regions) {
         if (!data.money[region].lines.some(line => line.currency === mainCurrency[region] && line.minor !== null)) {
           notes.push(`${region === "ES" ? "Испания" : "Россия"}: нет данных об остатках — остатки месяцев не считаются.`);

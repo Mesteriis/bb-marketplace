@@ -1,4 +1,5 @@
 import { issuedInvoiceSource, reconciliationInvoiceKey } from "../../../core/reconciliation/invoice.ts";
+import { legacyTerms } from "../../../core/settlements/contract.ts";
 import { nonInvoiceReceipt } from "../../../core/reconciliation/non-invoice.ts";
 import { settlementForContract } from "../../../core/registry/model.ts";
 import { z } from "zod";
@@ -56,6 +57,12 @@ export function verifyConfirmedPayments(db: ImportDatabase) {
   const hasSettlement = settlementHistory(db);
   const hasAutonomo = settlementHistory(db, true);
   const zeroPayment = { netMinor: "0", feeMinor: "0" };
+  const terms = new Map(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_legacy_payment_terms'").get()
+    ? db.prepare("SELECT account, id, body FROM main.ledger_legacy_payment_terms").all().map(row => {
+      const parsed = legacyTerms.safeParse(parseJson(row.body));
+      requireIntegrity(parsed.success);
+      return [`${String(row.account)}\u0000${String(row.id)}`, parsed.data] as const;
+    }) : []);
   const rows = db.prepare(`SELECT p.*, o.date, o.minor AS bank_minor, o.currency AS bank_currency, o.description
     FROM main.ledger_bank_payments p
     LEFT JOIN main.ledger_bank_operations o ON o.account=p.account AND o.id=p.id
@@ -71,7 +78,10 @@ export function verifyConfirmedPayments(db: ImportDatabase) {
       invoice.archive === row.archive && invoice.year === row.year && invoice.number === row.number &&
       payment.netMinor === row.net_minor && payment.netMinor === operation.minor && BigInt(payment.netMinor) > 0n &&
       payment.feeMinor === row.fee_minor && token === row.token &&
-      balance.currency === original.currency && balance.currency === operation.currency && balance.totalMinor === original.minor);
+      balance.currency === original.currency && balance.currency === operation.currency);
+    const split = terms.get(`${String(row.account)}\u0000${String(row.id)}`);
+    // After K1 the amount is the register's: the calculation's total and, for a Spanish client, its IVA.
+    requireIntegrity(split ? BigInt(balance.totalMinor) >= BigInt(original.minor) : balance.totalMinor === original.minor);
     if (issued) {
       requireIntegrity(selection && issued.contractId === selection.contractId &&
         hasAutonomo.get(selection.clientId, selection.contractId, operation.account, operation.currency));
@@ -80,15 +90,25 @@ export function verifyConfirmedPayments(db: ImportDatabase) {
       requireIntegrity(Boolean(hasSettlement.get(selection.clientId, selection.contractId, operation.account, operation.currency)));
     }
     const invoiceKey = JSON.stringify([invoice.archive, invoice.year, invoice.number]);
-    const previous = paidByInvoice.get(invoiceKey) ?? zeroPayment;
-    const expected = paymentFor(operation, { currency: balance.currency, minor: balance.totalMinor }, [previous], payment.feeMinor);
-    requireIntegrity(JSON.stringify(balance) === JSON.stringify(expected.balance));
+    if (split) {
+      // Linked after K1: the rest came from the settlements register and the receipt above it became an advance.
+      const covered = BigInt(payment.netMinor) + BigInt(payment.feeMinor);
+      const remaining = BigInt(split.restBeforeMinor) - BigInt(split.allocatedMinor);
+      requireIntegrity(BigInt(split.allocatedMinor) <= BigInt(split.restBeforeMinor) && BigInt(payment.feeMinor) <= BigInt(split.allocatedMinor)
+        && BigInt(split.advanceMinor) === covered - BigInt(split.allocatedMinor) && balance.remainingMinor === remaining.toString()
+        && balance.paidMinor === (BigInt(balance.totalMinor) - remaining).toString());
+      paidByInvoice.set(invoiceKey, balance);
+    } else {
+      const previous = paidByInvoice.get(invoiceKey) ?? zeroPayment;
+      const expected = paymentFor(operation, { currency: balance.currency, minor: balance.totalMinor }, [previous], payment.feeMinor);
+      requireIntegrity(JSON.stringify(balance) === JSON.stringify(expected.balance));
+      paidByInvoice.set(invoiceKey, expected.balance);
+    }
     requireIntegrity((reason === undefined || reason === paymentReason(payment, balance)) &&
       token === sha256(JSON.stringify(["ledger-bank-payment-v1", operation, invoice.archive, invoice.year, invoice.number,
         payment, balance, ...(selection ? [selection.clientId, selection.contractId] : []),
         ...(issued ? [issued] : []),
       ])));
-    paidByInvoice.set(invoiceKey, expected.balance);
   }
 }
 

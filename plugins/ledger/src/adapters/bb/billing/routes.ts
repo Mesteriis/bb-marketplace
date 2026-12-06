@@ -41,6 +41,8 @@ export type BillingDependencies = {
     Promise<{ complete: true } | { complete: false; reason: string | null }>;
   readRates?: (month: string, signal: AbortSignal) => Promise<BillingRatesResult>;
   now?: () => Date;
+  /** Runs after an issued invoice is attached: posts the settlements register. */
+  afterAttach?: () => void;
 };
 
 function refuse(code: BillingError["code"], message: string): never {
@@ -268,7 +270,9 @@ export function registerBillingRoutes(bb: BbPluginApi, deps: BillingDependencies
       const { contentBase64, ...metadata } = input;
       const original = decodeOriginal(contentBase64);
       if (original?.format !== "application/pdf") return refuse("invalid", "Требуется исходный файл PDF.");
-      return store.attach(metadata, original.bytes, actor.id, now().toISOString());
+      const attached = store.attach(metadata, original.bytes, actor.id, now().toISOString());
+      deps.afterAttach?.();
+      return attached;
     }),
     "billing.documents": (input, context) => run(input, context, () => {
       requireVersion(input);

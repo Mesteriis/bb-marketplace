@@ -3,8 +3,9 @@ import { issuanceChannel } from "../../../core/billing/calculation.ts";
 import { billingSchemas as schemas, type BillingKey } from "../../../core/billing/contracts.ts";
 import type { InvoiceKey } from "../../../core/reconciliation/invoice.ts";
 import { InvoiceYear, type InvoiceYearData } from "../../../ui/billing-archive/index.ts";
-import { invoiceKeyId, type Balance, type Outgoing } from "../../../ui/billing-archive/invoice-year.ts";
+import { invoiceKeyId, type Balance, type LedgerInvoice, type Outgoing } from "../../../ui/billing-archive/invoice-year.ts";
 import { bankRpcContract } from "../composition/bank-contract.ts";
+import { settlementSchemas } from "../../../core/settlements/contract.ts";
 import { LedgerClientError } from "../client/errors.ts";
 import { FinanceBoundary, downloadFinanceFile, useFinanceData } from "./resource.ts";
 import { mapLimited } from "./limited.ts";
@@ -95,7 +96,25 @@ function InvoiceYearData({ rpc, contract, showImported, year, onYear, issuedArch
         break;
       }
     }
-    return { outgoing, imported, balances, issuedArchive, problems };
+    // Invoices issued in Ledger (K1 audit): the same catalog as «Документы и взаиморасчёты»; without access, a note.
+    const ledger: LedgerInvoice[] = [];
+    if (contract) {
+      try {
+        const views = (await rpc("invoices.list", { clientId: contract.clientId, contractId: contract.id }, settlementSchemas["invoices.list"].output))
+          .filter(row => row.source === "manual" && row.state !== "draft" && row.issuedOn.startsWith(`${year}-`));
+        for (const view of views) {
+          const total = (BigInt(view.totalMinor) + (view.rectifications ?? []).reduce((sum, row) => sum + BigInt(row.amountMinor), 0n)).toString();
+          const rest = view.state === "void" ? null : (await rpc("invoices.get", { id: view.id }, settlementSchemas["invoices.get"].output)).restMinor;
+          ledger.push({ id: view.id, reference: view.reference ?? view.number, issuedOn: view.issuedOn, period: view.period, currency: view.currency,
+            months: view.lines.flatMap(line => line.calculation ? [line.calculation.month] : []), totalMinor: total,
+            state: rest === null ? "Аннулирован" : BigInt(rest ?? "0") <= 0n ? "Оплачен" : BigInt(rest ?? "0") < BigInt(total) ? "Оплачен частично" : "Выставлен" });
+        }
+      } catch {
+        rpc.assertCurrent();
+        problems.push("Счета, выпущенные в Ledger, недоступны: нужен доступ к «Документам и взаиморасчётам».");
+      }
+    }
+    return { outgoing, imported, balances, issuedArchive, problems, ledger };
   });
   return h(InvoiceYear, {
     access: "allowed", year, onYear, data, outgoingNote,
@@ -124,6 +143,11 @@ function InvoiceYearData({ rpc, contract, showImported, year, onYear, issuedArch
       requireSelection(file.sha256 === document.sha256);
       rpc.assertCurrent();
       downloadFinanceFile(document.name, file.contentBase64, "application/pdf");
+    },
+    async onOpenLedger(id) {
+      const file = await rpc("invoices.print", { id }, settlementSchemas["invoices.print"].output);
+      rpc.assertCurrent();
+      downloadFinanceFile(file.name, file.contentBase64, "application/pdf");
     },
     async onOpenImported({ archive, year: invoiceYear, number, sha256 }) {
       const file = await rpc("billing.importedFile", { archive, year: invoiceYear, number, ...contract ? { contractId: contract.id } : {} },

@@ -20,6 +20,15 @@ import { filedPeriodsDdl } from "../spain-tax/filed-periods.ts";
 import { journalFieldsDdl } from "../registry/journal-privacy.ts";
 import { taxLinksDdl } from "../taxes/links.ts";
 import { radarTablesDdl } from "../radar/schema.ts";
+import { invoiceTablesDdl } from "../invoices/schema.ts";
+import { settlementTablesDdl } from "../settlements/schema.ts";
+import { settlementLinked, settlementLinkedSql } from "../settlements/linked.ts";
+import { legacyInvoiceId, legacySplit, legacyStandingSql, legacyUnlinked, registerInvoice, writeLegacyTerms } from "../settlements/legacy.ts";
+import { postSettlements, requireReconciled, storedMoves } from "../settlements/register.ts";
+import { SettlementError } from "../../../core/settlements/payment.ts";
+import { randomUUID } from "node:crypto";
+import { openInvoiceDocuments } from "../invoices/documents.ts";
+import type { LegacyTerms } from "../../../core/settlements/contract.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -96,6 +105,8 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${goalTablesDdl}
     ${familyTablesDdl}
     ${radarTablesDdl}
+    ${invoiceTablesDdl}
+    ${settlementTablesDdl}
     ${closedYearsDdl}
     ${filedPeriodsDdl}
     ${journalFieldsDdl}
@@ -118,7 +129,8 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     SELECT operation.* FROM ledger_bank_operations AS operation
     LEFT JOIN ledger_bank_payments AS payment USING (account, id)
     LEFT JOIN ledger_bank_non_invoice AS non_invoice USING (account, id)
-    WHERE operation.account=? AND payment.id IS NULL AND non_invoice.id IS NULL
+    WHERE operation.account=? AND (payment.id IS NULL OR NOT ${legacyStandingSql(db, "payment")}) AND non_invoice.id IS NULL
+      AND NOT ${settlementLinkedSql("operation")}
       AND NOT EXISTS (SELECT 1 FROM ledger_account_transfers transfer WHERE transfer.state='confirmed'
         AND ((transfer.from_account=operation.account AND transfer.from_id=operation.id)
           OR (transfer.to_account=operation.account AND transfer.to_id=operation.id)))
@@ -228,25 +240,68 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     return { invoice: saved, payments };
   }
 
+  /** The invoice by the settlements register when it holds it: one rest for every path that pays it. */
+  function registered(invoice: InvoiceSource, invoiceKey: InvoiceKey) {
+    return registerInvoice(db, legacyInvoiceId(invoice.issued, invoiceKey));
+  }
+
+  function balanceOf(invoice: InvoiceSource, invoiceKey: InvoiceKey, payments: Payment[]) {
+    const state = registered(invoice, invoiceKey);
+    if (!state) return invoiceBalance(invoice, payments);
+    const rest = state.restMinor > 0n ? state.restMinor : 0n;
+    // The register's amount: with Spanish IVA it is the base and the IVA.
+    return { currency: invoice.currency, totalMinor: state.totalMinor.toString(), paidMinor: (state.totalMinor - rest).toString(),
+      netMinor: state.netMinor.toString(), feeMinor: state.feeMinor.toString(), remainingMinor: state.restMinor.toString() };
+  }
+
   function planPayment(key: OperationKey, invoiceKey: InvoiceKey, feeMinor: string, scope?: AccountingSelection) {
     const currency = accountCurrency(key.account, scope);
-    if (findPayment.get(key.account, key.id)) throw new ReconciliationError("Операция уже сверена.");
+    if (findPayment.get(key.account, key.id)) {
+      throw new ReconciliationError(legacyUnlinked(db, key.account, key.id)
+        ? "Поступление отвязано: свяжите его со счетами через распределение." : "Операция уже сверена.");
+    }
     if (findNonInvoice.get(key.account, key.id)) throw new ReconciliationError("Поступление уже учтено без счёта.");
+    if (settlementLinked(db, key.account, key.id)) throw new ReconciliationError("Поступление уже связано со счетами.");
     const saved = findOperation.get(key.account, key.id);
     if (!saved) throw new ReconciliationError("Банковская операция не найдена.");
     const operation = bankOperation(saved);
     checkCurrency([operation], currency);
     const { invoice, payments } = readInvoice(invoiceKey, scope, key.account, true);
-    const { payment, balance } = paymentFor(operation, invoice, payments, feeMinor);
+    const state = registered(invoice, invoiceKey);
+    let terms: LegacyTerms | undefined;
+    let payment: Payment;
+    let balance: ReturnType<typeof invoiceBalance>;
+    if (state) {
+      // The register's rest, whichever path paid: a receipt above it becomes the client's advance, a paid invoice takes none.
+      if (typeof feeMinor !== "string" || !/^(0|[1-9][0-9]{0,19})$/.test(feeMinor)) {
+        throw new ReconciliationError("Укажите сумму комиссии в минорных единицах.");
+      }
+      if (BigInt(operation.minor) <= 0n) throw new ReconciliationError("Со счётом можно сверить только поступление.");
+      if (operation.currency !== invoice.currency) throw new ReconciliationError("Валюта поступления отличается от валюты счёта.");
+      if (state.closed) throw new ReconciliationError("Счёт аннулирован или заменён: сверьте поступление с действующим счётом.");
+      if (state.restMinor <= 0n) {
+        throw new ReconciliationError("Счёт уже оплачен: свяжите поступление через распределение — оно станет авансом клиента.");
+      }
+      payment = { netMinor: operation.minor, feeMinor };
+      terms = legacySplit(state.invoiceId, state.restMinor, BigInt(operation.minor) + BigInt(feeMinor));
+      if (BigInt(feeMinor) > BigInt(terms.allocatedMinor)) throw new ReconciliationError("Комиссия больше суммы, которую берёт счёт.");
+      const remaining = state.restMinor - BigInt(terms.allocatedMinor);
+      balance = { currency: invoice.currency, totalMinor: state.totalMinor.toString(), paidMinor: (state.totalMinor - remaining).toString(),
+        netMinor: (state.netMinor + BigInt(terms.allocatedMinor) - BigInt(feeMinor)).toString(),
+        feeMinor: (state.feeMinor + BigInt(feeMinor)).toString(), remainingMinor: remaining.toString() };
+    } else {
+      ({ payment, balance } = paymentFor(operation, invoice, payments, feeMinor));
+    }
     const { archive, year, number } = invoiceKey;
     const token = sha256(JSON.stringify(["ledger-bank-payment-v1", operation, archive, year, number, payment, balance,
       ...(scope ? [scope.clientId, scope.contractId] : []),
       ...(invoice.issued ? [invoice.issued] : []),
     ]));
-    return { operation, invoice: { archive, year, number }, payment, balance, token,
+    const receipt = { operation, invoice: { archive, year, number }, payment, balance, token,
       ...(scope ? { selection: scope } : {}),
       ...(invoice.issued ? { issued: invoice.issued } : {}),
     };
+    return { receipt, terms };
   }
 
   return {
@@ -308,7 +363,9 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
           throw new ReconciliationError("Учесть без счёта можно только банковское поступление.");
         }
         checkCurrency([bankOperation(saved)], currency);
-        if (findPayment.get(key.account, key.id)) throw new ReconciliationError("Операция уже сопоставлена со счётом.");
+        if (findPayment.get(key.account, key.id) || settlementLinked(db, key.account, key.id)) {
+          throw new ReconciliationError("Операция уже сопоставлена со счётом.");
+        }
         const previous = findNonInvoice.get(key.account, key.id);
         if (previous) {
           const receipt = nonInvoiceReceipt.parse(JSON.parse(String(previous.receipt)));
@@ -329,11 +386,11 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     balance(key: InvoiceKey, scope?: AccountingSelection) {
       return inTransaction("BEGIN", () => {
         const { invoice, payments } = readInvoice(key, scope);
-        return invoiceBalance(invoice, payments);
+        return balanceOf(invoice, key, payments);
       });
     },
     propose(key: OperationKey, invoice: InvoiceKey, feeMinor: string, scope?: AccountingSelection) {
-      return inTransaction("BEGIN", () => planPayment(key, invoice, feeMinor, scope));
+      return inTransaction("BEGIN", () => planPayment(key, invoice, feeMinor, scope).receipt);
     },
     confirm(key: OperationKey, invoice: InvoiceKey, feeMinor: string, token: string, reason?: ReconciliationReason, scope?: AccountingSelection) {
       return inTransaction("BEGIN IMMEDIATE", () => {
@@ -344,7 +401,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
             || prior.number !== invoice.number || prior.fee_minor !== feeMinor) {
             throw new ReconciliationError("Операция уже сверена.");
           }
-          const receipt = JSON.parse(prior.receipt as string) as ReturnType<typeof planPayment> & { reason?: ReconciliationReason };
+          const receipt = JSON.parse(prior.receipt as string) as ReturnType<typeof planPayment>["receipt"] & { reason?: ReconciliationReason };
           readInvoice(invoice, scope, key.account, false, receipt);
           checkCurrency([receipt.operation], currency);
           const savedReason = receipt.reason === undefined ? paymentReason(receipt.payment, receipt.balance) : receipt.reason;
@@ -353,7 +410,16 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
           }
           return { ...receipt, reason: savedReason };
         }
-        const proposal = planPayment(key, invoice, feeMinor, scope);
+        // The one guard of the register (settlements/register.ts) when the link names its client and contract.
+        if (scope?.clientId && scope.contractId) {
+          try {
+            requireReconciled(db, { clientId: scope.clientId, contractId: scope.contractId }, new Date().toISOString());
+          } catch (error) {
+            if (error instanceof SettlementError) throw new ReconciliationError(error.message);
+            throw error;
+          }
+        }
+        const { receipt: proposal, terms } = planPayment(key, invoice, feeMinor, scope);
         if (proposal.token !== token) throw new ReconciliationError("Предложение сверки устарело.");
         const expected = paymentReason(proposal.payment, proposal.balance);
         if (reason !== undefined && reason !== expected) {
@@ -362,6 +428,16 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
         const receipt = { ...proposal, reason: expected };
         storePayment.run(key.account, key.id, invoice.archive, invoice.year, invoice.number,
           proposal.payment.netMinor, feeMinor, token, JSON.stringify(receipt));
+        if (terms) {
+          writeLegacyTerms(db, key.account, key.id, terms);
+          postSettlements(db, new Date().toISOString());
+        }
+        // K1c: the link's receipt at its invoice when the invoice has a series number; the register is posted first only
+        // when a receipt is due, so the rest after the payment counts it.
+        openInvoiceDocuments(db, () => new Date().toISOString()).legacyReceipts({ id: "ledger" }, () => {
+          postSettlements(db, new Date().toISOString());
+          return storedMoves(db);
+        }, randomUUID);
         return receipt;
       });
     },

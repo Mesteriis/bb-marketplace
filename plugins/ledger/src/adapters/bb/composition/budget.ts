@@ -17,17 +17,15 @@ import type { Subscriptions } from "../subscriptions/service.ts";
 import { registerForecast } from "../forecast/rpc.ts";
 import { createForecast } from "../forecast/service.ts";
 import { expectedInvoices, payslipFigures } from "../forecast/sources.ts";
+import { settlementWarning } from "../settlements/pending.ts";
 import { registerGoals } from "../goals/rpc.ts";
 import { createGoals } from "../goals/service.ts";
 import { openGoalStore } from "../goals/store.ts";
-import type { openBillingStore } from "../billing/store.ts";
 
 export function registerBudgetRpc(bb: BbPluginApi, deps: {
   db: ImportDatabase; today(): string; accounts: AccountStore; personal: Personal; subscriptions: Subscriptions;
   tax: BudgetTaxDeps["tax"]; vatLine?: BudgetTaxDeps["vatLine"]; vatQuarters?: BudgetTaxDeps["vatQuarters"]; targetExtras?: BudgetTaxDeps["targetExtras"]; annual?: BudgetTaxDeps["annual"];
   cashflow?: BudgetTaxDeps["cashflow"];
-  /** Issued invoices for the forecast's expected receipts; without it Spain's receipts are the average. */
-  billing?: Pick<ReturnType<typeof openBillingStore>, "version">;
 }, resolveActor: () => Actor) {
   const cash = openCash({ db: deps.db, accounts: deps.accounts, personal: deps.personal });
   const taxDeps = { db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
@@ -54,9 +52,9 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   const goals = createGoals({ db: deps.db, store: openGoalStore(deps.db), today: deps.today, accounts: deps.accounts,
     cushionBase: () => budget.cushionBase() });
   registerGoals(bb, goals, resolveActor);
-  const billing = deps.billing;
   const forecast = createForecast({ today: deps.today, budget, goals, accounts: deps.accounts, taxes,
-    invoices: () => billing ? expectedInvoices(deps.db, billing, deps.today()) : [], payslips: () => payslipFigures(deps.db) });
+    invoices: () => expectedInvoices(deps.db, deps.today()), payslips: () => payslipFigures(deps.db),
+    settlementWarning: () => settlementWarning(deps.db) });
   registerForecast(bb, forecast, resolveActor);
   return { budget, cash, goals, forecast };
 }

@@ -1,5 +1,7 @@
 // Transfers between the owner's accounts: suggested pairs, and the owner's confirmed or rejected decisions.
 import { AccountError } from "../../../core/accounts/model.ts";
+import { settlementLinkedKeys } from "../settlements/linked.ts";
+import { legacyStandingSql } from "../settlements/legacy.ts";
 import { operationRef, pairRef, suggestTransfers, type TransferSuggestion } from "../../../core/accounts/transfers.ts";
 import type { BankOperation, OperationKey } from "../../../core/reconciliation/csv.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -19,7 +21,7 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   // Operations of owner accounts not yet explained otherwise: not an invoice payment, not accounted, not payroll. A cash
   // wallet's operations are linked only through its own ATM suggestions: its spread spending would pair with anything.
   const open = db.prepare(`SELECT o.* FROM ledger_bank_operations o JOIN ${ownerAccountsTable} a ON a.id=o.account
-    WHERE json_extract(a.body, '$.kind')<>'cash' AND NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id)
+    WHERE json_extract(a.body, '$.kind')<>'cash' AND NOT EXISTS (SELECT 1 FROM ledger_bank_payments p WHERE p.account=o.account AND p.id=o.id AND ${legacyStandingSql(db, "p")})
       AND NOT EXISTS (SELECT 1 FROM ledger_bank_non_invoice n WHERE n.account=o.account AND n.id=o.id)
       AND NOT EXISTS (SELECT 1 FROM ledger_payroll_marks m WHERE m.account=o.account AND m.id=o.id)
     ORDER BY o.date, o.account, o.id`);
@@ -38,7 +40,8 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
     const all = decided();
     const taken = new Set(all.filter(row => row.state === "confirmed").flatMap(row => [operationRef(row.from), operationRef(row.to)]));
     const rejected = new Set(all.filter(row => row.state === "rejected").map(row => pairRef(row.from, row.to)));
-    const operations = open.all().map(operationOf);
+    const linked = settlementLinkedKeys(db);
+    const operations = open.all().map(operationOf).filter(row => !linked.has(`${row.account}\u0000${row.id}`));
     const byRef = new Map(operations.map(row => [operationRef(row), row]));
     const known: TransferSuggestion[] = [];
     for (const { from, to } of proposed()) {
@@ -68,7 +71,8 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
           || (from.account === to.account && debit.currency === credit.currency)) {
           throw new AccountError("invalid", "Связь — это списание и поступление: на другой счёт или в другой валюте (обмен).");
         }
-        const free = new Set(open.all().map(row => operationRef(operationOf(row))));
+        const linked = settlementLinkedKeys(db);
+        const free = new Set(open.all().map(operationOf).filter(row => !linked.has(`${row.account}\u0000${row.id}`)).map(operationRef));
         const taken = new Set(decided().filter(row => row.state === "confirmed")
           .flatMap(row => [operationRef(row.from), operationRef(row.to)]));
         if ([from, to].some(key => !free.has(operationRef(key)) || taken.has(operationRef(key)))) {

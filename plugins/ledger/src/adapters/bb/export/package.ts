@@ -65,6 +65,7 @@ export function buildQuarterPackage(request: QuarterRequest, data: ReturnType<ty
     const original = addDocuments("income", row.id, row.originals);
     if (!original) questions.push([row.id, "Falta el original de la factura emitida."]);
     if (!row.tax) questions.push([row.id, "Confirmar la valoración fiscal de la factura."]);
+    if (row.note) questions.push([row.id, row.note]);
     return [row.id, row.number, row.client, row.documentOn, row.operationOn, row.currency, integer(row.minor),
       nullableInteger(row.taxableBaseMinor), nullableInteger(row.vatMinor), ...taxCells(row.tax), ...exchangeCells(row.contractRate), original];
   });

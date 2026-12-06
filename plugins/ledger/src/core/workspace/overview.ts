@@ -28,7 +28,9 @@ export const overviewSummary = z.strictObject({
    */
   general: z.strictObject({ minor, included: z.boolean(), among: z.literal("businesses").optional() }).nullable(),
   /** Closed months without an issued invoice, up to the chosen month. */
-  invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive() })),
+  invoicesToIssue: z.array(z.strictObject({ month, version: z.int().positive(),
+    /** A Ledger draft already holds the month's calculation (K1c): «черновик счёта есть». */
+    draft: z.literal(true).optional() })),
   /** The month's open checks other than time and meetings (those have their own rows), e.g. «Проверить чек». */
   checks: z.array(z.strictObject({ id: z.enum(["expenses", "bank"]), title: z.string() })),
   /**
@@ -36,6 +38,13 @@ export const overviewSummary = z.strictObject({
    * currencies); null without the expenses right.
    */
   compensation: z.strictObject({ client: z.string(), due: z.array(z.strictObject({ currency: z.string(), minor })) }).nullable().optional(),
+  /**
+   * What the client owes on this contract by the settlements register (K1), per currency; a negative rest is an
+   * advance. Absent without the archive right.
+   */
+  receivable: z.array(z.strictObject({ currency: z.string(), minor: z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u), advanceMinor: minor })).optional(),
+  /** «Взаиморасчёты не сверены…»: the receivable above is the posted register's, a correction waits for the owner. */
+  receivableWarning: z.string().optional(),
   /** Parts that could not be read: they are empty above, and the screen says so where they would be. */
   problems: z.array(z.strictObject({ part: z.enum(["money", "bank", "close", "meetings", "checks"]), message: z.string() })),
   /** An employment contract's payroll reconciliation: what waits for the owner. Absent for autónomo. */

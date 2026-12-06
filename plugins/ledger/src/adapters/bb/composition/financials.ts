@@ -7,9 +7,17 @@ import type { openBillingStore } from "../billing/store.ts";
 import { QuarterExportError, type createQuarterExport } from "../export/service.ts";
 import type { createRegistryStore } from "../registry/store.ts";
 import type { ledgerConfig } from "./config.ts";
+import type { ImportDatabase } from "../import.ts";
+import { readInvoiceCatalog } from "../invoices/catalog.ts";
+import { invoiceOriginals } from "../invoices/originals.ts";
+import { openInvoicePrints } from "../invoices/prints.ts";
+import { manualTaxRows } from "../spain-tax/manual-sales.ts";
+import { filings, listsOf, placeSales } from "../spain-tax/placed-sales.ts";
+/** Invoice numbers in their natural order (2 before 10); one collator, not one per comparison. */
+const byNumber = new Intl.Collator("ru", { numeric: true }).compare;
 
 export function issuedBilling(store: ReturnType<typeof openBillingStore>, registry: ReturnType<typeof createRegistryStore>,
-  owner: Actor, config: ReturnType<typeof ledgerConfig>): BillingExportPort {
+  owner: Actor, config: ReturnType<typeof ledgerConfig>, db?: ImportDatabase): BillingExportPort {
   const quarterContractId = config.contractId;
   return {
     readExpected({ projectId, from, until }) {
@@ -31,7 +39,10 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
         if (!invoice) throw new Error("Версия выпущенного счёта отсутствует.");
         invoice.originals.push({ id: `${key}:${revision}`, name, sha256, mediaType: "application/pdf", bytes });
       }
-      if (!invoices.size) return;
+      // K1c: Ledger documents of the contract in the window by the document's date — invoices, their rectifying
+      // invoices and voids (K1 audit: the same documents as 303/349), each with its kept PDF.
+      const ledger = db ? ledgerDocuments(db, quarterContractId, from, until) : [];
+      if (!invoices.size && !ledger.length) return;
       function nameFor(kind: "contract" | "client", key: string) {
         let after: number | undefined;
         do {
@@ -51,9 +62,99 @@ export function issuedBilling(store: ReturnType<typeof openBillingStore>, regist
         yield { id: key, projectId, number, client: client.name, documentOn: issuedOn, operationOn: issuedOn,
           ...calculationTotal(issued.calculation), taxableBaseMinor: null, vatMinor: null, tax: null, contractRate: null, originals };
       }
+      for (const document of ledger) yield { ...document, projectId, client: client.name };
+    },
+    /**
+     * The package against the IVA register before it is issued: the base of the contract's Ledger documents in the
+     * window equals what 303/349 place in that quarter; a difference is refused with the explanation.
+     */
+    check({ from, until }) {
+      if (!db) return null;
+      // The same rows 303/349 count, per document: the package and the register cannot place a document apart; what
+      // still differs is named with its document.
+      const documents = ledgerDocuments(db, quarterContractId, from, until);
+      const register = new Map<string, bigint>();
+      for (const row of taxRows(db)) {
+        if (row.contractId !== quarterContractId || row.sale.date < from || row.sale.date >= until) continue;
+        register.set(row.document, (register.get(row.document) ?? 0n) + BigInt(row.sale.minor));
+      }
+      for (const document of documents) {
+        const inPackage = BigInt(document.taxableBaseMinor ?? document.minor);
+        const inRegister = register.get(document.id) ?? 0n;
+        register.delete(document.id);
+        if (inPackage !== inRegister) {
+          return `Пакет расходится с налоговым регистром по документу ${document.number}: в пакете база ${money(inPackage.toString(), document.currency)}, `
+            + `в 303/349 квартала ${money(inRegister.toString(), document.currency)}.`;
+        }
+      }
+      const missing = [...register].find(([, minor]) => minor !== 0n);
+      return missing ? `В 303/349 квартала есть документ ${missing[0]}, которого нет в пакете (база ${missing[1].toString()}).` : null;
     },
   };
 }
+
+/**
+ * 303 rows of Ledger documents with their document, placed by the one rule 303 and 349 use (spain-tax/placed-sales.ts):
+ * the package of a quarter holds what its 303 holds.
+ */
+function taxRows(db: ImportDatabase) {
+  const lists = listsOf(filings(db));
+  return manualTaxRows(db, () => null).flatMap(row => placeSales([row], lists)
+    .filter(sale => sale.form !== "349").map(sale => ({ ...row, sale })));
+}
+
+/**
+ * The contract's Ledger documents of the quarter [from, until): issued invoices, rectifying invoices and numbered voids,
+ * each in the period 303/349 give it (review of the K1 audit, 1) — `operationOn` is that day, `documentOn` its own date.
+ */
+function ledgerDocuments(db: ImportDatabase, contractId: string, from: string, until: string) {
+  const prints = openInvoicePrints(db, () => new Date().toISOString());
+  const pdf = (id: string) => {
+    try {
+      const file = prints.ensure(id);
+      return [{ id: `${id}:print`, name: file.name, mediaType: "application/pdf", sha256: file.sha256, bytes: new Uint8Array(file.bytes) }];
+    } catch {
+      return [];
+    }
+  };
+  // Per document: the day of its 303 rows, the base and the quota they carry.
+  const placed = new Map<string, { day: string; base: bigint; quota: bigint }>();
+  for (const row of taxRows(db)) {
+    if (row.contractId !== contractId) continue;
+    const entry = placed.get(row.document) ?? { day: row.sale.date, base: 0n, quota: 0n };
+    entry.base += BigInt(row.sale.minor);
+    entry.quota += BigInt(row.sale.quotaMinor ?? "0");
+    placed.set(row.document, entry);
+  }
+  const inWindow = (day: string) => day >= from && day < until;
+  const rows = [];
+  for (const invoice of readInvoiceCatalog(db).invoices) {
+    if (invoice.source !== "manual" || invoice.state === "draft" || invoice.contractId !== contractId) continue;
+    // An invoice with no sale (suplidos only) still is a document of its operation's period.
+    const own = placed.get(invoice.id) ?? { day: invoice.operationOn ?? invoice.issuedOn, base: 0n, quota: 0n };
+    if (inWindow(own.day)) {
+      rows.push({ id: invoice.id, number: invoice.reference ?? invoice.number, documentOn: invoice.issuedOn, operationOn: own.day,
+        currency: invoice.currency, minor: invoice.totalMinor, taxableBaseMinor: own.base.toString(), vatMinor: own.quota.toString(), tax: null, contractRate: null,
+        originals: [...invoiceOriginals(db, invoice.id).map(file => ({ ...file, mediaType: "application/pdf" })), ...pdf(invoice.id)] });
+    }
+    const corrections = [...(invoice.rectifications ?? []).map(row => ({ id: row.id, reference: row.reference, on: row.on, amountMinor: row.amountMinor })),
+      ...invoice.voided?.reference && invoice.voided.amountMinor && !invoice.voided.byRectifications
+        ? [{ id: invoice.voided.id, reference: invoice.voided.reference, on: invoice.voided.on, amountMinor: invoice.voided.amountMinor }] : []];
+    for (const row of corrections) {
+      const part = placed.get(row.id) ?? { day: row.on, base: 0n, quota: 0n };
+      if (!inWindow(part.day)) continue;
+      rows.push({ id: row.id, number: row.reference, documentOn: row.on, operationOn: part.day, currency: invoice.currency, minor: row.amountMinor,
+        taxableBaseMinor: part.base.toString(), vatMinor: part.quota.toString(), tax: null, contractRate: null, originals: pdf(row.id) });
+    }
+  }
+  return rows.sort((a, b) => a.documentOn.localeCompare(b.documentOn) || byNumber(a.number, b.number));
+}
+
+const money = (minor: string, currency: string) => {
+  const negative = minor.startsWith("-");
+  const digits = (negative ? minor.slice(1) : minor).padStart(3, "0");
+  return `${negative ? "-" : ""}${digits.slice(0, -2)},${digits.slice(-2)} ${currency}`;
+};
 
 export function financials(config: ReturnType<typeof ledgerConfig>, billing: BillingExportPort): TaxFinancials {
   return {

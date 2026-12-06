@@ -5,13 +5,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openLedger } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
+import { civilDay } from "../../src/core/time/calendar.ts";
 
 test("доверенный BB: сеанс не кончается, перезапуск плагина переживается тихо, форма не теряется", { timeout: 120_000 }, async t => {
   const { post, rpc } = await setup(t);
   const control = { lost: false, down: 0 };
   const { page, errors, calls } = await openLedger(t, { post, rpc, trusted: true, control, time: new Date().toISOString(), clock: "install" });
-  // The browser's clock starts where the server's is: session ends are the server's times.
-  const today = new Date().toISOString().slice(0, 10);
+  // The browser's clock starts where the server's is: session ends are the server's times. The expense is dated in the
+  // month the screen opens on: app-shell/context-bar.tsx defaultMonth, the registry's accounting zone (Europe/Moscow
+  // when none is set) — a UTC date fails near a month's end (after 21:00 UTC on its last day).
+  const month = civilDay(new Date(), "Europe/Moscow").slice(0, 7);
+  const utc = new Date().toISOString().slice(0, 10);
+  const today = utc.startsWith(month) ? utc : `${month}-01`;
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   await nav.getByRole("button", { name: "Расходы и компенсации", exact: true }).click();
   await page.getByText(/^За .* расходов нет\.$/).waitFor();

@@ -1,4 +1,6 @@
-import { createElement as h, Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createElement as h, Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { settlementSchemas } from "../../../core/settlements/contract.ts";
+import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
 import { accountTitle } from "../../../ui/accounts/model.ts";
 import { WorkSelection } from "../../../ui/work/index.tsx";
@@ -104,6 +106,35 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     return response;
   }, [call, sessionIsCurrent]);
 
+  const clientBalances = useCallback(async (clientId: string, signal: AbortSignal) => {
+    const rows = settlementSchemas["settlements.balances"].output.parse(await employmentCall("settlements.balances", { clientId }, signal));
+    // Contracts together, per currency: the card shows the client, the contract's own rest is in «Счета».
+    const totals = new Map<string, { minor: bigint; advance: bigint }>();
+    for (const row of rows.filter(item => item.clientId === clientId)) {
+      const total = totals.get(row.currency) ?? { minor: 0n, advance: 0n };
+      totals.set(row.currency, { minor: total.minor + BigInt(row.minor), advance: total.advance + BigInt(row.advanceMinor) });
+    }
+    const { warning } = settlementSchemas["settlements.status"].output.parse(await employmentCall("settlements.status", {}, signal));
+    return { warning, balances: [...totals].map(([currency, total]) => ({ currency, minor: total.minor.toString(), advanceMinor: total.advance.toString() })) };
+  }, [employmentCall]);
+
+  // K1c: the contract's invoice series in its card.
+  const invoiceSeries = useMemo(() => ({
+    async read(contractId: string, signal: AbortSignal) {
+      const value = settlementSchemas["invoices.series"].output.parse(await employmentCall("invoices.series", { contractId }, signal));
+      return { code: value.code, lastBefore: value.lastBefore, fixed: value.fixed, start: value.start,
+        nextReference: value.next ? formatInvoiceNumber(value.next) : null };
+    },
+    async preview(contractId: string, change: { code: string; lastBefore: { year: number; n: number } | null }) {
+      return settlementSchemas["invoices.previewSeries"].output.parse(await call("invoices.previewSeries",
+        { contractId, code: change.code, ...change.lastBefore ? { lastBefore: change.lastBefore } : {} }));
+    },
+    async apply(contractId: string, change: { code: string; lastBefore: { year: number; n: number } | null }, token: string) {
+      settlementSchemas["invoices.setSeries"].output.parse(await call("invoices.setSeries",
+        { contractId, code: change.code, ...change.lastBefore ? { lastBefore: change.lastBefore } : {}, confirmation: token }));
+    },
+  }), [call, employmentCall]);
+
   let screen;
   if (isWorkSection(section)) {
     const registry = session.scopes.includes("registry");
@@ -122,6 +153,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       month: context.period?.id,
       employmentCall: registry ? employmentCall : undefined,
       accountChoices: canReadAccounts ? accountChoices : undefined,
+      clientBalances: canReadAccounts ? clientBalances : undefined,
+      invoiceSeries: canReadAccounts ? invoiceSeries : undefined,
       contractId: context.contract?.id,
       timeTab: context.timeTab,
       clearTimeTab: () => setContext(current => current.timeTab ? { ...current, timeTab: undefined } : current),

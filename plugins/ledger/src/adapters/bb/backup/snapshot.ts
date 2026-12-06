@@ -25,6 +25,13 @@ import { filedPeriodsTables, verifyFiledPeriodRows } from "../spain-tax/filed-pe
 import { journalFieldsTables, redactJournals } from "../registry/journal-privacy.ts";
 import { taxLinksTables, verifyTaxLinkRows } from "../taxes/links.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
+import { invoiceNumberingTables, invoicePartiesTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
+import { fixMissingParties } from "../invoices/parties.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
+import { settlementTables, verifySettlementRows } from "../settlements/schema.ts";
+import { storedMoves, postSettlements } from "../settlements/register.ts";
+import { randomUUID } from "node:crypto";
+import { openInvoiceDocuments } from "../invoices/documents.ts";
 import { ownerAccount } from "../../../core/accounts/model.ts";
 import { verifyNonInvoiceReceipts } from "./reconciliation.ts";
 import { verifyLedgerData } from "./verify.ts";
@@ -77,7 +84,11 @@ const beforeClosedYears = [...beforeOpportunities, ...radarOpportunityTables] as
 // The names of personal fields a registry journal entry changed (their values are no longer journalled) came with them.
 const beforeTaxLinks = [...beforeClosedYears, ...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables] as const;
 // The owner's word on what paid a tax obligation that «требует сверки» came after e087c122.
-const tables = [...beforeTaxLinks, ...taxLinksTables] as const;
+const beforeK1 = [...beforeTaxLinks, ...taxLinksTables] as const;
+// «Учётное ядро» K1 (manual invoices, payments over invoices, the settlements register), K1b (series codes, documents
+// at an invoice) and the parties fixed for invoices not issued by the new path came on their branch, merged after the
+// installed version's audit fixes (b38d3f11): a copy of that branch's c78f004f is restored by column names (history.ts).
+const tables = [...beforeK1, ...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -121,7 +132,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -206,6 +217,8 @@ function verify(db: ImportDatabase) {
   verifyFiledPeriodRows(db);
   verifyTaxLinkRows(db);
   verifyRadarRows(db);
+  verifyInvoiceRows(db);
+  verifySettlementRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -293,6 +306,14 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
     migrateResidence(db);
     // Copies before a075d4bb journalled personal values: the restored journals lose them in the same transaction.
     redactJournals(db, spainJournalTable);
+    // Copies up to 3e82031c carry no settlements register: posting the restored documents fills it; a newer copy
+    // already holds every move, and posting adds none.
+    postSettlements(db, new Date().toISOString());
+    // The same procedure as the plugin's start (tech audit 18): receipts of the earlier reconciliation's links at
+    // invoices with a series number, once each — the restored profile is ready when restore returns.
+    openInvoiceDocuments(db, () => new Date().toISOString()).legacyReceipts({ id: "ledger" }, () => storedMoves(db), randomUUID);
+    // The restored invoices without fixed parties take them from the restored card, marked (review of the K1 audit, 3).
+    fixMissingParties(db, ledgerDay());
   });
 }
 
@@ -324,7 +345,9 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           goalTables.some(table => table === row.tbl_name) || familyTables.some(table => table === row.tbl_name) ||
           radarTables.some(table => table === row.tbl_name) || closedYearsTables.some(table => table === row.tbl_name) ||
           filedPeriodsTables.some(table => table === row.tbl_name) || journalFieldsTables.some(table => table === row.tbl_name) ||
-          taxLinksTables.some(table => table === row.tbl_name) ||
+          taxLinksTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
+          invoiceNumberingTables.some(table => table === row.tbl_name) || invoicePartiesTables.some(table => table === row.tbl_name) ||
+          settlementTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

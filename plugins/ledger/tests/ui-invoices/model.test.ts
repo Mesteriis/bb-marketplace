@@ -64,3 +64,17 @@ test("итог года по валютам: выставленные и арх�
   assert.deepEqual(yearTotals(rows), [`11${nb}895,00${nb}€`, `220,00${nb}£`]);
   assert.deepEqual(yearTotals(invoiceRows({ year: 2024, issuedArchive: "x", outgoing: [], imported: [], balances: new Map() })), []);
 });
+
+test("аудит K1-12: счёт, выпущенный новым путём, — в «Счетах за год» с номером серии, остатком и в итоге; его месяц не «Не выставлен»", () => {
+  const rows = invoiceRows({
+    year: 2026, issuedArchive: "ledger-issued",
+    outgoing: [{ close: close("2026-11", 1, "12500"), documents: ready([]) }],
+    imported: [],
+    balances: new Map(),
+    ledger: [{ id: "manual:a", reference: "DEAL/2026/1", issuedOn: "2026-12-01", period: "2026-11", months: ["2026-11"], totalMinor: "12500",
+      currency: "EUR", state: "Оплачен" }],
+  });
+  assert.deepEqual(rows.map(row => [row.period, row.number, row.date, row.amount, row.state, row.source, row.invoice]), [
+    ["Ноябрь 2026", "DEAL/2026/1", "01.12.2026", `125,00${nb}€`, "Оплачен", "Ledger", true]]);
+  assert.deepEqual(yearTotals(rows), [`125,00${nb}€`]);
+});

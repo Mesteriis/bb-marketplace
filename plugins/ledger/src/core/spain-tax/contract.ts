@@ -32,6 +32,15 @@ export const vatRow = z.strictObject({
   /** Negative for a supplier's refund: it lowers the base and the deduction of its quarter. */
   baseMinor: signedMinor, outputMinor: signedMinor, deductibleMinor: signedMinor,
   boxes: z.string().array(), country: z.string().nullable(), vatNumber: z.string().nullable(), note: z.string().nullable(),
+  /** A voided sale of a filed earlier quarter: 303 lowers this quarter, 349 rectifies that one (base declared there). */
+  rectifies: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4), declaredMinor: unsignedMinor }).optional(),
+  /** Counts in this model only: a voided sale placed apart for 303 and 349 when only one of them was filed. */
+  form: z.enum(["303", "349"]).optional(),
+  /**
+   * An operation of a filed 349's period that its list does not hold (review 4 of the K1 audit): no line of this
+   * quarter's 349 but a complementaria of that period (RIVA art. 81, Orden EHA/769/2010).
+   */
+  late: z.strictObject({ year: z.int(), quarter: z.int().min(1).max(4) }).optional(),
 });
 export type VatRow = z.output<typeof vatRow>;
 
@@ -41,7 +50,18 @@ export type VatBox = z.output<typeof vatBox>;
 export const form349Row = z.strictObject({
   key: z.enum(["S", "I"]), country: z.string(), vatNumber: z.string().nullable(), name: z.string(), baseMinor: unsignedMinor,
 });
-export const form349 = z.strictObject({ needed: z.boolean(), rows: form349Row.array(), notes: z.string().array() });
+/** «Rectificaciones»: the period of the declaration corrected, the base declared there and the base as it is now. */
+export const form349Rectification = z.strictObject({
+  key: z.enum(["S", "I"]), country: z.string(), vatNumber: z.string().nullable(), name: z.string(), year: z.int(), period: z.string(),
+  declaredMinor: unsignedMinor, correctedMinor: unsignedMinor,
+});
+/** Operations a filed 349 did not hold: filed by a complementaria of their own period, never summed in this quarter. */
+export const form349Complementary = z.strictObject({
+  key: z.enum(["S", "I"]), country: z.string(), vatNumber: z.string().nullable(), name: z.string(), year: z.int(), period: z.string(),
+  baseMinor: signedMinor,
+});
+export const form349 = z.strictObject({ needed: z.boolean(), rows: form349Row.array(), rectifications: form349Rectification.array().optional(),
+  complementary: form349Complementary.array().optional(), notes: z.string().array() });
 export type Form349 = z.output<typeof form349>;
 
 export const vatQuarterView = z.strictObject({
@@ -69,7 +89,13 @@ export const vatQuarterView = z.strictObject({
     rows: z.strictObject({ kind: z.enum(["sale", "purchase"]), id: z.string(), date: day, title: z.string(), baseMinor: signedMinor,
       vatMinor: signedMinor }).array(),
     baseMinor: signedMinor, vatMinor: signedMinor, note: z.string(),
+    /** The list is provisional (the declaration is in the AEAT archive, the filing not recorded): what is listed here is
+     * held — counted in no period until the owner records the filing. */
+    unconfirmed: z.literal(true).optional(),
   }).optional(),
+  /** The models whose declaration of this quarter is in the AEAT archive and counted by a provisional list (review 4):
+   *  the owner is asked to record the filing. Absent — none. */
+  unconfirmed: z.enum(["303", "349"]).array().optional(),
 });
 export type VatQuarterView = z.output<typeof vatQuarterView>;
 
@@ -112,6 +138,20 @@ export type ReconcileRow = z.output<typeof reconcileRow>;
 export const reconcileView = z.strictObject({ year, rows: reconcileRow.array(), notes: z.string().array(), review: needsReview });
 export type ReconcileView = z.output<typeof reconcileView>;
 
+/**
+ * Recording a filing of 303 or 349 (review 3 of the K1 audit): the day on the form (`null` — not known) and, by its
+ * preview, the documents of the quarter — before that day «вошло», after it «не вошло», on it (or every one after the
+ * quarter when the day is not known) chosen by the owner one by one.
+ */
+const filingModel = z.enum(["303", "349"]);
+const filingDocument = z.strictObject({ key: z.string(), date: z.iso.date(), title: z.string(), baseMinor: z.string(), vatMinor: z.string() });
+export const filingPreview = z.strictObject({ model: filingModel, year: z.int(), quarter: z.int().min(1).max(4), filedOn: z.iso.date().nullable(),
+  included: filingDocument.array(), excluded: filingDocument.array(), choose: filingDocument.array(), token: z.hash("sha256"),
+  /** The provisional list this record replaces (the declaration in the archive, review 4): its document's day. */
+  provisional: z.strictObject({ documentOn: z.iso.date().nullable() }).nullable() });
+export type FilingPreview = z.output<typeof filingPreview>;
+const filingInput = z.strictObject({ model: filingModel, year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4), filedOn: z.iso.date().nullable() });
+
 export const spainTaxRpcSchemas = {
   "spainTax.quarter": { input: z.strictObject({ year, quarter }), output: vatQuarterView },
   "spainTax.suppliers": { input: z.strictObject({ year }), output: z.strictObject({ year, rows: supplierView.array() }) },
@@ -123,4 +163,8 @@ export const spainTaxRpcSchemas = {
   /** The result of a filed 303 or 130 of the AEAT archive, which keeps only its payments. */
   "spainTax.recordFiled": { input: filedInput, output: z.strictObject({ filed: filedInput, changed: z.boolean() }) },
   "spainTax.reconcile": { input: z.strictObject({ year }), output: reconcileView },
+  "spainTax.previewFiling": { input: filingInput, output: filingPreview },
+  /** Written once per model and quarter; `choices` — the owner's word on every document of `choose`. */
+  "spainTax.recordFiling": { input: filingInput.extend({ choices: z.record(z.string(), z.enum(["in", "out"])), confirmation: z.hash("sha256") }),
+    output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), documents: z.int() }) },
 } as const;
