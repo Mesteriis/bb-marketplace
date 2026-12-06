@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { GitAction, GitResult } from "../../core/git.ts";
 import type { Preview } from "../../core/publication.ts";
+import { visibleControls } from "../../core/bidi.ts";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
 import { useT } from "../i18n/use-t.tsx";
 import { Dialog } from "../system/dialog.tsx";
@@ -58,7 +59,7 @@ export function Tags({run, pending, revision, sync, copyId, onChanged, onError}:
     {notice && <p className="g-muted" role="status">{notice}</p>}
     {rows === null ? <p className="g-muted" role="status">{t("pg.reading")}</p> : <ul className="git-changes-commits">
       {rows.map(row => <li key={row.name}>
-        <span className="g-mono">{row.name}</span> <span className="g-chip line">{t(row.type === "annotated" ? "tg.annotated" : "tg.light")}</span>{" "}
+        <bdi className="g-mono">{visibleControls(row.name)}</bdi> <span className="g-chip line">{t(row.type === "annotated" ? "tg.annotated" : "tg.light")}</span>{" "}
         <span className="g-mono g-muted">{(row.target ?? row.object).slice(0, 7)}</span> {row.message}
         <span className="git-changes-stash-actions">
           <button type="button" className="g-btn sm" disabled={off} onClick={() => void push(row)}>{t("tg.push")}</button>
@@ -70,9 +71,9 @@ export function Tags({run, pending, revision, sync, copyId, onChanged, onError}:
     {more && <button type="button" className="g-btn ghost sm" disabled={off} onClick={older}>{t("tg.more")}</button>}
     {cut && <p className="g-muted">{t("tg.cut")}</p>}
     {creating && <CreateTag run={run} onClose={() => setCreating(false)} onDone={result => { take(result.tags); onChanged(); }}/>}
-    {deleting && <ConfirmDialog title={t("tg.delete-title")} lines={[t("tg.delete-line", {name: deleting.name, hash: (deleting.target ?? deleting.object).slice(0, 7)}), t("tg.delete-effect")]}
+    {deleting && <ConfirmDialog title={t("tg.delete-title")} lines={[t("tg.delete-line", {name: visibleControls(deleting.name), hash: (deleting.target ?? deleting.object).slice(0, 7)}), t("tg.delete-effect")]}
       onConfirm={async () => { const result = await run({kind: "tagDelete", name: deleting.name, expected: deleting.object}); take(result.tags); onChanged(); }} onClose={() => setDeleting(null)}/>}
-    {pushing && <ConfirmDialog title={t("tg.push-title")} lines={[t("tg.push-line", {name: pushing.row.name, object: pushing.row.object.slice(0, 12), where: pushing.origin}), t("tg.push-effect")]}
+    {pushing && <ConfirmDialog title={t("tg.push-title")} lines={[t("tg.push-line", {name: visibleControls(pushing.row.name), object: pushing.row.object.slice(0, 12), where: pushing.origin}), t("tg.push-effect")]}
       onConfirm={async () => {
         const result = await run({kind: "tagPush", name: pushing.row.name, expected: pushing.row.object, destination: pushing.origin});
         setNotice(t(result.text === "TAG_PRESENT" ? "tg.present" : "tg.pushed", {name: pushing.row.name}));
@@ -102,7 +103,7 @@ function CreateTag({run, onDone, onClose}: {run: RunGit; onDone(result: GitResul
   const create = async () => {
     setBusy(true);
     setError("");
-    try { onDone(await run({kind: "tagCreate", name: name.trim(), message: text.trim(), ...(target.trim() ? {target: target.trim()} : {})})); onClose(); }
+    try { onDone(await run({kind: "tagCreate", name: name.trim(), message: text.trim(), target: seen!.target})); onClose(); }
     catch (cause) { setError(message(cause)); setBusy(false); }
   };
   return <Dialog title={t("tg.create-title")} busy={busy} onClose={onClose} actions={<>

@@ -72,7 +72,7 @@ export function Branches({text, state, sequence, run, pending, act, onChanged, o
       onSwitch={branch => { if (state.files?.length) setSwitching(branch); else void act({kind: "switch", branch}); }}/> : <p className="g-muted git-branches-note">{t("br.none")}</p>}
     {switching && <SwitchDialog branch={switching} run={run} onClose={() => setSwitching(null)} onDone={result => {
       const kept = result.autostash?.outcome === "kept" ? result.autostash.stash : null;
-      setNotice(kept ? t("sw.kept", {hash: kept.slice(0, 12), branch: switching}) : result.autostash?.outcome === "carried" ? t("sw.carried") : "");
+      setNotice(kept ? t(result.autostash?.note ? "sw.kept-index" : "sw.kept", {hash: kept.slice(0, 12), branch: switching}) : result.autostash?.outcome === "carried" ? t("sw.carried") : "");
       onChanged(result);
     }}/>}
     {creating && <CreateBranch rows={rows} current={state.branch ?? null} head={state.head ?? null} act={act} onClose={() => onCreating(false)}/>}

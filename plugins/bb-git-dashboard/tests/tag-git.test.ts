@@ -66,6 +66,28 @@ test("tags a given earlier commit, not HEAD", async () => {
   assert.equal(git("rev-parse", "old^{commit}").trim(), first);
 });
 
+test("a symbolic target is refused: only the full hash the preview resolved is taken, so a moved branch cannot move the tag", async () => {
+  const { localGit } = await service();
+  const first = git("rev-parse", "HEAD").trim();
+  commit("b.txt");
+  for (const target of ["main", "HEAD~1", "HEAD", "refs/heads/main"]) {
+    await assert.rejects(localGit(root, { kind: "tagCreate", name: "t", target, message: "m" } as never), { message: "INVALID_TAG" }, target);
+  }
+  assert.equal(gitAction.safeParse({ kind: "tagCreate", name: "t", target: "main", message: "m" }).success, false);
+  const previewed = (await localGit(root, { kind: "tagPreview", name: "t", target: "HEAD~1" })).tagPreview!;
+  assert.equal(previewed.target, first);
+  commit("c.txt");
+  await localGit(root, { kind: "tagCreate", name: "t", target: previewed.target, message: "m" });
+  assert.equal(git("rev-parse", "t^{commit}").trim(), first);
+  assert.equal(git("tag", "--list").trim(), "t");
+});
+
+test("a lightweight tag has no message of its own, not its commit's subject", async () => {
+  const { localGit } = await service();
+  git("tag", "light");
+  assert.equal((await localGit(root, { kind: "tags" })).tags!.entries[0]!.message, "");
+});
+
 test("an existing tag is refused as TAG_EXISTS and stays as it was", async () => {
   const { localGit } = await service();
   await localGit(root, { kind: "tagCreate", name: "v1", message: "one" });
@@ -95,7 +117,7 @@ test("an object that is not a commit cannot be tagged", async () => {
   const { localGit } = await service();
   const tree = git("rev-parse", "HEAD^{tree}").trim();
   await assert.rejects(localGit(root, { kind: "tagCreate", name: "t", target: tree, message: "m" }), { message: "UNKNOWN_REVISION" });
-  await assert.rejects(localGit(root, { kind: "tagCreate", name: "t", target: "nope", message: "m" }), { message: "UNKNOWN_REVISION" });
+  await assert.rejects(localGit(root, { kind: "tagCreate", name: "t", target: "f".repeat(40), message: "m" }), { message: "UNKNOWN_REVISION" });
 });
 
 test("a lightweight tag is listed as lightweight; the message is cut and cleaned", async () => {

@@ -296,6 +296,20 @@ export async function assertNothingInTheWay(git: GitRun, root: string, target: s
   refuseInTheWay(await inTheWayOf(git, root, target));
 }
 
+/**
+ * What a `git stash push` may not meet: it resets the tree to HEAD first, so an untracked or ignored thing where HEAD has a file
+ * (the index lost it) would be written over, and an edit of a file marked assume-unchanged, which Git neither saves nor sees, would
+ * be overwritten by HEAD's content. Refused before anything is changed. (A skip-worktree file is left as it is by the reset.)
+ */
+export async function assertStashSafe(git: GitRun, root: string, head: string) {
+  await assertNothingInTheWay(git, root, head);
+  const {hidden} = await hiddenOf(git, root, await indexInfo(git));
+  if (hidden.length) {
+    throw new CodedError("RESET_BLOCKED", "A file is marked assume-unchanged and was changed: remove the flag or keep the edit by hand first. Files: "
+      + hidden.slice(0, 20).map(path => visibleControls(path)).join(", ") + (hidden.length > 20 ? " and " + (hidden.length - 20) + " more" : ""));
+  }
+}
+
 export async function resetGit(context: ResetContext, action: ResetAction): Promise<GitResult> {
   const {git} = context;
   const state = await ready(context);

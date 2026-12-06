@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { GitAction, GitResult } from "../../core/git.ts";
+import { visibleControls } from "../../core/bidi.ts";
 import { useT } from "../i18n/use-t.tsx";
 import { Dialog } from "../system/dialog.tsx";
 
@@ -57,7 +58,7 @@ export function PullDialog({run, upstream, dirty, onDone, onClose}: {run: RunGit
     {preview && <div role="status">
       {preview.upToDate ? <p>{t("pull.up-to-date")}</p> : <>
         <p>{t("pull.counts", {incoming: preview.incoming, outgoing: preview.outgoing})}{preview.fastForward ? " · " + t("pull.ff-possible") : ""}</p>
-        {preview.conflicts.length > 0 && <p className="g-warn">{t("pull.conflicts", {list: preview.conflicts.slice(0, 5).join(", ") + (preview.conflicts.length > 5 ? "…" : "")})}</p>}
+        {preview.conflicts.length > 0 && <p className="g-warn">{t("pull.conflicts", {list: preview.conflicts.slice(0, 5).map(path => visibleControls(path)).join(", ") + (preview.conflicts.length > 5 ? "…" : "")})}</p>}
         {preview.rewritten.count > 0 && <p>{t("pull.rewrites", {n: preview.rewritten.count})}</p>}
         {published && <>
           <p className="g-warn">{t("pull.published", {n: preview.published})}</p>

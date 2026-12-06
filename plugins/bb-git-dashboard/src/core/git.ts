@@ -107,7 +107,8 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("tags"), offset: z.number().int().min(0).max(400).optional()}),
   /** What `tagCreate` would make: the commit and whether the name is already taken. */
   z.object({kind: z.literal("tagPreview"), name: tagName, target: resetTarget.optional()}),
-  z.object({kind: z.literal("tagCreate"), name: tagName, target: resetTarget.optional(), message: z.string().trim().min(1).max(2000).refine(value => !value.includes("\0")), author: author.optional()}),
+  /** `target` is a full commit hash, as `tagPreview` resolved it: a name would move between the preview and the tag. */
+  z.object({kind: z.literal("tagCreate"), name: tagName, target: revision.optional(), message: z.string().trim().min(1).max(2000).refine(value => !value.includes("\0")), author: author.optional()}),
   /** `expected` is the hash of the tag's own object (its ref's value) as the owner saw it. */
   z.object({kind: z.literal("tagDelete"), name: tagName, expected: revision}),
   /** Pushes `refs/tags/<name>` to the local bare origin, never forced; the tag the server has under that name must be the same object. */
@@ -199,7 +200,7 @@ export const gitResult = z.object({
   /** What a tag would be made on. */
   tagPreview: z.object({name: z.string().max(250), /** The tag as it is now (its own object); null when there is none. */ object: revision.nullable(), target: revision, targetSubject: z.string().max(1000), exists: z.boolean()}).optional(),
   /** After a switch with `autostash`: `carried` (back in the tree, the stash gone), `kept` (the stash is still there, named by its hash; with a conflict the tree shows it) or `none` (there were no tracked changes to carry). */
-  autostash: z.object({outcome: z.enum(["carried", "kept", "none"]), stash: revision.nullable(), conflicts: z.array(path)}).optional(),
+  autostash: z.object({outcome: z.enum(["carried", "kept", "none"]), stash: revision.nullable(), conflicts: z.array(path), /** The changes are in the tree but their staging was not restored: the entry stays. */ note: z.literal("index-not-restored").optional()}).optional(),
   /** What a reset would do: nothing is written by it. */
   resetPreview: z.object({
     mode: resetMode, head: revision, target: revision, targetSubject: z.string().max(1000), upstream: z.string().nullable(),

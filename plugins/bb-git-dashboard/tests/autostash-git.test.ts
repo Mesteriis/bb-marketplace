@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, statSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -23,12 +23,13 @@ beforeEach(() => {
   git("config", "user.email", "fixture@example.invalid");
   write("a.txt", "one\ntwo\n");
   write("b.txt", "bee\n");
+  write("x.txt", "only on main\n");
   write(".gitignore", "i.txt\n");
   git("add", "."); git("commit", "-qm", "base");
   git("switch", "-q", "-c", "other");
   write("b.txt", "bee changed on other\n");
   write("u.txt", "tracked on other\n");
-  git("add", "u.txt", "b.txt"); git("add", "-f", "--", "b.txt");
+  git("add", "u.txt", "b.txt"); git("rm", "-q", "x.txt");
   write("i.txt", "tracked on other, ignored on main\n");
   git("add", "-f", "i.txt");
   git("commit", "-qm", "other work");
@@ -129,37 +130,109 @@ test("a conflict state or a merge in progress is refused", async () => {
   assert.deepEqual(stashes(), []);
 });
 
-// The invariant: whatever the call does, the work is not lost. Tracked edits carry a marker that must end up in the tree or in a
-// stash entry; untracked and ignored files must stay as they are. The generator is fixed (seeded), so a failure is a case to replay.
+test("an edit of a file marked assume-unchanged is not overwritten by the stash: the switch and the stash refuse first", async () => {
+  git("update-index", "--assume-unchanged", "b.txt");
+  write("b.txt", "LOCAL\n");
+  write("a.txt", "one\ntwo\nA2\n");
+  await assert.rejects(localGit(root, {kind: "switch", branch: "other", autostash: true}), {message: "RESET_BLOCKED"});
+  assert.equal(read("b.txt"), "LOCAL\n");
+  assert.equal(read("a.txt"), "one\ntwo\nA2\n");
+  assert.deepEqual(stashes(), []);
+  assert.equal(git("branch", "--show-current").trim(), "main");
+  for (const mode of ["all", "untracked"] as const) {
+    await assert.rejects(localGit(root, {kind: "stashSave", mode}), {message: "RESET_BLOCKED"}, mode);
+    assert.equal(read("b.txt"), "LOCAL\n", mode);
+    assert.equal(read("a.txt"), "one\ntwo\nA2\n", mode);
+  }
+  assert.deepEqual(stashes(), []);
+});
+
+test("control: the flag without an edit of the file is no reason to refuse", async () => {
+  git("update-index", "--assume-unchanged", "b.txt");
+  write("a.txt", "one\ntwo\nA2\n");
+  const done = await localGit(root, {kind: "switch", branch: "other", autostash: true});
+  assert.equal(done.autostash?.outcome, "carried");
+  assert.equal(read("a.txt"), "one\ntwo\nA2\n");
+  git("switch", "-q", "main");
+  const saved = await localGit(root, {kind: "stashSave", mode: "all"});
+  assert.equal(saved.stashes?.length, 1);
+});
+
+test("the staged version of a file comes back with the working one: index STAGED, working copy WORK", async () => {
+  write("a.txt", "STAGED\n");
+  git("add", "a.txt");
+  write("a.txt", "WORK\n");
+  const done = await localGit(root, {kind: "switch", branch: "other", autostash: true});
+  assert.equal(done.autostash?.outcome, "carried");
+  assert.equal(read("a.txt"), "WORK\n");
+  assert.equal(git("show", ":a.txt"), "STAGED\n");
+  assert.deepEqual(stashes(), []);
+});
+
+test("control: staged and working versions equal", async () => {
+  write("a.txt", "SAME\n");
+  git("add", "a.txt");
+  const done = await localGit(root, {kind: "switch", branch: "other", autostash: true});
+  assert.equal(done.autostash?.outcome, "carried");
+  assert.equal(git("show", ":a.txt"), "SAME\n");
+  assert.equal(read("a.txt"), "SAME\n");
+});
+
+test("an untracked directory where HEAD has a file the target lacks is refused before the stash would erase it", async () => {
+  // x.txt is on main, not on other; its removal is staged and a directory of untracked files sits in its place. The target writes
+  // nothing there, so only the check against HEAD sees that the stash's reset would put the file over the directory.
+  git("rm", "-q", "x.txt");
+  mkdirSync(join(root, "x.txt"));
+  write("x.txt/p", "PRECIOUS\n");
+  write("a.txt", "one\ntwo\nmine\n");
+  await assert.rejects(localGit(root, {kind: "switch", branch: "other", autostash: true}), {message: "UNTRACKED_IN_THE_WAY"});
+  assert.equal(read("x.txt/p"), "PRECIOUS\n");
+  assert.equal(read("a.txt"), "one\ntwo\nmine\n");
+  assert.deepEqual(stashes(), []);
+  await assert.rejects(localGit(root, {kind: "stashSave", mode: "all"}), {message: "UNTRACKED_IN_THE_WAY"});
+  assert.equal(read("x.txt/p"), "PRECIOUS\n");
+});
+
+// The invariant: whatever the call does, the work is not lost. Every edit carries a unique marker (<<M:name>>) that must end up in
+// the tree, the index or a stash entry; untracked and ignored files stay as they are. Only the documented refusals are accepted.
 function generator(seed: number) {
   let state = seed >>> 0;
   return () => { state = (state + 0x6d2b79f5) >>> 0; let t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-for (let seed = 1; seed <= 14; seed++) {
-  test("invariant: autostash switch loses neither tracked edits nor untracked or ignored files (seed " + seed + ")", async () => {
+const refusals = new Set(["UNTRACKED_IN_THE_WAY", "RESET_BLOCKED"]);
+for (let seed = 1; seed <= 16; seed++) {
+  test("invariant: autostash switch loses no tracked edit, staged version, hidden edit, or untracked or ignored file (seed " + seed + ")", async () => {
     const random = generator(seed * 7919);
     const pick = () => random() < 0.5;
-    const markers: string[] = [], kept: Record<string, string> = {};
-    // Tracked edits: a.txt always; b.txt (which the target changes) half of the time; a staged one; a deletion with a file put back.
-    write("a.txt", "one\ntwo\nMARK-a\n"); markers.push("MARK-a");
-    if (pick()) { write("b.txt", "bee MARK-b\n"); markers.push("MARK-b"); }
-    if (pick()) git("add", "a.txt");
-    if (pick()) { git("rm", "-q", "--cached", "--", "b.txt"); write("b.txt", "bee untracked MARK-bu\n"); kept["b.txt"] = "bee untracked MARK-bu\n"; }
-    // Files that are not tracked: some of them where the target writes, some elsewhere.
-    if (pick()) kept["u.txt"] = "untracked MARK-u\n";
-    if (pick()) kept["i.txt"] = "ignored MARK-i\n";
-    if (pick()) { mkdirSync(join(root, "d")); kept["d/x.txt"] = "untracked deep MARK-d\n"; }
+    const marks = (name: string) => "<<M:" + name + ">>";
+    const markers: string[] = [], staged: string[] = [], kept: Record<string, string> = {};
+    // a.txt is always edited; half of the time a different version is staged first.
+    if (pick()) { write("a.txt", "one\ntwo\n" + marks("a-index") + "\n"); git("add", "a.txt"); staged.push(marks("a-index")); }
+    write("a.txt", "one\ntwo\n" + marks("a") + "\n"); markers.push(marks("a"));
+    // b.txt, which the target changes: nothing, an edit, a flag, a flagged edit, or removed from the index with a file left in its place.
+    const mode = Math.floor(random() * 5);
+    if (mode === 1) { write("b.txt", "bee " + marks("b") + "\n"); markers.push(marks("b")); }
+    if (mode === 2) git("update-index", "--assume-unchanged", "b.txt");
+    if (mode === 3) { git("update-index", "--assume-unchanged", "b.txt"); write("b.txt", "bee " + marks("b-hidden") + "\n"); markers.push(marks("b-hidden")); }
+    if (mode === 4) { git("rm", "-q", "--cached", "--", "b.txt"); kept["b.txt"] = "bee untracked " + marks("b-untracked") + "\n"; }
+    // Files that are not tracked: where the target writes and elsewhere; a directory where HEAD has a file the target lacks.
+    if (pick()) kept["u.txt"] = "untracked " + marks("u") + "\n";
+    if (pick()) kept["i.txt"] = "ignored " + marks("i") + "\n";
+    if (pick()) { mkdirSync(join(root, "d")); kept["d/x.txt"] = "untracked deep " + marks("d") + "\n"; }
+    if (pick()) { git("rm", "-q", "x.txt"); mkdirSync(join(root, "x.txt")); kept["x.txt/p"] = "dir in place " + marks("xdir") + "\n"; }
     for (const [name, text] of Object.entries(kept)) write(name, text);
-    let refused = false;
-    try { await localGit(root, {kind: "switch", branch: "other", autostash: true}); } catch { refused = true; }
-    for (const [name, text] of Object.entries(kept)) {
-      // A file the target also tracks may legitimately be replaced only when the call went through without refusing: it never does.
-      assert.ok(existsSync(join(root, name)) && read(name) === text, name + " lost (seed " + seed + ", refused " + refused + ")");
+    let refused = "";
+    try { await localGit(root, {kind: "switch", branch: "other", autostash: true}); }
+    catch (error) { refused = error instanceof Error ? error.message : String(error); assert.ok(refusals.has(refused), "unexpected failure " + refused + " (seed " + seed + ")"); }
+    for (const [name, text] of Object.entries(kept)) assert.ok(existsSync(join(root, name)) && read(name) === text, name + " lost (seed " + seed + ", " + refused + ")");
+    const file = (name: string) => existsSync(join(root, name)) && statSync(join(root, name)).isFile() ? read(name) : "";
+    let held = file("a.txt") + file("b.txt") + git("diff", "--cached");
+    let inIndex = git("diff", "--cached");
+    for (const entry of stashes()) {
+      held += git("show", "--format=", "-p", entry) + git("show", "--format=", "-p", entry + "^2");
+      inIndex += git("show", "--format=", "-p", entry + "^2");
     }
-    let held = "";
-    for (const entry of stashes()) held += git("show", "--format=", "-p", entry) + git("ls-tree", "-r", "--name-only", entry);
-    const everything = (name: string) => existsSync(join(root, name)) ? read(name) : "";
-    held += everything("a.txt") + everything("b.txt");
-    for (const marker of markers) assert.ok(held.includes(marker), marker + " lost (seed " + seed + ", refused " + refused + ")");
+    for (const marker of markers) assert.ok(held.includes(marker), marker + " lost (seed " + seed + ", " + refused + ")");
+    for (const marker of staged) assert.ok(inIndex.includes(marker), marker + " (the staged version) lost (seed " + seed + ", " + refused + ")");
   });
 }

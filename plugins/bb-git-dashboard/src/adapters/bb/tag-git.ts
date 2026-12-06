@@ -40,7 +40,7 @@ async function list(git: GitRun, offset: number): Promise<NonNullable<GitResult[
       name, type: annotated ? "annotated" : "lightweight", object: object as Row["object"],
       target: (annotated ? (innerType === "commit" ? inner : null) : type === "commit" ? object : null) as Row["target"] ?? null,
       tagger: annotated && tagger ? cut(tagger.replace(HIDDEN, " "), 250) : null, date: annotated && date ? date : null,
-      message: cut((subject ?? "").replace(HIDDEN, " ").replace(/\s+/g, " ").trim(), 200),
+      message: annotated ? cut((subject ?? "").replace(HIDDEN, " ").replace(/\s+/g, " ").trim(), 200) : "",
     });
   }
   const shown = rows.slice(0, READ);
@@ -85,6 +85,8 @@ export async function tagGit(context: Context, action: TagAction): Promise<GitRe
     case "tagCreate": {
       await checked(git, action.name);
       if (await objectOf(git, action.name)) return fail("TAG_EXISTS");
+      // Only a full hash: the preview resolved the name, and a branch that moved since must not move the tag.
+      if (action.target !== undefined && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(action.target)) return fail("INVALID_TAG");
       const target = await commitOf(git, action.target ?? "HEAD");
       const identity = action.author ?? (await context.status()).author ?? fail("AUTHOR_REQUIRED");
       try {
