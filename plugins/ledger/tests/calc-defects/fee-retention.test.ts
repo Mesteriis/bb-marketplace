@@ -76,3 +76,15 @@ test("2. IVA 10 % и удержание 15 %: 1 000,00 + 100,00 − 150,00, оп
   // Was: income 950,00.
   assert.deepEqual(await target(s), { income: "100000", expenses: "0", net: "100000", fees: [], annual: ["100000", "0"] });
 });
+
+test("2. модель 100 при удержании: рядом с «Retenciones 0» сказано, что удержание учтено в доходе и должно попасть в строку удержаний", async t => {
+  const s = await stand(t, american, "850.00", retained);
+  const invoice = await s.issue("2026-12-05", [{ description: "Honorarios", minor: "100000", vat: "non_eu" }]);
+  await s.pay("r1", [{ invoiceId: invoice.id, minor: "85000" }]);
+  const annual = await s.call("irpf.annual", { year: 2026 });
+  const note = "Удержание IRPF клиентами 150,00\u00a0€ за 2026 учтено в доходе (ст. 99.5 LIRPF: доход — вся сумма до удержания), а в строке Retenciones "
+    + "его нет: перенесите его в удержания модели 100 — оценка пока его не вычитает.";
+  const line = annual.lines.find((row: { key: string }) => row.key === "withholding");
+  assert.deepEqual({ income: annual.incomeMinor, line: [line.minor, line.note], notes: annual.notes.filter((row: string) => row.startsWith("Удержание IRPF")) },
+    { income: "100000", line: ["0", note], notes: [note] });
+});

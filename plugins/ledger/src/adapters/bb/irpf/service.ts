@@ -2,6 +2,7 @@
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
 import { excessTodayNotes } from "../../../core/settlements/excess.ts";
+import { retentionLineNote } from "../settlements/unaccounted.ts";
 import { dataVersion } from "../data-version.ts";
 import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
@@ -362,7 +363,10 @@ export function createIrpf(deps: IrpfDeps) {
     const criterion = own ? target.notes.filter(note => note.startsWith("Критерий") || note.startsWith("Исправление счёта")) : [];
     // The client's money beyond the contract's invoices today, within the year's income (small slice 4): as next to 130.
     const overpaid = own && cash.today <= yearEnd ? excessTodayNotes(cash.clientExcess, extras.incomeRecognition?.criteria.get(year) ?? null) : [];
-    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...otherwise, ...view.notes] };
+    // A client's retention is in the income, not yet in «Retenciones» (review of small slice 5, finding 2): said at the line.
+    const retention = retentionLineNote(db, year);
+    const lines = retention ? view.lines.map(line => line.key === "withholding" && line.minor === "0" && line.note === null ? { ...line, note: retention } : line) : view.lines;
+    return { ...view, lines, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...retention ? [retention] : [], ...otherwise, ...view.notes] };
   }
 
   return {
