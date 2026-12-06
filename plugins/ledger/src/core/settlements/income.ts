@@ -4,7 +4,8 @@
 // se calculará … corrigiendo … el resultado contable»; the fee is an expense of its own, exempt from IVA — art. 20.Uno.18º
 // LIVA); the payment that closes the invoice takes what is left of the base, so the shares add up to the base exactly
 // (rounding goes to the last payment). A retention leaves the base above the sum to pay: its share is the base all the same
-// (art. 99 LIRPF — the retention is a payment on account of the tax).
+// (art. 99.5 LIRPF — «El perceptor de rentas sobre las que deba retenerse a cuenta de este impuesto computará aquéllas por la
+// contraprestación íntegra devengada»; the retention itself is a payment on account of the tax, art. 99.2).
 
 /** An invoice as its rectifying invoices left it: the sum to pay and its base (equal for an invoice without IVA or retention). */
 export type IvaInvoice = { invoiceId: string; totalMinor: string; baseMinor: string };
