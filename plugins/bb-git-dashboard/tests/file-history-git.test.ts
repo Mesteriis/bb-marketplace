@@ -191,9 +191,9 @@ test("blame gives runs of lines per commit with data and no line text, from the 
       {hash: first, line: 3, lines: 1, origLine: 3}, {hash: second, line: 4, lines: 1, origLine: 4},
     ]);
     assert.equal(blame.commits[first].authorName, "Ann");
-    assert.equal(blame.commits[second].authorEmail, "bob@example.invalid");
+    assert.equal("authorEmail" in blame.commits[second], false);
     assert.equal(blame.commits[second].subject, "second U+202E touched");
-    assert.equal(blame.commits[second].path, "f.txt");
+    assert.equal(blame.commits[second].path, undefined);
     assert.equal(JSON.stringify(blame).includes("uncommitted"), false);
     assert.equal(JSON.stringify(blame).includes("three"), false);
     const older = await fileBlame(r.context(), {path: "f.txt", revision: first});
@@ -261,10 +261,21 @@ test("blame reads a path that looks like an option or pathspec magic as the file
     r.git("add", "-A", "--", "."); r.commit("all");
     for (const name of names) {
       const blame = await fileBlame(r.context(), {path: name});
-      assert.deepEqual([blame.lines, blame.commits[blame.ranges[0].hash].path], [1, name], name);
+      assert.deepEqual([blame.lines, blame.ranges.length, blame.truncated], [1, 1, false], name);
     }
     assert.equal(existsSync(join(r.root, "pwned")), false);
     assert.equal(await code(fileBlame(r.context(), {path: ":(glob)*.txt"})), "NOT_FOUND");
     assert.equal(await code(fileBlame(r.context(), {path: "plain.tx*"})), "NOT_FOUND");
+  } finally { r.done(); }
+});
+
+test("blame names a commit's path only where the file had another name then", async () => {
+  const r = repository();
+  try {
+    r.write("old name.txt", "one\ntwo\n"); r.git("add", "."); r.commit("first");
+    r.git("mv", "old name.txt", "new.txt"); r.write("new.txt", "one\ntwo\nthree\n"); r.commit("rename and add");
+    const blame = await fileBlame(r.context(), {path: "new.txt"});
+    const paths = blame.ranges.map(range => blame.commits[range.hash].path);
+    assert.deepEqual(paths, ["old name.txt", undefined]);
   } finally { r.done(); }
 });

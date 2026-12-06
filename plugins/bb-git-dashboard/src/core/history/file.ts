@@ -6,7 +6,7 @@ import { visibleControls } from "../bidi.ts";
 export const fileHistoryLimit = 100;
 export const fileHistoryDepth = 10_000;
 /** A file past either limit is not blamed. */
-export const blameLimits = {bytes: 2 * 1024 * 1024, lines: 20_000, /** Runs of lines an answer carries: a blame of 20,000 lines by as many commits would be 8 MB of JSON. */ runs: 4000};
+export const blameLimits = {bytes: 2 * 1024 * 1024, lines: 20_000, /** Runs of lines an answer carries: a blame of 20,000 lines by as many commits would be 8 MB of JSON. */ runs: 4000, /** The most a blame answer weighs as JSON: runs are dropped from its end until it fits. */ answerBytes: 1_000_000};
 /** Runs of lines in one answer to an agent. */
 export const agentRuns = 150;
 
@@ -59,9 +59,9 @@ export const fileHistoryPage = z.object({
 });
 export type FileHistoryPage = z.infer<typeof fileHistoryPage>;
 
+/** A commit of a blame as the answer shows it: no address; the path only where the file had another name then. */
 export const blameCommit = z.object({
-  short: z.string().max(12), authorName: z.string().max(200), authorEmail: z.string().max(254), date: z.string().max(40), subject: z.string().max(200),
-  path: z.string().max(4096),
+  short: z.string().max(12), authorName: z.string().max(100), date: z.string().max(40), subject: z.string().max(200), path: z.string().max(200).optional(),
 });
 export const blameRange = z.object({hash, line: z.number().int().positive(), lines: z.number().int().positive(), origLine: z.number().int().positive()});
 export const fileBlame = z.object({
@@ -75,6 +75,9 @@ export const fileBlame = z.object({
   truncated: z.boolean(),
 });
 export type FileBlame = z.infer<typeof fileBlame>;
+/** A commit as `parseBlame` reads it, before the answer is shaped. */
+export type ParsedCommit = {short: string; authorName: string; authorEmail: string; date: string; subject: string; path: string};
+export type ParsedBlame = {path: string; revision: string; ranges: FileBlame["ranges"]; commits: Record<string, ParsedCommit>; lines: number};
 
 /** One record per commit: six NUL-terminated fields, then `-z`'s own terminator, then the `--name-status` entry. */
 export const fileLogFormat = ["%H", "%P", "%an", "%ae", "%aI", "%s"].join("%x00") + "%x00";
@@ -127,20 +130,21 @@ const simple: Record<string, string> = {a: "\x07", b: "\b", f: "\f", n: "\n", r:
 /** A name as Git prints it in `--porcelain` headers: in double quotes with C escapes (`\"`, `\\`, `\t`, `\n`, octal bytes) when it holds a quote, a backslash or a control character. */
 export function unquoteC(name: string): string {
   if (name.length < 2 || !name.startsWith('"') || !name.endsWith('"')) return name;
+  const encoder = new TextEncoder();
   const bytes: number[] = [];
   const body = name.slice(1, -1);
   for (let at = 0; at < body.length; at++) {
-    const char = body[at];
+    const char = body[at]!;
     const octal = char === "\\" ? /^[0-7]{3}/.exec(body.slice(at + 1)) : null;
     if (octal) { bytes.push(parseInt(octal[0], 8)); at += 3; }
-    else if (char === "\\" && body[at + 1] !== undefined) { bytes.push(...Buffer.from(simple[body[at + 1]] ?? body[at + 1])); at += 1; }
-    else bytes.push(...Buffer.from(char));
+    else if (char === "\\" && body[at + 1] !== undefined) { bytes.push(...encoder.encode(simple[body[at + 1]!] ?? body[at + 1]!)); at += 1; }
+    else bytes.push(...encoder.encode(char));
   }
   return new TextDecoder("utf-8").decode(Uint8Array.from(bytes));
 }
 
 /** `blame --porcelain` as runs of lines per commit with each commit's data; the lines' own text is dropped. */
-export function parseBlame(raw: string): Pick<FileBlame, "ranges" | "commits" | "lines"> {
+export function parseBlame(raw: string): Pick<ParsedBlame, "ranges" | "commits" | "lines"> {
   const ranges: FileBlame["ranges"] = [];
   const meta: Record<string, Record<string, string>> = {};
   let current: string | null = null, lines = 0;
@@ -159,7 +163,7 @@ export function parseBlame(raw: string): Pick<FileBlame, "ranges" | "commits" | 
       if (space > 0) meta[current][line.slice(0, space)] = line.slice(space + 1);
     }
   }
-  const commits: FileBlame["commits"] = {};
+  const commits: ParsedBlame["commits"] = {};
   for (const [commit, values] of Object.entries(meta)) {
     commits[commit] = {
       short: commit.slice(0, 7), authorName: cleanName(values.author ?? "", 200), authorEmail: cleanName((values["author-mail"] ?? "").replace(/^<|>$/g, ""), 254),
@@ -173,18 +177,43 @@ export function parseBlame(raw: string): Pick<FileBlame, "ranges" | "commits" | 
 export const fileRevision = z.string().regex(/^(?:HEAD|[0-9a-f]{40}|[0-9a-f]{64})$/);
 export const filePathSchema = z.string().min(1).max(4096).refine(value => filePathProblem(value) === null);
 
-/** The first `blameLimits.runs` runs with only their commits; the rest is left out and `truncated` says so. */
-export function limitBlame(blame: Omit<FileBlame, "truncated"> & {truncated?: boolean}): FileBlame {
-  if (blame.ranges.length <= blameLimits.runs) return {...blame, truncated: false};
-  const ranges = blame.ranges.slice(0, blameLimits.runs);
-  const commits: FileBlame["commits"] = {};
-  for (const range of ranges) commits[range.hash] ??= blame.commits[range.hash]!;
-  return {...blame, ranges, commits, truncated: true};
+/** A name as shown in a short field: a plain path as it is, any other made visible; at most `max` characters. */
+const shortPath = (path: string, max: number) => filePathProblem(path) === null && path.length <= max ? path : cleanName(path, max);
+const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/**
+ * The answer of the interface: the first `blameLimits.runs` runs and only their commits, shaped (no address, name cut at 100 characters, a path of
+ * at most 200 only where it differs from the file's), and cut further from the end until its JSON is at most `blameLimits.answerBytes`.
+ * `truncated` says runs were left out.
+ */
+export function limitBlame(blame: ParsedBlame): FileBlame {
+  const build = (count: number): FileBlame => {
+    const ranges = blame.ranges.slice(0, count);
+    const commits: FileBlame["commits"] = {};
+    for (const {hash} of ranges) {
+      const commit = blame.commits[hash];
+      if (!commit || commits[hash]) continue;
+      commits[hash] = {short: commit.short, authorName: cleanName(commit.authorName, 100), date: commit.date, subject: commit.subject,
+        ...(commit.path !== blame.path ? {path: shortPath(commit.path, 200)} : {})};
+    }
+    return {path: blame.path, revision: blame.revision, ranges, commits, lines: blame.lines, truncated: count < blame.ranges.length};
+  };
+  let count = Math.min(blame.ranges.length, blameLimits.runs);
+  let answer = build(count);
+  let weight = bytesOf(answer);
+  // Aim a little under the ceiling from the weight of the whole, then step down while it still does not fit.
+  if (weight > blameLimits.answerBytes) count = Math.max(1, Math.floor(count * blameLimits.answerBytes / weight * 0.95));
+  while (weight > blameLimits.answerBytes && count >= 1) {
+    answer = build(count);
+    weight = bytesOf(answer);
+    if (weight > blameLimits.answerBytes) { if (count === 1) break; count = Math.max(1, Math.floor(count * 0.9)); }
+  }
+  return answer;
 }
 
 /**
- * One answer to an agent: `agentRuns` (150) runs from `offset`, the commits of those runs only (name cut at 100 characters, no address, a path of 100 characters at most, only
- * when it differs from the file's), and where the next call starts. At most about 300 KB, whatever the file's history.
+ * One answer to an agent: `agentRuns` (150) runs from `offset`, the commits of those runs only (name cut at 100 characters, no address, a path of 100
+ * characters at most and only when it differs from the file's), and where the next call starts. At most about 300 KB, whatever the file's history.
  */
 export function agentBlamePage(blame: FileBlame, offset: number) {
   const ranges = blame.ranges.slice(offset, offset + agentRuns);
@@ -192,8 +221,8 @@ export function agentBlamePage(blame: FileBlame, offset: number) {
   for (const {hash} of ranges) {
     const commit = blame.commits[hash];
     if (!commit || commits[hash]) continue;
-    commits[hash] = {short: commit.short, authorName: cleanName(commit.authorName, 100), date: commit.date, subject: commit.subject,
-      ...(commit.path !== blame.path ? {path: cleanName(commit.path, 100)} : {})};
+    commits[hash] = {short: commit.short, authorName: commit.authorName, date: commit.date, subject: commit.subject,
+      ...(commit.path !== undefined ? {path: shortPath(commit.path, 100)} : {})};
   }
   return {path: blame.path, revision: blame.revision, lines: blame.lines, truncated: blame.truncated, ranges, commits,
     nextRangeOffset: offset + agentRuns < blame.ranges.length ? offset + agentRuns : null};

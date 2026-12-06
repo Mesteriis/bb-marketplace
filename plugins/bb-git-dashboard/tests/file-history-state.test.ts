@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyPage, blameKey, emptyList, isCurrent, startList } from "../src/ui/history/file-history-state.ts";
+import { applyPage, blameFailure, blameKey, emptyList, isCurrent, settleBlame, shouldStartBlame, startList, startedBlame } from "../src/ui/history/file-history-state.ts";
 import type { FileHistoryEntry, FileHistoryPage } from "../src/core/history/file.ts";
 
 const entry = (n: number): FileHistoryEntry => ({hash: n.toString(16).padStart(40, "0"), short: "s" + n, parents: [], authorName: "A", authorEmail: "a@example.invalid",
@@ -49,4 +49,28 @@ test("the blame key is the same for the same read and differs by copy, path and 
   assert.equal(keys.size, 5);
   assert.equal(isCurrent(blameKey("c1", "a", undefined), blameKey("c1", "a", undefined)), true);
   assert.equal(isCurrent(blameKey("c1", "b", undefined), blameKey("c1", "a", undefined)), false);
+});
+
+test("a blame read starts once per key; a failed one starts again, a finished or running one does not", () => {
+  const key = blameKey("c", "f", undefined);
+  assert.equal(shouldStartBlame(null, key), true);
+  const running = startedBlame(key);
+  assert.equal(shouldStartBlame(running, key), false);
+  const done = settleBlame(running, key, key, {value: {path: "f"} as never});
+  assert.deepEqual([done?.status, shouldStartBlame(done, key)], ["done", false]);
+  const failed = settleBlame(running, key, key, {error: "NOT_FOUND · x"});
+  assert.deepEqual([failed?.status, failed?.error, shouldStartBlame(failed, key)], ["error", "NOT_FOUND · x", true]);
+  assert.equal(shouldStartBlame(done, blameKey("c", "g", undefined)), true);
+});
+
+test("the answer of a read that is no longer the one waited for is dropped", () => {
+  const old = blameKey("c", "f", undefined), now = blameKey("c", "g", undefined);
+  const running = startedBlame(now);
+  assert.equal(settleBlame(running, now, old, {value: {path: "f"} as never}), running);
+});
+
+test("a missing file at the revision is told apart from other failures", () => {
+  assert.equal(blameFailure("NOT_FOUND · Refresh the catalog."), "missing");
+  assert.equal(blameFailure("BLAME_TOO_LARGE · This file"), "other");
+  assert.equal(blameFailure("Request failed."), "other");
 });

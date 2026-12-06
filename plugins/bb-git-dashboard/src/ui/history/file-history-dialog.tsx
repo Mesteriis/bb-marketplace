@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FileBlame, FileHistoryEntry, FileHistoryPage } from "../../core/history/file.ts";
 import { useT } from "../i18n/use-t.tsx";
 import { useModal } from "../system/dialog.tsx";
-import { applyPage, blameKey, emptyList, isCurrent, type FileList } from "./file-history-state.ts";
+import { applyPage, blameFailure, blameKey, emptyList, settleBlame, shouldStartBlame, startedBlame, type BlameRead, type FileList } from "./file-history-state.ts";
 import { message } from "./history-api.ts";
 import { PatchView } from "./patch-view.tsx";
 
@@ -36,10 +36,10 @@ export function FileHistoryDialog({source, scope, path, revision, onClose}: {sou
   const [chosen, setChosen] = useState<FileHistoryEntry | null>(null);
   const [patch, setPatch] = useState<{text: string; truncated: boolean}>();
   const [patchError, setPatchError] = useState("");
-  const [blame, setBlame] = useState<{key: string; value?: FileBlame; error?: string} | null>(null);
+  const [blame, setBlame] = useState<BlameRead | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [shown, setShown] = useState(blameStep);
   const wanted = useRef("");
-  const started = useRef("");
   const read = (offset: number, gen: number) => {
     setError(""); setLoading(true);
     latest.current.history(path, offset, revision).then(page => {
@@ -60,17 +60,17 @@ export function FileHistoryDialog({source, scope, path, revision, onClose}: {sou
     latest.current.patch(chosen.hash, chosen.path).then(value => { if (active) setPatch(value); }, cause => { if (active) setPatchError(message(cause)); });
     return () => { active = false; };
   }, [scope, chosen]);
-  // One blame per copy, path and revision: opening the tab again, or a render, does not start it again; an answer of another read is dropped.
+  // One blame per copy, path and revision: opening the tab again, or a render, does not start it again (a failed one does); an answer of another read is dropped.
   const key = blameKey(scope, path, revision);
   wanted.current = key;
   useEffect(() => {
-    if (tab !== "blame" || !latest.current.blame || started.current === key) return;
-    started.current = key;
+    if (tab !== "blame" || !latest.current.blame || !shouldStartBlame(blame, key)) return;
     setShown(blameStep);
+    setBlame(startedBlame(key));
     latest.current.blame(path, revision).then(
-      value => setBlame(current => isCurrent(wanted.current, key) ? {key, value} : current),
-      cause => setBlame(current => isCurrent(wanted.current, key) ? {key, error: message(cause)} : current));
-  }, [tab, key]);
+      value => setBlame(current => settleBlame(current, wanted.current, key, {value})),
+      cause => setBlame(current => settleBlame(current, wanted.current, key, {error: message(cause)})));
+  }, [tab, key, attempt]);
   const blamed = blame?.key === key ? blame : null;
   const result = blamed?.value;
   const {entries, more, truncated} = list;
@@ -108,8 +108,10 @@ export function FileHistoryDialog({source, scope, path, revision, onClose}: {sou
         </div>}
       </>}
       {tab === "blame" && <>
-        {blamed?.error && <div className="g-banner bad" role="alert">{blamed.error}</div>}
-        {!blamed && <p className="g-state-page" role="status">{t("fh.loading")}</p>}
+        {blamed?.status === "error" && <div className="g-banner bad" role="alert">
+          {blameFailure(blamed.error ?? "") === "missing" ? t("fh.not-at-revision", {rev: revision ? revision.slice(0, 7) : "HEAD"}) : blamed.error}
+          {" "}<button type="button" className="g-btn sm" onClick={() => setAttempt(value => value + 1)}>{t("fh.retry")}</button></div>}
+        {(!blamed || blamed.status === "loading") && <p className="g-state-page" role="status">{t("fh.loading")}</p>}
         {result && <>
           <p className="g-muted">{t("fh.blame-note", {n: result.lines})}</p>
           {result.truncated && <p className="g-warn" role="note">{t("fh.blame-cut", {n: result.ranges.length})}</p>}

@@ -104,39 +104,81 @@ test("a blame file name in Git's C quoting is decoded before it is cleaned", () 
   assert.equal(parseBlame(raw.replace(/filename .*/, "filename plain name.txt")).commits[H1].path, "plain name.txt");
 });
 
-const big = (count: number, word = "x"): FileBlame => {
-  const hashOf = (n: number) => n.toString(16).padStart(40, "0");
-  const commits: FileBlame["commits"] = {};
-  const ranges: FileBlame["ranges"] = [];
+const hashOf = (n: number, size = 40) => n.toString(16).padStart(size, "0");
+/** What `parseBlame` gives (every field at its largest, a path of 4096 characters per commit) for `count` runs by as many commits. */
+const parsed = (count: number, word = "x", size = 64, own = "f.txt") => {
+  const commits: ReturnType<typeof parseBlame>["commits"] = {};
+  const ranges: ReturnType<typeof parseBlame>["ranges"] = [];
   for (let n = 1; n <= count; n++) {
-    ranges.push({hash: hashOf(n), line: n, lines: 1, origLine: n});
-    commits[hashOf(n)] = {short: hashOf(n).slice(0, 7), authorName: word.repeat(200), authorEmail: word.repeat(254), date: "2026-12-06T06:59:41+01:00",
+    ranges.push({hash: hashOf(n, size), line: n, lines: 1, origLine: n});
+    commits[hashOf(n, size)] = {short: hashOf(n, size).slice(0, 7), authorName: word.repeat(200), authorEmail: word.repeat(254), date: "2026-12-06T06:59:41+01:00",
       subject: word.repeat(200), path: word.repeat(4096)};
   }
-  return {path: "f.txt", revision: hashOf(count), ranges, commits, lines: count, truncated: false};
+  return {path: own, revision: hashOf(count, size), ranges, commits, lines: count};
 };
+const small = (count: number) => {
+  const all = parsed(count, "x", 40);
+  for (const commit of Object.values(all.commits)) Object.assign(commit, {authorName: "A", authorEmail: "a@example.invalid", subject: "s", path: "f.txt"});
+  return all;
+};
+const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 test("a blame over the runs ceiling keeps the first runs and only their commits, and says it was cut", () => {
-  const all = big(blameLimits.runs + 5);
-  const cut = limitBlame(all);
+  const cut = limitBlame(small(blameLimits.runs + 5));
   assert.deepEqual([cut.ranges.length, Object.keys(cut.commits).length, cut.truncated, cut.lines], [blameLimits.runs, blameLimits.runs, true, blameLimits.runs + 5]);
   assert.equal(cut.ranges[0].line, 1);
-  const whole = limitBlame(big(10));
+  const whole = limitBlame(small(10));
   assert.deepEqual([whole.ranges.length, Object.keys(whole.commits).length, whole.truncated], [10, 10, false]);
+});
+
+test("the answer of the interface carries no address, and a path only where it differs from the file's", () => {
+  const all = small(3);
+  all.commits[hashOf(2, 40)]!.path = "old/q\"t.txt";
+  const answer = limitBlame(all);
+  assert.equal(JSON.stringify(answer).includes("@"), false);
+  assert.deepEqual(Object.values(answer.commits).map(commit => commit.path), [undefined, "old/q\"t.txt", undefined]);
+  assert.equal("authorEmail" in answer.commits[hashOf(1)]!, false);
+});
+
+test("the answer of the interface is at most 1 MB in the worst case: 20,000 commits, every field at its limit, 1- to 4-byte characters, 64-digit hashes", () => {
+  for (const word of ["x", "é", "€", "😀"]) {
+    const answer = limitBlame(parsed(blameLimits.lines, word));
+    assert.ok(size(answer) <= 1_000_000, word + " " + size(answer));
+    assert.equal(answer.truncated, true, word);
+    assert.equal(answer.lines, blameLimits.lines);
+    assert.ok(answer.ranges.length >= 150, word + " " + answer.ranges.length);
+    assert.deepEqual(Object.keys(answer.commits).sort(), [...new Set(answer.ranges.map(range => range.hash))].sort());
+  }
+  // A realistic blame (a few hundred commits, ordinary text) is not cut by the byte ceiling.
+  const real = limitBlame(small(1000));
+  assert.deepEqual([real.truncated, real.ranges.length], [false, 1000]);
+  assert.ok(size(real) < 400_000);
 });
 
 test("the answer to an agent is bounded: 150 runs and only their commits, at most 300 KB in the worst case", () => {
   for (const word of ["x", "😀"]) {
-    const worst = limitBlame(big(blameLimits.lines, word));
-    const page = agentBlamePage(worst, 0);
+    const page = agentBlamePage(limitBlame(parsed(blameLimits.lines, word)), 0);
     assert.equal(page.ranges.length, 150);
     assert.equal(Object.keys(page.commits).length, 150);
-    assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 300_000, word + " " + Buffer.byteLength(JSON.stringify(page)));
+    assert.ok(size(page) <= 300_000, word + " " + size(page));
     assert.equal(page.nextRangeOffset, 150);
   }
-  const last = agentBlamePage(limitBlame(big(450)), 400);
+  const last = agentBlamePage(limitBlame(small(450)), 400);
   assert.deepEqual([last.ranges.length, last.nextRangeOffset, Object.keys(last.commits).length], [50, null, 50]);
-  assert.equal(JSON.stringify(agentBlamePage(big(3), 0)).includes("@"), false);
+  assert.equal(JSON.stringify(agentBlamePage(limitBlame(small(3)), 0)).includes("@"), false);
+});
+
+test("an agent gets an old name as it was when it is a plain name, and made visible when it is not", () => {
+  const all = small(2);
+  all.commits[hashOf(1)]!.path = "old/q\"t.txt";
+  all.commits[hashOf(2)]!.path = "old/we\u202eird.txt";
+  const page = agentBlamePage(limitBlame(all), 0);
+  assert.deepEqual([page.commits[hashOf(1)]!.path, page.commits[hashOf(2)]!.path], ["old/q\"t.txt", "old/weU+202Eird.txt"]);
+});
+
+test("a name is read out of C quoting with no Node global (the core runs where there is none)", async () => {
+  const source = await import("node:fs").then(fs => fs.readFileSync(new URL("../src/core/history/file.ts", import.meta.url), "utf8"));
+  assert.equal(/\bBuffer\b/.test(source), false);
 });
 
 test("a revision for the file reads is the commit of the card, or HEAD when there is none", () => {

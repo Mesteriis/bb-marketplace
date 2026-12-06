@@ -2,6 +2,8 @@
 
 ## 0.28.0 — 2026-12-06
 
+Review round 3 (same version): the blame answer of the interface has no address, names a path only where the file had another name, and is cut by its real JSON size at 1 MB (ordinary history: about 3,300 runs; worst case 418–1,220); a failed blame can be retried and reopening the tab reads again; a file missing at the revision is said so in words; the agent gets an old name as it was; `unquoteC` is free of Node globals; the blame note no longer says «latest commit».
+
 Review round 2 (same version): the answer to an agent is bounded (150 runs per call, only their commits, about 300 KB at most) and a blame answer carries at most 4,000 runs (`truncated`); the dialog keeps its loaded pages, drops answers of a stale read and runs a blame once per copy, path and revision; a file opened from a commit card is read as of that commit; `exact` follows the raw name (a quote mark no longer makes a file unopenable); blame names are read out of Git's C quoting; a cut with no whole record is the end, not an endless *More*.
 
 File history and blame. История файла и blame.
@@ -11,7 +13,7 @@ File history and blame. История файла и blame.
 - **Safe by construction.** The path is a plain relative path (no `..`, `.git`, control or bidi characters, no link out of the worktree) handed to Git only after `--` and with literal pathspecs; a revision is `HEAD` or a full hash, never a name. Subjects, names and paths are made visible and cut (200 characters). Git's output is capped and says so (`truncated`). Blame refuses over 2 MiB or 20,000 lines (`BLAME_TOO_LARGE`), binary or non-UTF-8 files (`BLAME_BINARY`), and links, folders and submodules (`NOT_A_FILE`); it never includes line text, runs without `-C`/`-M`, and never runs a textconv command from the repository's configuration.
 - Measured: a 5,000-commit history, 100-entry pages, 0.1–0.25 s; a blame at the limits (20,000 lines, 2 MB, 400 commits: 1.65 MB of JSON) about 16 s on a loaded laptop; the worst case (20,000 commits) 8.5 MB and about 7 s uncapped, so the answer is capped at 4,000 runs.
 - Not done: moved/copied-line blame (`-C`/`-M`), blame of uncommitted changes, a patch in Changes' dialog, a virtualized blame table.
-- Tested on real Git: `tests/file-history-git.test.ts` (14 cases) and `tests/file-history-core.test.ts` (6). Not checked: the interface in a browser.
+- Tested on real Git: `tests/file-history-git.test.ts` (15 cases) and `tests/file-history-core.test.ts` (16) and `tests/file-history-state.test.ts` (8, the dialog's pure logic). Not checked: the interface in a browser.
 
 ## 0.27.0 — 2026-12-06
 
