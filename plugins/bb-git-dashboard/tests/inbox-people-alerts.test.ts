@@ -160,3 +160,15 @@ test("a round: a pull request that left the review list and came back is announc
   await round();
   assert.equal(added.length, 2);
 });
+
+test("a forge with a cheap people read is read with it, not with four list reads; a failing tab keeps its state", async () => {
+  const accounts = [account("gt", "gitea")];
+  const r = rig(accounts, {});
+  let calls = 0, listed = 0;
+  let answer: Awaited<ReturnType<NonNullable<PullInbox["people"]>>> = {review: [pr("g1")], assigned: [], merged: [], closed: []};
+  r.deps.inbox = () => ({watch: async () => null, list: async () => { listed++; throw new Error("unused"); }, people: async () => { calls++; return answer; }});
+  await peopleRound(r.deps, true);
+  answer = {review: [pr("g1"), pr("g2")], merged: [pr("g3", {mergedAt: "2026-12-06T00:00:00Z"})]};
+  assert.deepEqual((await peopleRound(r.deps, true)).map(alert => alert.kind + ":" + alert.number), ["review_requested:2", "merged:3"]);
+  assert.deepEqual([calls, listed], [2, 0]);
+});

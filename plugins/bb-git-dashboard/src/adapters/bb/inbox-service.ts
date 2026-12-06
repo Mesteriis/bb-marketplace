@@ -125,7 +125,10 @@ export async function peopleRound(deps: Credentials & {kv: Kv; now(): string; ke
       const {token} = await deps.credential(account.id);
       const inbox = (deps.inbox ?? inboxOf)(account, token);
       const rows: Partial<Record<PeopleKind, Awaited<ReturnType<PullInbox["list"]>>["items"]>> = {};
+      // A forge with a cheap read of the four lists gives them in one go; otherwise each tab's own list is read.
+      const light = inbox.people ? await inbox.people().catch(() => ({})) : null;
       for (const kind of peopleKinds) {
+        if (light) { const items = (light as Record<string, typeof rows[PeopleKind]>)[peopleTab[kind]]; if (items) rows[kind] = items; continue; }
         // One list failing leaves that kind out of this round; the others still count.
         try { rows[kind] = (await inbox.list(peopleTab[kind])).items; } catch { /* kept as it was */ }
       }

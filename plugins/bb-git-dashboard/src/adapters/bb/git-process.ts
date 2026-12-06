@@ -49,6 +49,10 @@ export function gitRunner(root: string, signal?: AbortSignal, transport?: Transp
         "-c", "credential.helper=" + transport.helper, "-c", "credential.useHttpPath=true",
         "-c", "credential.username=" + transport.username,
       ] : ["-c", "protocol.file.allow=always"]),
+      // A command that reaches a remote takes nothing that decides where or how it connects from the copy's own config, which
+      // could change between the config check and this process: no proxy, CA file, askpass program, ssh command or extra header.
+      ...(transport ? ["-c", "http.proxy=", "-c", "http.sslCAInfo=", "-c", "core.askPass=", "-c", "core.sshCommand=", "-c", "http.extraHeader=",
+        "-c", "http.cookieFile=", "-c", "http.proxyAuthMethod=", "-c", "http.sslCert=", "-c", "http.sslKey="] : []),
       "-c", "submodule.recurse=false", "--no-pager", ...args,
     ], {
       cwd: root, env, signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? 25_000), ...(signal ? [signal] : [])]),
