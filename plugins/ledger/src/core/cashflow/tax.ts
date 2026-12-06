@@ -21,7 +21,7 @@ export type CashOperation = {
   invoice: unknown | null; expense: unknown | null; subscription: { id: string; title: string } | null;
   /** A client's receipt of an invoice with Spanish IVA: the activity's income without the IVA (K1); absent — all of it. */
   incomeMinor?: string;
-  /** What the receipt brought beyond the invoices it paid (the client's advance in the register), within `incomeMinor`. */
+  /** What a correction of a paid invoice freed of this receipt (the client's advance in the register), within its income. */
   overpaidMinor?: string;
 };
 export type SubscriptionFact = {

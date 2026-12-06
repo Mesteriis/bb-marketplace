@@ -100,7 +100,7 @@ function correctedIvaInvoices(db: ImportDatabase) {
       const corrections = row.rectifications ?? [];
       const total = BigInt(row.totalMinor) + corrections.reduce((sum, item) => sum + BigInt(item.amountMinor), 0n);
       const base = BigInt(row.baseMinor!) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
-      return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString() };
+      return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString(), corrected: corrections.length > 0 };
     });
 }
 
@@ -121,32 +121,33 @@ function paymentOperations(db: ImportDatabase) {
  */
 export function overpaidReceipts(db: ImportDatabase): (OverpaidReceipt & { operation?: string })[] {
   if (!registerExists(db)) return [];
-  const iva = new Set(correctedIvaInvoices(db).filter(row => BigInt(row.baseMinor) < BigInt(row.totalMinor) && BigInt(row.totalMinor) > 0n)
-    .map(row => row.invoiceId));
-  if (!iva.size) return [];
+  // Invoices with IVA a rectifying invoice lowered: only such a correction frees a payment (small slice 4, finding 5 — the
+  // invoices named are the corrected ones of the payment, not all it paid).
+  const corrected = new Set(correctedIvaInvoices(db).filter(row => row.corrected && BigInt(row.baseMinor) < BigInt(row.totalMinor)
+    && BigInt(row.totalMinor) > 0n).map(row => row.invoiceId));
+  if (!corrected.size) return [];
   const moves = db.prepare(`SELECT id, kind, invoice_id, contract_id, currency, date, document, minor, reverses FROM ${settlementMovesTable}
-    WHERE kind IN ('payment', 'advance') ORDER BY date, rowid`).all();
+    WHERE invoice_id IS NULL ORDER BY date, rowid`).all();
   const reversed = new Set(moves.flatMap(row => row.reverses === null ? [] : [String(row.reverses)]));
   const live = moves.filter(row => row.reverses === null && !reversed.has(String(row.id)));
-  const paid = new Map<string, Set<string>>();
-  for (const row of live) {
-    if (row.kind !== "payment" || !iva.has(String(row.invoice_id))) continue;
-    paid.set(String(row.document), (paid.get(String(row.document)) ?? new Set()).add(String(row.invoice_id)));
-  }
+  // What the payment declared: its invoices and the advance beyond them. The invoices are those of its distribution, not
+  // of its live moves — a correction may free the payment whole (review of small slice 3, finding 1). An earlier
+  // `["bank", …]` link declares nothing: its advance stays an advance.
+  const payments = new Map(db.prepare("SELECT id, body FROM ledger_settlement_payments").all().map(row => {
+    const body = JSON.parse(String(row.body)) as { advanceMinor?: string; allocations?: { invoiceId: string }[] };
+    return [String(row.id), { advance: BigInt(body.advanceMinor ?? "0"), invoices: (body.allocations ?? []).map(item => item.invoiceId) }];
+  }));
   const operationOf = paymentOperations(db);
-  // The advance the payment itself declared (paid beyond its invoices) is a real advance: only what a later correction of
-  // a paid invoice freed is the overpayment. An earlier `["bank", …]` link declares nothing: left as an advance.
-  const declared = new Map(db.prepare("SELECT id, json_extract(body, '$.advanceMinor') AS advance FROM ledger_settlement_payments").all()
-    .map(row => [String(row.id), BigInt(String(row.advance ?? "0"))]));
-  return live.flatMap(row => {
-    const invoices = paid.get(String(row.document));
-    const own = declared.get(String(row.document));
-    const minor = own === undefined ? 0n : -BigInt(String(row.minor)) - own;
-    if (row.kind !== "advance" || row.invoice_id !== null || !invoices || minor <= 0n) return [];
+  const freed = live.flatMap(row => {
+    const payment = row.kind === "advance" ? payments.get(String(row.document)) : undefined;
+    const invoices = payment?.invoices.filter(invoice => corrected.has(invoice)) ?? [];
+    const minor = payment ? -BigInt(String(row.minor)) - payment.advance : 0n;
+    if (!invoices.length || minor <= 0n) return [];
     const operation = operationOf(String(row.document));
-    return [{ contractId: String(row.contract_id), invoiceIds: [...invoices].sort(), date: String(row.date), currency: String(row.currency),
-      minor: minor.toString(), ...operation ? { operation } : {} }];
+    return [{ contractId: String(row.contract_id), invoiceIds: [...new Set(invoices)].sort(), date: String(row.date), currency: String(row.currency),
+      minor, ...operation ? { operation } : {} }];
   });
+  return freed.map(row => ({ ...row, minor: row.minor.toString() }));
 }
 
 /**

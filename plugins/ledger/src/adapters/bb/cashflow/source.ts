@@ -128,7 +128,8 @@ export async function cashflowInput(deps: CashflowSourceDeps): Promise<CashflowI
     balances: deps.accounts.balances(),
     operations: rows.map(row => {
       const incomeMinor = income.get(`${row.account}\u0000${row.id}`);
-      const overpaidMinor = incomeMinor === undefined ? undefined : overpaid.get(`${row.account}\u0000${row.id}`);
+      // Whether or not the receipt still pays an invoice: a correction may have freed it whole (small slice 4).
+      const overpaidMinor = overpaid.get(`${row.account}\u0000${row.id}`);
       return { ...row, subscription: index.get(JSON.stringify([row.account, row.id])) ?? null, ...incomeMinor === undefined ? {} : { incomeMinor },
         ...overpaidMinor === undefined ? {} : { overpaidMinor: overpaidMinor.toString() } };
     }),
