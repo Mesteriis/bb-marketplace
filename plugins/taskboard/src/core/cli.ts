@@ -31,7 +31,7 @@ export function plainText(value: string): string {
 
 /** One field on one line: line breaks and tabs become a space, so a value can never forge another row or line. */
 export function oneLine(value: string): string {
-  return plainText(value.replace(/[\t\r\n]+/g, " "));
+  return plainText(value.replace(/[\t\r\n\u2028\u2029]+/g, " "));
 }
 
 const ok = (stdout: string): CliResult => ({ exitCode: 0, stdout, stderr: "" });

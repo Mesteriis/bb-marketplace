@@ -122,6 +122,12 @@ describe("one line per field", () => {
     expect(show).toContain("Description:\nab\n");
   });
 
+  it("treats the Unicode line and paragraph separators as line breaks too", async () => {
+    const { deps, home } = setup();
+    const odd = createTask({ boardId: home.id, title: "one\u2028two\u2029three" }, deps);
+    expect((await runTaskboardCli(["show", odd.id], deps)).stdout).toContain("Title: one two three\n");
+  });
+
   it("refuses to move a local task that sits on a Jira-connected board", async () => {
     const { deps, work } = setup();
     const odd = createTask({ boardId: work.id, title: "Local on Jira board" }, deps);
