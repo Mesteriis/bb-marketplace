@@ -104,7 +104,7 @@ test("сценарий добавляет расход, корректировк
   assert.deepEqual(await call("calendar", { taxpayerId: "autoname" }), []);
   const q4 = await call("saveForecast", { ...selection, on: "2026-12-31", id: "q4" });
   assert.equal(q4.result.deadline?.status, "statutory");
-  assert.equal(q4.result.deadline?.dueOn, "2027-01-30");
+  assert.equal(q4.result.deadline?.dueOn, "2027-02-01");
 });
 
 test("пробелы в данных и неподдержанные группы не дают нулевой прогноз", async t => {

@@ -109,7 +109,7 @@ test("аванс 130: чистый доход 30 000 € → 6 000 € за го
   assert.equal(target.paidKnown, true);
   assert.equal(target.otherPaidMinor, "0");
   assert.equal(target.dueMinor, "210000");
-  assert.deepEqual(target.quarter, { form: "130", quarter: 4, year: 2026, from: "2026-10-01", through: "2026-12-31", dueOn: "2027-01-30",
+  assert.deepEqual(target.quarter, { form: "130", quarter: 4, year: 2026, from: "2026-10-01", through: "2026-12-31", dueOn: "2027-02-01",
     certainty: "statutory" });
   assert.deepEqual(target.quarters.map(row => [row.quarter, row.accruedMinor, row.paidMinor, row.unpaidMinor, row.state]), [
     [1, "200000", "150000", "50000", "review"], [2, "240000", "240000", "0", "paid"], [3, "0", "0", "0", "nothing"],
@@ -125,7 +125,7 @@ test("аванс 130: чистый доход 30 000 € → 6 000 € за го
   assert.equal(taxes.minor, "210000");
   assert.equal(taxes.review, "needs_review");
   assert.deepEqual(taxes.lines.map(row => [row.label, row.minor]), [
-    ["Требует сверки: I квартал 2026, срок 20.04.2026", "50000"], ["Начислено за IV квартал на сегодня, срок 30.01.2027", "160000"],
+    ["Требует сверки: I квартал 2026, срок 20.04.2026", "50000"], ["Начислено за IV квартал на сегодня, срок 01.02.2027", "160000"],
     ["IVA не считается: нет данных", null],
   ]);
 });
@@ -218,10 +218,10 @@ test("конверты Испании: «Свободно» = на счетах 
   // 10 000 − 2 000 − 294 − 45 = 7 661 €; the 60 € coming back are not added.
   assert.equal(envelope(spain, "free").minor, "766100");
   assert.equal(envelope(view.russia, "subscriptions").minor, "29900");
-  // Set aside: 2 000 € needed by 30.01.2027, 3 000 € already on the autónomo account — nothing to move.
+  // Set aside: 2 000 € needed by 01.02.2027, 3 000 € already on the autónomo account — nothing to move.
   // The I quarter is past its deadline: the whole of it at once, nothing spread over months.
-  assert.deepEqual(view.setAside, { overdueMinor: "200000", neededMinor: "0", reservedMinor: "200000", monthlyMinor: "0", months: 1,
-    dueOn: "2027-01-30", review: "needs_review" });
+  assert.deepEqual(view.setAside, { overdueMinor: "200000", neededMinor: "0", reservedMinor: "200000", monthlyMinor: "0", months: 2,
+    dueOn: "2027-02-01", review: "needs_review" });
 });
 
 test("отложить: недостающее делится поровну по месяцам до срока, вверх до цента", () => {
@@ -231,8 +231,8 @@ test("отложить: недостающее делится поровну п�
     operations: [op({ date: "2026-10-10", minor: "1000001", invoice })],
   }));
   assert.equal(view.taxTarget.advanceMinor, "200000");
-  assert.deepEqual(view.setAside, { overdueMinor: "0", neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "75000", months: 1,
-    dueOn: "2027-01-30", review: "needs_review" });
+  assert.deepEqual(view.setAside, { overdueMinor: "0", neededMinor: "200000", reservedMinor: "50000", monthlyMinor: "50000", months: 2,
+    dueOn: "2027-02-01", review: "needs_review" });
 });
 
 test("без счетов и операций — пустые состояния, а не нули под видом данных", () => {
@@ -264,7 +264,7 @@ test("IVA 303 квартала — по подтверждённым квота�
   const taxes = envelope(view.spain, "taxes");
   assert.equal(taxes.minor, "16800");
   assert.deepEqual(taxes.lines.map(row => [row.label, row.minor]), [
-    ["Начислено за IV квартал на сегодня, срок 30.01.2027", "0"], ["IVA 303 · IV квартал", "16800"],
+    ["Начислено за IV квартал на сегодня, срок 01.02.2027", "0"], ["IVA 303 · IV квартал", "16800"],
   ]);
 });
 

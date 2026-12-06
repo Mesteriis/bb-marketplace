@@ -73,7 +73,7 @@ test("кешфлоу: регионы порознь, конверты, нало�
   ]);
   await spain.getByText(`Отдельно, не пересчитано: 500,00${nb}$`, { exact: true }).waitFor();
   await spain.getByText("устарел: на 20.11.2026", { exact: true }).waitFor();
-  await spain.getByText("Откладывать не нужно: к 30.01.2027 на счёте autónomo хватает", { exact: false }).waitFor();
+  await spain.getByText("Откладывать не нужно: к 01.02.2027 на счёте autónomo хватает", { exact: false }).waitFor();
   // Russia: the card is a minus inside «На счетах» and is not taken twice from «Свободно».
   assert.deepEqual(await figures(russia), [
     ["На счетах", `60${nb}000,00${nb}₽`], ["Подписки", `299,00${nb}₽`], ["Кредитка", `−30${nb}000,00${nb}₽`], ["Свободно", `59${nb}701,00${nb}₽`],
@@ -95,7 +95,7 @@ test("кешфлоу: регионы порознь, конверты, нало�
   await goal.locator("summary", { hasText: "Кварталы модели 130" }).click();
   const thirdQuarter = goal.getByRole("list", { name: "Кварталы модели 130" }).locator("li", { hasText: "III квартал 2026" });
   await thirdQuarter.getByText("Требует сверки — выберите платёж в «Бюджете» или внесите декларацию в архив AEAT", { exact: true }).waitFor();
-  await goal.getByText("IV квартал · Modelo 130 · срок 30.01.2027 (нормативный)", { exact: true }).waitFor();
+  await goal.getByText("IV квартал · Modelo 130 · срок 01.02.2027 (нормативный)", { exact: true }).waitFor();
   await goal.locator("summary", { hasText: "Источники: оплаты 1, расходы 0, платежи 1" }).click();
   await goal.getByRole("list", { name: "Оплаты клиентов" }).getByText("Synthetic Client invoice 1", { exact: true }).waitFor();
   await goal.getByRole("list", { name: "Налоговые платежи" })

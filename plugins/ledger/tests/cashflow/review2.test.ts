@@ -49,9 +49,9 @@ test("факты владельца на 03.12.2026: 2T подана с резу
   const taxes = taxesOf(view);
   assert.equal(taxes.minor, "80319");
   assert.deepEqual(taxes.lines.map(row => [row.label, row.minor]), [
-    ["Начислено за IV квартал на сегодня, срок 30.01.2027", "80319"], ["IVA не считается: нет данных", null],
+    ["Начислено за IV квартал на сегодня, срок 01.02.2027", "80319"], ["IVA не считается: нет данных", null],
   ]);
-  assert.deepEqual(view.setAside, { overdueMinor: "0", neededMinor: "80319", reservedMinor: null, monthlyMinor: "40160", months: 1, dueOn: "2027-01-30",
+  assert.deepEqual(view.setAside, { overdueMinor: "0", neededMinor: "80319", reservedMinor: null, monthlyMinor: "26773", months: 2, dueOn: "2027-02-01",
     review: "needs_review" });
 });
 
@@ -72,7 +72,7 @@ test("без архива: одно «Pago de impuestos» в окне III ква
     [["other", "2026-10-20", "281785", null, null]]);
   assert.ok(view.taxTarget.notes.includes("Аванс 130 за III квартал требует сверки: есть налоговые списания, которые нельзя однозначно отнести к этому сроку — выберите платёж в «Бюджете» или внесите декларацию в архив AEAT."));
   assert.deepEqual(taxesOf(view).lines.map(row => [row.label, row.minor]), [["Требует сверки: III квартал 2026, срок 20.10.2026", "287221"],
-    ["Начислено за IV квартал на сегодня, срок 30.01.2027", "74883"], ["IVA не считается: нет данных", null]]);
+    ["Начислено за IV квартал на сегодня, срок 01.02.2027", "74883"], ["IVA не считается: нет данных", null]]);
   assert.equal(view.setAside?.neededMinor, "362104");
 });
 
@@ -99,10 +99,10 @@ test("просрочка не растягивается: 21.04.2026 I квар�
 test("после 30.01 неоплаченный IV квартал прошлого года не исчезает; уплаченный 20.01 — засчитан прошлому году, не «другие»", () => {
   const unpaid = cashflowView(input({ today: "2027-02-15", regime: normal, operations: [fourth] }));
   assert.equal(unpaid.taxTarget.year, 2027);
-  assert.deepEqual(unpaid.taxTarget.carryover, [{ year: 2026, quarter: 4, dueOn: "2027-01-30", unpaidMinor: "200000" }]);
+  assert.deepEqual(unpaid.taxTarget.carryover, [{ year: 2026, quarter: 4, dueOn: "2027-02-01", unpaidMinor: "200000" }]);
   assert.equal(unpaid.taxTarget.notes[0], "Не внесён аванс 130 за IV квартал 2026 — внесите сразу.");
   const taxes = taxesOf(unpaid);
-  assert.deepEqual(taxes.lines[0], { label: "Не внесено: IV квартал 2026, срок 30.01.2027", minor: "200000" });
+  assert.deepEqual(taxes.lines[0], { label: "Не внесено: IV квартал 2026, срок 01.02.2027", minor: "200000" });
   // 2027 cannot be counted without the turnover of 2025, the debt of 2026 still is.
   assert.equal(taxes.minor, "200000");
   assert.equal(unpaid.setAside?.overdueMinor, "200000");

@@ -26,24 +26,24 @@ async function stand(t: TestContext, now: string, period = "2026-12") {
 const taxRows = (view: BudgetMonthView) => view.ES.mandatory.rows.filter(row => row.kind === "tax").map(row => [row.key, row.minor, row.status]);
 const taxEnvelope = (view: CashflowView) => view.spain.envelopes.find(row => row.id === "taxes")!;
 
-test("303 IV квартала 210 € к 30.01: 31.12 и 02.01 одинаково в январском бюджете, пока не оплачено", async t => {
+test("303 IV квартала 210 € к 01.02.2027 (30.01 — суббота): 31.12 и 02.01 одинаково в февральском бюджете, пока не оплачено", async t => {
   const { call, clock } = await stand(t, "2026-12-31T10:00:00Z");
   const q4 = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.equal(q4.resultMinor, "21000");
-  const before = await call<BudgetMonthView>("budget.month", { month: "2027-01" });
-  assert.deepEqual(taxRows(before).filter(row => String(row[0]).startsWith("303:")), [["303:2027-01-30", "21000", "expected"]]);
+  const before = await call<BudgetMonthView>("budget.month", { month: "2027-02" });
+  assert.deepEqual(taxRows(before).filter(row => String(row[0]).startsWith("303:")), [["303:2027-02-01", "21000", "expected"]]);
   assert.ok(taxEnvelope(await call<CashflowView>("cashflow.view")).lines.some(line => line.minor === "21000"));
 
   await clock("2027-01-02T10:00:00Z");
-  const after = await call<BudgetMonthView>("budget.month", { month: "2027-01" });
-  assert.deepEqual(taxRows(after).filter(row => String(row[0]).startsWith("303:")), [["303:2027-01-30", "21000", "expected"]]);
+  const after = await call<BudgetMonthView>("budget.month", { month: "2027-02" });
+  assert.deepEqual(taxRows(after).filter(row => String(row[0]).startsWith("303:")), [["303:2027-02-01", "21000", "expected"]]);
   assert.ok(taxEnvelope(await call<CashflowView>("cashflow.view")).lines.some(line => line.minor === "21000"));
   assert.equal((await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 })).resultMinor, "21000");
 
   // Past its deadline and still unpaid: overdue, carried to the month of today.
   await clock("2027-02-10T10:00:00Z");
   const february = await call<BudgetMonthView>("budget.month", { month: "2027-02" });
-  assert.deepEqual(taxRows(february).filter(row => String(row[0]).startsWith("303:")), [["303:2027-01-30", "21000", "overdue"]]);
+  assert.deepEqual(taxRows(february).filter(row => String(row[0]).startsWith("303:")), [["303:2027-02-01", "21000", "overdue"]]);
 });
 
 test("смена квартала: 303 III квартала к 20.10 остаётся 01.10 и 15.10", async t => {
