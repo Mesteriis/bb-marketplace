@@ -47,3 +47,14 @@ test("проверка 7, 2 (Q4): rectificativa 52,50 подана и не оп�
   assert.deepEqual([budget, reserve, forecast], ["34650", "34650", "34650"]);
 });
 
+test("проверка 7, 3: один платёж архива 4T 300,00 на 303 IV (210,00) и rectificativa (52,50) — обе оплачены, переплата 37,50 названа в бюджете и прогнозе", async t => {
+  const { call } = await omittedSale(t, "ES");
+  for (const record of [{ kind: "period", id: "p4", taxpayerId: "tp", year: 2026, code: "4T" },
+    { kind: "document", id: "f4", periodId: "p4", name: "303.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: "2027-01-20" },
+    { kind: "declaration", id: "d4", periodId: "p4", model: "303", formVersion: "2026", documentId: "f4", filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null },
+    { kind: "payment", id: "pay4", periodId: "p4", declarationId: "d4", documentId: "f4", paidOn: "2027-01-25", minor: "30000", reference: "Recibo" }]) await call("taxArchive.add", record);
+  assert.deepEqual((await rows(call)).map((row: any) => [row.key, row.status]), [["303r:2026:4:1", "paid"], ["303:2027-01-30", "paid"]]);
+  const note = "Платёж AEAT от 25.01.2027 (303, IV квартал 2026): переплата 37,50 € сверх обязательств периода — уточните у бухгалтера.";
+  assert.ok((await call("budget.month", { month: "2027-01" })).notes.includes(note));
+  assert.ok((await call("forecast.view")).notes.includes(note));
+});

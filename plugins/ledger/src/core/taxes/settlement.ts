@@ -44,6 +44,8 @@ export type SettledObligation = {
 };
 export type TaxSettlement = {
   obligations: SettledObligation[];
+  /** What an archive payment left over all the obligations of its model and period (review 7 of the K1 audit): shown, never lost. */
+  overpaid: { payment: string; minor: string }[];
   /** Each bank debit and the obligation it paid (`twin` — it is an archive payment's own operation); absent — none. */
   debits: { account: string; id: string; obligation: string | null; twin: boolean }[];
 };
@@ -95,26 +97,35 @@ export function settleTaxObligations(input: {
   // (a) The archive, payments in order of day and id; the 100 of a year is one obligation.
   const archive = [...input.archive].sort((a, b) => a.paidOn.localeCompare(b.paidOn) || a.id.localeCompare(b.id));
   const debitsByKey = new Map(bank.map(row => [debitKey(row), row]));
-  // A period may have more than one obligation of its model (its 303 and a rectificativa of it, review 6 of the K1 audit):
-  // the payment pays the one with exactly its amount left, else the first with something left, else the first.
-  const ownOf = (payment: ArchiveTaxPayment) => {
-    const same = obligations.filter(row => row.model === payment.model && row.year === payment.year && (row.model === "100" || row.quarter === payment.quarter));
-    return same.find(row => left(row) === BigInt(payment.minor)) ?? same.find(row => left(row) > 0n) ?? same[0];
-  };
+  // A period may have more than one obligation of its model (its 303 and rectificativas of it, review 6–7 of the K1 audit):
+  // the payment pays the one with exactly its amount left, else each of them in order until its sum is spent; what is left
+  // over all of them is an overpayment, said, never lost.
+  const overpaid: TaxSettlement["overpaid"] = [];
+  const chosenFor = new Map<string, string | null>();
   for (const payment of archive) {
-    const own = ownOf(payment);
-    if (own && left(own) > 0n) pay(own, { kind: "archive", id: payment.id, date: payment.paidOn }, BigInt(payment.minor));
+    const same = obligations.filter(row => row.model === payment.model && row.year === payment.year && (row.model === "100" || row.quarter === payment.quarter));
+    let rest = BigInt(payment.minor);
+    const exact = same.find(row => left(row) === rest);
+    const chosen: string[] = [];
+    for (const row of exact ? [exact] : same) {
+      if (rest <= 0n || left(row) <= 0n) continue;
+      const part = rest < left(row) ? rest : left(row);
+      pay(row, { kind: "archive", id: payment.id, date: payment.paidOn }, part);
+      rest -= part;
+      chosen.push(row.key);
+    }
+    if (same.length && rest > 0n) overpaid.push({ payment: payment.id, minor: rest.toString() });
+    chosenFor.set(payment.id, chosen[0] ?? same[0]?.key ?? null);
     if (payment.bank) {
       const twin = debitsByKey.get(debitKey({ account: payment.bank.account, id: payment.bank.operationId }));
-      if (twin && !used.has(debitKey(twin))) used.set(debitKey(twin), { obligation: own?.key ?? null, twin: true });
+      if (twin && !used.has(debitKey(twin))) used.set(debitKey(twin), { obligation: chosenFor.get(payment.id) ?? null, twin: true });
     }
   }
   // Archive payments with no linked operation: the earliest free debit of the same amount within 10 days is their own.
   for (const payment of archive) {
     if (payment.bank) continue;
     const twin = bank.find(row => !used.has(debitKey(row)) && row.minor === payment.minor && Math.abs(daysBetween(payment.paidOn, row.date)) <= twinDays);
-    if (twin) used.set(debitKey(twin), { obligation: obligations.find(row => row.model === payment.model && row.year === payment.year
-      && (row.model === "100" || row.quarter === payment.quarter))?.key ?? null, twin: true });
+    if (twin) used.set(debitKey(twin), { obligation: chosenFor.get(payment.id) ?? null, twin: true });
   }
 
   // (b) The owner's word.
@@ -224,7 +235,7 @@ export function settleTaxObligations(input: {
     }
     return { ...base, status: "open", candidates: [], reason: null };
   });
-  return { obligations: settled, debits: bank.map(row => ({ account: row.account, id: row.id, obligation: used.get(debitKey(row))?.obligation ?? null,
+  return { obligations: settled, overpaid, debits: bank.map(row => ({ account: row.account, id: row.id, obligation: used.get(debitKey(row))?.obligation ?? null,
     twin: used.get(debitKey(row))?.twin ?? false })) };
 }
 

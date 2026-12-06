@@ -6,6 +6,7 @@ import { annualObligation, taxDues, type TaxDue, type TaxObligationView } from "
 import { advanceObligations, archiveTaxPayments, romanQuarter, targetYear, taxDebits, yearTaxTarget } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { openVatLine, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
+import { euro } from "../../../core/spain-tax/text.ts";
 import { filingDeadline, periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { settleTaxObligations, type TaxLink, type TaxSettlement } from "../../../core/taxes/settlement.ts";
 
@@ -77,5 +78,13 @@ export async function taxState(input: CashflowInput, deps: TaxStateDeps): Promis
       ? `303r:${row.year}:${row.quarter}:${row.rectificativa.n}` : `303:${row.year}:${row.quarter}`));
     return own ? { ...row, minor: own.leftMinor, status: own.status } : row;
   })) : null;
+  // What an archive payment left over all the obligations of its period (review 7): said, never lost.
+  for (const item of settlement.overpaid) {
+    const payment = input.archivePayments.find(row => row.id === item.payment);
+    if (!payment) continue;
+    const period = payment.quarter === null ? String(payment.year) : `${romanQuarter[payment.quarter - 1]} квартал ${payment.year}`;
+    notes.push(`Платёж AEAT от ${payment.paidOn.split("-").reverse().join(".")} (${payment.model}, ${period}): переплата ${euro(item.minor)} сверх обязательств периода — `
+      + "уточните у бухгалтера.");
+  }
   return { settlement, obligations, dues: taxDues(obligations, settlement), vatLine, notes };
 }
