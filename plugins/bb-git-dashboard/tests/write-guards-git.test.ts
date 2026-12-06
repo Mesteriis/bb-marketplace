@@ -241,3 +241,47 @@ test("controls: abort goes through with an unrelated ignored file", async () => 
   assert.equal(read("a.txt"), "one\n");
   assert.equal(read("junk.log"), "log\n");
 });
+
+// ---- a renamed directory: Git would carry a new file into it, over an ignored file nobody looked at ----
+
+type Moved = "cherryPick" | "revert" | "merge" | "rebase" | "stashApply" | "stashPop";
+/** `dir/` is renamed to `newdir/` on main while another line adds `dir/n.txt`; an ignored `newdir/n.txt` is on disk. Returns the request. */
+async function directoryMovedUnder(kind: Moved) {
+  write("dir/x.txt", "x\n"); write("dir/y.txt", "y\n");
+  commit("Add dir");
+  let request: Parameters<typeof localGit>[1];
+  if (kind === "stashApply" || kind === "stashPop") {
+    write("dir/n.txt", "new\n");
+    git("add", "dir/n.txt");
+    git("stash", "push", "-q");
+    request = {kind, stash: git("rev-parse", "stash@{0}")};
+  } else if (kind === "revert") {
+    write("dir/n.txt", "new\n");
+    commit("Add n");
+    git("rm", "-q", "dir/n.txt");
+    request = {kind, commit: commit("Delete n"), expected: "", noCommit: false};
+  } else {
+    git("switch", "-qc", "side");
+    write("dir/n.txt", "new\n");
+    const added = commit("Add n");
+    git("switch", "-q", "main");
+    request = kind === "cherryPick" ? {kind, commit: added, expected: "", noCommit: false}
+      : kind === "merge" ? {kind, ref: "refs/heads/side", target: rev("side"), expected: "", fastForward: false}
+      : {kind, ref: "refs/heads/main", target: "", expected: ""};
+  }
+  git("mv", "dir", "newdir");
+  const moved = commit("Rename dir");
+  if (kind === "rebase") { git("switch", "-q", "side"); (request as {target: string}).target = moved; }
+  (request as {expected?: string}).expected = rev("HEAD");
+  ignore("newdir/n.txt");
+  write("newdir/n.txt", "mine\n");
+  return request;
+}
+
+for (const kind of ["cherryPick", "revert", "merge", "rebase", "stashApply", "stashPop"] as const) {
+  test(kind + " does not carry a new file into a renamed directory over an ignored file", async () => {
+    const request = await directoryMovedUnder(kind);
+    await localGit(root, request).catch(() => null);
+    assert.equal(read("newdir/n.txt"), "mine\n");
+  });
+}

@@ -54,7 +54,7 @@ function mutate(tree: Tree, random: Random, tag: string): Tree {
   return out;
 }
 
-async function runCase(seed: number, action: typeof ACTIONS[number]) {
+async function runCase(seed: number, action: typeof ACTIONS[number], aim: "harmless" | "collide") {
   const random = generator(seed);
   const log: string[] = [];
   const root = realpathSync(mkdtempSync(join(tmpdir(), "write-guards-fuzz-")));
@@ -71,25 +71,35 @@ async function runCase(seed: number, action: typeof ACTIONS[number]) {
     log.push(message + ": " + JSON.stringify([...tree.keys()]));
     return rev("HEAD");
   };
+  /** The paths a commit changes against its parent (the given one for a merge commit). */
+  const changedBy = (commit: string, mainline = 1) => git("diff", "--name-only", "--no-renames", commit + "^" + mainline, commit).split("\n").filter(Boolean);
   try {
     git("init", "-q", "-b", "main");
     git("config", "user.name", "Fixture");
     git("config", "user.email", "fixture@example.invalid");
+    // A directory that main renames while the other line adds a file to it: Git would carry the file into the new directory.
+    const renamed = random.chance(0.3);
     const base = mutate(new Map([["c.txt", "base\n"]]), random, "t0-");
+    if (renamed) { base.set("r/x.txt", "x\n"); base.set("r/y.txt", "y\n"); }
     commitTree(base, "base");
     git("switch", "-qc", "side");
     const sideTree = mutate(base, random, "s1-");
     sideTree.set("c.txt", "side\n");
+    if (renamed) sideTree.set("r/n.txt", "new\n");
     const side1 = commitTree(sideTree, "side one");
     const side2Tree = mutate(sideTree, random, "s2-");
+    if (renamed) side2Tree.set("r/n.txt", "new\n");
     const side2 = commitTree(side2Tree, "side two");
     git("switch", "-q", "main");
     const mainTree = mutate(base, random, "m1-");
     mainTree.set("c.txt", "main\n");
     const main1 = commitTree(mainTree, "main one");
     const main2Tree = mutate(mainTree, random, "m2-");
+    if (renamed) for (const path of ["r/x.txt", "r/y.txt"]) { main2Tree.delete(path); main2Tree.set("r2/" + path.slice(2), "moved\n"); }
     const main2 = commitTree(main2Tree, "main two");
     const hint = new Set<string>([...main2Tree.keys(), ...side2Tree.keys(), ...sideTree.keys(), ...base.keys()]);
+    /** Paths the action surely writes, when known: where a collision is aimed. */
+    let written: string[] = [];
     let request: Parameters<typeof localGit>[1];
     if (action === "stashApply" || action === "stashPop") {
       const stashed = mutate(main2Tree, random, "st-");
@@ -100,23 +110,52 @@ async function runCase(seed: number, action: typeof ACTIONS[number]) {
       git("stash", "push", "-q", ...(untracked ? ["-u"] : []));
       git("clean", "-fdxq");
       if (!git("stash", "list")) return {skipped: true as const};
-      for (const path of stashed.keys()) hint.add(path);
+      written = [...stashed.keys()].filter(path => main2Tree.get(path) !== stashed.get(path));
       request = {kind: action, stash: git("rev-parse", "stash@{0}")};
-    } else if (action === "cherryPick") request = {kind: "cherryPick", commit: random.chance(0.5) ? side1 : side2, expected: main2, noCommit: random.chance(0.3)};
-    else if (action === "revert") request = {kind: "revert", commit: random.chance(0.5) ? main1 : main2, expected: main2, noCommit: random.chance(0.3)};
-    else if (action === "merge") request = {kind: "merge", ref: "refs/heads/side", target: side2, expected: main2, fastForward: false};
-    else if (action === "rebase") {
+    } else if (action === "cherryPick" || action === "revert") {
+      // Sometimes a merge commit, with its mainline.
+      let commit = action === "cherryPick" ? random.chance(0.5) ? side1 : side2 : random.chance(0.5) ? main1 : main2;
+      let mainline: number | undefined;
+      let expected = main2;
+      if (random.chance(0.3)) {
+        git("switch", "-qc", "mc", "main");
+        try {
+          git("merge", "-q", "--no-ff", "-X", "theirs", "-m", "merge", "side");
+          commit = rev("HEAD");
+          mainline = 1 + random.int(2);
+          if (action === "cherryPick") { git("switch", "-q", "main"); git("branch", "-qD", "mc"); } else expected = commit;
+        } catch { git("merge", "--abort"); git("switch", "-q", "main"); git("branch", "-qD", "mc"); }
+      }
+      written = changedBy(commit, mainline ?? 1);
+      request = {kind: action, commit, expected, noCommit: random.chance(0.3), ...(mainline ? {mainline} : {})};
+    } else if (action === "merge") {
+      written = git("diff", "--name-only", "--no-renames", main2, side2).split("\n").filter(Boolean);
+      request = {kind: "merge", ref: "refs/heads/side", target: side2, expected: main2, fastForward: false};
+    } else if (action === "rebase") {
       git("switch", "-q", "side");
+      written = [...new Set([...changedBy(side1), ...changedBy(side2), ...git("diff", "--name-only", "--no-renames", side2, main2).split("\n").filter(Boolean)])];
       request = {kind: "rebase", ref: "refs/heads/main", target: main2, expected: side2};
     } else {
-      const started = await localGit(root, {kind: "merge", ref: "refs/heads/side", target: side2, expected: main2, fastForward: false}).catch(() => null);
+      // An abort after a stopped merge, rebase or cherry-pick.
+      const how = random.pick(["merge", "rebase", "cherryPick"] as const);
+      let started;
+      if (how === "merge") started = await localGit(root, {kind: "merge", ref: "refs/heads/side", target: side2, expected: main2, fastForward: false}).catch(() => null);
+      else if (how === "rebase") { git("switch", "-q", "side"); started = await localGit(root, {kind: "rebase", ref: "refs/heads/main", target: main2, expected: side2}).catch(() => null); }
+      else started = await localGit(root, {kind: "cherryPick", commit: side1, expected: main2, noCommit: false}).catch(() => null);
+      log.push("abort after " + how);
       if (!started?.sequence) return {skipped: true as const};
+      // What the abort puts back: tracked paths of the commit it returns to that are gone from the disk now.
+      written = git("ls-tree", "-r", "--name-only", "HEAD").split("\n").filter(Boolean).filter(path => !exists(path));
+      if (how === "rebase") written.push(...git("ls-tree", "-r", "--name-only", side2).split("\n").filter(Boolean).filter(path => !exists(path)));
       request = {kind: "abort"};
     }
+    if (renamed) { hint.add("r2/n.txt"); if (action !== "stashApply" && action !== "stashPop") written.push("r2/n.txt"); }
     // Ignored (or, sometimes, untracked) files at paths the action may write: preferably ones that are not on disk now.
     const placed: string[] = [];
     for (let want = 1 + random.int(3); want > 0; want--) {
-      const free = [...hint].filter(path => !exists(path)), spare = POOL.filter(path => !exists(path));
+      // "collide": at a path the action writes; "harmless": only where nothing is written (the guard has no reason to refuse).
+      const free = (aim === "collide" ? written : [...hint].filter(path => !written.includes(path))).filter(path => !exists(path));
+      const spare = POOL.filter(path => !exists(path) && (aim === "collide" || !written.includes(path)));
       const path = random.chance(0.85) && free.length ? random.pick(free) : spare.length ? random.pick(spare) : null;
       if (path === null || placed.includes(path)) continue;
       const parentIsFile = path.split("/").slice(0, -1).some((_, index, parts) => { const parent = parts.slice(0, index + 1).join("/"); return exists(parent) && !lstatSync(join(root, parent)).isDirectory(); });
@@ -149,11 +188,27 @@ async function runCase(seed: number, action: typeof ACTIONS[number]) {
 
 test("write guards: nothing untracked or ignored is lost, a refusal changes nothing (" + CASES + " seeded layouts)", async () => {
   const outcomes = new Map<string, number>();
-  for (let index = 0; index < CASES; index++) {
-    const action = ONLY ?? ACTIONS[index % ACTIONS.length]!;
-    const result = await runCase(SEED + index, action);
+  const note = (action: string, result: Awaited<ReturnType<typeof runCase>>) => {
     const key = action + ":" + (result.skipped ? "skipped" : result.outcome);
     outcomes.set(key, (outcomes.get(key) ?? 0) + 1);
+  };
+  for (let index = 0; index < CASES; index++) {
+    const action = ONLY ?? ACTIONS[index % ACTIONS.length]!;
+    // The first round of actions places files where nothing is written, the next ones where the action writes.
+    note(action, await runCase(SEED + index, action, index < ACTIONS.length && !ONLY ? "harmless" : "collide"));
   }
   console.log("guards fuzz seed " + SEED + ", " + CASES + " cases: " + JSON.stringify(Object.fromEntries([...outcomes].sort())));
+  // Both sides of every action must be seen: a guard that always refuses (or never does) would pass the invariant. An action that
+  // lacks one gets more cases of the kind that shows it (fixed seeds after the run's own, a few at most), then the test fails.
+  if (ONLY) return;
+  const count = (action: string, refused: boolean) => [...outcomes].filter(([key]) => key.startsWith(action + ":")
+    && (refused ? GUARD_CODES.has(key.split(":")[1]!) : key.endsWith(":done"))).reduce((sum, [, n]) => sum + n, 0);
+  for (const action of ACTIONS) {
+    for (const refused of [false, true]) {
+      for (let extra = 0; extra < 8 && !count(action, refused); extra++) {
+        note(action, await runCase(SEED + 1000 + extra, action, refused ? "collide" : "harmless"));
+      }
+      assert.ok(count(action, refused), action + (refused ? " was never refused" : " never went through"));
+    }
+  }
 });

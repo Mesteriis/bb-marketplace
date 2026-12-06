@@ -4,12 +4,12 @@ import type { GitRun } from "./git-process.ts";
 import { conflictsOf, sequenceActive } from "./merge-git.ts";
 import { assertKeepSafe, assertStashSafe, commitOf, refuseIntentToAdd } from "./reset-git.ts";
 import { dropEntry, entries } from "./stash-git.ts";
+import { mergeConfig } from "./merge-config.ts";
 
 /** What the switch needs of the worktree: its Git, its root and a status read. */
 type Context = {git: GitRun; root: string; status(): Promise<GitResult>};
 
 const fail = (code: string): never => { throw new Error(code); };
-const zdiff3 = ["-c", "merge.conflictStyle=zdiff3"];
 const long = 10 * 60_000;
 const rejected = (error: unknown) => error instanceof Error && error.message === "GIT_REJECTED";
 
@@ -24,7 +24,7 @@ async function find(git: GitRun, message: string, head: string) {
 
 /** Applies the entry; true only when it went in with nothing in conflict and nothing refused. */
 async function apply(git: GitRun, hash: string, flags: string[]) {
-  const went = await git([...zdiff3, "stash", "apply", "--quiet", ...flags, hash], {codes: [0, 1], timeout: long});
+  const went = await git([...mergeConfig, "stash", "apply", "--quiet", ...flags, hash], {codes: [0, 1], timeout: long});
   const conflicts = (await conflictsOf(git)).map(conflict => conflict.path);
   return {clean: went.code === 0 && !conflicts.length, conflicts};
 }

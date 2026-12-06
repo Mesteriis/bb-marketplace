@@ -8,6 +8,7 @@ import type { GitRun } from "./git-process.ts";
 import { readReviewFile, writeReviewFile } from "./review-files.ts";
 import { gitPath, sequenceActive } from "./sequence-state.ts";
 import { assertAbortSafe, assertMergeSafe } from "./write-guard-git.ts";
+import { mergeConfig } from "./merge-config.ts";
 
 export { sequenceActive };
 
@@ -22,8 +23,6 @@ type Context = {git: GitRun; root: string; status(): Promise<GitResult>; filePat
 const fail = (code: string): never => { throw new Error(code); };
 const states: Record<string, Conflict["state"]> = {UU: "both modified", AA: "both added", DD: "both deleted", AU: "added by us", UA: "added by them",
   DU: "deleted by us", UD: "deleted by them"};
-// Markers are written with the base between the sides, so an editor outside Makosh Git sees it too.
-const zdiff3 = ["-c", "merge.conflictStyle=zdiff3"];
 // Replaying commits may take minutes on a large branch: a cut-off run would leave the sequence half done.
 const long = 10 * 60_000;
 
@@ -74,7 +73,7 @@ async function preview(git: GitRun, ref: string, target: string): Promise<NonNul
   const [upToDate, fastForward, incoming, outgoing] = await Promise.all([ancestor(target, "HEAD"), ancestor("HEAD", target), count("HEAD.." + target), count(target + "..HEAD")]);
   // merge-tree merges in memory: the tree, the index and HEAD stay as they are.
   const merged = upToDate || fastForward ? {code: 0, text: ""} :
-    await git(["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD", target], {codes: [0, 1], limit: 8 * 1024 * 1024});
+    await git([...mergeConfig, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD", target], {codes: [0, 1], limit: 8 * 1024 * 1024});
   const conflicts = merged.code === 1 ? [...new Set(merged.text.split("\0").slice(1).filter(Boolean))] : [];
   return {incoming, outgoing, conflicts, fastForward: fastForward && !upToDate, upToDate};
 }
@@ -178,7 +177,7 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
       await verifiedRef(git, action.ref, action.target);
       const state = await ready(context, action.expected, action.target, false);
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
-      const merged = await git([...zdiff3, "merge", "--no-autostash", "--no-verify-signatures", "--no-edit", action.fastForward ? "--ff" : "--no-ff",
+      const merged = await git([...mergeConfig, "merge", "--no-autostash", "--no-verify-signatures", "--no-edit", action.fastForward ? "--ff" : "--no-ff",
         "-m", mergeMessage(action.ref, state.branch ?? null), action.target], {codes: [0, 1], author: identity, timeout: long});
       const result = await answer();
       // A refusal (an untracked file in the way) leaves no merge behind: report it rather than a silent no-op.
@@ -189,7 +188,7 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
       await verifiedRef(git, action.ref, action.target);
       const state = await ready(context, action.expected, action.target, true);
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
-      const rebased = await git([...zdiff3, "rebase", "--no-autostash", "--no-autosquash", "--no-update-refs", action.target], {codes: [0, 1], committer: identity, timeout: long});
+      const rebased = await git([...mergeConfig, "rebase", "--no-autostash", "--no-autosquash", "--no-update-refs", action.target], {codes: [0, 1], committer: identity, timeout: long});
       const result = await answer();
       if (rebased.code === 1 && !result.sequence) fail("GIT_REJECTED");
       return {...result, ...await racedFrom(git, action.expected)};
@@ -207,14 +206,14 @@ export async function mergeGit(context: Context, action: MergeAction): Promise<G
       const identity = action.author ?? state.author ?? fail("AUTHOR_REQUIRED");
       // A merge or revert commit is the user's own; a rebase or cherry-pick keeps each commit's author.
       const own = current.kind === "merge" || current.kind === "revert";
-      const went = await git([...zdiff3, current.kind, "--continue"], {codes: [0, 1], timeout: long, ...(own ? {author: identity} : {committer: identity})});
+      const went = await git([...mergeConfig, current.kind, "--continue"], {codes: [0, 1], timeout: long, ...(own ? {author: identity} : {committer: identity})});
       return stopped(went.code, await answer());
     }
     case "skip": {
       const current = await sequenceOf(git) ?? fail("NO_SEQUENCE");
       if (current.kind === "merge" || current.kind === "revert") fail("INVALID_INPUT");
       const state = await context.status();
-      const went = await git([...zdiff3, current.kind, "--skip"], {codes: [0, 1], timeout: long, ...(state.author ? {committer: state.author} : {})});
+      const went = await git([...mergeConfig, current.kind, "--skip"], {codes: [0, 1], timeout: long, ...(state.author ? {committer: state.author} : {})});
       return stopped(went.code, await answer());
     }
     case "resolve": {

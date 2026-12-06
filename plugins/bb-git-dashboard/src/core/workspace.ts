@@ -57,7 +57,7 @@ const next: Record<string, string> = {
   UNMERGED_PATH: "Resolve every conflicted file before continuing.",
   OUTSIDE_PROJECTS: "Only projects inside the projects folder can be fetched or pulled from the catalog.",
   NO_ACCOUNT: "Connect an account for this repository's server to fetch it over HTTPS, or use an SSH remote.",
-  IGNORED_IN_THE_WAY: "Ignored files (or others of the same name) are where Git would write: move them out of the way, then try again.",
+  IGNORED_IN_THE_WAY: "Ignored or untracked files (or others of the same name) are where Git would write: move them out of the way, then try again.",
   SEQUENCE_STOPPED: "Git did not go on: the commit may be empty after the resolution. Skip it, or Abort.",
   CANCELLED: "The operation was cancelled before execution.",
   AUTHOR_REQUIRED: "Enter the Git author name and email, or set them in this repository’s local Git config.",

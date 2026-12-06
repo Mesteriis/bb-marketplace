@@ -3,6 +3,7 @@ import type { GitRun } from "./git-process.ts";
 import { conflictsOf, sequenceActive } from "./merge-git.ts";
 import { assertStashSafe, refuseIntentToAdd } from "./reset-git.ts";
 import { assertStashApplySafe } from "./write-guard-git.ts";
+import { mergeConfig } from "./merge-config.ts";
 
 export type StashAction = Extract<GitAction, {kind: "stashList" | "stashShow" | "stashSave" | "stashApply" | "stashPop" | "stashDrop"}>;
 /** What the stash work needs of the worktree: its Git, its root and a status read. */
@@ -10,7 +11,6 @@ type Context = {git: GitRun; root: string; status(): Promise<GitResult>};
 type Entry = NonNullable<GitResult["stashes"]>[number];
 
 const fail = (code: string): never => { throw new Error(code); };
-const zdiff3 = ["-c", "merge.conflictStyle=zdiff3"];
 const long = 10 * 60_000;
 
 export async function entries(git: GitRun): Promise<Entry[]> {
@@ -85,7 +85,7 @@ export async function stashGit(context: Context, action: StashAction): Promise<G
       // Git writes over an ignored file or a file of another spelling without a word: refused here, the entry stays.
       await assertStashApplySafe(git, root, action.stash);
       // The entry is applied by its hash, not by a position that another worktree's stash could shift.
-      const went = await git([...zdiff3, "stash", "apply", "--quiet", action.stash], {codes: [0, 1], timeout: long})
+      const went = await git([...mergeConfig, "stash", "apply", "--quiet", action.stash], {codes: [0, 1], timeout: long})
         .catch(error => error instanceof Error && error.message === "GIT_REJECTED" ? fail("STASH_BLOCKED") : Promise.reject(error));
       const conflicts = (await conflictsOf(git)).map(conflict => conflict.path);
       // Exit 1 without a conflict: Git refused (a local change or an untracked file in the way) and changed nothing.

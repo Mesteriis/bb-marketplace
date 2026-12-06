@@ -3,13 +3,13 @@ import type { GitRun } from "./git-process.ts";
 import { conflictsOf, sequenceOf } from "./merge-git.ts";
 import { sequenceActive } from "./sequence-state.ts";
 import { assertPickSafe } from "./write-guard-git.ts";
+import { mergeConfig } from "./merge-config.ts";
 
 export type PickAction = Extract<GitAction, {kind: "cherryPick" | "revert"}>;
 /** What the work needs of the worktree: its Git, its root and a status read. */
 type Context = {git: GitRun; root: string; status(): Promise<GitResult>};
 
 const fail = (code: string): never => { throw new Error(code); };
-const zdiff3 = ["-c", "merge.conflictStyle=zdiff3"];
 const long = 10 * 60_000;
 
 /**
@@ -42,7 +42,7 @@ export async function pickGit(context: Context, action: PickAction): Promise<Git
   const before = action.noCommit ? (await git(["write-tree"])).text.trim() : null;
   // A cherry-pick keeps the commit's author and is committed by the owner; a revert is the owner's own commit.
   const who = !identity ? {} : action.kind === "revert" ? {author: identity} : {committer: identity};
-  const went = await git([...zdiff3, name, ...(action.noCommit ? ["--no-commit"] : []), ...(action.mainline ? ["-m", String(action.mainline)] : []),
+  const went = await git([...mergeConfig, name, ...(action.noCommit ? ["--no-commit"] : []), ...(action.mainline ? ["-m", String(action.mainline)] : []),
     ...(action.kind === "revert" ? ["--no-edit"] : []), action.commit], {codes: [0, 1], timeout: long, ...who});
   const sequence = await sequenceOf(git);
   const answer = async (): Promise<GitResult> => ({...await context.status(), sequence});

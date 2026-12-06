@@ -286,7 +286,7 @@ export async function runReset(git: GitRun, target: string, mode: ResetMode) {
  * (with its `.git` and the work in it) when the target puts something else where it was. Soft and mixed touch no file and need no refusal.
  */
 export function refuseSubmodules(paths: string[]) {
-  if (paths.length) throw new CodedError("RESET_BLOCKED", "This reset does not handle submodules: make the change in a terminal. Submodules: " + paths.slice(0, 20).map(path => visibleControls(path)).join(", "));
+  if (paths.length) throw new CodedError("RESET_BLOCKED", "This action does not handle submodules: make the change in a terminal. Submodules: " + paths.slice(0, 20).map(path => visibleControls(path)).join(", "));
 }
 
 /** The same refusal for a reset that is not asked for as one (an undo that goes back with --keep). */
