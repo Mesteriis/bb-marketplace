@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.27.0 — 2026-12-06
+
+Guards in the remaining actions: a refusal instead of lost files. Охранники в остальных действиях: отказ вместо потери файлов.
+
+- **Stash apply and pop, cherry-pick, revert, merge, rebase and abort refuse before they write over anything.** Each of them could overwrite an ignored file (or remove it) without a word. Now the paths Git will write are worked out and checked by the check a hard reset already uses (an untracked or ignored file, a file where a directory goes, a name the disk calls the same, a nested repository, a link): a stash's changes, its index and its untracked files (`UNTRACKED_IN_THE_WAY`, the entry stays and a pop does not drop it); the paths a commit changes against its parent (the chosen one for a merge commit) for a cherry-pick and a revert; the tree of the other side, the index and, for a rebase, every path any replayed commit touches (a file added by one commit and deleted by the next included) for a merge and a rebase (`IGNORED_IN_THE_WAY`, as before; it now also sees an ignored file where a directory goes and a name that differs only in case); the commit an abort returns to for an abort (`UNTRACKED_IN_THE_WAY`: while something untracked or ignored stands where it would write, abort in a terminal). Отказы вместо потери: Apply/Pop стэша, cherry-pick, revert, merge, rebase и Abort.
+- **Not supported, done in a terminal.** A rebase over more than 300 commits (`RESET_BLOCKED`: too many commits to check); a submodule that comes, goes or is swapped for a file in a commit, a stash, a merge or an abort (`RESET_BLOCKED`; a moved pointer is fine). Reading 300 commits and 5,000 paths takes about 0.3 s. Не поддерживается: перебазирование больше 300 коммитов, подмодуль, появившийся или заменённый файлом — в терминале.
+- Nothing new in the interface: only refusals, with the codes the interface already shows. A merge and a rebase over a tree with no ignored file in the way go as before.
+- Tested on real Git: `tests/write-guards-git.test.ts` (13 cases and controls) and `tests/write-guards-invariant.test.ts` (seeded layouts: no untracked or ignored file is lost by any of the six actions, a refusal changes nothing; 140 cases from seed 20269001 found no violation).
+- Not checked: the interface in a browser.
+
 ## 0.26.0 — 2026-12-06
 
 Tags, pull by merge or rebase, and carrying changes over a branch switch. Теги, pull со слиянием или перебазированием и перенос изменений при переключении ветки.
