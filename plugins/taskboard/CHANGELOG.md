@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Wiring tests for every path that writes to Jira (comment, time log from the form and from the panel, status change from the form, the panel RPC and a column move): the dependencies are built by the same composeDeps the server uses, with no injected fetch, and only the global fetch is replaced, so the tests check that the request really leaves and that the journal outcome is right. The server's composition moved to src/adapters/bb/compose.ts, no behaviour change. Also: an approved status change that Jira refuses with 401, 403 or 404 is journaled as failed and reported as a refusal; only an error after Jira accepted the move is reported as "may have happened".
 
