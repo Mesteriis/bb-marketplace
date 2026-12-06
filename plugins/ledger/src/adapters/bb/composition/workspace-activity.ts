@@ -1,14 +1,23 @@
 import { civilDay } from "../../../core/time/calendar.ts";
 import { id, type Settlement } from "../../../core/registry/model.ts";
-import type { InvoiceKey, invoiceBalance } from "../../../core/reconciliation/payment.ts";
-import type { AccountingContext, AccountingSelection } from "../reconciliation/accounting.ts";
+import type { AccountingContext } from "../reconciliation/accounting.ts";
 import { defineRpcContract, experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { month } from "../../../core/billing/contracts.ts";
 import { activityRow, monthCheck } from "../../../core/workspace/activity.ts";
+import { settlementLinkedSql } from "../settlements/linked.ts";
+import { legacyStandingSql } from "../settlements/legacy.ts";
+import { invoiceCounts } from "../settlements/receivables.ts";
 import type { LedgerScope } from "../access/index.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { createOwnerRpc } from "./owner-rpc.ts";
+import { receiptJson, warnMalformedReceipts } from "../reconciliation/receipt-json.ts";
+
+/** SQL of a day `dd.mm.yyyy` from an ISO date expression. */
+const dayOf = (expression: string) => `substr(${expression}, 9, 2) || '.' || substr(${expression}, 6, 2) || '.' || substr(${expression}, 1, 4)`;
+/** SQL of a sum `-10,00 EUR` from minor units (two places) and a currency expression. */
+const moneyOf = (minor: string, currency: string) => `(CASE WHEN CAST(${minor} AS INTEGER) < 0 THEN '-' ELSE '' END) || (ABS(CAST(${minor} AS INTEGER)) / 100) || ','
+  || substr('0' || (ABS(CAST(${minor} AS INTEGER)) % 100), -2) || ' ' || ${currency}`;
 
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
   accounting: AccountingContext, timeZone: string, permitted: (scope: LedgerScope) => boolean,
@@ -40,6 +49,28 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       WHERE json_type(body, '$.verification')='object'` },
     { scope: "archive", kind: "tax", title: "Налоговое напоминание отмечено", sql: `SELECT rowid AS id, NULL AS at,
       taxpayer_id AS detail FROM ledger_tax_planning_ack` },
+    // K1 (audit): documents of the accounting core — the invoice issued in Ledger, its corrections, payments, documents.
+    { scope: "archive", kind: "k1-invoice", title: "Выпуск счёта Ledger", table: "ledger_invoices", sql: `SELECT id, json_extract(body, '$.issuedAt') AS at,
+      '№ ' || json_extract(body, '$.number.code') || '/' || json_extract(body, '$.number.year') || '/' || json_extract(body, '$.number.n')
+        || ' от ' || ${dayOf("json_extract(body, '$.fields.issuedOn')")} AS detail
+      FROM ledger_invoices WHERE state='issued' AND json_extract(body, '$.number') IS NOT NULL` },
+    { scope: "archive", kind: "k1-rectification", title: "Исправительный счёт", table: "ledger_invoice_rectifications", sql: `SELECT id,
+      json_extract(body, '$.recordedAt') AS at, '№ ' || json_extract(body, '$.number.code') || '/' || json_extract(body, '$.number.year') || '/R/'
+        || json_extract(body, '$.number.n') || ' от ' || ${dayOf("json_extract(body, '$.on')")} || ' · ' || ${moneyOf("json_extract(body, '$.amountMinor')", "'EUR'")}
+        AS detail FROM ledger_invoice_rectifications` },
+    { scope: "archive", kind: "k1-void", title: "Аннулирование счёта", table: "ledger_invoice_voids", sql: `SELECT id, json_extract(body, '$.recordedAt') AS at,
+      'от ' || ${dayOf("json_extract(body, '$.on')")} || ' · ' || json_extract(body, '$.reason') AS detail FROM ledger_invoice_voids` },
+    { scope: "archive", kind: "k1-payment", title: "Оплата привязана", table: "ledger_settlement_payments", sql: `SELECT id,
+      json_extract(body, '$.recordedAt') AS at, 'поступление от ' || ${dayOf("json_extract(body, '$.date')")} || ' · '
+        || ${moneyOf("json_extract(body, '$.netMinor')", "json_extract(body, '$.currency')")} AS detail FROM ledger_settlement_payments` },
+    { scope: "archive", kind: "k1-unlink", title: "Оплата отвязана", table: "ledger_settlement_unlinks", sql: `SELECT u.id, json_extract(u.body, '$.recordedAt') AS at,
+      'поступление от ' || ${dayOf("json_extract(p.body, '$.date')")} || ' · ' || ${dayOf("json_extract(u.body, '$.on')")} AS detail
+      FROM ledger_settlement_unlinks u JOIN ledger_settlement_payments p ON p.id=u.payment_id` },
+    { scope: "archive", kind: "k1-document", title: "Документ при счёте", table: "ledger_invoice_documents", sql: `SELECT d.id, json_extract(d.body, '$.recordedAt') AS at,
+      json_extract(i.body, '$.number.code') || '/' || json_extract(i.body, '$.number.year') || '/' || json_extract(i.body, '$.number.n') || '/' || d.k
+        || ' · ' || CASE json_extract(d.body, '$.kind') WHEN 'receipt' THEN 'квитанция' WHEN 'act' THEN 'акт' WHEN 'time_report' THEN 'отчёт о времени'
+        ELSE 'приложение по компенсациям' END || ' от ' || ${dayOf("json_extract(d.body, '$.on')")} AS detail
+      FROM ledger_invoice_documents d JOIN ledger_invoices i ON 'manual:' || i.id=d.invoice_id` },
   ] as const;
 
   function monthChecks(period: string, selectedContractId: string, configured: Settlement | null): z.output<typeof monthCheck>[] {
@@ -52,7 +83,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
         FROM ledger_bank_operations b LEFT JOIN ledger_bank_payments p USING(account,id)
         LEFT JOIN ledger_bank_non_invoice ni USING(account,id)
         WHERE b.date>=date(? || '-01', '-1 month') AND b.date<date(? || '-01', '+1 month')
-        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND p.id IS NULL AND ni.id IS NULL
+        AND b.minor<>'0' AND b.minor NOT LIKE '-%' AND (p.id IS NULL OR NOT ${legacyStandingSql(db, "p")}) AND ni.id IS NULL
+        AND NOT ${settlementLinkedSql("b")}
         AND NOT EXISTS (SELECT 1 FROM ledger_account_transfers tf WHERE tf.state='confirmed' AND tf.to_account=b.account AND tf.to_id=b.id)`).all(period, period)
         .some(row => row.account === configured.accountId && row.currency === configured.currency)
       : false;
@@ -76,7 +108,8 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
     },
   }), {
     "workspace.activity"() {
-      return sources.filter(source => permitted(source.scope)).flatMap(({ sql, kind, title }) => {
+      const exists = (table: string) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(table));
+      return sources.filter(source => permitted(source.scope) && (!("table" in source) || exists(source.table))).flatMap(({ sql, kind, title }) => {
         const rows = kind !== "bank"
           ? db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC LIMIT 100`).all()
           : db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC`).all().filter(row => {
@@ -96,23 +129,27 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       return monthChecks(month, contractId, accounting.current(selection));
     },
   });
-  function confirmedInsights(binding: Settlement, importedArchive: string | null, issuedArchive: string,
-    invoices: readonly InvoiceKey[],
-    balance: (invoice: InvoiceKey, selection: AccountingSelection) => ReturnType<typeof invoiceBalance>) {
+  function confirmedInsights(binding: Settlement, importedArchive: string | null, issuedArchive: string) {
     const { accountId, clientId, contractId, currency, contour } = binding;
+    warnMalformedReceipts(db, "ledger_bank_payments");
+    warnMalformedReceipts(db, "ledger_bank_non_invoice");
     const rows = db.prepare(`SELECT substr(b.date, 1, 7) AS period, b.minor
       FROM ledger_bank_operations b
       LEFT JOIN ledger_bank_payments p USING(account,id)
       LEFT JOIN ledger_bank_non_invoice n USING(account,id)
       LEFT JOIN ledger_tax_planning_bank_matches t ON t.account=b.account AND t.operation_id=b.id
       WHERE b.currency=? AND (
-        (((p.archive=? AND json_type(p.receipt, '$.issued') IS NULL)
-          OR (p.archive=? AND json_type(p.receipt, '$.issued')='object'))
-          AND json_extract(p.receipt, '$.selection.clientId')=? AND json_extract(p.receipt, '$.selection.contractId')=?)
-        OR (b.account=? AND json_extract(n.receipt, '$.selection.clientId')=? AND json_extract(n.receipt, '$.selection.contractId')=?)
+        (((p.archive=? AND json_type(${receiptJson("p")}, '$.issued') IS NULL)
+          OR (p.archive=? AND json_type(${receiptJson("p")}, '$.issued')='object'))
+          AND json_extract(${receiptJson("p")}, '$.selection.clientId')=? AND json_extract(${receiptJson("p")}, '$.selection.contractId')=?
+          AND ${legacyStandingSql(db, "p")})
+        OR EXISTS (SELECT 1 FROM ledger_settlement_payments sp WHERE sp.account=b.account AND sp.operation_id=b.id
+          AND json_extract(sp.body, '$.clientId')=? AND json_extract(sp.body, '$.contractId')=?
+          AND NOT EXISTS (SELECT 1 FROM ledger_settlement_unlinks su WHERE su.payment_id=sp.id))
+        OR (b.account=? AND json_extract(${receiptJson("n")}, '$.selection.clientId')=? AND json_extract(${receiptJson("n")}, '$.selection.contractId')=?)
         OR (b.account=? AND ?='autonomo' AND t.account IS NOT NULL))
       ORDER BY period`).all(currency, importedArchive, contour === "autonomo" ? issuedArchive : null,
-        clientId, contractId, accountId, clientId, contractId, accountId, contour);
+        clientId, contractId, clientId, contractId, accountId, clientId, contractId, accountId, contour);
     const periods = new Map<string, { received: bigint | null; spent: bigint | null }>();
     for (const row of rows) {
       const period = String(row.period);
@@ -122,18 +159,13 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       if (amount < 0n) totals.spent = (totals.spent ?? 0n) - amount;
       periods.set(period, totals);
     }
-    const counts = { periodLabel: "Все счета для сверки", paid: 0, partial: 0, unpaid: 0 };
-    for (const invoice of invoices) {
-      const { paidMinor, remainingMinor } = balance(invoice, binding);
-      if (BigInt(remainingMinor) <= 0n) counts.paid++;
-      else if (BigInt(paidMinor) > 0n) counts.partial++;
-      else counts.unpaid++;
-    }
+    // K1: the contract's invoices by the settlements register (issued, carried over and manual; voided ones not counted).
+    const counts = { periodLabel: "Все счета договора", ...invoiceCounts(db, binding) };
     return [{ currency,
       periods: [...periods].map(([id, { received, spent }]) => ({
         id, label: id, receivedMinor: received?.toString() ?? null, spentMinor: spent?.toString() ?? null,
       })),
-      payments: invoices.length ? counts : null,
+      payments: counts.paid + counts.partial + counts.unpaid ? counts : null,
     }];
   }
 

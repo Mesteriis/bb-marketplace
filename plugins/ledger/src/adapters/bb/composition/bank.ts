@@ -10,7 +10,9 @@ function selection({ clientId, contractId }: { clientId?: string; contractId?: s
   return { clientId, contractId };
 }
 
-export function registerBank(bb: BbPluginApi, bank: ReturnType<typeof createReconciliation>, resolveActor: () => Actor) {
+export function registerBank(bb: BbPluginApi, bank: ReturnType<typeof createReconciliation>, resolveActor: () => Actor,
+  /** Runs after a payment is confirmed: posts the settlements register. */
+  afterConfirm?: () => void) {
   function run<T>(action: () => T) {
     try {
       return action();
@@ -28,6 +30,10 @@ export function registerBank(bb: BbPluginApi, bank: ReturnType<typeof createReco
     "bank.balance": ({ archive, year, number, ...scope }) => run(() => bank.balance({ archive, year, number }, selection(scope))),
     "bank.propose": ({ operation, invoice, feeMinor, ...scope }) => run(() => bank.propose(operation, invoice, feeMinor, selection(scope))),
     "bank.confirm": ({ operation, invoice, feeMinor, confirmation, reason, ...scope }) =>
-      run(() => bank.confirm(operation, invoice, feeMinor, confirmation, reason, selection(scope))),
+      run(() => {
+        const receipt = bank.confirm(operation, invoice, feeMinor, confirmation, reason, selection(scope));
+        afterConfirm?.();
+        return receipt;
+      }),
   });
 }

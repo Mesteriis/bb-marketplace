@@ -103,7 +103,8 @@ export function pendingRows(summary: OverviewSummary, extra: {
   }
   for (const invoice of summary.invoicesToIssue) {
     rows.push({ id: `issue:${invoice.month}`, title: "Счёт к выставлению",
-      detail: `Расчёт за ${monthText(invoice.month)} · версия ${invoice.version}`, target: "invoices", month: invoice.month });
+      detail: `Расчёт за ${monthText(invoice.month)} · версия ${invoice.version}${invoice.draft ? " · черновик счёта есть" : ""}`,
+      target: "invoices", month: invoice.month });
   }
   if (extra.unpaid && extra.unpaid.unpaid + extra.unpaid.partial > 0) {
     rows.push({ id: "unpaid", title: "Счета к оплате", detail: `Не оплачено: ${extra.unpaid.unpaid} · частично: ${extra.unpaid.partial}`, target: "bank" });

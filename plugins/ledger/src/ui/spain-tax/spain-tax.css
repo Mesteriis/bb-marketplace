@@ -27,3 +27,6 @@
 .ledger-spain-tax .ledger-spain-tax-boxes dt { display: flex; gap: var(--ledger-space-2, 8px); min-width: 0; overflow-wrap: anywhere; }
 .ledger-spain-tax .ledger-spain-tax-boxes dt > .ledger-spain-tax-box { flex: 0 0 3ch; }
 .ledger-spain-tax .ledger-spain-tax-boxes dd { margin: 0; }
+
+.ledger-spain-tax-filing { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); align-items: end; }
+.ledger-spain-tax-choice { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); align-items: center; padding: 4px 0; }

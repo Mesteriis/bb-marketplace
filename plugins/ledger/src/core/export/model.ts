@@ -50,6 +50,8 @@ export const issuedInvoice = z.strictObject({
   currency, minor: money, taxableBaseMinor: money.nullable(), vatMinor: money.nullable(),
   tax: taxValue.nullable(), contractRate: exchangeRate.nullable(),
   originals: z.array(exportOriginal),
+  /** A question to the gestoría on this document (review 2 of the K1 audit, 1: a quarter filed without a date). */
+  note: z.string().trim().min(1).max(2000).optional(),
 });
 
 export type ExportOriginal = z.infer<typeof exportOriginal>;
@@ -83,4 +85,6 @@ export const quarterRpcSchemas = {
 export interface BillingExportPort {
   readExpected(query: { projectId: string; from: string; until: string }): Iterable<z.infer<typeof expectedInvoice>>;
   readIssued(query: { projectId: string; from: string; until: string }): Iterable<IssuedInvoice>;
+  /** The package against the IVA register (K1 audit): a text explaining the difference, or null when they agree. */
+  check?(query: { projectId: string; from: string; until: string }): string | null;
 }

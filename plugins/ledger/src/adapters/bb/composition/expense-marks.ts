@@ -26,7 +26,7 @@ const lockedMessage = "Трата вошла в подтверждённый р�
 /** The owner's expense marks: compensation, spent debit, corrections and moves. */
 export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expenses: ReturnType<typeof openExpenseStore>,
   /** The invoices of the filed 303 by `invoiceId` (bound once «Налоги Испании» is open). */
-  filedInvoices: () => ReadonlyMap<string, { year: number; quarter: number; deducted?: boolean }> = () => new Map()) {
+  filedInvoices: () => Promise<ReadonlyMap<string, { year: number; quarter: number; deducted?: boolean }>> = async () => new Map()) {
   const marks = openExpenseMarks(db);
   // Read when used: the registry or the bank tables may be unavailable while expenses still work.
   const record = { get: (kind: string, id: string) =>
@@ -118,8 +118,8 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     ({ ...stored.spent ? { spent: stored.spent } : {}, compensation });
 
   bb.rpc.register(defineRpcContract(expenseMarkSchemas), {
-    "expenses.compensationLedger"({ year }) {
-      const filed = filedInvoices();
+    async "expenses.compensationLedger"({ year }) {
+      const filed = await filedInvoices();
       const rows = ledger().map(item => {
         const own = filed.get(invoiceId({ projectId: item.expense.projectId, expenseId: item.expense.id }));
         return own ? { ...item, filedIn: { year: own.year, quarter: own.quarter, deducted: own.deducted !== false } } : item;

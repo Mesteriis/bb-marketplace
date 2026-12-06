@@ -1,5 +1,7 @@
 // What «Кешфлоу» reads from the plugin's own stores: accounts and their balances, labelled operations, subscriptions,
 // compensations due, AEAT archive payments and confirmed IVA quotas. Read only.
+import { ivaIncome, receivablesOf } from "../settlements/receivables.ts";
+import { settlementWarning } from "../settlements/pending.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import type { TaxStateDeps } from "./tax-state.ts";
 import type { StoredBalance } from "../../../core/accounts/balances.ts";
@@ -114,15 +116,21 @@ export async function cashflowInput(deps: CashflowSourceDeps): Promise<CashflowI
   const rows = await deps.personal.all();
   const index = deps.subscriptions.index(rows);
   const { rows: subscriptions, upcoming, clients } = await deps.subscriptions.list({});
+  // Receipts of invoices with Spanish IVA: their income for IRPF is without the IVA.
+  const income = ivaIncome(deps.db, rows.filter(row => row.invoice !== null && !row.minor.startsWith("-")));
   return {
     today,
     accounts: views.map(view => ({ id: view.id, title: accountTitle(view), country: view.country, kind: view.kind, purpose: view.purpose,
       currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })),
     balances: deps.accounts.balances(),
-    operations: rows.map(row => ({ ...row, subscription: index.get(JSON.stringify([row.account, row.id])) ?? null })),
+    operations: rows.map(row => {
+      const incomeMinor = income.get(`${row.account}\u0000${row.id}`);
+      return { ...row, subscription: index.get(JSON.stringify([row.account, row.id])) ?? null, ...incomeMinor === undefined ? {} : { incomeMinor } };
+    }),
     subscriptions: subscriptions.map(row => ({ id: row.id, title: row.title, region: row.region, currency: row.currency,
       sphere: row.sphere, category: row.category, reimbursedBy: row.clientGone ? null : row.reimbursedBy })),
-    upcoming: upcoming.payments, compensations: deps.compensations(), clients,
+    upcoming: upcoming.payments, compensations: deps.compensations(), clients, receivables: receivablesOf(deps.db),
+    receivablesWarning: settlementWarning(deps.db),
     archivePayments: archivePayments(deps.db), archiveDeclarations: archiveDeclarations(deps.db), vat: quarterVatEntries(deps.tax, today), regime: taxRegime(deps.db, today),
   };
 }

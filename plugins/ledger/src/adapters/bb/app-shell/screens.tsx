@@ -11,6 +11,7 @@ import { TaxpayerScreen } from "./reporting.tsx";
 import { reportingSchema } from "./reporting-contract.ts";
 import { validateBankKey } from "../../../core/reconciliation/csv.ts";
 import { InvoiceYearPanel } from "../finance-screens/index.ts";
+import { SettlementsPanel } from "../finance-screens/settlements.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { LedgerOperationScreen } from "../operation-screens/index.ts";
 import { ExpenseScope } from "../../../ui/expense-reconciliation/index.ts";
@@ -234,6 +235,10 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
           onYear={setInvoiceYear} issuedArchive={records?.archive ?? ""} payable={catalog?.invoices ?? []}
           outgoingNote={contract ? undefined : "Исходящие счета появятся после выбора договора autónomo в строке над разделом."} />
         : billingUnavailable();
+      // K1: every invoice of the contract, manual ones on any amount, payments over invoices and the settlements register.
+      if (selected && binding && session.scopes.includes("archive")) {
+        panel = <>{panel}<SettlementsPanel client={client} contract={selected} account={binding.accountId} currency={binding.currency} /></>;
+      }
       break;
   }
 

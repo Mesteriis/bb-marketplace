@@ -145,6 +145,22 @@ test("налоги Испании: 303 по casillas, классификация
   // The quarter switcher: the III quarter shows its own boxes.
   await screen.getByRole("button", { name: "Предыдущий квартал" }).click();
   await screen.getByRole("region", { name: "Модель 303 · 3 квартал 2026" }).waitFor();
+  // The filing of the III quarter's 303 (review 3 of the K1 audit): the day on the form, its composition, then the record.
+  // The declaration in the archive without a recorded filing: a provisional list holds the quarter (review 4), the screen asks.
+  await screen.getByText("303 за III квартал 2026: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».", { exact: true }).waitFor();
+  const filing = screen.getByRole("region", { name: "Подача декларации" });
+  await filing.locator('[aria-label="В архиве есть декларация, подача не записана"]').waitFor();
+  await filing.getByLabel("Дата подачи (на форме)", { exact: true }).fill("20.10.2026");
+  await filing.getByRole("button", { name: "Показать состав", exact: true }).click();
+  await filing.getByRole("region", { name: "Вошло", exact: true }).waitFor();
+  await filing.getByRole("button", { name: "Записать подачу 303", exact: true }).click();
+  await filing.getByText("Подача 303 записана.", { exact: true }).waitFor();
+  const after = screen.getByText(/^Подача записана \d{2}\.\d{2}\.\d{4}: состав декларации — список документов, подтверждённый при записи\./u);
+  await after.waitFor();
+  assert.equal(await after.textContent(), "Подача записана 03.12.2026: состав декларации — список документов, подтверждённый при записи. "
+    + "Внесённый результат подачи −14,11 €, по зафиксированному составу 0,00 € — расхождение 14,11 €: сверьте с поданной формой. "
+    + "После подачи ничего не изменилось.");
+  assert.equal(await screen.getByText(/^303 за III квартал 2026 есть в архиве AEAT/u).count(), 0);
   assert.deepEqual(errors, []);
 });
 

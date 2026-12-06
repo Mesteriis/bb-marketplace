@@ -170,11 +170,13 @@ export function ContractForm({ clientId, ...props }: FormProps<"contract"> & { c
   const [conversion, setConversion] = useState(previous?.kind ?? "none");
   return <RegistryForm {...props} kind="contract" nameField="reference" label="Сохранить договор" fields={data => {
     const term = fieldValue(data, "paymentTermDays");
+    const retention = fieldValue(data, "irpfRetention");
     const source = readText(data, "source");
     const previousSource = previous?.kind === "cbr_surcharge" ? previous.source : undefined;
     return {
       clientId: value?.clientId ?? clientId, reference: readText(data, "reference", value?.reference),
       paymentTermDays: term === "" ? undefined : Number(term),
+      irpfRetention: retention === "15" || retention === "7" ? retention : undefined,
       conversion: conversion === "cbr_surcharge"
         ? {
           kind: conversion, surcharge: fieldValue(data, "surcharge"),
@@ -185,6 +187,13 @@ export function ContractForm({ clientId, ...props }: FormProps<"contract"> & { c
   }}>
     <TextField label="Номер договора" name="reference" defaultValue={value?.reference} required maxLength={500} />
     <TextField label="Срок оплаты, дней" name="paymentTermDays" type="number" min={0} max={365} defaultValue={value?.paymentTermDays} />
+    <label>Удержание IRPF клиентом
+      <select name="irpfRetention" defaultValue={value?.irpfRetention ?? ""}>
+        <option value="">Не задано</option>
+        <option value="15">15 %</option>
+        <option value="7">7 % (первые годы деятельности)</option>
+      </select>
+    </label>
     <label>Правило пересчёта
       <select value={conversion} onChange={event => setConversion(event.target.value === "cbr_surcharge" ? "cbr_surcharge" : "none")}>
         <option value="none">Без пересчёта</option>

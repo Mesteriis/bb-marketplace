@@ -17,6 +17,8 @@ export type CashOperation = {
   /** Who set the sphere: `owner` or `rule` are the owner's word; `default` follows the account. */
   source: string;
   invoice: unknown | null; expense: unknown | null; subscription: { id: string; title: string } | null;
+  /** A client's receipt of an invoice with Spanish IVA: the activity's income without the IVA (K1); absent — all of it. */
+  incomeMinor?: string;
 };
 export type SubscriptionFact = {
   id: string; title: string; region: "ES" | "RU"; currency: string; sphere: "personal" | "business"; category: string | null;
@@ -240,7 +242,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       minor: abs(row.minor) };
     if (!debit && row.minor !== "0" && row.invoice) {
       if (row.currency !== "EUR") foreignIncome++;
-      else income.push(source);
+      else income.push(row.incomeMinor === undefined ? source : { ...source, minor: row.incomeMinor });
       continue;
     }
     if (!debit || row.currency !== "EUR" || row.category === "taxes" || neutralSpheres.has(row.sphere)) continue;

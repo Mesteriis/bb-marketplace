@@ -1,6 +1,6 @@
 // The closed year and filed quarter of an owner who closed and filed with an earlier version (b38d3f11), read after the
-// update: the same RPC calls on both revisions, then the fixed records dropped and the plugin restarted, as the update's
-// start-up fixes what was closed and filed before it. Only inputs the earlier version accepts.
+// update: the same RPC calls on both revisions, then the closed year's record dropped and the plugin restarted, as the
+// update's start-up fixes what was closed before it; the filed quarter keeps the record b38d3f11 wrote. Only inputs the earlier version accepts.
 type Call = <T = any>(method: string, input?: object) => Promise<T>;
 type Side = { call: Call; db: { exec(sql: string): void; prepare(sql: string): { get(): unknown } }; harness: unknown };
 type Helpers = { setup(t: unknown): Promise<any>; connect(harness: any, bb: any): Promise<Side>; restart(harness: any): Promise<Side> };
@@ -41,8 +41,9 @@ export async function closedScenario(t: unknown, { setup, connect, restart }: He
   await call("irpf.saveFamily", { marriedOn: "2020-05-01", spouseResident: true, spouseIncomeMinor: "3000000", children: [{ birthYear: 2022 }] });
   await call("irpf.saveFiling", { year: 2026, filing: "joint" });
   await call("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", filing: "joint", closed: true });
-  // Closed and filed before the update: only the earlier version's records, fixed again by the start-up.
-  side.db.exec("DELETE FROM ledger_irpf_closed_years; DELETE FROM ledger_filed_periods;");
+  // Closed before the update: the year's record dropped and fixed again by the start-up. The filed quarter keeps the record
+  // the earlier version wrote when the declaration entered the archive (as on the owner's BB).
+  side.db.exec("DELETE FROM ledger_irpf_closed_years;");
   side = await restart(side.harness);
   for (let i = 0; i < 100 && !side.db.prepare("SELECT 1 FROM ledger_filed_periods").get(); i++) await new Promise(resolve => setImmediate(resolve));
   return side;
@@ -52,6 +53,7 @@ export async function closedScenario(t: unknown, { setup, connect, restart }: He
 export async function closedFigures(call: Call) {
   const views = { annual: await call("irpf.annual", { year: 2026 }), deductions: await call("irpf.deductions", { year: 2026 }),
     quarter3: await call("spainTax.quarter", { year: 2026, quarter: 3 }) };
-  return JSON.parse(JSON.stringify(views, (key, value) => ["note", "notes", "issues", "assumptions", "label", "text", "title", "reason", "source"].includes(key)
+  // `unconfirmed` — K1's status of a 303 whose filing the owner has not recorded yet (the declaration is in the archive): no figure.
+  return JSON.parse(JSON.stringify(views, (key, value) => ["note", "notes", "issues", "assumptions", "label", "text", "title", "reason", "source", "unconfirmed"].includes(key)
     ? undefined : value).replace(/acct-[0-9a-f]{8}/gu, "acct"));
 }

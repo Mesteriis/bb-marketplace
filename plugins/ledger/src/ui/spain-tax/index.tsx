@@ -1,4 +1,4 @@
-import type { FiledInput, InvoiceView, ReconcileView, SupplierView, VatQuarterView } from "../../core/spain-tax/contract.ts";
+import type { FiledInput, FilingPreview, InvoiceView, ReconcileView, SupplierView, VatQuarterView } from "../../core/spain-tax/contract.ts";
 import type { InvoiceDecision } from "../../core/spain-tax/invoices.ts";
 import type { SupplierDecision } from "../../core/spain-tax/suppliers.ts";
 import { DataTable } from "../kit/data-table.tsx";
@@ -13,6 +13,7 @@ import { InvoicesBlock, SuppliersBlock } from "./classify.tsx";
 import { basisLabels, boxValue, resultText, sectionsOf, treatmentLabels } from "./model.ts";
 import { NotCountedBlock } from "./not-counted.tsx";
 import { ReconcileBlock } from "./reconcile.tsx";
+import { FilingBlock, type FilingInput } from "./filing.tsx";
 import "./spain-tax.css";
 
 export type Data<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -28,6 +29,8 @@ export interface SpainTaxScreenProps {
   classifyInvoice(decision: InvoiceDecision): Promise<void>;
   classify(decision: SupplierDecision): Promise<void>;
   recordFiled(input: FiledInput): Promise<void>;
+  previewFiling(input: FilingInput): Promise<FilingPreview>;
+  recordFiling(input: FilingInput & { choices: Record<string, "in" | "out">; confirmation: string }): Promise<void>;
 }
 
 /** «Налоги Испании»: IVA 303 of a quarter from Ledger's data, its sources, 349, the classification and the filed. */
@@ -44,6 +47,8 @@ export function SpainTaxScreen(props: SpainTaxScreenProps) {
     {quarter.status === "loading" && <p role="status">Загрузка квартала…</p>}
     {quarter.status === "error" && <Notice tone="error">{quarter.message}</Notice>}
     {quarter.status === "ready" && <QuarterBlock view={quarter.value} />}
+    {quarter.status === "ready" && <FilingBlock key={`${quarter.value.year}-${quarter.value.quarter}`} year={quarter.value.year} quarter={quarter.value.quarter}
+      unconfirmed={quarter.value.unconfirmed ?? []} previewFiling={props.previewFiling} recordFiling={props.recordFiling} />}
     <InvoicesBlock {...props} />
     <SuppliersBlock {...props} />
     <ReconcileBlock {...props} />
@@ -65,7 +70,8 @@ function QuarterBlock({ view }: { view: VatQuarterView }) {
     {view.issues.length > 0 && <Notice tone="warning" label="Что мешает точной оценке">
       <ul className="ledger-spain-tax-list">{view.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
     </Notice>}
-    {view.afterFiling && <Notice tone={view.afterFiling.rows.length ? "warning" : "info"} label={view.afterFiling.basis === "migration" ? "После фиксации при обновлении: сверьте с поданной формой" : "После подачи: не вошло в декларацию"}>
+    {view.afterFiling && <Notice tone={view.afterFiling.rows.length ? "warning" : "info"} label={view.afterFiling.unconfirmed ? "Подача не подтверждена"
+      : view.afterFiling.basis === "migration" ? "После фиксации при обновлении: сверьте с поданной формой" : "После подачи"}>
       <p>{view.afterFiling.note}</p>
       {view.afterFiling.rows.length > 0 && <ul className="ledger-spain-tax-list" aria-label="После подачи 303">
         {view.afterFiling.rows.map(row => <li key={`${row.kind}:${row.id}`}>{formatDay(row.date)} · {row.title}: база {amount(row.baseMinor, "EUR")},
@@ -130,6 +136,13 @@ function Form349Block({ view }: { view: VatQuarterView }) {
       cells: { key: row.key, name: row.name, country: row.country, vat: row.vatNumber ?? "нет номера",
         base: <span className="ledger-spain-tax-amount">{amount(row.baseMinor, "EUR")}</span> },
     })) }]} /> : null}
-    {form349.notes.map(note => <p key={note} className="ledger-spain-tax-muted">{note}</p>)}
+    {form349.complementary && <Notice tone="warning" label="Не вошло в поданную 349: complementaria">
+      <ul className="ledger-spain-tax-list" aria-label="Complementaria 349">{form349.complementary.map(row =>
+        <li key={`${row.year}:${row.period}:${row.key}:${row.vatNumber ?? row.name}`}>{row.period} {row.year} · {row.name} ({row.key}
+          {row.vatNumber ? `, ${row.vatNumber}` : ""}): база {amount(row.baseMinor, "EUR")}</li>)}</ul>
+      <p>Эти операции не вошли в поданную 349 своего периода: подаётся complementaria за тот период (ст. 81 RIVA, Orden EHA/769/2010).
+        В строки этого квартала они не входят.</p>
+    </Notice>}
+    {form349.notes.filter(note => !note.startsWith("Не вошло в поданную 349")).map(note => <p key={note} className="ledger-spain-tax-muted">{note}</p>)}
   </section>;
 }

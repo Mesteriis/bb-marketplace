@@ -3,6 +3,9 @@ import {
   bankLink, effectiveCompensation, storedCompensation, type CompensationClaim, type CompensationMark, type StoredCompensation,
 } from "../../../core/expenses/compensation.ts";
 import type { ImportDatabase } from "../import.ts";
+import { manualClaims } from "./manual-claims.ts";
+import { legacyStandingSql } from "../settlements/legacy.ts";
+import { receiptJson, warnMalformedReceipts } from "../reconciliation/receipt-json.ts";
 
 /** The receipt confirmations of earlier versions. Kept verbatim: backups fingerprint this DDL. */
 export const legacyCompensationsTable = `CREATE TABLE IF NOT EXISTS ledger_confirmed_compensations (
@@ -70,15 +73,31 @@ export function openExpenseMarks(db: ImportDatabase) {
       }
     }
     const paid = new Map<string, string>();
-    if (tableExists(db, "ledger_bank_payments")) {
-      for (const row of db.prepare(`SELECT json_extract(p.receipt, '$.issued.contractId') AS contract,
-          json_extract(p.receipt, '$.issued.month') AS month, json_extract(p.receipt, '$.issued.version') AS version,
-          max(b.date) AS date, min(CAST(json_extract(p.receipt, '$.balance.remainingMinor') AS INTEGER)) AS remaining
-        FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
-        WHERE json_type(p.receipt, '$.issued')='object' GROUP BY contract, month, version`).all()) {
-        if (row.date !== null && Number(row.remaining) <= 0) paid.set(JSON.stringify([row.contract, row.month, Number(row.version)]), String(row.date));
+    if (tableExists(db, "ledger_settlement_moves")) {
+      // K1: an invoice of a month's calculation is paid in full when its rest in the settlements register is 0 — whichever
+      // path paid it — on the date of its last payment; a voided or replaced one is not «paid».
+      for (const row of db.prepare(`SELECT invoice_id, sum(CAST(minor AS INTEGER)) AS rest, sum(kind='void') AS voided,
+          max(CASE WHEN kind IN ('payment', 'fee', 'offset', 'transfer') THEN date END) AS date
+        FROM ledger_settlement_moves WHERE invoice_id LIKE 'ledger:%' GROUP BY invoice_id`).all()) {
+        const [, contract, month, version] = /^ledger:(.+):([0-9]{4}-[0-9]{2}):([0-9]+)$/u.exec(String(row.invoice_id)) ?? [];
+        if (contract && row.date !== null && !Number(row.voided) && Number(row.rest) <= 0) {
+          paid.set(JSON.stringify([contract, month, Number(version)]), String(row.date));
+        }
       }
     }
+    if (tableExists(db, "ledger_bank_payments")) {
+      warnMalformedReceipts(db, "ledger_bank_payments");
+      for (const row of db.prepare(`SELECT json_extract(${receiptJson("p")}, '$.issued.contractId') AS contract,
+          json_extract(${receiptJson("p")}, '$.issued.month') AS month, json_extract(${receiptJson("p")}, '$.issued.version') AS version,
+          max(b.date) AS date, min(CAST(json_extract(${receiptJson("p")}, '$.balance.remainingMinor') AS INTEGER)) AS remaining
+        FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id)
+        WHERE json_type(${receiptJson("p")}, '$.issued')='object' AND ${legacyStandingSql(db, "p")} GROUP BY contract, month, version`).all()) {
+        const key = JSON.stringify([row.contract, row.month, Number(row.version)]);
+        if (row.date !== null && Number(row.remaining) <= 0 && !paid.has(key)) paid.set(key, String(row.date));
+      }
+    }
+
+    const manual = manualClaims(db, keyOf);
 
     /** The owner's marks; an earlier confirmed receipt reads as «к компенсации» of the project's client. */
     function stored({ projectId, expenseId }: Key): StoredMarks {
@@ -97,7 +116,7 @@ export function openExpenseMarks(db: ImportDatabase) {
       const rows = versions.get(keyOf(projectId, expenseId)) ?? [];
       const [owner] = rows.filter(row => row.latest || row.issued)
         .sort((a, b) => Number(b.issued) - Number(a.issued) || b.version - a.version);
-      if (!owner) return null;
+      if (!owner) return manual.get(keyOf(projectId, expenseId)) ?? null;
       const { contractId, month } = owner;
       const paidOn = rows.filter(row => row.issued && row.contractId === contractId && row.month === month)
         .map(row => paid.get(JSON.stringify([contractId, month, row.version]))).filter((day): day is string => !!day).sort().at(-1) ?? null;

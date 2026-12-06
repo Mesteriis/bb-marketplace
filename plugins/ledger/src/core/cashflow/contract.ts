@@ -8,7 +8,7 @@ const day = z.iso.date();
 /** Every tax figure is an estimate until the gestoría (PBA) confirms the regime. */
 export const needsReview = z.literal("needs_review");
 /** Where the envelope's figure comes from: a section the screen opens. */
-export const cashflowTarget = z.enum(["accounts", "subscriptions", "personal", "expenses", "tax"]);
+export const cashflowTarget = z.enum(["accounts", "subscriptions", "personal", "expenses", "tax", "invoices"]);
 export type CashflowTarget = z.output<typeof cashflowTarget>;
 
 export const balanceLine = z.strictObject({
@@ -24,7 +24,7 @@ export const currencyTotal = z.strictObject({ currency: z.string(), minor: signe
 
 export const envelopeLine = z.strictObject({ label: z.string(), minor: signedMinor.nullable() });
 export const envelope = z.strictObject({
-  id: z.enum(["accounts", "taxes", "social", "subscriptions", "reimbursable", "credit", "free"]),
+  id: z.enum(["accounts", "taxes", "social", "subscriptions", "reimbursable", "receivable", "credit", "free"]),
   title: z.string(), currency: z.string(),
   /** `null` — nothing to count from («нет данных»). */
   minor: signedMinor.nullable(),

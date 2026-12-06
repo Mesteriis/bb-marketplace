@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { postSettlements } from "../../src/adapters/bb/settlements/register.ts";
+import { randomProfile } from "./random-set.ts";
+
+// The calculated RPC answers of the base K1 is merged onto — main at b38d3f11, the installed version's audit fixes — on
+// seeded random synthetic profiles without manual invoices, captured with that commit's code
+// (tests/settlements/random-set.ts; first captured with 3e82031c). K1 keeps them byte for byte, except the changes the design
+// names (docs/specs/2026-12-05-accounting-core-design.md, п. 4), and only these:
+// - `forecast.view`: Spain's expected invoice receipts (`sources.income`, `incomeMinor`, `incomeMissing`) and the balances
+//   they drive (`startMinor`, `endMinor`, `negative`, `belowCushion`, `firstDip`, `incomeGap`);
+// - `cashflow.view`: the new envelope «Ожидаемые поступления по счетам» (`receivable`).
+// Every profile has its register posted first (invoices issued in Ledger and carried over, bank payments).
+const expected = JSON.parse(readFileSync(new URL("./fixtures/answers-b38d3f11.json", import.meta.url), "utf8")) as
+  Record<string, Record<string, string>>;
+
+/** Spain's income and the balances it drives; everything else of the forecast must stay. */
+function withoutReceipts(answer: string) {
+  const view = JSON.parse(answer);
+  for (const plan of [view.ES.base, view.ES.scenario]) {
+    if (!plan) continue;
+    delete plan.firstDip;
+    delete plan.incomeGap;
+    for (const row of plan.rows) {
+      for (const field of ["incomeMinor", "incomeMissing", "startMinor", "endMinor", "negative", "belowCushion"]) delete row[field];
+      delete row.sources.income;
+    }
+  }
+  return JSON.stringify(view);
+}
+
+function withoutReceivable(answer: string) {
+  const view = JSON.parse(answer);
+  view.spain.envelopes = view.spain.envelopes.filter((row: { id: string }) => row.id !== "receivable");
+  return JSON.stringify(view);
+}
+
+/**
+ * Merged with the second queue (tax audit, 19b0fec7) onto K1, its named changes only: the IV quarter due on the next working
+ * day (item 21: 30.01.2027 is a Saturday → 01.02.2027) and so the same reserve (`neededMinor`) spread over one month more —
+ * the monthly share, its months and the «Отложить» line of «Свободно»; and texts (notes, assumptions, the notes of lines),
+ * which carry no figure. Every other figure stays byte for byte.
+ */
+function withoutSecondQueue(answer: string) {
+  const dated = answer.replaceAll("2027-01-30", "2027-02-01").replaceAll("30.01.2027", "01.02.2027");
+  return JSON.stringify(JSON.parse(dated, (key, value) => {
+    if (["notes", "assumptions", "note"].includes(key) || key === "monthlyMinor" || key === "months") return undefined;
+    if (key === "freeLines" && Array.isArray(value)) return value.filter((line: { label?: string }) => !line.label?.startsWith("Отложить"));
+    if (key === "freeMinor") return undefined;
+    return value;
+  }));
+}
+
+for (const seed of Object.keys(expected)) {
+  test(`расчётные RPC на случайном наборе ${seed} без ручных счетов — побайтно как в b38d3f11, кроме ожидаемых поступлений`, async t => {
+    const { answers, bb, call } = await randomProfile(t, Number(seed));
+    // The data as the base left it, posted to the settlements register as the plugin does on start.
+    const posted = postSettlements(bb.storage.database() as unknown as ImportDatabase, "2026-12-05T10:00:00.000Z");
+    assert.ok(posted > 0, "регистр проведён");
+    assert.equal((await call("settlements.check")).ok, true);
+    const actual = await answers();
+    // The one new envelope appears exactly when a client owes something in EUR.
+    const owed = (await call("settlements.balances")).some((row: { currency: string; minor: string }) => row.currency === "EUR" && BigInt(row.minor) > 0n);
+    assert.equal(JSON.parse(actual["cashflow.view {}"]).spain.envelopes.some((row: { id: string }) => row.id === "receivable"), owed);
+    // The spread itself, for one profile, by literals: the reserve of b38d3f11 over two months instead of one.
+    if (seed === "11") {
+      const aside = JSON.parse(actual["cashflow.view {}"]).setAside;
+      assert.deepEqual([aside.neededMinor, aside.months, aside.monthlyMinor, aside.dueOn], [JSON.parse(expected[seed]["cashflow.view {}"]).setAside.neededMinor, 2, "104580", "2027-02-01"]);
+      assert.equal(JSON.parse(expected[seed]["cashflow.view {}"]).setAside.monthlyMinor, "156870");
+    }
+    for (const [call, answer] of Object.entries(expected[seed])) {
+      if (call.startsWith("forecast.view")) assert.equal(withoutSecondQueue(withoutReceipts(actual[call])), withoutSecondQueue(withoutReceipts(answer)), call);
+      else if (call.startsWith("cashflow.view")) assert.equal(withoutSecondQueue(withoutReceivable(actual[call])), withoutSecondQueue(answer), call);
+      else assert.equal(withoutSecondQueue(actual[call]), withoutSecondQueue(answer), call);
+    }
+  });
+}

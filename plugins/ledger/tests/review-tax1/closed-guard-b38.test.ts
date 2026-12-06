@@ -15,6 +15,8 @@ test("закрытый 2026 и поданный III кв., закрытые пр
   const side = await closedScenario(t, { setup, connect, restart });
   assert.equal(golden.annual.resultMinor, "512925");
   assert.deepEqual(await closedFigures(side.call), golden);
+  // Merged onto K1: the quarter whose declaration entered the archive waits for the owner's record of the filing.
+  assert.deepEqual((await side.call("spainTax.quarter", { year: 2026, quarter: 3 })).unconfirmed, ["303"]);
   const annual = await side.call("irpf.annual", { year: 2026 });
   assert.ok(annual.notes.some((note: string) => /^По действующему правилу было бы /u.test(note)), JSON.stringify(annual.notes));
   // The reimbursement of 05.01.2027 already netted the expense in the closed 2026: the open 2027 does not count it again.

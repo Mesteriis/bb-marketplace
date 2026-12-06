@@ -2,6 +2,7 @@
 // after a sync, after a mapping change, and again with nothing new it changes nothing. It goes in batches of 500
 // transactions, each in its own SQLite transaction, and yields to the event loop between them.
 import { pairStatements, type StatementRow } from "../../../core/zenmoney/match.ts";
+import { settlementLinked } from "../settlements/linked.ts";
 import { planTransaction, type PlannedOperation } from "../../../core/zenmoney/plan.ts";
 import type { ZmTransaction } from "../../../core/zenmoney/api.ts";
 import type { BankOperation } from "../../../core/reconciliation/csv.ts";
@@ -90,7 +91,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       "SELECT 1 FROM ledger_payroll_marks WHERE account=? AND id=?",
       `SELECT 1 FROM ${zmTwinsTable} WHERE account=? AND id=?`,
     ];
-    if (checks.some(sql => db.prepare(sql).get(account, id))) return true;
+    if (checks.some(sql => db.prepare(sql).get(account, id)) || settlementLinked(db, account, id)) return true;
     if (db.prepare(`SELECT 1 FROM ledger_account_transfers WHERE state='confirmed'
       AND ((from_account=? AND from_id=?) OR (to_account=? AND to_id=?))`).get(account, id, account, id)) return true;
     return tableExists(db, "ledger_expense_marks") && Boolean(db.prepare(`SELECT 1 FROM ledger_expense_marks

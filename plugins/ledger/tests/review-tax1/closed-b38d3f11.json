@@ -409,7 +409,7 @@
   },
   "afterFiling": {
    "filedAt": "2027-01-10T10:00:00.000Z",
-   "basis": "migration",
+   "basis": "declaration",
    "filedResultMinor": "-2100",
    "rows": [],
    "baseMinor": "0",
