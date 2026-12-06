@@ -20,6 +20,8 @@ test("строка состояния по статусам запуска", () 
   assert.deepEqual([statusLine(run("no_text"))?.label, statusLine(run("no_text"))?.tone], ["В файле нет текста", "warning"]);
   assert.equal(statusLine(run("model_unavailable", ["Модель оценки claude-fable-5-2 (claude-code) недоступна: провайдер её не предлагает."]))?.text,
     "Модель оценки claude-fable-5-2 (claude-code) недоступна: провайдер её не предлагает.");
+  assert.deepEqual([statusLine(run("not_accepted"))?.label, statusLine(run("not_accepted"))?.text], ["Не принята",
+    "Оценка не принята: проверка цитат отклонила все её пункты."]);
   assert.deepEqual([statusLine(run("failed", ["Тред оценщика завершил работу, не сдав оценку."]))?.label, statusLine(run("expired"))?.tone], ["Не удалось", "error"]);
 });
 

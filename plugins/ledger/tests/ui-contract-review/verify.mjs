@@ -148,6 +148,11 @@ test("юридическая оценка: шесть состояний, стр
   await protocol.getByText("Редакция модели", { exact: true }).waitFor();
   const download = page.waitForEvent("download");
   await protocol.getByRole("button", { name: "Выгрузить XLSX", exact: true }).click();
+  // Before the download: the plate and «Ledger ничего не отправляет» in the dialog, not in the document.
+  const dialog = page.getByRole("dialog", { name: "Выгрузить протокол XLSX?" });
+  await dialog.getByText("Оценка модели, не юридическое заключение. Решения принимает владелец; значимые договоры показывайте юристу.").waitFor();
+  await dialog.getByText(/^Ledger ничего не отправляет контрагенту/u).waitFor();
+  await dialog.getByRole("button", { name: "Скачать", exact: true }).click();
   assert.equal((await download).suggestedFilename(), "protocol-ready-v1.xlsx");
   await look("протокол", done);
 

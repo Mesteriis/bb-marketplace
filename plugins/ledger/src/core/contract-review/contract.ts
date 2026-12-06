@@ -112,8 +112,9 @@ const day = z.iso.date();
 const at = z.iso.datetime();
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/u);
 
+/** `not_accepted` — the code's check of quotes refused every item: the version is kept, the earlier one stays current. */
 export const runStatus = z.enum(["queued", "assessing", "reviewing", "done", "failed", "expired", "no_text", "too_long", "model_unavailable",
-  "not_configured", "unsupported"]);
+  "not_configured", "unsupported", "not_accepted"]);
 export type RunStatus = z.output<typeof runStatus>;
 export const runTrigger = z.enum(["upload", "manual", "again", "retry"]);
 export const agentRequest = z.strictObject({
@@ -139,6 +140,8 @@ export type ReviewRun = z.output<typeof reviewRun>;
 export const storedAssessment = z.strictObject({
   id: z.uuidv4(), contractId: id, runId: z.uuidv4(), fileId: id, sha256: z.hash("sha256"), version: z.int().positive(), createdAt: at,
   model: z.string(), reviewModel: z.string().nullable(), body: assessmentBody,
+  /** Every item was refused by the check of quotes: kept as a version, never shown as the current assessment. */
+  notAccepted: z.literal(true).optional(),
 });
 export type StoredAssessment = z.output<typeof storedAssessment>;
 export const storedVerdict = z.strictObject({ itemId: z.string(), verdict: reviewVerdict, note: z.string() });
@@ -186,7 +189,7 @@ export const contractReviewView = z.strictObject({
   /** Its position in the queue (1 — next), when queued. */
   queuePosition: z.int().positive().nullable(),
   assessment: assessmentView.nullable(),
-  versions: z.strictObject({ id: z.uuidv4(), version: z.int().positive(), createdAt: at, fileName: z.string().nullable() }).array(),
+  versions: z.strictObject({ id: z.uuidv4(), version: z.int().positive(), createdAt: at, fileName: z.string().nullable(), notAccepted: z.boolean() }).array(),
   runs: runView.array(),
   profile: reviewProfile,
   /** What the buttons may do now. */

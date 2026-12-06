@@ -48,7 +48,8 @@ export type ToolContext = { threadId: string; projectId: string };
 export const unavailableRequest = "Запрос оценки недоступен для этого треда или истёк.";
 const note = (text: string) => text.slice(0, 300);
 const roleWords: Record<ReviewRole, string> = { assessor: "оценщик", reviewer: "проверяющий" };
-const failedStatuses = new Set<ReviewRun["status"]>(["failed", "expired", "no_text", "too_long", "model_unavailable", "not_configured", "unsupported"]);
+const failedStatuses = new Set<ReviewRun["status"]>(["failed", "expired", "no_text", "too_long", "model_unavailable", "not_configured", "unsupported",
+  "not_accepted"]);
 
 export function createReviewRunner(deps: RunnerDeps) {
   const { store } = deps;
@@ -217,13 +218,26 @@ export function createReviewRunner(deps: RunnerDeps) {
     const text = store.text(found.sha256);
     if (!text) return refuse(found, "assessor", "Текст договора недоступен в Ledger.");
     const { assessment, rejected } = screenAssessment(read.value, text.masked);
-    const settings = store.settings();
+    const offered = read.value.terms.length + read.value.risks.length + read.value.disagreements.length;
+    const kept = assessment.terms.length + assessment.risks.length + assessment.disagreements.length;
+    if (offered > 0 && kept === 0) {
+      // Nothing passed the check of quotes: the version is kept for the record, the earlier assessment stays current.
+      registryTransaction(deps.db, () => {
+        const stored: StoredAssessment = { id: crypto.randomUUID(), contractId: found.contractId, runId: found.id, fileId: found.fileId, sha256: found.sha256,
+          version: store.nextVersion(found.contractId), createdAt: iso(), model: found.assessor!.model, reviewModel: null, body: assessment, notAccepted: true };
+        store.putAssessment(stored);
+        store.record("contract-review", "contractReview.notAccepted", { run: found.id, contract: found.contractId, version: stored.version, rejected: rejected.length });
+        finish({ ...found, assessmentId: stored.id, rejected: rejected.slice(0, 200) }, "not_accepted",
+          [`Оценка не принята: все пункты отклонены проверкой цитат (${rejected.length}). Текущей остаётся прежняя версия.`]);
+      });
+      return { ok: true, text: `Оценка не принята: все пункты отклонены (${rejected.map(row => `${row.kind}[${row.index}] — ${row.reason}`).join("; ")}).` };
+    }
     const result = registryTransaction(deps.db, () => {
       const stored: StoredAssessment = { id: crypto.randomUUID(), contractId: found.contractId, runId: found.id, fileId: found.fileId, sha256: found.sha256,
         version: store.nextVersion(found.contractId), createdAt: iso(), model: found.assessor!.model, reviewModel: null, body: assessment };
       store.putAssessment(stored);
       const next: ReviewRun = { ...found, status: "reviewing", assessmentId: stored.id, rejected: rejected.slice(0, 200), assessor: close(found.assessor),
-        reviewer: request(settings.reviewModel, found.assessor!.projectId) };
+        reviewer: request(store.settings().reviewModel, found.assessor!.projectId) };
       store.putRun(next);
       store.record("contract-review", "contractReview.assessment", { run: found.id, contract: found.contractId, version: stored.version,
         terms: assessment.terms.length, risks: assessment.risks.length, items: assessment.disagreements.length, rejected: rejected.length });

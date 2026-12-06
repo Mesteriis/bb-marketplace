@@ -2,11 +2,14 @@
 import type { ContractReviewView, RunStatus } from "../../core/contract-review/contract.ts";
 
 export const disclaimer = "Оценка модели, не юридическое заключение. Решения принимает владелец; значимые договоры показывайте юристу.";
+/** What leaves Ledger, said before the first run and in the settings (decision of review 1). */
+export const modelSees = "Модель видит текст договора с названиями сторон; номера документов, счетов, телефоны, почта и распознанные адреса заменены метками.";
+export const limitations = "Ограничения: сканы без текстового слоя не читаются; PDF в две колонки не проверен; договор длиннее 120\u00a0000 знаков не оценивается; адреса и имена распознаются не всегда.";
 
 export const statusLabels: Record<RunStatus, string> = {
   queued: "В очереди", assessing: "Идёт оценка", reviewing: "Проверяется", done: "Готово", failed: "Не удалось", expired: "Не удалось",
   no_text: "В файле нет текста", too_long: "Текст не поместился", model_unavailable: "Модель недоступна", not_configured: "Не настроено",
-  unsupported: "Формат не поддерживается",
+  unsupported: "Формат не поддерживается", not_accepted: "Не принята",
 };
 
 export type StatusLine = { label: string; tone: "info" | "warning" | "error"; text: string; working: boolean };
@@ -28,6 +31,8 @@ export function statusLine(view: ContractReviewView): StatusLine | null {
     case "model_unavailable": return { label, tone: "warning", working: false, text: run.notes.at(-1) ?? "Модель оценки недоступна." };
     case "not_configured": return { label, tone: "warning", working: false, text: "Выберите проект BB для тредов оценки в настройках оценки договоров (или радара)." };
     case "unsupported": return { label, tone: "warning", working: false, text: "Оценка читает PDF с текстовым слоем и DOCX." };
+    case "not_accepted": return { label, tone: "warning", working: false, text: view.assessment
+      ? "Новая оценка не принята: проверка цитат отклонила все её пункты. Показана прежняя версия." : "Оценка не принята: проверка цитат отклонила все её пункты." };
     default: return { label, tone: "error", working: false, text: run.notes.at(-1) ?? "Оценка не удалась." };
   }
 }

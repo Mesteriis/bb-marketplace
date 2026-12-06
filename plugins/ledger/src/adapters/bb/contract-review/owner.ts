@@ -63,14 +63,16 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
     const runs = store.runs(contractId);
     const current = runs[0] ?? null;
     const assessments = store.assessments(contractId);
-    const latest = assessments[0] ?? null;
+    // The current assessment is the latest accepted one; a version where every item was refused stays in the list only.
+    const latest = assessments.find(row => !row.notAccepted) ?? null;
     const file = contracts.latestFile(contractId);
     const open = current ? runner.isOpen(current) : false;
     const fileDone = !!file && runs.some(row => row.sha256 === file.sha256 && runner.shown(row).status === "done");
     return {
       contractId, file, current: current && runView(current), queuePosition: current ? runner.queuePosition(current.id) : null,
       assessment: latest && assessmentView(latest),
-      versions: assessments.map(row => ({ id: row.id, version: row.version, createdAt: row.createdAt, fileName: contracts.fileName(row.fileId) })),
+      versions: assessments.map(row => ({ id: row.id, version: row.version, createdAt: row.createdAt, fileName: contracts.fileName(row.fileId),
+        notAccepted: row.notAccepted === true })),
       runs: runs.map(runView), profile: profileOf(contractId),
       actions: { assess: !!file && !open && !fileDone && !(current && current.sha256 === file.sha256 && runner.isFailed(current)),
         again: !!file && !open && fileDone, retry: !!file && !open && !!current && current.sha256 === file.sha256 && runner.isFailed(current) },

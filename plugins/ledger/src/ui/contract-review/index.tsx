@@ -12,7 +12,8 @@ import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
-import { disclaimer, paragraphs, statusLabels, statusLine } from "./model.ts";
+import { disclaimer, limitations, modelSees, paragraphs, statusLabels, statusLine } from "./model.ts";
+import { ConfirmDialog } from "../kit/dialog.tsx";
 import "./contract-review.css";
 
 export type ReviewExport = { name: string; contentType: string; contentBase64: string };
@@ -48,8 +49,8 @@ function Verdict({ verdict, missing }: { verdict: StoredVerdict | null; missing:
   return <p className="ledger-review-verdict" data-verdict={verdict.verdict}>Проверяющий: {reviewVerdictLabels[verdict.verdict]} — {verdict.note}</p>;
 }
 
-function Quote({ clause, text }: { clause: string; text: string }) {
-  return <blockquote className="ledger-review-quote"><span className="ledger-review-clause">Пункт {clause}</span>{text}</blockquote>;
+function Quote({ clause, text, unconfirmed }: { clause: string; text: string; unconfirmed?: boolean }) {
+  return <blockquote className="ledger-review-quote"><span className="ledger-review-clause">Пункт {clause}{unconfirmed ? " · номер не подтверждён" : ""}</span>{text}</blockquote>;
 }
 
 function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol"][number]; busy: boolean;
@@ -87,6 +88,8 @@ function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol
 function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; busy: boolean;
   decide(itemId: string, state: "include" | "exclude", ownerText: string | null): void; exportAs(format: "pdf" | "xlsx"): void }) {
   const { body } = value;
+  // The protocol is a document the parties sign: the plate goes to the owner here, before the download, not into it.
+  const [exporting, setExporting] = useState<"pdf" | "xlsx">();
   const verdictOf = (id: string) => value.verdicts.find(row => row.itemId === id) ?? null;
   const risks = [...body.risks].sort((a, b) => ["high", "medium", "low"].indexOf(a.severity) - ["high", "medium", "low"].indexOf(b.severity));
   const included = value.protocol.filter(row => row.state === "include").length;
@@ -102,13 +105,13 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
     </section>
     <section className="ledger-review-block" aria-label="Ключевые условия"><h3>Ключевые условия</h3>
       {body.terms.length ? <ul className="ledger-review-list">{body.terms.map(term => <li key={term.id} className="ledger-review-item">
-        <h4>{termTopicLabels[term.topic]}</h4><p className="ledger-review-text">{term.said}</p><Quote clause={term.clause} text={term.quote} />
+        <h4>{termTopicLabels[term.topic]}</h4><p className="ledger-review-text">{term.said}</p><Quote clause={term.clause} text={term.quote} unconfirmed={term.clauseUnconfirmed} />
       </li>)}</ul> : <p className="ledger-review-muted">Условий не выделено.</p>}
     </section>
     <section className="ledger-review-block" aria-label="Риски"><h3>Риски</h3>
       {risks.length ? <ul className="ledger-review-list">{risks.map(risk => <li key={risk.id} className="ledger-review-item" data-severity={risk.severity}>
         <h4><span className="ledger-review-severity" data-severity={risk.severity}>{severityLabels[risk.severity]}</span> риск</h4>
-        <Quote clause={risk.clause} text={risk.quote} />
+        <Quote clause={risk.clause} text={risk.quote} unconfirmed={risk.clauseUnconfirmed} />
         <dl className="ledger-review-lines"><div><dt>Чем плохо</dt><dd>{risk.why}</dd></div><div><dt>Что попросить</dt><dd>{risk.ask}</dd></div></dl>
         <Verdict verdict={verdictOf(risk.id)} missing={value.reviewMissing} />
       </li>)}</ul> : <p className="ledger-review-muted">Рисков не названо.</p>}
@@ -126,10 +129,15 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
     </section>
     <section className="ledger-review-block" aria-label="Протокол разногласий"><div className="ledger-contract-head"><h3>Протокол разногласий</h3>
       <div className="ledger-review-actions">
-        <Button rank="secondary" disabled={busy || !included} onClick={() => exportAs("pdf")}>Выгрузить PDF</Button>
-        <Button rank="secondary" disabled={busy || !included} onClick={() => exportAs("xlsx")}>Выгрузить XLSX</Button>
+        <Button rank="secondary" disabled={busy || !included} onClick={() => setExporting("pdf")}>Выгрузить PDF</Button>
+        <Button rank="secondary" disabled={busy || !included} onClick={() => setExporting("xlsx")}>Выгрузить XLSX</Button>
       </div></div>
       <p className="ledger-review-muted">В протоколе пунктов: {included} из {value.protocol.length}. Ledger ничего не отправляет контрагенту.</p>
+      {exporting && <ConfirmDialog title={`Выгрузить протокол ${exporting.toUpperCase()}?`} confirm="Скачать" onCancel={() => setExporting(undefined)}
+        onConfirm={() => { exportAs(exporting); setExporting(undefined); }}>
+        <p>{disclaimer}</p>
+        <p>Ledger ничего не отправляет контрагенту: протокол вы отправляете сами. В самом протоколе этой плашки нет — его подписывают стороны.</p>
+      </ConfirmDialog>}
       {value.protocol.length ? <ol className="ledger-review-list">{value.protocol.map(item => <ProtocolItem key={item.itemId} item={item} busy={busy}
         onDecide={(state, ownerText) => decide(item.itemId, state, ownerText)} />)}</ol> : <p className="ledger-review-muted">Пунктов протокола нет.</p>}
     </section>
@@ -170,6 +178,7 @@ function SettingsForm({ port }: { port: ContractReviewPort }) {
       <Field label="Модель оценки">{control => <input {...control} value={state.settings.model} maxLength={120} required onChange={event => set({ model: event.target.value })} />}</Field>
       <Field label="Модель проверки">{control => <input {...control} value={state.settings.reviewModel} maxLength={120} required onChange={event => set({ reviewModel: event.target.value })} />}</Field>
     </FieldGrid>
+    <p className="ledger-review-muted">{modelSees}</p>
     <label className="ledger-review-switch"><input type="checkbox" checked={state.settings.showThreads} onChange={event => set({ showThreads: event.target.checked })} />
       Показывать треды оценки в списке BB</label>
     <div className="ledger-review-actions"><Button rank="secondary" type="submit">Сохранить настройки</Button></div>
@@ -242,13 +251,14 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
       {value.file && <span className="ledger-review-muted">Файл: {value.file.name}{assessment ? ` · версия оценки ${assessment.version} от ${dayOf(assessment.createdAt)}` : ""}</span>}
     </div>}
     {message && <Notice tone={message.tone}>{message.text}</Notice>}
-    {value.versions.length > 1 && <Field label="Версия оценки">{control => <select {...control} value={assessment?.id ?? ""} disabled={busy}
+    {!value.runs.length && <Notice label="Что видит модель">{modelSees}</Notice>}
+    {value.versions.filter(row => !row.notAccepted).length > 1 && <Field label="Версия оценки">{control => <select {...control} value={assessment?.id ?? ""} disabled={busy}
       onChange={event => {
         const id = event.target.value;
         if (id === latest?.id) setShown(null);
         else void port.version(contractId, id).then(setShown, (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Версия недоступна." }));
       }}>
-      {value.versions.map(row => <option key={row.id} value={row.id}>Версия {row.version} · {dayOf(row.createdAt)}{row.fileName ? ` · ${row.fileName}` : ""}</option>)}
+      {value.versions.filter(row => !row.notAccepted).map(row => <option key={row.id} value={row.id}>Версия {row.version} · {dayOf(row.createdAt)}{row.fileName ? ` · ${row.fileName}` : ""}</option>)}
     </select>}</Field>}
     {canEdit && <Disclosure label={`Контекст для модели: ${ownerRoleLabels[value.profile.ownerRole]}, контрагент — ${counterpartyLabels[value.profile.counterpartyKind]}`}>
       <form className="ledger-review-form" aria-label="Контекст для модели" onSubmit={event => {
@@ -263,7 +273,7 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
           <Field label="Контрагент">{control => <select {...control} name="counterpartyKind" defaultValue={value.profile.counterpartyKind}>
             {Object.entries(counterpartyLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>}</Field>
         </FieldGrid>
-        <p className="ledger-review-muted">Модели уходят только текст договора с замаскированными идентификаторами, эта роль, вид контрагента и ваш статус autónomo в Испании.</p>
+        <p className="ledger-review-muted">{modelSees} Кроме текста модели уходят только эта роль, вид контрагента и ваш статус autónomo в Испании.</p>
         <div className="ledger-review-actions"><Button rank="secondary" type="submit" disabled={busy}>Сохранить контекст</Button></div>
       </form>
     </Disclosure>}
@@ -282,6 +292,7 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
         {run.notes.length > 0 && <span className="ledger-review-muted"> · {run.notes.join(" ")}</span>}
       </li>)}</ul>
     </Disclosure>}
+    <p className="ledger-review-muted">{limitations}</p>
     {canEdit && <Disclosure label="Настройки оценки договоров"><SettingsForm port={port} /></Disclosure>}
   </section>;
 }

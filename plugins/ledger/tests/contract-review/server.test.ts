@@ -208,10 +208,13 @@ test("протокол: исключить, своя редакция, повт�
     assert.ok(sheet.includes(text), text);
   }
   assert.equal(sheet.includes("[IBAN-1]"), false);
+  // The coordinator's decision (review 1): the protocol is signed by the parties — no «не юридическое заключение» inside.
+  assert.equal(/юридическ/iu.test(sheet), false);
   assert.equal(sheet.includes("Invoices are payable within 15 days"), false);
   const file = await profile.call("contractReview.export", { contractId: "c1", assessmentId: assessment.id, format: "pdf" });
   const lines = (await pdfLines(Buffer.from(file.contentBase64, "base64"))).join("\n");
   for (const text of ["ПРОТОКОЛ РАЗНОГЛАСИЙ", "№ 1 · Пункт: 4.1", "Редакция Учебное дело:", "ES91 2100 0418 4502 0005 1332"]) assert.ok(lines.includes(text), text);
+  assert.equal(/юридическ/iu.test(lines), false);
 });
 
 test("RPC оценки — только в сеансе владельца", async t => {
@@ -238,4 +241,32 @@ test("истёк срок запроса оценщика — «не удало�
   const done = await view(profile, "c1");
   assert.deepEqual([done.current.status, done.current.reviewMissing, done.assessment.reviewMissing, done.assessment.verdicts.length], ["done", true, true, 0]);
   assert.match(done.current.notes.join(" "), /Тред проверяющего остановился с ошибкой: provider crashed, не сдав вердиктов/u);
+});
+
+test("оценка, где проверка цитат отклонила всё, не заменяет прежнюю: версия «не принята», причина видна, текущая — прежняя", { timeout: 60_000 }, async t => {
+  const profile = await configured(t);
+  await profile.contract("c1");
+  await profile.attach("c1-v1", docxOf(servicesText), "a.docx", docx);
+  await profile.thread(1);
+  await profile.tool("ledger_contract_assessment", honestAssessment(profile.requestOf(0)), profile.spawned[0].id);
+  await profile.thread(2);
+  await profile.tool("ledger_contract_assessment_review", { requestId: profile.requestOf(1), verdicts: [] }, profile.spawned[1].id);
+  const first = (await view(profile, "c1")).assessment;
+  await profile.call("contractReview.markSeen", { contractId: "c1", assessmentId: first.id });
+  await profile.call("contractReview.start", { contractId: "c1", again: true });
+  await profile.thread(3);
+  const bogus = honestAssessment(profile.requestOf(2));
+  const invent = "This sentence is not in the contract at all.";
+  bogus.terms = bogus.terms.map(row => ({ ...row, quote: invent }));
+  bogus.risks = bogus.risks.map(row => ({ ...row, quote: invent }));
+  bogus.disagreements = bogus.disagreements.map(row => ({ ...row, quote: invent }));
+  assert.match(said(await profile.tool("ledger_contract_assessment", bogus, profile.spawned[2].id)), /не принята: все пункты отклонены/u);
+  const shown = await view(profile, "c1");
+  assert.equal(profile.spawned.length, 3);
+  assert.equal(shown.current.status, "not_accepted");
+  assert.match(shown.current.notes.join(" "), /Оценка не принята: все пункты отклонены проверкой цитат \(8\)/u);
+  assert.equal(shown.assessment.version, 1);
+  assert.deepEqual(shown.versions.map((row: any) => [row.version, row.notAccepted]), [[2, true], [1, false]]);
+  assert.deepEqual(shown.actions, { assess: false, again: true, retry: true });
+  assert.deepEqual((await profile.call("contractReview.pending")).items, []);
 });

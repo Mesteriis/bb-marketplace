@@ -112,7 +112,9 @@ export function openContractReviewStore(db: ImportDatabase) {
     /** The latest assessment of every contract that the owner has not opened. */
     unseen(): { contractId: string; version: number; createdAt: string }[] {
       return db.prepare(`SELECT a.contract_id, a.version, a.created_at FROM ${reviewAssessmentsTable} a
-        WHERE a.seen_at IS NULL AND a.version = (SELECT max(version) FROM ${reviewAssessmentsTable} b WHERE b.contract_id = a.contract_id)
+        WHERE a.seen_at IS NULL AND json_extract(a.body, '$.notAccepted') IS NULL
+          AND a.version = (SELECT max(version) FROM ${reviewAssessmentsTable} b WHERE b.contract_id = a.contract_id
+            AND json_extract(b.body, '$.notAccepted') IS NULL)
         ORDER BY a.created_at DESC`).all()
         .map(row => ({ contractId: String(row.contract_id), version: Number(row.version), createdAt: String(row.created_at) }));
     },
