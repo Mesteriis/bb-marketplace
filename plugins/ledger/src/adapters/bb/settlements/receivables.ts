@@ -147,7 +147,19 @@ export function overpaidReceipts(db: ImportDatabase): (OverpaidReceipt & { opera
     return [{ contractId: String(row.contract_id), invoiceIds: [...new Set(invoices)].sort(), date: String(row.date), currency: String(row.currency),
       minor, ...operation ? { operation } : {} }];
   });
-  return freed.map(row => ({ ...row, minor: row.minor.toString() }));
+  // What the contract's advance has given since — set off against an invoice (review of small slice 3, finding 2) — takes
+  // the overpayment first, the oldest first, by contract and currency: what was set off paid an invoice whose IVA is in 303.
+  const spent = new Map<string, bigint>();
+  for (const row of live) {
+    const minor = BigInt(String(row.minor));
+    if (minor > 0n) spent.set(`${String(row.contract_id)}\u0000${String(row.currency)}`, (spent.get(`${String(row.contract_id)}\u0000${String(row.currency)}`) ?? 0n) + minor);
+  }
+  return freed.flatMap(row => {
+    const key = `${row.contractId}\u0000${row.currency}`;
+    const taken = (spent.get(key) ?? 0n) < row.minor ? spent.get(key) ?? 0n : row.minor;
+    spent.set(key, (spent.get(key) ?? 0n) - taken);
+    return row.minor - taken > 0n ? [{ ...row, minor: (row.minor - taken).toString() }] : [];
+  });
 }
 
 /**

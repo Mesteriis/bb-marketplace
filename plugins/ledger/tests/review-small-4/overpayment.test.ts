@@ -56,6 +56,31 @@ test("исправление освобождает вторую оплату ц
   });
 });
 
+test("переплата зачтена в новый счёт целиком: заметок о переплате нет, IVA нового счёта в 303; зачтена частично — остаток сказан", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-11-20", amount: "1210.00" }], "2026-12-21T10:00:00Z");
+  await stand.call("registry.update", spanish);
+  const invoice = await stand.issue("2026-11-10", [{ description: "Honorarios", minor: "100000", vat: "domestic", rate: "21" }]);
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "121000" }]);
+  await rectify(stand, invoice.id, "-20000");
+  const next = await stand.issue("2026-12-21", [{ description: "Consultas", minor: "50000", vat: "domestic", rate: "21" }]);
+  // A part set off: 100,00 of 242,00 — the rest 142,00 is said.
+  await offset(stand, next.id, "10000");
+  assert.deepEqual(await notes(stand), {
+    incomeMinor: "104200", annualIncomeMinor: "104200", boxes: ["130000", "27300", "27300"],
+    target: ["Переплата клиента 142,00 € учтена как доход: аванс или возврат — вопрос бухгалтеру."],
+    annual: ["Переплата клиента 142,00 € учтена как доход: аванс или возврат — вопрос бухгалтеру."],
+    vat: ["С переплаты клиента 142,00 € (договор deal) IVA не начислен: она учтена как доход — аванс или возврат, вопрос бухгалтеру."],
+    advanceWithVat: [], overpaid: ["14200"],
+    checkText: [undefined, "Переплата клиента 142,00 € (договор deal) учтена как доход: аванс или возврат — вопрос бухгалтеру."],
+  });
+  // The rest set off: the advance is 0, the sum paid the new invoice, whose IVA 105,00 is in 303 (27 = 273,00).
+  await offset(stand, next.id, "14200");
+  assert.deepEqual(await notes(stand), {
+    incomeMinor: "104200", annualIncomeMinor: "104200", boxes: ["130000", "27300", "27300"],
+    target: [], annual: [], vat: [], advanceWithVat: [], overpaid: [], checkText: [undefined, undefined],
+  });
+});
+
 test("одно поступление на два счёта, исправлен один: переплата называет только исправленный счёт", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-11-20", amount: "2420.00" }], "2026-12-21T10:00:00Z");
   await stand.call("registry.update", spanish);
