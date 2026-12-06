@@ -139,7 +139,9 @@ test(`срез А, RPC: наборы ${from}..${from + sets - 1} — 303, IRPF, 
     got.forEach((line, i) => { if (line !== want[i]) bad.push(`набор ${set}: ${line} ≠ ${want[i]}`); });
     if (got.length !== want.length) bad.push(`набор ${set}: строк ${got.length} ≠ ${want.length}`);
   }
-  console.log(`наборов ${sets}, дат получения ${receipts}, подач ${filings}, нарушений ${bad.length}`);
+  const count = (pattern: RegExp) => bad.filter(line => pattern.test(line)).length;
+  console.log(`наборов ${sets}, дат получения ${receipts}, подач ${filings}, нарушений ${bad.length}: подача изменила графы — ${count(/: подача /u)}, `
+    + `поданный квартал изменился — ${count(/: поданный /u)}, расхождений с эталоном — ${count(/ ≠ /u)}`);
   assert.ok(receipts > sets && filings > sets);
   assert.deepEqual(bad.slice(0, 5), []);
 });
