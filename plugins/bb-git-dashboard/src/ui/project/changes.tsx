@@ -6,6 +6,8 @@ import { Icon } from "../system/icon.tsx";
 import { RiskChips } from "../diff-risks.tsx";
 import type { Sequence } from "../merge/merge-actions.tsx";
 import { ConfirmDialog } from "../ci/confirm-dialog.tsx";
+import { Tags } from "./tags.tsx";
+import type { AccountSync } from "./account-sync.tsx";
 import { Stash } from "./stash.tsx";
 import { Reflog } from "./reflog.tsx";
 import { CheckFailed, CheckList, useCommitCheck, useKindWords } from "./commit-check.tsx";
@@ -19,7 +21,9 @@ const tones: Record<string, string> = {M: "g-warn", A: "g-good", D: "g-bad", R: 
  * Changes: the staged and not staged files (a check box stages one, the group's action all of them), the outgoing
  * commits and the commit at the bottom of the column; the chosen file's diff beside them, each hunk's action under it.
  */
-export function Changes({state, sequence, run, pending, revision, act, actAll, onResolve, onError, onChanged, openReview, canPush, onCommitted, initialPath}: {
+export function Changes({state, sequence, run, pending, revision, act, actAll, onResolve, onError, onChanged, openReview, canPush, onCommitted, initialPath, sync, copyId}: {
+  /** The copy's linked account, for pushing a tag to a network origin. */
+  sync?: AccountSync | undefined; copyId?: string | undefined;
   /** The file to show first (a file chosen in the panel's summary); the first listed one otherwise. */
   initialPath?: string;
   state: GitResult; sequence: Sequence | null; run: RunGit; pending: boolean; revision: number;
@@ -132,6 +136,7 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
             : <p className="g-muted" role="status">{t("pg.reading")}</p>}
         </details>}
         <Stash run={run} pending={pending} revision={revision} onChanged={onChanged} onResolve={onResolve} onError={onError}/>
+        <Tags run={run} pending={pending} revision={revision} sync={sync} copyId={copyId} onChanged={onChanged} onError={onError}/>
         <Reflog run={run} head={state.head ?? null} pending={pending} revision={revision} onChanged={onChanged} onError={onError}/>
       </div>
       <form className="git-changes-commit" onSubmit={event => { event.preventDefault(); void commit(false); }}>

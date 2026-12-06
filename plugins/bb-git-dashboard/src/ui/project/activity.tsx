@@ -5,7 +5,7 @@ import { useLanguage, useT } from "../i18n/use-t.tsx";
 import { Icon } from "../system/icon.tsx";
 
 const icons: Record<string, string> = {fetch: "RotateCcw", fastForward: "ArrowDown", push: "ArrowUp", commit: "GitMerge", merge: "GitMerge", rebase: "GitMerge",
-  switch: "ArrowRight", branch: "GitPullRequestDraft", worktree: "FolderGit"};
+  tagCreate: "GitBranch", tagDelete: "CircleX", tagPush: "ArrowUp", switch: "ArrowRight", branch: "GitPullRequestDraft", worktree: "FolderGit"};
 const states = {succeeded: {icon: "CircleCheck", tone: "good"}, failed: {icon: "CircleX", tone: "bad"}, pending: {icon: "Clock", tone: ""},
   unknown: {icon: "AlertCircle", tone: "warn"}} as const;
 

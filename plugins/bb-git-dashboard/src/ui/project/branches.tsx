@@ -22,6 +22,7 @@ export function Branches({text, state, sequence, run, pending, act, onChanged, o
   const [to, setTo] = useState("");
   const [cleanup, setCleanup] = useState<NonNullable<GitResult["cleanup"]> | null>(null);
   const [notice, setNotice] = useState("");
+  const [switching, setSwitching] = useState<string | null>(null);
   const [compared, setCompared] = useState<{base: string; head: string; text: string} | null>(null);
   const base = from || (rows.find(row => !row.remote && row.name === state.branch)?.upstream ?? names.find(name => name === "main") ?? names[0] ?? "");
   const head = to || state.branch || names[0] || "";
@@ -68,7 +69,12 @@ export function Branches({text, state, sequence, run, pending, act, onChanged, o
       <pre className="git-changes-plain">{compared.text || t("pg.no-diff")}</pre>
     </section>}
     {shown.length ? <BranchList rows={shown} state={state} sequence={sequence} run={run} now={Date.now()} pending={pending} onChanged={onChanged} onError={onError}
-      onSwitch={branch => void act({kind: "switch", branch})}/> : <p className="g-muted git-branches-note">{t("br.none")}</p>}
+      onSwitch={branch => { if (state.files?.length) setSwitching(branch); else void act({kind: "switch", branch}); }}/> : <p className="g-muted git-branches-note">{t("br.none")}</p>}
+    {switching && <SwitchDialog branch={switching} run={run} onClose={() => setSwitching(null)} onDone={result => {
+      const kept = result.autostash?.outcome === "kept" ? result.autostash.stash : null;
+      setNotice(kept ? t("sw.kept", {hash: kept.slice(0, 12), branch: switching}) : result.autostash?.outcome === "carried" ? t("sw.carried") : "");
+      onChanged(result);
+    }}/>}
     {creating && <CreateBranch rows={rows} current={state.branch ?? null} head={state.head ?? null} act={act} onClose={() => onCreating(false)}/>}
   </div>;
 }
@@ -96,5 +102,36 @@ function CreateBranch({rows, current, head, act, onClose}: {rows: ReturnType<typ
     <label>{t("br.base")}<select className="g-inp" value={from} onChange={event => setFrom(event.target.value)}>
       {!current && <option value="">HEAD</option>}{rows.map(row => <option key={row.ref} value={row.name}>{row.name}</option>)}</select></label>
     <label className="git-dialog-check"><input type="checkbox" checked={switchTo} onChange={event => setSwitchTo(event.target.checked)}/>{t("br.switch-after")}</label>
+  </Dialog>;
+}
+
+/**
+ * A switch over a working copy with changes: Git does not switch over them. With the box ticked the tracked changes are
+ * carried over (stashed, switched, put back); one that conflicts stays in the stash, named in the answer.
+ */
+function SwitchDialog({branch, run, onDone, onClose}: {branch: string; run: RunGit; onDone(result: GitResult): void; onClose(): void}) {
+  const t = useT();
+  const [carry, setCarry] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await run({kind: "switch", branch, ...(carry ? {autostash: true} : {})});
+      if (result.text === "BRANCH_OCCUPIED") { setError(t("pg.branch-occupied", {path: result.worktrees?.[0]?.path ?? ""})); setBusy(false); return; }
+      onDone(result);
+      onClose();
+    }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); setBusy(false); }
+  };
+  return <Dialog title={t("sw.title", {branch})} busy={busy} onClose={onClose} actions={<>
+    <button type="button" className="g-btn" disabled={busy} onClick={onClose}>{t("common.cancel")}</button>
+    <button type="button" className="g-btn pri" disabled={busy} onClick={() => void go()}>{t("sw.go")}</button>
+  </>}>
+    <p className="g-muted">{t("sw.dirty")}</p>
+    <label className="git-dialog-check"><input type="checkbox" checked={carry} disabled={busy} onChange={event => setCarry(event.target.checked)}/>
+      <span><strong>{t("sw.carry")}</strong><br/><span className="g-muted">{t("sw.carry-hint")}</span></span></label>
+    {error && <p className="g-bad" role="alert">{error}</p>}
   </Dialog>;
 }
