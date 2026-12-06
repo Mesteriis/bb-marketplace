@@ -109,11 +109,17 @@ task. Jira tasks submit a Cloud/Server worklog; local tasks store time locally.
 import pre-existing Jira worklogs). Failed/unknown submissions use the same safe
 retry and owner-reconciliation controls as completion time entries.
 
-Agents have `boards_list`, `tasks_list`, `worklog_prepare`, `worklog_submit`,
-`worklogs_list`, and `time_entries_by_task`. Prepare requires a stable unique
-`entryId`; reuse it on retries and inspect uncertain results instead of creating
-another entry. Submit only time the owner authorized. Preparing writes a draft;
-submitting records the time. No development thread is required.
+Agents have `boards_list`, `tasks_list`, `worklog_prepare`, `worklogs_list`,
+`time_entries_by_task` and `worklog_request_submit`. Prepare requires a stable
+unique `entryId`; reuse it on retries and inspect uncertain results instead of
+creating another entry. Preparing writes a draft; `worklog_request_submit` opens
+a BB approval form in the agent's thread with the exact duration and comment,
+and only the owner's approval (bound to the entry and its content hash, accepted
+once) sends it. Entries made by an agent or a development run go only through
+that form; the panel's Confirm sends only entries typed by hand, by id. Every
+send is journaled (hash and length). A local agent with shell access could still
+answer the form or create-and-confirm a "manual" entry itself: that is a rule
+for the agent to keep, not something the plugin can enforce.
 
 The read-only `jira_worklogs_list` RPC verifies worklogs on the connected Jira issue directly (including records created outside Taskboard).
 

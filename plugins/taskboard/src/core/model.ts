@@ -23,6 +23,9 @@ export const COLUMNS_MAX = 50;
 export const JIRA_PAGE_MAX = 50;
 export const JIRA_FETCH_MAX = 200;
 
+/** Largest estimate kept from Jira: ten years in seconds. */
+export const ESTIMATE_SECONDS_MAX = 315_360_000;
+
 export const DEFAULT_COLUMN_NAMES = ["To do", "In progress", "Done"] as const;
 
 /** A strict HTTPS origin: no userinfo, query or fragment. */
@@ -94,6 +97,23 @@ export const columnSchema = z
   .strict();
 export type Column = z.infer<typeof columnSchema>;
 
+/** Jira fields shown next to a task. Read-only: they are refreshed from Jira on Fetch. */
+export const jiraFieldsSchema = z
+  .object({
+    priority: z.string().min(1).max(NAME_MAX).nullable(),
+    /** YYYY-MM-DD */
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+    parent: z.object({ key: z.string().min(1).max(ISSUE_KEY_MAX), summary: z.string().max(TITLE_MAX) }).strict().nullable(),
+    /** null when Jira's list was not loaded (the page was too large). */
+    subtaskCount: z.number().int().min(0).max(100_000).nullable(),
+    linkCount: z.number().int().min(0).max(100_000).nullable(),
+    estimateSeconds: z.number().int().min(0).max(ESTIMATE_SECONDS_MAX).nullable(),
+    remainingSeconds: z.number().int().min(0).max(ESTIMATE_SECONDS_MAX).nullable(),
+    fixVersions: z.array(z.string().min(1).max(NAME_MAX)).max(10),
+  })
+  .strict();
+export type JiraFields = z.infer<typeof jiraFieldsSchema>;
+
 export const taskSchema = z
   .object({
     id: idSchema,
@@ -109,6 +129,7 @@ export const taskSchema = z
     updatedAt: z.string().min(1),
     sortOrder: z.number().int(),
     inScope: z.boolean().optional(),
+    jiraFields: jiraFieldsSchema.nullable().optional(),
   })
   .strict();
 export type Task = z.infer<typeof taskSchema>;

@@ -26,15 +26,18 @@ import {
   completeRun,
   listPendingTimeEntries,
   listRunsForTask,
-  submitTimeEntry,
+  submitManualTimeEntry,
+  postApprovedWorklog,
+  worklogContentHash,
   takeIntoWork,
   resolveTimeEntry,
   retryTimeEntry,
   updateTimeEntry,
   type FetchLike,
   type LifecycleDeps,
+  type WorklogDeps,
 } from "../src/core/index.ts";
-import { createFakeClock, createFakeCredentials, createFakeId, createFakeLifecycleStore, createFakeProjects, createFakeRunSpawner, createFakeStore, createFakeWorklogSink } from "../src/core/testing/fakes.ts";
+import { createFakeClock, createFakeCredentials, createFakeId, createFakeLifecycleStore, createFakeProjects, createFakeRunSpawner, createFakeStore, createFakeWorklogSink, createFakeWriteLog } from "../src/core/testing/fakes.ts";
 import type { TaskboardApi } from "../src/ui/api.ts";
 
 function json(body: unknown): Response {
@@ -100,6 +103,8 @@ export async function buildDemoApi(): Promise<TaskboardApi> {
     fetchFn,
   };
 
+  const worklogDeps: WorklogDeps = { ...lifecycleDeps, log: createFakeWriteLog() };
+
   // Seed a local board.
   const local = createBoard("Product", boardDeps);
   createTask({ boardId: local.id, title: "Write the launch blog post", description: "Draft, review and ship before Friday.", status: local.columns[1].id }, boardDeps);
@@ -143,7 +148,13 @@ export async function buildDemoApi(): Promise<TaskboardApi> {
     updateTimeEntry: (input) => Promise.resolve(updateTimeEntry(input, lifecycleDeps)),
     prepareWorklog: (input) => Promise.resolve(prepareWorklog(input, lifecycleDeps)),
     listWorklogs: (taskId) => Promise.resolve(lifecycleDeps.lifecycle.listWorklogsForTask(taskId)),
-    submitTimeEntry: (input) => submitTimeEntry(input, lifecycleDeps),
+    submitTimeEntry: (input) => submitManualTimeEntry(input, worklogDeps),
+    // The demo plays the owner: it approves the form for the exact stored content.
+    requestTimeApproval: async (entryId) => {
+      const entry = lifecycleDeps.lifecycle.getTimeEntry(entryId)!;
+      await postApprovedWorklog({ entryId, hash: worklogContentHash(entry) }, worklogDeps);
+      return { threadId: entry.threadId ?? "demo-thread" };
+    },
     listPendingTimeEntries: () => Promise.resolve(listPendingTimeEntries(lifecycleDeps)),
     listTimeEntriesByTask: (taskId) => Promise.resolve(lifecycleDeps.lifecycle.listTimeEntriesByTask(taskId)),
     retryTimeEntry: (entryId) => Promise.resolve(retryTimeEntry(entryId, lifecycleDeps)),

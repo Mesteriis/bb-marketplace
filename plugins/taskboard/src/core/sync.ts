@@ -13,12 +13,31 @@ import type { BoardDeps } from "./board.ts";
 import { resolveJiraAuth } from "./connections.ts";
 import { DomainError } from "./errors.ts";
 import { createJiraClient, type FetchLike, type JiraClient, type JiraIssueSummary } from "./jira.ts";
-import { boundedText, COLUMNS_MAX, NAME_MAX, taskSchema, type Board, type Column, type Task } from "./model.ts";
-import type { CredentialStore, IdGenerator, TaskStore } from "./ports.ts";
+import { boundedText, COLUMNS_MAX, jiraFieldsSchema, NAME_MAX, taskSchema, type Board, type Column, type JiraFields, type Task } from "./model.ts";
+import type { CredentialStore, IdGenerator, TaskStore, WriteLog } from "./ports.ts";
+import { transitionContentHash } from "./transition-hash.ts";
 
 export interface SyncDeps extends BoardDeps {
   credentials: CredentialStore;
   fetchFn?: FetchLike;
+  /** When set, every Jira status change made outside the approval form leaves a journal entry (path panel_or_rpc). */
+  writeLog?: WriteLog;
+}
+
+/** Sends a status change and journals it (hash and length, no text) when the deps carry a journal. */
+async function postTransition(client: JiraClient, deps: SyncDeps, task: Task, issueKey: string, transition: { id: string; toName: string }): Promise<void> {
+  const record = (outcome: "submitted" | "failed" | "unknown") => deps.writeLog?.add({
+    id: deps.idgen.newId(), atIso: deps.clock.now().toISOString(), taskId: task.id, kind: "jira_transition", draftId: task.id,
+    contentHash: transitionContentHash(task.id, issueKey, transition.id, transition.toName), length: transition.toName.length, outcome, path: "panel_or_rpc", remoteId: null,
+  });
+  try {
+    await client.transition(issueKey, transition.id);
+  } catch (error) {
+    const refused = error instanceof DomainError && (error.kind === "auth" || error.kind === "not_found" || error.kind === "invalid" || error.kind === "conflict");
+    record(refused ? "failed" : "unknown");
+    throw error;
+  }
+  record("submitted");
 }
 
 // Board-scoped serialization keyed by connection id (a connection owns at
@@ -92,6 +111,11 @@ function isValidTask(task: Task): boolean {
   return taskSchema.safeParse(task).success;
 }
 
+/** Jira fields that fail the schema are dropped, never the whole task. */
+function safeJiraFields(fields: JiraFields): JiraFields | null {
+  return jiraFieldsSchema.safeParse(fields).success ? fields : null;
+}
+
 function upsertFromIssue(board: Board, column: Column, issue: JiraIssueSummary, deps: SyncDeps, inScope = true): boolean {
   const title = issue.summary.trim() === "" ? issue.key : issue.summary.trim();
   if (title === "" || issue.key === "") return false;
@@ -108,6 +132,7 @@ function upsertFromIssue(board: Board, column: Column, issue: JiraIssueSummary, 
       originUrl: issue.url,
       labels: issue.labels,
       description: issue.description,
+      jiraFields: safeJiraFields(issue.jiraFields),
       updatedAt: now,
     };
     if (!isValidTask(next)) return false;
@@ -126,6 +151,7 @@ function upsertFromIssue(board: Board, column: Column, issue: JiraIssueSummary, 
     originKey: issue.key,
     originUrl: issue.url,
     labels: issue.labels,
+    jiraFields: safeJiraFields(issue.jiraFields),
     createdAt: now,
     updatedAt: now,
     sortOrder: maxOrder + 1,
@@ -249,7 +275,7 @@ async function applyTransitionInner(
   }
 
   const freshClient = jiraClientFor(connectionId, deps);
-  await freshClient.transition(issueKey, transitionId);
+  await postTransition(freshClient, deps, task, issueKey, match);
 
   // Revalidate after the POST: the board, connection or task may be gone.
   if (deps.store.getConnection(connectionId) === null || deps.store.getBoard(board.id) === null) {
@@ -308,7 +334,7 @@ async function moveTaskInner(taskId: string, status: string, deps: SyncDeps): Pr
   }
 
   const freshClient = jiraClientFor(connectionId, deps);
-  await freshClient.transition(task.originKey!, match.id);
+  await postTransition(freshClient, deps, task, task.originKey!, match);
 
   // Revalidate after the POST: the connection, board or task may be gone.
   if (deps.store.getConnection(connectionId) === null || deps.store.getBoard(task.boardId) === null) {

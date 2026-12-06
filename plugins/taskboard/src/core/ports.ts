@@ -1,6 +1,9 @@
 // Ports: what the core needs from its host. Each host supplies adapters.
 import type { Board, Column, Connection, Task } from "./model.ts";
 import type { TaskRun, TimeEntry, WorklogRecord } from "./lifecycle.ts";
+import type { CommentDraft } from "./jira-comments.ts";
+import type { WriteLogEntry } from "./write-approval.ts";
+import type { HumanStep } from "./human-steps.ts";
 
 export interface Clock {
   now(): Date;
@@ -47,6 +50,13 @@ export interface CredentialStore {
 
 // ---- Take-into-work lifecycle ports ----
 
+/** One span of time during which a run's agent thread was working. */
+export interface ActivityInterval {
+  startedAtIso: string;
+  /** null while the thread is still working. */
+  endedAtIso: string | null;
+}
+
 /** Persists task runs, pending time entries and worklogs across restarts. */
 export interface LifecycleStore {
   saveRun(run: TaskRun): void;
@@ -60,6 +70,8 @@ export interface LifecycleStore {
   listPendingTimeEntries(): TimeEntry[];
   saveWorklog(worklog: WorklogRecord): void;
   listWorklogsForTask(taskId: string): WorklogRecord[];
+  /** Worklogs whose start lies in [fromIso, toIso), for every task. */
+  listWorklogsBetween(fromIso: string, toIso: string): WorklogRecord[];
   /** Atomically marks a run completed and inserts its (unique) time entry. */
   claimCompletion(runId: string, completed: TaskRun, entry: TimeEntry): { claimed: boolean; existingEntry: TimeEntry | null };
   /** Durable pending -> submitting claim, persisting the exact submitted values. */
@@ -70,6 +82,19 @@ export interface LifecycleStore {
   recoverSubmittingEntries(): number;
   recoverProvisioningRuns(): number;
   listTimeEntriesByTask(taskId: string): TimeEntry[];
+  /** Starts a working interval; a no-op while one is already open for the run. */
+  openActivity(runId: string, startedAtIso: string): void;
+  /** Ends the run's open interval; a no-op when none is open. */
+  closeActivity(runId: string, endedAtIso: string): void;
+  listActivity(runId: string): ActivityInterval[];
+  /** Runs that currently have an open working interval. */
+  listOpenActivityRunIds(): string[];
+}
+
+/** Asks the host whether a thread is working right now. */
+export interface ThreadActivityProbe {
+  /** undefined when the status cannot be determined. */
+  isWorking(threadId: string): Promise<boolean | undefined>;
 }
 
 /** Lists projects the owner can take work into. */
@@ -100,4 +125,44 @@ export interface WorklogSink {
     comment: string;
     startedAtIso: string;
   }): Promise<{ id: string }>;
+}
+
+/** Persists comment drafts that wait for the owner to post them to Jira. */
+export interface CommentDraftStore {
+  saveDraft(draft: CommentDraft): void;
+  getDraft(id: string): CommentDraft | null;
+  listDraftsByTask(taskId: string): CommentDraft[];
+  /** Durable pending|failed -> submitting claim before any POST; false when already claimed or finished. */
+  claimDraft(id: string): boolean;
+  finishDraft(id: string, state: "submitted" | "failed" | "unknown", remoteId: string | null, atIso: string): void;
+  deleteDraft(id: string): void;
+  /** A restart cannot know whether an in-flight POST went through: submitting becomes unknown. */
+  recoverSubmittingDrafts(): number;
+}
+
+/** Append-only journal of writes to external systems. */
+export interface WriteLog {
+  add(entry: WriteLogEntry): void;
+  listByTask(taskId: string): WriteLogEntry[];
+}
+
+/** Persists the steps agents asked the owner to do. */
+export interface HumanStepStore {
+  save(step: HumanStep): void;
+  get(taskId: string): HumanStep | null;
+  countWaitingByThread(threadId: string): number;
+  /** Durable waiting -> done claim; false when the step is not waiting. */
+  claimDone(taskId: string, atIso: string, note: string | null): boolean;
+  setNotified(taskId: string): void;
+}
+
+/** Puts a message in a BB thread (agent-only text that wakes an idle thread). */
+export interface ThreadMessenger {
+  send(threadId: string, text: string): Promise<void>;
+}
+
+/** Small key-value state of the plugin (for example when the owner last looked at the updates). */
+export interface StateStore {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
 }

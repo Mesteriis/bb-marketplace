@@ -132,8 +132,14 @@ export function TimeEntryDialog({ open, onOpenChange, entry, api, notify, onSubm
     if (!entry) return;
     setBusy(true);
     try {
-      const worklog = await api.submitTimeEntry({ entryId: entry.id, durationSeconds: duration, comment });
-      onSubmitted(worklog);
+      // The edits are saved on the entry first: what is sent is the stored content.
+      await api.updateTimeEntry({ entryId: entry.id, durationSeconds: duration, comment });
+      if (entry.origin === "manual") {
+        onSubmitted(await api.submitTimeEntry({ entryId: entry.id }));
+      } else if (api.requestTimeApproval) {
+        await api.requestTimeApproval(entry.id);
+        notify("info", "Approve the time log in the BB form in the thread.");
+      }
       onOpenChange(false);
     } catch (error) {
       notify("error", messageOf(error));
@@ -160,7 +166,7 @@ export function TimeEntryDialog({ open, onOpenChange, entry, api, notify, onSubm
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => { void saveDraft(); onOpenChange(false); }}>Later</Button>
-          <Button disabled={busy || duration < 1} onClick={() => void confirm()}>{busy ? "Submitting…" : "Confirm"}</Button>
+          <Button disabled={busy || duration < 1} onClick={() => void confirm()}>{busy ? "Submitting…" : entry?.origin === "manual" ? "Confirm" : "Request approval"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

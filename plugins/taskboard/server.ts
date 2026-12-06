@@ -1,11 +1,21 @@
 import { registerWorklogTools } from "./src/adapters/bb/worklog-tools.ts";
+import { registerWorklogApprovalTool, runWorklogApproval } from "./src/adapters/bb/worklog-approval-flow.ts";
+import { agentConfiguration } from "./src/adapters/bb/agent-config.ts";
+import { createThreadBinder, registerThreadBindingTools } from "./src/adapters/bb/thread-binding.ts";
+import { registerTaskboardCli } from "./src/adapters/bb/cli.ts";
+import { createStateStore } from "./src/adapters/bb/state-store.ts";
+import { createHumanStepStore } from "./src/adapters/bb/human-step-store.ts";
+import { createThreadMessenger, registerHumanStepTools } from "./src/adapters/bb/human-step-tools.ts";
+import { createThreadLease } from "./src/adapters/bb/approval-form.ts";
+import { registerTaskMentionProvider } from "./src/adapters/bb/mention-provider.ts";
+import { registerTaskTools } from "./src/adapters/bb/task-tools.ts";
+import { registerJiraReadTools } from "./src/adapters/bb/jira-read-tools.ts";
 // Makosh Taskboard — BB backend entry.
 //
 // Composition root: builds the BB implementations of the core's ports and
 // exposes the core over BB RPC. Credentials (API token / PAT) never leave
 // this process except as a one-way Authorization header to the configured
 // Jira origin; public connection records carry only a hasCredential flag.
-import { randomUUID } from "node:crypto";
 import {
   defineRpcContract,
   experimental_PluginRpcRefusal,
@@ -14,13 +24,15 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
-  createCredentialStore,
   generateVaultKey,
   isVaultKey,
 } from "./src/adapters/bb/credential-store.ts";
-import { createSqliteStore, MIGRATIONS } from "./src/adapters/bb/sqlite-store.ts";
+import { MIGRATIONS } from "./src/adapters/bb/sqlite-store.ts";
 import {
   listAssignedJiraProjects,
+  listJiraComments,
+  markCommentPosted,
+  discardComment,
   fetchJiraKanban,
   jiraKanbanClientFor,
   prepareWorklog,
@@ -45,22 +57,34 @@ import {
   cancelRun,
   completeRun,
   finishWork,
+  markThreadActive,
+  markThreadIdle,
+  reconcileActivity,
   listPendingTimeEntries,
   listRunsForTask,
   listWorklogsForTask,
-  submitTimeEntry,
+  submitManualTimeEntry,
+  approvalThreadFor,
+  completeHumanStep,
+  getFeed,
+  timeReport,
+  type TimeReportDeps,
+  markFeedSeen,
+  type FeedDeps,
+  taskRunStatus,
+  type RunStatusDeps,
+  type HumanStepDeps,
+  type ThreadTaskDeps,
   takeIntoWork,
   recoverLifecycle,
-  resolveTimeEntry,
+  markTimeEntryResolved,
   retryTimeEntry,
   updateTimeEntry,
-  type BoardDeps,
-  type ConnectionDeps,
-  type LifecycleDeps,
-  type SyncDeps,
 } from "./src/core/index.ts";
-import { createProjectProvider, createRunSpawner, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
-import { createLifecycleStore } from "./src/adapters/bb/lifecycle-store.ts";
+import { createThreadStatusReader } from "./src/adapters/bb/bb-lifecycle.ts";
+import { composeDeps } from "./src/adapters/bb/compose.ts";
+import { registerJiraCommentTools } from "./src/adapters/bb/jira-comment-tools.ts";
+import { registerJiraTransitionTools } from "./src/adapters/bb/jira-transition-tools.ts";
 
 export const rpcContract = defineRpcContract(rpcSchemas);
 
@@ -84,28 +108,20 @@ export default async function plugin(bb: BbPluginApi) {
 
   const db = bb.storage.database();
   bb.storage.migrate(db, MIGRATIONS);
-  const store = createSqliteStore(db);
-  const credentials = createCredentialStore(db, vaultKey);
-  const clock = { now: () => new Date() };
-  const idgen = { newId: () => randomUUID() };
-
-  const boardDeps: BoardDeps = { store, idgen, clock };
-  const connectionDeps: ConnectionDeps = { store, credentials, idgen, clock };
-  const syncDeps: SyncDeps = { store, credentials, idgen, clock } as SyncDeps;
-  const lifecycleDeps: LifecycleDeps = {
-    store,
-    lifecycle: createLifecycleStore(db),
-    projects: createProjectProvider(bb),
-    runSpawner: createRunSpawner(bb),
-    worklogs: createWorklogSink(syncDeps),
-    credentials,
-    clock,
-    idgen,
-  };
+  const { store, clock, idgen, boardDeps, connectionDeps, syncDeps, commentDeps, lifecycleDeps, worklogDeps, transitionDeps } = composeDeps(bb, db, vaultKey);
+  const approvalLease = createThreadLease();
+  const runStatusDeps: RunStatusDeps = { ...boardDeps, lifecycle: lifecycleDeps.lifecycle, threads: createThreadStatusReader(bb) };
+  const feedDeps: FeedDeps = { ...boardDeps, state: createStateStore(db) };
+  const humanStepDeps: HumanStepDeps = { ...boardDeps, steps: createHumanStepStore(db), messenger: createThreadMessenger(bb) };
+  const threadTaskDeps: ThreadTaskDeps = { store, lifecycle: lifecycleDeps.lifecycle, idgen, clock, binder: createThreadBinder(bb) };
+  const recoveredDrafts = commentDeps.drafts.recoverSubmittingDrafts();
+  if (recoveredDrafts > 0) bb.log.info("marked " + recoveredDrafts + " in-flight comment drafts as unknown");
   const recovered = recoverLifecycle(lifecycleDeps);
   if (recovered.unknownEntries > 0 || recovered.recoveredRuns > 0) {
     bb.log.info("recovered " + recovered.unknownEntries + " unknown time entries, " + recovered.recoveredRuns + " interrupted runs");
   }
+
+  void reconcileActivity(lifecycleDeps).catch(() => bb.log.error("activity reconcile failed"));
 
   function toRefusal(error: unknown): Error {
     if (error instanceof experimental_PluginRpcRefusal) return error;
@@ -156,7 +172,16 @@ export default async function plugin(bb: BbPluginApi) {
     run_complete: (input) => run(() => completeRun(input, lifecycleDeps).then((timeEntry) => ({ timeEntry }))),
     time_entry_update: (input) => run(() => ({ timeEntry: updateTimeEntry(input, lifecycleDeps) })),
     worklog_prepare: (input) => run(() => ({ timeEntry: prepareWorklog(input, lifecycleDeps) })),
-    time_entry_submit: (input) => run(() => submitTimeEntry(input, lifecycleDeps).then((worklog) => ({ worklog }))),
+    time_entry_submit: ({ entryId }) => run(() => submitManualTimeEntry({ entryId }, worklogDeps).then((worklog) => ({ worklog }))),
+    time_entry_request_approval: ({ entryId }) => run(() => {
+      const threadId = approvalThreadFor(entryId, worklogDeps);
+      if (approvalLease.isBusy(threadId)) throw new DomainError("conflict", "This thread already has a Taskboard approval pending; answer it first");
+      // The owner answers in the thread; the panel does not wait for it.
+      void runWorklogApproval(bb, worklogDeps, approvalLease, entryId, new AbortController().signal, null)
+        .then((text) => bb.log.info("time log approval: " + text))
+        .catch(() => bb.log.error("time log approval failed"));
+      return { threadId };
+    }),
     time_entries_pending: () => run(() => ({ entries: listPendingTimeEntries(lifecycleDeps) })),
     jira_worklogs_list: ({ taskId }) => run(async () => {
       const task = store.getTask(taskId);
@@ -167,9 +192,25 @@ export default async function plugin(bb: BbPluginApi) {
     worklogs_list: ({ taskId }) => run(() => ({ worklogs: listWorklogsForTask(taskId, lifecycleDeps) })),
     time_entries_by_task: ({ taskId }) => run(() => ({ entries: lifecycleDeps.lifecycle.listTimeEntriesByTask(taskId) })),
     time_entry_retry: ({ entryId }) => run(() => ({ timeEntry: retryTimeEntry(entryId, lifecycleDeps) })),
-    time_entry_resolve: (input) => run(() => ({ worklog: resolveTimeEntry(input, lifecycleDeps) })),
+    time_entry_resolve: (input) => run(() => ({ worklog: markTimeEntryResolved(input, worklogDeps) })),
+    jira_comments_list: ({ taskId }) => run(() => listJiraComments(taskId, syncDeps)),
+    comment_drafts_list: ({ taskId }) => run(() => ({ drafts: commentDeps.drafts.listDraftsByTask(taskId) })),
+    time_report: (input) => run(() => timeReport(input, { ...boardDeps, lifecycle: lifecycleDeps.lifecycle } satisfies TimeReportDeps)),
+    feed_get: ({ today }) => run(() => ({ items: getFeed(feedDeps, today) })),
+    feed_mark_seen: () => run(() => { markFeedSeen(feedDeps); return { ok: true as const }; }),
+    task_run_status: ({ taskId }) => run(async () => ({ status: await taskRunStatus(taskId, runStatusDeps) })),
+    human_step_get: ({ taskId }) => run(() => ({ step: humanStepDeps.steps.get(taskId) })),
+    human_step_done: (input) => run(() => completeHumanStep(input, humanStepDeps)),
+    write_log_list: ({ taskId }) => run(() => ({ entries: commentDeps.log.listByTask(taskId) })),
+    comment_resolve: (input) => run(() => ({ draft: markCommentPosted(input, commentDeps) })),
+    comment_discard: (input) => run(() => { discardComment(input, commentDeps); return { ok: true as const }; }),
     run_cancel: ({ runId }) => run(() => { cancelRun(runId, lifecycleDeps); return { ok: true as const }; }),
   });
+
+  // Real working time: the host announces when a thread starts and stops working.
+  bb.events.on("thread.active", ({ thread }) => { markThreadActive(thread.id, lifecycleDeps); });
+  bb.events.on("thread.idle", ({ thread }) => { markThreadIdle(thread.id, lifecycleDeps); });
+  bb.events.on("thread.failed", ({ thread }) => { markThreadIdle(thread.id, lifecycleDeps); });
 
   // Explicit, thread-scoped completion. Idle or failed turns never complete a
   // run: only this tool (or the UI's Complete action) does.
@@ -181,7 +222,7 @@ export default async function plugin(bb: BbPluginApi) {
     async execute(params, ctx) {
       try {
         await finishWork({ threadId: ctx.threadId, summary: params.summary }, lifecycleDeps);
-        return "Task completed. A time entry is now pending for the owner to review and confirm in Taskboard.";
+        return "Task completed. A time entry is now pending. The owner approves it in a BB form: you can ask for that with worklog_request_submit using the entry id from time_entries_by_task, or the owner requests it in Taskboard.";
       } catch (error) {
         const message = error instanceof Error ? error.message : "finish_work failed";
         return { content: [{ type: "text", text: message }], isError: true };
@@ -189,10 +230,9 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  const worklogTools = registerWorklogTools(bb, lifecycleDeps);
+  registerTaskMentionProvider(bb, boardDeps);
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerJiraTransitionTools(bb, transitionDeps, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps), ...registerHumanStepTools(bb, humanStepDeps)];
 
-  bb.agents.configure((context) => {
-    const hasRun = typeof context.pluginMetadata.runId === "string";
-    return { tools: hasRun ? [...worklogTools, "finish_work"] : worklogTools, instructions: 'When the user asks «покажи задачи» or asks to show a Taskboard kanban, call boards_list. For the requested board (or the only board), render ::taskboard{board="ID"} on its own line using its actual ID. If several boards match, ask which board. If there are none, say so.', skills: [] };
-  });
+  registerTaskboardCli(bb, { ...boardDeps, lifecycle: lifecycleDeps.lifecycle });
+  bb.agents.configure((context) => agentConfiguration(context, worklogTools, threadTaskDeps));
 }
