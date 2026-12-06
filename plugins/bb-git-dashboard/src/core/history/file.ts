@@ -6,7 +6,9 @@ import { visibleControls } from "../bidi.ts";
 export const fileHistoryLimit = 100;
 export const fileHistoryDepth = 10_000;
 /** A file past either limit is not blamed. */
-export const blameLimits = {bytes: 2 * 1024 * 1024, lines: 20_000};
+export const blameLimits = {bytes: 2 * 1024 * 1024, lines: 20_000, /** Runs of lines an answer carries: a blame of 20,000 lines by as many commits would be 8 MB of JSON. */ runs: 4000};
+/** Runs of lines in one answer to an agent. */
+export const agentRuns = 150;
 
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 
@@ -67,7 +69,10 @@ export const fileBlame = z.object({
   /** Runs of consecutive lines of one commit, in file order. Line text is never part of the answer. */
   ranges: z.array(blameRange).max(blameLimits.lines),
   commits: z.record(hash, blameCommit),
+  /** All the lines of the file; `ranges` may cover fewer when `truncated`. */
   lines: z.number().int().nonnegative(),
+  /** The file has more runs than an answer carries (`blameLimits.runs`): `ranges` are the first ones, `commits` only theirs. */
+  truncated: z.boolean(),
 });
 export type FileBlame = z.infer<typeof fileBlame>;
 
@@ -98,20 +103,40 @@ export function parseFileLog(raw: string, options: {path: string; limit: number;
     entries.push({
       hash: commit, short: commit.slice(0, 7), parents: parents.split(" ").filter(part => hashes.test(part)),
       authorName: cleanName(name, 200), authorEmail: cleanName(email, 254), date: cleanName(date, 40), subject: cleanName(subject, 200),
-      status, path: cleanName(path, 4096), exact: filePathProblem(path) === null && cleanName(path, 4096) === path,
+      // A plain path is shown as it is (a quote mark is part of the name); any other is made visible and is not offered to a patch read.
+      status, path: filePathProblem(path) === null ? path : cleanName(path, 4096), exact: filePathProblem(path) === null,
       ...(previous !== undefined ? {previousPath: cleanName(previous, 4096)} : {}),
     });
   }
   if (options.truncated) entries.pop();
-  return {entries: entries.slice(0, options.limit), more: options.truncated || entries.length > options.limit, truncated: options.truncated};
+  // A cut that left no whole record (one subject past the cap) has nothing to continue from: it is the end, marked cut.
+  const more = entries.length > options.limit || (options.truncated && entries.length > 0);
+  return {entries: entries.slice(0, options.limit), more, truncated: options.truncated};
 }
 
+const shownPath = (path: string) => filePathProblem(path) === null ? path : cleanName(path, 4096);
 const group = /^((?:[0-9a-f]{40}|[0-9a-f]{64})) (\d+) (\d+)(?: \d+)?$/;
 function isoDate(seconds: string | undefined, zone: string | undefined) {
   const time = Number(seconds), tz = /^([+-])(\d{2})(\d{2})$/.exec(zone ?? "");
   if (!Number.isFinite(time) || !tz) return "";
   const offset = (tz[1] === "-" ? -1 : 1) * (Number(tz[2]) * 60 + Number(tz[3]));
   return new Date((time + offset * 60) * 1000).toISOString().slice(0, 19) + tz[1] + tz[2] + ":" + tz[3];
+}
+
+const simple: Record<string, string> = {a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v", '"': '"', "\\": "\\"};
+/** A name as Git prints it in `--porcelain` headers: in double quotes with C escapes (`\"`, `\\`, `\t`, `\n`, octal bytes) when it holds a quote, a backslash or a control character. */
+export function unquoteC(name: string): string {
+  if (name.length < 2 || !name.startsWith('"') || !name.endsWith('"')) return name;
+  const bytes: number[] = [];
+  const body = name.slice(1, -1);
+  for (let at = 0; at < body.length; at++) {
+    const char = body[at];
+    const octal = char === "\\" ? /^[0-7]{3}/.exec(body.slice(at + 1)) : null;
+    if (octal) { bytes.push(parseInt(octal[0], 8)); at += 3; }
+    else if (char === "\\" && body[at + 1] !== undefined) { bytes.push(...Buffer.from(simple[body[at + 1]] ?? body[at + 1])); at += 1; }
+    else bytes.push(...Buffer.from(char));
+  }
+  return new TextDecoder("utf-8").decode(Uint8Array.from(bytes));
 }
 
 /** `blame --porcelain` as runs of lines per commit with each commit's data; the lines' own text is dropped. */
@@ -138,7 +163,7 @@ export function parseBlame(raw: string): Pick<FileBlame, "ranges" | "commits" | 
   for (const [commit, values] of Object.entries(meta)) {
     commits[commit] = {
       short: commit.slice(0, 7), authorName: cleanName(values.author ?? "", 200), authorEmail: cleanName((values["author-mail"] ?? "").replace(/^<|>$/g, ""), 254),
-      date: isoDate(values["author-time"], values["author-tz"]), subject: cleanName(values.summary ?? "", 200), path: cleanName(values.filename ?? "", 4096),
+      date: isoDate(values["author-time"], values["author-tz"]), subject: cleanName(values.summary ?? "", 200), path: shownPath(unquoteC(values.filename ?? "")),
     };
   }
   return {ranges, commits, lines};
@@ -147,3 +172,34 @@ export function parseBlame(raw: string): Pick<FileBlame, "ranges" | "commits" | 
 /** A revision a read takes: `HEAD` or a full hash (a name is not taken: it can move or be an option-like text). */
 export const fileRevision = z.string().regex(/^(?:HEAD|[0-9a-f]{40}|[0-9a-f]{64})$/);
 export const filePathSchema = z.string().min(1).max(4096).refine(value => filePathProblem(value) === null);
+
+/** The first `blameLimits.runs` runs with only their commits; the rest is left out and `truncated` says so. */
+export function limitBlame(blame: Omit<FileBlame, "truncated"> & {truncated?: boolean}): FileBlame {
+  if (blame.ranges.length <= blameLimits.runs) return {...blame, truncated: false};
+  const ranges = blame.ranges.slice(0, blameLimits.runs);
+  const commits: FileBlame["commits"] = {};
+  for (const range of ranges) commits[range.hash] ??= blame.commits[range.hash]!;
+  return {...blame, ranges, commits, truncated: true};
+}
+
+/**
+ * One answer to an agent: `agentRuns` (150) runs from `offset`, the commits of those runs only (name cut at 100 characters, no address, a path of 100 characters at most, only
+ * when it differs from the file's), and where the next call starts. At most about 300 KB, whatever the file's history.
+ */
+export function agentBlamePage(blame: FileBlame, offset: number) {
+  const ranges = blame.ranges.slice(offset, offset + agentRuns);
+  const commits: Record<string, {short: string; authorName: string; date: string; subject: string; path?: string}> = {};
+  for (const {hash} of ranges) {
+    const commit = blame.commits[hash];
+    if (!commit || commits[hash]) continue;
+    commits[hash] = {short: commit.short, authorName: cleanName(commit.authorName, 100), date: commit.date, subject: commit.subject,
+      ...(commit.path !== blame.path ? {path: cleanName(commit.path, 100)} : {})};
+  }
+  return {path: blame.path, revision: blame.revision, lines: blame.lines, truncated: blame.truncated, ranges, commits,
+    nextRangeOffset: offset + agentRuns < blame.ranges.length ? offset + agentRuns : null};
+}
+
+/** The revision a file read takes for a commit shown in a card: its full hash; none (HEAD) when there is no commit or it is not one. */
+export function fileRevisionOf(hash: string | null | undefined): string | undefined {
+  return hash && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(hash) ? hash : undefined;
+}

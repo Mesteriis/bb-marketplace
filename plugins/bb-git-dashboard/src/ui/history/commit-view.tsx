@@ -11,6 +11,7 @@ import type { GitResult } from "../../core/git.ts";
 import { PickDialog } from "./pick-dialog.tsx";
 import { ResetDialog } from "./reset-dialog.tsx";
 import { FileHistoryDialog } from "./file-history-dialog.tsx";
+import { fileRevisionOf } from "../../core/history/file.ts";
 
 const letters: Record<FileChange["status"], string> = {added: "A", conflicted: "U", copied: "C", deleted: "D", modified: "M", renamed: "R", "type-changed": "T", unknown: "?"};
 const total = (files: FileChange[], key: "additions" | "deletions") => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
@@ -122,9 +123,9 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
       {patch === undefined ? !error && <p className="g-state-page" role="status">{t("hs.loading-patch")}</p>
         : <PatchView text={patch.text} path={path} wrap={wrap} truncated={patch.truncated} label={t("hs.patch-of", {path})}/>}
     </div>}
-    {fileLog !== null && api.fileHistory && <FileHistoryDialog path={fileLog} onClose={() => setFileLog(null)} source={{
-      history: (file, offset) => api.fileHistory!(copyId, file, offset),
-      ...(api.fileBlame ? {blame: (file: string) => api.fileBlame!(copyId, file)} : {}),
+    {fileLog !== null && api.fileHistory && <FileHistoryDialog path={fileLog} scope={copyId} revision={fileRevisionOf(hash)} onClose={() => setFileLog(null)} source={{
+      history: (file, offset, revision) => api.fileHistory!(copyId, file, offset, revision),
+      ...(api.fileBlame ? {blame: (file: string, revision: string | undefined) => api.fileBlame!(copyId, file, revision)} : {}),
       patch: (commit, file) => api.patch(copyId, commit, file),
     }}/>}
   </section>;

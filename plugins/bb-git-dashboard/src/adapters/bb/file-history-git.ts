@@ -1,4 +1,4 @@
-import { blameLimits, fileHistoryDepth, fileHistoryLimit, fileLogFormat, filePathProblem, fileRevision, parseBlame, parseFileLog,
+import { blameLimits, fileHistoryDepth, fileHistoryLimit, fileLogFormat, filePathProblem, fileRevision, limitBlame, parseBlame, parseFileLog,
   type FileBlame, type FileHistoryPage } from "../../core/history/file.ts";
 import type { GitRun } from "./git-process.ts";
 
@@ -64,5 +64,5 @@ export async function fileBlame(context: FileContext, input: {path: string; revi
   const blame = await git(["-c", "blame.ignoreRevsFile=", "-c", "core.quotePath=false", "blame", "--porcelain", "--no-textconv", commit, "--", path],
     {limit: fileReadLimits.blame, timeout: 60_000}).catch(error =>
     error instanceof Error && error.message === "GIT_OUTPUT_LIMIT" ? fail("BLAME_TOO_LARGE") : Promise.reject(error));
-  return {path, revision: commit, ...parseBlame(blame.text)};
+  return limitBlame({path, revision: commit, ...parseBlame(blame.text)});
 }

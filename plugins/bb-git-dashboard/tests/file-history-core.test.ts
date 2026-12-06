@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanName, filePathProblem, fileLogFormat, parseBlame, parseFileLog } from "../src/core/history/file.ts";
+import { agentBlamePage, blameLimits, cleanName, fileRevisionOf, filePathProblem, fileLogFormat, limitBlame, parseBlame, parseFileLog, type FileBlame } from "../src/core/history/file.ts";
 
 const H1 = "a".repeat(40), H2 = "b".repeat(40), H3 = "c".repeat(40);
 const record = (hash: string, subject: string, parents = "", status: string[] = []) =>
@@ -78,4 +78,69 @@ test("blame is read as ranges of lines per commit with the commit's data; line t
   assert.equal(result.commits[H2].date, "2026-12-06T01:23:20-05:30");
   assert.equal(JSON.stringify(result).includes("line one"), false);
   assert.equal(JSON.stringify(result).includes(`${H3} 9 9 9`), false);
+});
+
+test("exact follows the raw path: a quote mark in a plain name keeps it openable and the path is the real one", () => {
+  const raw = record(H1, "x", "", ["M", "q\"t'.txt"]) + record(H2, "y", "", ["M", "we\u202eird.txt"]);
+  const [quoted, odd] = parseFileLog(raw, {path: "q\"t'.txt", limit: 10, truncated: false}).entries;
+  assert.deepEqual([quoted.path, quoted.exact], ["q\"t'.txt", true]);
+  assert.deepEqual([odd.path, odd.exact], ["weU+202Eird.txt", false]);
+});
+
+test("a cut output with no whole record gives an empty page that says it was cut and does not ask for more", () => {
+  const page = parseFileLog("", {path: "f", limit: 10, truncated: true});
+  assert.deepEqual({n: page.entries.length, more: page.more, truncated: page.truncated}, {n: 0, more: false, truncated: true});
+  const half = parseFileLog(H1 + "\0" + "x".repeat(50), {path: "f", limit: 10, truncated: true});
+  assert.deepEqual({n: half.entries.length, more: half.more, truncated: half.truncated}, {n: 0, more: false, truncated: true});
+});
+
+test("a blame file name in Git's C quoting is decoded before it is cleaned", () => {
+  const raw = [`${H1} 1 1 1`, "author Ann", "author-mail <a@example.invalid>", "author-time 1796536781", "author-tz +0000", "summary s",
+    'filename "q\\"t\\303\\274.txt"', "\tx"].join("\n") + "\n";
+  assert.equal(parseBlame(raw).commits[H1].path, 'q"tü.txt');
+  assert.equal(parseBlame(raw.replace('q\\"t\\303', 'q\\"t\\\\x27\\303')).commits[H1].path, "qt\\x27ü.txt");
+  const control = raw.replace('q\\"t\\303\\274.txt', 'a\\tb\\nc\\\\.txt');
+  assert.equal(parseBlame(control).commits[H1].path, "aU+0009bU+000Ac\\.txt");
+  assert.equal(parseBlame(raw.replace(/filename .*/, "filename plain name.txt")).commits[H1].path, "plain name.txt");
+});
+
+const big = (count: number, word = "x"): FileBlame => {
+  const hashOf = (n: number) => n.toString(16).padStart(40, "0");
+  const commits: FileBlame["commits"] = {};
+  const ranges: FileBlame["ranges"] = [];
+  for (let n = 1; n <= count; n++) {
+    ranges.push({hash: hashOf(n), line: n, lines: 1, origLine: n});
+    commits[hashOf(n)] = {short: hashOf(n).slice(0, 7), authorName: word.repeat(200), authorEmail: word.repeat(254), date: "2026-12-06T06:59:41+01:00",
+      subject: word.repeat(200), path: word.repeat(4096)};
+  }
+  return {path: "f.txt", revision: hashOf(count), ranges, commits, lines: count, truncated: false};
+};
+
+test("a blame over the runs ceiling keeps the first runs and only their commits, and says it was cut", () => {
+  const all = big(blameLimits.runs + 5);
+  const cut = limitBlame(all);
+  assert.deepEqual([cut.ranges.length, Object.keys(cut.commits).length, cut.truncated, cut.lines], [blameLimits.runs, blameLimits.runs, true, blameLimits.runs + 5]);
+  assert.equal(cut.ranges[0].line, 1);
+  const whole = limitBlame(big(10));
+  assert.deepEqual([whole.ranges.length, Object.keys(whole.commits).length, whole.truncated], [10, 10, false]);
+});
+
+test("the answer to an agent is bounded: 150 runs and only their commits, at most 300 KB in the worst case", () => {
+  for (const word of ["x", "😀"]) {
+    const worst = limitBlame(big(blameLimits.lines, word));
+    const page = agentBlamePage(worst, 0);
+    assert.equal(page.ranges.length, 150);
+    assert.equal(Object.keys(page.commits).length, 150);
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 300_000, word + " " + Buffer.byteLength(JSON.stringify(page)));
+    assert.equal(page.nextRangeOffset, 150);
+  }
+  const last = agentBlamePage(limitBlame(big(450)), 400);
+  assert.deepEqual([last.ranges.length, last.nextRangeOffset, Object.keys(last.commits).length], [50, null, 50]);
+  assert.equal(JSON.stringify(agentBlamePage(big(3), 0)).includes("@"), false);
+});
+
+test("a revision for the file reads is the commit of the card, or HEAD when there is none", () => {
+  assert.equal(fileRevisionOf("a".repeat(40)), "a".repeat(40));
+  assert.equal(fileRevisionOf("b".repeat(64)), "b".repeat(64));
+  for (const none of [null, "", "HEAD", "main", "abc1234", "A".repeat(40)]) assert.equal(fileRevisionOf(none), undefined, String(none));
 });

@@ -2,58 +2,82 @@ import { useEffect, useRef, useState } from "react";
 import type { FileBlame, FileHistoryEntry, FileHistoryPage } from "../../core/history/file.ts";
 import { useT } from "../i18n/use-t.tsx";
 import { useModal } from "../system/dialog.tsx";
+import { applyPage, blameKey, emptyList, isCurrent, type FileList } from "./file-history-state.ts";
 import { message } from "./history-api.ts";
 import { PatchView } from "./patch-view.tsx";
 
-/** Where the dialog reads from: `blame` and `patch` are offered only when the source has them. */
+/** Where the dialog reads from: `blame` and `patch` are offered only when the source has them. `revision` is HEAD when absent. */
 export type FileHistorySource = {
-  history(path: string, offset: number): Promise<FileHistoryPage>;
-  blame?(path: string): Promise<FileBlame>;
+  history(path: string, offset: number, revision: string | undefined): Promise<FileHistoryPage>;
+  blame?(path: string, revision: string | undefined): Promise<FileBlame>;
   patch?(hash: string, path: string): Promise<{text: string; truncated: boolean}>;
 };
 const letters: Record<FileHistoryEntry["status"], string> = {added: "A", modified: "M", deleted: "D", renamed: "R", copied: "C", "type-changed": "T", unknown: "?"};
 /** The blame table shows this many runs at first and this many more at each press. */
 const blameStep = 500;
 
-/** The commits that changed one file, following renames, with the chosen commit's patch of that file and, when the source can, who last changed each line. */
-export function FileHistoryDialog({source, path, onClose}: {source: FileHistorySource; path: string; onClose(): void}) {
+/**
+ * The commits that changed one file, following renames, with the chosen commit's patch of that file and, when the source can, who last changed
+ * each line. `scope` names what the source reads (the copy): a new scope, path or revision is a new read; a new `source` object alone is not
+ * (the parent makes one at every render), so the latest one is kept in a ref.
+ */
+export function FileHistoryDialog({source, scope, path, revision, onClose}: {source: FileHistorySource; scope: string; path: string; revision: string | undefined; onClose(): void}) {
   const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   useModal(dialog);
+  const latest = useRef(source);
+  latest.current = source;
   const [tab, setTab] = useState<"commits" | "blame">("commits");
-  const [entries, setEntries] = useState<FileHistoryEntry[]>([]);
-  const [more, setMore] = useState(false);
-  const [truncated, setTruncated] = useState(false);
+  const generation = useRef(0);
+  const [list, setList] = useState<FileList>(emptyList);
   const [loaded, setLoaded] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [chosen, setChosen] = useState<FileHistoryEntry | null>(null);
   const [patch, setPatch] = useState<{text: string; truncated: boolean}>();
   const [patchError, setPatchError] = useState("");
-  const [blame, setBlame] = useState<FileBlame>();
-  const [blameError, setBlameError] = useState("");
+  const [blame, setBlame] = useState<{key: string; value?: FileBlame; error?: string} | null>(null);
   const [shown, setShown] = useState(blameStep);
-  const load = (offset: number) => {
-    setError("");
-    source.history(path, offset).then(page => {
-      setEntries(current => offset === 0 ? page.entries : [...current, ...page.entries]);
-      setMore(page.more); setTruncated(page.truncated); setLoaded(true);
-    }, cause => { setError(message(cause)); setLoaded(true); });
+  const wanted = useRef("");
+  const started = useRef("");
+  const read = (offset: number, gen: number) => {
+    setError(""); setLoading(true);
+    latest.current.history(path, offset, revision).then(page => {
+      if (gen !== generation.current) return;
+      setList(current => applyPage(current, {generation: gen, offset, page}));
+      setLoaded(true); setLoading(false);
+    }, cause => { if (gen === generation.current) { setError(message(cause)); setLoaded(true); setLoading(false); } });
   };
-  useEffect(() => { load(0); }, [source, path]);
+  useEffect(() => {
+    const gen = ++generation.current;
+    setList({...emptyList, generation: gen}); setLoaded(false); setChosen(null);
+    read(0, gen);
+  }, [scope, path, revision]);
   useEffect(() => {
     setPatch(undefined); setPatchError("");
-    if (!chosen || !source.patch || !chosen.exact) return;
+    if (!chosen || !latest.current.patch || !chosen.exact) return;
     let active = true;
-    source.patch(chosen.hash, chosen.path).then(value => { if (active) setPatch(value); }, cause => { if (active) setPatchError(message(cause)); });
+    latest.current.patch(chosen.hash, chosen.path).then(value => { if (active) setPatch(value); }, cause => { if (active) setPatchError(message(cause)); });
     return () => { active = false; };
-  }, [source, chosen]);
+  }, [scope, chosen]);
+  // One blame per copy, path and revision: opening the tab again, or a render, does not start it again; an answer of another read is dropped.
+  const key = blameKey(scope, path, revision);
+  wanted.current = key;
   useEffect(() => {
-    if (tab !== "blame" || blame || blameError || !source.blame) return;
-    source.blame(path).then(setBlame, cause => setBlameError(message(cause)));
-  }, [tab, source, path, blame, blameError]);
+    if (tab !== "blame" || !latest.current.blame || started.current === key) return;
+    started.current = key;
+    setShown(blameStep);
+    latest.current.blame(path, revision).then(
+      value => setBlame(current => isCurrent(wanted.current, key) ? {key, value} : current),
+      cause => setBlame(current => isCurrent(wanted.current, key) ? {key, error: message(cause)} : current));
+  }, [tab, key]);
+  const blamed = blame?.key === key ? blame : null;
+  const result = blamed?.value;
+  const {entries, more, truncated} = list;
   const day = (date: string) => date.slice(0, 10);
   return <dialog ref={dialog} className="g-dialog wide git-file-history" aria-labelledby="git-file-history-title" onCancel={event => { event.preventDefault(); onClose(); }}>
     <h2 id="git-file-history-title">{t("fh.title")} <bdi className="g-mono">{path}</bdi></h2>
+    <p className="g-muted git-history-note">{t("fh.at", {rev: revision ? revision.slice(0, 7) : "HEAD"})}</p>
     <div className="g-dialog-body">
       {source.blame && <div role="tablist" className="git-file-history-tabs">
         <button type="button" role="tab" aria-selected={tab === "commits"} className="g-btn sm" onClick={() => setTab("commits")}>{t("fh.commits")}</button>
@@ -73,7 +97,7 @@ export function FileHistoryDialog({source, path, onClose}: {source: FileHistoryS
             <span className="g-muted git-history-meta"><bdi>{entry.authorName}</bdi> · <time dateTime={entry.date}>{day(entry.date)}</time></span>
           </button></li>)}</ul>}
         {truncated && <p className="g-warn" role="note">{t("fh.truncated")}</p>}
-        {more && <button type="button" className="g-btn sm" onClick={() => load(entries.length)}>{t("fh.more")}</button>}
+        {more && <button type="button" className="g-btn sm" disabled={loading} onClick={() => read(entries.length, generation.current)}>{t("fh.more")}</button>}
         {chosen && <div className="git-history-file">
           <div className="git-history-file-head"><strong><bdi>{chosen.path}</bdi></strong> <code>{chosen.short}</code></div>
           {!source.patch ? <p className="g-muted git-history-note">{t("fh.no-patch")}</p>
@@ -84,14 +108,15 @@ export function FileHistoryDialog({source, path, onClose}: {source: FileHistoryS
         </div>}
       </>}
       {tab === "blame" && <>
-        {blameError && <div className="g-banner bad" role="alert">{blameError}</div>}
-        {!blame && !blameError && <p className="g-state-page" role="status">{t("fh.loading")}</p>}
-        {blame && <>
-          <p className="g-muted">{t("fh.blame-note", {n: blame.lines})}</p>
+        {blamed?.error && <div className="g-banner bad" role="alert">{blamed.error}</div>}
+        {!blamed && <p className="g-state-page" role="status">{t("fh.loading")}</p>}
+        {result && <>
+          <p className="g-muted">{t("fh.blame-note", {n: result.lines})}</p>
+          {result.truncated && <p className="g-warn" role="note">{t("fh.blame-cut", {n: result.ranges.length})}</p>}
           <table className="git-file-blame" aria-label={t("fh.blame")}>
             <thead><tr><th>{t("fh.lines")}</th><th>{t("hs.f.commit")}</th><th>{t("hs.f.author")}</th><th>{t("fh.subject")}</th></tr></thead>
-            <tbody>{blame.ranges.slice(0, shown).map(range => {
-              const commit = blame.commits[range.hash];
+            <tbody>{result.ranges.slice(0, shown).map(range => {
+              const commit = result.commits[range.hash];
               return <tr key={range.line}>
                 <td className="g-num">{range.lines > 1 ? range.line + "–" + (range.line + range.lines - 1) : range.line}</td>
                 <td><code>{commit?.short ?? range.hash.slice(0, 7)}</code></td>
@@ -99,7 +124,7 @@ export function FileHistoryDialog({source, path, onClose}: {source: FileHistoryS
                 <td><bdi>{commit?.subject}</bdi></td></tr>;
             })}</tbody>
           </table>
-          {blame.ranges.length > shown && <button type="button" className="g-btn sm" onClick={() => setShown(value => value + blameStep)}>{t("fh.more")}</button>}
+          {result.ranges.length > shown && <button type="button" className="g-btn sm" onClick={() => setShown(value => value + blameStep)}>{t("fh.more")}</button>}
         </>}
       </>}
     </div>

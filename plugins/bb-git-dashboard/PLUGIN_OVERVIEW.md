@@ -1,10 +1,10 @@
 ## Git in BB
 
-Git opens on an overview of what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull. Attach copies from sources or a path. Stage files or hunks, commit (checked for secrets, hidden text direction) or amend, stash, tag, pick, revert, reset, undo from the reflog, pull by merge or rebase, carry changes over a switch, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in an editor.
+Git opens on an overview of what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull. Attach copies from sources or a trusted path. Stage files or hunks, commit (checked for secrets, hidden text direction) or amend, stash, tag, pick, revert, reset, undo from the reflog, pull by merge or rebase, carry changes over a switch, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in an editor.
 
 ## Forge and account detection
 
-Each copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Other servers by their public version endpoint, anonymously. The account is chosen by owner, organization or server; when two fit equally, it asks.
+Each copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Other servers by their version endpoint, anonymously. The account is chosen by owner, organization or server; when two fit equally, it asks.
 
 ## Projects folder and catalog
 
@@ -16,7 +16,7 @@ A copy's History tab, also in a thread's **Git** tab, draws the commit graph of 
 
 ## Line review
 
-**Review**, in Git or a thread's **Git** tab, shows a copy's diff. Comment on lines, files or the whole diff, suggest and apply changes, and send threads to the copy's agent, which answers with `bb git-dashboard review`. AI runs review, summarize, explain or fix in their own threads; @reviewer asks the reviewer. It follows the copy, keeps drafts, marks Viewed, reverts and finds. Files with hidden direction characters or weakened tests are labelled; agents get `risks`.
+**Review**, in Git or a thread's **Git** tab, shows a copy's diff. Comment on lines, files or the whole diff, suggest and apply changes, and send threads to its agent, which answers with `bb git-dashboard review`. AI runs review, summarize, explain or fix in their own threads; @reviewer asks the reviewer. It follows the copy, keeps drafts, marks Viewed, reverts and finds. Files with hidden direction characters or weakened tests are labelled; agents get `risks`.
 
 ## My PRs
 

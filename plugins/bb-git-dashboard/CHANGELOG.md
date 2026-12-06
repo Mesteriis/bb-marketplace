@@ -2,12 +2,14 @@
 
 ## 0.28.0 — 2026-12-06
 
+Review round 2 (same version): the answer to an agent is bounded (150 runs per call, only their commits, about 300 KB at most) and a blame answer carries at most 4,000 runs (`truncated`); the dialog keeps its loaded pages, drops answers of a stale read and runs a blame once per copy, path and revision; a file opened from a commit card is read as of that commit; `exact` follows the raw name (a quote mark no longer makes a file unopenable); blame names are read out of Git's C quoting; a cut with no whole record is the end, not an endless *More*.
+
 File history and blame. История файла и blame.
 
 - **File history.** **File history** beside a file in a commit's view and in Changes opens the commits that changed that file, newest first, following renames (`git log --follow`), 100 at a time with **More**; the chosen commit shows its patch of that file. Merge commits are not listed (a limit of Git's `--follow`). A **Blame** tab lists who last changed each line as runs of lines per commit. Всё только чтение: ничего не пишется ни в рабочую копию, ни наружу.
-- **For agents.** `fileHistory` and `fileBlame` in `git_workspace_local`: reads, allowed with read or write permission. Blame ranges come 500 per call.
+- **For agents.** `fileHistory` and `fileBlame` in `git_workspace_local`: reads, allowed with read or write permission. Blame ranges come 150 per call.
 - **Safe by construction.** The path is a plain relative path (no `..`, `.git`, control or bidi characters, no link out of the worktree) handed to Git only after `--` and with literal pathspecs; a revision is `HEAD` or a full hash, never a name. Subjects, names and paths are made visible and cut (200 characters). Git's output is capped and says so (`truncated`). Blame refuses over 2 MiB or 20,000 lines (`BLAME_TOO_LARGE`), binary or non-UTF-8 files (`BLAME_BINARY`), and links, folders and submodules (`NOT_A_FILE`); it never includes line text, runs without `-C`/`-M`, and never runs a textconv command from the repository's configuration.
-- Measured: a 5,000-commit history, 100-entry pages, 0.1–0.25 s; a blame at the limits (20,000 lines, 2 MB, 400 commits) about 16 s on a loaded laptop.
+- Measured: a 5,000-commit history, 100-entry pages, 0.1–0.25 s; a blame at the limits (20,000 lines, 2 MB, 400 commits: 1.65 MB of JSON) about 16 s on a loaded laptop; the worst case (20,000 commits) 8.5 MB and about 7 s uncapped, so the answer is capped at 4,000 runs.
 - Not done: moved/copied-line blame (`-C`/`-M`), blame of uncommitted changes, a patch in Changes' dialog, a virtualized blame table.
 - Tested on real Git: `tests/file-history-git.test.ts` (14 cases) and `tests/file-history-core.test.ts` (6). Not checked: the interface in a browser.
 

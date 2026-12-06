@@ -161,9 +161,9 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
           <button type="button" className="g-btn pri" disabled={!canCommit || !state.branch} onClick={() => void commit(true)}>{t(found.length ? "pg.commit-push-anyway" : "pg.commit-push")}</button>
         </div>
       </form>
-      {fileLog !== null && <FileHistoryDialog path={fileLog} onClose={() => setFileLog(null)} source={{
-        history: (path, offset) => run({kind: "fileHistory", path, offset}).then(result => result.fileHistory!),
-        blame: path => run({kind: "fileBlame", path}).then(result => result.fileBlame!),
+      {fileLog !== null && <FileHistoryDialog path={fileLog} scope={copyId ?? ""} revision={undefined} onClose={() => setFileLog(null)} source={{
+        history: (path, offset, revision) => run({kind: "fileHistory", path, offset, ...(revision ? {revision} : {})}).then(result => result.fileHistory!),
+        blame: (path, revision) => run({kind: "fileBlame", path, ...(revision ? {revision} : {})}).then(result => result.fileBlame!),
       }}/>}
       {askAmend && <ConfirmDialog title={t("pg.amend-title")} lines={[t("pg.amend-published", {upstream: state.upstream ?? ""}), t("pg.amend-effect")]}
         onConfirm={() => perform(askAmend.push)} onClose={() => setAskAmend(null)}/>}
