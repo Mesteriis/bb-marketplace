@@ -28,6 +28,7 @@ import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
 import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
 import { form349Of } from "../../../core/spain-tax/form349.ts";
 import { dayText, euro } from "../../../core/spain-tax/text.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
@@ -448,7 +449,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
         return { year, quarter, estimate: view.rows.length ? envelopeVat(view) : null, filedMinor: filed.get(`${year}-${quarter}`) ?? null,
           ...unconfirmed ? { unconfirmed } : {}, ...held.length ? { held: held.join("; ") } : {} };
       });
-    return [...openVat({ today, quarters }), ...rectificativas(ctx, today)];
+    // «As soon as possible» is today in Madrid, as everywhere in K1 (review 7): the line does not slip into the next month.
+    return [...openVat({ today, quarters }), ...rectificativas(ctx, ledgerDay())];
   }
 
   /**

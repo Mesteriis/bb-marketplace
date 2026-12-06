@@ -58,3 +58,8 @@ test("проверка 7, 3: один платёж архива 4T 300,00 на 3
   assert.ok((await call("budget.month", { month: "2027-01" })).notes.includes(note));
   assert.ok((await call("forecast.view")).notes.includes(note));
 });
+
+test("проверка 7, 6: 31.01 в 23:30 по Мадриду (по часовому поясу настроек уже 01.02) — rectificativa датирована 31.01 и стоит в бюджете января", async t => {
+  const { call } = await omittedSale(t, "ES", "2027-01-31T22:30:00Z");
+  assert.deepEqual((await rows(call)).filter((row: any) => row.key.startsWith("303r:")).map((row: any) => [row.key, row.date]), [["303r:2026:4:1", "2027-01-31"]]);
+});

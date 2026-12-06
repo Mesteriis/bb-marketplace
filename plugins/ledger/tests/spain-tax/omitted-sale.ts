@@ -2,8 +2,8 @@
 // stand shared by the test and the «было/стало» capture. Synthetic data.
 import { setup } from "../server/fixture.ts";
 
-export async function omittedSale(t: Parameters<typeof setup>[0], client: "ES" | "DE") {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-25T10:00:00Z") });
+export async function omittedSale(t: Parameters<typeof setup>[0], client: "ES" | "DE", now = "2027-01-25T10:00:00Z") {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
   const host = await setup(t);
   const token = await host.unlock();
   const call = (method: string, input: object = {}) => host.rpc(method, { token, ...input }) as Promise<any>;
