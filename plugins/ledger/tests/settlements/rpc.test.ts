@@ -147,7 +147,7 @@ test("аудит K1-9: аннулирование и исправление да
   const data = { id: invoice.id.slice(7), on: "2027-06-01", reason: "Ошибка даты" };
   await assert.rejects(call("invoices.previewVoid", data), { code: "invalid", message: "Дата аннулирования позже сегодняшней (21.12.2026)." });
   await assert.rejects(call("invoices.previewRectify", { ...data, lines: [{ index: 0, minor: "-100" }] }),
-    { code: "invalid", message: "Дата аннулирования позже сегодняшней (21.12.2026)." });
+    { code: "invalid", message: "Дата исправления позже сегодняшней (21.12.2026)." });
   assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "10000");
 });
 

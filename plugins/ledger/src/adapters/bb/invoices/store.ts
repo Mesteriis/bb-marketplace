@@ -107,7 +107,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     if (invoice.retention) {
       throw new SettlementError("invalid", "У счёта удержание IRPF: исправление на часть пока не выпускается — аннулируйте счёт и выпустите верный.");
     }
-    requireVoidDay(invoice.fields.issuedOn, on);
+    requireVoidDay(invoice.fields.issuedOn, on, "исправления");
     if (!reason.trim()) throw new SettlementError("invalid", "Укажите причину исправления.");
     const earlier = rectificationsOf(invoice.id).flatMap(row => row.lines);
     const amount = rectificationAmount(invoice, earlier, lines, domesticClients(db)(invoice.fields.clientId));
@@ -209,11 +209,11 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
    * A void never changes a period behind it: it is dated today or later, and after the last filed quarter (303 or 349
    * in the AEAT archive) that holds the invoice's date or comes after it — the filed one is corrected in the void's.
    */
-  function requireVoidDay(issuedOn: string, on: string) {
+  function requireVoidDay(issuedOn: string, on: string, what: "аннулирования" | "исправления" = "аннулирования") {
     const today = ledgerDay(now());
-    if (on < today) throw new SettlementError("invalid", `Дата аннулирования раньше сегодняшнего дня (${dayText(today)}): прошедший период задним числом не меняется.`);
+    if (on < today) throw new SettlementError("invalid", `Дата ${what} раньше сегодняшнего дня (${dayText(today)}): прошедший период задним числом не меняется.`);
     // A correction counts from its own date: one dated later would take the debt off before it (K1 audit).
-    if (on > today) throw new SettlementError("invalid", `Дата аннулирования позже сегодняшней (${dayText(today)}).`);
+    if (on > today) throw new SettlementError("invalid", `Дата ${what} позже сегодняшней (${dayText(today)}).`);
     const filed = archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
       .map(row => ({ ...row, end: quarterEnd(row.year, row.quarter!) })).filter(row => row.end >= issuedOn)
       .sort((a, b) => a.end.localeCompare(b.end) || a.model.localeCompare(b.model));

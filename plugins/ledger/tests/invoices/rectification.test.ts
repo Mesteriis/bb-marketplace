@@ -86,7 +86,7 @@ test("налоговый аудит, R-серия: R/1 датой 31.12, зат�
   assert.equal(card.rectifications[0].reference, "DEAL/2026/R/1");
   // R numbers and dates in one order: nothing is dated before today, so nothing goes before R/1.
   await assert.rejects(rectify(second, "2026-12-20"), { code: "invalid",
-    message: "Дата аннулирования раньше сегодняшнего дня (21.12.2026): прошедший период задним числом не меняется." });
+    message: "Дата исправления раньше сегодняшнего дня (21.12.2026): прошедший период задним числом не меняется." });
   await assert.rejects(s.call("invoices.previewVoid", { id: second.id.slice("manual:".length), on: "2026-12-20", reason: "Ошибка" }), { code: "invalid" });
 });
 
