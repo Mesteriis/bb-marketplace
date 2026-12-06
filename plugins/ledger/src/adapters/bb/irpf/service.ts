@@ -309,7 +309,7 @@ export function createIrpf(deps: IrpfDeps) {
     const fixed = live ? null : frozenOf(year);
     const settings = fixed?.inputs.settings ?? settingsFor(store.years.all(), year);
     const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
-    const view = annualEstimate({ year, residence, settings,
+    const view = annualEstimate({ year, residence, settings, activityStart: cash.regime.startsOn,
       method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
       quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state,
         unpaidMinor: row.unpaidMinor })) : [],

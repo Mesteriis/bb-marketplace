@@ -53,3 +53,26 @@ test("IRPF → «Решения года»: удержания II квартал
   assert.equal(await page.getByRole("combobox", { name: "Доход деятельности 2025 года" }).inputValue(), "none");
   assert.deepEqual(errors, []);
 });
+
+test("IRPF → «Решения года»: минимум по детям и уменьшение 20 % — «не задано» по умолчанию, выбор сохраняется", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const host = await setup(t);
+  const { page, body, go, errors } = await enter(t, host, "2026-12-03T10:00:00Z");
+  await go("IRPF");
+  const screen = body.getByRole("region", { name: "IRPF", exact: true });
+  await screen.getByRole("tab", { name: "Решения года" }).click();
+  const form = screen.getByRole("form", { name: "Решения 2026 года" });
+  const children = form.getByRole("combobox", { name: "Минимум по детям (ст. 58)" });
+  const start = form.getByRole("combobox", { name: "Уменьшение 20 % при начале деятельности (ст. 32.3)" });
+  assert.deepEqual([await children.inputValue(), await start.inputValue()], ["", ""]);
+  await children.selectOption("yes");
+  await start.selectOption("no");
+  await form.getByRole("button", { name: "Сохранить решения" }).click();
+  await form.getByText("Сохранено.").waitFor();
+  if (process.env.LEDGER_SHOTS) await form.screenshot({ path: `${process.env.LEDGER_SHOTS}/decisions-family.png` });
+  const token = await host.unlock();
+  const saved = await host.rpc("irpf.settings", { token, year: 2026 });
+  assert.deepEqual([saved.childrenMinimum, saved.startReduction], ["yes", "no"]);
+  assert.equal(await page.getByRole("combobox", { name: "Минимум по детям (ст. 58)" }).inputValue(), "yes");
+  assert.deepEqual(errors, []);
+});

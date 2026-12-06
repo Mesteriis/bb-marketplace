@@ -38,6 +38,16 @@ export const irpfYearSettings = z.strictObject({
    * Model 130, casilla 13 (art. 110.3.c RIRPF): the activity's net income of the year before — `none`: there was no
    * activity (counted as zero); absent — not entered (no reduction, as before, with a warning).
    */
+  /**
+   * Art. 58 LIRPF: the owner confirms the children of the questionnaire meet its conditions in the year (under 25 at
+   * 31 December, living with him, income up to 8 000 €, no own return above 1 800 €); absent — not set (not counted).
+   */
+  childrenMinimum: z.enum(["yes", "no"]).optional(),
+  /**
+   * Art. 32.3 LIRPF («podrán»): the 20 % reduction of the net income of a new activity, the first positive year and the next
+   * (no activity the year before; not when more than half the income comes from the former employer); absent — not set.
+   */
+  startReduction: z.enum(["yes", "no"]).optional(),
   previousNet: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("none") }),
     z.strictObject({ kind: z.literal("amount"), minor: unsignedMinor })]).optional(),
 });

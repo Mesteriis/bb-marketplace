@@ -35,7 +35,8 @@ for (const migrated of [false, true]) {
   test(`закрытый 2026${migrated ? " (закрыт до обновления)" : ""}: записи года отклоняются, допустимые записи не меняют ни одной цифры`, async t => {
     const { call } = await closedYear(t, migrated);
     const before = await figures(call);
-    assert.match(before, /"resultMinor":"512925"/u);
+    // The activity's −100 € enters the joint base (art. 48 LIRPF, tax audit № 9): 30 000 − 100 − 3 400 = 26 500 → 5 098,25 €.
+    assert.match(before, /"resultMinor":"509825"/u);
     // Refused: they would change the closed year.
     await assert.rejects(call("irpf.saveSettings", { ...settings, withholdingMinor: "12345", closed: true }), { code: "invalid" });
     await assert.rejects(call("irpf.saveFiling", { year: 2026, filing: "individual" }), { code: "invalid" });

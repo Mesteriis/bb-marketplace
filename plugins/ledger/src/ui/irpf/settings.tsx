@@ -148,6 +148,18 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
         </select>}</Field>
       {draft.previous === "amount" ? <Field label={`Чистый доход ${settings.year - 1}, €`} hint="Rendimiento neto de la actividad, из декларации 100">
         {control => <input {...control} value={draft.previousAmount} inputMode="decimal" onChange={set("previousAmount")} />}</Field> : null}
+      <Field label="Минимум по детям (ст. 58)" wide hint="Дети из анкеты семьи до 25 лет на 31.12, живут с вами, доход ребёнка до 8 000 €, своя
+        декларация не больше 1 800 €. Первый — 2 400 €, второй — 2 700 €, до трёх лет ещё 2 800 €; при индивидуальной подаче — пополам с
+        супругом. Пока не задано, минимум не применяется — ждёт бухгалтера.">
+        {control => <select {...control} value={draft.children} onChange={set("children")}>
+          <option value="">Не задано — ждёт бухгалтера</option><option value="yes">Условия выполнены</option><option value="no">Не применять</option>
+        </select>}</Field>
+      <Field label="Уменьшение 20 % при начале деятельности (ст. 32.3)" wide hint="Первый год с положительным доходом и следующий; в прошлом году
+        деятельности не было; не больше половины выручки от прежнего работодателя; 20 % не больше чем от 100 000 €. Пока не задано, не
+        применяется — ждёт бухгалтера.">
+        {control => <select {...control} value={draft.start} onChange={set("start")}>
+          <option value="">Не задано — ждёт бухгалтера</option><option value="yes">Условия выполнены — применять</option><option value="no">Не применять</option>
+        </select>}</Field>
       <Field label="Доход из России за год, €" hint="Если листков нет; в итог входит, только когда включено «Учитывать в расчётах»">{control =>
         <input {...control} value={draft.income} inputMode="decimal" onChange={set("income")} />}</Field>
       <Field label="Налог, уплаченный в России, €">{control => <input {...control} value={draft.tax} inputMode="decimal" onChange={set("tax")} />}</Field>
