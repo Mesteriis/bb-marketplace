@@ -10,6 +10,8 @@ import { Tags } from "./tags.tsx";
 import type { AccountSync } from "./account-sync.tsx";
 import { Stash } from "./stash.tsx";
 import { Reflog } from "./reflog.tsx";
+import { FileHistoryDialog } from "../history/file-history-dialog.tsx";
+import { filePathProblem } from "../../core/history/file.ts";
 import { CheckFailed, CheckList, useCommitCheck, useKindWords } from "./commit-check.tsx";
 
 type RunGit = (action: GitAction) => Promise<GitResult>;
@@ -47,6 +49,7 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
   const [outgoingOpen, setOutgoingOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [amend, setAmend] = useState(false);
+  const [fileLog, setFileLog] = useState<string | null>(null);
   const [askAmend, setAskAmend] = useState<{push: boolean} | null>(null);
   const [editAuthor, setEditAuthor] = useState(false);
   const [authorName, setAuthorName] = useState("");
@@ -158,13 +161,19 @@ export function Changes({state, sequence, run, pending, revision, act, actAll, o
           <button type="button" className="g-btn pri" disabled={!canCommit || !state.branch} onClick={() => void commit(true)}>{t(found.length ? "pg.commit-push-anyway" : "pg.commit-push")}</button>
         </div>
       </form>
+      {fileLog !== null && <FileHistoryDialog path={fileLog} onClose={() => setFileLog(null)} source={{
+        history: (path, offset) => run({kind: "fileHistory", path, offset}).then(result => result.fileHistory!),
+        blame: path => run({kind: "fileBlame", path}).then(result => result.fileBlame!),
+      }}/>}
       {askAmend && <ConfirmDialog title={t("pg.amend-title")} lines={[t("pg.amend-published", {upstream: state.upstream ?? ""}), t("pg.amend-effect")]}
         onConfirm={() => perform(askAmend.push)} onClose={() => setAskAmend(null)}/>}
     </div>
     {selected ? <section className="git-changes-diff" aria-label={t("pg.diff")}>
       <header><Icon name="FileDiff" small/><strong className="g-mono">{selected.path}</strong>
         <span className="g-muted">{selected.staged ? t("pg.staged") : t("pg.unstaged")}</span>
-        <RiskChips path={selected.path} patch={diff?.text}/></header>
+        <RiskChips path={selected.path} patch={diff?.text}/>
+        <button type="button" className="g-btn ghost sm" disabled={filePathProblem(selected.path) !== null} title={filePathProblem(selected.path) !== null ? t("fh.odd-name") : undefined}
+          onClick={() => setFileLog(selected.path)}>{t("fh.open")}</button></header>
       {!diff ? <p className="g-muted" role="status">{t("pg.reading-diff")}</p> : diff.hunks?.length ? <>
         {diff.hunks.map(hunk => <article className="git-changes-hunk" key={hunk.token}>
           <HunkLines patch={hunk.text}/>

@@ -10,6 +10,7 @@ import { pickAvailability } from "../../core/pick-availability.ts";
 import type { GitResult } from "../../core/git.ts";
 import { PickDialog } from "./pick-dialog.tsx";
 import { ResetDialog } from "./reset-dialog.tsx";
+import { FileHistoryDialog } from "./file-history-dialog.tsx";
 
 const letters: Record<FileChange["status"], string> = {added: "A", conflicted: "U", copied: "C", deleted: "D", modified: "M", renamed: "R", "type-changed": "T", unknown: "?"};
 const total = (files: FileChange[], key: "additions" | "deletions") => files.reduce((sum, file) => sum + (file[key] ?? 0), 0);
@@ -33,6 +34,7 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
   const [copied, setCopied] = useState("");
   const [pick, setPick] = useState<"cherryPick" | "revert" | null>(null);
   const [reset, setReset] = useState(false);
+  const [fileLog, setFileLog] = useState<string | null>(null);
   const [local, setLocal] = useState<GitResult | null>(null);
   const [outcome, setOutcome] = useState<{text: string; stopped: boolean} | null>(null);
   useEffect(() => {
@@ -115,9 +117,15 @@ export function ChangeView({api, copyId, hash, uncommitted, onOpenCode, onChange
     {path && <div className="git-history-file">
       <div className="git-history-file-head"><Icon name="FileDiff" small/><strong title={path}>{name(path)}</strong>
         <RiskChips path={path} patch={patch?.text}/>
+        {api.fileHistory && <button type="button" className="g-btn ghost sm" onClick={() => setFileLog(path)}>{t("fh.open")}</button>}
         <button type="button" className="g-btn ghost sm" aria-pressed={wrap} onClick={() => setWrap(value => !value)}><Icon name="TextWrap" small/>{t("pr.wrap")}</button></div>
       {patch === undefined ? !error && <p className="g-state-page" role="status">{t("hs.loading-patch")}</p>
         : <PatchView text={patch.text} path={path} wrap={wrap} truncated={patch.truncated} label={t("hs.patch-of", {path})}/>}
     </div>}
+    {fileLog !== null && api.fileHistory && <FileHistoryDialog path={fileLog} onClose={() => setFileLog(null)} source={{
+      history: (file, offset) => api.fileHistory!(copyId, file, offset),
+      ...(api.fileBlame ? {blame: (file: string) => api.fileBlame!(copyId, file)} : {}),
+      patch: (commit, file) => api.patch(copyId, commit, file),
+    }}/>}
   </section>;
 }

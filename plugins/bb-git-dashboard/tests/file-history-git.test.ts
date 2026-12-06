@@ -251,3 +251,20 @@ test("the agent's and the owner's local actions run both reads and return the sa
     await assert.rejects(localGit(r.root, {kind: "fileBlame", path: "../f.txt"} as never), /./);
   } finally { r.done(); }
 });
+
+test("blame reads a path that looks like an option or pathspec magic as the file it names, and only that", async () => {
+  const r = repository();
+  try {
+    const names = ["-n", "--output=pwned", ":(glob)odd.txt", "*.txt", "sp ace/ü.txt"];
+    for (const name of names) r.write(name, name + "\n");
+    r.write("plain.txt", "p\n");
+    r.git("add", "-A", "--", "."); r.commit("all");
+    for (const name of names) {
+      const blame = await fileBlame(r.context(), {path: name});
+      assert.deepEqual([blame.lines, blame.commits[blame.ranges[0].hash].path], [1, name], name);
+    }
+    assert.equal(existsSync(join(r.root, "pwned")), false);
+    assert.equal(await code(fileBlame(r.context(), {path: ":(glob)*.txt"})), "NOT_FOUND");
+    assert.equal(await code(fileBlame(r.context(), {path: "plain.tx*"})), "NOT_FOUND");
+  } finally { r.done(); }
+});
