@@ -213,7 +213,11 @@ test("протокол: исключить, своя редакция, повт�
   assert.equal(sheet.includes("Invoices are payable within 15 days"), false);
   const file = await profile.call("contractReview.export", { contractId: "c1", assessmentId: assessment.id, format: "pdf" });
   const lines = (await pdfLines(Buffer.from(file.contentBase64, "base64"))).join("\n");
-  for (const text of ["ПРОТОКОЛ РАЗНОГЛАСИЙ", "№ 1 · Пункт: 4.1", "Редакция Учебное дело:", "ES91 2100 0418 4502 0005 1332"]) assert.ok(lines.includes(text), text);
+  // A real table (the invoices' layout since main 6973070b): header row, a numbered row per item, values put back.
+  for (const text of ["ПРОТОКОЛ РАЗНОГЛАСИЙ", "Договор Д-c1", "Учебное дело — исполнитель", "Учебный клиент c1 — заказчик", "Дата 06.12.2026",
+    "№ Пункт Редакция контрагента Редакция Учебное дело Обоснование", "ПОДПИСИ"]) assert.ok(lines.includes(text), text);
+  assert.match(lines, /^1 4\.1 The Contractor shall/mu);
+  assert.ok(lines.replace(/\s+/gu, " ").includes("ES91 2100 0418 4502 0005 1332"));
   assert.equal(/юридическ/iu.test(lines), false);
 });
 

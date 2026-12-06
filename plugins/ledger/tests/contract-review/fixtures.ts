@@ -1,7 +1,7 @@
 // Training contracts only: invented parties, sample identifiers in the documented formats (the IBAN is the public
 // example of the Spanish banks' documentation), no real person or company. Binary files are built from these texts at
 // test time: a text PDF on the documents' font, a DOCX of plain paragraphs, a PDF with no text at all («скан»).
-import { documentPdf } from "../../src/adapters/bb/billing/pdf.ts";
+import { layoutPdf } from "../../src/adapters/bb/billing/layout-pdf.ts";
 import { writeZip } from "../../src/adapters/bb/export/zip.ts";
 
 /** Services of software development, a payment term, the law of a US state (English). */
@@ -43,9 +43,11 @@ export const leaseText = [
   "Firmado en Barcelona.",
 ].join("\n");
 
-export const pdfOf = (text: string) => documentPdf(text.split("\n"));
+/** A text PDF on the documents' font, every line of the text a line of the page (long lines wrap, as a printed contract). */
+export const pdfOf = (text: string) => layoutPdf({ language: "es", footer: "", blocks: [{ kind: "section", title: "",
+  rows: text.split("\n").map(value => ({ value })) }] });
 /** A PDF without a text layer: one empty page, as a scan without recognition reads. */
-export const scanPdf = () => documentPdf([]);
+export const scanPdf = () => layoutPdf({ language: "es", footer: "", blocks: [] });
 
 const xml = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
 /** A minimal DOCX: each line one paragraph; the second paragraph split into two runs to prove runs join. */

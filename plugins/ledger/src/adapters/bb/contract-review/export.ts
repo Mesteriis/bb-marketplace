@@ -1,10 +1,10 @@
 // The protocol of disagreements as files, with the identifiers already put back: XLSX — a heading (the contract, the
 // parties by their roles, the date), the table «№ / Пункт / Редакция контрагента / Редакция <владельца> / Обоснование» and
-// the place for signatures; PDF — the same document on the embedded DejaVu Sans of the invoices, the table's rows as
-// numbered blocks under the same column names. A character the font has not is printed as «□».
-import { documentPdf } from "../billing/pdf.ts";
-import { dejaVuSansBase64 } from "../billing/dejavu-sans.ts";
-import { parseTrueType, type TrueTypeFont } from "../billing/truetype.ts";
+// the place for signatures; PDF — the same document laid out by the invoices' printer (`layoutPdf`, embedded DejaVu Sans):
+// a real table whose header repeats on every page. A character the font has not is printed as «□». No «не юридическое
+// заключение» inside: the parties sign the protocol (the owner reads the plate before the download).
+import { layoutPdf } from "../billing/layout-pdf.ts";
+import { font } from "../billing/pdf.ts";
 import { writeXlsx } from "../export/xlsx.ts";
 import { ownerRoleLabels, type ReviewProfile } from "../../../core/contract-review/contract.ts";
 
@@ -26,21 +26,24 @@ function heading(header: ProtocolHeader) {
 }
 const signatures = (header: ProtocolHeader) => [`${header.ownerName}: ____________________`, `${header.counterpartyName}: ____________________`];
 
-let font: TrueTypeFont | undefined;
 /** Characters the documents' font has not (and controls but a line break) become «□»: a protocol always prints. */
 function printable(text: string) {
-  const face = font ??= parseTrueType(Buffer.from(dejaVuSansBase64, "base64"));
+  const face = font();
   return [...text.replace(/\t/gu, "    ")].map(char => char === "\n" || (char.codePointAt(0)! >= 0x20 && char.codePointAt(0) !== 0x7f
     && face.glyphOf(char.codePointAt(0)!)) ? char : "□").join("");
 }
 
 export function protocolPdf(header: ProtocolHeader, rows: readonly ProtocolRow[]): Buffer {
-  const [number, clause, counterparty, own, reason] = columns(header);
-  const lines = [...heading(header), "",
-    ...rows.flatMap(row => [`${number} ${row.number} · ${clause}: ${row.clause}`, `${counterparty}:`, `  ${row.counterparty}`, `${own}:`,
-      `  ${row.proposed}`, `${reason}:`, `  ${row.reason}`, ""]),
-    "", ...signatures(header)];
-  return documentPdf(lines.map(printable));
+  const [title, reference, owner, counterparty, date] = heading(header).map(printable);
+  return layoutPdf({ language: "es", footer: "", blocks: [
+    { kind: "title", text: title },
+    { kind: "facts", rows: [{ label: "Договор", value: reference.replace(/^к договору /u, "") }, { label: "Стороны", value: `${owner}\n${counterparty}` },
+      { label: "Дата", value: date.replace(/^Дата: /u, "") }] },
+    { kind: "table", label: "Протокол разногласий", columns: columns(header).map((name, index) => ({ title: printable(name), align: "start" as const,
+      width: [0.05, 0.1, 0.3, 0.3, 0.25][index] })),
+    rows: rows.map(row => ({ cells: [String(row.number), row.clause, row.counterparty, row.proposed, row.reason].map(printable) })) },
+    { kind: "section", title: "Подписи", rows: signatures(header).map(value => ({ value: printable(value) })) },
+  ] });
 }
 
 export function protocolXlsx(header: ProtocolHeader, rows: readonly ProtocolRow[]): Buffer {
