@@ -28,14 +28,7 @@ async function environment(t) {
   }
   const settings = { LEDGER_BACKUP_KEY: randomBytes(32).toString("hex"), LEDGER_BACKUP_GIT_DIR: gitDir,
     LEDGER_BACKUP_PRIVATE_GIT_DIR: destination, LEDGER_RESTORE_PROFILE: "00000000-0000-4000-8000-000000000033" };
-  const previous = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
-  Object.assign(process.env, settings);
-  t.after(() => {
-    for (const [name, value] of Object.entries(previous)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  });
+  // The backup settings go to the stand's own environment (tests/support/plugin-env.ts), restored after the test.
   const configuration = join(directory, "ledger.json");
   await writeFile(configuration, JSON.stringify({
     archive: "money-archive", contractId: "deal", jira: [], projectIds: ["alpha"], billingProjectId: "alpha",
@@ -44,7 +37,7 @@ async function environment(t) {
     tax: [{ taxpayerId: "biz", rule: "vat-general", from: "2026-07-01", through: "2026-09-30", verifiedOn: "2026-09-25",
       snapshot: { source: "Учёт стенда", gaps: [], data: { entries: [{ side: "output", recognizedOn: "2026-09-20", vatMinor: "21000" }] } } }],
   }), { mode: 0o600 });
-  return { directory, configuration };
+  return { directory, configuration, settings };
 }
 
 async function seed(rpc, token) {
@@ -94,8 +87,8 @@ async function seed(rpc, token) {
 }
 
 test("деньги и отчётность: таблицы, валюты, запросы, отчётность по предпринимателю и формы на трёх ширинах", { timeout: 400_000 }, async t => {
-  const { directory, configuration } = await environment(t);
-  const { post, rpc, unlock } = await setup(t, directory, configuration);
+  const { directory, configuration, settings } = await environment(t);
+  const { post, rpc, unlock } = await setup(t, directory, configuration, undefined, settings);
   const token = await unlock();
   await seed(rpc, token);
   await rpc("backup.save", { token });

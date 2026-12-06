@@ -21,14 +21,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
   }
   const settings = { LEDGER_BACKUP_KEY: randomBytes(32).toString("hex"), LEDGER_BACKUP_GIT_DIR: gitDir,
     LEDGER_BACKUP_PRIVATE_GIT_DIR: destination, LEDGER_RESTORE_PROFILE: targetId };
-  const oldSettings = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
-  Object.assign(process.env, settings);
-  t.after(() => {
-    for (const [name, value] of Object.entries(oldSettings)) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  });
+  // The backup settings go to the stand's own environment (tests/support/plugin-env.ts), restored after the test.
 
   const configuration = join(directory, "ledger.json");
   await writeFile(configuration, JSON.stringify({
@@ -42,7 +35,7 @@ test("вход BB: финансы, повтор CSV, отдельное восс
         snapshot: { source: "Учёт стенда", gaps: [], data: { previousTurnoverMinor: "8500000", reference: { kind: "previous-filings", balanceMinor: "40000" } } } },
     ],
   }), { mode: 0o600 });
-  const { bb, rpc, post, unlock } = await setup(t, directory, configuration);
+  const { bb, rpc, post, unlock } = await setup(t, directory, configuration, undefined, settings);
   const token = await unlock();
   const add = input => rpc("registry.add", { token, ...input });
   await add({ kind: "business", id: "synthetic-business", name: "Synthetic company" });
