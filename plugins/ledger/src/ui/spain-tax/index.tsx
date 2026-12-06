@@ -11,6 +11,7 @@ import { Notice } from "../kit/notice.tsx";
 import { QuarterSwitcher } from "../kit/quarter-switcher.tsx";
 import { InvoicesBlock, SuppliersBlock } from "./classify.tsx";
 import { basisLabels, boxValue, resultText, sectionsOf, treatmentLabels } from "./model.ts";
+import { NotCountedBlock } from "./not-counted.tsx";
 import { ReconcileBlock } from "./reconcile.tsx";
 import "./spain-tax.css";
 
@@ -46,6 +47,7 @@ export function SpainTaxScreen(props: SpainTaxScreenProps) {
     <InvoicesBlock {...props} />
     <SuppliersBlock {...props} />
     <ReconcileBlock {...props} />
+    <NotCountedBlock />
   </section>;
 }
 

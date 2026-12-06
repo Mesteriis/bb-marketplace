@@ -116,3 +116,22 @@ test("IRPF → «Решения года»: оплата модели 100 — «
   assert.equal((await host.rpc("irpf.settings", { token, year: 2026 })).annualPayment, "whole");
   assert.deepEqual(errors, []);
 });
+
+test("Налоги Испании → «Чего Ledger не считает»: семь строк со ссылками AEAT в новой вкладке, без сумм", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const host = await setup(t);
+  const { body, go, errors } = await enter(t, host, "2026-12-03T10:00:00Z");
+  await go("Налоги Испании");
+  const block = body.getByRole("region", { name: "Чего Ledger не считает" });
+  await block.getByText("Чего Ledger не считает — проверить с бухгалтером").click();
+  const rows = block.locator("li[data-model]");
+  assert.deepEqual(await rows.evaluateAll(list => list.map(row => row.dataset.model)),
+    ["111 / 190", "115 / 180", "347", "390", "036", "720 / 721", "Libros registro"]);
+  const modelo720 = block.getByRole("link", { name: "Модель 720" });
+  assert.equal(await modelo720.getAttribute("href"), "https://sede.agenciatributaria.gob.es/Sede/procedimientoini/GI34.shtml");
+  assert.equal(await modelo720.getAttribute("target"), "_blank");
+  assert.equal(await modelo720.getAttribute("rel"), "noreferrer noopener");
+  assert.equal(await block.getByRole("link").count(), 10);
+  assert.doesNotMatch(await block.innerText(), /€/u);
+  assert.deepEqual(errors, []);
+});
