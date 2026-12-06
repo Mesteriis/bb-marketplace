@@ -27,7 +27,7 @@ test("the BB schedule writes a verified database snapshot and stores results in 
         assert.equal(copy.prepare("SELECT hex(pdf) AS bytes FROM documents").get()?.bytes, "255044462D");
       } finally { copy.close(); }
       if (fail) throw new Error("private diagnostic");
-      return { tag: "ledger-auto-20261206T030000Z-0b0c7a51-8a39-4c71-9d0b-3b7b4f3f9a01", releaseId: 1, sizeBytes: 8192, sha256: "a".repeat(64) };
+      return { tag: "ledger-auto-20261206T030000Z-0b0c7a51-8a39-4c71-9d0b-3b7b4f3f9a01", releaseId: 1, sizeBytes: 8192, sha256: "a".repeat(64), hashChecked: true };
     },
     async prune() { return { deleted: 0, failed: 0 }; },
   };

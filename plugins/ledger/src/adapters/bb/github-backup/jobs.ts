@@ -58,9 +58,10 @@ export function registerGithubBackups(bb: BbPluginApi, owner: BbPluginApi, {
       await capture(dbPath, target, signal);
       failure = "upload_failed";
       const copy = await publish(target, record.startedAt, record.id, signal);
-      result = { ...record, status: "uploaded", release: { tag: copy.tag, sizeBytes: copy.sizeBytes } };
-      // Only after the copy is uploaded and checked; a failure here is the clean-up's, not the run's.
-      try {
+      result = { ...record, status: "uploaded", release: { tag: copy.tag, sizeBytes: copy.sizeBytes, ...copy.hashChecked ? {} : { hash: "unchecked" as const } } };
+      // Only after the copy is uploaded and fully checked (size and hash); a failure here is the clean-up's, not the run's.
+      if (!copy.hashChecked) result.cleanup = { code: "hash_unchecked", deleted: 0, failed: 0 };
+      else try {
         const pruned = await prune(new Date().toISOString(), copy.tag, signal);
         result.cleanup = { code: pruned.failed ? "delete_failed" : "done", ...pruned };
       } catch {

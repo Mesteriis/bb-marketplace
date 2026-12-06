@@ -11,12 +11,15 @@ export const githubBackupRecord = z.strictObject({
   /** Why it failed: a safe code (with the size or the HTTP status); absent in records of earlier versions. */
   reason: backupFailureReason.optional(),
   /** Where the copy lies: its release (records of earlier versions have a `commit` of `snapshots/automatic/` instead). */
-  release: z.strictObject({ tag: z.string().regex(/^ledger-auto-\d{8}T\d{6}Z-[0-9a-f-]{36}$/), sizeBytes: z.int().nonnegative() }).optional(),
+  release: z.strictObject({ tag: z.string().regex(/^ledger-auto-\d{8}T\d{6}Z-[0-9a-f-]{36}$/), sizeBytes: z.int().nonnegative(),
+    /** `unchecked` — GitHub gave no SHA-256 (or another format): checked by its size only. */
+    hash: z.literal("unchecked").optional() }).optional(),
   /**
    * The clean-up after a successful copy: `done`, `delete_failed` (some copies left, the next run tries again) or
-   * `list_failed` (the releases could not be read, nothing deleted). It never makes the run failed.
+   * `list_failed` (the releases could not be read, nothing deleted) or `hash_unchecked` (the copy's hash not checked:
+   * nothing old is deleted on it). It never makes the run failed.
    */
-  cleanup: z.strictObject({ code: z.enum(["done", "delete_failed", "list_failed"]), deleted: z.int().nonnegative(), failed: z.int().nonnegative() }).optional(),
+  cleanup: z.strictObject({ code: z.enum(["done", "delete_failed", "list_failed", "hash_unchecked"]), deleted: z.int().nonnegative(), failed: z.int().nonnegative() }).optional(),
 });
 export const githubBackupHistory = z.array(githubBackupRecord).max(50);
 export const githubBackupContract = {

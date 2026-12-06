@@ -26,6 +26,7 @@ const cleanups: { [Code in NonNullable<BackupRecord["cleanup"]>["code"]]: (row: 
   done: row => row.deleted ? `очистка: удалено старых копий — ${row.deleted}` : "",
   delete_failed: row => `очистка: удалено ${row.deleted}, не удалось удалить ${row.failed} — следующий запуск повторит`,
   list_failed: () => "очистка: список выпусков не прочитан, ничего не удалено — следующий запуск повторит",
+  hash_unchecked: () => "хеш не сверён (GitHub не дал SHA-256): копия принята по размеру, старые копии не удалялись",
 };
 /** The clean-up of a run in words; empty — nothing to say. */
 export const cleanupText = (row: BackupRecord) => row.cleanup ? cleanups[row.cleanup.code](row.cleanup) : "";
@@ -74,10 +75,10 @@ export function GithubBackupHistory({ call, records, refresh }: {
       <div className="ledger-backup-retention" aria-label="Где лежат копии и что удаляется">
         <p><strong>Где лежит.</strong> Каждая копия — отдельный выпуск (Releases) приватного хранилища{" "}
           <a href={`${repository}/releases`} target="_blank" rel="noreferrer noopener">Mesteriis/ledger-backups</a> с одним файлом SQLite и тегом{" "}
-          <code>ledger-auto-…</code>. Копия принята, только когда размер и хеш SHA-256 загруженного файла совпали с локальным снимком.</p>
+          <code>ledger-auto-…</code>. Копия принята, когда размер (и хеш SHA-256, если GitHub его дал) загруженного файла совпали с локальным снимком.</p>
         <p><strong>Что хранится.</strong> Последняя копия каждого дня за последние 30 дней и последняя успешная копия каждого месяца — бессрочно.
           Дни и месяцы считаются по UTC.</p>
-        <p><strong>Что удаляется.</strong> Остальные автоматические копии — выпуск вместе с тегом, только после успешной новой копии. Сбой
+        <p><strong>Что удаляется.</strong> Остальные автоматические копии — выпуск вместе с тегом, только после новой копии со сверенными размером и хешем. Сбой
           загрузки ничего не удаляет. Прежние копии в истории git (<code>snapshots/automatic/</code>), ручные копии и другие выпуски
           не удаляются никогда.</p>
       </div>

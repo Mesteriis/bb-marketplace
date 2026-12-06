@@ -26,9 +26,12 @@ const target = z.object({ full_name: z.literal(repository), private: z.literal(t
  */
 export const releaseFileLimit = 2 * 1024 ** 3 - 1;
 
-type Run = (args: string[], token?: string) => Promise<string>;
-const defaultRun = (signal: AbortSignal): Run => async (args, token) => (await execute(process.env.LEDGER_BACKUP_GH ?? "gh", args, {
-  signal, timeout: 120_000, maxBuffer: 1024 * 1024,
+/** A gh call; `timeout` — its own limit in ms (the upload's), else 120 s. */
+type Run = (args: string[], token?: string, timeout?: number) => Promise<string>;
+/** The upload's limit: 120 s and a second per MiB (a slow line of 1 MiB/s still uploads the largest file allowed). */
+export const uploadTimeoutMs = (sizeBytes: number) => 120_000 + Math.ceil(sizeBytes / 1024 / 1024) * 1000;
+const defaultRun = (signal: AbortSignal): Run => async (args, token, timeout) => (await execute(process.env.LEDGER_BACKUP_GH ?? "gh", args, {
+  signal, timeout: timeout ?? 120_000, maxBuffer: 1024 * 1024,
   env: {
     HOME: homedir(), PATH: process.env.PATH, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1",
     ...(token ? { GH_TOKEN: token } : {}),
@@ -83,20 +86,43 @@ export async function publishGithubRelease(path: string, at: string, id: string,
     { mode: 0o600, flag: "wx", signal });
   });
   signal.throwIfAborted();
+  // Drafts an earlier run could not remove (its check failed and the deletion too): this mechanism's own, before uploading.
+  try {
+    for (const row of await listReleases(run, token)) {
+      if (row.draft && own(row)) await run([...api, "--method", "DELETE", `repos/${repository}/releases/${row.id}`], token);
+    }
+  } catch {
+    if (signal.aborted) throw signal.reason;
+  }
   const draft = await step("upload", async () => created.parse(JSON.parse(await run([...api, "--method", "POST", `repos/${repository}/releases`, "--input", request], token))));
-  if (draft.tag_name !== tag) throw new BackupFailure("bad_response");
-  const asset = await step("upload", async () => uploaded.parse(JSON.parse(await run([...api, "--method", "POST",
-    "-H", "Content-Type: application/octet-stream", `https://uploads.github.com/repos/${repository}/releases/${draft.id}/assets?name=${filename}`,
-    "--input", file], token))));
-  // Not checked (another size, another hash, or GitHub gave no hash): not a copy; the draft stays without a tag and a
-  // later clean-up removes it.
-  if (asset.name !== filename || asset.size !== sizeBytes || asset.digest !== `sha256:${local}`) throw new BackupFailure("verify");
-  signal.throwIfAborted();
-  const done = await step("upload", async () => published.parse(JSON.parse(await run([...api, "--method", "PATCH", `repos/${repository}/releases/${draft.id}`,
-    "-F", "draft=false"], token))));
-  if (done.tag_name !== tag) throw new BackupFailure("bad_response");
-  return { tag, releaseId: draft.id, sizeBytes, sha256: local };
+  try {
+    if (draft.tag_name !== tag) throw new BackupFailure("bad_response");
+    const asset = await step("upload", async () => uploaded.parse(JSON.parse(await run([...api, "--method", "POST",
+      "-H", "Content-Type: application/octet-stream", `https://uploads.github.com/repos/${repository}/releases/${draft.id}/assets?name=${filename}`,
+      "--input", file], token, uploadTimeoutMs(sizeBytes)))));
+    // The size always; the hash when GitHub gives one as SHA-256 (the format is not documented): another — not a copy.
+    const hashed = asset.digest !== null && /^sha256:[0-9a-f]{64}$/u.test(asset.digest);
+    if (asset.name !== filename || asset.size !== sizeBytes || (hashed && asset.digest !== `sha256:${local}`)) throw new BackupFailure("verify");
+    signal.throwIfAborted();
+    const done = await step("upload", async () => published.parse(JSON.parse(await run([...api, "--method", "PATCH", `repos/${repository}/releases/${draft.id}`,
+      "-F", "draft=false"], token))));
+    if (done.tag_name !== tag) throw new BackupFailure("bad_response");
+    return { tag, releaseId: draft.id, sizeBytes, sha256: local, hashChecked: hashed };
+  } catch (error) {
+    // This run's own draft does not stay behind a failure; if it cannot be removed now, the next run removes it first.
+    await run([...api, "--method", "DELETE", `repos/${repository}/releases/${draft.id}`], token).catch(() => undefined);
+    throw error;
+  }
 }
+
+/** Every release of the repository, as the clean-up reads them. */
+async function listReleases(run: Run, token: string | undefined) {
+  return (await run([...api, "--paginate", "--jq", ".[] | {id, tag_name, name, draft, assets: [.assets[] | {name, state}]}",
+    `repos/${repository}/releases?per_page=100`], token)).split("\n").filter(Boolean).map(line => listed.parse(JSON.parse(line)));
+}
+/** A release this mechanism made: its tag by the pattern, its name the tag, its files only `<tag>.sqlite`. */
+const own = (row: z.output<typeof listed>) => Boolean(parseAutoCopyTag(row.tag_name)) && row.name === row.tag_name
+  && row.assets.every(asset => asset.name === `${row.tag_name}.sqlite`);
 
 const listed = z.object({ id: z.int().positive(), tag_name: z.string(), name: z.string().nullable(), draft: z.boolean(),
   assets: z.array(z.object({ name: z.string(), state: z.string() })) });
@@ -110,12 +136,9 @@ export async function pruneGithubReleases(now: string, keep: string, signal: Abo
   const step = stepper(signal);
   const token = await signIn(run, step);
   const lines = (text: string) => text.split("\n").filter(Boolean);
-  const releases = await step("bad_response", async () => lines(await run([...api, "--paginate", "--jq",
-    ".[] | {id, tag_name, name, draft, assets: [.assets[] | {name, state}]}", `repos/${repository}/releases?per_page=100`], token))
-    .map(line => listed.parse(JSON.parse(line))));
-  const own = releases.filter(row => parseAutoCopyTag(row.tag_name) && row.name === row.tag_name
-    && row.assets.every(asset => asset.name === `${row.tag_name}.sqlite`));
-  const copies = own.map(row => ({ tag: row.tag_name, at: parseAutoCopyTag(row.tag_name)!.at,
+  const releases = await step("bad_response", () => listReleases(run, token));
+  const mine = releases.filter(own);
+  const copies = mine.map(row => ({ tag: row.tag_name, at: parseAutoCopyTag(row.tag_name)!.at,
     complete: !row.draft && row.assets.length === 1 && row.assets[0].state === "uploaded" }));
   const drop = new Set(retainCopies(copies, now).drop.filter(tag => tag !== keep));
   const refs = await step("bad_response", async () => lines(await run([...api, "--paginate", "--jq", ".[].ref",
@@ -125,7 +148,7 @@ export async function pruneGithubReleases(now: string, keep: string, signal: Abo
   let deleted = 0;
   let failed = 0;
   const deleteTag = (tag: string) => run([...api, "--method", "DELETE", `repos/${repository}/git/refs/tags/${tag}`], token);
-  for (const row of own.filter(release => drop.has(release.tag_name))) {
+  for (const row of mine.filter(release => drop.has(release.tag_name))) {
     signal.throwIfAborted();
     try {
       await run([...api, "--method", "DELETE", `repos/${repository}/releases/${row.id}`], token);
