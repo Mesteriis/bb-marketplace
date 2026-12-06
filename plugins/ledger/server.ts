@@ -342,7 +342,8 @@ export default function plugin(bb: BbPluginApi) {
   // Quarters and years filed before this version: fixed with what the data says at this start, before any new filing.
   const filedMigration = (async () => {
     await irpf.freezeFiled("migration");
-    await spainTax.freezeFiled("migration");
+    // 303 and 349: a quarter is filed by the filing the owner records (review 3 of the K1 audit); quarters fixed before
+    // keep their record, nothing is fixed by guess at a start.
     // Years closed before: their estimate fixed from the inputs fixed at this start.
     await irpf.fixClosedViews(actor);
   })().catch(error => bb.log.warn(`Поданные кварталы не зафиксированы при запуске: ${error instanceof Error ? error.name : "ошибка"}.`));
@@ -350,7 +351,6 @@ export default function plugin(bb: BbPluginApi) {
     await filedMigration;
     if (record.kind !== "declaration") return;
     if (record.model === "130") await irpf.freezeFiled("declaration");
-    if (record.model === "303") await spainTax.freezeFiled("declaration");
     if (record.model === "100") await irpf.fixClosedViews(actor);
   };
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,

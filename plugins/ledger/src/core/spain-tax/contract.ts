@@ -122,6 +122,18 @@ export type ReconcileRow = z.output<typeof reconcileRow>;
 export const reconcileView = z.strictObject({ year, rows: reconcileRow.array(), notes: z.string().array(), review: needsReview });
 export type ReconcileView = z.output<typeof reconcileView>;
 
+/**
+ * Recording a filing of 303 or 349 (review 3 of the K1 audit): the day on the form (`null` — not known) and, by its
+ * preview, the documents of the quarter — before that day «вошло», after it «не вошло», on it (or every one after the
+ * quarter when the day is not known) chosen by the owner one by one.
+ */
+const filingModel = z.enum(["303", "349"]);
+const filingDocument = z.strictObject({ key: z.string(), date: z.iso.date(), title: z.string(), baseMinor: z.string(), vatMinor: z.string() });
+export const filingPreview = z.strictObject({ model: filingModel, year: z.int(), quarter: z.int().min(1).max(4), filedOn: z.iso.date().nullable(),
+  included: filingDocument.array(), excluded: filingDocument.array(), choose: filingDocument.array(), token: z.hash("sha256") });
+export type FilingPreview = z.output<typeof filingPreview>;
+const filingInput = z.strictObject({ model: filingModel, year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4), filedOn: z.iso.date().nullable() });
+
 export const spainTaxRpcSchemas = {
   "spainTax.quarter": { input: z.strictObject({ year, quarter }), output: vatQuarterView },
   "spainTax.suppliers": { input: z.strictObject({ year }), output: z.strictObject({ year, rows: supplierView.array() }) },
@@ -133,4 +145,8 @@ export const spainTaxRpcSchemas = {
   /** The result of a filed 303 or 130 of the AEAT archive, which keeps only its payments. */
   "spainTax.recordFiled": { input: filedInput, output: z.strictObject({ filed: filedInput, changed: z.boolean() }) },
   "spainTax.reconcile": { input: z.strictObject({ year }), output: reconcileView },
+  "spainTax.previewFiling": { input: filingInput, output: filingPreview },
+  /** Written once per model and quarter; `choices` — the owner's word on every document of `choose`. */
+  "spainTax.recordFiling": { input: filingInput.extend({ choices: z.record(z.string(), z.enum(["in", "out"])), confirmation: z.hash("sha256") }),
+    output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), documents: z.int() }) },
 } as const;

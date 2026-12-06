@@ -13,10 +13,17 @@ export const filedPeriodsDdl = `
   ) STRICT;`;
 
 export const filedPeriod = z.strictObject({
-  model: z.enum(["130", "303"]), year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4),
+  model: z.enum(["130", "303", "349"]), year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4),
   at: z.iso.datetime(), reason: z.enum(["declaration", "result", "migration"]),
-  /** 130: the deduction rows of the quarter; 303: the quarter's view. */
+  /** 130: the deduction rows of the quarter; 303: the quarter's view; 349: its form 349. */
   value: z.unknown(),
+  /**
+   * A filing the owner recorded (review 3 of the K1 audit): the day on the form (`null` — the owner did not know it and
+   * chose every document after the quarter by hand) and the documents the declaration holds (`<kind>:<id>`). Written
+   * once; a record before it (`declaration`, `result`, `migration`) lists what its fixed view holds.
+   */
+  filedOn: z.iso.date().nullable().optional(),
+  documents: z.array(z.string().min(1).max(500)).max(20_000).optional(),
 });
 export type FiledPeriod = z.output<typeof filedPeriod>;
 const keyOf = (model: string, year: number, quarter: number) => `${model}:${year}:${quarter}`;
@@ -24,7 +31,7 @@ const keyOf = (model: string, year: number, quarter: number) => `${model}:${year
 export function openFiledPeriods(db: ImportDatabase) {
   db.exec(filedPeriodsDdl);
   return {
-    get(model: "130" | "303", year: number, quarter: number): FiledPeriod | null {
+    get(model: "130" | "303" | "349", year: number, quarter: number): FiledPeriod | null {
       const row = db.prepare(`SELECT body FROM ${filedPeriodsTable} WHERE id=?`).get(keyOf(model, year, quarter));
       if (!row) return null;
       try {
@@ -33,7 +40,7 @@ export function openFiledPeriods(db: ImportDatabase) {
         return null;
       }
     },
-    all(model: "130" | "303"): FiledPeriod[] {
+    all(model: "130" | "303" | "349"): FiledPeriod[] {
       return db.prepare(`SELECT body FROM ${filedPeriodsTable} WHERE id LIKE ? ORDER BY id`).all(`${model}:%`).flatMap(row => {
         try {
           const parsed = filedPeriod.safeParse(JSON.parse(String(row.body))).data;

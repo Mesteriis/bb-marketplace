@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { settlementStand } from "./fixture.ts";
+import { filingDay, recordFiling } from "./filing.ts";
 import { legacyArchive, seedInvoices } from "./legacy-seed.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 
@@ -47,6 +48,9 @@ async function file(call: (method: string, input?: object) => Promise<any>, year
       contentType: "application/pdf", contentBase64: "YWJj", issuedOn: `${year}-${String(quarter * 3 + 1).padStart(2, "0")}-15`.replace("-13-", "-12-") });
     await call("taxArchive.add", { kind: "declaration", id: `${period}-d${model}`, periodId: period, model, formVersion: String(year),
       documentId: `${period}-${model}`, filingYear: year, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+    // The owner records the filing with the day on the form (review 3 of the K1 audit): what is in the quarter now is in it.
+    const on = filingDay(year, quarter, `${year}-${String(quarter * 3 + 1).padStart(2, "0")}-15`.replace("-13-", "-12-"));
+    if (on) await recordFiling(call, model, year, quarter, on);
   }
 }
 
@@ -124,9 +128,11 @@ test("подана только 303: 349 исходного квартала н�
   await voided(call, invoice, "2026-10-20", travel);
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(third.boxes, before.boxes);
-  // A filed 303 keeps the quarter as filed, 349 included (b38d3f11): the void of the unfiled 349's lines is listed apart.
-  assert.deepEqual(third.form349.rows, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент", baseMinor: "60000" }]);
-  assert.deepEqual([third.afterFiling.baseMinor, third.afterFiling.rows.map((row: any) => row.baseMinor)], ["-50000", ["-30000", "-20000"]]);
+  // A filing of 303 does not fix 349 (review 3 of the K1 audit): the unfiled 349 shows its quarter lowered; 303 lists the
+  // void as «не вошло», counted in IV.
+  assert.deepEqual(third.form349.rows, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент", baseMinor: "10000" }]);
+  assert.deepEqual([third.afterFiling.rows.map((row: any) => row.baseMinor), third.afterFiling.vatMinor], [["-50000", "-30000", "-20000"], "-10500"]);
+  assert.match(third.afterFiling.note, /Не вошло в декларацию — 3, база −1\s000,00\s€, IVA −105,00\s€: учтено в периоде исправления\./u);
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(sales(fourth), [
     ["2026-10-20", "domestic", "-50000", "-10500", null],

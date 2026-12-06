@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 // «Налоги Испании» over the plugin's stores: the autónomo's debits with their Ledger expenses, the invoices to clients,
 // the filed declarations of the AEAT archive and the owner's word, counted by `src/core/spain-tax`. Read mostly; the
 // owner's word is written idempotently and journalled.
@@ -24,7 +25,7 @@ import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
-import { filingDays, undatedFiling } from "./filings.ts";
+import { filings, in349, listsOf, placePurchase, placeSales, rowKey, type Filing } from "./placed-sales.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
@@ -32,7 +33,7 @@ import { openFiledPeriods } from "./filed-periods.ts";
 import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
 
 export class SpainTaxError extends Error {
-  readonly code: "not_found" | "invalid";
+  readonly code: "not_found" | "invalid" | "conflict";
 
   constructor(code: SpainTaxError["code"], message: string) {
     super(message);
@@ -72,7 +73,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
   }
 
   /** Invoices to clients: issued in Ledger (by the issue date) and carried over from MacTower (the period's last day). */
-  function sales(): { sales: VatSale[]; problems: string[]; quarterNotes: { year: number; quarter: number; text: string }[] } {
+  function sales(extra: readonly Filing[] = []) {
     const clients = new Map(registry("client").map(({ id, body }): [string, VatClient] => [id, {
       id, name: text(body.legalName) ?? text(body.name) ?? id, country: text(body.country), taxId: text(body.taxId),
       taxKind: text(body.taxKind) as VatClient["taxKind"],
@@ -123,53 +124,30 @@ export function createSpainTax(deps: SpainTaxDeps) {
         }
       }
     }
-    // Manual invoices (K1): by their date and each line's regime; a correction by the rules of manual-sales.ts, filed
-    // per model by the day of the filing (review 2 of the K1 audit, 1).
-    const filed = filingDays(db);
-    const manual = manualTaxRows(db, clientOf, filed);
-    for (const row of manual) {
-      // A Ledger invoice's sales are `<catalog id>:<line>…`; its own id is the invoice's (a correction's document is another).
-      catalogIds.set(row.sale.id, row.document.startsWith("manual:") ? row.document : `manual:${row.sale.id.split(":")[1]}`);
-      result.push(row.sale);
-    }
+    // Manual invoices (K1): each line by its operation's date, each correction on its day pointing at the invoice.
+    const manual = manualTaxRows(db, clientOf);
+    for (const row of manual) catalogIds.set(row.sale.id, row.document.startsWith("manual:") ? row.document : `manual:${row.sale.id.split(":")[1]}`);
     const catalogIdOf = (saleId: string) => catalogIds.get(saleId) ?? saleId;
-    // A quarter filed without a date: said in it and in the quarter its corrections went to.
+    // Every document of 303 and 349 in the period the filings' recorded lists give it (review 3 of the K1 audit).
+    const all = filings(db, extra);
+    const lists = listsOf(all);
+    const filedQuarter = (model: "303" | "349", date: string) => {
+      const { year, quarter } = quarterOf(date);
+      return lists[model].has(`${year}:${quarter}`);
+    };
+    // A declaration in the archive whose filing is not recorded: its quarter stays open, and it says so.
     const quarterNotes: { year: number; quarter: number; text: string }[] = [];
-    for (const row of manual) {
-      if (!row.undated) continue;
-      const text = undatedFiling(row.undated.model, row.undated.year, row.undated.quarter);
-      for (const at of [row.undated, quarterOf(row.sale.date)]) {
-        if (!quarterNotes.some(note => note.text === text && note.year === at.year && note.quarter === at.quarter)) quarterNotes.push({ year: at.year, quarter: at.quarter, text });
-      }
+    for (const row of archiveDeclarations(db)) {
+      if ((row.model !== "303" && row.model !== "349") || row.quarter === null || lists[row.model].has(`${row.year}:${row.quarter}`)) continue;
+      const text = `${row.model} за ${["I", "II", "III", "IV"][row.quarter - 1]} квартал ${row.year} есть в архиве AEAT, а подача в Ledger не записана: `
+        + "квартал считается открытым — запишите подачу (дата на форме и состав) в «Налогах Испании».";
+      if (!quarterNotes.some(note => note.text === text)) quarterNotes.push({ year: row.year, quarter: row.quarter, text });
     }
     // A filed quarter with an invoice whose client was never fixed (review of the K1 audit, 3): said, not silently recounted.
-    const filedModels = (date: string) => {
-      const { year, quarter } = quarterOf(date);
-      return (["303", "349"] as const).filter(model => filed(model, year, quarter) !== undefined);
-    };
-    const filedOn = new Map<string, string>();
-    for (const model of ["303", "349"] as const) for (const sale of result) {
-      const { year, quarter } = quarterOf(sale.date);
-      const on = filed(model, year, quarter)?.on;
-      if (typeof on === "string") filedOn.set(`${model}:${year}:${quarter}`, on);
-    }
     for (const sale of result) {
       const catalogId = catalogIdOf(sale.id);
-      if (catalogId.startsWith("manual:")) continue;
-      const models = filedModels(sale.date);
-      const snapshot = fixed.get(catalogId);
-      // Carried over from MacTower after the quarter was filed (review of the K1 audit, 6): the filed form lacks it.
-      const late = snapshot?.source === "import" ? models.filter(model => {
-        const year = Number(sale.date.slice(0, 4));
-        const quarter = Math.floor((Number(sale.date.slice(5, 7)) - 1) / 3) + 1;
-        const on = filedOn.get(`${model}:${year}:${quarter}`);
-        return on !== undefined && snapshot.fixedOn > on;
-      }) : [];
-      if (late.length) {
-        problems.push(`Счёт № ${sale.number} перенесён из MacTower ${snapshot!.fixedOn.split("-").reverse().join(".")}, после подачи ${late.join(" и ")} `
-          + "за его квартал: в поданной декларации его нет — сверьте с gestoría (complementaria).");
-      }
-      if (models.length && !snapshot?.client) {
+      const models = (["303", "349"] as const).filter(model => filedQuarter(model, sale.date));
+      if (models.length && !fixed.get(catalogId)?.client) {
         problems.push(`Квартал счёта № ${sale.number} от ${sale.date.split("-").reverse().join(".")} подан (${models.join(" и ")}), а реквизиты клиента `
           + "у счёта не зафиксированы: 303 и 349 считают его по нынешней карточке клиента.");
       }
@@ -177,15 +155,17 @@ export function createSpainTax(deps: SpainTaxDeps) {
     // One document counts once (tax audit 15): the register's word on numbers — a duplicate, the side not chosen in a
     // conflict, the held side of an undecided one — keeps the same invoice out of 303 and 349.
     const outOfDebt = invoicesOutOfDebt(db);
-    const counted = result.filter(sale => !outOfDebt.has(catalogIdOf(sale.id)));
-    return { sales: withDeclaredBases(counted), problems, quarterNotes };
+    const natural: { sale: VatSale; origin?: { date: string } }[] = [...result.map(sale => ({ sale })), ...manual.map(row => ({ sale: row.sale, ...row.origin ? { origin: row.origin } : {} }))]
+      .filter(row => !outOfDebt.has(catalogIdOf(row.sale.id)));
+    const counted = placeSales(natural, lists);
+    return { sales: withDeclaredBases(counted), natural, problems, quarterNotes, filings: all, lists };
   }
 
   /**
    * What one request counts from, read once: invoices to clients, every Ledger expense (the supplier's invoice) with the
    * debit that paid it, the autónomo's debits no invoice stands behind, and the owner's word.
    */
-  function context(cash: CashflowInput) {
+  function context(cash: CashflowInput, extra: readonly Filing[] = []) {
     const facts = new Map(cash.subscriptions.map(row => [row.id, row]));
     const paidBy = new Map<string, { account: string; id: string; minor: string; currency: string }>();
     const debits: VatDebit[] = [];
@@ -211,7 +191,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
       debit: paidBy.get(id) ?? null }));
     const matched = matchDebits(expenses, debits);
     const invoices = new Map(store.invoices.all().map(row => [invoiceId(row), row]));
-    return { ...sales(), ...matched, outside, accountTitles, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
+    const counted = sales(extra);
+    // IVA counts each purchase in the period the filings give it (review 3); IRPF reads the natural dates.
+    const vatExpenses = matched.expenses.map(row => ({ ...row, date: placePurchase(row.expenseId, row.date, counted.lists) }));
+    const vatDebits = matched.debits.map(row => ({ ...row, date: placePurchase(row.id, row.date, counted.lists) }));
+    return { ...counted, ...matched, vatExpenses, vatDebits, outside, accountTitles, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
       filed: filedVat(), residence: store.residence.all(), activityFrom: cash.regime.startsOn };
   }
   type Context = ReturnType<typeof context>;
@@ -238,17 +222,68 @@ export function createSpainTax(deps: SpainTaxDeps) {
   }
 
   const filedPeriods = openFiledPeriods(db);
-  /** A filed 303: its quarter as filed, what changed since listed apart. */
+  /** The documents a filing of the quarter holds, by the day on the form; refused when it is recorded or not possible. */
+  function filingPlan(ctx: Context, input: { model: "303" | "349"; year: number; quarter: number; filedOn: string | null }) {
+    const { model, year, quarter, filedOn } = input;
+    if (ctx.filings.some(row => row.model === model && row.year === year && row.quarter === quarter)) {
+      throw new SpainTaxError("conflict", `Подача ${model} за ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} уже записана.`);
+    }
+    const end = lastDay(`${year}-${String(quarter * 3).padStart(2, "0")}`);
+    if (filedOn !== null && filedOn <= end) throw new SpainTaxError("invalid", "Дата подачи — после конца квартала.");
+    if (filedOn !== null && filedOn > deps.today()) throw new SpainTaxError("invalid", "Дата подачи позже сегодняшней.");
+    // Each row's own day: a correction's day, not the corrected invoice's; a purchase's own date.
+    const natural = new Map(ctx.natural.map(({ sale }) => [`sale:${sale.id}`, sale.date]));
+    for (const row of ctx.expenses) natural.set(`purchase:${row.expenseId}`, row.date);
+    for (const row of ctx.debits) natural.set(`purchase:${row.id}`, row.date);
+    const live = liveQuarterFrom(ctx, year, quarter);
+    const rows = live.rows.filter(row => model === "303" ? row.form !== "349" : in349(row));
+    const seen = new Set<string>();
+    const documents = rows.flatMap(row => {
+      const key = rowKey({ kind: row.kind, id: row.form === "349" ? row.id.replace(/:349$/u, "") : row.id });
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const vat = row.kind === "sale" ? row.outputMinor : row.deductibleMinor;
+      return [{ key, date: natural.get(key) ?? row.date, title: row.title, baseMinor: row.baseMinor, vatMinor: vat }];
+    }).sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
+    // Within the quarter a document is before any filing; after it, the day on the form decides, the owner on that day.
+    const side = (date: string) => date <= end ? "in" : filedOn === null || date === filedOn ? "choose" : date < filedOn ? "in" : "out";
+    const included = documents.filter(row => side(row.date) === "in");
+    const excluded = documents.filter(row => side(row.date) === "out");
+    const choose = documents.filter(row => side(row.date) === "choose");
+    const token = createHash("sha256").update(JSON.stringify(["filing-v1", model, year, quarter, filedOn,
+      documents.map(row => [row.key, side(row.date), row.baseMinor, row.vatMinor])])).digest("hex");
+    return { model, year, quarter, filedOn, included, excluded, choose, token };
+  }
+
+  /**
+   * A quarter as 303 and 349 give it (review 3 of the K1 audit): a filed 303 as recorded, what its list does not hold or
+   * what changed since listed apart; 349 from its own filing, or live while 349 is not filed.
+   */
   function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const live = liveQuarterFrom(ctx, year, quarter);
-    const filed = filedPeriods.get("303", year, quarter);
-    if (!filed) return live;
-    const result = ctx.filed.find(row => row.year === year && row.quarter === quarter)?.resultMinor ?? null;
-    return applyFiledVat(live, { at: filed.at, view: filed.value as VatQuarterView, reason: filed.reason, filedResultMinor: result });
+    const of = (model: "303" | "349") => ctx.filings.find(row => row.model === model && row.year === year && row.quarter === quarter);
+    const f303 = of("303");
+    const f349 = of("349");
+    let view = live;
+    if (f303) {
+      const result = ctx.filed.find(row => row.year === year && row.quarter === quarter)?.resultMinor ?? null;
+      const outside = ownRows(ctx, year, quarter).filter(row => !f303.documents.has(rowKey(row)));
+      view = applyFiledVat(live, { at: f303.record.at, view: f303.view as VatQuarterView, reason: f303.record.reason, filedResultMinor: result,
+        outside, recorded: !f303.derived });
+    }
+    const form349 = f349 ? f349.view as VatQuarterView["form349"] : live.form349;
+    return form349 === view.form349 ? view : { ...view, form349 };
+  }
+
+  /** The rows of a quarter's own documents, before any filing moves them: the candidates of its filing. */
+  function ownRows(ctx: Context, year: number, quarter: number) {
+    const sales = ctx.natural.map(({ sale, origin }) => ({ ...sale, date: origin?.date ?? sale.date }));
+    return vatQuarter({ year, quarter, sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
+      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom }).rows;
   }
 
   function liveQuarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
-    const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
+    const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
     const advances = advancesWithVatIn(db, `${year}-${months[0]}-01`, lastDay(`${year}-${months[1]}`));
@@ -266,7 +301,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     for (let back = 0; back <= 4; back++) {
       const index = year * 4 + quarter - 1 - back;
       const at = { year: Math.floor(index / 4), quarter: index % 4 + 1 };
-      const rows = vatQuarter({ year: at.year, quarter: at.quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
+      const rows = vatQuarter({ year: at.year, quarter: at.quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
         invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom }).form349.rows;
       const total = rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
       if (total > 5_000_000n) {
@@ -311,6 +346,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
   }
 
   const input = () => cashflowInput(deps.cashflow);
+  const input_ = input;
   // The context is counted again only when the data changed (any write on the plugin's database, as the subscriptions
   // cache does) or the day turned: «Обзор» opened again reuses it.
   const version = () => dataVersion(db);
@@ -348,17 +384,40 @@ export function createSpainTax(deps: SpainTaxDeps) {
     /** Today's 303 and the earlier ones not paid yet (across the turn of the quarter and the year). */
     openQuarters,
     /**
-     * Every 303 of the AEAT archive not fixed yet gets its quarter as Ledger counts it now (a closing event: the declaration
-     * added, its result entered, or the first start with this version).
+     * A filing of 303 or 349 before it is recorded (review 3 of the K1 audit): every document of the quarter as Ledger
+     * places it now, sorted by the day on the form — before it «вошло», after it «не вошло», on it (or, without the
+     * day, every one after the quarter) for the owner to choose one by one. No default: nothing is guessed.
      */
-    async freezeFiled(reason: "declaration" | "result" | "migration") {
-      const filed = archiveDeclarations(db).filter(row => row.model === "303" && row.quarter !== null && !filedPeriods.get("303", row.year, row.quarter));
-      if (!filed.length) return 0;
+    async previewFiling(input: { model: "303" | "349"; year: number; quarter: number; filedOn: string | null }) {
+      return filingPlan(await current(), input);
+    },
+    /** Records the filing once: its day and its list of documents; nothing in it moves afterwards. */
+    async recordFiling(actor: Actor, input: { model: "303" | "349"; year: number; quarter: number; filedOn: string | null;
+      choices: Record<string, "in" | "out">; confirmation: string }) {
       const ctx = await current();
+      const plan = filingPlan(ctx, input);
+      if (plan.token !== input.confirmation) throw new SpainTaxError("conflict", "Предпросмотр подачи устарел: посмотрите его снова.");
+      const unknown = Object.keys(input.choices).filter(key => !plan.choose.some(row => row.key === key));
+      if (unknown.length) throw new SpainTaxError("invalid", "Выбор сделан по документу, которого нет среди спорных.");
+      const missing = plan.choose.filter(row => !input.choices[row.key]);
+      if (missing.length) {
+        throw new SpainTaxError("invalid", `Укажите по каждому документу, вошёл ли он в декларацию: не указано — ${missing.length}.`);
+      }
+      const documents = [...plan.included.map(row => row.key), ...plan.choose.filter(row => input.choices[row.key] === "in").map(row => row.key)].sort();
+      // The quarter as the filed list gives it: counted with the filing in place, then written once.
       const at = new Date().toISOString();
-      const views = filed.map(row => ({ row, view: liveQuarterFrom(ctx, row.year, row.quarter!) }));
-      return registryTransaction(db, () => views.filter(({ row, view }) =>
-        filedPeriods.add({ model: "303", year: row.year, quarter: row.quarter!, at, reason, value: view })).length);
+      const record = { model: input.model, year: input.year, quarter: input.quarter, at, reason: "declaration" as const, value: null,
+        filedOn: input.filedOn, documents };
+      const extra: Filing = { model: input.model, year: input.year, quarter: input.quarter, documents: new Set(documents), record, derived: false,
+        view: null as never };
+      const view = liveQuarterFrom(context(await input_(), [extra]), input.year, input.quarter);
+      return registryTransaction(db, () => {
+        if (!filedPeriods.add({ ...record, value: input.model === "303" ? view : view.form349 })) {
+          throw new SpainTaxError("conflict", `Подача ${input.model} за этот квартал уже записана.`);
+        }
+        store.record(actor.id, "recordFiling", { model: input.model, year: input.year, quarter: input.quarter, filedOn: input.filedOn, documents: documents.length });
+        return { model: input.model, year: input.year, quarter: input.quarter, documents: documents.length };
+      });
     },
     /** Suppliers the invoice does not decide: debits without a Ledger expense, expenses of unknown regime. */
     async suppliers(year: number): Promise<SupplierView[]> {

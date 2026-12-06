@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 import type { DeductionsView } from "../../src/core/irpf/contract.ts";
 import type { VatQuarterView } from "../../src/core/spain-tax/contract.ts";
 import { setup } from "../server/fixture.ts";
+import { recordFiling } from "../settlements/filing.ts";
 
 type Call = <T = unknown>(method: string, input?: object) => Promise<T>;
 async function stand(t: TestContext) {
@@ -23,6 +24,8 @@ async function file(call: Call, model: "130" | "303", quarter = 3) {
     contentBase64: Buffer.from(`%PDF-${model}`).toString("base64") });
   await add({ kind: "declaration", id: `dec-${model}`, periodId: `per-${model}`, documentId: `doc-${model}`, model, formVersion: "2026",
     filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  // 303: the owner records the filing with the day on the form (review 3 of the K1 audit); 130 is fixed by the archive.
+  if (model === "303") await recordFiling(call as never, "303", 2026, quarter, "2026-10-20");
 }
 const supplierInvoice = (id: string, date: string, minor: string, base: string, vat: string, projectId = "project-p") => ({ projectId, id,
   supplier: "SYNTHTOOLS SL", category: "other", date, minor, currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: base, rate: "21", vatMinor: vat } });
@@ -55,7 +58,9 @@ test("303 III квартала подана со 100/21; поздний сент
   const view = await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(cells(view), ["10000", "2100"]);
   assert.deepEqual(view.afterFiling?.rows.map(item => [item.id, item.baseMinor, item.vatMinor]), [["late", "20000", "4200"]]);
-  assert.match(view.afterFiling?.note ?? "", /не вошло в декларацию/u);
+  assert.match(view.afterFiling?.note ?? "", /Не вошло в декларацию — 1, база 200,00\s€, IVA 42,00\s€: учтено в периоде исправления/u);
+  // Not in the filed list: counted once, in the open IV (review 3 of the K1 audit).
+  assert.deepEqual(cells(await call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 })), ["20000", "4200"]);
 });
 
 test("303 III квартала подана; переклассификация счёта в eu_charged после подачи не меняет вычет 21 € квартала (tech № 3)", async t => {

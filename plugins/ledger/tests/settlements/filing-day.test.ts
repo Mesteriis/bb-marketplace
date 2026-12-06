@@ -4,10 +4,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { issuedBilling } from "../../src/adapters/bb/composition/financials.ts";
-import { openBillingStore } from "../../src/adapters/bb/billing/store.ts";
-import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { settlementStand } from "./fixture.ts";
+import { figures, port, recordFiling, rectify } from "./filing.ts";
 
 type Stand = Awaited<ReturnType<typeof settlementStand>>;
 /** The AEAT archive holds the models of the quarter as filed on `on` (the document's date; null — not known). */
@@ -19,26 +17,10 @@ export async function fileOn(stand: Stand, year: number, quarter: number, models
       contentType: "application/pdf", contentBase64: "YWJj", issuedOn: on });
     await stand.call("taxArchive.add", { kind: "declaration", id: `${period}-d${model}`, periodId: period, model, formVersion: String(year),
       documentId: `${period}-${model}`, filingYear: year, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+    // The owner records the filing with the day on the form (review 3 of the K1 audit); a document of that day «вошло».
+    await recordFiling(stand.call, model, year, quarter, on);
   }
 }
-export async function rectify(stand: Stand, id: string, on: string, minor: string) {
-  const input = { id: id.slice("manual:".length), on, reason: "Скидка", lines: [{ index: 0, minor }] };
-  return stand.call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await stand.call("invoices.previewRectify", input)).token });
-}
-export function port(stand: Stand) {
-  const db = stand.bb.storage.database() as unknown as ImportDatabase;
-  const contract = { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" } };
-  const client = { kind: "client", id: "client", name: "Синтетический клиент" };
-  const registry = { list: () => ({ items: [contract, client], next: null }) } as never;
-  return issuedBilling(openBillingStore(db), registry, { id: "owner", role: "owner" } as never, { contractId: "deal", billingProjectId: "proj" } as never, db);
-}
-export const figures = async (stand: Stand, year: number, quarter: number) => {
-  const view = await stand.call("spainTax.quarter", { year, quarter });
-  // 303: the sales it counts (a row of 349 only is not in it).
-  const sales = view.rows.filter((row: any) => row.kind === "sale" && row.form !== "349");
-  return { base: sales.reduce((sum: bigint, row: any) => sum + BigInt(row.baseMinor), 0n), quota: sales.reduce((sum: bigint, row: any) => sum + BigInt(row.outputMinor), 0n),
-    s349: view.form349.rows.map((row: any) => row.baseMinor), r349: (view.form349.rectifications ?? []).map((row: any) => [row.declaredMinor, row.correctedMinor]), issues: view.issues as string[] };
-};
 
 test("проверка 2, 1: счёт 6 400,00 € от 05.12, исправление −45,32 € 10.01 до подачи IV — после подачи IV 303 и 349 IV остаются 6 354,68, в I ничего", async t => {
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
@@ -63,21 +45,6 @@ test("проверка 2, 1: счёт 6 400,00 € от 05.12, исправле�
   const after = await figures(stand, 2027, 1);
   assert.deepEqual([after.base, after.r349], [-1000n, [["635468", "634468"]]]);
   assert.deepEqual((await figures(stand, 2026, 4)).s349, ["635468"]);
-});
-
-test("проверка 2, 1: квартал отмечен поданным без даты — исправление не угадывается: считается после подачи, квартал и пакет предупреждают", async t => {
-  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
-  const invoice = await stand.issue("2026-12-05", [{ description: "Работы", minor: "640000" }]);
-  await stand.travel("2027-01-10");
-  await rectify(stand, invoice.id, "2027-01-10", "-4532");
-  await fileOn(stand, 2026, 4, ["303"], null);
-  const text = "303 за IV квартал 2026 отмечена поданной без даты подачи: Ledger не знает, вошли ли в неё исправления, сделанные позже квартала, "
-    + "и относит их к периоду исправления — укажите дату документа в архиве AEAT.";
-  assert.ok((await figures(stand, 2026, 4)).issues.includes(text));
-  assert.ok((await figures(stand, 2027, 1)).issues.includes(text));
-  const rows = [...port(stand).readIssued({ projectId: "proj", from: "2027-01-01", until: "2027-04-01" })];
-  assert.deepEqual(rows.map(row => [row.number, row.note]), [["DEAL/2027/R/1",
-    "No consta la fecha de presentación del 303 del 4T 2026: confirmar el trimestre en que se declara esta rectificación."]]);
 });
 
 test("проверка 2, 1, свойство: на 200 случайных наборах поданный IV после подачи не меняется ни от каких последующих действий, документ — ровно в одном пакете", { timeout: 900_000 }, async t => {

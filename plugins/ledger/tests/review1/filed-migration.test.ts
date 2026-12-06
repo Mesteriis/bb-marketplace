@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setup } from "../server/fixture.ts";
-import { connect, restart, settle } from "./restart.ts";
+import { connect, restart } from "./restart.ts";
+import { openFiledPeriods } from "../../src/adapters/bb/spain-tax/filed-periods.ts";
 
 const invoice = (id: string, date: string, minor: string, base: string, vat: string) => ({ projectId: "_general", id, supplier: "SYNTHTOOLS SL",
   category: "other", date, minor, currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: base, rate: "21", vatMinor: vat } });
@@ -29,7 +30,15 @@ async function filedBefore(t: Parameters<typeof setup>[0], recordResult: boolean
     vatNumber: null, reference: "ST-2" });
   t.mock.timers.setTime(new Date("2026-12-20T10:00:00Z").getTime());
   const b = await restart(a.harness as never);
-  await settle(b.db, "ledger_filed_periods");
+  // A start no longer fixes a quarter by guess (review 3 of the K1 audit): the quarter is open and says the filing is not
+  // recorded.
+  const open = await b.call("spainTax.quarter", { year: 2026, quarter: 3 });
+  assert.equal(open.afterFiling, undefined);
+  const note = "303 за III квартал 2026 есть в архиве AEAT, а подача в Ledger не записана: квартал считается открытым — запишите подачу (дата на форме и состав) в «Налогах Испании».";
+  assert.ok(open.issues.includes(note));
+  // The owner's quarters were fixed at the update by b38d3f11 exactly so: that record is read as it is.
+  openFiledPeriods(b.db as never).add({ model: "303", year: 2026, quarter: 3, at: "2026-12-20T10:00:00.000Z", reason: "migration",
+    value: { ...open, issues: open.issues.filter((issue: string) => issue !== note) } });
   return b;
 }
 
@@ -70,7 +79,10 @@ test("303 подан до обновления: строка, добавленн
   const quarter = await b.call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.equal(quarter.afterFiling.rows.length, 1);
   assert.doesNotMatch(quarter.afterFiling.note, /не вошло в декларацию/u);
-  assert.match(quarter.afterFiling.note, /После фиксации при обновлении изменилось — 1, база 100,00 €, IVA 21,00 €: вошло ли это в поданную декларацию, Ledger не знает — сверьте с поданной формой\./u);
+  // Not in the fixed view: counted once, in the open IV (review 3 of the K1 audit); whether the filed form held it is not known.
+  assert.match(quarter.afterFiling.note, /После фиксации при обновлении появилось — 1, база 100,00 €, IVA 21,00 €: вошло ли это в поданную декларацию, Ledger не знает — учтено в периоде исправления, сверьте с поданной формой\./u);
+  const fourth = await b.call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(["28", "29"].map(box => fourth.boxes.find((row: any) => row.box === box)?.minor), ["10000", "2100"]);
 });
 
 test("130 подан до обновления: изменение после фиксации — «вошло ли в декларацию, неизвестно» и строка помечена", () => {

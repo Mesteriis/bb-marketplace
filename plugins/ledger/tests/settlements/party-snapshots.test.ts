@@ -10,6 +10,7 @@ import { fixMissingParties } from "../../src/adapters/bb/invoices/parties.ts";
 import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
 import { setup } from "../server/fixture.ts";
 import { settlementStand } from "./fixture.ts";
+import { recordFiling } from "./filing.ts";
 import { legacyArchive, seedLegacy } from "./legacy-seed.ts";
 
 type Call = (method: string, input?: object) => Promise<any>;
@@ -21,6 +22,8 @@ async function file(call: Call, year: number, quarter: number, model: "303" | "3
     contentType: "application/pdf", contentBase64: "YWJj", issuedOn: "2026-12-04" });
   await call("taxArchive.add", { kind: "declaration", id: `${period}-d`, periodId: period, model, formVersion: String(year),
     documentId: `${period}-doc`, filingYear: year, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  // The owner records the filing (review 3 of the K1 audit) on the form's day.
+  await recordFiling(call, model, year, quarter, "2026-12-04" > new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10) ? "2026-12-04" : null);
 }
 const toUs = { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "US", taxId: "98-7654321",
   taxKind: "non_eu_business", address: "1 Main Street, Springfield" };
@@ -76,12 +79,16 @@ test("проверка 3: счета до K1 (5 выпущенных, 3 пере
   const invoice = await call("invoices.get", { id: "ledger:deal:2026-07:1" });
   assert.deepEqual(invoice.invoice.partiesFixed, { on: "2026-12-05", source: "upgrade" });
   // A MacTower import after the filing brings an invoice of the filed quarter (what import.apply does: the rows, then
-  // the parties as of the import): the quarter says the filed form lacks it.
-  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 4, '2026-08', 'EUR', '25000', X'7B7D', 'x', X'25', 'y')`);
+  // the parties as of the import).
+  await call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "DE", taxId: "DE999999999",
+    taxKind: "eu_business" });
+  db.exec(`INSERT INTO imported_invoices VALUES ('${legacyArchive}', 2026, 9, '2026-08', 'EUR', '25000', X'7B7D', 'x', X'25', 'y')`);
   assert.equal(fixMissingParties(db, "2026-12-05", "import"), 1);
-  const late = (await call("spainTax.quarter", { year: 2026, quarter: 3 })).issues.filter((issue: string) => issue.includes("перенесён из MacTower"));
-  assert.deepEqual(late, ["Счёт № 4 перенесён из MacTower 05.12.2026, после подачи 349 за его квартал: в поданной декларации его нет — сверьте с gestoría (complementaria)."]);
-  db.exec(`DELETE FROM imported_invoices WHERE number=4`);
+  // Not in the filed 349's list (review 3 of the K1 audit): III stays as filed, the invoice is a rectification in IV.
+  assert.deepEqual(await third(), ["330000"]);
+  assert.deepEqual((await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349.rectifications.map((row: any) => [row.period, row.declaredMinor, row.correctedMinor]),
+    [["3T", "330000", "355000"]]);
+  db.exec(`DELETE FROM imported_invoices WHERE number=9`);
   // A filed quarter whose invoice has no fixed parties (nothing to take them from): a warning, never a silent recount.
   db.prepare("DELETE FROM ledger_invoice_parties WHERE invoice_id=?").run("ledger:deal:2026-07:1");
   const issues = (await call("spainTax.quarter", { year: 2026, quarter: 3 })).issues.filter((issue: string) => issue.startsWith("Квартал счёта"));
