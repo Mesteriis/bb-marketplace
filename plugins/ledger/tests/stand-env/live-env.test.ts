@@ -29,15 +29,21 @@ test("каждая переменная LEDGER_*, которую читает п
   assert.deepEqual([...read].sort(), [...pluginEnvNames].sort());
 });
 
-test("стенды с переменными живого плагина в окружении проходят и не вызывают gh", { timeout: 600_000 }, () => {
+// The config file of the live plugin as the shell may point to it: missing, someone else's JSON, not JSON at all
+// (review of small slice 3: the guard named only the missing one).
+const configs: [string, string | null][] = [["несуществующий", null], ["посторонний JSON", '{"unrelated":true,"items":[1,2,3]}'], ["битый", "{ это не JSON"]];
+
+for (const [label, content] of configs) test(`стенды с переменными живого плагина в окружении проходят и не вызывают gh — файл конфигурации ${label}`, { timeout: 600_000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), "ledger-live-env-"));
   try {
     const marker = join(dir, "gh-called");
     const gh = join(dir, "gh");
     writeFileSync(gh, `#!/bin/sh\ntouch '${marker}'\nexit 1\n`);
     chmodSync(gh, 0o700);
+    const config = join(dir, "config.json");
+    if (content !== null) writeFileSync(config, content);
     const hostile = { LEDGER_TRUST_LOCAL_BB: "1", LEDGER_GITHUB_BACKUP: "1", LEDGER_BACKUP_GH: gh, LEDGER_OWNER_VERIFIER_SHA256: "0".repeat(64),
-      LEDGER_AUTONAME_CONFIG: join(dir, "missing.json"), LEDGER_BACKUP_KEY: "x", LEDGER_BACKUP_GIT_DIR: join(dir, "git"),
+      LEDGER_AUTONAME_CONFIG: config, LEDGER_BACKUP_KEY: "x", LEDGER_BACKUP_GIT_DIR: join(dir, "git"),
       LEDGER_BACKUP_PRIVATE_GIT_DIR: join(dir, "private"), LEDGER_RESTORE_PROFILE: "x", LEDGER_PDF_TEXT_CHILD: "1" };
     assert.deepEqual(Object.keys(hostile).sort(), [...pluginEnvNames].sort());
     // Every kind of stand: the fixture, a restart, the backup with its own host (and its config file), a migration, the load, the GitHub copy.

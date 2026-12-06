@@ -20,12 +20,13 @@ import { isAbsolute } from "node:path";
 import { assertWorktree, filePath, originUrl, cloneHttps, cloneLocal, exchangeHttps, localGit, worktreeIdentity } from "./src/adapters/bb/local-git.ts";
 import { fileBlame, fileHistory } from "./src/adapters/bb/file-history-git.ts";
 import { gitRunner } from "./src/adapters/bb/git-process.ts";
+import { runSetup } from "./src/adapters/bb/worktree-setup-git.ts";
 
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { catalogGit, catalogLocal } from "./src/adapters/bb/catalog-host.ts";
+import { catalogGit, catalogLocal, catalogOrigin, catalogServerCheck } from "./src/adapters/bb/catalog-host.ts";
 import { ciStack, ciTemplateFolder } from "./src/adapters/bb/ci-template-host.ts";
 import { readScaffoldTree } from "./src/adapters/bb/scaffold-tree.ts";
 import { publishFirst, saveCredential, scaffoldCreate } from "./src/adapters/bb/scaffold-host.ts";
@@ -111,17 +112,23 @@ export default experimental_defineHostEntry({
       }
       catch (error) { return failureFor(error, "GIT_REJECTED"); }
     },
-    async cloneHttps({clone, username, destination}, {signal}) {
+    async worktreeSetup({root, identity, target, setup}, {signal}) {
       try {
-        const root = await cloneHttps(clone,username,destination,signal);
+        await assertWorktree(root, identity, signal);
+        return {ok: true as const, report: await runSetup({source: root, target, setup, signal})};
+      } catch (error) { return failureFor(error, "SETUP_FAILED"); }
+    },
+    async cloneHttps({clone, username, accountHost, destination}, {signal}) {
+      try {
+        const root = await cloneHttps(clone,{username,host:accountHost},destination,signal);
         return {ok:true as const,...await worktreeIdentity(root,signal)};
       }
       catch (error) { return failureFor(error,"GIT_REJECTED"); }
     },
-    async exchangeHttps({clone, username, root, identity, action}, {signal}) {
+    async exchangeHttps({clone, username, accountHost, root, identity, action}, {signal}) {
       try {
         await assertWorktree(root,identity,signal);
-        return {ok:true as const, value:await exchangeHttps(root, clone, username, action, signal)};
+        return {ok:true as const, value:await exchangeHttps(root, clone, {username, host:accountHost}, action, signal)};
       }
       catch (error) { return failureFor(error,"GIT_REJECTED"); }
     },
@@ -149,12 +156,12 @@ export default experimental_defineHostEntry({
       catch (error) { return failureFor(error,"INVALID_PATH"); }
     },
     async credentialHelper() { return {ok:true as const, keychain:process.platform === "darwin"}; },
-    async scaffoldCredential({root, identity, clone, username, secret}, {signal}) {
-      try { await saveCredential(root, identity, clone, username, secret, signal); return {ok:true as const}; }
+    async scaffoldCredential({root, identity, clone, username, accountHost, secret}, {signal}) {
+      try { await saveCredential(root, identity, clone, {username, host:accountHost}, secret, signal); return {ok:true as const}; }
       catch (error) { return failureFor(error,"GIT_REJECTED"); }
     },
-    async scaffoldPublish({root, identity, clone, username}, {signal}) {
-      try { await publishFirst(root, identity, clone, username, undefined, signal); return {ok:true as const}; }
+    async scaffoldPublish({root, identity, clone, username, accountHost}, {signal}) {
+      try { await publishFirst(root, identity, clone, {username, host:accountHost}, undefined, signal); return {ok:true as const}; }
       catch (error) { return failureFor(error,"GIT_RESULT_UNKNOWN"); }
     },
     async scaffoldCreate({projectsRoot, category, name, files, author, message}, {signal}) {
@@ -167,6 +174,14 @@ export default experimental_defineHostEntry({
     },
     async catalogGit({projectsRoot, root, action, https}, {signal}) {
       try { return {ok:true as const, value:await catalogGit(projectsRoot, root, action, https, signal)}; }
+      catch (error) { return failureFor(error,"GIT_RESULT_UNKNOWN"); }
+    },
+    async catalogOrigin({projectsRoot, root}, {signal}) {
+      try { return {ok:true as const, url:await catalogOrigin(projectsRoot, root, signal)}; }
+      catch (error) { return failureFor(error,"GIT_RESULT_UNKNOWN"); }
+    },
+    async serverCheck({projectsRoot, root, hosts, https, network}, {signal}) {
+      try { return {ok:true as const, ...await catalogServerCheck(projectsRoot, root, hosts, https, network, signal)}; }
       catch (error) { return failureFor(error,"GIT_RESULT_UNKNOWN"); }
     },
     async scanProjects({root, exclude}, {signal}) {

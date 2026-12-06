@@ -97,8 +97,8 @@ test("a repository asked for is private unless public is chosen and spelled out,
   assert.deepEqual(linked, [["acc-1", "octo/notes"]]);
   // The token is saved for the exact address of the repository just made, with the account's user, before the first push.
   assert.deepEqual(calls.map(call => call.name), ["scaffoldCreate", "scaffoldCredential", "scaffoldPublish"]);
-  assert.deepEqual(calls[1]!.input, {root: "/home/owner/projects/notes", identity: "a".repeat(64), clone: "https://git.example.org/octo/notes.git", username: "octo", secret: token});
-  assert.deepEqual(calls[2]!.input, {root: "/home/owner/projects/notes", identity: "a".repeat(64), clone: "https://git.example.org/octo/notes.git", username: "octo"});
+  assert.deepEqual(calls[1]!.input, {root: "/home/owner/projects/notes", identity: "a".repeat(64), clone: "https://git.example.org/octo/notes.git", username: "octo", accountHost: "git.example.org", secret: token});
+  assert.deepEqual(calls[2]!.input, {root: "/home/owner/projects/notes", identity: "a".repeat(64), clone: "https://git.example.org/octo/notes.git", username: "octo", accountHost: "git.example.org"});
   const bad = await handlers.scaffoldPrepare({...request, repository: {accountId: "acc-1", owner: "a/b", visibility: "private"}}, client);
   assert.equal(bad.ok ? "ok" : bad.code, "INVALID_INPUT");
 });

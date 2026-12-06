@@ -2,13 +2,17 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { InboxTab } from "../../core/pulls/inbox.ts";
 import { pushText } from "../../core/pulls/watch.ts";
+import type { Language } from "../../core/i18n/language.ts";
 import type { Account } from "../../core/providers.ts";
 import { failureFor } from "../../core/workspace.ts";
-import { inboxService, watchRound, type InboxAlert } from "./inbox-service.ts";
+import { inboxRound } from "./inbox-round.ts";
+import { inboxService, type InboxAlert } from "./inbox-service.ts";
 import type { SettingsRegistry } from "./settings-rpc.ts";
 
 type Caller = {experimental_caller: {kind: string}};
-type Deps = {accounts(): Promise<Account[]>; credential(id: string): Promise<{account: Account; token: string}>};
+type Deps = {accounts(): Promise<Account[]>; credential(id: string): Promise<{account: Account; token: string}>;
+  /** The language notices are written in (the interface setting; English when it follows BB). */
+  language?(): Promise<Language>};
 const maxAlerts = 50;
 /** Realtime channel: the alert list changed. */
 export const inboxChannel = "inbox-alerts";
@@ -19,6 +23,7 @@ export function inboxHandlers(bb: BbPluginApi, deps: Deps, registry?: SettingsRe
   const settings = bb.settings.define({
     inboxNotifyCi: {type: "boolean", label: "My PRs: alert when CI starts failing", default: true},
     inboxNotifyComments: {type: "boolean", label: "My PRs: alert on new comments and reviews (GitHub)", default: true},
+    inboxNotifyPeople: {type: "boolean", label: "My PRs: alert on review requests, assignments, merges and closes (reads four more lists each check)", default: false},
     inboxToasts: {type: "boolean", label: "My PRs: show alerts as toasts", default: true},
     inboxDesktop: {type: "boolean", label: "My PRs: send alerts through Push notifications", default: true},
     inboxBadge: {type: "boolean", label: "My PRs: show the unread count", default: true},
@@ -26,7 +31,7 @@ export function inboxHandlers(bb: BbPluginApi, deps: Deps, registry?: SettingsRe
     inboxEveryMinutes: {type: "number", label: "My PRs: check every (minutes)", experimental_schema: z.number().int().min(2).max(60), default: 5},
   });
   // The plugin's settings section writes this module's main settings through its own handle.
-  registry?.add("inbox", ["inboxNotifyCi", "inboxNotifyComments"], values => settings.experimental_set(values as never));
+  registry?.add("inbox", ["inboxNotifyCi", "inboxNotifyComments", "inboxNotifyPeople"], values => settings.experimental_set(values as never));
   // Turning toasts or the unread count off or on takes effect at once: the app reads the alert summary again.
   settings.onChange((next, prev) => {
     if (next.inboxToasts !== prev.inboxToasts || next.inboxBadge !== prev.inboxBadge) bb.realtime.publish(inboxChannel, {settings: true});
@@ -53,18 +58,8 @@ export function inboxHandlers(bb: BbPluginApi, deps: Deps, registry?: SettingsRe
       return {sent: false, message: "Push notifications did not take it: install or enable that plugin."};
     }
   }
-  async function round() {
-    const current = await settings.get();
-    const fresh = await watchRound({...deps, kv, now: () => new Date().toISOString(), keys: () => kv.list("inbox-watch/")},
-      {ci: current.inboxNotifyCi, comments: current.inboxNotifyComments, ignore: current.inboxIgnore});
-    if (!fresh.length) return;
-    const known = new Set((await stored()).map(alert => alert.id));
-    const added = fresh.filter(alert => !known.has(alert.id));
-    if (!added.length) return;
-    await kv.set("inbox-alerts", [...added, ...await stored()].slice(0, maxAlerts));
-    bb.realtime.publish(inboxChannel, {added: added.length});
-    await push(added);
-  }
+  const round = () => inboxRound({deps, kv, settings, language: deps.language, now: () => new Date().toISOString(), max: maxAlerts,
+    async added(list) { bb.realtime.publish(inboxChannel, {added: list.length}); await push(list); }});
   bb.background.service("inbox-watch", {
     async start(signal) {
       while (!signal.aborted) {

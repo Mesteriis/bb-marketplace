@@ -2,7 +2,9 @@
 // texts and where the reference block stands change; every figure of every Spanish calculation stays byte for byte as in
 // 914ec73d. The stand is the reviewer's t6 scenario (sales and payments, expenses, filings, a provisional 303) plus the
 // owner's Russian income of 2026, with «Учитывать в расчётах» off and on. The figures — every number and every *Minor/*Bps
-// value with its path — were captured with 914ec73d's code (LEDGER_BASE=<copy> LEDGER_GOLDEN_WRITE=1 writes them).
+// value with its path — were captured with 914ec73d's code (LEDGER_BASE=<copy> LEDGER_GOLDEN_WRITE=1 writes them). Small slice 4
+// replaced two reads that refused and compared nothing (`workspace.overview`, `taxPlanning.calendar` with `{ year }`) and
+// captured again with 914ec73d's code: every earlier entry the same, 16 added by the new reads.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
@@ -68,8 +70,21 @@ async function scenario(t: any, now: string, includeForeign: boolean) {
     res[`irpf.deductions ${year}`] = await call("irpf.deductions", { year });
   }
   res["russiaTax.year 2026"] = await call("russiaTax.year", { year: 2026 });
-  res["taxPlanning.calendar"] = await call("taxPlanning.calendar", { year: 2027 });
-  res["workspace.overview"] = await call("workspace.overview", {});
+  // The overview (review of small slice 4: `workspace.overview` does not exist and compared nothing): the month's card, the
+  // radar and the forecast card.
+  res["budget.card 2026-12"] = await call("budget.card", { month: "2026-12" });
+  res["radar.summary"] = await call("radar.summary", {});
+  res["forecast.card"] = await call("forecast.card", {});
+  // The calendar (it got `{ year }` and refused): a planning profile of IVA and a saved forecast of its own taxpayer, made
+  // after every read above so that they change none of them; then the calendar and the forecast as saved.
+  await call("taxPlanning.saveProfile", { id: "plan-vat", taxpayerId: "plan", startsOn: "2026-01-01", endsBefore: null,
+    regime: { territory: "common", rule: "vat-general", cadence: "quarterly" }, verification: { checkedOn: "2026-01-02", gestor: "Стенд", reference: "Стенд" } });
+  await call("taxPlanning.saveForecast", { id: "plan-q4", taxpayerId: "plan", profileId: "plan-vat", on: "2026-11-01" });
+  res["taxPlanning.calendar"] = await call("taxPlanning.calendar", { taxpayerId: "plan", from: "2026-01-01", through: "2027-12-31" });
+  res["taxPlanning.getForecast"] = await call("taxPlanning.getForecast", { id: "plan-q4" });
+  // A read that refuses compares nothing: none may.
+  const refused = Object.entries(res).filter(([, value]) => value && typeof value === "object" && "error" in value).map(([key, value]) => `${key}: ${(value as { error: string }).error}`);
+  assert.deepEqual(refused, [], "чтения стража отказали");
   return figures(res);
 }
 

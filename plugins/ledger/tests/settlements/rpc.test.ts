@@ -26,7 +26,7 @@ test("ручной счёт 7 856,00 € от 04.12: оплаты 5 000,00 € 1
   const id = invoice.id.slice("manual:".length);
   await assert.rejects(call("invoices.previewIssue", { id }), { code: "conflict" });
   assert.equal((await call("settlements.moves", { clientId: "client" })).moves.length, 3);
-  assert.deepEqual(await call("settlements.check"), { ok: true, missing: [], extra: [], changed: [], negative: [], doubleLinked: [], unassigned: [], withoutVat: [], unassignedPayments: [], advanceWithVat: [], duplicates: [], conflicts: [], moves: 3 });
+  assert.deepEqual(await call("settlements.check"), { ok: true, missing: [], extra: [], changed: [], negative: [], doubleLinked: [], unassigned: [], withoutVat: [], unassignedPayments: [], duplicates: [], conflicts: [], moves: 3 });
   // The same receipt cannot be linked twice.
   await assert.rejects(call("settlements.previewPayment", { operation: { account, id: "r1" }, clientId: "client", contractId: "deal",
     feeMinor: "0", allocations: [] }), { code: "conflict" });

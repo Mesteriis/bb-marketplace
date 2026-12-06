@@ -88,3 +88,8 @@ test("the file reads take a plain path and HEAD or a full hash, nothing else", (
   }
   assert.equal(gitAction.safeParse({kind: "fileBlame", path: ".git/config"}).success, false);
 });
+
+test("no git action reaches the background server check: it is no action kind, and an agent is refused it with every permission", () => {
+  assert.equal(kinds.includes("serverCheck" as never), false);
+  for (const permission of ["none", "read", "write"] as const) assert.equal(agentAllows({kind: "serverCheck"} as unknown as GitAction, permission), false, permission);
+});

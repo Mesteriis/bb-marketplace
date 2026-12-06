@@ -3,6 +3,7 @@ import { dirname, join, sep } from "node:path";
 import { clonePath } from "../../core/catalog/catalog.ts";
 import { projectsFolder } from "./catalog-host.ts";
 import { gitRunner } from "./git-process.ts";
+import { assertAccountHost, type AccountRef } from "./account-host.ts";
 import { assertWorktree, exchangeHttps, httpsOrigin, worktreeIdentity } from "./local-git.ts";
 
 const fail = (code: string): never => { throw new Error(code); };
@@ -57,23 +58,24 @@ export async function scaffoldCreate(projectsRoot: string, category: string, nam
   }
 }
 
-type Exchange = (path: string, clone: string, username: string, action: {kind: "push"; expected: string; branch: string}, signal?: AbortSignal) => Promise<unknown>;
+type Exchange = (path: string, clone: string, account: AccountRef, action: {kind: "push"; expected: string; branch: string}, signal?: AbortSignal) => Promise<unknown>;
 
 /**
  * The first push of a project made from a scaffold to its new forge repository: origin is set to the plain clone
  * address (never with a credential in it; an origin already there must be that address), main is pushed over HTTPS
  * with the account's credential from the system helper, as fetch and push do, and main then follows origin/main.
  */
-export async function publishFirst(root: string, identity: string, clone: string, username: string, exchange: Exchange = exchangeHttps,
+export async function publishFirst(root: string, identity: string, clone: string, account: AccountRef, exchange: Exchange = exchangeHttps,
   signal?: AbortSignal) {
-  await assertWorktree(root, identity, signal);
   const url = new URL(clone);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) fail("INVALID_REMOTE");
+  await assertAccountHost(url.href, account.host);
+  await assertWorktree(root, identity, signal);
   await setOrigin(root, url.href, signal);
   const git = gitRunner(root, signal);
   if ((await git(["branch", "--show-current"])).text.trim() !== "main") fail("STALE_HEAD");
   const head = (await git(["rev-parse", "--verify", "HEAD^{commit}"])).text.trim();
-  await exchange(root, url.href, username, {kind: "push", expected: head, branch: "main"}, signal);
+  await exchange(root, url.href, account, {kind: "push", expected: head, branch: "main"}, signal);
   await git(["update-ref", "refs/remotes/origin/main", head]);
   await git(["config", "branch.main.remote", "origin"]);
   await git(["config", "branch.main.merge", "refs/heads/main"]);
@@ -104,12 +106,12 @@ async function setOrigin(root: string, url: string, signal?: AbortSignal) {
  * approve exits 0 whatever the helper did, so the entry is read back (`credential fill`, same Git and helper — the
  * helper reading its own entry asks nothing). origin is set first, so the copy can be linked even if this fails.
  */
-export async function saveCredential(root: string, identity: string, clone: string, username: string, secret: string,
+export async function saveCredential(root: string, identity: string, clone: string, account: AccountRef, secret: string,
   signal?: AbortSignal, platform: NodeJS.Platform = process.platform) {
   // A line break or NUL would add fields of its own to the helper's input.
   if (!secret || /[\r\n\0]/.test(secret)) fail("INVALID_INPUT");
-  const {url, config} = await httpsOrigin(clone, username, platform);
-  const fields = credentialFields(new URL(url), username);
+  const {url, config} = await httpsOrigin(clone, account, platform);
+  const fields = credentialFields(new URL(url), account.username);
   await assertWorktree(root, identity, signal);
   await setOrigin(root, url, signal);
   const git = gitRunner(root, signal, config);

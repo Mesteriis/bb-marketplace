@@ -13,6 +13,11 @@ export interface PullInbox {
    * the forge counts. Absent where the forge's tab already reads its whole list.
    */
   history?(state: "merged" | "closed"): Promise<{items: InboxPage["items"]; total: number}>;
+  /**
+   * The rows of the review, assigned, merged and closed tabs read as cheaply as the forge allows (no counts, no per-pull-request
+   * details), for the alerts. A tab that failed is missing. Absent where each tab's own `list` is already cheap.
+   */
+  people?(): Promise<Partial<Record<"review" | "assigned" | "merged" | "closed", Pr[]>>>;
   /** Null where the forge cannot be watched. */
   watch(ignore: Set<string>): Promise<{viewer: string; prs: Watched[]} | null>;
 }
