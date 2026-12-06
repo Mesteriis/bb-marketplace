@@ -11,7 +11,8 @@ const profile = z.strictObject({ targetId });
 const status = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("idle") }),
   selectedSnapshot.extend({ state: z.literal("running") }),
-  selectedSnapshot.extend({ state: z.literal("saved") }),
+  /** `notes` — what the copy left out (a broken row of the move log), safe text of Ledger's own. */
+  selectedSnapshot.extend({ state: z.literal("saved"), notes: z.array(z.string().max(500)).max(10).optional() }),
   selectedSnapshot.extend({
     state: z.literal("failed"), code: z.enum(["snapshot", "key", "size", "vault"]), retry: z.boolean(),
   }),

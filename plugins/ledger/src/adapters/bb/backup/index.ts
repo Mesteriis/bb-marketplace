@@ -34,7 +34,7 @@ export function createLedgerBackup({
   const { signal } = lifetime;
   let status: BackupStatus = { state: "idle" };
   let timer: ReturnType<typeof setInterval> | undefined;
-  let pending: { snapshotId: string; bytes: Buffer } | undefined;
+  let pending: { snapshotId: string; bytes: Buffer; notes?: string[] } | undefined;
   let busy: Promise<BackupStatus> | undefined;
 
   function clearPending() {
@@ -53,13 +53,15 @@ export function createLedgerBackup({
     let code: Extract<BackupStatus, { state: "failed" }>["code"] = "snapshot";
     let secret: Buffer | undefined;
     try {
-      pending ??= { snapshotId, bytes: capture(db, new Date().toISOString(), maxPackageBytes) };
+      const left: string[] = [];
+      pending ??= { snapshotId, bytes: capture(db, new Date().toISOString(), maxPackageBytes, note => left.push(note)), notes: left };
       code = "key";
       secret = await key();
       code = "vault";
       const commit = await vault.write(snapshotId, pending.bytes, secret, signal);
+      const notes = pending.notes ?? [];
       clearPending();
-      return status = { state: "saved", snapshotId, commit };
+      return status = { state: "saved", snapshotId, commit, ...notes.length ? { notes } : {} };
     } catch (error) {
       if (error instanceof SnapshotSizeError || (error instanceof BackupVaultError && error.code === "size")) code = "size";
       if (signal.aborted || code === "size" || (error instanceof BackupVaultError && error.code === "conflict")) clearPending();

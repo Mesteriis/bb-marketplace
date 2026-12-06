@@ -27,11 +27,14 @@ export function expenseMoves(db: ImportDatabase): ExpenseMove[] {
     .map(row => ({ from: String(row.from_key), to: String(row.to_key), at: String(row.at) }));
 }
 
-/** Backup check: every row names two different keys of the form `project\\0expense` and a time. */
+/** A row of the log that is sound: two different keys of the form `project\0expense` and a time. */
+export function soundExpenseMove(row: Record<string, unknown>) {
+  const from = String(row.from_key);
+  const to = String(row.to_key);
+  return from !== to && from.split("\u0000").length === 2 && to.split("\u0000").length === 2 && !Number.isNaN(Date.parse(String(row.at)));
+}
+
+/** Backup check (on restore): every row is sound — a copy holds only sound rows (`capture` leaves the others out). */
 export function verifyExpenseMoveRows(db: ImportDatabase) {
-  for (const row of db.prepare(`SELECT from_key, to_key, at FROM main.${expenseMovesTable}`).all()) {
-    const from = String(row.from_key);
-    const to = String(row.to_key);
-    requireIntegrity(from !== to && from.split("\u0000").length === 2 && to.split("\u0000").length === 2 && !Number.isNaN(Date.parse(String(row.at))));
-  }
+  for (const row of db.prepare(`SELECT from_key, to_key, at FROM main.${expenseMovesTable}`).all()) requireIntegrity(soundExpenseMove(row));
 }

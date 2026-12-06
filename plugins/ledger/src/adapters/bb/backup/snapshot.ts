@@ -24,7 +24,7 @@ import { closedYearsTables, verifyClosedYearRows } from "../irpf/closed-years.ts
 import { filedPeriodsTables, verifyFiledPeriodRows } from "../spain-tax/filed-periods.ts";
 import { journalFieldsTables, redactJournals } from "../registry/journal-privacy.ts";
 import { taxLinksTables, verifyTaxLinkRows } from "../taxes/links.ts";
-import { expenseMovesTables, verifyExpenseMoveRows } from "../spain-tax/expense-moves.ts";
+import { expenseMovesTable, expenseMovesTables, soundExpenseMove, verifyExpenseMoveRows } from "../spain-tax/expense-moves.ts";
 import { radarOpportunityTables, radarTables, radarWatchTables, verifyRadarRows } from "../radar/schema.ts";
 import { invoiceNumberingTables, invoicePartiesTables, invoiceTables, verifyInvoiceRows } from "../invoices/schema.ts";
 import { fixMissingParties } from "../invoices/parties.ts";
@@ -155,11 +155,16 @@ export class SnapshotSizeError extends Error {
   constructor() { super("Снимок Ledger превышает установленный размер."); }
 }
 
-export function capture(db: ImportDatabase, capturedAt: string, limit: number): Buffer {
+/**
+ * `report` — what the run should say: a broken row of the move log is left out of the copy instead of stopping it (review 3
+ * of the second queue, finding 4); the copy restores, holding only sound rows.
+ */
+export function capture(db: ImportDatabase, capturedAt: string, limit: number, report: (note: string) => void = () => {}): Buffer {
   return registryTransaction(db, () => {
     const layout = schema(db);
     const chunks: Buffer[] = [];
     let total = 0;
+    let broken = 0;
     function append(value: string) {
       total += Buffer.byteLength(value);
       if (total > limit) throw new SnapshotSizeError();
@@ -180,6 +185,12 @@ export function capture(db: ImportDatabase, capturedAt: string, limit: number): 
         const key = String(entry.backup_rowid);
         const row = read.get(key);
         if (!row) throw new Error("Строка Ledger недоступна внутри снимка.");
+        if (table === expenseMovesTable && !soundExpenseMove(row as Record<string, unknown>)) {
+          broken++;
+          if (key === "9223372036854775807") break;
+          cursor = String(BigInt(key) + 1n);
+          continue;
+        }
         const values = columns.map(column => {
           const value = row[column];
           return cell.parse(value instanceof Uint8Array ? { base64: Buffer.from(value).toString("base64") } : value);
@@ -192,12 +203,13 @@ export function capture(db: ImportDatabase, capturedAt: string, limit: number): 
       append("]");
     }
     append("}}");
-    verify(db);
+    verify(db, { brokenMovesAllowed: true });
+    if (broken) report(`Журнал переносов расходов: испорченных строк ${broken} — в копию не вошли, сверьте журнал.`);
     return Buffer.concat(chunks, total);
   });
 }
 
-function verify(db: ImportDatabase) {
+function verify(db: ImportDatabase, { brokenMovesAllowed = false } = {}) {
   for (const table of tables) {
     if (db.prepare(`PRAGMA main.foreign_key_check(${table})`).get()) {
       throw new Error("Нарушена целостность ссылок снимка Ledger.");
@@ -219,7 +231,7 @@ function verify(db: ImportDatabase) {
   verifyClosedYearRows(db);
   verifyFiledPeriodRows(db);
   verifyTaxLinkRows(db);
-  verifyExpenseMoveRows(db);
+  if (!brokenMovesAllowed) verifyExpenseMoveRows(db);
   verifyRadarRows(db);
   verifyInvoiceRows(db);
   verifySettlementRows(db);
