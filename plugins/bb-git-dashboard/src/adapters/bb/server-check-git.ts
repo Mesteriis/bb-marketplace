@@ -1,0 +1,68 @@
+// The Git half of the background server check, on the machine that holds the copy. It asks the server which commits its
+// branches are at and compares the copy's branch with the answer; it writes nothing to the copy.
+//
+// The process that carries the account's credential never sees the copy: the address is read from the copy's config as
+// text, checked, and `git ls-remote` runs in a new empty folder, with no repository, no system or global config and the
+// protocol and credential settings the plugin's other network commands use. So no key of the copy's config (`http.<url>.*`,
+// `remote.<name>.*`, `url.<x>.insteadOf`, a proxy, `core.sshCommand`, an `include`) can take part.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { backgroundRemote } from "../../core/server-check.ts";
+import { gitRunner, type Transport } from "./git-process.ts";
+
+const refuse = (code: string): never => { throw new Error(code); };
+const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+/** The most branches one answer carries; a branch past it reads as absent on the server (silence). */
+const MAX_HEADS = 5000;
+
+export type ServerCheckInput = {
+  /** The copy as given; `validate` checks it (the safe-config check) and returns Git's own root. */
+  validate(): Promise<string>;
+  hosts: string[];
+  /** Each account's server and the username its credential is kept under (an https address uses the one for its host). */
+  https: {host: string; username: string}[];
+  /** False when a copy of the same repository was already asked this cycle: only the local half is read. */
+  network: boolean;
+  signal?: AbortSignal;
+  /** For tests only: the host never passes it, so no client or agent can. The address the server is asked at instead, over a local path. */
+  test?: {address?: string};
+};
+export type ServerCheckOutput = {branch: string | null; localSha: string | null; heads: Record<string, string> | null};
+
+/** `git ls-remote --heads` of `url`, run in an empty folder of its own; returns the branches by name. */
+export async function lsRemoteHeads(url: string, transport: Transport | undefined, signal?: AbortSignal): Promise<Record<string, string>> {
+  const folder = await mkdtemp(join(tmpdir(), "server-check-"));
+  try {
+    const run = gitRunner(folder, signal, transport);
+    const {text} = await run(["ls-remote", "--heads", "--", url], {timeout: 60_000, limit: 4 * 1024 * 1024, ceiling: dirname(folder)});
+    const heads: Record<string, string> = {};
+    for (const line of text.split("\n")) {
+      const [sha, ref] = line.split("\t");
+      if (sha && ref?.startsWith("refs/heads/") && SHA.test(sha) && Object.keys(heads).length < MAX_HEADS) heads[ref.slice("refs/heads/".length)] = sha;
+    }
+    return heads;
+  } finally { await rm(folder, {recursive: true, force: true}); }
+}
+
+export async function serverCheck(input: ServerCheckInput): Promise<ServerCheckOutput> {
+  const {signal} = input;
+  const project = await input.validate();
+  const git = gitRunner(project, signal);
+  // Local half, read only: the branch and the commit its remote-tracking branch is at (no network, no credential).
+  const branch = (await git(["symbolic-ref", "--quiet", "--short", "HEAD"], {codes: [0, 1]})).text.trim() || null;
+  const tracked = branch === null ? "" : (await git(["rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + branch], {codes: [0, 1]})).text.trim();
+  const localSha = SHA.test(tracked) ? tracked : null;
+  // The address, as text: exactly one value, an https, ssh or scp address on a host an account is for.
+  const urls = (await git(["config", "--local", "--no-includes", "--get-all", "remote.origin.url"], {codes: [0, 1]})).text.split("\n").filter(Boolean);
+  if (urls.length === 0) refuse("NO_ORIGIN");
+  const url = urls.length === 1 ? urls[0]! : refuse("UNSUITABLE_REMOTE");
+  const remote = backgroundRemote(url, input.hosts) ?? refuse("UNSUITABLE_REMOTE");
+  if (!input.network) return {branch, localSha, heads: null};
+  const account = remote.transport === "https" ? input.https.find(entry => entry.host === remote.host) : undefined;
+  const transport: Transport = remote.transport === "ssh" ? {ssh: true}
+    : account ? {username: account.username, helper: "osxkeychain"} : refuse("ACCOUNT_TRANSPORT_REQUIRED");
+  if ("helper" in transport && process.platform !== "darwin") refuse("CREDENTIAL_HELPER_UNAVAILABLE");
+  const address = input.test?.address;
+  return {branch, localSha, heads: await lsRemoteHeads(address ?? url, address ? undefined : transport, signal)};
+}

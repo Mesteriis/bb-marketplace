@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { autoFetchCopy } from "../src/adapters/bb/auto-fetch-git.ts";
+import { serverCheck } from "../src/adapters/bb/server-check-git.ts";
 import { catalogGit } from "../src/adapters/bb/catalog-host.ts";
 import { exchangeHttps, validateWorktree } from "../src/adapters/bb/local-git.ts";
 
@@ -44,10 +44,9 @@ test("precondition: git itself, given the address, takes the remote named like i
 test("a copy with a remote named like an address is refused by every path that reaches the network, and the listener gets no connection", async () => {
   const code = "UNSUPPORTED_REPOSITORY_CONFIG";
   assert.equal(await rejects(validateWorktree(app())), code);
-  assert.equal(await rejects(autoFetchCopy({folder: join(base, "projects"), root: app(), validate: () => validateWorktree(app()), https: {username: "u"}, hosts: ["git.example.invalid"]})), code);
+  assert.equal(await rejects(serverCheck({validate: () => validateWorktree(app()), https: [{host: "git.example.invalid", username: "u"}], hosts: ["git.example.invalid"], network: true})), code);
   assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "fetch", {username: "u"})), code);
   assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "pull", {username: "u"})), code);
-  assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "autoFetch", {username: "u"}, undefined, ["git.example.invalid"])), code);
   const head = git(app(), "rev-parse", "HEAD").trim();
   assert.equal(await rejects(exchangeHttps(app(), ORIGIN, "u", {kind: "fetch"})), code);
   assert.equal(await rejects(exchangeHttps(app(), ORIGIN, "u", {kind: "push", expected: head, branch: "main"})), code);

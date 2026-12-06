@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { autoFetchMinutes } from "../fetch-watch.ts";
+import { serverCheckMinutes } from "../server-check.ts";
 import { RUN_PERMISSION_MODES } from "../code-review/runs.ts";
 
 /**
@@ -15,7 +15,7 @@ export const mainSettings = z.object({
   inboxNotifyPeople: z.boolean(),
   aiPermissionMode: z.enum(RUN_PERMISSION_MODES),
   ciTemplatesFolder: z.string().trim().max(1000),
-  autoFetchEnabled: z.boolean(),
-  autoFetchMinutes: autoFetchMinutes,
+  serverCheckEnabled: z.boolean(),
+  serverCheckMinutes: serverCheckMinutes,
 }).partial().strict().refine(values => Object.keys(values).length > 0);
 export type MainSettings = z.infer<typeof mainSettings>;

@@ -56,30 +56,22 @@ test("only GenUI can read a thread diff through threadChanges", async () => {
   }
 });
 
-test("an agent, a plugin or the CLI cannot turn the background fetch on or change its interval, nor read its status; no agent tool touches it", async () => {
+test("an agent, a plugin or the CLI cannot turn the background server check on or change its interval, nor read its status; no agent tool touches it", async () => {
   const {handlers, touched, tools, services} = server();
   for (const kind of ["agent", "plugin", "cli"]) {
-    for (const change of [{autoFetchEnabled: true}, {autoFetchMinutes: 5}, {autoFetchEnabled: false, autoFetchMinutes: 240}]) {
+    for (const change of [{serverCheckEnabled: true}, {serverCheckMinutes: 5}, {serverCheckEnabled: false, serverCheckMinutes: 240}]) {
       touched.length = 0;
       const write = await handlers.settingsSet!(change, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
       assert.deepEqual([write.ok, write.code], [false, "ACCESS_DENIED"], kind + JSON.stringify(change));
       assert.deepEqual(touched.filter(path => /storage|settings|hosts|sdk|fetch/.test(path)), [], kind);
     }
-    const status = await handlers.autoFetchStatus!({}, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
-    assert.deepEqual([status.ok, status.code], [false, "ACCESS_DENIED"], kind);
-  }
-  assert.ok(services.includes("fetch-watch"));
-  assert.deepEqual(tools.filter(name => /setting|fetch_?watch|auto_?fetch/i.test(name)), []);
-});
-
-test("only the app can return a copy to the background fetch or read the list of skipped copies", async () => {
-  const {handlers, touched} = server();
-  for (const kind of ["agent", "plugin", "cli"]) {
     touched.length = 0;
-    const release = await handlers.autoFetchRelease!({copyId: "x"}, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
-    const all = await handlers.autoFetchRelease!({}, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
-    const status = await handlers.autoFetchStatus!({}, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
-    assert.deepEqual([release.ok, release.code, all.ok, all.code, status.ok, status.code], [false, "ACCESS_DENIED", false, "ACCESS_DENIED", false, "ACCESS_DENIED"], kind);
+    const status = await handlers.serverCheckStatus!({}, {experimental_caller: {kind}}) as {ok: boolean; code?: string};
+    assert.deepEqual([status.ok, status.code], [false, "ACCESS_DENIED"], kind);
     assert.deepEqual(touched.filter(path => /storage|hosts|sdk/.test(path)), [], kind);
   }
+  assert.ok(services.includes("server-check-watch"));
+  assert.equal(services.includes("fetch-watch"), false);
+  assert.equal(typeof handlers.autoFetchRelease, "undefined");
+  assert.deepEqual(tools.filter(name => /setting|server_?check|auto_?fetch|fetch_?watch/i.test(name)), []);
 });

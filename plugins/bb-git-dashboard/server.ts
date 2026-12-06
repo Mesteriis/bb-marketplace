@@ -24,7 +24,7 @@ import { interfaceHandlers } from "./src/adapters/bb/interface-rpc.ts";
 import { codeReviewHandlers } from "./src/adapters/bb/code-review-rpc.ts";
 import { codeReviewRunTools, codeReviewTools, namesRun, registerCodeReviewTools } from "./src/adapters/bb/code-review-tools.ts";
 import { inboxHandlers } from "./src/adapters/bb/inbox-rpc.ts";
-import { fetchWatchHandlers } from "./src/adapters/bb/fetch-watch-rpc.ts";
+import { serverCheckHandlers } from "./src/adapters/bb/server-check-rpc.ts";
 import type { Language } from "./src/core/i18n/language.ts";
 import { setupForNewWorktree, setupHandlers, withSetup, worktreeSetupService } from "./src/adapters/bb/worktree-setup-service.ts";
 import { settingsHandlers, settingsRegistry } from "./src/adapters/bb/settings-rpc.ts";
@@ -235,7 +235,7 @@ export default function plugin(bb: BbPluginApi) {
     ...codeReview.handlers,
     ...historyHandlers(bb, linkedCopy),
     ...interfaceHandlers(bb, settingsWriters, interfaceLanguage),
-    ...fetchWatchHandlers(bb, {
+    ...serverCheckHandlers(bb, {
       copies: async () => Promise.all((await Promise.all((await kv.list("copy/")).map(key => kv.get<Copy>(key)))).filter(copy => copy !== undefined).map(enrich)),
       accounts: remote.accountList, rules: async () => ({root: (await catalog.rules()).root}),
       language: async () => interfaceLanguage.language ? interfaceLanguage.language() : "en",

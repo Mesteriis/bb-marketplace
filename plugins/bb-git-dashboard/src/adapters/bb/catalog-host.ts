@@ -5,7 +5,8 @@ import { parseConfigRemotes, type LocalProject } from "../../core/catalog/catalo
 import { maxDepth } from "../../core/catalog/project-scan.ts";
 import { parseRemote } from "../../core/forge/remote-url.ts";
 import type { GitResult } from "../../core/git.ts";
-import { autoFetchCopy, fetchByUrl } from "./auto-fetch-git.ts";
+import { fetchByUrl } from "./fetch-git.ts";
+import { serverCheck, type ServerCheckOutput } from "./server-check-git.ts";
 import type { Transport } from "./git-process.ts";
 import { localGit, originUrl, validateWorktree } from "./local-git.ts";
 import { walkProjects } from "./project-walk.ts";
@@ -51,20 +52,13 @@ async function inside(projectsRoot: string, root: string, signal?: AbortSignal) 
   return validateWorktree(real, signal);
 }
 
-export type CatalogGitAction = "status" | "fetch" | "pull" | "autoFetch";
-
-export { indexBusy } from "./auto-fetch-git.ts";
+export type CatalogGitAction = "status" | "fetch" | "pull";
 
 /**
  * Status, fetch or pull (fast-forward only) of one project of the catalog. Fetch reaches the origin over SSH with the
  * user's keys in batch mode, or over HTTPS with the account `https` names (its username and credential helper).
  */
-export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: {username: string} | null, signal?: AbortSignal, hosts: string[] = []): Promise<GitResult> {
-  if (action === "autoFetch") {
-    const folder = await projectsFolder(projectsRoot);
-    const project = await autoFetchCopy({folder, root, validate: () => inside(projectsRoot, root, signal), https, hosts, signal});
-    return localGit(project, {kind: "status"}, signal);
-  }
+export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: {username: string} | null, signal?: AbortSignal): Promise<GitResult> {
   const project = await inside(projectsRoot, root, signal);
   if (action === "status") return localGit(project, {kind: "status"}, signal);
   const origin = await originUrl(project, signal);
@@ -82,4 +76,9 @@ export async function catalogGit(projectsRoot: string, root: string, action: Cat
     return state;
   }
   return localGit(project, {kind: "status"}, signal);
+}
+
+/** The background server check of one project of the catalog: what its server has, against what the copy knows. Writes nothing. */
+export function catalogServerCheck(projectsRoot: string, root: string, hosts: string[], https: {host: string; username: string}[], network: boolean, signal?: AbortSignal): Promise<ServerCheckOutput> {
+  return serverCheck({validate: () => inside(projectsRoot, root, signal), hosts, https, network, signal});
 }

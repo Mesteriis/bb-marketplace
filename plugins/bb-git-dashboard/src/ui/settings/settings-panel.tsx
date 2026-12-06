@@ -6,7 +6,7 @@ import "./settings.css";
 
 export type SettingValues = {projectsRoot: string; uiLanguage: LanguageSetting; overviewView: "list" | "board"; inboxNotifyCi: boolean;
   inboxNotifyComments: boolean; inboxNotifyPeople: boolean; aiPermissionMode: "auto" | "accept-edits"; ciTemplatesFolder: string;
-  autoFetchEnabled: boolean; autoFetchMinutes: number};
+  serverCheckEnabled: boolean; serverCheckMinutes: number};
 
 function Row({title, note, children, id}: {title: string; note: string; children: ReactNode; id: string}) {
   return <div className="git-set-row">
@@ -48,8 +48,8 @@ function MinutesField({value, labelledBy, busy, onSave, t}: {value: number; labe
  * AI review and CI templates. Each change is written at once; the rest of the settings stay in BB's list below.
  */
 export type SkippedRow = {copyId: string; text: string};
-export function SettingsPanel({values, onSet, onTest, fetchStatus = "", skipped = [], onRelease}: {values: SettingValues | null;
-  onSet(change: MainSettings): Promise<string | null>; onTest(): Promise<string>; fetchStatus?: string; skipped?: SkippedRow[]; onRelease?(copyId: string): void}) {
+export function SettingsPanel({values, onSet, onTest, checkStatus = "", skipped = [] }: {values: SettingValues | null;
+  onSet(change: MainSettings): Promise<string | null>; onTest(): Promise<string>; checkStatus?: string; skipped?: SkippedRow[]}) {
   const t = useT();
   const {choose} = useLanguage();
   const [busy, setBusy] = useState(false);
@@ -92,14 +92,14 @@ export function SettingsPanel({values, onSet, onTest, fetchStatus = "", skipped 
         }}>{t("st.test-send")}</button></Row>
       {test.result && <p className="git-set-result" role="status">{test.result}</p>}
     </section>
-    <section aria-labelledby="git-set-fetch"><h3 id="git-set-fetch">{t("st.fetch")}</h3>
-      <Row id="git-set-fetch-on" title={t("st.fetch-on")} note={t("st.fetch-on-note")}>
-        <Switch on={values.autoFetchEnabled} label="git-set-fetch-on" busy={busy} onChange={autoFetchEnabled => set({autoFetchEnabled})}/></Row>
-      <Row id="git-set-fetch-every" title={t("st.fetch-every")} note={t("st.fetch-every-note")}>
-        <MinutesField value={values.autoFetchMinutes} labelledBy="git-set-fetch-every" busy={busy} t={t} onSave={autoFetchMinutes => set({autoFetchMinutes})}/></Row>
-      {fetchStatus && <p className="git-set-result" role="status">{fetchStatus}</p>}
-      {skipped.length > 0 && <div className="git-set-result" role="status"><strong>{t("fw.skipped")}</strong>
-        <ul>{skipped.map(row => <li key={row.copyId}>{row.text}{onRelease && <> <button type="button" className="g-btn ghost sm" onClick={() => onRelease(row.copyId)}>{t("fw.release")}</button></>}</li>)}</ul></div>}
+    <section aria-labelledby="git-set-check"><h3 id="git-set-check">{t("st.check")}</h3>
+      <Row id="git-set-check-on" title={t("st.check-on")} note={t("st.check-on-note")}>
+        <Switch on={values.serverCheckEnabled} label="git-set-check-on" busy={busy} onChange={serverCheckEnabled => set({serverCheckEnabled})}/></Row>
+      <Row id="git-set-check-every" title={t("st.check-every")} note={t("st.check-every-note")}>
+        <MinutesField value={values.serverCheckMinutes} labelledBy="git-set-check-every" busy={busy} t={t} onSave={serverCheckMinutes => set({serverCheckMinutes})}/></Row>
+      {checkStatus && <p className="git-set-result" role="status">{checkStatus}</p>}
+      {skipped.length > 0 && <div className="git-set-result" role="status"><strong>{t("sc.skipped")}</strong>
+        <ul>{skipped.map(row => <li key={row.copyId}>{row.text}</li>)}</ul></div>}
     </section>
     <section aria-labelledby="git-set-ai"><h3 id="git-set-ai">{t("cr.ai")}</h3>
       <Row id="git-set-approve" title={t("st.approve")} note={t("st.approve-note")}>

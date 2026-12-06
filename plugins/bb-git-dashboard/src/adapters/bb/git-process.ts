@@ -12,7 +12,9 @@ export type GitRun = (args: string[], options?: {input?: string; index?: string;
   /** Git's own pathspec magic (`:/` inside `git stash`'s clean step) needs this off; only for a command that takes no path from the caller. */
   magicPathspecs?: boolean;
   /** How long the command may run, 25 s unless it replays commits (a merge or rebase of a large branch). */
-  timeout?: number}) => Promise<{text: string; code: number; truncated?: boolean}>;
+  timeout?: number;
+  /** A folder Git may not search above for a repository (a command run in a new empty folder must not find one). */
+  ceiling?: string}) => Promise<{text: string; code: number; truncated?: boolean}>;
 
 /**
  * How a command may reach a remote: HTTPS with one account's credential helper, or SSH with the user's own keys and
@@ -26,7 +28,7 @@ export function gitRunner(root: string, signal?: AbortSignal, transport?: Transp
       PATH: process.env.PATH, HOME: process.env.HOME, SystemRoot: process.env.SystemRoot,
       LC_ALL: "C", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: options.magicPathspecs ? undefined : "1",
-      GIT_NO_REPLACE_OBJECTS: "1", GIT_INDEX_FILE: options.index,
+      GIT_NO_REPLACE_OBJECTS: "1", GIT_INDEX_FILE: options.index, GIT_CEILING_DIRECTORIES: options.ceiling,
       GIT_AUTHOR_NAME:options.author?.name, GIT_AUTHOR_DATE: options.authorDate, GIT_AUTHOR_EMAIL:options.author?.email,
       GIT_COMMITTER_NAME:(options.committer ?? options.author)?.name, GIT_COMMITTER_EMAIL:(options.committer ?? options.author)?.email,
       // No command ever waits for an editor: merge and rebase take their prepared messages and plans as they are.

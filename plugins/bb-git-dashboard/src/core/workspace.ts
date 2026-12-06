@@ -60,7 +60,7 @@ const next: Record<string, string> = {
   CONFLICT_MARKERS: "Answer every conflict: the text still has conflict markers.",
   NO_SEQUENCE: "No merge, rebase or cherry-pick is in progress. Refresh the working copy.",
   UNMERGED_PATH: "Resolve every conflicted file before continuing.",
-  INDEX_BUSY: "Another Git command is working on this copy; it is tried again next cycle.",
+  UNSUITABLE_REMOTE: "Its origin must be an https or ssh address of a server you have an account for.",
   OUTSIDE_PROJECTS: "Only projects inside the projects folder can be fetched or pulled from the catalog.",
   NO_ACCOUNT: "Connect an account for this repository's server to fetch it over HTTPS, or use an SSH remote.",
   IGNORED_IN_THE_WAY: "Ignored or untracked files (or others of the same name) are where Git would write: move them out of the way, then try again.",

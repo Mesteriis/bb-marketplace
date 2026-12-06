@@ -26,7 +26,7 @@ import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { catalogGit, catalogLocal } from "./src/adapters/bb/catalog-host.ts";
+import { catalogGit, catalogLocal, catalogServerCheck } from "./src/adapters/bb/catalog-host.ts";
 import { ciStack, ciTemplateFolder } from "./src/adapters/bb/ci-template-host.ts";
 import { readScaffoldTree } from "./src/adapters/bb/scaffold-tree.ts";
 import { publishFirst, saveCredential, scaffoldCreate } from "./src/adapters/bb/scaffold-host.ts";
@@ -172,8 +172,12 @@ export default experimental_defineHostEntry({
       try { return {ok:true as const, ...await catalogLocal(root, exclude, signal)}; }
       catch (error) { return failureFor(error,"INVALID_PATH"); }
     },
-    async catalogGit({projectsRoot, root, action, https, hosts}, {signal}) {
-      try { return {ok:true as const, value:await catalogGit(projectsRoot, root, action, https, signal, hosts)}; }
+    async catalogGit({projectsRoot, root, action, https}, {signal}) {
+      try { return {ok:true as const, value:await catalogGit(projectsRoot, root, action, https, signal)}; }
+      catch (error) { return failureFor(error,"GIT_RESULT_UNKNOWN"); }
+    },
+    async serverCheck({projectsRoot, root, hosts, https, network}, {signal}) {
+      try { return {ok:true as const, ...await catalogServerCheck(projectsRoot, root, hosts, https, network, signal)}; }
       catch (error) { return failureFor(error,"GIT_RESULT_UNKNOWN"); }
     },
     async scanProjects({root, exclude}, {signal}) {
