@@ -92,3 +92,43 @@ describe("usage", () => {
     expect(await runTaskboardCli(["submit", "x"], deps)).toEqual({ exitCode: 2, stdout: "", stderr: "Unknown command \"submit\".\n" + help.stdout });
   });
 });
+
+describe("one line per field", () => {
+  it("keeps a line break in a title from forging rows in list or lines in show", async () => {
+    const { deps, home } = setup();
+    const forged = createTask({ boardId: home.id, title: "Real\nfakeid\tDone\tForged row\tmore", description: "d" }, deps);
+    const list = (await runTaskboardCli(["list", "Home"], deps)).stdout.split("\n").filter((line) => line !== "");
+    expect(list).toHaveLength(2);
+    expect(list[1]).toBe(`${forged.id}\tTo do\tReal fakeid Done Forged row more`);
+    const show = (await runTaskboardCli(["show", forged.id], deps)).stdout.split("\n");
+    expect(show.filter((line) => line.startsWith("Status:"))).toEqual(["Status: To do"]);
+    expect(show).toContain("Title: Real fakeid Done Forged row more");
+  });
+
+  it("flattens line breaks in the board name, labels and key as well, but keeps the description's own lines", async () => {
+    const { deps, jira, local } = setup();
+    deps.store.saveTask({ ...jira, originKey: "WEB-1\nStatus: Done", labels: ["a\nb", "c\td"] });
+    const show = (await runTaskboardCli(["show", jira.id], deps)).stdout;
+    expect(show).toContain("Key: WEB-1 Status: Done\n");
+    expect(show).toContain("Labels: a b, c d\n");
+    expect((await runTaskboardCli(["show", local.id], deps)).stdout).toContain("Description:\nLine one\nLine two\n");
+  });
+
+  it("removes bidirectional and invisible Unicode controls that could reorder what the terminal shows", async () => {
+    const { deps, home } = setup();
+    const tricky = createTask({ boardId: home.id, title: "safe\u202Eevil\u2066x\u200Bz\uFEFF", description: "a\u202Db" }, deps);
+    const show = (await runTaskboardCli(["show", tricky.id], deps)).stdout;
+    expect(show).toContain("Title: safeevilxz\n");
+    expect(show).toContain("Description:\nab\n");
+  });
+
+  it("refuses to move a local task that sits on a Jira-connected board", async () => {
+    const { deps, work } = setup();
+    const odd = createTask({ boardId: work.id, title: "Local on Jira board" }, deps);
+    const out = await runTaskboardCli(["move", odd.id, "Done"], deps);
+    expect(out.exitCode).toBe(1);
+    expect(out.stderr).toBe("Agents change tasks on local boards only.\n");
+    expect(deps.store.getTask(odd.id)!.status).toBe(odd.status);
+  });
+});
+
