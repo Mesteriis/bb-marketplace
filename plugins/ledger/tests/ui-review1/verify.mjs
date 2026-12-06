@@ -206,6 +206,14 @@ test("налоги Испании: счёт, не вошедший в подан
   await fix.getByText("Было: 25.01.2027, 52,50 €. Станет: 25.01.2027, 60,00 €.".replace(/ €/gu, `${nb}€`), { exact: true }).waitFor();
   await fix.getByRole("button", { name: "Исправить запись", exact: true }).click();
   await screen.getByRole("region", { name: "Записанные исправления" }).getByRole("heading", { name: /^Rectificativa 303 № 1: подана 25\.01\.2027, результат 60,00\s€/u }).waitFor();
+  // The owner's word on its payment, then a correction to 0: the preview says the word goes with the obligation (review 8 of
+  // the K1 audit, 2).
+  const owner = await host.unlock();
+  await host.rpc("budget.taxLink", { token: owner, obligation: "303r:2026:4:1", mark: "paid_elsewhere" });
+  await fix.getByLabel("Результат (casilla 71), €", { exact: true }).fill("0");
+  await fix.getByRole("button", { name: "Показать исправление", exact: true }).click();
+  await fix.getByText("Слово владельца об оплате этой rectificativa («оплачено иначе») перестанет действовать: обязательства не будет.", { exact: true }).waitFor();
+  await fix.getByRole("button", { name: "Исправить запись", exact: true }).waitFor();
   assert.deepEqual(errors, []);
 });
 

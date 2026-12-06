@@ -41,3 +41,31 @@ test("проверка 7, 8: rectificativa с результатом 0 — об�
     });
   }
 });
+
+// Review 8 of the K1 audit, 2: correcting the result to 0 (or «a devolver») removes the obligation and with it the owner's word
+// on its payment; the preview says so before the correction, never silently.
+test("проверка 8, 2: списание привязано к rectificativa, исправление результата на 0 — предпросмотр предупреждает, что слово владельца перестанет действовать", async t => {
+  const { call } = await omittedSale(t, "ES");
+  const { id: account } = await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current",
+    currencies: ["EUR"], requisites: { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX" } });
+  const content = "id,date,amount,currency,description\nt1,2027-01-25,-60.00,EUR,Pago de impuestos · Nrc. 0000AAAA1111\n";
+  await call("accounts.applyImport", { id: account, format: "csv", content, confirmation: (await call("accounts.previewImport", { id: account, format: "csv", content })).token });
+  await call("budget.taxLink", { obligation: "303r:2026:4:1", debits: [{ account, id: "t1" }] });
+  const preview = await call("spainTax.previewAmendment", period);
+  await call("spainTax.recordAmendment", { ...period, filedOn: "2027-01-25", resultMinor: "7350", confirmation: preview.token });
+  const words = "Слово владельца об оплате этой rectificativa (выбранное списание) перестанет действовать: обязательства не будет. "
+    + "Списание снова свободно и может стать кандидатом других сроков — проверьте их после исправления.";
+  for (const resultMinor of ["0", "-1000"]) {
+    const plan = await call("spainTax.previewAmendmentFix", { ...period, n: 1, filedOn: "2027-01-24", resultMinor });
+    assert.equal(plan.warning, words, resultMinor);
+  }
+  assert.equal((await call("spainTax.previewAmendmentFix", { ...period, n: 1, filedOn: "2027-01-24", resultMinor: "6000" })).warning, null);
+  // «Оплачено иначе» is a word too.
+  await call("budget.taxUnlink", { obligation: "303r:2026:4:1" });
+  await call("budget.taxLink", { obligation: "303r:2026:4:1", mark: "paid_elsewhere" });
+  assert.equal((await call("spainTax.previewAmendmentFix", { ...period, n: 1, filedOn: "2027-01-24", resultMinor: "0" })).warning,
+    "Слово владельца об оплате этой rectificativa («оплачено иначе») перестанет действовать: обязательства не будет.");
+  // No word: nothing to warn of.
+  await call("budget.taxUnlink", { obligation: "303r:2026:4:1" });
+  assert.equal((await call("spainTax.previewAmendmentFix", { ...period, n: 1, filedOn: "2027-01-24", resultMinor: "0" })).warning, null);
+});

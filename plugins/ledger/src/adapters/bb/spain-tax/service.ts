@@ -33,6 +33,7 @@ import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
 import { openFiledPeriods } from "./filed-periods.ts";
+import { openTaxLinks } from "../taxes/links.ts";
 import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
 
 export class SpainTaxError extends Error {
@@ -514,8 +515,15 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const before = { filedOn: was.filedOn, resultMinor: was.resultMinor };
     const after = { filedOn: input.filedOn, resultMinor: input.resultMinor };
     const token = createHash("sha256").update(JSON.stringify(["amend-fix-v1", input.model, input.year, input.quarter, input.n, before, after])).digest("hex");
+    // A result of 0 or «a devolver» leaves no obligation (review 7, 8): the owner's word on its payment goes with it, said in
+    // the preview (review 8 of the K1 audit, 2).
+    const gone = input.model === "303" && after.resultMinor !== null && BigInt(after.resultMinor) <= 0n;
+    const word = gone ? openTaxLinks(db).all().find(row => row.obligation === `303r:${input.year}:${input.quarter}:${input.n}`) : undefined;
+    const what = !word ? null : "debits" in word ? "выбранное списание" : word.mark === "paid_elsewhere" ? "«оплачено иначе»" : "«не оплачено»";
+    const warning = what === null ? null : `Слово владельца об оплате этой rectificativa (${what}) перестанет действовать: обязательства не будет.`
+      + (word && "debits" in word ? " Списание снова свободно и может стать кандидатом других сроков — проверьте их после исправления." : "");
     return { model: input.model, year: input.year, quarter: input.quarter, n: input.n, before, after, token,
-      unchanged: before.filedOn === after.filedOn && before.resultMinor === after.resultMinor };
+      unchanged: before.filedOn === after.filedOn && before.resultMinor === after.resultMinor, warning };
   }
 
   /**

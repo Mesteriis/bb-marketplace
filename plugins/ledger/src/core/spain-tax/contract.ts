@@ -193,7 +193,9 @@ export const spainTaxRpcSchemas = {
   /** Records it filed (day, result of 303); the same token again changes nothing. */
   /** The correction of a recorded rectificativa's day and result (review 7): before, after and a token. */
   "spainTax.previewAmendmentFix": { input: amendmentFixInput, output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), n: z.int(),
-    before: amendmentValues, after: amendmentValues, token: z.hash("sha256"), unchanged: z.boolean() }) },
+    before: amendmentValues, after: amendmentValues, token: z.hash("sha256"), unchanged: z.boolean(),
+    /** What the correction undoes beside the figures (review 8: the owner's word on a payment of an obligation that goes). */
+    warning: z.string().nullable() }) },
   "spainTax.fixAmendment": { input: amendmentFixInput.extend({ confirmation: z.hash("sha256") }),
     output: z.strictObject({ model: filingModel, year: z.int(), quarter: z.int(), n: z.int(), changed: z.boolean() }) },
   "spainTax.recordAmendment": { input: amendmentPeriod.extend({ filedOn: z.iso.date(), resultMinor: signedMinor.nullable(), confirmation: z.hash("sha256") }),
