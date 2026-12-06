@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { reportToCsv, type TimeReport } from "../core/index.ts";
-import { localDay } from "./updates-panel.tsx";
+import { reportToCsv, reportToTsv, type TimeReport } from "../core/index.ts";
+import { localDay } from "./dates.ts";
 import { messageOf, type Notify, type TaskboardApi } from "./api.ts";
 
 export const PERIODS = ["this-week", "last-7-days", "this-month", "last-month"] as const;
@@ -28,34 +28,40 @@ export function hoursMinutes(seconds: number): string {
 export function TimeSummary({ api, notify, open, onOpenChange }: { api: TaskboardApi; notify: Notify; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [period, setPeriod] = useState<Period>("this-week");
   const [report, setReport] = useState<TimeReport | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const notifyRef = useRef(notify);
   useEffect(() => { notifyRef.current = notify; }, [notify]);
   useEffect(() => {
     if (!open || !api.getTimeReport) return;
     let live = true;
     const now = new Date();
-    api.getTimeReport({ ...periodFor(period, now), utcOffsetMinutes: -now.getTimezoneOffset() }).then((next) => { if (live) setReport(next); }, (error) => notifyRef.current("error", messageOf(error)));
+    setFailed(false);
+    api.getTimeReport({ ...periodFor(period, now), utcOffsetMinutes: -now.getTimezoneOffset() }).then((next) => { if (live) setReport(next); }, (error) => { if (live) { setFailed(true); notifyRef.current("error", messageOf(error)); } });
     return () => { live = false; };
-  }, [api, open, period]);
-  const copy = async () => {
-    if (report === null) return;
-    try { await navigator.clipboard.writeText(reportToCsv(report)); notifyRef.current("success", "CSV copied"); }
-    catch { notifyRef.current("error", "Could not copy the CSV"); }
+  }, [api, open, period, attempt]);
+  const copy = async (text: string, what: string) => {
+    try { await navigator.clipboard.writeText(text); notifyRef.current("success", what + " copied"); }
+    catch { notifyRef.current("error", "Could not copy the " + what); }
   };
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent>
       <DialogHeader><DialogTitle>Time summary</DialogTitle></DialogHeader>
       <div className="flex flex-col gap-3 text-sm">
-        <select aria-label="Period" className="h-8 rounded-md border border-input bg-transparent px-2 text-xs" value={period} onChange={(event) => { setReport(null); setPeriod(event.target.value as Period); }}>
+        <select aria-label="Period" className="h-8 rounded-md border border-input bg-transparent px-2 text-xs" value={period} onChange={(event) => { setReport(null); setFailed(false); setPeriod(event.target.value as Period); }}>
           {PERIODS.map((value) => <option key={value} value={value}>{PERIOD_TEXT[value]}</option>)}
         </select>
-        {report === null ? <p className="text-xs text-muted-foreground">Loading…</p> : report.rows.length === 0 ? <p className="text-xs text-muted-foreground">No time recorded in this period.</p> : <>
+        {failed ? <div className="flex items-center gap-2 text-xs"><p role="alert">Could not load the report.</p><Button size="sm" variant="outline" onClick={() => { setReport(null); setAttempt(attempt + 1); }}>Retry</Button></div> : report === null ? <p className="text-xs text-muted-foreground">Loading…</p> : report.rows.length === 0 ? <p className="text-xs text-muted-foreground">No time recorded in this period.</p> : <>
           <p aria-label="Total" className="font-medium">Total {hoursMinutes(report.totalSeconds)}</p>
           <table aria-label="By day" className="text-xs"><tbody>{report.byDay.map((row) => <tr key={row.day}><td>{row.day}</td><td className="text-right">{hoursMinutes(row.seconds)}</td></tr>)}</tbody></table>
           {report.byWeek.length > 1 && <table aria-label="By week" className="text-xs"><tbody>{report.byWeek.map((row) => <tr key={row.weekStart}><td>Week of {row.weekStart}</td><td className="text-right">{hoursMinutes(row.seconds)}</td></tr>)}</tbody></table>}
           <table aria-label="By project" className="text-xs"><tbody>{report.byProject.map((row) => <tr key={row.project}><td>{row.project}</td><td className="text-right">{hoursMinutes(row.seconds)}</td></tr>)}</tbody></table>
-          <p className="text-xs text-muted-foreground">Entries recorded through Taskboard, by the day the work started.</p>
-          <Button size="sm" variant="outline" onClick={() => void copy()}>Copy CSV</Button>
+          <p className="text-xs text-muted-foreground">Entries recorded through Taskboard, by the day the work started; days use your current UTC offset.</p>
+          {report.rowsTruncated && <p role="status" className="text-xs">Only the first 5000 entries are listed and copied; the totals cover all of them.</p>}
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => void copy(reportToTsv(report), "table")}>Copy for spreadsheet</Button>
+            <Button size="sm" variant="outline" onClick={() => void copy(reportToCsv(report), "CSV")}>Copy CSV</Button>
+          </div>
         </>}
       </div>
     </DialogContent>

@@ -11,6 +11,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const PERIOD_DAYS_MAX = 400;
 const OFFSET_MINUTES_MAX = 14 * 60;
 const DELETED = "(deleted task)";
+/** Rows listed in a report; totals always cover every entry. */
+export const REPORT_ROWS_MAX = 5000;
 
 export interface TaskInfo {
   key: string;
@@ -34,6 +36,8 @@ export interface TimeReport {
   byWeek: Array<{ weekStart: string; seconds: number }>;
   byProject: Array<{ project: string; seconds: number }>;
   rows: ReportRow[];
+  /** True when more entries matched than REPORT_ROWS_MAX: the totals are complete, the rows are the first ones. */
+  rowsTruncated: boolean;
 }
 
 function localDay(iso: string, utcOffsetMinutes: number): string | null {
@@ -65,7 +69,8 @@ export function buildTimeReport(input: { worklogs: readonly WorklogRecord[]; tas
     byDay: sum((row) => row.day, "day").sort((a, b) => a.day.localeCompare(b.day)),
     byWeek: sum((row) => weekStart(row.day), "weekStart").sort((a, b) => a.weekStart.localeCompare(b.weekStart)),
     byProject: sum((row) => row.project, "project").sort((a, b) => b.seconds - a.seconds || a.project.localeCompare(b.project)),
-    rows,
+    rows: rows.slice(0, REPORT_ROWS_MAX),
+    rowsTruncated: rows.length > REPORT_ROWS_MAX,
   };
 }
 
@@ -78,6 +83,16 @@ function csvField(value: string): string {
 export function reportToCsv(report: TimeReport): string {
   const lines = ["day,project,key,title,seconds,comment", ...report.rows.map((row) => [row.day, row.project, row.key, row.title, String(row.seconds), row.comment].map(csvField).join(","))];
   return lines.join("\r\n") + "\r\n";
+}
+
+/** A tab-separated table, the form a spreadsheet splits into columns when pasted. */
+export function reportToTsv(report: TimeReport): string {
+  const field = (value: string) => {
+    const flat = value.replace(/[\r\n\t]+/g, " ").trimStart();
+    return /^[=+\-@]/.test(flat) ? "'" + flat : flat;
+  };
+  const lines = ["day\tproject\tkey\ttitle\tseconds\tcomment", ...report.rows.map((row) => [row.day, row.project, row.key, row.title, String(row.seconds), row.comment].map(field).join("\t"))];
+  return lines.join("\n") + "\n";
 }
 
 export interface TimeReportDeps extends BoardDeps {

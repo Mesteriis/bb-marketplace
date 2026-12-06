@@ -18,6 +18,7 @@ const report: TimeReport = {
   byWeek: [{ weekStart: "2026-06-08", seconds: 13_200 }],
   byProject: [{ project: "API", seconds: 7800 }, { project: "WEB", seconds: 5400 }],
   rows: [{ day: "2026-06-08", project: "WEB", key: "WEB-12", title: "Fix login", seconds: 5400, comment: "x", remote: true }, { day: "2026-06-10", project: "API", key: "API-3", title: "Endpoint", seconds: 7800, comment: "", remote: false }],
+  rowsTruncated: false,
 };
 
 function api(overrides: Partial<TaskboardApi>): TaskboardApi {
@@ -75,12 +76,41 @@ describe("Time summary dialog", () => {
   });
 
   it("says when nothing was recorded, and the button is absent without the report API", async () => {
-    render(<TaskboardPage api={api({ getTimeReport: async () => ({ totalSeconds: 0, byDay: [], byWeek: [], byProject: [], rows: [] }) })} />);
+    render(<TaskboardPage api={api({ getTimeReport: async () => ({ totalSeconds: 0, byDay: [], byWeek: [], byProject: [], rows: [], rowsTruncated: false }) })} />);
     fireEvent.click(await screen.findByRole("button", { name: "Time" }));
     expect(await screen.findByText("No time recorded in this period.")).toBeTruthy();
     cleanup();
     render(<TaskboardPage api={api({})} />);
     await screen.findByRole("button", { name: "Connections" });
     expect(screen.queryByRole("button", { name: "Time" })).toBeNull();
+  });
+});
+
+describe("copy, errors and long reports", () => {
+  it("copies a tab-separated table for a spreadsheet", async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    render(<TaskboardPage api={api({ getTimeReport: async () => report })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Time" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy for spreadsheet" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0]![0]).toBe("day\tproject\tkey\ttitle\tseconds\tcomment\n2026-06-08\tWEB\tWEB-12\tFix login\t5400\tx\n2026-06-10\tAPI\tAPI-3\tEndpoint\t7800\t\n");
+  });
+
+  it("shows an error with Retry instead of loading forever, and Retry loads again", async () => {
+    const get = vi.fn<NonNullable<TaskboardApi["getTimeReport"]>>().mockRejectedValueOnce(new Error("host down")).mockResolvedValue(report);
+    render(<TaskboardPage api={api({ getTimeReport: get })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Time" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not load the report.");
+    expect(screen.queryByText("Loading…")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByLabelText("Total");
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("warns that only the first 5000 entries are listed when the report is truncated", async () => {
+    render(<TaskboardPage api={api({ getTimeReport: async () => ({ ...report, rowsTruncated: true }) })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Time" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Only the first 5000 entries are listed and copied; the totals cover all of them.");
   });
 });

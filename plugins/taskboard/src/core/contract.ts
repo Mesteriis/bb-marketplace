@@ -182,6 +182,7 @@ export const rpcSchemas = {
       byWeek: z.array(z.object({ weekStart: z.string(), seconds: z.number().int() }).strict()),
       byProject: z.array(z.object({ project: z.string(), seconds: z.number().int() }).strict()),
       rows: z.array(z.object({ day: z.string(), project: z.string(), key: z.string(), title: z.string(), seconds: z.number().int(), comment: z.string(), remote: z.boolean() }).strict()).max(5000),
+      rowsTruncated: z.boolean(),
     }).strict(),
   },
   feed_get: {

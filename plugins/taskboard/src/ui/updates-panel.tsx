@@ -2,17 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { FeedItem, FeedKind } from "../core/index.ts";
 import { messageOf, type Notify, type TaskboardApi } from "./api.ts";
+import { localDay } from "./dates.ts";
 
 const LABEL: Record<FeedKind, string> = { overdue: "Overdue", due_soon: "Due soon", new_assignment: "Newly assigned" };
 
 function when(item: FeedItem): string {
   return item.kind === "new_assignment" ? (item.atIso ?? "").slice(0, 10) : "due " + (item.dueDate ?? "");
-}
-
-/** The owner's own calendar day, YYYY-MM-DD. */
-export function localDay(date: Date): string {
-  const two = (value: number) => String(value).padStart(2, "0");
-  return date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate());
 }
 
 /**

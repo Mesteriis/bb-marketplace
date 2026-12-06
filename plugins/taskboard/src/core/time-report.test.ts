@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createBoard, createTask } from "./board.ts";
 import type { WorklogRecord } from "./lifecycle.ts";
-import { buildTimeReport, reportToCsv, timeReport, type TimeReportDeps } from "./time-report.ts";
+import { buildTimeReport, reportToCsv, reportToTsv, REPORT_ROWS_MAX, timeReport, type TimeReportDeps } from "./time-report.ts";
 import { createFakeClock, createFakeId, createFakeLifecycleStore, createFakeStore } from "./testing/fakes.ts";
 
 const log = (id: string, taskId: string, startedAtIso: string, durationSeconds: number, comment = ""): WorklogRecord => ({ id, taskId, runId: id, remote: false, remoteId: null, durationSeconds, comment, startedAtIso, createdAtIso: startedAtIso });
@@ -50,7 +50,7 @@ describe("buildTimeReport", () => {
   });
 
   it("is empty for an empty period", () => {
-    expect(buildTimeReport({ worklogs: [], taskInfo: info, fromDay: "2026-06-08", toDay: "2026-06-14", utcOffsetMinutes: 0 })).toEqual({ totalSeconds: 0, byDay: [], byWeek: [], byProject: [], rows: [] });
+    expect(buildTimeReport({ worklogs: [], taskInfo: info, fromDay: "2026-06-08", toDay: "2026-06-14", utcOffsetMinutes: 0 })).toEqual({ totalSeconds: 0, byDay: [], byWeek: [], byProject: [], rows: [], rowsTruncated: false });
   });
 });
 
@@ -98,3 +98,37 @@ describe("timeReport", () => {
     expect(() => timeReport({ from: "2026-06-01", to: "2026-06-30", utcOffsetMinutes: 9999 }, deps)).toThrowError(expect.objectContaining({ kind: "invalid" }));
   });
 });
+
+describe("a very long period", () => {
+  it("keeps the totals of every entry but lists at most REPORT_ROWS_MAX rows, and says so", () => {
+    expect(REPORT_ROWS_MAX).toBe(5000);
+    const many = Array.from({ length: REPORT_ROWS_MAX + 3 }, (_, i) => log("w" + i, "t-jira", new Date(Date.UTC(2026, 5, 8, 0, 0, i)).toISOString(), 10));
+    const report = buildTimeReport({ worklogs: many, taskInfo: info, fromDay: "2026-06-08", toDay: "2026-06-08", utcOffsetMinutes: 0 });
+    expect(report.rows).toHaveLength(5000);
+    expect(report.rowsTruncated).toBe(true);
+    expect(report.totalSeconds).toBe(50_030);
+    expect(report.byDay).toEqual([{ day: "2026-06-08", seconds: 50_030 }]);
+    expect(report.byProject).toEqual([{ project: "WEB", seconds: 50_030 }]);
+  });
+
+  it("does not flag a report that fits", () => {
+    const report = buildTimeReport({ worklogs: [log("1", "t-jira", "2026-06-08T09:00:00.000Z", 60)], taskInfo: info, fromDay: "2026-06-08", toDay: "2026-06-08", utcOffsetMinutes: 0 });
+    expect(report.rowsTruncated).toBe(false);
+  });
+});
+
+describe("reportToTsv", () => {
+  it("separates fields with tabs for pasting into a spreadsheet, flattening tabs and line breaks inside a field", () => {
+    const report = buildTimeReport({ worklogs: [log("1", "t-jira", "2026-06-08T09:00:00.000Z", 3600, "a\tb\nc\r\nd")], taskInfo: info, fromDay: "2026-06-08", toDay: "2026-06-08", utcOffsetMinutes: 0 });
+    expect(reportToTsv(report)).toBe("day\tproject\tkey\ttitle\tseconds\tcomment\n2026-06-08\tWEB\tWEB-12\tFix login\t3600\ta b c d\n");
+  });
+
+  it("defuses formulas, including after a tab or carriage return", () => {
+    const evil = { ...info("t-jira")!, title: "=SUM(A1)" };
+    const report = buildTimeReport({ worklogs: [log("1", "t-jira", "2026-06-08T09:00:00.000Z", 60, "\t=1+1"), log("2", "t-jira", "2026-06-08T10:00:00.000Z", 60, "\r@x")], taskInfo: () => evil, fromDay: "2026-06-08", toDay: "2026-06-08", utcOffsetMinutes: 0 });
+    const lines = reportToTsv(report).split("\n");
+    expect(lines[1]).toBe("2026-06-08\tWEB\tWEB-12\t'=SUM(A1)\t60\t'=1+1");
+    expect(lines[2]).toBe("2026-06-08\tWEB\tWEB-12\t'=SUM(A1)\t60\t'@x");
+  });
+});
+

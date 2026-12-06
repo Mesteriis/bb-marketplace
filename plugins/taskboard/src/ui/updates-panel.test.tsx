@@ -5,7 +5,8 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { FeedItem } from "../core/index.ts";
 import type { TaskboardApi } from "./api.ts";
 import { TaskboardPage } from "./taskboard-page.tsx";
-import { localDay, UpdatesPanel } from "./updates-panel.tsx";
+import { localDay } from "./dates.ts";
+import { UpdatesPanel } from "./updates-panel.tsx";
 import { noNotify } from "./api.ts";
 
 beforeAll(() => installTestPluginRuntime());
