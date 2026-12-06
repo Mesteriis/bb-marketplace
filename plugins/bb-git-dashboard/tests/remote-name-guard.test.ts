@@ -45,12 +45,12 @@ test("a copy with a remote named like an address is refused by every path that r
   const code = "UNSUPPORTED_REPOSITORY_CONFIG";
   assert.equal(await rejects(validateWorktree(app())), code);
   assert.equal(await rejects(serverCheck({validate: () => validateWorktree(app()), https: [{host: "git.example.invalid", username: "u"}], hosts: ["git.example.invalid"], network: true})), code);
-  assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "fetch", {username: "u"})), code);
-  assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "pull", {username: "u"})), code);
+  assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "fetch", {username: "u", host: "git.example.invalid"})), code);
+  assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "pull", {username: "u", host: "git.example.invalid"})), code);
   const head = git(app(), "rev-parse", "HEAD").trim();
-  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, "u", {kind: "fetch"})), code);
-  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, "u", {kind: "push", expected: head, branch: "main"})), code);
-  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, "u", {kind: "pushTag", name: "v1", expected: head})), code);
+  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, {username: "u", host: "git.example.invalid"}, {kind: "fetch"})), code);
+  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, {username: "u", host: "git.example.invalid"}, {kind: "push", expected: head, branch: "main"})), code);
+  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, {username: "u", host: "git.example.invalid"}, {kind: "pushTag", name: "v1", expected: head})), code);
   await settle();
   assert.equal(connections, 0);
 });

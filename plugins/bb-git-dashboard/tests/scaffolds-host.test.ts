@@ -72,19 +72,19 @@ test("the host too refuses a .git path of any case at any depth, and a project i
 test("the first push adds origin as the plain clone address, refuses another origin, and never writes a credential", async () => {
   const made = await scaffoldCreate(join(base, "projects"), "Personal", "pushed", files, author, "Initial");
   const root = made.root;
-  await assert.rejects(publishFirst(root, made.identity, "https://git.example.org/octo/pushed.git", "octo", async () => { throw new Error("PUSH_FAILED"); }),
+  await assert.rejects(publishFirst(root, made.identity, "https://git.example.org/octo/pushed.git", {username: "octo", host: "git.example.org"}, async () => { throw new Error("PUSH_FAILED"); }),
     {message: "PUSH_FAILED"});
   assert.equal(git(root, "remote", "get-url", "origin").trim(), "https://git.example.org/octo/pushed.git");
   // Again with the same origin is fine; the push is what decides.
   const head = git(root, "rev-parse", "HEAD").trim();
   const pushed: unknown[] = [];
-  await publishFirst(root, made.identity, "https://git.example.org/octo/pushed.git", "octo", async (...args) => { pushed.push(args); });
-  assert.deepEqual(pushed, [[root, "https://git.example.org/octo/pushed.git", "octo", {kind: "push", expected: head, branch: "main"}, undefined]]);
+  await publishFirst(root, made.identity, "https://git.example.org/octo/pushed.git", {username: "octo", host: "git.example.org"}, async (...args) => { pushed.push(args); });
+  assert.deepEqual(pushed, [[root, "https://git.example.org/octo/pushed.git", {username: "octo", host: "git.example.org"}, {kind: "push", expected: head, branch: "main"}, undefined]]);
   assert.equal(git(root, "rev-parse", "--abbrev-ref", "main@{upstream}").trim(), "origin/main");
   assert.equal(git(root, "rev-parse", "origin/main").trim(), head);
   assert.doesNotMatch(readFileSync(join(root, ".git/config"), "utf8"), /@|token|password/i);
-  await assert.rejects(publishFirst(root, made.identity, "https://git.example.org/other/x.git", "octo", async () => {}), {message: "REMOTE_MISMATCH"});
-  await assert.rejects(publishFirst(root, made.identity, "https://octo:secret@git.example.org/octo/pushed.git", "octo", async () => {}), {message: "INVALID_REMOTE"});
+  await assert.rejects(publishFirst(root, made.identity, "https://git.example.org/other/x.git", {username: "octo", host: "git.example.org"}, async () => {}), {message: "REMOTE_MISMATCH"});
+  await assert.rejects(publishFirst(root, made.identity, "https://octo:secret@git.example.org/octo/pushed.git", {username: "octo", host: "git.example.org"}, async () => {}), {message: "INVALID_REMOTE"});
 });
 
 /**
@@ -133,7 +133,7 @@ test("the token goes to the Keychain helper on stdin only, for the exact reposit
   const made = await scaffoldCreate(join(base, "projects"), "Personal", "kept", files, author, "Initial");
   const secret = "fixture-token-value-0123456789";
   const fake = recordingGit();
-  try { await saveCredential(made.root, made.identity, "https://git.example.org:8443/team/sub/kept.git", "octo", secret, undefined, "darwin"); }
+  try { await saveCredential(made.root, made.identity, "https://git.example.org:8443/team/sub/kept.git", {username: "octo", host: "git.example.org"}, secret, undefined, "darwin"); }
   finally { fake.restore(); }
   // Git handed the helper exactly these fields: the path is the repository's own (credential.useHttpPath).
   assert.deepEqual(storedInputs(fake.stored), ["protocol=https\nhost=git.example.org:8443\npath=team/sub/kept.git\nusername=octo\npassword=" + secret + "\n"]);
@@ -153,7 +153,7 @@ test("a helper that saves nothing is caught by reading the entry back; origin is
   const fake = recordingGit();
   writeFileSync(fake.broken, "");
   try {
-    await assert.rejects(saveCredential(made.root, made.identity, "https://git.example.org/octo/locked.git", "octo", "fixture-token-value", undefined, "darwin"),
+    await assert.rejects(saveCredential(made.root, made.identity, "https://git.example.org/octo/locked.git", {username: "octo", host: "git.example.org"}, "fixture-token-value", undefined, "darwin"),
       {message: "CREDENTIAL_NOT_SAVED"});
   } finally { fake.restore(); }
   assert.deepEqual(storedInputs(fake.stored), []);
@@ -163,7 +163,7 @@ test("a helper that saves nothing is caught by reading the entry back; origin is
 test("the path is the one Git asks for at push: trailing slashes dropped, percent-escapes decoded", async () => {
   const made = await scaffoldCreate(join(base, "projects"), "Personal", "paths", files, author, "Initial");
   const fake = recordingGit();
-  try { await saveCredential(made.root, made.identity, "https://git.example.org/octo/my%20repo.git/", "octo", "fixture-token-value", undefined, "darwin"); }
+  try { await saveCredential(made.root, made.identity, "https://git.example.org/octo/my%20repo.git/", {username: "octo", host: "git.example.org"}, "fixture-token-value", undefined, "darwin"); }
   finally { fake.restore(); }
   assert.match(storedInputs(fake.stored)[0] ?? "", /\npath=octo\/my repo\.git\n/);
 });
@@ -180,10 +180,10 @@ test("a token or address that could change the helper's input is refused before 
       ["http://git.example.org/octo/r.git", "octo", "fixture-token", "INVALID_REMOTE"],
       ["https://git.example.org/octo/a%0Ahost=evil.example.git", "octo", "fixture-token", "INVALID_REMOTE"],
       ["https://git.example.org/octo/a%00b.git", "octo", "fixture-token", "INVALID_REMOTE"],
-    ] as const) await assert.rejects(saveCredential(made.root, made.identity, clone, user, secret, undefined, "darwin"), {message: code}, clone + " " + JSON.stringify(user));
-    await assert.rejects(saveCredential(made.root, made.identity, "https://git.example.org/octo/r.git", "octo", "fixture-token", undefined, "linux"),
+    ] as const) await assert.rejects(saveCredential(made.root, made.identity, clone, {username: user, host: "git.example.org"}, secret, undefined, "darwin"), {message: code}, clone + " " + JSON.stringify(user));
+    await assert.rejects(saveCredential(made.root, made.identity, "https://git.example.org/octo/r.git", {username: "octo", host: "git.example.org"}, "fixture-token", undefined, "linux"),
       {message: "CREDENTIAL_HELPER_UNAVAILABLE"});
-    await assert.rejects(saveCredential(made.root, "b".repeat(64), "https://git.example.org/octo/r.git", "octo", "fixture-token", undefined, "darwin"));
+    await assert.rejects(saveCredential(made.root, "b".repeat(64), "https://git.example.org/octo/r.git", {username: "octo", host: "git.example.org"}, "fixture-token", undefined, "darwin"));
   } finally { fake.restore(); }
   assert.equal(existsSync(fake.calls), false);
 });

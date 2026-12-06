@@ -62,6 +62,7 @@ const next: Record<string, string> = {
   UNMERGED_PATH: "Resolve every conflicted file before continuing.",
   UNSUITABLE_REMOTE: "Its origin must be an https or ssh address of a server you have an account for.",
   OUTSIDE_PROJECTS: "Only projects inside the projects folder can be fetched or pulled from the catalog.",
+  ACCOUNT_HOST_MISMATCH: "This account is for another server than the repository's origin: nothing was sent. Choose the account of the origin's server.",
   NO_ACCOUNT: "Connect an account for this repository's server to fetch it over HTTPS, or use an SSH remote.",
   IGNORED_IN_THE_WAY: "Ignored or untracked files (or others of the same name) are where Git would write: move them out of the way, then try again.",
   SEQUENCE_STOPPED: "Git did not go on: the commit may be empty after the resolution. Skip it, or Abort.",
@@ -154,7 +155,7 @@ const known = new Set([...Object.keys(next), "INVALID_REMOTE", "GIT_PROCESS_UNAV
   "GIT_UNSUPPORTED_ENCODING", "INVALID_BRANCH", "INVALID_DESTINATION", "DESTINATION_EXISTS",
   "UNMERGED_PATH", "NOTHING_STAGED", "INVALID_INPUT", "ACCOUNT_EXISTS", "PROVIDER_DENIED", "PROVIDER_UNAVAILABLE",
   "PROVIDER_REJECTED", "PROVIDER_UNSUPPORTED", "ACCOUNT_UNCONFIGURED", "CREDENTIAL_HELPER_UNAVAILABLE",
-  "REMOTE_MISMATCH", "NO_REMOTE_BRANCH", "PREVIEW_EXPIRED", "REPO_LIMIT"]);
+  "REMOTE_MISMATCH", "ACCOUNT_HOST_MISMATCH", "NO_REMOTE_BRANCH", "PREVIEW_EXPIRED", "REPO_LIMIT"]);
 
 export function failureFor(error: unknown, fallback: string, operationId?: string): Failure {
   const reason = error instanceof Error ? error.message : "";

@@ -14,6 +14,8 @@ const identity = z.string().regex(/^[a-f0-9]{64}$/);
 const rootResponse = z.discriminatedUnion("ok", [failure, z.object({ok: z.literal(true), root: path, identity, repository:identity.optional(), repositoryName:z.string().optional()})]);
 const clone = z.url();
 const username = z.string().min(1).max(128);
+/** The host of the account's server: its credential goes to no other host (ACCOUNT_HOST_MISMATCH). */
+const accountHost = z.string().min(1).max(253);
 const exchangeAction = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("fetch")}),
   z.object({kind:z.literal("pushTag"),name:z.string().min(1).max(250),expected:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)}),
@@ -26,8 +28,8 @@ export const hostContract = defineRpcContract({
   git: {input: z.object({root: path, identity, action: gitAction}), output: gitResponse},
   /** Copies the owner's files and runs the owner's commands in a worktree just made from `root`. The setup comes from the plugin's own storage only. */
   worktreeSetup: {input:z.object({root:path,identity,target:path,setup:setupConfig}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),report:setupReport})])},
-  cloneHttps: {input:z.object({clone, username, destination:path}),output:rootResponse},
-  exchangeHttps: {input:z.object({clone, username, root:path, identity, action:exchangeAction}),output:gitResponse},
+  cloneHttps: {input:z.object({clone, username, accountHost, destination:path}),output:rootResponse},
+  exchangeHttps: {input:z.object({clone, username, accountHost, root:path, identity, action:exchangeAction}),output:gitResponse},
   cloneLocal: {input: z.object({source: path, destination: path}), output: rootResponse},
   originUrl: {input:z.object({root:path,identity}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),url:z.string().max(1000)})])},
   scanProjects: {input:z.object({root:path,exclude:z.array(z.string().max(255)).max(100)}),
@@ -37,7 +39,9 @@ export const hostContract = defineRpcContract({
     output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),root:path,truncated:z.boolean(),
       projects:z.array(z.object({path,name:z.string(),remotes:z.array(z.string().max(1000))})).max(20_000)})])},
   /** Status, fetch or pull of one project inside the projects folder; HTTPS takes the matching account's username. */
-  catalogGit: {input:z.object({projectsRoot:path,root:path,action:z.enum(["status","fetch","pull"]),https:z.object({username}).nullable()}),output:gitResponse},
+  catalogGit: {input:z.object({projectsRoot:path,root:path,action:z.enum(["status","fetch","pull"]),https:z.object({username,host:accountHost}).nullable()}),output:gitResponse},
+  /** The address Git reports for a catalog project's origin: the account of a bulk fetch is chosen by it. */
+  catalogOrigin: {input:z.object({projectsRoot:path,root:path}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),url:z.string().max(1000)})])},
   /** The background server check of one project: the branch, the commit its remote-tracking branch is at and the server's branches (null when only the local half was asked). Writes nothing. */
   serverCheck: {input:z.object({projectsRoot:path,root:path,hosts:z.array(z.string().max(253)).max(200),https:z.array(z.object({host:z.string().max(253),username})).max(200),network:z.boolean()}),
     output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),branch:z.string().max(250).nullable(),localSha:z.string().max(64).nullable(),heads:z.record(z.string().max(250),z.string().max(64)).nullable()})])},
@@ -83,11 +87,11 @@ export const hostContract = defineRpcContract({
     author:z.object({name:z.string().trim().min(1).max(200),email:z.string().trim().min(3).max(200)}),message:z.string().min(1).max(200)}),
     output:rootResponse},
   /** The first push of a project made from a scaffold to its new forge repository (HTTPS, the system credential helper). */
-  scaffoldPublish: {input:z.object({root:path,identity,clone,username}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true)})])},
+  scaffoldPublish: {input:z.object({root:path,identity,clone,username,accountHost}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true)})])},
   /** Whether this machine's Git can keep an account's token in the Keychain (macOS only), asked before a preview promises it. */
   credentialHelper: {input:z.object({}),output:z.object({ok:z.literal(true),keychain:z.boolean()})},
   /** The account's token saved in the Keychain for the address of a repository the plugin has just made (stdin to Git only). */
-  scaffoldCredential: {input:z.object({root:path,identity,clone,username,secret:z.string().min(1).max(4096)}),
+  scaffoldCredential: {input:z.object({root:path,identity,clone,username,accountHost,secret:z.string().min(1).max(4096)}),
     output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true)})])},
   reviewFiles: {input:z.object({root:path,identity,query:z.string().max(200)}),
     output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),paths:z.array(z.string()),more:z.boolean()})])},

@@ -1,6 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { buildCatalog, categoriesOf, keepFailedSources, remoteKey, type CatalogSource, type LocalProject } from "../../core/catalog/catalog.ts";
+import { buildCatalog, categoriesOf, keepFailedSources, remoteKey, type CatalogSource } from "../../core/catalog/catalog.ts";
 import { parseRemote } from "../../core/forge/remote-url.ts";
+import { accountHostOf, pickAccount } from "../../core/catalog/account-host.ts";
 import type { Account, CatalogPage, Repo } from "../../core/providers.ts";
 import { failureFor, type Failure } from "../../core/workspace.ts";
 import { hostContract } from "./host-contract.ts";
@@ -25,15 +26,12 @@ const gitWait = 150_000;
 export function catalogHandlers(bb: BbPluginApi, deps: Deps) {
   const host = bb.hosts.experimental_client({contract: hostContract});
   const kv = bb.storage.kv;
-  // The last local listing per machine (bulk actions take each project's origin from it), and which accounts list
-  // each repository (a fetch over HTTPS uses one of them).
-  const lastLocal = new Map<string, {root: string; projects: LocalProject[]}>();
+  // Which accounts list each repository (a fetch over HTTPS uses one of them).
   const seenBy = new Map<string, string[]>();
   const readLocal = async (hostId: string) => {
     const {root, exclude} = await deps.rules();
     const local = await host.call("catalogLocal", {root, exclude}, {hostId, timeoutMs: 60_000});
     if (!local.ok) throw new Error(local.code);
-    lastLocal.set(hostId, {root: local.root, projects: local.projects});
     return local;
   };
   // Each account's last listing under its own key, so one large account cannot outgrow a kv value for all.
@@ -72,25 +70,23 @@ export function catalogHandlers(bb: BbPluginApi, deps: Deps) {
     }),
     catalogBulk: handle(async ({hostId, roots, action}: {hostId: string; roots: string[]; action: "status" | "fetch" | "pull"}) => {
       const {root} = await deps.rules();
-      // After a restart of the server the page may still be open: read the folder again rather than guess.
-      const known = lastLocal.get(hostId) ?? await readLocal(hostId);
       const accounts = action === "status" ? [] : await deps.accounts();
       const results = [];
       // One after another: a fetch per project at a time keeps the machine and the forges at ease.
       for (const project of roots) {
-        // remotes[0] is origin (the host fetches from origin); its account is one that lists the repository, else one of its server.
-        const origin = known.projects.find(entry => entry.path === project)?.remotes[0] ?? "";
-        const remote = parseRemote(origin);
-        const onServer = remote?.transport === "https" ? accounts.filter(entry => {
-          try { return new URL(entry.origin).hostname.replace(/^api\./, "") === remote.host; } catch { return false; }
-        }) : [];
-        const listing = seenBy.get(remoteKey(origin) ?? "") ?? [];
-        const account = onServer.find(entry => listing.includes(entry.id)) ?? onServer[0];
-        const answer = await host.call("catalogGit", {projectsRoot: root, root: project, action, https: account ? {username: account.username} : null},
+        // The address Git itself reports for origin (what the host fetches from), not a reading of the config: the account is
+        // one of its server that lists the repository, else one of its server; the host checks the pair again before it runs.
+        const found = action === "status" ? null : await host.call("catalogOrigin", {projectsRoot: root, root: project}, {hostId, timeoutMs: 30_000})
+          .catch(() => failureFor(undefined, "HOST_UNAVAILABLE"));
+        if (found && !found.ok) { results.push({root: project, ok: false, code: found.code, value: null}); continue; }
+        const origin = found?.ok ? found.url : "";
+        const account = pickAccount(origin, accounts, seenBy.get(remoteKey(origin) ?? "") ?? []);
+        const https = account ? {username: account.username, host: accountHostOf(account.origin) ?? ""} : null;
+        const answer = await host.call("catalogGit", {projectsRoot: root, root: project, action, https},
           {hostId, timeoutMs: action === "status" ? 30_000 : gitWait})
           .catch(() => failureFor(undefined, "HOST_UNAVAILABLE"));
         results.push(answer.ok ? {root: project, ok: true, code: null, value: answer.value}
-          : {root: project, ok: false, code: remote?.transport === "https" && !account && answer.code === "ACCOUNT_TRANSPORT_REQUIRED" ? "NO_ACCOUNT" : answer.code, value: null});
+          : {root: project, ok: false, code: parseRemote(origin)?.transport === "https" && !account && answer.code === "ACCOUNT_TRANSPORT_REQUIRED" ? "NO_ACCOUNT" : answer.code, value: null});
       }
       if (action !== "status") bb.realtime.publish("git-workspace-changed", {copyId: null});
       return {results};

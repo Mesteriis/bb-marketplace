@@ -11,6 +11,7 @@ import type { Transport } from "./git-process.ts";
 import { localGit, originUrl, validateWorktree } from "./local-git.ts";
 import { walkProjects } from "./project-walk.ts";
 import { sshHostname } from "./ssh-config.ts";
+import { assertAccountHost, type AccountRef } from "./account-host.ts";
 
 const fail = (code: string): never => { throw new Error(code); };
 /** The projects folder as set (`~` is the home folder of this machine), resolved through links. */
@@ -54,14 +55,23 @@ async function inside(projectsRoot: string, root: string, signal?: AbortSignal) 
 
 export type CatalogGitAction = "status" | "fetch" | "pull";
 
+/** The address Git itself reports for the origin of a project of the catalog: what the account is chosen by. */
+export async function catalogOrigin(projectsRoot: string, root: string, signal?: AbortSignal) {
+  return originUrl(await inside(projectsRoot, root, signal), signal);
+}
+
 /**
  * Status, fetch or pull (fast-forward only) of one project of the catalog. Fetch reaches the origin over SSH with the
- * user's keys in batch mode, or over HTTPS with the account `https` names (its username and credential helper).
+ * user's keys in batch mode, or over HTTPS with the account `https` names (its username and credential helper). The
+ * origin is the address Git reports, and an account given must be one of that address's host (ACCOUNT_HOST_MISMATCH,
+ * refused before any command that sends its username): the safe config checks the names of keys, not the URL (that is `parseRemote` and this host check).
  */
-export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: {username: string} | null, signal?: AbortSignal): Promise<GitResult> {
+export async function catalogGit(projectsRoot: string, root: string, action: CatalogGitAction, https: AccountRef | null, signal?: AbortSignal,
+  resolveAlias = sshHostname): Promise<GitResult> {
   const project = await inside(projectsRoot, root, signal);
   if (action === "status") return localGit(project, {kind: "status"}, signal);
   const origin = await originUrl(project, signal);
+  if (https) await assertAccountHost(origin, https.host, resolveAlias);
   const remote = parseRemote(origin);
   const transport: Transport | null = !remote ? null : remote.transport === "ssh" ? {ssh: true}
     : https ? {username: https.username, helper: "osxkeychain"} : null;

@@ -17,6 +17,7 @@ import { reflogGit, type ReflogAction } from "./reflog-git.ts";
 import { switchCarrying } from "./autostash-git.ts";
 import { pullGit, type PullAction } from "./pull-git.ts";
 import { pushTag, tagGit, type TagAction } from "./tag-git.ts";
+import { assertAccountHost, type AccountRef } from "./account-host.ts";
 import { pullDefaultsGit } from "./pull-defaults-git.ts";
 import { fileBlame, fileHistory } from "./file-history-git.ts";
 
@@ -457,29 +458,32 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
 }
 
 /** The HTTPS transport of an account: a plain address and the system credential helper, keyed by the address's path. */
-export async function httpsOrigin(clone: string, username: string, platform: NodeJS.Platform = process.platform) {
+export async function httpsOrigin(clone: string, account: AccountRef, platform: NodeJS.Platform = process.platform) {
+  const {username} = account;
   const url = new URL(clone);
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || !/^[^\s\r\n:=]+$/.test(username)) {
     return gitError("INVALID_REMOTE");
   }
+  // The account's credential goes only to its own server.
+  await assertAccountHost(url.href, account.host);
   // This transport explicitly selects a system credential helper. It never reads
   // personal Git configuration or falls back to a credential for another account.
   if (platform !== "darwin") return gitError("CREDENTIAL_HELPER_UNAVAILABLE");
   return {url:url.href, config:{username, helper:"osxkeychain"}};
 }
 
-export async function cloneHttps(clone: string, username: string, destination: string, signal?: AbortSignal) {
-  const {url, config} = await httpsOrigin(clone, username);
+export async function cloneHttps(clone: string, account: AccountRef, destination: string, signal?: AbortSignal) {
+  const {url, config} = await httpsOrigin(clone, account);
   const target = await safeDestination(destination, "/dev/null");
   await gitRunner(dirname(target), signal, config)(["clone", "--no-recurse-submodules", "--", url, target]);
   return validateWorktree(target, signal);
 }
 
-export async function exchangeHttps(path: string, clone: string, username: string,
+export async function exchangeHttps(path: string, clone: string, account: AccountRef,
   action: {kind: "fetch"} | {kind: "push"; expected: string; branch: string; lease?: string | undefined} | {kind: "pushTag"; name: string; expected: string}, signal?: AbortSignal) {
   const root = await validateWorktree(path, signal);
   if (root !== path) return gitError("INVALID_WORKTREE");
-  const {url, config} = await httpsOrigin(clone, username);
+  const {url, config} = await httpsOrigin(clone, account);
   const git = gitRunner(root, signal, config);
   const origin = (await git(["remote", "get-url", "origin"]).catch(() => gitError("NO_ORIGIN"))).text.replace(/\n$/, "");
   if (origin !== url) return gitError("REMOTE_MISMATCH");
