@@ -16,7 +16,7 @@ function setup(status: string = "idle", archived = false) {
 }
 
 describe("mapThreadStatus", () => {
-  it.each([["active", "working"], ["starting", "working"], ["idle", "waiting"], ["pending", "waiting"], ["stopping", "waiting"], ["error", "failed"]])("%s -> %s", (status, expected) => {
+  it.each([["active", "working"], ["starting", "working"], ["pending", "working"], ["stopping", "working"], ["idle", "waiting"], ["error", "failed"]])("%s -> %s", (status, expected) => {
     expect(mapThreadStatus(status, false)).toBe(expected);
   });
   it("an archived thread is archived whatever its status, and an unknown status is unknown", () => {
@@ -32,6 +32,12 @@ describe("taskRunStatus", () => {
     expect(await taskRunStatus(task.id, deps)).toEqual({ taskId: task.id, runId: "r1", threadId: "th1", branchName: "feat-1", thread: "waiting", hint: "The agent is idle: the work may be ready for your review. Taskboard changes nothing; completing the task is up to you." });
     expect(deps.store.getTask(task.id)!.status).toBe(task.status);
     expect(deps.lifecycle.getRun("r1")!.state).toBe("active");
+  });
+
+  it.each(["pending", "stopping", "starting"])("gives no review hint for a thread that is %s", async (status) => {
+    const { deps, task, run } = setup(status);
+    deps.lifecycle.saveRun(run());
+    expect(await taskRunStatus(task.id, deps)).toMatchObject({ thread: "working", hint: null });
   });
 
   it("gives no hint while the agent works or after a failure, and says failed", async () => {

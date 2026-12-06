@@ -175,7 +175,7 @@ export const rpcSchemas = {
   },
   task_run_status: {
     input: z.object({ taskId: idSchema }).strict(),
-    output: z.object({ status: z.object({ taskId: idSchema, runId: idSchema, threadId: z.string(), branchName: z.string().nullable(), thread: z.enum(RUN_THREAD_STATES), hint: z.string().nullable() }).strict().nullable() }).strict(),
+    output: z.object({ status: z.object({ taskId: idSchema, runId: idSchema, threadId: z.string().max(200), branchName: z.string().max(200).nullable(), thread: z.enum(RUN_THREAD_STATES), hint: z.string().nullable() }).strict().nullable() }).strict(),
   },
   human_step_get: {
     input: z.object({ taskId: idSchema }).strict(),

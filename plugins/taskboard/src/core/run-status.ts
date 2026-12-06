@@ -32,8 +32,9 @@ const READY_HINT = "The agent is idle: the work may be ready for your review. Ta
 
 export function mapThreadStatus(status: string, archived: boolean): RunThreadState {
   if (archived) return "archived";
-  if (status === "active" || status === "starting") return "working";
-  if (status === "idle" || status === "pending" || status === "stopping") return "waiting";
+  // Queued to start and winding down are still the agent's turn, not a pause for the owner.
+  if (status === "active" || status === "starting" || status === "pending" || status === "stopping") return "working";
+  if (status === "idle") return "waiting";
   if (status === "error") return "failed";
   return "unknown";
 }

@@ -109,6 +109,6 @@ cannot stop it. If the thread could not be reached, the owner can notify again.
 ## Agent status on a task
 
 Task details show the state of the agent thread of an active run (working, waiting,
-failed, archived) and, when it waits, a hint that the work may be ready for
+failed, archived, unknown) and, when it waits, a hint that the work may be ready for
 review. It only reads: Taskboard never completes or moves a task from it. Finish
 with `finish_work`; the owner decides.
