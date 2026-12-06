@@ -87,3 +87,53 @@ function AmendmentRow({ period, previewAmendment, recordAmendment }: { period: A
     {message && <Notice tone={message.tone}>{message.text}</Notice>}
   </section>;
 }
+
+export type AmendmentFixInput = AmendmentInput & { n: number; filedOn: string; resultMinor: string | null };
+export type AmendmentFixPlan = { before: { filedOn: string; resultMinor: string | null }; after: { filedOn: string; resultMinor: string | null }; token: string;
+  unchanged: boolean };
+
+/**
+ * The rectificativas recorded for this quarter (review 7): a day or a result written by mistake is corrected by an explicit
+ * action — what it was and what it becomes, then the correction; the values before stay in the journal.
+ */
+export function RecordedAmendments({ year, quarter, amendments, previewAmendmentFix, fixAmendment }: { year: number; quarter: number;
+  amendments: NonNullable<VatQuarterView["amendments"]>; previewAmendmentFix(input: AmendmentFixInput): Promise<AmendmentFixPlan>;
+  fixAmendment(input: AmendmentFixInput & { confirmation: string }): Promise<void> }) {
+  if (!amendments.length) return null;
+  return <section className="ledger-spain-tax-block" aria-label="Записанные исправления">
+    <h2>Записанные исправления</h2>
+    {amendments.map(row => <FixRow key={`${row.model}:${row.n}`} period={{ model: row.model, year, quarter }} row={row} previewAmendmentFix={previewAmendmentFix}
+      fixAmendment={fixAmendment} />)}
+  </section>;
+}
+
+function FixRow({ period, row, previewAmendmentFix, fixAmendment }: { period: AmendmentInput; row: NonNullable<VatQuarterView["amendments"]>[number];
+  previewAmendmentFix(input: AmendmentFixInput): Promise<AmendmentFixPlan>; fixAmendment(input: AmendmentFixInput & { confirmation: string }): Promise<void> }) {
+  const kind = row.model === "303" ? "Rectificativa" : "Complementaria";
+  const name = `${kind} ${row.model} № ${row.n}`;
+  const [day, setDay] = useState<string | undefined>(row.filedOn);
+  const [result, setResult] = useState(row.resultMinor === null ? "" : (Number(row.resultMinor) / 100).toFixed(2).replace(".", ","));
+  const [plan, setPlan] = useState<AmendmentFixPlan>();
+  const [message, setMessage] = useState<{ tone: "error" | "info"; text: string }>();
+  const resultMinor = row.model === "303" && result.trim() ? euros(result) : null;
+  const input = (): AmendmentFixInput => ({ ...period, n: row.n, filedOn: day!, resultMinor });
+  const value = (item: { filedOn: string; resultMinor: string | null }) => `${formatDay(item.filedOn)}${item.resultMinor === null ? "" : `, ${amount(item.resultMinor, "EUR")}`}`;
+  return <section aria-label={name}>
+    <h3>{name}: подана {formatDay(row.filedOn)}{row.resultMinor === null ? "" : `, результат ${amount(row.resultMinor, "EUR")}`}, документов {row.documents}</h3>
+    <div className="ledger-spain-tax-filing">
+      <DateField label="Дата подачи (на форме)" value={day} onChange={next => { setDay(next); setPlan(undefined); }} />
+      {row.model === "303" && <label>Результат (casilla 71), €
+        <input inputMode="decimal" value={result} onChange={event => { setResult(event.target.value); setPlan(undefined); }} /></label>}
+      <Button disabled={!day} onClick={() => void previewAmendmentFix(input()).then(setPlan, error => setMessage({ tone: "error", text: String(error?.message ?? error) }))}>
+        Показать исправление</Button>
+    </div>
+    {plan && (plan.unchanged ? <p>Ничего не меняется.</p> : <>
+      <p>Было: {value(plan.before)}. Станет: {value(plan.after)}.</p>
+      <Button rank="primary" onClick={() => void fixAmendment({ ...input(), confirmation: plan.token }).then(() => {
+        setPlan(undefined);
+        setMessage({ tone: "info", text: `${name} исправлена.` });
+      }, error => setMessage({ tone: "error", text: String(error?.message ?? error) }))}>Исправить запись</Button>
+    </>)}
+    {message && <Notice tone={message.tone}>{message.text}</Notice>}
+  </section>;
+}

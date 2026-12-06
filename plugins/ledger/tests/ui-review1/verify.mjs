@@ -197,6 +197,15 @@ test("налоги Испании: счёт, не вошедший в подан
   await row.getByRole("button", { name: "Записать: rectificativa подана", exact: true }).click();
   // Recorded: the period's composition holds the document, nothing is left to file here.
   await block.waitFor({ state: "detached" });
+  // IV keeps the record; a result written by mistake is corrected by its own action (review 7 of the K1 audit, 4).
+  await screen.getByRole("group", { name: "Квартал" }).getByRole("button").first().click();
+  await screen.getByRole("group", { name: "Квартал" }).getByText("4 квартал 2026", { exact: true }).waitFor();
+  const fix = screen.getByRole("region", { name: "Записанные исправления" }).getByRole("region", { name: "Rectificativa 303 № 1" });
+  await fix.getByLabel("Результат (casilla 71), €", { exact: true }).fill("60,00");
+  await fix.getByRole("button", { name: "Показать исправление", exact: true }).click();
+  await fix.getByText("Было: 25.01.2027, 52,50 €. Станет: 25.01.2027, 60,00 €.".replace(/ €/gu, `${nb}€`), { exact: true }).waitFor();
+  await fix.getByRole("button", { name: "Исправить запись", exact: true }).click();
+  await screen.getByRole("region", { name: "Записанные исправления" }).getByRole("heading", { name: /^Rectificativa 303 № 1: подана 25\.01\.2027, результат 60,00\s€/u }).waitFor();
   assert.deepEqual(errors, []);
 });
 

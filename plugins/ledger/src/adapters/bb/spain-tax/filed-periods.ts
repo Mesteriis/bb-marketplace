@@ -45,6 +45,8 @@ export const filedAmendment = z.strictObject({
   model: z.enum(["303", "349"]), year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4), n: z.int().min(1).max(99),
   at: z.iso.datetime(), filedOn: z.iso.date(), resultMinor: z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u).nullable(),
   quotaMinor: z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u), documents: z.array(z.string().min(1).max(500)).min(1).max(20_000), token: z.hash("sha256"),
+  /** The day or the result corrected by the owner's explicit action (review 7): when; the values before are journalled. */
+  corrected: z.iso.datetime().optional(),
 });
 export type FiledAmendment = z.output<typeof filedAmendment>;
 const amendmentKey = (value: Pick<FiledAmendment, "model" | "year" | "quarter" | "n">) => `amend:${value.model}:${value.year}:${value.quarter}:${value.n}`;
@@ -98,6 +100,14 @@ export function openFiledPeriods(db: ImportDatabase) {
       const row = filedAmendment.parse({ ...value, n });
       db.prepare(`INSERT INTO ${filedPeriodsTable} (id, body, at) VALUES (?, ?, ?)`).run(amendmentKey(row), JSON.stringify(row), row.at);
       return row;
+    },
+    /** The owner's correction of a recorded rectificativa's day and result (review 7): the same record, its key unchanged. */
+    fixAmendment(value: Pick<FiledAmendment, "model" | "year" | "quarter" | "n" | "filedOn" | "resultMinor">, at: string) {
+      const was = this.amendments().find(row => amendmentKey(row) === amendmentKey(value));
+      if (!was) return null;
+      const row = filedAmendment.parse({ ...was, filedOn: value.filedOn, resultMinor: value.resultMinor, corrected: at });
+      db.prepare(`UPDATE ${filedPeriodsTable} SET body=? WHERE id=?`).run(JSON.stringify(row), amendmentKey(row));
+      return { before: was, after: row };
     },
     /** Written once: a period filed keeps its first record. */
     add(value: FiledPeriod) {

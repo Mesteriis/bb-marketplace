@@ -13,7 +13,7 @@ import { InvoicesBlock, SuppliersBlock } from "./classify.tsx";
 import { basisLabels, boxValue, resultText, sectionsOf, treatmentLabels } from "./model.ts";
 import { ReconcileBlock } from "./reconcile.tsx";
 import { FilingBlock, type FilingInput } from "./filing.tsx";
-import { AmendmentBlock, amendmentsOf, type AmendmentInput } from "./amendment.tsx";
+import { AmendmentBlock, amendmentsOf, RecordedAmendments, type AmendmentFixInput, type AmendmentFixPlan, type AmendmentInput } from "./amendment.tsx";
 import "./spain-tax.css";
 
 export type Data<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -33,6 +33,8 @@ export interface SpainTaxScreenProps {
   recordFiling(input: FilingInput & { choices: Record<string, "in" | "out">; confirmation: string }): Promise<void>;
   previewAmendment(input: AmendmentInput): Promise<AmendmentPreview>;
   recordAmendment(input: AmendmentInput & { filedOn: string; resultMinor: string | null; confirmation: string }): Promise<void>;
+  previewAmendmentFix(input: AmendmentFixInput): Promise<AmendmentFixPlan>;
+  fixAmendment(input: AmendmentFixInput & { confirmation: string }): Promise<void>;
 }
 
 /** «Налоги Испании»: IVA 303 of a quarter from Ledger's data, its sources, 349, the classification and the filed. */
@@ -53,6 +55,8 @@ export function SpainTaxScreen(props: SpainTaxScreenProps) {
       unconfirmed={quarter.value.unconfirmed ?? []} previewFiling={props.previewFiling} recordFiling={props.recordFiling} />}
     {quarter.status === "ready" && <AmendmentBlock key={`a-${quarter.value.year}-${quarter.value.quarter}`} periods={amendmentsOf(quarter.value)}
       previewAmendment={props.previewAmendment} recordAmendment={props.recordAmendment} />}
+    {quarter.status === "ready" && <RecordedAmendments key={`f-${quarter.value.year}-${quarter.value.quarter}`} year={quarter.value.year} quarter={quarter.value.quarter}
+      amendments={quarter.value.amendments ?? []} previewAmendmentFix={props.previewAmendmentFix} fixAmendment={props.fixAmendment} />}
     <InvoicesBlock {...props} />
     <SuppliersBlock {...props} />
     <ReconcileBlock {...props} />

@@ -326,9 +326,12 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const form349 = f349 ? f349.view as VatQuarterView["form349"] : live.form349;
     const withForm = form349 === view.form349 ? view : { ...view, form349 };
     // A declaration in the archive waiting for the owner's record: said on the quarter, as on every screen using its figure.
+    const recorded = [f303, f349].flatMap(row => (row?.amendments ?? []).map(item => ({ model: item.model, n: item.n, filedOn: item.filedOn,
+      resultMinor: item.resultMinor, documents: item.documents.length })));
+    const withAmendments = recorded.length ? { ...withForm, amendments: recorded } : withForm;
     const waiting = [f303, f349].flatMap(row => row?.provisional ? [row.model] : []);
-    return waiting.length ? { ...withForm, unconfirmed: waiting, issues: [...withForm.issues, ...waiting.map(model =>
-      `${model} за ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».`)] } : withForm;
+    return waiting.length ? { ...withAmendments, unconfirmed: waiting, issues: [...withAmendments.issues, ...waiting.map(model =>
+      `${model} за ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».`)] } : withAmendments;
   }
 
   /**
@@ -497,6 +500,21 @@ export function createSpainTax(deps: SpainTaxDeps) {
     return { model, year, quarter, documents, quotaMinor, token, filing };
   }
 
+  /** A correction of a recorded rectificativa: refused when it does not exist or the day is not possible. */
+  function amendmentFix(input: { model: Model; year: number; quarter: number; n: number; filedOn: string; resultMinor: string | null }) {
+    const was = filedPeriods.amendments().find(row => samePeriod(row, input) && row.n === input.n);
+    if (!was) throw new SpainTaxError("not_found", "Такой записанной rectificativa нет.");
+    const end = lastDay(`${input.year}-${String(input.quarter * 3).padStart(2, "0")}`);
+    if (input.filedOn <= end) throw new SpainTaxError("invalid", "Дата подачи — после конца квартала.");
+    if (input.filedOn > deps.today()) throw new SpainTaxError("invalid", "Дата подачи позже сегодняшней.");
+    if (input.model === "349" && input.resultMinor !== null) throw new SpainTaxError("invalid", "У complementaria 349 результата к уплате нет.");
+    const before = { filedOn: was.filedOn, resultMinor: was.resultMinor };
+    const after = { filedOn: input.filedOn, resultMinor: input.resultMinor };
+    const token = createHash("sha256").update(JSON.stringify(["amend-fix-v1", input.model, input.year, input.quarter, input.n, before, after])).digest("hex");
+    return { model: input.model, year: input.year, quarter: input.quarter, n: input.n, before, after, token,
+      unchanged: before.filedOn === after.filedOn && before.resultMinor === after.resultMinor };
+  }
+
   /**
    * The rectificativas of 303 as obligations of the one distribution of tax payments (review 6): the quota of what a filed
    * 303 did not hold, due as soon as possible (today); a rectificativa recorded filed, by its result (or its quota) and day.
@@ -619,7 +637,14 @@ export function createSpainTax(deps: SpainTaxDeps) {
      */
     async recordAmendment(actor: Actor, input: { model: Model; year: number; quarter: number; filedOn: string; resultMinor: string | null; confirmation: string }) {
       const same = filedPeriods.amendments().find(row => samePeriod(row, input) && row.token === input.confirmation);
-      if (same) return { model: input.model, year: input.year, quarter: input.quarter, n: same.n, documents: same.documents.length, changed: false };
+      if (same) {
+        // The same record again changes nothing; the same token with another day or result is refused (review 7).
+        if (same.filedOn !== input.filedOn || same.resultMinor !== input.resultMinor) {
+          throw new SpainTaxError("conflict", `Эта ${input.model === "303" ? "rectificativa" : "complementaria"} уже записана: подана ${dayText(same.filedOn)}`
+            + `${same.resultMinor === null ? "" : `, результат ${euro(same.resultMinor)}`} — день или результат исправляются действием «Исправить запись».`);
+        }
+        return { model: input.model, year: input.year, quarter: input.quarter, n: same.n, documents: same.documents.length, changed: false };
+      }
       const plan = amendmentPlan(await current(), input);
       if (plan.token !== input.confirmation) throw new SpainTaxError("conflict", "Предпросмотр rectificativa устарел: посмотрите его снова.");
       const end = lastDay(`${input.year}-${String(input.quarter * 3).padStart(2, "0")}`);
@@ -632,6 +657,24 @@ export function createSpainTax(deps: SpainTaxDeps) {
         store.record(actor.id, "recordAmendment", { model: row.model, year: row.year, quarter: row.quarter, n: row.n, filedOn: row.filedOn,
           resultMinor: row.resultMinor, documents: row.documents.length });
         return { model: row.model, year: row.year, quarter: row.quarter, n: row.n, documents: row.documents.length, changed: true };
+      });
+    },
+    /**
+     * The correction of a recorded rectificativa's day and result (review 7): what it was and what it becomes, and a token.
+     * Its documents and its number stay; the obligation keeps its key.
+     */
+    previewAmendmentFix(input: { model: Model; year: number; quarter: number; n: number; filedOn: string; resultMinor: string | null }) {
+      return amendmentFix(input);
+    },
+    /** Applies it once by its token; the values before stay in the journal. */
+    fixAmendment(actor: Actor, input: { model: Model; year: number; quarter: number; n: number; filedOn: string; resultMinor: string | null; confirmation: string }) {
+      const plan = amendmentFix(input);
+      if (plan.unchanged) return { model: input.model, year: input.year, quarter: input.quarter, n: input.n, changed: false };
+      if (plan.token !== input.confirmation) throw new SpainTaxError("conflict", "Предпросмотр исправления устарел: посмотрите его снова.");
+      return registryTransaction(db, () => {
+        filedPeriods.fixAmendment(input, new Date().toISOString());
+        store.record(actor.id, "fixAmendment", { model: input.model, year: input.year, quarter: input.quarter, n: input.n, before: plan.before, after: plan.after });
+        return { model: input.model, year: input.year, quarter: input.quarter, n: input.n, changed: true };
       });
     },
     /**
