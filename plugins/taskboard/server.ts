@@ -90,7 +90,7 @@ import {
   type SyncDeps,
 } from "./src/core/index.ts";
 import { createProjectProvider, createRunSpawner, createThreadStatusReader, createThreadActivityProbe, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
-import { createWriteLog } from "./src/adapters/bb/write-log.ts";
+import { composeDeps } from "./src/adapters/bb/compose.ts";
 import { registerJiraCommentTools } from "./src/adapters/bb/jira-comment-tools.ts";
 import { registerJiraTransitionTools } from "./src/adapters/bb/jira-transition-tools.ts";
 import { createCommentDraftStore } from "./src/adapters/bb/comment-draft-store.ts";
@@ -118,30 +118,8 @@ export default async function plugin(bb: BbPluginApi) {
 
   const db = bb.storage.database();
   bb.storage.migrate(db, MIGRATIONS);
-  const store = createSqliteStore(db);
-  const credentials = createCredentialStore(db, vaultKey);
-  const clock = { now: () => new Date() };
-  const idgen = { newId: () => randomUUID() };
-
-  const boardDeps: BoardDeps = { store, idgen, clock };
-  const connectionDeps: ConnectionDeps = { store, credentials, idgen, clock };
-  const writeLog = createWriteLog(db);
-  const syncDeps: SyncDeps = { store, credentials, idgen, clock, writeLog } as SyncDeps;
+  const { store, credentials, clock, idgen, boardDeps, connectionDeps, writeLog, syncDeps, commentDeps, lifecycleDeps, worklogDeps, transitionDeps } = composeDeps(bb, db, vaultKey);
   const approvalLease = createThreadLease();
-  const commentDeps: CommentDeps = { ...syncDeps, drafts: createCommentDraftStore(db), log: writeLog };
-  const lifecycleDeps: LifecycleDeps = {
-    store,
-    lifecycle: createLifecycleStore(db),
-    projects: createProjectProvider(bb),
-    runSpawner: createRunSpawner(bb),
-    worklogs: createWorklogSink(syncDeps),
-    threads: createThreadActivityProbe(bb),
-    credentials,
-    clock,
-    idgen,
-    writeLog,
-  };
-  const worklogDeps: WorklogDeps = { ...lifecycleDeps, log: writeLog };
   const runStatusDeps: RunStatusDeps = { ...boardDeps, lifecycle: lifecycleDeps.lifecycle, threads: createThreadStatusReader(bb) };
   const feedDeps: FeedDeps = { ...boardDeps, state: createStateStore(db) };
   const humanStepDeps: HumanStepDeps = { ...boardDeps, steps: createHumanStepStore(db), messenger: createThreadMessenger(bb) };
@@ -263,7 +241,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   registerTaskMentionProvider(bb, boardDeps);
-  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerJiraTransitionTools(bb, { ...syncDeps, log: writeLog }, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps), ...registerHumanStepTools(bb, humanStepDeps)];
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerJiraTransitionTools(bb, transitionDeps, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps), ...registerHumanStepTools(bb, humanStepDeps)];
 
   registerTaskboardCli(bb, { ...boardDeps, lifecycle: lifecycleDeps.lifecycle });
   bb.agents.configure((context) => agentConfiguration(context, worklogTools, threadTaskDeps));
