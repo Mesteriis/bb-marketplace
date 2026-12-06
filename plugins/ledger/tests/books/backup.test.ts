@@ -38,7 +38,7 @@ test("K2a: новая копия несёт записи книг; восста�
   const db = bb.storage.database() as unknown as ImportDatabase;
   assert.equal(preview(db, snapshot).ledger_books_entries, 2);
   restore(db, snapshot);
-  assert.equal(db.prepare("SELECT count(*) AS n FROM ledger_books_entries").get().n, 2);
+  assert.equal((db.prepare("SELECT count(*) AS n FROM ledger_books_entries").get() as { n: number }).n, 2);
   assert.deepEqual(await call("books.post"), { added: 0 });
   assert.deepEqual(await call("books.check"), { ok: true, problems: [] });
   db.exec(`UPDATE ledger_books_entries SET book = 'received' WHERE seq = 1`);

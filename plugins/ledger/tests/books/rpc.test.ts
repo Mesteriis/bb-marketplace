@@ -51,6 +51,9 @@ test("K2a: исправление −45,32 € после проведения �
     differences: [{ area: "303", period: "IV квартал 2026", document, title: "Синтетический клиент", book: "нет", calc: "база −45,32 €, IVA −9,52 €", explained: null }] });
   assert.deepEqual(await stand.call("books.post"), { added: 1 });
   assert.equal((await stand.call("books.reconcile")).ok, true);
+  // Recorded apart under its own number (RIVA art. 63.6), not the corrected invoice's.
+  const correction = (await stand.call("books.view", { book: "issued", year: 2026, quarter: 4 })).entries.find((row: any) => row.document === document);
+  assert.equal(correction.number, "DEAL/2026/R/1");
   assert.deepEqual(totals(await stand.call("books.view", { book: "issued", year: 2026, quarter: 4 })),
     { quarter: null, baseMinor: "635468", vatMinor: "133448", deductibleMinor: "0", irpfMinor: "0", outside: 0 });
 });

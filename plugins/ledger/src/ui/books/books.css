@@ -1,0 +1,13 @@
+.ledger-books { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-books .ledger-books-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ledger-space-2, 8px) var(--ledger-space-3, 12px); }
+.ledger-books .ledger-books-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); margin-inline-start: auto; }
+.ledger-books .ledger-books-block { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+.ledger-books .ledger-books-list { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.ledger-books .ledger-books-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-books .ledger-books-document { display: grid; gap: 2px; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+.ledger-books .ledger-books-document small { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+@container (max-width: 640px) {
+  .ledger-books .ledger-books-actions { margin-inline-start: 0; }
+}
+/* The way to the document reads as the row's text: aligned with it, not centred like a button. */
+.ledger-books .ledger-books-document .ledger-button { text-align: start; }

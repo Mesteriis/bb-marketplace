@@ -33,19 +33,20 @@ import { ConnectedSubscriptions } from "./subscriptions.tsx";
 import { ConnectedBudget, ConnectedBudgetCard } from "./budget.tsx";
 import { ConnectedSpainTax } from "./spain-tax.tsx";
 import { ConnectedIrpf } from "./irpf.tsx";
+import { ConnectedBooks } from "./books.tsx";
 import { ConnectedRadar } from "./radar.tsx";
 import { ConnectedZenmoney } from "./zenmoney.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<ConnectedSection, "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar">;
+type Section = Exclude<ConnectedSection, "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books">;
 const sections: Section[] = ["overview", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 export function ledgerScreens(client: LedgerClient): Screens {
   const screens: Screens = { backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
     subscriptions: ConnectedSubscriptions, zenmoney: ConnectedZenmoney, spainTax: ConnectedSpainTax,
-    irpf: ConnectedIrpf, radar: ConnectedRadar };
+    irpf: ConnectedIrpf, radar: ConnectedRadar, books: ConnectedBooks };
   for (const section of sections) {
     // Reporting follows the taxpayer, the other sections the client.
     screens[section] = props => <ConnectedScreen key={(reportingPeriods[section] ? props.context.business?.id : props.context.client?.id) ?? ""}

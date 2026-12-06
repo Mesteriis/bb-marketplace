@@ -5,7 +5,9 @@ import type { VatRow } from "../../../core/spain-tax/contract.ts";
 import type { BookLine, BookPeriod } from "../../../core/books/model.ts";
 
 export type BookDocuments = { quarters: readonly { year: number; quarter: number; rows: readonly VatRow[]; rows349: readonly VatRow[] }[];
-  own: ReadonlyMap<string, string> };
+  own: ReadonlyMap<string, string>;
+  /** A correction's own number: by the rectifying invoice's id, a void by `<invoice>:void`. */
+  numbers?: ReadonlyMap<string, string> };
 export type YearRows = { year: number; income: readonly SourceRow[]; expenses: readonly (SourceRow & { reason?: string })[] };
 type SourceRow = { account: string; id: string; date: string; description: string; minor: string };
 
@@ -49,12 +51,19 @@ export function vatLines(documents: BookDocuments): BookLine[] {
   }
   return lines;
 
+  /** A correction is recorded under the rectifying invoice's number (RIVA art. 63.6), not the corrected one's. */
+  function numberOf(row: VatRow) {
+    const rect = /:rect:([^:]+):\d+$/u.exec(row.id)?.[1];
+    const voided = /^(.*):\d+:void$/u.exec(row.id)?.[1];
+    return (rect && documents.numbers?.get(rect)) || (voided && documents.numbers?.get(`${voided}:void`)) || row.reference;
+  }
+
   function line(row: VatRow, document: string, quarter: BookPeriod, held: boolean): BookLine {
     // A sale its filed 303 did not hold is the rectificativa's: in the books of its own period (RIVA art. 69–70).
     const period = row.late303 ? { year: row.late303.year, quarter: row.late303.quarter } : { year: quarter.year, quarter: quarter.quarter };
     const foreign = row.treatment === "foreign_currency";
     const form349 = in349.get(document);
-    return { book: row.kind === "sale" ? "issued" : "received", document, number: row.reference, title: row.title,
+    return { book: row.kind === "sale" ? "issued" : "received", document, number: numberOf(row), title: row.title,
       counterparty: { name: row.title, taxId: row.vatNumber }, operationOn: documents.own.get(document) ?? row.late303?.date ?? row.date, period,
       currency: foreign ? /\b([A-Z]{3})\b/u.exec(row.note ?? "")?.[1] ?? "XXX" : "EUR",
       vat: foreign ? null : { treatment: row.treatment, baseMinor: row.baseMinor, rate: rateOf(row), quotaMinor: row.outputMinor, deductibleMinor: row.deductibleMinor,

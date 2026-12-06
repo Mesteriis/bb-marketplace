@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readInvoiceCatalog } from "../invoices/catalog.ts";
 // «Налоги Испании» over the plugin's stores: the autónomo's debits with their Ledger expenses, the invoices to clients,
 // the filed declarations of the AEAT archive and the owner's word, counted by `src/core/spain-tax`. Read mostly; the
 // owner's word is written idempotently and journalled.
@@ -605,7 +606,14 @@ export function createSpainTax(deps: SpainTaxDeps) {
       for (const row of ctx.expenses) own.set(`purchase:${row.expenseId}`, row.date);
       for (const row of ctx.debits) own.set(`purchase:${row.id}`, row.date);
       const days = [...own.values(), ...ctx.sales.map(row => row.date), ...ctx.vatExpenses.map(row => row.date), ...ctx.vatDebits.map(row => row.date)].sort();
-      if (!days.length) return { quarters: [], own };
+      // A correction's own number (the rectifying invoice, art. 63.6 RIVA: recorded apart under its own number).
+      const numbers = new Map<string, string>();
+      const issued = deps.db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_invoices'").get();
+      for (const invoice of issued ? readInvoiceCatalog(deps.db).invoices : []) {
+        for (const row of invoice.rectifications ?? []) numbers.set(row.id, row.reference);
+        if (invoice.voided?.reference) numbers.set(`${invoice.id}:void`, invoice.voided.reference);
+      }
+      if (!days.length) return { quarters: [], own, numbers };
       const first = quarterOf(days[0]);
       const last = quarterOf(deps.today() > days.at(-1)! ? deps.today() : days.at(-1)!);
       const quarters: { year: number; quarter: number; rows: VatRow[]; rows349: VatRow[] }[] = [];
@@ -615,7 +623,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
         const view = liveQuarterFrom(ctx, year, quarter);
         quarters.push({ year, quarter, rows: view.rows, rows349: rows349(ctx, view, year, quarter) });
       }
-      return { quarters, own };
+      return { quarters, own, numbers };
     },
     /**
      * A filing of 303 or 349 before it is recorded (review 3 of the K1 audit): every document of the quarter as Ledger
