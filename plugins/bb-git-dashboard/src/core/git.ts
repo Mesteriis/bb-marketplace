@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { pullDefaults } from "./pull-defaults.ts";
+import { fileBlame, fileHistoryDepth, fileHistoryLimit, fileHistoryPage, filePathSchema, fileRevision } from "./history/file.ts";
 
 export const path = z.string().min(1).max(4096).refine(value => !value.includes("\0"));
 export const revision = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
@@ -121,6 +122,12 @@ export const gitAction = z.discriminatedUnion("kind", [
   /** `force` is `git branch -D`; without it `-d`, which refuses a branch that is not merged. */
   z.object({kind: z.literal("branchDelete"), branch, expected: revision, force: z.boolean()}),
   z.object({kind: z.literal("branchCleanup")}),
+  // File history and blame (0.28): reads. The path is a plain relative path (no `..`, `.git`, control characters); the revision is `HEAD` or a full hash.
+  /** The commits that changed one file, following renames, newest first: `limit` (at most 100) from `offset`. Merge commits are not listed (Git's `--follow`). */
+  z.object({kind: z.literal("fileHistory"), path: filePathSchema, revision: fileRevision.optional(), offset: z.number().int().min(0).max(fileHistoryDepth).optional(),
+    limit: z.number().int().min(1).max(fileHistoryLimit).optional()}),
+  /** Who last changed each line of a text file (at most 2 MiB and 20,000 lines) as of the revision: runs of lines per commit, never the line text. */
+  z.object({kind: z.literal("fileBlame"), path: filePathSchema, revision: fileRevision.optional()}),
   z.object({kind: z.literal("branchCleanupDelete"), branches: z.array(z.object({branch, expected: revision})).min(1).max(200)}),
 ]);
 export type GitAction = z.infer<typeof gitAction>;
@@ -224,9 +231,14 @@ export const gitResult = z.object({
   }).optional(),
   /** Where HEAD was and went, after a reset or an undo: the previous head is the way back (it stays in the reflog). */
   moved: z.object({previous: revision, target: revision.nullable(), how: z.enum(["soft", "mixed", "hard", "keep", "switch"])}).optional(),
+  /** The history of one file: a page of commits and whether more follow. */
+  fileHistory: fileHistoryPage.optional(),
+  /** The blame of one file as of a commit. */
+  fileBlame: fileBlame.optional(),
   /** One conflicted file: each side whole (null where it has none), Git's merged text with zdiff3 markers, and the file as it is. */
   conflict: z.object({path, ours: z.string().nullable(), base: z.string().nullable(), theirs: z.string().nullable(), merged: z.string().nullable(),
     binary: z.boolean(), current: z.string().nullable(), sha256: token.nullable()}).optional(),
 });
+
 export type GitResult = z.infer<typeof gitResult>;
-export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults", "reflog", "resetPreview", "tags", "tagPreview", "pullPreview"]);
+export const reads = new Set<GitAction["kind"]>(["fileHistory", "fileBlame", "status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults", "reflog", "resetPreview", "tags", "tagPreview", "pullPreview"]);

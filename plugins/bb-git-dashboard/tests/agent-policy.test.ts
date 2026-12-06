@@ -67,3 +67,24 @@ test("an agent may use every watch action with read or write permission and none
   }
   assert.equal(agentWatchAllows("merge" as never, "write"), false);
 });
+
+test("an agent may read a file's history and blame with read or write permission, never without; neither writes", () => {
+  for (const kind of ["fileHistory", "fileBlame"]) {
+    assert.equal(reads.has(kind as GitAction["kind"]), true, kind);
+    for (const permission of ["none", "read", "write"] as const) {
+      assert.equal(agentAllows({kind} as GitAction, permission), permission !== "none", kind + " with " + permission);
+    }
+  }
+});
+
+test("the file reads take a plain path and HEAD or a full hash, nothing else", () => {
+  const hash = "a".repeat(40);
+  assert.equal(gitAction.safeParse({kind: "fileHistory", path: "dir/a b.txt"}).success, true);
+  assert.equal(gitAction.safeParse({kind: "fileHistory", path: "a.txt", revision: hash, offset: 10_000, limit: 100}).success, true);
+  assert.equal(gitAction.safeParse({kind: "fileBlame", path: "a.txt", revision: "HEAD"}).success, true);
+  for (const bad of [{path: "../a"}, {path: "/a"}, {path: "a\nb"}, {path: "a.txt", revision: "main"}, {path: "a.txt", revision: "--all"},
+    {path: "a.txt", limit: 101}, {path: "a.txt", offset: 10_001}, {path: "a.txt", limit: 0}]) {
+    assert.equal(gitAction.safeParse({kind: "fileHistory", ...bad}).success, false, JSON.stringify(bad));
+  }
+  assert.equal(gitAction.safeParse({kind: "fileBlame", path: ".git/config"}).success, false);
+});

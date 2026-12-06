@@ -7,6 +7,7 @@ import { gitAction, path } from "../../core/git.ts";
 import { failure, gitResponse } from "../../core/workspace.ts";
 import { verdict } from "../../core/catalog/project-scan.ts";
 import { commitDetails, historyPage, patchText } from "../../core/history/model.ts";
+import { fileBlame, fileHistoryPage, filePathSchema, fileRevision } from "../../core/history/file.ts";
 
 const identity = z.string().regex(/^[a-f0-9]{64}$/);
 const rootResponse = z.discriminatedUnion("ok", [failure, z.object({ok: z.literal(true), root: path, identity, repository:identity.optional(), repositoryName:z.string().optional()})]);
@@ -39,6 +40,10 @@ export const hostContract = defineRpcContract({
     output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),value:historyPage})])},
   historyRevision: {input:z.object({root:path,identity}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),revision:z.string()})])},
   historyCommit: {input:z.object({root:path,identity,hash:z.string().max(64)}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),value:commitDetails})])},
+  historyFile: {input:z.object({root:path,identity,path:filePathSchema,revision:fileRevision.optional(),offset:z.number().int().min(0).max(10_000),limit:z.number().int().min(1).max(100)}),
+    output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),value:fileHistoryPage})])},
+  historyBlame: {input:z.object({root:path,identity,path:filePathSchema,revision:fileRevision.optional()}),
+    output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),value:fileBlame})])},
   historyPatch: {input:z.object({root:path,identity,hash:z.string().max(64).nullable(),path}),
     output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),value:patchText})])},
   /** `patches: false` lists files only (each patch deferred); `paths` limits the diff to those paths. */

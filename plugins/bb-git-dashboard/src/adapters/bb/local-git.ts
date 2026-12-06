@@ -18,6 +18,7 @@ import { switchCarrying } from "./autostash-git.ts";
 import { pullGit, type PullAction } from "./pull-git.ts";
 import { pushTag, tagGit, type TagAction } from "./tag-git.ts";
 import { pullDefaultsGit } from "./pull-defaults-git.ts";
+import { fileBlame, fileHistory } from "./file-history-git.ts";
 
 const mergeKinds = new Set<GitAction["kind"]>(["sequence", "mergePreview", "conflict", "merge", "rebase", "abort", "continue", "skip", "resolve", "take", "undo"]);
 
@@ -363,6 +364,12 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
   if (reflogKinds.has(action.kind)) return reflogGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
     check: name => assertBranch(git, name)}, action as ReflogAction);
   if (action.kind === "cherryPick" || action.kind === "revert") return pickGit({git, root, status: () => status(git, root)}, action as PickAction);
+  if (action.kind === "fileHistory" || action.kind === "fileBlame") {
+    const context = {git, root, filePath: (file: string) => filePath(root, file)};
+    return action.kind === "fileHistory"
+      ? {root, fileHistory: await fileHistory(context, {path: action.path, revision: action.revision, offset: action.offset ?? 0, limit: action.limit ?? 100})}
+      : {root, fileBlame: await fileBlame(context, {path: action.path, revision: action.revision})};
+  }
   switch (action.kind) {
     case "status": return status(git, root);
     case "history": return {root, text: (await git(["log", "-n", "75", "--format=%H %as %s", "--no-show-signature"], {codes: [0, 128]})).text};
