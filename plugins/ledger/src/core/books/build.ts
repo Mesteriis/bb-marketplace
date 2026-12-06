@@ -93,6 +93,10 @@ export function buildBooks(sources: BookSources) {
       lines.push({ ...head, currency: payment.currency, irpf: null, outside: "no_rate", foreign: { currency: payment.currency, minor: payment.netMinor } });
       continue;
     }
+    // The bank's fee kept from the payment is the owner's cost, whole, on its day (outside IVA: a financial service).
+    if (payment.feeMinor !== "0") lines.push({ book: "received", document: `fee:${payment.key}`, number: invoice.number, title: `Комиссия банка: ${invoice.number}`,
+      counterparty: null, operationOn: payment.date, period: periodOfDay(payment.date), currency: "EUR", vat: null,
+      irpf: { minor: payment.feeMinor, date: payment.date } });
     if (criterion(payment.date) !== "cash") continue;
     lines.push({ ...head, currency: "EUR", amountMinor: (BigInt(payment.netMinor) + BigInt(payment.feeMinor)).toString(),
       irpf: { minor: row.incomeMinor, date: payment.date,

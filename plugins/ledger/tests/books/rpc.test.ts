@@ -253,3 +253,16 @@ test("K2a, проверка 1: поступление датировано 10.12
   await stand.call("books.post");
   assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
+
+test("K2a, проверка 1, найдено: оплата 7 734,00 + комиссия банка 10,00 по счёту 6 400,00 + 1 344,00 — книга: доход 6 400,00, расход-комиссия 10,00; расчёт: доход 6 391,74 без расхода (дефект расчёта, не исправлен)", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7734.00" }]);
+  const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }], "1000");
+  await stand.call("books.post");
+  const fee = (await stand.call("books.view", { book: "received", year: 2026, quarter: null })).entries.find((row: any) => row.document.startsWith("fee:"));
+  assert.deepEqual([fee.title, fee.irpf.minor, fee.vat], ["Комиссия банка: DEAL/2026/1", "1000", null]);
+  const result = await stand.call("books.reconcile");
+  assert.deepEqual(result.differences.map((row: any) => [row.title, row.book, row.calc, row.explained]), [
+    ["доход (сбор года модели 130)", "6 400,00 €", "6 391,74 €", null], ["расходы и амортизация (сбор года модели 130)", "10,00 €", "0,00 €", null],
+    ["доход (модель 100)", "6 400,00 €", "6 391,74 €", null], ["расходы и амортизация (модель 100)", "10,00 €", "0,00 €", null]]);
+});
