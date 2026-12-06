@@ -125,8 +125,8 @@ export default async function plugin(bb: BbPluginApi) {
 
   const boardDeps: BoardDeps = { store, idgen, clock };
   const connectionDeps: ConnectionDeps = { store, credentials, idgen, clock };
-  const syncDeps: SyncDeps = { store, credentials, idgen, clock } as SyncDeps;
   const writeLog = createWriteLog(db);
+  const syncDeps: SyncDeps = { store, credentials, idgen, clock, writeLog } as SyncDeps;
   const approvalLease = createThreadLease();
   const commentDeps: CommentDeps = { ...syncDeps, drafts: createCommentDraftStore(db), log: writeLog };
   const lifecycleDeps: LifecycleDeps = {
@@ -139,6 +139,7 @@ export default async function plugin(bb: BbPluginApi) {
     credentials,
     clock,
     idgen,
+    writeLog,
   };
   const worklogDeps: WorklogDeps = { ...lifecycleDeps, log: writeLog };
   const runStatusDeps: RunStatusDeps = { ...boardDeps, lifecycle: lifecycleDeps.lifecycle, threads: createThreadStatusReader(bb) };

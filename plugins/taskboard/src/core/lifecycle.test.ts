@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createBoard, createTask } from "./board.ts";
+import { createConnection } from "./connections.ts";
 import { DomainError } from "./errors.ts";
 import {
   completeRun,
@@ -11,7 +12,7 @@ import {
   type TaskRun,
   type TimeEntry,
 } from "./lifecycle.ts";
-import { createFakeClock, createFakeCredentials, createFakeId, createFakeLifecycleStore, createFakeProjects, createFakeRunSpawner, createFakeStore, createFakeWorklogSink } from "./testing/fakes.ts";
+import { createFakeClock, createFakeCredentials, createFakeId, createFakeLifecycleStore, createFakeProjects, createFakeRunSpawner, createFakeStore, createFakeWorklogSink, createFakeWriteLog } from "./testing/fakes.ts";
 
 function makeDeps() {
   const store = createFakeStore();
@@ -150,5 +151,31 @@ describe("time entries and worklogs", () => {
     expect(updated.durationSeconds).toBe(1200);
     expect(updated.comment).toBe("half");
     expect(updated.state).toBe("pending");
+  });
+});
+
+describe("Jira status changes made by a run are journaled", () => {
+  it("take into work and complete each leave a panel_or_rpc entry", async () => {
+    const { deps, store } = makeDeps();
+    const log = createFakeWriteLog();
+    deps.writeLog = log;
+    const board = createBoard("B", deps);
+    const connection = createConnection({ name: "J", edition: "server", baseUrl: "https://jira.example.com", projectKey: "B", jql: "", credential: "tok" }, deps);
+    store.saveBoard({ id: board.id, name: "B", connectionId: connection.id });
+    const columns = store.listColumns(board.id);
+    const posts: string[] = [];
+    deps.fetchFn = async (_url, init) => {
+      if ((init.method ?? "GET") === "POST") { posts.push(String(init.body)); return new Response(null, { status: 204 }); }
+      return new Response(JSON.stringify({ transitions: [{ id: "11", name: "Start", to: { name: columns[1]!.name } }, { id: "31", name: "Finish", to: { name: columns[2]!.name } }] }));
+    };
+    const task = createTask({ boardId: board.id, title: "T", status: columns[0]!.id }, deps);
+    store.saveTask({ ...task, origin: "jira", originKey: "B-1" });
+    const run = await takeIntoWork({ taskId: task.id, projectId: "proj_1", startStatusId: columns[1]!.id, nextStatusId: columns[2]!.id }, deps);
+    await completeRun({ runId: run.id }, deps);
+    expect(posts).toEqual(['{"transition":{"id":"11"}}', '{"transition":{"id":"31"}}']);
+    expect(log.entries.map((entry) => [entry.kind, entry.outcome, entry.path, entry.taskId])).toEqual([
+      ["jira_transition", "submitted", "panel_or_rpc", task.id],
+      ["jira_transition", "submitted", "panel_or_rpc", task.id],
+    ]);
   });
 });

@@ -8,7 +8,7 @@ import { sumActivity } from "./activity.ts";
 import { DomainError } from "./errors.ts";
 import type { FetchLike } from "./jira.ts";
 import { idSchema, type Task } from "./model.ts";
-import type { Clock, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, ThreadActivityProbe, WorklogSink } from "./ports.ts";
+import type { Clock, CredentialStore, IdGenerator, LifecycleStore, ProjectProvider, RunSpawner, TaskStore, ThreadActivityProbe, WorklogSink, WriteLog } from "./ports.ts";
 import { moveTask } from "./sync.ts";
 
 export const RUN_STATES = ["provisioning", "spawning", "active", "completed", "failed", "unknown"] as const;
@@ -82,10 +82,12 @@ export interface LifecycleDeps {
   fetchFn?: FetchLike;
   clock: Clock;
   idgen: IdGenerator;
+  /** Journals the Jira status changes a run makes (take into work, complete). */
+  writeLog?: WriteLog;
 }
 
 function syncDeps(deps: LifecycleDeps) {
-  return { store: deps.store, credentials: deps.credentials, idgen: deps.idgen, clock: deps.clock, fetchFn: deps.fetchFn };
+  return { store: deps.store, credentials: deps.credentials, idgen: deps.idgen, clock: deps.clock, fetchFn: deps.fetchFn, writeLog: deps.writeLog };
 }
 
 // Per-task serialization so concurrent take/complete on the same task cannot

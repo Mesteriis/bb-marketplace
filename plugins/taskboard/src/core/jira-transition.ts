@@ -7,7 +7,7 @@ import { DomainError } from "./errors.ts";
 import { jiraTaskTarget } from "./jira-comments.ts";
 import type { Task } from "./model.ts";
 import type { WriteLog } from "./ports.ts";
-import { sha256Hex } from "./sha256.ts";
+import { transitionContentHash } from "./transition-hash.ts";
 import { applyTransition, jiraClientFor, type SyncDeps } from "./sync.ts";
 
 export interface TransitionDeps extends SyncDeps {
@@ -25,9 +25,7 @@ export interface TransitionProposal {
   hash: string;
 }
 
-export function transitionContentHash(taskId: string, issueKey: string, transitionId: string, toName: string): string {
-  return sha256Hex(JSON.stringify({ taskId, issueKey, transitionId, toName }));
-}
+export { transitionContentHash };
 
 /** Resolves a transition by id, or by its name or the status it leads to (no case), among those Jira allows now. */
 export async function proposeTransition(input: { taskId: string; transition: string }, deps: SyncDeps): Promise<TransitionProposal> {
@@ -73,7 +71,7 @@ export async function performApprovedTransition(input: { taskId: string; transit
     throw new DomainError("invalid", "The approval does not match this transition");
   }
   let requestSent = false;
-  const watched: SyncDeps = { ...deps, fetchFn: (url, init) => { if ((init.method ?? "GET") === "POST") requestSent = true; return deps.fetchFn!(url, init); } };
+  const watched: SyncDeps = { ...deps, writeLog: undefined, fetchFn: (url, init) => { if ((init.method ?? "GET") === "POST") requestSent = true; return deps.fetchFn!(url, init); } };
   try {
     const moved = await applyTransition(connectionId, issueKey, current.id, watched);
     record("submitted", current.toName.length);

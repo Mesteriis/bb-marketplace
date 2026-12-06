@@ -72,7 +72,7 @@ sends it, once. The panel lists events (hash, length, no text). A doubtful
 result is marked for you, never resent.
 
 `jira_transition_propose` asks to move a task to another status: a BB form shows
-the move, only your approval makes it. Panel RPCs are unguarded.
+the move, only your approval makes it. Panel moves are logged, unguarded.
 
 `human_step_request` asks you for a step; Mark done tells the thread. A local
 agent could mark it done itself.
