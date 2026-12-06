@@ -45,7 +45,7 @@ for (const own of cases) test(`перенос после подачи III кв.:
   assert.deepEqual([box(q4, "29"), box(q4, "110"), q4.rows.filter((row: any) => row.id === "inv-9")], ["0", "21000", []]);
 });
 
-test("миграция: перенос, сделанный до журнала переносов, находится по номеру, поставщику и дате; повтор ничего не добавляет", async t => {
+test("перенос, сделанный до журнала переносов: находится по номеру расхода (список подачи K1), в журнал ничего не дописано", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-25T10:00:00Z") });
   const { rpc, unlock, bb, harness } = await setup(t);
   const token = await unlock();
@@ -74,11 +74,8 @@ test("миграция: перенос, сделанный до журнала �
   const side = await restart(harness as never);
   assert.equal(box(await side.call("spainTax.quarter", { year: 2026, quarter: 4 }), "29"), "0");
   assert.deepEqual((await side.call("spainTax.quarter", { year: 2026, quarter: 3 })).afterFiling.rows, []);
-  const logged = () => side.db.prepare("SELECT from_key, to_key FROM ledger_expense_moves").all().map((row: any) => [row.from_key, row.to_key]);
-  assert.deepEqual(logged(), [["pr\u0000inv-9", "_general\u0000inv-9"]]);
-  const again = await restart(side.harness as never);
-  await again.call("spainTax.quarter", { year: 2026, quarter: 4 });
-  assert.equal(again.db.prepare("SELECT count(*) AS n FROM ledger_expense_moves").get().n, 1);
+  // Review 3 of the second queue, finding 1: no guess is written; the filed list names the expense by its id.
+  assert.equal(side.db.prepare("SELECT count(*) AS n FROM ledger_expense_moves").get().n, 0);
 });
 
 test("копия: журнал переносов сохраняется в снимке и восстанавливается; испорченная строка отклоняется", async t => {

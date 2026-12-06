@@ -13,7 +13,7 @@ import { filedInput, type FiledInput, type InvoiceView, type SupplierView, type 
 import { invoiceDecision, invoiceHint, invoiceId, type InvoiceDecision } from "../../../core/spain-tax/invoices.ts";
 import { isEuCountry } from "../../../core/spain-tax/places.ts";
 import { matchDebits } from "../../../core/spain-tax/purchases.ts";
-import { claimedInvoices, envelopeVat, filedMark, vatQuarter, type ClaimedQuarter, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
+import { claimedInvoices, envelopeVat, filedMark, vatQuarter, type ClaimedQuarter, type UnknownClaim, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
 import { openVat, openVatLine, quartersUpTo, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
 import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/scope.ts";
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
@@ -32,7 +32,7 @@ import { partySnapshots } from "../invoices/parties.ts";
 import { advancesWithVatIn } from "../invoices/billing-vat.ts";
 import { openFiledPeriods } from "./filed-periods.ts";
 import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
-import { expenseMoves, recoverExpenseMoves } from "./expense-moves.ts";
+import { expenseMoves } from "./expense-moves.ts";
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid" | "conflict";
@@ -239,43 +239,49 @@ export function createSpainTax(deps: SpainTaxDeps) {
   }
 
   const filedPeriods = openFiledPeriods(db);
-  let recovered = false;
   /**
    * The invoices of the filed 303 — the lists of its filings (recorded, provisional, or derived from a view fixed before),
    * keyed by where each expense is now. A listed purchase names an expense by its id: the one expense of that id; when
-   * several projects have one, the filed row's project followed through the moves since the filing; when that does not
-   * tell, every one of them (a pin too many is safer than a second deduction).
+   * several projects have one, the moves logged since the filing tell which. No guess (review 3 of the second queue,
+   * finding 1): when no expense has the id, or several do and the log does not tell, nothing is linked and it is said —
+   * in the filed quarter, and on the other expense where its deduction counts.
    */
-  function claims(ctx: Context): Map<string, ClaimedQuarter> {
+  function claims(ctx: Context): { pins: Map<string, ClaimedQuarter>; unknown: UnknownClaim[] } {
     // A filing recorded with its list only carries no quarter view: its rows are then unknown (`[]`).
     const fixed = ctx.filings.filter(row => row.model === "303").map(row => ({ filing: row, rows: (row.view as VatQuarterView | null)?.rows ?? [] }));
-    if (!recovered) {
-      recovered = true;
-      // Moves made before the log existed, found once by the expense's id, supplier and date.
-      const frozen = fixed.flatMap(({ filing, rows }) => rows.flatMap(row => row.kind === "purchase" && row.expense
-        ? [{ key: invoiceId(row.expense), expenseId: row.expense.expenseId, title: row.title, date: row.date, at: filing.record.at }] : []));
-      // Each row is written on its own (a read may already run inside the caller's transaction).
-      recoverExpenseMoves(db, frozen, expenseMoves(db),
-        deps.expenses.all().map(row => ({ projectId: row.projectId, expenseId: row.id, supplier: row.supplier, date: row.date })));
-    }
-    const moves = expenseMoves(db);
     const followed = claimedInvoices(fixed.map(({ filing, rows }) => ({ year: filing.year, quarter: filing.quarter, at: filing.record.at,
-      rows: rows.filter(row => filing.documents.has(rowKey({ kind: row.kind, id: row.id }))) })), moves);
-    const result = new Map<string, ClaimedQuarter>();
+      rows: rows.filter(row => filing.documents.has(rowKey({ kind: row.kind, id: row.id }))) })), expenseMoves(db));
+    const pins = new Map<string, ClaimedQuarter>();
+    const unknown: UnknownClaim[] = [];
     for (const { filing, rows } of [...fixed].sort((x, y) => x.filing.year - y.filing.year || x.filing.quarter - y.filing.quarter)) {
       for (const key of filing.documents) {
         if (!key.startsWith("purchase:")) continue;
         const id = key.slice("purchase:".length);
+        // A debit of the bank (no expense behind it) is listed by its own id: its date never changes.
+        if (!rows.some(item => item.kind === "purchase" && item.id === id && item.expense) && !ctx.expenses.some(row => row.expenseId === id)) {
+          if (ctx.debits.some(row => row.id === id)) continue;
+        }
         const own = ctx.expenses.filter(row => row.expenseId === id).map(row => invoiceId(row));
-        if (!own.length) continue;
+        const traced = own.length > 1 ? own.filter(item => followed.get(item)?.year === filing.year && followed.get(item)?.quarter === filing.quarter) : own;
+        if (traced.length !== 1) {
+          unknown.push({ id, year: filing.year, quarter: filing.quarter, several: own.length > 1 });
+          continue;
+        }
         const row = rows.find(item => item.kind === "purchase" && item.id === id);
         const deducted = row ? BigInt(row.deductibleMinor) !== 0n : true;
-        const traced = own.length > 1 ? own.filter(item => followed.get(item)?.year === filing.year && followed.get(item)?.quarter === filing.quarter) : own;
-        for (const item of traced.length ? traced : own) if (!result.has(item)) result.set(item, { year: filing.year, quarter: filing.quarter, deducted });
+        if (!pins.has(traced[0])) pins.set(traced[0], { year: filing.year, quarter: filing.quarter, deducted });
       }
     }
-    return result;
+    return { pins, unknown };
   }
+  /** The pins and the unidentified listed invoices, as a quarter's input. */
+  const claimInputs = (ctx: Context) => {
+    const { pins, unknown } = claims(ctx);
+    return { claimed: pins, unidentified: unknown.filter(row => row.several) };
+  };
+  /** What the filed quarter says of its listed invoices nothing identifies. */
+  const unknownText = (row: UnknownClaim) => `Счёт ${row.id} из состава 303 за ${["I", "II", "III", "IV"][row.quarter - 1]} квартал ${row.year}${row.several
+    ? ": расходов с этим номером несколько — сверьте вручную." : " не найден среди расходов — сверьте вручную."}`;
   /** The day the archive document of a declaration carries; `null` — none known. */
   function documentDay(declarationId: string): string | null {
     const row = db.prepare(`SELECT json_extract(doc.body, '$.issuedOn') AS day FROM ledger_tax_archive d
@@ -349,7 +355,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
         outside, recorded: !f303.derived && !f303.provisional, ...f303.provisional ? { provisional: { documentOn: f303.record.filedOn ?? null } } : {} });
     }
     // An invoice it took in with a later date or no deduction: the owner reads why it stays here (review 2, finding 2).
-    const pinned = f303 ? live.rows.flatMap(row => row.note?.includes(filedMark) ? [`${row.title}: ${row.note.slice(row.note.indexOf(filedMark))}`] : []) : [];
+    const pinned = f303 ? [...live.rows.flatMap(row => row.note?.includes(filedMark) ? [`${row.title}: ${row.note.slice(row.note.indexOf(filedMark))}`] : []),
+      ...claims(ctx).unknown.filter(row => row.year === year && row.quarter === quarter).map(unknownText)] : [];
     if (pinned.length) view = { ...view, issues: [...view.issues, ...pinned] };
     const form349 = f349 ? f349.view as VatQuarterView["form349"] : live.form349;
     const withForm = form349 === view.form349 ? view : { ...view, form349 };
@@ -368,7 +375,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
 
   function liveQuarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
-      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom, claimed: claims(ctx) });
+      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom, ...claimInputs(ctx) });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
     const advances = advancesWithVatIn(db, `${year}-${months[0]}-01`, lastDay(`${year}-${months[1]}`));
     const problems = [...ctx.problems, ...advances, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text)];
@@ -470,12 +477,12 @@ export function createSpainTax(deps: SpainTaxDeps) {
 
   return {
     /** The invoices of the filed 303, keyed by where each expense is now. */
-    filedInvoices: async () => claims(await current()) as ReadonlyMap<string, ClaimedQuarter>,
+    filedInvoices: async () => claims(await current()).pins as ReadonlyMap<string, ClaimedQuarter>,
     /** What «IRPF» counts from: the purchases of the context, read once per data version and day. */
     async purchases(cash?: CashflowInput) {
       const ctx = cash ? fresh(cash.today) ?? remember(cash.today, context(cash)) : await current();
       return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, sales: ctx.sales,
-        claimed: claims(ctx) as ReadonlyMap<string, ClaimedQuarter>,
+        claimed: claims(ctx).pins as ReadonlyMap<string, ClaimedQuarter>,
         activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
     },
     async quarter(year: number, quarter: number) {

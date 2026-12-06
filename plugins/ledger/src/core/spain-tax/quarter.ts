@@ -64,6 +64,8 @@ type Input = {
   activityFrom?: string | null;
   /** Invoices the filed 303 took in (`claimedInvoices`): each stays in its filed quarter. */
   claimed?: ReadonlyMap<string, ClaimedQuarter>;
+  /** Listed invoices whose id several expenses have: the others are counted, never silently (review 3, finding 1). */
+  unidentified?: readonly UnknownClaim[];
 };
 
 /** What the purchase rows read: invoices, debits and the owner's word on them. */
@@ -75,6 +77,9 @@ export type ClaimedQuarter = { year: number; quarter: number;
 
 /** How the note of an invoice pinned to a filed 303 begins (it is the row note's last sentence). */
 export const filedMark = "Вошёл в поданную 303 за ";
+
+/** A listed invoice of a filed 303 no expense identifies for sure (`several` — more than one has its id). */
+export type UnknownClaim = { id: string; year: number; quarter: number; several: boolean };
 
 /** A move of an expense to another project (`invoiceId` keys before and after) and when it happened. */
 export type ExpenseMove = { from: string; to: string; at: string };
@@ -410,8 +415,16 @@ export function vatQuarter(input: Input): VatQuarterView {
     const name = `${romanQuarter[quarterOf.quarter - 1]} квартал ${quarterOf.year}`;
     return [`${expense.supplier}: счёт ${dayText(expense.date)}${expense.vat?.receivedOn ? ` получен ${dayText(expense.vat.receivedOn)}` : ""} — вошёл в поданную 303 за ${name}, вычет остаётся там; изменить — только complementaria.`];
   });
+  // An expense whose id a filed list holds, though nothing tells it is that one: counted here, and said.
+  const twins = rows.flatMap(row => {
+    const same = row.expense && input.unidentified?.find(item => item.id === row.expense!.expenseId && !(item.year === year && item.quarter === quarter));
+    return same ? [{ row, same }] : [];
+  });
+  const twinText = (same: UnknownClaim) => `Номер ${same.id} совпадает со счётом из состава 303 за ${romanQuarter[same.quarter - 1]} квартал ${same.year} — сверьте вручную, не тот же ли это счёт.`;
+  for (const { row, same } of twins) row.note = [row.note, twinText(same)].filter(Boolean).join(" ");
   const issues = [
     ...elsewhere,
+    ...twins.map(({ row, same }) => `${row.title}: ${twinText(same)}`),
     ...unclassified ? [`Не классифицированы поставщики: ${unclassified}.`] : [],
     ...hinted ? [`Режим IVA счёта не подтверждён: ${hinted}.`] : [],
     ...bySupplier ? [`Без счёта, по классификации поставщика: ${bySupplier} — право на вычет без счёта — вопрос бухгалтеру.`] : [],
