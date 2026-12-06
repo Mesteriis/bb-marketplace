@@ -110,6 +110,9 @@ const check = z.strictObject({
   unassignedPayments: z.array(z.string()),
   /** Contracts of Spanish clients holding an advance: its IVA counts as income for model 130 (no refund in K1). */
   advanceWithVat: z.array(z.string()),
+  /** Receipts beyond the IVA invoices they paid: the register's advance, counted as income 130 / 100 — the accountant's question. */
+  overpaidIncome: z.array(z.strictObject({ contractId: z.string(), invoiceIds: z.array(z.string()), date: z.iso.date(), currency: z.string(),
+    minor: z.string().regex(/^[1-9][0-9]*$/u) })).optional(),
   /** Carried-over invoices with the number, year, currency and total of one issued in Ledger for the same contract: replaced by it. */
   duplicates: z.array(z.string()),
   /** Two different invoices with one number and year (a carried-over one and one issued in Ledger): `choice: null` — not decided. */
