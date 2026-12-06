@@ -1,7 +1,6 @@
 // Small slice 3, item 1: no reading of the reports fails on expenses as the owner may enter them — a share of business use, a
 // date of receipt, every IVA regime of the invoice, a client's compensation, currencies with or without a devengo rate.
-// Seeded sets through RPC; a refusal by rule (forbidden, not found…) is an answer, a failed output check or an internal error is
-// not. SETS (default 12) sets.
+// Seeded sets through RPC; every read must answer — a refusal of any kind is a failure. SETS (default 12) sets.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setup } from "../server/fixture.ts";
@@ -13,7 +12,8 @@ const reads: [string, object][] = [
   ["spainTax.invoices", { year: 2026 }], ["spainTax.suppliers", { year: 2026 }], ["spainTax.reconcile", { year: 2026 }],
   ["irpf.deductions", { year: 2026 }], ["irpf.annual", { year: 2026 }], ["irpf.settings", { year: 2026 }],
   ["cashflow.view", {}], ["forecast.view", {}], ["budget.month", { month: "2026-11" }], ["budget.card", { month: "2026-11" }],
-  ["expenses.compensationLedger", { year: 2026 }], ["workspace.overview", {}], ["taxPlanning.calendar", { year: 2026 }],
+  ["expenses.compensationLedger", { year: 2026 }], ["radar.summary", {}], ["forecast.card", {}],
+  ["taxPlanning.calendar", { taxpayerId: "biz", from: "2026-01-01", through: "2026-12-31" }],
   ["personal.summary", { month: "2026-11" }], ["settlements.balances", {}], ["russiaTax.year", { year: 2026 }],
 ];
 
@@ -55,8 +55,9 @@ test(`чтения отчётности не падают на случайны�
       try {
         await call(method, input);
       } catch (error: any) {
-        const rule = ["forbidden", "not_found", "invalid", "conflict"].includes(error?.code) && !/validation failed/u.test(String(error?.message));
-        if (!rule) failures.push(`набор ${set}: ${method} — ${String(error?.message).slice(0, 160)}`);
+        // Review of small slice 3, finding 3: every read here is valid for this data, so any refusal — «invalid» of a wrong
+        // input or a missing method above all — is a failure, never an answer.
+        failures.push(`набор ${set}: ${method} — ${error?.code ?? "error"}: ${String(error?.message).slice(0, 160)}`);
       }
     }
   });

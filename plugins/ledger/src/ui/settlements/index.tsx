@@ -249,8 +249,7 @@ export function SettlementsScreen(props: SettlementsProps) {
           const on = ledgerDay();
           setDialog({ kind: "repair", preview: await props.onPreviewRepair(on), on });
         })}>Провести исправление</Button></div></Notice>}
-    {check.advance && <Notice tone="warning" label="Аванс с IVA требует счёта на аванс"><p>{check.advance}</p></Notice>}
-    {check.overpaid && <Notice tone="warning" label="Переплата клиента — вопрос бухгалтеру"><p>{check.overpaid}</p></Notice>}
+    {check.excess && <Notice tone="warning" label="Клиент заплатил больше выставленного — вопрос бухгалтеру"><p>{check.excess}</p></Notice>}
     {(value.check.conflicts ?? []).filter(row => row.choice === null).map(conflict =>
       <Notice key={conflict.imported.id} tone="warning" label={`Конфликт номера ${conflict.number}`}>
         <p>{conflictText(conflict).replace(/^./u, letter => letter.toUpperCase())}. Пока решения нет, в долге только один из них.</p>
