@@ -1,14 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gitRunner } from "../src/adapters/bb/git-process.ts";
 
-const keys = ["http.proxy", "http.sslCAInfo", "core.askPass", "core.sshCommand", "http.extraHeader", "http.cookieFile", "http.sslCert", "http.sslKey"];
+const keys = ["http.proxy", "core.askPass", "core.sshCommand", "http.extraHeader", "http.cookieFile"];
 
-test("a command that reaches a remote ignores what the copy's own config says about proxy, CA file, askpass, ssh command and headers", async () => {
+test("a command that reaches a remote ignores what the copy's own config says about proxy, askpass, ssh command, headers and cookies", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "git-process-config-")));
   try {
     execFileSync("git", ["init", "-q", root]);
@@ -20,4 +20,9 @@ test("a command that reaches a remote ignores what the copy's own config says ab
       assert.equal(await value({username: "u", helper: "osxkeychain"}, key), "\n", "https: " + key);
     }
   } finally { rmSync(root, {recursive: true, force: true}); }
+});
+
+test("the pins never blank a key that git reads as a configured, missing file: an empty http.sslCAInfo or http.sslCert breaks every HTTPS command", () => {
+  const source = readFileSync(new URL("../src/adapters/bb/git-process.ts", import.meta.url), "utf8");
+  for (const key of ["http.sslCAInfo", "http.sslCert", "http.sslKey", "http.proxyAuthMethod"]) assert.equal(source.includes('"' + key + '="'), false, key);
 });

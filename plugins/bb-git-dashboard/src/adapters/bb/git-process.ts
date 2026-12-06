@@ -50,9 +50,10 @@ export function gitRunner(root: string, signal?: AbortSignal, transport?: Transp
         "-c", "credential.username=" + transport.username,
       ] : ["-c", "protocol.file.allow=always"]),
       // A command that reaches a remote takes nothing that decides where or how it connects from the copy's own config, which
-      // could change between the config check and this process: no proxy, CA file, askpass program, ssh command or extra header.
-      ...(transport ? ["-c", "http.proxy=", "-c", "http.sslCAInfo=", "-c", "core.askPass=", "-c", "core.sshCommand=", "-c", "http.extraHeader=",
-        "-c", "http.cookieFile=", "-c", "http.proxyAuthMethod=", "-c", "http.sslCert=", "-c", "http.sslKey="] : []),
+      // could change between the config check and this process: no proxy, askpass program, ssh command, extra header or cookie
+      // file. NOT pinned, on purpose: an empty `http.sslCAInfo` or `http.sslCert` breaks every HTTPS command (git reads the empty
+      // value as a configured, missing file; checked on git 2.54 and 2.55); safeConfig refuses them in the copy's own config.
+      ...(transport ? ["-c", "http.proxy=", "-c", "core.askPass=", "-c", "core.sshCommand=", "-c", "http.extraHeader=", "-c", "http.cookieFile="] : []),
       "-c", "submodule.recurse=false", "--no-pager", ...args,
     ], {
       cwd: root, env, signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? 25_000), ...(signal ? [signal] : [])]),
