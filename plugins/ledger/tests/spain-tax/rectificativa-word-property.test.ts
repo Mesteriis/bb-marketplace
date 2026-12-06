@@ -61,12 +61,19 @@ test("проверка 7, 1–2, свойство: 300 наборов — бюд
         assert.ok(after.length && after.every((row: any) => row.status !== "review"), `набор ${round}: после слова владельца ${JSON.stringify(after.map((row: any) => row.status))}`);
       } else assert.match(result.message, /уже выбрано для срока/u, `набор ${round}: отказ слова`);
     }
-    // One sum of taxes: every obligation here is due in January.
-    const budget = (await call("budget.month", { month: "2027-01" })).ES.mandatory;
+    // One sum of taxes: every obligation here is due in January, but the 303 of the IV quarter — on 01.02.2027 (30.01.2027
+    // is a Saturday): January and February together.
+    const months = ["2027-01", "2027-02"];
+    const budgets = await Promise.all(months.map(async month => (await call("budget.month", { month })).ES.mandatory));
+    const budget = budgets.reduce((sum, row) => sum + BigInt(row.leftMinor), 0n).toString();
     const reserve = (await call("cashflow.view")).setAside?.neededMinor ?? "0";
-    const forecast = (await call("forecast.view")).ES.base.rows[0].taxesMinor;
-    const left = (await taxRows()).filter((row: any) => row.status !== "paid").reduce((sum: bigint, row: any) => sum + BigInt(row.minor), 0n).toString();
-    assert.deepEqual([budget.leftMinor, forecast, reserve], [left, left, left], `набор ${round}: строки ${left}, бюджет ${budget.leftMinor}, прогноз ${forecast}, резерв ${reserve}`);
+    const forecastRows = (await call("forecast.view")).ES.base.rows;
+    assert.deepEqual(forecastRows.slice(0, 2).map((row: any) => row.month), months, `набор ${round}: месяцы прогноза`);
+    const forecast = (BigInt(forecastRows[0].taxesMinor) + BigInt(forecastRows[1].taxesMinor)).toString();
+    const all = [...await taxRows(), ...budgets[1].rows.filter((row: any) => row.kind === "tax")];
+    assert.ok(budgets[1].rows.filter((row: any) => row.kind === "tax").every((row: any) => row.key === "303:2027-02-01"), `набор ${round}: в феврале только 303 IV`);
+    const left = all.filter((row: any) => row.status !== "paid").reduce((sum: bigint, row: any) => sum + BigInt(row.minor), 0n).toString();
+    assert.deepEqual([budget, forecast, reserve], [left, left, left], `набор ${round}: строки ${left}, бюджет ${budget}, прогноз ${forecast}, резерв ${reserve}`);
   });
   assert.ok(words >= 30 && twoOfOneDay >= 60, `слов владельца ${words}, наборов с двумя rectificativa ${twoOfOneDay}`);
 });
