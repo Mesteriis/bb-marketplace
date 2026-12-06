@@ -25,7 +25,7 @@ import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
 import { sha256 } from "../mactower-snapshot.ts";
-import type { ClosedYear, ClosedYears } from "./closed-years.ts";
+import { closedYearRules, type ClosedYear, type ClosedYears } from "./closed-years.ts";
 import { taxJournalDetail } from "../registry/journal-privacy.ts";
 import { openFiledPeriods } from "../spain-tax/filed-periods.ts";
 import { applyFiledDeductions } from "../../../core/irpf/filed-period.ts";
@@ -148,7 +148,7 @@ export function createIrpf(deps: IrpfDeps) {
     const purchases = await deps.spainTax.purchases(cash);
     const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
       decisions: purchases.decisions, invoices: purchases.invoices, assets: assetsForReading(), activityFrom: purchases.activityFrom,
-      compensations: compensationsOf(purchases.expenses), rules: rules() });
+      compensations: compensationsOf(purchases.expenses), rules: rules(), earlierRuleYears: earlierRuleYears() });
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
@@ -254,6 +254,11 @@ export function createIrpf(deps: IrpfDeps) {
     || archiveDeclarations(db).some(row => row.model === "100" && row.year === year);
   /** What a closed year was counted from; `null` — open (or no record kept). */
   const frozenOf = (year: number) => locked(year) ? deps.closedYears?.get(year) ?? null : null;
+  /** Years closed with an earlier version: counted by the rules they were closed with, never by a later one. */
+  const earlierRuleYears = () => new Set(store.years.all().flatMap(row => {
+    const fixed = row.closed ? deps.closedYears?.get(row.year) : null;
+    return fixed && !fixed.rules ? [row.year] : [];
+  }));
   const closedNote = (fixed: ClosedYear) => fixed.reason === "migration"
     ? `Год ${fixed.year} закрыт до обновления Ledger: оценка зафиксирована при обновлении ${dayText((fixed.viewAt ?? fixed.at).slice(0, 10))} по данным на ту дату, а не при закрытии — сверьте с поданной декларацией. Правки анкеты и данных её не меняют. Исправить — «Открыть год заново».`
     : `Год ${fixed.year} закрыт ${dayText(fixed.at.slice(0, 10))}: расчёт зафиксирован ${fixed.viewAt && fixed.viewAt.slice(0, 10) !== fixed.at.slice(0, 10)
@@ -263,7 +268,8 @@ export function createIrpf(deps: IrpfDeps) {
   function fixInputs(year: number, reason: ClosedYear["reason"]) {
     if (!deps.closedYears || deps.closedYears.get(year)) return false;
     const { stored: _, ...settings } = settingsFor(store.years.all(), year);
-    deps.closedYears.save({ year, at: new Date().toISOString(), reason, view: null,
+    // Closed before the update (the start-up's migration): counted by the rules it was closed with.
+    deps.closedYears.save({ year, at: new Date().toISOString(), reason, view: null, ...reason === "migration" ? {} : { rules: closedYearRules },
       inputs: { family: deps.family?.familyStatus() ?? null, settings, residence: deps.residence.all().find(row => row.year === year) ?? null } });
     return true;
   }
@@ -309,16 +315,23 @@ export function createIrpf(deps: IrpfDeps) {
     const fixed = live ? null : frozenOf(year);
     const settings = fixed?.inputs.settings ?? settingsFor(store.years.all(), year);
     const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
-    const view = annualEstimate({ year, residence, settings, activityStart: cash.regime.startsOn,
+    const foreignWork = await deps.foreignWork?.(actor, year) ?? null;
+    const estimate = (earlierRules: boolean) => annualEstimate({ year, residence, settings, activityStart: cash.regime.startsOn, earlierRules,
       method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
       quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state,
         unpaidMinor: row.unpaidMinor })) : [],
-      issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork: await deps.foreignWork?.(actor, year) ?? null,
+      issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork,
       ...deps.family ? { filing: { family: fixed ? fixed.inputs.family : deps.family.familyStatus(), selected: settings.filing ?? null } } : {} });
+    // Closed with an earlier version: its own rules; what today's would give is said, never applied.
+    const earlier = Boolean(fixed && !fixed.rules);
+    const view = estimate(earlier);
+    const today_ = earlier ? estimate(false) : view;
+    const otherwise = earlier && today_.resultMinor !== view.resultMinor && today_.resultMinor !== null
+      ? [`По действующему правилу было бы ${euro(today_.resultMinor)} (совместная база с убытком деятельности, ст. 48 и 84.5 LIRPF): год закрыт прежней версией Ledger и не пересчитывается — ждёт бухгалтера.`] : [];
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
     // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
     const criterion = own ? target.notes.filter(note => note.startsWith("Критерий")) : [];
-    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...view.notes] };
+    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...otherwise, ...view.notes] };
   }
 
   return {

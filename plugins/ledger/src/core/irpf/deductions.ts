@@ -30,6 +30,11 @@ export type DeductionsInput = {
   compensations?: ReadonlyMap<string, CompensationMark>;
   /** Escaso valor versions (the law's by default). */
   rules?: readonly LowValueRule[];
+  /**
+   * Years closed with an earlier version: their compensations keep the earlier rule (received next year — net 0 in the
+   * expense's year), and no later year counts that reimbursement again.
+   */
+  earlierRuleYears?: ReadonlySet<number>;
 };
 
 /** Equipment sellers: an expense of theirs above EUR 300 is a candidate to depreciate. */
@@ -84,7 +89,7 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
       const looksLike = expense && (expense.category === "equipment" || equipmentSellers.test(expense.supplier));
       const candidate = !assetId && looksLike && amount >= candidateFromMinor
         ? "Похоже на оборудование от 300 € — проверьте: амортизировать как основное средство?" : null;
-      return byMark(rowOf(vat, "expense", false, assetId, candidate), input.compensations?.get(id), year);
+      return byMark(rowOf(vat, "expense", false, assetId, candidate), input.compensations?.get(id), year, input.earlierRuleYears?.has(year) ?? false);
     }
     const debit = vat.account ? debitInfo.get(keyOf(vat.account, vat.id)) : undefined;
     return rowOf(vat, debit?.reason ?? "business", Boolean(debit?.reimbursed), null, null);
@@ -101,6 +106,8 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   // expense, the reimbursement is this year's — a negative deduction on its day (art. 28.1 LIRPF).
   for (const vat of purchaseRows(input, date => date < `${year}-01-01` && started(date))) {
     if (!vat.expense || vat.treatment === "foreign_currency" || assetBySource.has(invoiceId(vat.expense))) continue;
+    // The expense's year was closed with the earlier rule: the reimbursement already netted it there.
+    if (input.earlierRuleYears?.has(Number(vat.date.slice(0, 4)))) continue;
     const mark = input.compensations?.get(invoiceId(vat.expense));
     if (!mark || mark.state !== "settled" || mark.invoice || !inYear(mark.settledOn) || BigInt(vat.baseMinor) <= 0n) continue;
     rows.push({ id: `compensation:${vat.expense.expenseId}`, quarter: quarterOfDate(mark.settledOn), date: mark.settledOn,
@@ -149,14 +156,14 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
 
 /** A Ledger expense the client reimburses, by its compensation mark: received apart from an invoice — net 0; in an
  * invoice to the client — gross (the income is that invoice's payment); marked due — the whole expense until received. */
-function byMark(row: DeductionRow, mark: CompensationMark | undefined, year: number): DeductionRow {
+function byMark(row: DeductionRow, mark: CompensationMark | undefined, year: number, earlierRule = false): DeductionRow {
   if (!mark || mark.state === "none") return row;
   const note = (text: string) => [row.note, text].filter(Boolean).join(" ");
   if (mark.state === "due") return { ...row, reimbursed: true, note: note(dueNote) };
   if (mark.state === "invoiced" || mark.invoice) return { ...row, reimbursed: true, note: note(invoicedNote) };
   if (row.irpfMinor === null || BigInt(row.irpfMinor) <= 0n) return { ...row, reimbursed: true };
   // Received in a later year: this year's expense stands; the reimbursement is that year's (art. 28.1 LIRPF).
-  if (mark.settledOn > `${year}-12-31`) return { ...row, reimbursed: true,
+  if (mark.settledOn > `${year}-12-31` && !earlierRule) return { ...row, reimbursed: true,
     note: note(`Компенсировано клиентом ${dayText(mark.settledOn)} — в следующем году: расход ${year} не меняется, возмещение — доход ${mark.settledOn.slice(0, 4)} года (ст. 28.1 LIRPF) — ждёт бухгалтера.`) };
   return { ...row, reimbursed: true, irpfMinor: "0",
     note: note(`Компенсировано клиентом ${dayText(mark.settledOn)} вне счёта: нетто 0 (ст. 28.1 LIRPF) — ждёт PBA.`) };

@@ -16,6 +16,11 @@ export type AnnualQuarter = { quarter: number; filedMinor: string | null; estima
   unpaidMinor?: string | null };
 export type AnnualInput = {
   year: number; residence: ReturnType<typeof residenceFor>; settings: IrpfYearSettings; method: "normal" | "simplified";
+  /**
+   * A year closed with an earlier version: its joint base keeps the rule it was closed with (a loss of the activity not
+   * integrated). A closed period is never counted again by a later rule.
+   */
+  earlierRules?: boolean;
   /** Paid invoices to clients in EUR of the year (as the tax target counts them). */
   incomeMinor: string;
   /** IRPF deductions of the year: expenses and depreciation. */
@@ -82,7 +87,7 @@ export function annualEstimate(input: AnnualInput): AnnualView {
     : { available: false, selected: "individual" as const, reason: "Общая подача не рассматривается." };
   const spouse = option.available && input.filing?.family ? BigInt(input.filing.family.spouseIncomeMinor) : 0n;
   // Art. 48 and 84.1: the members' income is integrated within the general base without limit — a loss of the activity too.
-  const integrated = net + spouse;
+  const integrated = input.earlierRules ? base + spouse : net + spouse;
   const reduction = option.available ? jointReduction(integrated > 0n ? integrated : 0n, 0n) : null;
   const jointBase = reduction ? reduction.generalMinor : null;
   const selectedBase = option.selected === "joint" && jointBase !== null ? jointBase : base;

@@ -35,8 +35,12 @@ for (const migrated of [false, true]) {
   test(`закрытый 2026${migrated ? " (закрыт до обновления)" : ""}: записи года отклоняются, допустимые записи не меняют ни одной цифры`, async t => {
     const { call } = await closedYear(t, migrated);
     const before = await figures(call);
-    // The activity's −100 € enters the joint base (art. 48 LIRPF, tax audit № 9): 30 000 − 100 − 3 400 = 26 500 → 5 098,25 €.
-    assert.match(before, /"resultMinor":"509825"/u);
+    // Closed before the update: counted by the rules it was closed with — 5 129,25 € as before; today's rule (the activity's
+    // −100 € in the joint base, art. 48 LIRPF: 26 500 → 5 098,25 €) is only named. Closed with this version: what the open
+    // year showed when it closed (review 1 of the second queue, finding 2).
+    assert.match(before, migrated ? /"resultMinor":"512925"/u : /"resultMinor":"509825"/u);
+    const notes = (await call("irpf.annual", { year: 2026 })).notes as string[];
+    assert.equal(notes.some(note => /^По действующему правилу было бы 5\s098,25\s€ \(совместная база с убытком деятельности, ст\. 48 и 84\.5 LIRPF\): год закрыт прежней версией Ledger и не пересчитывается — ждёт бухгалтера\.$/u.test(note)), migrated);
     // Refused: they would change the closed year.
     await assert.rejects(call("irpf.saveSettings", { ...settings, withholdingMinor: "12345", closed: true }), { code: "invalid" });
     await assert.rejects(call("irpf.saveFiling", { year: 2026, filing: "individual" }), { code: "invalid" });

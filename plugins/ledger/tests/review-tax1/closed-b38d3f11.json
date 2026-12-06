@@ -1,0 +1,419 @@
+{
+ "annual": {
+  "year": 2026,
+  "review": "needs_review",
+  "status": "estimated",
+  "residence": {
+   "country": "ES",
+   "includeForeign": false,
+   "stored": false
+  },
+  "incomeMinor": "0",
+  "expensesMinor": "20000",
+  "netPreviousMinor": "-20000",
+  "allowanceMinor": "0",
+  "netMinor": "-20000",
+  "baseMinor": "2660000",
+  "minimumMinor": "555000",
+  "state": {
+   "scaleMinor": "307275",
+   "minimumScaleMinor": "52725",
+   "cuotaMinor": "254550"
+  },
+  "region": {
+   "scaleMinor": "311100",
+   "minimumScaleMinor": "52725",
+   "cuotaMinor": "258375"
+  },
+  "cuotaMinor": "512925",
+  "advancesMinor": "0",
+  "withholdingMinor": "0",
+  "resultMinor": "512925",
+  "advances": [
+   {
+    "quarter": 1,
+    "filedMinor": null,
+    "estimateMinor": "0"
+   },
+   {
+    "quarter": 2,
+    "filedMinor": null,
+    "estimateMinor": "0"
+   },
+   {
+    "quarter": 3,
+    "filedMinor": null,
+    "estimateMinor": "0"
+   },
+   {
+    "quarter": 4,
+    "filedMinor": null,
+    "estimateMinor": "0"
+   }
+  ],
+  "lines": [
+   {
+    "key": "income",
+    "minor": "0"
+   },
+   {
+    "key": "expenses",
+    "minor": "20000"
+   },
+   {
+    "key": "previous",
+    "minor": "-20000"
+   },
+   {
+    "key": "allowance",
+    "minor": "0"
+   },
+   {
+    "key": "net",
+    "minor": "-20000"
+   },
+   {
+    "key": "spouse",
+    "minor": "3000000"
+   },
+   {
+    "key": "joint",
+    "minor": "340000"
+   },
+   {
+    "key": "base",
+    "minor": "2660000"
+   },
+   {
+    "key": "minimum",
+    "minor": "555000"
+   },
+   {
+    "key": "state",
+    "minor": "254550"
+   },
+   {
+    "key": "region",
+    "minor": "258375"
+   },
+   {
+    "key": "cuota",
+    "minor": "512925"
+   },
+   {
+    "key": "advances",
+    "minor": "0"
+   },
+   {
+    "key": "withholding",
+    "minor": "0"
+   },
+   {
+    "key": "result",
+    "minor": "512925"
+   }
+  ],
+  "foreign": {
+   "state": "off"
+  },
+  "filing": {
+   "available": true,
+   "selected": "joint",
+   "chosen": true,
+   "individual": {
+    "baseMinor": "0",
+    "minimumMinor": "555000",
+    "cuotaMinor": "0",
+    "resultMinor": "0"
+   },
+   "joint": {
+    "baseMinor": "2660000",
+    "minimumMinor": "555000",
+    "cuotaMinor": "512925",
+    "resultMinor": "512925",
+    "reductionMinor": "340000",
+    "unusedMinor": "0",
+    "spouseIncomeMinor": "3000000"
+   },
+   "differenceMinor": "512925",
+   "children": 1
+  }
+ },
+ "deductions": {
+  "year": 2026,
+  "review": "needs_review",
+  "activityFrom": null,
+  "quarters": [
+   {
+    "quarter": 1,
+    "expensesMinor": "0",
+    "depreciationMinor": "0",
+    "totalMinor": "0",
+    "count": 0
+   },
+   {
+    "quarter": 2,
+    "expensesMinor": "0",
+    "depreciationMinor": "0",
+    "totalMinor": "0",
+    "count": 0
+   },
+   {
+    "quarter": 3,
+    "expensesMinor": "20000",
+    "depreciationMinor": "0",
+    "totalMinor": "20000",
+    "count": 2
+   },
+   {
+    "quarter": 4,
+    "expensesMinor": "0",
+    "depreciationMinor": "0",
+    "totalMinor": "0",
+    "count": 1
+   }
+  ],
+  "rows": [
+   {
+    "id": "m1",
+    "quarter": 3,
+    "date": "2026-08-10",
+    "account": "acct",
+    "expense": null,
+    "reference": null,
+    "treatment": "eu_services",
+    "basis": "supplier",
+    "paidMinor": "10000",
+    "vatDeductedMinor": "0",
+    "irpfMinor": "10000",
+    "assetId": null,
+    "candidate": null,
+    "reimbursed": false
+   },
+   {
+    "id": "tool",
+    "quarter": 3,
+    "date": "2026-09-10",
+    "account": null,
+    "expense": {
+     "projectId": "project-p",
+     "expenseId": "tool"
+    },
+    "reference": null,
+    "treatment": "es_vat",
+    "basis": "invoice_hint",
+    "paidMinor": "12100",
+    "vatDeductedMinor": "2100",
+    "irpfMinor": "10000",
+    "assetId": null,
+    "candidate": null,
+    "reimbursed": true
+   },
+   {
+    "id": "trip",
+    "quarter": 4,
+    "date": "2026-10-05",
+    "account": null,
+    "expense": {
+     "projectId": "project-p",
+     "expenseId": "trip"
+    },
+    "reference": null,
+    "treatment": "es_vat",
+    "basis": "invoice_hint",
+    "paidMinor": "6050",
+    "vatDeductedMinor": "1050",
+    "irpfMinor": "0",
+    "assetId": null,
+    "candidate": null,
+    "reimbursed": true
+   }
+  ],
+  "depreciation": [],
+  "expensesMinor": "20000",
+  "depreciationMinor": "0",
+  "totalMinor": "20000"
+ },
+ "quarter3": {
+  "year": 2026,
+  "quarter": 3,
+  "from": "2026-07-01",
+  "through": "2026-09-30",
+  "dueOn": "2026-10-20",
+  "rows": [
+   {
+    "kind": "purchase",
+    "id": "m1",
+    "account": "acct",
+    "date": "2026-08-10",
+    "key": "synthmind",
+    "treatment": "eu_services",
+    "basis": "supplier",
+    "expense": null,
+    "reference": null,
+    "baseMinor": "10000",
+    "outputMinor": "2100",
+    "deductibleMinor": "2100",
+    "boxes": [
+     "10",
+     "11",
+     "36",
+     "37"
+    ],
+    "country": "IE",
+    "vatNumber": "IE9999999X"
+   },
+   {
+    "kind": "purchase",
+    "id": "tool",
+    "account": null,
+    "date": "2026-09-10",
+    "key": "synthtools",
+    "treatment": "es_vat",
+    "basis": "invoice_hint",
+    "expense": {
+     "projectId": "project-p",
+     "expenseId": "tool"
+    },
+    "reference": null,
+    "baseMinor": "10000",
+    "outputMinor": "0",
+    "deductibleMinor": "2100",
+    "boxes": [
+     "28",
+     "29"
+    ],
+    "country": null,
+    "vatNumber": null
+   }
+  ],
+  "boxes": [
+   {
+    "box": "07",
+    "minor": "0"
+   },
+   {
+    "box": "08",
+    "minor": null
+   },
+   {
+    "box": "09",
+    "minor": "0"
+   },
+   {
+    "box": "10",
+    "minor": "10000"
+   },
+   {
+    "box": "11",
+    "minor": "2100"
+   },
+   {
+    "box": "12",
+    "minor": "0"
+   },
+   {
+    "box": "13",
+    "minor": "0"
+   },
+   {
+    "box": "27",
+    "minor": "2100"
+   },
+   {
+    "box": "28",
+    "minor": "10000"
+   },
+   {
+    "box": "29",
+    "minor": "2100"
+   },
+   {
+    "box": "36",
+    "minor": "10000"
+   },
+   {
+    "box": "37",
+    "minor": "2100"
+   },
+   {
+    "box": "45",
+    "minor": "4200"
+   },
+   {
+    "box": "46",
+    "minor": "-2100"
+   },
+   {
+    "box": "59",
+    "minor": "0"
+   },
+   {
+    "box": "120",
+    "minor": "0"
+   },
+   {
+    "box": "64",
+    "minor": "-2100"
+   },
+   {
+    "box": "65",
+    "minor": null
+   },
+   {
+    "box": "66",
+    "minor": "-2100"
+   },
+   {
+    "box": "110",
+    "minor": "0"
+   },
+   {
+    "box": "78",
+    "minor": "0"
+   },
+   {
+    "box": "87",
+    "minor": "0"
+   },
+   {
+    "box": "69",
+    "minor": "-2100"
+   },
+   {
+    "box": "71",
+    "minor": "-2100"
+   }
+  ],
+  "form349": {
+   "needed": true,
+   "rows": [
+    {
+     "key": "I",
+     "country": "IE",
+     "vatNumber": "IE9999999X",
+     "name": "SYNTHMIND IRELAND LTD",
+     "baseMinor": "10000"
+    }
+   ]
+  },
+  "carry": {
+   "inMinor": "0"
+  },
+  "resultMinor": "-2100",
+  "complete": false,
+  "unclassified": 0,
+  "review": "needs_review",
+  "residence": {
+   "country": "ES"
+  },
+  "afterFiling": {
+   "filedAt": "2027-01-10T10:00:00.000Z",
+   "basis": "migration",
+   "filedResultMinor": "-2100",
+   "rows": [],
+   "baseMinor": "0",
+   "vatMinor": "0"
+  }
+ }
+}
