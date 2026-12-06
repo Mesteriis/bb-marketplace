@@ -33,3 +33,7 @@ Kept on top of the base revision; re-apply them when merging a newer upstream.
   would fail; only a manual `DELETE` of those rows fixes it.
 - `sourceLabel` and `href` are rejected for non-`external` sources; the RPC
   does not authenticate callers (as before).
+- `server.ts` `writeMutedLabels`: `settings.set` is called through a narrow cast
+  (absent from the pinned SDK 0.4.8 typings, which made `tsc` fail upstream);
+  behaviour is unchanged, KV stays authoritative.
+- Package version 0.2.0.

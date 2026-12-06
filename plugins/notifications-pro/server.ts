@@ -493,7 +493,12 @@ export default async function plugin(bb: BbPluginApi) {
     await bb.storage.kv.set(MUTED_LABELS_KV_KEY, next);
     // Keep the settings string in sync with the panel/RPC list (CLI fallback).
     try {
-      await settings.set({ mutedLabels: next.join(", ") });
+      // The installed SDK typings (0.4.8) do not declare `set`; newer hosts do.
+      await (
+        settings as unknown as {
+          set?: (values: Record<string, unknown>) => Promise<void>;
+        }
+      ).set?.({ mutedLabels: next.join(", ") });
     } catch {
       // Older hosts may not expose settings.set; KV remains authoritative.
     }
