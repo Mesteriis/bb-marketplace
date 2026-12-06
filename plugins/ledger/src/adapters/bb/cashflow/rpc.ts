@@ -31,11 +31,15 @@ export function cashflowState(deps: CashflowSourceDeps) {
   };
 }
 
-export function registerCashflow(bb: BbPluginApi, state: () => Promise<CashflowState>, resolveActor: () => Actor) {
+export function registerCashflow(bb: BbPluginApi, state: () => Promise<CashflowState>, resolveActor: () => Actor,
+  /** What the year's estimate does not count yet, shown among its notes (the estimate itself unchanged). */
+  unaccounted: (year: number) => string[] = () => []) {
   bb.rpc.register(defineRpcContract(cashflowRpcSchemas), {
     async "cashflow.view"() {
       resolveActor();
-      return (await state()).view;
+      const { view } = await state();
+      const notes = unaccounted(view.taxTarget.year);
+      return notes.length ? { ...view, taxTarget: { ...view.taxTarget, notes: [...view.taxTarget.notes, ...notes] } } : view;
     },
   });
 }

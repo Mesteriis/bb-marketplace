@@ -6,6 +6,7 @@ import { cashflowState, registerCashflow } from "../cashflow/rpc.ts";
 import type { CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
+import { retentionNotes } from "../settlements/unaccounted.ts";
 import type { Subscriptions } from "../subscriptions/service.ts";
 
 export function registerCashflowRpc(bb: BbPluginApi, deps: {
@@ -29,6 +30,6 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
   };
   const state = cashflowState({ db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
     compensations, tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras });
-  registerCashflow(bb, state, resolveActor);
+  registerCashflow(bb, state, resolveActor, year => retentionNotes(db, year));
   return state;
 }

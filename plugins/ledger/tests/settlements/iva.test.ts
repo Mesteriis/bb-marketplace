@@ -147,7 +147,11 @@ test("налоговый аудит 24: удержание IRPF 15 % по дог
     "Total a pagar: 1060,00 EUR"]) assert.ok(lines.includes(line), line);
   await pay("r1", [{ invoiceId: invoice.id, minor: "106000" }]);
   assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["0"]);
-  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "100000" }]);
+  const cash = await call("cashflow.view");
+  assert.deepEqual(incomeRows(cash), [{ id: "r1", minor: "100000" }]);
+  // Review of the K1 audit, 5: the retention is not in the estimate yet — said beside it, the estimate unchanged.
+  assert.deepEqual(cash.taxTarget.notes.filter((note: string) => note.startsWith("Не учтено: удержания")),
+    ["Не учтено: удержания IRPF клиентами 150,00\u00a0€ за 2026 — это уже уплаченный налог, а оценка 130 и 100 его пока не вычитает."]);
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(fourth.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.baseMinor, row.outputMinor]), [["100000", "21000"]]);
 });
