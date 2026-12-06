@@ -71,11 +71,23 @@ const quotaLine = (quota: QuarterQuota): BookLine => ({ book: "assets", document
   number: null, title: quota.asset.title, counterparty: null, operationOn: quota.asset.inServiceOn, period: quota.period, currency: "EUR", vat: null,
   irpf: { minor: quota.minor, date: `${quota.period.year}-${String(quota.period.quarter * 3).padStart(2, "0")}-${quota.period.quarter === 1 || quota.period.quarter === 4 ? "31" : "30"}` } });
 
+/** A document whose IRPF year by devengo the books take from its operation, the calculation from its IVA period. */
+export type YearShift = { document: string; number: string; title: string; bookYear: number; calcYear: number; minor: string; kind: "correction" | "late" };
+
 export function buildBooks(sources: BookSources) {
   const criterion = (date: string) => sources.criteria.get(Number(date.slice(0, 4))) ?? "cash";
   const lines: BookLine[] = [];
-  // Sales: the IVA part; by devengo also the IRPF income on the part's own day, with the invoice's retention.
+  // Sales: the IVA part; by devengo also the IRPF income on the part's own day, with the invoice's retention. Where the year
+  // of the operation is not the year its IVA period gives (a correction in the next year, a late import), the books and the
+  // calculation may count it in different years: that is said, never chosen silently (shifts).
+  const shifts: YearShift[] = [];
   for (const sale of sources.sales) {
+    const placedYear = Number((sale.placed.date303 ?? sale.date).slice(0, 4));
+    const ownYear = Number(sale.date.slice(0, 4));
+    if (sale.currency === "EUR" && placedYear !== ownYear && criterion(sale.date) === "accrual" && sources.criteria.get(placedYear) === "accrual") {
+      shifts.push({ document: sale.key, number: sale.number, title: sale.client?.name ?? `Счёт № ${sale.number}`, bookYear: ownYear, calcYear: placedYear,
+        minor: sale.baseMinor, kind: sale.origin ? "correction" : "late" });
+    }
     const accrual = sale.currency === "EUR" && criterion(sale.date) === "accrual";
     lines.push(saleLine(sale, accrual ? { minor: sale.baseMinor, date: sale.date,
       ...sale.retention ? { withheldMinor: sale.retention.minor, retentionRate: sale.retention.rate } : {} } : null));
@@ -127,5 +139,5 @@ export function buildBooks(sources: BookSources) {
   }
   const quotas = quarterQuotas(sources.assets, sources.rules, sources.today, sources.activityFrom);
   for (const quota of quotas) if (!quota.running) lines.push(quotaLine(quota));
-  return { lines, running: quotas.filter(quota => quota.running) };
+  return { lines, running: quotas.filter(quota => quota.running), shifts };
 }

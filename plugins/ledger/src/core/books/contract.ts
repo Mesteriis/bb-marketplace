@@ -25,7 +25,10 @@ export type BooksView = z.output<typeof booksView>;
 export const booksCheck = z.strictObject({ ok: z.boolean(), problems: z.string().array(), pending: z.string().array() });
 export const booksReconcile = z.strictObject({ ok: z.boolean(), check: booksCheck, differences: difference.array(),
   /** Documents in another currency without a rate: out of the Spanish books, with their own amount and sign. */
-  outside: z.strictObject({ document: z.string(), title: z.string(), period: bookPeriod, currency: z.string(), minor: z.string() }).array() });
+  outside: z.strictObject({ document: z.string(), title: z.string(), period: bookPeriod, currency: z.string(), minor: z.string() }).array(),
+  /** Documents the books and the calculation count in different years where the norm reads both ways: a question for the
+   *  accountant, shown apart, not a discrepancy. */
+  ambiguous: z.strictObject({ document: z.string(), number: z.string(), title: z.string(), bookYear: year, calcYear: year, minor: z.string(), text: z.string() }).array() });
 export type BooksReconcile = z.output<typeof booksReconcile>;
 
 export const booksRpcSchemas = {

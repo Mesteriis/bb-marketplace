@@ -78,12 +78,13 @@ export function BooksScreen(props: BooksScreenProps) {
 function Reconcile({ data }: { data: Data<BooksReconcile> }) {
   if (data.status === "loading") return <p role="status">Сверка книг с расчётами…</p>;
   if (data.status === "error") return <Notice tone="error">Сверка не выполнена: {data.message}</Notice>;
-  const { ok, check, differences, outside } = data.value;
+  const { ok, check, differences, outside, ambiguous } = data.value;
   const open = differences.filter(row => row.explained === null);
   return <div className="ledger-books-block">
     <Metrics label="Сверка с расчётами" items={[
       { id: "state", label: "Книги и расчёты (303, 349, IRPF)", value: ok ? "Сходятся" : "Есть расхождения", tone: ok ? "success" : "error",
-        note: ok && differences.length ? `объяснено расчётом: ${differences.length}` : undefined },
+        note: [ok && differences.length ? `объяснено расчётом: ${differences.length}` : "", ambiguous.length ? `неоднозначно по норме: ${ambiguous.length}` : ""]
+          .filter(Boolean).join(" · ") || undefined },
       { id: "check", label: "Страж книг", value: check.ok ? "Без ошибок" : `Ошибок: ${check.problems.length}`, tone: check.ok ? "success" : "error",
         note: check.pending.length ? `ждёт «Провести»: ${check.pending.length}` : undefined },
       { id: "open", label: "Расхождений без объяснения", value: String(open.length), tone: open.length ? "error" : "success" },
@@ -98,6 +99,11 @@ function Reconcile({ data }: { data: Data<BooksReconcile> }) {
       area: row.area, period: row.period, what: row.title, book: row.book, calc: row.calc,
       why: row.explained ?? "Расхождение: книга и расчёт считают по-разному — проверьте документы и норму.",
     } })) }]} />}
+    {ambiguous.length > 0 && <DataTable label="Неоднозначно по норме — вопрос бухгалтеру" columns={[
+      { key: "what", label: "Документ" }, { key: "book", label: "Книга — год", align: "end" }, { key: "calc", label: "Расчёт — год", align: "end" },
+      { key: "sum", label: "Сумма", align: "end" }, { key: "why", label: "Почему" },
+    ]} groups={[{ id: "ambiguous", rows: ambiguous.map(row => ({ id: row.document, cells: { what: `${row.number} · ${row.title}`, book: String(row.bookYear),
+      calc: String(row.calcYear), sum: eur(row.minor), why: row.text } })) }]} />}
     {outside.length > 0 && <DataTable label="Вне книги: нет курса" columns={[
       { key: "period", label: "Период" }, { key: "what", label: "Документ" }, { key: "sum", label: "Сумма", align: "end" },
     ]} groups={[{ id: "outside", rows: outside.map(row => ({ id: row.document, cells: { period: periodTitle(row.period), what: row.title,

@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { irpfOfYear, reconcile349, reconcileIrpf, reconcileVat, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { irpfOfYear, reconcile349, reconcileIrpfYear, reconcileVat, type Ambiguity, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -104,7 +104,7 @@ export function createBooks(deps: BooksDeps) {
      * what waits for «Провести» is no difference — the books are counted from the documents, not from the entries.
      */
     async reconcile() {
-      const { lines, running } = await count();
+      const { lines, running, shifts } = await count();
       const guard = await check();
       const today = deps.today();
       const vatLines = lines.filter(line => line.vat);
@@ -137,19 +137,33 @@ export function createBooks(deps: BooksDeps) {
       const form349: Form349Calc[] = views.map(({ year, quarter, view }) => ({ period: { year, quarter }, rows: view.form349.rows,
         rectifications: view.form349.rectifications ?? [], complementary: view.form349.complementary ?? [] }));
       const differences = [...reconcileVat(lines, vat), ...reconcile349(lines, form349)];
-      const years = [...new Set([...lines.flatMap(line => line.irpf ? [Number(line.irpf.date.slice(0, 4))] : []), ...running.map(row => row.period.year)])].sort();
+      // Every year from the first the books know (or the first quarter compared) to today's: a year where only the
+      // calculation counts something is compared too.
+      const bookYears = [...lines.flatMap(line => line.irpf ? [Number(line.irpf.date.slice(0, 4))] : []), ...running.map(row => row.period.year), Math.floor(first / 4)];
+      const thisYear = Number(today.slice(0, 4));
+      const years: number[] = [];
+      for (let year = Math.min(thisYear, ...bookYears); year <= thisYear; year++) years.push(year);
       const estimates = running.map(row => ({ year: row.period.year, minor: row.minor }));
+      const ambiguous: Ambiguity[] = [];
       for (const year of years) {
         const book = irpfOfYear(lines, year, estimates, today);
         const live = await deps.yearTotals(year);
-        differences.push(...reconcileIrpf(book, live, year, "сбор года модели 130"));
+        const collected = reconcileIrpfYear(book, live, year, "сбор года модели 130", shifts);
+        differences.push(...collected.differences);
+        ambiguous.push(...collected.ambiguous);
         const annual = await deps.annual(year);
         // Model 100 is compared only for a year it counts (in January it may still count the last one).
-        if (annual.comparable) differences.push(...reconcileIrpf(book, annual, year, "модель 100", annual.closedOn ? { on: annual.closedOn, live } : null));
+        if (annual.comparable) {
+          const model = reconcileIrpfYear(book, annual, year, "модель 100", shifts, annual.closedOn ? { on: annual.closedOn, live } : null);
+          differences.push(...model.differences);
+          ambiguous.push(...model.ambiguous);
+        }
       }
       const outside = lines.filter(line => line.outside && line.foreign).map(line => ({ document: line.document, title: line.title, period: line.period,
         currency: line.foreign!.currency, minor: line.foreign!.minor }));
-      return { ok: guard.ok && differences.every(row => row.explained !== null), check: guard, differences, outside };
+      // One line per document: the same one may explain both calculations and both its years.
+      const unique = [...new Map(ambiguous.map(row => [row.document, row])).values()];
+      return { ok: guard.ok && differences.every(row => row.explained !== null), check: guard, differences, outside, ambiguous: unique };
     },
     async export(input: { year: number; book: Exclude<BookKind, "provisions"> | "provisions" }) {
       const taxpayer = deps.taxpayer();

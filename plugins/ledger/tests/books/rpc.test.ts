@@ -25,7 +25,7 @@ const shortRow = (row: any) => [id(row.document), row.period.quarter, row.vat?.b
   row.irpf?.minor ?? null, row.irpf?.withheldMinor ?? null, row.reverses];
 const cells = (file: { contentBase64: string }) => workbookRows(Buffer.from(file.contentBase64, "base64"))
   .map(row => Array.from(row, cell => cell === undefined ? null : "text" in cell ? cell.text : cell.number));
-const clean = { ok: true, check: { ok: true, problems: [], pending: [] }, differences: [], outside: [] };
+const clean = { ok: true, check: { ok: true, problems: [], pending: [] }, differences: [], outside: [], ambiguous: [] };
 
 test("K2a: счёт 6 400,00 € + IVA 1 344,00 €, оплата 7 744,00 €, чек 242,00 € — книга считает сама: доход 6 400,00, расход 200,00, вычет 42,00; сверка зелёная", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }]);
@@ -287,4 +287,69 @@ test("проверка 2 K2a, 3, найдено: услуга из Ирланд�
   const result = await stand.call("books.reconcile");
   assert.deepEqual([result.ok, result.differences.map((row: any) => [row.area, row.title, row.book, row.calc, row.explained])], [false, [
     ["IRPF", "расходы и амортизация (сбор года модели 130)", "250,00 €", "500,00 €", null], ["IRPF", "расходы и амортизация (модель 100)", "250,00 €", "500,00 €", null]]]);
+});
+
+const accrual = async (stand: Stand) => {
+  const { defaultSettings } = await import("../../src/core/irpf/settings.ts");
+  for (const year of [2026, 2027]) await stand.call("irpf.saveSettings", { ...defaultSettings(year), incomeCriterion: "accrual" });
+};
+
+test("проверка 2 K2a, 4: начисление — счёт 05.12.2026 на 1 000,00, исправление 10.02.2027 на −100,00: книга относит его к 2027, расчёт — к 2026; «неоднозначно по норме», экран не красный", async t => {
+  const stand = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  await accrual(stand);
+  await stand.call("registry.update", spanish);
+  const invoice = await stand.issue("2026-12-05", [{ description: "Работы", minor: "100000", vat: "domestic" }]);
+  await stand.travel("2027-02-10");
+  await rectify(stand, invoice.id, "2027-02-10", "-10000");
+  const result = await stand.call("books.reconcile");
+  assert.deepEqual([result.ok, result.differences, result.ambiguous.map((row: any) => [id(row.document), row.number, row.bookYear, row.calcYear, row.minor])], [true, [], [
+    ["sale:manual:ID:0:rect:ID:0", "DEAL/2027/R/1", 2027, 2026, "-10000"]]]);
+  assert.equal(result.ambiguous[0].text, "Исправление счёта: книга — в году исправления (2027), расчёт — в году счёта (2026). Ошибка относится к году операции, скидка, данная позже, — к году, когда дана (ст. 80.Dos LIVA; NRV 14ª PGC): вопрос бухгалтеру.");
+});
+
+test("проверка 2 K2a, 4: начисление — счёт MacTower за 12.2026 на 980,24 импортирован после подачи 303 IV: книга — 2026 (год операции), расчёт — и в 2027 (период IVA); на 05.04.2027 — «неоднозначно по норме»", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-12", amount: "1210.00" }], "2026-12-05T10:00:00Z");
+  await accrual(stand);
+  const invoice = await stand.issue("2026-12-05", [{ description: "Работы", minor: "100000", vat: "domestic" }]);
+  await stand.travel("2026-12-14");
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "121000" }]);
+  await stand.travel("2027-01-20");
+  await recordFiling(stand.call, "303", 2026, 4, "2027-01-20");
+  await stand.travel("2027-01-28");
+  const db = stand.bb.storage.database() as unknown as ImportDatabase;
+  db.prepare("INSERT INTO imported_invoices VALUES ('arch', 2026, 1, '2026-12', 'EUR', '98024', x'00', 'h', x'00', 'p')").run();
+  await stand.call("registry.add", { kind: "contract", id: "arc", clientId: "client", reference: "C-arch", importedArchive: "arch" });
+  // Seen on 05.04.2027 (the reviewer's b7): the calculation counts it in 2026 (model 100) and again in 2027 (the target of 130).
+  await stand.travel("2027-04-05");
+  const result = await stand.call("books.reconcile");
+  assert.deepEqual([result.ok, result.differences.filter((row: any) => row.area === "IRPF"), result.ambiguous.map((row: any) => [row.document, row.bookYear, row.calcYear, row.minor])],
+    [true, [], [["sale:arch:2026:1", 2026, 2027, "98024"]]]);
+  assert.equal(result.ambiguous[0].text, "Счёт подан поздно: книга — в году операции (2026), расчёт — в году периода IVA, куда его поставило размещение (2027). По ст. 14.1.a LIRPF доход — по дате операции; вопрос бухгалтеру.");
+});
+
+test("проверка 2 K2a, 4: по кассе тот же поздний счёт MacTower — «Сходятся», неоднозначного нет", async t => {
+  const stand = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  await stand.travel("2027-01-20");
+  await recordFiling(stand.call, "303", 2026, 4, "2027-01-20");
+  await stand.travel("2027-01-28");
+  const db = stand.bb.storage.database() as unknown as ImportDatabase;
+  db.prepare("INSERT INTO imported_invoices VALUES ('arch', 2026, 1, '2026-12', 'EUR', '98024', x'00', 'h', x'00', 'p')").run();
+  await stand.call("registry.add", { kind: "contract", id: "arc", clientId: "client", reference: "C-arch", importedArchive: "arch" });
+  const result = await stand.call("books.reconcile");
+  assert.deepEqual([result.ok, result.ambiguous], [true, []]);
+});
+
+test("проверка 2 K2a, 5 (мутации C7, B7): 303 IV подана, исправление 10.05.2027 (I не подан) — и книга, и расчёт во II квартале 2027, сверка зелёная; перенос в период счёта — красная", async t => {
+  const stand = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  const invoice = await stand.issue("2026-12-05", [{ description: "Работы", minor: "100000", vat: "domestic" }]);
+  await stand.travel("2027-01-20");
+  await recordFiling(stand.call, "303", 2026, 4, "2027-01-20");
+  await stand.travel("2027-05-10");
+  await rectify(stand, invoice.id, "2027-05-10", "-10000");
+  await stand.call("books.post");
+  const second = (await stand.call("books.view", { book: "issued", year: 2027, quarter: 2 })).entries;
+  assert.deepEqual(second.map((row: any) => [row.number, row.period, row.vat.baseMinor]), [["DEAL/2027/R/1", { year: 2027, quarter: 2 }, "-10000"]]);
+  const rows = (await stand.call("spainTax.quarter", { year: 2027, quarter: 2 })).rows.filter((row: any) => row.kind === "sale").map((row: any) => row.baseMinor);
+  assert.deepEqual(rows, ["-10000"]);
+  assert.deepEqual(await stand.call("books.reconcile"), clean);
 });

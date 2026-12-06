@@ -5,6 +5,7 @@
 // a sale its filed 303 did not hold is a rectificativa; a recorded rectificativa holds the quota of its documents; a closed
 // year holds the figures it was closed with. Anything else is a discrepancy.
 import { euro, romanQuarter } from "../spain-tax/text.ts";
+import type { YearShift } from "./build.ts";
 import type { BookLine, BookPeriod } from "./model.ts";
 
 export type Amounts = { baseMinor: string; vatMinor: string; deductibleMinor: string };
@@ -164,4 +165,28 @@ export function reconcileIrpf(book: { incomeMinor: string; expensesMinor: string
     result.push({ area: "IRPF", period: String(year), document: null, title: `${title} (${source})`, book: euro(book[field]), calc: euro(calc[field]), explained });
   }
   return result;
+}
+
+/** A document counted in different years by the books and the calculation, where the norm reads both ways. */
+export type Ambiguity = { document: string; number: string; title: string; bookYear: number; calcYear: number; minor: string; text: string };
+const ambiguityText = (shift: YearShift) => shift.kind === "correction"
+  ? `Исправление счёта: книга — в году исправления (${shift.bookYear}), расчёт — в году счёта (${shift.calcYear}). Ошибка относится к году операции, скидка, данная позже, — к году, когда дана (ст. 80.Dos LIVA; NRV 14ª PGC): вопрос бухгалтеру.`
+  : `Счёт подан поздно: книга — в году операции (${shift.bookYear}), расчёт — в году периода IVA, куда его поставило размещение (${shift.calcYear}). По ст. 14.1.a LIRPF доход — по дате операции; вопрос бухгалтеру.`;
+
+/**
+ * The IRPF of a year where the books and the calculation may place some documents in different years (devengo): when the
+ * books with those documents moved to the calculation's years equal the calculation exactly, the difference is not a
+ * discrepancy but an ambiguity of the norm — named with its documents and amounts, apart, never red. Otherwise as usual.
+ */
+export function reconcileIrpfYear(book: { incomeMinor: string; expensesMinor: string }, calc: { incomeMinor: string; expensesMinor: string }, year: number,
+  source: string, shifts: readonly YearShift[], closed: Parameters<typeof reconcileIrpf>[4] = null) {
+  const differences = reconcileIrpf(book, calc, year, source, closed);
+  const own = shifts.filter(shift => shift.bookYear === year || shift.calcYear === year);
+  if (!differences.some(row => row.explained === null) || !own.length) return { differences, ambiguous: [] as Ambiguity[] };
+  const moved = own.reduce((sum, shift) => sum + (shift.calcYear === year ? BigInt(shift.minor) : 0n) - (shift.bookYear === year ? BigInt(shift.minor) : 0n), 0n);
+  const alternative = { ...book, incomeMinor: (BigInt(book.incomeMinor) + moved).toString() };
+  if (reconcileIrpf(alternative, calc, year, source, closed).some(row => row.explained === null)) return { differences, ambiguous: [] as Ambiguity[] };
+  return { differences: differences.filter(row => row.explained !== null && !row.title.startsWith("доход")),
+    ambiguous: own.map(shift => ({ document: shift.document, number: shift.number, title: shift.title, bookYear: shift.bookYear, calcYear: shift.calcYear, minor: shift.minor,
+      text: ambiguityText(shift) })) };
 }
