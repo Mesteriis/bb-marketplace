@@ -5,25 +5,29 @@
 /** One receipt's part beyond the IVA invoices it paid (the register's advance of the same document). */
 export type OverpaidReceipt = { contractId: string; invoiceIds: string[]; date: string; currency: string; minor: string };
 
-const euro = (minor: bigint) => {
+const amount = (minor: bigint, currency = "EUR") => {
   const digits = minor.toString().padStart(3, "0");
-  return `${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${digits.slice(-2)} €`;
+  return `${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${digits.slice(-2)} ${currency === "EUR" ? "€" : currency}`;
 };
 
 /** Next to the income of model 130 and 100. */
-export const overpaidIncomeNote = (minor: bigint) => `Переплата клиента ${euro(minor)} учтена как доход: аванс или возврат — вопрос бухгалтеру.`;
+export const overpaidIncomeNote = (minor: bigint) => `Переплата клиента ${amount(minor)} учтена как доход: аванс или возврат — вопрос бухгалтеру.`;
 
 /** In the settlements check of a contract. */
-export const overpaidContractNote = (contractId: string, minor: bigint) =>
-  `Переплата клиента ${euro(minor)} (договор ${contractId}) учтена как доход: аванс или возврат — вопрос бухгалтеру.`;
+export const overpaidContractNote = (contractId: string, minor: bigint, currency: string) =>
+  `Переплата клиента ${amount(minor, currency)} (договор ${contractId}) учтена как доход: аванс или возврат — вопрос бухгалтеру.`;
 
 /** In 303 of the quarter the overpayment came in. */
-export const overpaidVatNote = (contractId: string, minor: bigint) =>
-  `С переплаты клиента ${euro(minor)} (договор ${contractId}) IVA не начислен: она учтена как доход — аванс или возврат, вопрос бухгалтеру.`;
+export const overpaidVatNote = (contractId: string, minor: bigint, currency: string) =>
+  `С переплаты клиента ${amount(minor, currency)} (договор ${contractId}) IVA не начислен: она учтена как доход — аванс или возврат, вопрос бухгалтеру.`;
 
-/** EUR overpayments summed by contract, in contract order. */
-export function overpaidByContract(rows: readonly OverpaidReceipt[]) {
-  const sums = new Map<string, bigint>();
-  for (const row of rows) if (row.currency === "EUR") sums.set(row.contractId, (sums.get(row.contractId) ?? 0n) + BigInt(row.minor));
-  return [...sums].sort(([a], [b]) => a.localeCompare(b));
+/** Overpayments summed by contract and currency — currencies never added up (small slice 4) — in contract, then currency order. */
+export function overpaidByContract(rows: readonly OverpaidReceipt[]): [string, string, bigint][] {
+  const sums = new Map<string, [string, string, bigint]>();
+  for (const row of rows) {
+    const key = `${row.contractId}\u0000${row.currency}`;
+    const sum = sums.get(key) ?? [row.contractId, row.currency, 0n];
+    sums.set(key, [sum[0], sum[1], sum[2] + BigInt(row.minor)]);
+  }
+  return [...sums.values()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
 }

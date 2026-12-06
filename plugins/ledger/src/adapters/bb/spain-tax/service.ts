@@ -378,7 +378,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const advances = advancesWithVatIn(db, from, to);
     // A client's overpayment of an IVA invoice received in the quarter: no IVA charged on it (small slice 3), said.
     const overpaid = overpaidByContract(overpaidReceipts(db).filter(row => row.date >= from && row.date <= to))
-      .map(([contract, minor]) => overpaidVatNote(contract, minor));
+      .map(([contract, currency, minor]) => overpaidVatNote(contract, minor, currency));
     const problems = [...ctx.problems, ...advances, ...overpaid, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
       ...heldInto(ctx, year, quarter).map(group => group.text)];
     const monthly = monthly349(ctx, year, quarter);

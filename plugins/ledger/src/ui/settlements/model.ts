@@ -81,7 +81,7 @@ export function checkText(check: RegisterCheck) {
     + "(блок «Не учтено: авансы») и попадает в доход 130." } : {};
   // Small slice 3: what a receipt brought beyond its IVA invoices is income — an advance or a refund, the accountant's question.
   const overpaid = check.overpaidIncome?.length ? { overpaid: overpaidByContract(check.overpaidIncome)
-    .map(([contract, minor]) => overpaidContractNote(contract, minor)).join(" ") } : {};
+    .map(([contract, currency, minor]) => overpaidContractNote(contract, minor, currency)).join(" ") } : {};
   return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${notes}`, ...advance, ...overpaid }
     : { ok: false, ...advance, ...overpaid, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется: посмотрите исправление — `
       + `сторно прежних движений и движения по документам, как они есть сейчас.${notes}` };

@@ -7,6 +7,7 @@ import type { ImportDatabase } from "../import.ts";
 import { domesticClients, type InvoiceCatalog } from "./catalog.ts";
 import { settlementMovesTable } from "../settlements/schema.ts";
 import { overpaidReceipts } from "../settlements/receivables.ts";
+import type { OverpaidReceipt } from "../../../core/settlements/overpaid.ts";
 
 /** Invoices to Spanish clients whose total has no IVA: issued from a month's calculation or carried over. */
 export function withoutVat(db: ImportDatabase, catalog: InvoiceCatalog) {
@@ -15,17 +16,25 @@ export function withoutVat(db: ImportDatabase, catalog: InvoiceCatalog) {
     && row.clientId !== null && domestic(row.clientId) && row.baseMinor === undefined).map(row => row.id);
 }
 
-/** Contracts of Spanish clients holding an advance (by the register). */
-export function advanceWithVat(db: ImportDatabase, stored: readonly StoredMove[]) {
+/**
+ * Contracts of Spanish clients holding an advance (by the register), by currency — an overpayment a correction made is
+ * taken off its own currency only (small slice 4). `overpaid` — those overpayments, read from the register by default.
+ */
+export function advanceWithVat(db: ImportDatabase, stored: readonly StoredMove[], overpaid: readonly OverpaidReceipt[] = overpaidReceipts(db)) {
   const domestic = domesticClients(db);
-  const pools = new Map<string, bigint>();
+  const pools = new Map<string, { contractId: string; minor: bigint }>();
   for (const move of stored) {
     if (move.invoiceId !== null || !domestic(move.clientId)) continue;
-    pools.set(move.contractId, (pools.get(move.contractId) ?? 0n) - BigInt(move.minor));
+    const key = `${move.contractId}\u0000${move.currency}`;
+    const pool = pools.get(key) ?? { contractId: move.contractId, minor: 0n };
+    pools.set(key, { ...pool, minor: pool.minor - BigInt(move.minor) });
   }
   // An overpayment a correction made is not an advance to invoice: the accountant's question, said apart (small slice 3).
-  for (const row of overpaidReceipts(db)) if (pools.has(row.contractId)) pools.set(row.contractId, pools.get(row.contractId)! - BigInt(row.minor));
-  return [...pools].filter(([, minor]) => minor > 0n).map(([contract]) => contract).sort();
+  for (const row of overpaid) {
+    const pool = pools.get(`${row.contractId}\u0000${row.currency}`);
+    if (pool) pool.minor -= BigInt(row.minor);
+  }
+  return [...new Set([...pools.values()].filter(pool => pool.minor > 0n).map(pool => pool.contractId))].sort();
 }
 
 const amountText = (minor: bigint) => {
