@@ -16,6 +16,7 @@ import { catalogContract } from "../../core/catalog/contract.ts";
 import { ciTemplatesContract } from "../../core/ci-templates/contract.ts";
 import { scaffoldsContract } from "../../core/scaffolds/contract.ts";
 import { interfaceContract } from "../../core/i18n/contract.ts";
+import { setupContract } from "../../core/worktree-setup/contract.ts";
 import { mainSettings } from "../../core/settings/main.ts";
 import { scanPreview } from "../../core/catalog/project-scan.ts";
 import { projectNode } from "../../core/catalog/project-tree.ts";
@@ -36,6 +37,7 @@ export const rpc = defineRpcContract({
   ...ciTemplatesContract,
   ...scaffoldsContract,
   ...interfaceContract,
+  ...setupContract,
   /** The plugin's settings section: the main settings only, each written by its owner. */
   settingsSet: {input: mainSettings, output: z.discriminatedUnion("ok", [failure, z.object({ok: z.literal(true)})])},
   checkConnection: {input:connectionInput,output:z.discriminatedUnion("ok",[failure,success.extend({value:connectionCheck})])},

@@ -7,6 +7,7 @@ import { gitAction, path } from "../../core/git.ts";
 import { failure, gitResponse } from "../../core/workspace.ts";
 import { verdict } from "../../core/catalog/project-scan.ts";
 import { commitDetails, historyPage, patchText } from "../../core/history/model.ts";
+import { setupConfig, setupReport } from "../../core/worktree-setup/model.ts";
 import { fileBlame, fileHistoryPage, filePathSchema, fileRevision } from "../../core/history/file.ts";
 
 const identity = z.string().regex(/^[a-f0-9]{64}$/);
@@ -23,6 +24,8 @@ export const hostContract = defineRpcContract({
   trash: {input:z.object({root:path,identity}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true)})])},
   validate: {input: z.object({root: path}), output: rootResponse},
   git: {input: z.object({root: path, identity, action: gitAction}), output: gitResponse},
+  /** Copies the owner's files and runs the owner's commands in a worktree just made from `root`. The setup comes from the plugin's own storage only. */
+  worktreeSetup: {input:z.object({root:path,identity,target:path,setup:setupConfig}),output:z.discriminatedUnion("ok",[failure,z.object({ok:z.literal(true),report:setupReport})])},
   cloneHttps: {input:z.object({clone, username, destination:path}),output:rootResponse},
   exchangeHttps: {input:z.object({clone, username, root:path, identity, action:exchangeAction}),output:gitResponse},
   cloneLocal: {input: z.object({source: path, destination: path}), output: rootResponse},

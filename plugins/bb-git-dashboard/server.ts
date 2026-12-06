@@ -24,6 +24,7 @@ import { interfaceHandlers } from "./src/adapters/bb/interface-rpc.ts";
 import { codeReviewHandlers } from "./src/adapters/bb/code-review-rpc.ts";
 import { codeReviewRunTools, codeReviewTools, namesRun, registerCodeReviewTools } from "./src/adapters/bb/code-review-tools.ts";
 import { inboxHandlers } from "./src/adapters/bb/inbox-rpc.ts";
+import { setupForNewWorktree, setupHandlers, withSetup, worktreeSetupService } from "./src/adapters/bb/worktree-setup-service.ts";
 import { settingsHandlers, settingsRegistry } from "./src/adapters/bb/settings-rpc.ts";
 import { reviewHandlers } from "./src/adapters/bb/review-rpc.ts";
 import { grammarRoute } from "./src/adapters/bb/grammar-route.ts";
@@ -108,15 +109,35 @@ export default function plugin(bb: BbPluginApi) {
       const result = await host.call("git", {root: copy.root, identity:copy.identity, action: input.action}, {hostId: copy.hostId, signal})
         .catch(() => failureFor(undefined, "OUTCOME_UNKNOWN", id));
       const conflict = result.ok && result.value.text === "BRANCH_OCCUPIED";
+      // A worktree this call made: the owner's setup (files copied, commands run), only if switched on and confirmed. Never for an existing one.
+      let shown = result;
+      let setupState: Operation["setup"];
+      if (result.ok && !conflict && input.action.kind === "worktree") {
+        const ran = await setupForNewWorktree(worktreeSetup, createdWorktree(copy, signal), copy, input.action.destination, input.action.setupHash, signal);
+        const outcome = withSetup(result.value, ran);
+        shown = {...result, value: outcome.value};
+        setupState = outcome.state;
+      }
       const unknown = !result.ok && ["OUTCOME_UNKNOWN", "GIT_RESULT_UNKNOWN", "GIT_PROCESS_UNAVAILABLE"].includes(result.code);
       const state = conflict ? "failed" : result.ok ? "succeeded" : unknown ? "unknown" : "failed";
       // A merge or rebase that stopped on its conflicts did start, and is not finished: the activity says so.
       const code = conflict ? "BRANCH_OCCUPIED" : result.ok ? (result.value.sequence?.conflicts.length ? "STOPPED_ON_CONFLICTS" : undefined) : result.code;
-      await kv.set(key, {...pending, state, ...(code ? {code} : {}), ...(result.ok ? {after: result.value.head} : {})});
+      await kv.set(key, {...pending, state, ...(code ? {code} : {}), ...(setupState ? {setup: setupState} : {}), ...(result.ok ? {after: result.value.head} : {})});
       broadcast(copy.id);
-      return {...result, operationId: id};
+      return {...shown, operationId: id};
     } finally { committing.delete(key); }
   }
+
+  const worktreeSetup = worktreeSetupService({kv, async host({hostId, ...input}, signal) {
+    const answer = await host.call("worktreeSetup", input, {hostId, signal});
+    return answer.ok ? {ok: true, report: answer.report} : {ok: false, code: answer.code};
+  }});
+  /** The new folder is checked by the host and must be listed as a linked worktree of this copy. */
+  const createdWorktree = (copy: Copy, signal?: AbortSignal) => async (destination: string) => {
+    const made = await host.call("validate", {root: destination}, {hostId: copy.hostId, signal});
+    const trees = await host.call("git", {root: copy.root, identity: copy.identity, action: {kind: "worktrees"}}, {hostId: copy.hostId, signal});
+    return made.ok && trees.ok && trees.value.worktrees?.some(tree => tree.path === made.root) ? made.root : null;
+  };
 
   const clientOnly = (context: {experimental_caller:{kind:string}}) => context.experimental_caller.kind === "client";
   const denied = () => failureFor(undefined,"ACCESS_DENIED");
@@ -212,6 +233,7 @@ export default function plugin(bb: BbPluginApi) {
     ...historyHandlers(bb, linkedCopy),
     ...interfaceHandlers(bb, settingsWriters),
     ...settingsHandlers(settingsWriters),
+    ...setupHandlers(worktreeSetup, linkedCopy),
     ...inboxHandlers(bb, {accounts: remote.accountList, credential: remote.credential}, settingsWriters),
     ...catalogHandlers(bb, {rules: catalog.rules, accounts: remote.accountList, repositories: remote.repositories, pulls: remote.pulls}),
     ...reviewHandlers(bb, {credential: remote.credential, mirror: codeReview.service}),
@@ -513,7 +535,7 @@ export default function plugin(bb: BbPluginApi) {
   })));
 
   registerCodeReviewTools(bb, codeReview.service, codeReview.runs);
-  registerAgentWork(bb,threadContext,saveCopy);
+  registerAgentWork(bb,threadContext,saveCopy,worktreeSetup);
   const prWatcher = createPrWatcher({
     kv, threads: bbWatchThreads(bb), read: forgeWatchRead({credential: remote.credential}), now: Date.now, newId: randomUUID,
     log: message => bb.log.warn(message),

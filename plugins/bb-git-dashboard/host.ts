@@ -20,6 +20,7 @@ import { isAbsolute } from "node:path";
 import { assertWorktree, filePath, originUrl, cloneHttps, cloneLocal, exchangeHttps, localGit, worktreeIdentity } from "./src/adapters/bb/local-git.ts";
 import { fileBlame, fileHistory } from "./src/adapters/bb/file-history-git.ts";
 import { gitRunner } from "./src/adapters/bb/git-process.ts";
+import { runSetup } from "./src/adapters/bb/worktree-setup-git.ts";
 
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
@@ -110,6 +111,12 @@ export default experimental_defineHostEntry({
         return {ok: true as const, value: await localGit(root, action, signal)};
       }
       catch (error) { return failureFor(error, "GIT_REJECTED"); }
+    },
+    async worktreeSetup({root, identity, target, setup}, {signal}) {
+      try {
+        await assertWorktree(root, identity, signal);
+        return {ok: true as const, report: await runSetup({source: root, target, setup, signal})};
+      } catch (error) { return failureFor(error, "SETUP_FAILED"); }
     },
     async cloneHttps({clone, username, destination}, {signal}) {
       try {

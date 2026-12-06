@@ -13,7 +13,7 @@ import { GitPanel, type PanelApi, type PanelScreen } from "../ui/panel/git-panel
 import { PrPage } from "../ui/review/pr-page.tsx";
 import { refPath } from "../ui/review/review-api.ts";
 import { Icon } from "../ui/system/icon.tsx";
-import { ciApi, codeReviewApi, failed, historyApi, pullRequestApi } from "./apis.tsx";
+import { ciApi, codeReviewApi, failed, historyApi, okValue, pullRequestApi } from "./apis.tsx";
 import { useCatalog } from "./catalog-data.tsx";
 import { useInterfaceLanguage, withInterface } from "./interface.tsx";
 import { format, type Language } from "../core/i18n/language.ts";
@@ -83,6 +83,10 @@ function usePanelApis(client: Client) {
       const result = await client.call("forgeStatus", {copyId, recheck: false});
       const kind = result.ok ? result.value.detection?.kind ?? null : null;
       return kind ? forgeNames[kind] : null;
+    },
+    setup: {
+      get: async copyId => okValue(await client.call("setupGet", {copyId})),
+      set: async (copyId, setup) => okValue(await client.call("setupSet", {copyId, setup})),
     },
     reviewCounts: async copyId => {
       const result = await client.call("reviewSummaries", {});
