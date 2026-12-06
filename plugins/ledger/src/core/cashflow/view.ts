@@ -13,7 +13,7 @@ import {
   type TaxRegime, type IncomeRecognition, type AdvanceFacts,
 } from "./tax.ts";
 import type { TaxSettlement } from "../taxes/settlement.ts";
-import { excessTodayNotes, type ClientExcess } from "../settlements/excess.ts";
+import { excessIncomeNotes, todayLabel, yearEndLabel, type ClientExcess } from "../settlements/excess.ts";
 
 export type { ArchiveDeclaration, ArchivePayment, CashAccount, CashBalance, CashOperation, Compensation, SubscriptionFact, TaxRegime };
 export type CashflowInput = {
@@ -26,8 +26,8 @@ export type CashflowInput = {
   receivables?: readonly Receivable[];
   /** «Взаиморасчёты не сверены…» while a discrepancy waits for the owner; null otherwise. */
   receivablesWarning?: string | null;
-  /** The client's money beyond each contract's invoices today (small slice 4): said next to 130. */
-  clientExcess?: readonly ClientExcess[];
+  /** The client's unallocated money that came in within each year, at its end or today (small slice 6): said next to 130. */
+  clientExcess?: readonly { year: number; rows: readonly ClientExcess[] }[];
   archivePayments: readonly ArchivePayment[];
   /** Declarations of the AEAT archive: a filed 130 outranks the estimate of its quarter. */
   archiveDeclarations?: readonly ArchiveDeclaration[];
@@ -55,8 +55,9 @@ export function cashflowView(input: CashflowInput): CashflowView {
     ...input.taxSettlement ? { settlement: input.taxSettlement } : {},
     ...input.incomeRecognition ? { incomeRecognition: input.incomeRecognition } : {},
     ...input.advanceFacts ? { advanceFacts: input.advanceFacts } : {} });
-  // Small slice 4: the client's money beyond the contract's invoices, as today — beside the income it is in.
-  const excess = excessTodayNotes(input.clientExcess, input.incomeRecognition?.criteria.get(target.year) ?? null);
+  // Small slices 4 and 6: the client's unallocated money that came in within the target's year — beside the income it is in.
+  const excess = excessIncomeNotes(input.clientExcess?.find(row => row.year === target.year)?.rows,
+    target.year === Number(today.slice(0, 4)) ? todayLabel : yearEndLabel(target.year), input.incomeRecognition?.criteria.get(target.year) ?? null);
   const taxTarget = excess.length ? { ...target, notes: [...target.notes, ...excess] } : target;
 
   const esAccounts = accountsEnvelope("ES", money.ES);

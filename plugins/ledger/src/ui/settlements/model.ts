@@ -75,7 +75,7 @@ export function checkText(check: RegisterCheck) {
     check.withoutVat?.length ? ` Выпущены без IVA в итоге: ${check.withoutVat.length}.` : "",
     check.duplicates?.length ? ` Перенесённых счетов с номером выпущенного (учтены один раз): ${check.duplicates.length}.` : "",
   ].join("");
-  // Small slice 4: the client's money beyond the contract's invoices — one note, an advance or a refund is the accountant's question.
+  // Small slices 4 and 6: the client's money the register holds unallocated — one note, an advance or a refund is the accountant's question.
   const excess = check.clientExcess?.length ? { excess: check.clientExcess.map(row => excessNote(row)).join(" ") } : {};
   return check.ok ? { ok: true, text: `Регистр сверен с документами: движений ${check.moves}.${notes}`, ...excess }
     : { ok: false, ...excess, text: `Расхождение регистра и документов: ${parts.join(", ")}. Само не исправляется: посмотрите исправление — `

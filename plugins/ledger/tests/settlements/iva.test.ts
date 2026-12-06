@@ -113,7 +113,7 @@ test("аванс клиента с испанским IVA: переплата 29
   assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "129000" }]);
   const check = await call("settlements.check");
   // Small slice 4: said as the client's money beyond the contract's invoices.
-  assert.deepEqual([check.ok, check.clientExcess], [true, [{ contractId: "deal", currency: "EUR", minor: "29000" }]]);
+  assert.deepEqual([check.ok, check.clientExcess], [true, [{ contractId: "deal", currency: "EUR", minor: "29000", domestic: true }]]);
 });
 
 test("налоговый аудит 18: аванс 121,00 € клиента с испанским IVA — 303 не занижается молча: заметка о сумме сверх выставленного, оценка неполная", async t => {
@@ -123,12 +123,12 @@ test("налоговый аудит 18: аванс 121,00 € клиента с 
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.equal(fourth.complete, false);
   // Small slice 4: one note of the client's money beyond the contract's invoices at the quarter's end.
-  assert.deepEqual(fourth.issues.filter((issue: string) => issue.includes("больше выставленного")),
-    ["На конец IV квартала 2026 клиент заплатил на 121,00 EUR больше выставленного по договору deal: IVA с этой суммы не начислен, "
+  assert.deepEqual(fourth.issues.filter((issue: string) => issue.includes("не распределёнными по счетам")),
+    ["На конец IV квартала 2026 по договору deal остаются не распределёнными по счетам 121,00 EUR клиента: IVA с этой суммы не начислен, "
       + "в доходе 130/100 она учтена. Аванс это (нужен счёт на аванс) или возврат клиенту — вопрос бухгалтеру."]);
   // At the end of the third quarter nothing was received.
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
-  assert.deepEqual(third.issues.filter((issue: string) => issue.includes("больше выставленного")), []);
+  assert.deepEqual(third.issues.filter((issue: string) => issue.includes("не распределёнными по счетам")), []);
 });
 
 test("налоговый аудит 24: удержание IRPF 15 % по договору — 1 000 + 210 − 150 = 1 060 к оплате; оплата 1 060 закрывает счёт, доход 130 — 1 000", async t => {
