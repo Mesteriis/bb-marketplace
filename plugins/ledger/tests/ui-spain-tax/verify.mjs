@@ -75,7 +75,7 @@ test("налоги Испании: 303 по casillas, классификация
   await supplierForm.getByLabel("Страна").fill("us");
   await supplierForm.getByRole("button", { name: "Сохранить" }).click();
   await suppliers.getByText("Третья страна · US", { exact: true }).waitFor();
-  await issues.getByText("Без счёта, по классификации поставщика: 1.", { exact: true }).waitFor();
+  await issues.getByText("Без счёта, по классификации поставщика: 1 — право на вычет без счёта — вопрос бухгалтеру.", { exact: true }).waitFor();
 
   // The invoice decides: the Irish supplier charged Spanish IVA without the owner's NIF-IVA — not deductible.
   const invoices = screen.getByRole("region", { name: "Счета поставщиков" });
@@ -106,6 +106,13 @@ test("налоги Испании: 303 по casillas, классификация
   await reconcile.getByRole("button", { name: "Результат поданной 303 за III квартал" }).click();
   const filedForm = reconcile.getByRole("form", { name: "Результат поданной 303" });
   await filedForm.getByLabel("Результат, casilla 71").fill("−14,11");
+  // Review 1 of the second queue, finding 7: no refund outside the IV quarter; the kind against the sign is a warning.
+  const kind = filedForm.getByLabel("Вид результата");
+  assert.deepEqual(await kind.locator("option").allInnerTexts(), ["Не задано — ждёт бухгалтера", "К уплате", "A compensar", "Ноль"]);
+  await kind.selectOption("pay");
+  await filedForm.getByText("«К уплате» при результате −14,11 €: к уплате бывает только положительный результат — проверьте поданную форму.").waitFor();
+  await kind.selectOption("");
+  assert.equal(await filedForm.getByText("проверьте поданную форму", { exact: false }).count(), 0);
   await filedForm.getByRole("button", { name: "Сохранить результат" }).click();
   await reconcile.getByText("Результат поданной декларации (casilla 71), внесён владельцем", { exact: true }).waitFor();
   await screen.getByText("Из поданной 303 за III квартал 2026: −14,11 € a compensar.", { exact: false }).waitFor();

@@ -2,6 +2,7 @@
 import type { VatBasis, VatBox, VatQuarterView, VatTreatment } from "../../core/spain-tax/contract.ts";
 import type { InvoiceRegime } from "../../core/spain-tax/invoices.ts";
 import type { SupplierPlace } from "../../core/spain-tax/suppliers.ts";
+import { euro } from "../../core/spain-tax/text.ts";
 import { amount } from "../kit/money.ts";
 
 export const treatmentLabels: Record<VatTreatment, string> = {
@@ -59,4 +60,23 @@ export function parseEuro(text: string): string | null {
   if (!match) return null;
   const cents = BigInt(match[2].replace(/[\s .]/gu, "")) * 100n + BigInt((match[3] ?? "0").padEnd(2, "0"));
   return cents === 0n ? "0" : `${match[1] ? "-" : ""}${cents}`;
+}
+
+type Outcome = "" | "pay" | "compensate" | "refund" | "zero";
+/** The kinds of a filed 303's result: a refund only for the year's last period (art. 115.Uno LIVA, balance at 31 December). */
+export function outcomeOptions(quarter: number): { value: Outcome; label: string }[] {
+  return [{ value: "", label: "Не задано — ждёт бухгалтера" }, { value: "pay", label: "К уплате" }, { value: "compensate", label: "A compensar" },
+    ...quarter === 4 ? [{ value: "refund" as const, label: "Возврат запрошен" }] : [], { value: "zero", label: "Ноль" }];
+}
+
+/** The kind of result against its sign: a mismatch is said, never corrected. */
+export function outcomeWarning(outcome: Outcome, resultMinor: string | null): string | null {
+  if (!outcome || resultMinor === null) return null;
+  const sign = BigInt(resultMinor);
+  const text = euro(resultMinor);
+  if (outcome === "pay" && sign <= 0n) return `«К уплате» при результате ${text}: к уплате бывает только положительный результат — проверьте поданную форму.`;
+  if (outcome === "compensate" && sign >= 0n) return `«A compensar» при результате ${text}: переносится только отрицательный результат — проверьте поданную форму.`;
+  if (outcome === "refund" && sign >= 0n) return `«Возврат запрошен» при результате ${text}: возврат бывает только при отрицательном результате — проверьте поданную форму.`;
+  if (outcome === "zero" && sign !== 0n) return `«Ноль» при результате ${text}: проверьте поданную форму.`;
+  return null;
 }
