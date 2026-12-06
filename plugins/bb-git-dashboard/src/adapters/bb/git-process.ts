@@ -12,7 +12,9 @@ export type GitRun = (args: string[], options?: {input?: string; index?: string;
   /** Git's own pathspec magic (`:/` inside `git stash`'s clean step) needs this off; only for a command that takes no path from the caller. */
   magicPathspecs?: boolean;
   /** How long the command may run, 25 s unless it replays commits (a merge or rebase of a large branch). */
-  timeout?: number}) => Promise<{text: string; code: number; truncated?: boolean}>;
+  timeout?: number;
+  /** A folder Git may not search above for a repository (a command run in `/` must not find one). */
+  ceiling?: string}) => Promise<{text: string; code: number; truncated?: boolean}>;
 
 /**
  * How a command may reach a remote: HTTPS with one account's credential helper, or SSH with the user's own keys and
@@ -26,7 +28,7 @@ export function gitRunner(root: string, signal?: AbortSignal, transport?: Transp
       PATH: process.env.PATH, HOME: process.env.HOME, SystemRoot: process.env.SystemRoot,
       LC_ALL: "C", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", GIT_LITERAL_PATHSPECS: options.magicPathspecs ? undefined : "1",
-      GIT_NO_REPLACE_OBJECTS: "1", GIT_INDEX_FILE: options.index,
+      GIT_NO_REPLACE_OBJECTS: "1", GIT_INDEX_FILE: options.index, GIT_CEILING_DIRECTORIES: options.ceiling,
       GIT_AUTHOR_NAME:options.author?.name, GIT_AUTHOR_DATE: options.authorDate, GIT_AUTHOR_EMAIL:options.author?.email,
       GIT_COMMITTER_NAME:(options.committer ?? options.author)?.name, GIT_COMMITTER_EMAIL:(options.committer ?? options.author)?.email,
       // No command ever waits for an editor: merge and rebase take their prepared messages and plans as they are.
@@ -43,12 +45,21 @@ export function gitRunner(root: string, signal?: AbortSignal, transport?: Transp
       "-c", "core.untrackedCache=false",
       "-c", "maintenance.auto=false", "-c", "gc.auto=0",
       "-c", "protocol.allow=never",
-      ...(transport && "ssh" in transport ? ["-c", "protocol.ssh.allow=always"] : transport ? [
-        "-c", "protocol.https.allow=always", "-c", "http.followRedirects=false",
+      // A protocol named on its own in the copy's config beats `protocol.allow`, so the ones a remote helper or a stray URL could
+      // start a program or read a file through are named here too, on the command line, which beats the copy's config.
+      "-c", "protocol.ext.allow=never", "-c", "protocol.fd.allow=never", "-c", "protocol.git.allow=never",
+      ...(transport ? ["-c", "protocol.file.allow=never", "-c", "protocol.http.allow=never"] : []),
+      ...(transport && "ssh" in transport ? ["-c", "protocol.ssh.allow=always", "-c", "protocol.https.allow=never"] : transport ? [
+        "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=never", "-c", "http.followRedirects=false",
         "-c", "http.sslVerify=true", "-c", "credential.helper=",
         "-c", "credential.helper=" + transport.helper, "-c", "credential.useHttpPath=true",
         "-c", "credential.username=" + transport.username,
       ] : ["-c", "protocol.file.allow=always"]),
+      // A command that reaches a remote takes nothing that decides where or how it connects from the copy's own config, which
+      // could change between the config check and this process: no proxy, askpass program, ssh command, extra header or cookie
+      // file. NOT pinned, on purpose: an empty `http.sslCAInfo` or `http.sslCert` breaks every HTTPS command (git reads the empty
+      // value as a configured, missing file; checked on git 2.54 and 2.55); safeConfig refuses them in the copy's own config.
+      ...(transport ? ["-c", "http.proxy=", "-c", "core.askPass=", "-c", "core.sshCommand=", "-c", "http.extraHeader=", "-c", "http.cookieFile="] : []),
       "-c", "submodule.recurse=false", "--no-pager", ...args,
     ], {
       cwd: root, env, signal: AbortSignal.any([AbortSignal.timeout(options.timeout ?? 25_000), ...(signal ? [signal] : [])]),

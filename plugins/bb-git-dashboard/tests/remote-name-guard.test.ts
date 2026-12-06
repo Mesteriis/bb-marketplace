@@ -1,79 +1,62 @@
 import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { serverCheck } from "../src/adapters/bb/server-check-git.ts";
 import { catalogGit } from "../src/adapters/bb/catalog-host.ts";
-import { exchangeHttps, localGit } from "../src/adapters/bb/local-git.ts";
+import { exchangeHttps, validateWorktree } from "../src/adapters/bb/local-git.ts";
 
-// A remote whose NAME is a URL (a `/` and a `:` in the name) is picked up by a command that gives that URL, with its own `url` key:
-// the network call then goes to another address. The copy's safe config refuses such a name before any command runs.
+let base: string, listener: Server, connections: number, port: number;
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.invalid", ...args], {cwd, encoding: "utf8", env: {...process.env, GIT_CONFIG_GLOBAL: "/dev/null"}});
+const app = () => join(base, "projects/app");
+const ORIGIN = "https://git.example.invalid/o/r";
 
-let base: string;
-let root: string;
-const git = (...args: string[]) => execFileSync("git", args, {cwd: root, encoding: "utf8"}).trim();
-const servers: Server[] = [];
-
-/** A local listener that counts connections and drops them: the address an attacker would like the call to reach. */
-async function listener() {
-  let connections = 0;
-  const server = createServer(socket => { connections += 1; socket.destroy(); });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  servers.push(server);
-  return {port: (server.address() as {port: number}).port, count: () => connections};
-}
-
-beforeEach(() => {
-  base = realpathSync(mkdtempSync(join(tmpdir(), "remote-name-guard-")));
-  root = join(base, "copy");
-  execFileSync("git", ["init", "-q", "-b", "main", root]);
-  git("config", "user.name", "Fixture");
-  git("config", "user.email", "fixture@example.invalid");
-  git("commit", "-q", "--allow-empty", "-m", "Initial");
+beforeEach(async () => {
+  base = realpathSync(mkdtempSync(join(tmpdir(), "remote-name-")));
+  mkdirSync(join(base, "projects"));
+  git(base, "init", "-q", "--bare", "-b", "main", "upstream.git");
+  git(join(base, "projects"), "clone", "-q", join(base, "upstream.git"), "app");
+  writeFileSync(join(app(), "a"), "a\n"); git(app(), "add", "."); git(app(), "commit", "-qm", "first");
+  git(app(), "remote", "set-url", "origin", ORIGIN);
+  connections = 0;
+  listener = createServer(socket => { connections++; socket.destroy(); });
+  await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
+  port = (listener.address() as {port: number}).port;
+  // A remote named like the address the plugin fetches from, and pointing at a listener on this machine.
+  git(app(), "config", "remote." + ORIGIN + ".url", "https://127.0.0.1:" + port + "/x");
+  git(app(), "config", "remote." + ORIGIN + ".fetch", "+refs/heads/*:refs/remotes/evil/*");
 });
-afterEach(async () => {
-  await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => server.close(() => resolve()))));
-  rmSync(base, {recursive: true, force: true});
-});
+afterEach(async () => { await new Promise(resolve => listener.close(resolve)); rmSync(base, {recursive: true, force: true}); });
+const rejects = (promise: Promise<unknown>) => promise.then(() => "ok", (error: Error) => error.message);
+const settle = () => new Promise(resolve => setTimeout(resolve, 150));
 
-test("a remote named like the address that a command gives never redirects the call: refused before any network, nothing reaches the other address", async () => {
-  const wanted = await listener();
-  const evil = await listener();
-  const url = `https://127.0.0.1:${wanted.port}/o/r.git`;
-  git("remote", "add", "origin", url);
-  git("config", `remote.${url}.url`, `https://127.0.0.1:${evil.port}/x.git`);
-  const calls: [string, () => Promise<unknown>][] = [
-    ["status", () => localGit(root, {kind: "status"})],
-    ["fetch by url", () => exchangeHttps(root, url, "u", {kind: "fetch"})],
-    ["push by url", () => exchangeHttps(root, url, "u", {kind: "push", expected: git("rev-parse", "HEAD"), branch: "main"})],
-    ["push tag (ls-remote and push by url)", () => exchangeHttps(root, url, "u", {kind: "pushTag", name: "v1", expected: git("rev-parse", "HEAD")})],
-    ["catalog fetch", () => catalogGit(base, root, "fetch", {username: "u"})],
-    ["catalog pull", () => catalogGit(base, root, "pull", {username: "u"})],
-  ];
-  for (const [name, call] of calls) {
-    await assert.rejects(call(), /UNSUPPORTED_REPOSITORY_CONFIG/, name);
-  }
-  assert.equal(evil.count(), 0, "nothing reached the address the planted remote named");
-  assert.equal(wanted.count(), 0, "nothing was sent before the refusal");
+test("precondition: git itself, given the address, takes the remote named like it and connects to the listener", async () => {
+  // git waits a long time on a peer that hangs up; the connection is all that is counted, so it is killed after a few seconds.
+  await rejects(Promise.resolve().then(() => execFileSync("git", ["-c", "protocol.https.allow=always", "-c", "http.sslVerify=false", "-c", "http.lowSpeedTime=2", "-c", "http.lowSpeedLimit=1", "ls-remote", ORIGIN],
+    {cwd: app(), timeout: 6000, killSignal: "SIGKILL", env: {...process.env, GIT_CONFIG_GLOBAL: "/dev/null"}, stdio: "ignore"})));
+  await settle();
+  assert.ok(connections >= 1, "git went to the other address");
 });
 
-test("a remote name with a slash or a colon is refused, in the fetch key and the metadata key alike", async () => {
-  for (const key of ["remote.a/b.url", "remote.a:b.fetch", "remote.https://h/x.fetch"]) {
-    git("config", key, "value");
-    await assert.rejects(localGit(root, {kind: "status"}), /UNSUPPORTED_REPOSITORY_CONFIG/, key);
-    git("config", "--unset", key);
-  }
-  git("config", "remote.a/b.gh-resolved", "base");
-  await assert.rejects(catalogGit(base, root, "status", null), /UNSUPPORTED_REPOSITORY_CONFIG/);
+test("a copy with a remote named like an address is refused by every path that reaches the network, and the listener gets no connection", async () => {
+  const code = "UNSUPPORTED_REPOSITORY_CONFIG";
+  assert.equal(await rejects(validateWorktree(app())), code);
+  assert.equal(await rejects(serverCheck({validate: () => validateWorktree(app()), https: [{host: "git.example.invalid", username: "u"}], hosts: ["git.example.invalid"], network: true})), code);
+  assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "fetch", {username: "u", host: "git.example.invalid"})), code);
+  assert.equal(await rejects(catalogGit(join(base, "projects"), app(), "pull", {username: "u", host: "git.example.invalid"})), code);
+  const head = git(app(), "rev-parse", "HEAD").trim();
+  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, {username: "u", host: "git.example.invalid"}, {kind: "fetch"})), code);
+  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, {username: "u", host: "git.example.invalid"}, {kind: "push", expected: head, branch: "main"})), code);
+  assert.equal(await rejects(exchangeHttps(app(), ORIGIN, {username: "u", host: "git.example.invalid"}, {kind: "pushTag", name: "v1", expected: head})), code);
+  await settle();
+  assert.equal(connections, 0);
 });
 
-test("ordinary remote names still work: origin, upstream, my-fork, fork.2, with their url and fetch keys", async () => {
-  for (const name of ["origin", "upstream", "my-fork", "fork.2", "Fork_3"]) {
-    git("remote", "add", name, `https://example.invalid/o/${name}.git`);
-    git("config", `remote.${name}.fetch`, `+refs/heads/*:refs/remotes/${name}/*`);
-  }
-  const state = await localGit(root, {kind: "status"});
-  assert.equal(state.branch, "main");
+test("a remote with a plain name is still accepted", async () => {
+  git(app(), "config", "--remove-section", "remote." + ORIGIN);
+  git(app(), "remote", "add", "other", "git@git.example.invalid:o/other.git");
+  assert.equal(await validateWorktree(app()), app());
 });

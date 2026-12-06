@@ -11,6 +11,7 @@ import type { CiApi } from "../ci/ci-api.ts";
 import { CiPanel } from "../ci/ci-panel.tsx";
 import type { CodeReviewApi } from "../code-review/review-api.ts";
 import { ReviewPanel } from "../code-review/review-panel.tsx";
+import type { SetupApi } from "../worktree-setup/setup-api.ts";
 import type { HistoryApi } from "../history/history-api.ts";
 import { HistoryPanel } from "../history/history-panel.tsx";
 import { useLanguage, useT } from "../i18n/use-t.tsx";
@@ -29,6 +30,8 @@ export type PanelApi = {
   forge(copyId: string): Promise<string | null>;
   /** The copy's open and all comment threads over its line reviews. */
   reviewCounts(copyId: string): Promise<{open: number; total: number}>;
+  /** The owner's setup of new worktrees for the copy's repository. */
+  setup?: SetupApi;
 };
 // Which parts are folded, for the browser tab's life: the panel opens as it was left.
 const folds = foldMemory(["history"]);
@@ -118,7 +121,7 @@ export function GitPanel({copy, host, run, refresh, loadOperations, api, ci, his
       <div className="git-panel-bar"><button type="button" className="g-btn ghost sm" onClick={() => onScreen({kind: "summary"})} aria-label={t("gp.back")}>
         <Icon name="ChevronLeft" small/></button><h3 ref={bar} tabIndex={-1}>{title}</h3></div>
       <div className="git-panel-screen">
-        {screen.kind === "changes" ? <Worktree key={screen.path ?? ""} initialPath={screen.path} copy={copy} host={host} run={run} refresh={refresh + revision} loadOperations={loadOperations} openReview={() => onScreen({kind: "review"})}/>
+        {screen.kind === "changes" ? <Worktree key={screen.path ?? ""} initialPath={screen.path} copy={copy} host={host} run={run} refresh={refresh + revision} loadOperations={loadOperations} setup={api.setup} openReview={() => onScreen({kind: "review"})}/>
           : screen.kind === "ci" ? <CiPanel api={ci} copyId={copy.id} currentThreadId={threadId} repository={copy.repositoryName ?? copy.root.split(/[\\/]/).pop() ?? copy.root} view={screen.view}
             onView={view => onScreen({kind: "ci", view})}/>
           : screen.kind === "review" ? <ReviewPanel api={review} copyId={copy.id} currentThreadId={threadId} revision={reviewRevision}/>

@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { randomUUID } from "node:crypto";
+import { accountHostOf } from "../../core/catalog/account-host.ts";
 import { scaffoldCi } from "../../core/scaffolds/ci.ts";
 import type { ScaffoldRequest } from "../../core/scaffolds/contract.ts";
 import { buildScaffold, outputFiles, type ScaffoldOutput } from "../../core/scaffolds/model.ts";
@@ -227,9 +228,9 @@ export function scaffoldHandlers(bb: BbPluginApi, deps: Deps & {send?: typeof fe
       const addByHand = "Add the HTTPS credential of " + account.username + " for " + created.clone + " to the Keychain, then push main from Git.";
       // Only now, with the repository made by this account, its token goes into the Keychain for this repository's exact
       // address, through the host's Git on stdin; the first push then takes it as any HTTPS push of the plugin does.
-      const saved = await host.call("scaffoldCredential", {root: made.root, identity: made.identity, clone: created.clone, username: account.username, secret: token},
+      const saved = await host.call("scaffoldCredential", {root: made.root, identity: made.identity, clone: created.clone, username: account.username, accountHost: accountHostOf(account.origin) ?? "", secret: token},
         {hostId: record.hostId, timeoutMs: 60_000}).catch(() => failureFor(undefined, "GIT_RESULT_UNKNOWN"));
-      const pushed = !saved.ok ? saved : await host.call("scaffoldPublish", {root: made.root, identity: made.identity, clone: created.clone, username: account.username},
+      const pushed = !saved.ok ? saved : await host.call("scaffoldPublish", {root: made.root, identity: made.identity, clone: created.clone, username: account.username, accountHost: accountHostOf(account.origin) ?? ""},
         {hostId: record.hostId, timeoutMs: 120_000}).catch(() => failureFor(undefined, "GIT_RESULT_UNKNOWN"));
       if (!saved.ok) notes.push("Repository " + created.path + " was created empty: the token of " + account.username + " was not saved in the Keychain (" +
         (saved.code === "GIT_RESULT_UNKNOWN" ? "the machine did not answer, so it may be there" : saved.code) + "), so main was not pushed. " + addByHand);
