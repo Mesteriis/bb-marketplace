@@ -31,10 +31,12 @@ export const finding = z.union([
   z.object({kind: z.literal("unscanned"), rule: z.enum(["diff-truncated", "not-utf8", "line-too-long"]), path, line: z.number().int().positive().optional()}),
 ]);
 /** A branch, tag, `HEAD~2` or full hash a reset is asked about; it is resolved to a commit hash before anything is prepared. */
-const resetTarget = z.string().min(1).max(250).regex(/^[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]*$/);
+export const resetTarget = z.string().min(1).max(250).regex(/^[A-Za-z0-9_][A-Za-z0-9_./~^@{}-]*$/);
 const resetMode = z.enum(["soft", "mixed", "hard", "keep"]);
 /** The id of a reflog entry (`<time>:<new>:<previous>`): the position `HEAD@{n}` shifts with every new entry, this does not. */
 const reflogEntry = z.string().regex(/^\d{1,12}:[a-f0-9]{40}(?:[a-f0-9]{24})?:[a-f0-9]{40}(?:[a-f0-9]{24})?$/);
+/** A tag name: no leading dash, no space or control character; `git check-ref-format` has the last word in the adapter. */
+export const tagName = z.string().min(1).max(250).regex(/^[A-Za-z0-9_][A-Za-z0-9_./+-]*$/);
 export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("status")}),
   z.object({kind: z.literal("history")}),
@@ -91,6 +93,16 @@ export const gitAction = z.discriminatedUnion("kind", [
   z.object({kind: z.literal("stashApply"), stash: revision}),
   z.object({kind: z.literal("stashPop"), stash: revision}),
   z.object({kind: z.literal("stashDrop"), stash: revision}),
+  // Tags (0.26). A tag is created annotated, never over another (no `-f`), deleted only locally and only while its object is the one shown.
+  /** The tags, newest first, 100 from `offset` (the first 500 are read). */
+  z.object({kind: z.literal("tags"), offset: z.number().int().min(0).max(400).optional()}),
+  /** What `tagCreate` would make: the commit and whether the name is already taken. */
+  z.object({kind: z.literal("tagPreview"), name: tagName, target: resetTarget.optional()}),
+  z.object({kind: z.literal("tagCreate"), name: tagName, target: resetTarget.optional(), message: z.string().trim().min(1).max(2000).refine(value => !value.includes("\0")), author: author.optional()}),
+  /** `expected` is the hash of the tag's own object (its ref's value) as the owner saw it. */
+  z.object({kind: z.literal("tagDelete"), name: tagName, expected: revision}),
+  /** Pushes `refs/tags/<name>` to the local bare origin, never forced; the tag the server has under that name must be the same object. */
+  z.object({kind: z.literal("tagPush"), name: tagName, expected: revision, destination: path}),
   // Cherry-pick and revert of one commit (0.19). `expected` is the head the owner saw; `mainline` is the parent a merge commit is taken against.
   z.object({kind: z.literal("cherryPick"), commit: revision, expected: revision, noCommit: z.boolean(), mainline: z.number().int().min(1).max(16).optional(), author: author.optional()}),
   z.object({kind: z.literal("revert"), commit: revision, expected: revision, noCommit: z.boolean(), mainline: z.number().int().min(1).max(16).optional(), author: author.optional()}),
@@ -109,6 +121,17 @@ const reflogRow = z.object({
   reason: z.enum(["no-change", "not-latest", "first-commit", "not-current", "rebase-step", "rebase-incomplete", "not-reversible", "unknown", "sequence", "dirty"]).optional(),
   how: z.enum(["soft", "keep", "switch"]).optional(), target: revision.optional(), switchTo: z.string().max(250).optional(),
   note: z.literal("reset-may-have-lost-work").optional(),
+});
+const tagRow = z.object({
+  name: z.string().max(250), type: z.enum(["annotated", "lightweight"]),
+  /** The tag's own object (the value of its ref): the token of a delete or push. For a lightweight tag it is the commit. */
+  object: revision,
+  /** The commit it points to; null when it points at something else. */
+  target: revision.nullable(),
+  /** Annotated: who made it and when; null otherwise. */
+  tagger: z.string().max(250).nullable(), date: z.string().max(60).nullable(),
+  /** The first line of the message, cleaned and cut at 200 characters. */
+  message: z.string().max(200),
 });
 const pathList = z.object({paths: z.array(path).max(100), omitted: z.number().int().nonnegative()});
 export const gitResult = z.object({
@@ -155,6 +178,10 @@ export const gitResult = z.object({
   reflog: z.object({entries: z.array(reflogRow), more: z.boolean(),
     /** The log was read only in part (a size or count cap): older entries exist that this list does not have. */
     truncated: z.boolean().optional()}).optional(),
+  /** The tags: a page, newest first, and whether more follow within the first 500; `truncated` when the repository has more than 500. */
+  tags: z.object({entries: z.array(tagRow), more: z.boolean(), truncated: z.boolean().optional()}).optional(),
+  /** What a tag would be made on. */
+  tagPreview: z.object({name: z.string().max(250), /** The tag as it is now (its own object); null when there is none. */ object: revision.nullable(), target: revision, targetSubject: z.string().max(1000), exists: z.boolean()}).optional(),
   /** What a reset would do: nothing is written by it. */
   resetPreview: z.object({
     mode: resetMode, head: revision, target: revision, targetSubject: z.string().max(1000), upstream: z.string().nullable(),
@@ -183,4 +210,4 @@ export const gitResult = z.object({
     binary: z.boolean(), current: z.string().nullable(), sha256: token.nullable()}).optional(),
 });
 export type GitResult = z.infer<typeof gitResult>;
-export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults", "reflog", "resetPreview"]);
+export const reads = new Set<GitAction["kind"]>(["status", "history", "worktrees", "branches", "diff", "compare", "outgoing", "sequence", "mergePreview", "conflict", "stashList", "stashShow", "branchCleanup", "commitCheck", "pullDefaults", "reflog", "resetPreview", "tags", "tagPreview"]);

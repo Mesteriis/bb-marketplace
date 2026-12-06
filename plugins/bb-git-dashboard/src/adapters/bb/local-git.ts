@@ -14,6 +14,7 @@ import { CodedError } from "../../core/workspace.ts";
 import { commitCheck, emptyTree } from "./commit-check-git.ts";
 import { assertKeepSafe, resetGit, type ResetAction } from "./reset-git.ts";
 import { reflogGit, type ReflogAction } from "./reflog-git.ts";
+import { pushTag, tagGit, type TagAction } from "./tag-git.ts";
 import { pullDefaultsGit } from "./pull-defaults-git.ts";
 
 const mergeKinds = new Set<GitAction["kind"]>(["sequence", "mergePreview", "conflict", "merge", "rebase", "abort", "continue", "skip", "resolve", "take", "undo"]);
@@ -23,6 +24,8 @@ const stashKinds = new Set<GitAction["kind"]>(["stashList", "stashShow", "stashS
 const branchKinds = new Set<GitAction["kind"]>(["branchRename", "branchDelete", "branchCleanup", "branchCleanupDelete"]);
 
 const resetKinds = new Set<GitAction["kind"]>(["resetPreview", "reset"]);
+
+const tagKinds = new Set<GitAction["kind"]>(["tags", "tagPreview", "tagCreate", "tagDelete", "tagPush"]);
 
 const reflogKinds = new Set<GitAction["kind"]>(["reflog", "reflogUndo"]);
 
@@ -350,6 +353,7 @@ export async function localGit(path: string, action: GitAction, signal?: AbortSi
   if (branchKinds.has(action.kind)) return branchGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
     check: name => assertBranch(git, name)}, action as BranchAction);
   if (resetKinds.has(action.kind)) return resetGit({git, root, status: () => status(git, root)}, action as ResetAction);
+  if (tagKinds.has(action.kind)) return tagGit({git, root, status: () => status(git, root), origin: () => localOrigin(git)}, action as TagAction);
   if (reflogKinds.has(action.kind)) return reflogGit({git, root, status: () => status(git, root), branches: () => listedWorktrees(git),
     check: name => assertBranch(git, name)}, action as ReflogAction);
   if (action.kind === "cherryPick" || action.kind === "revert") return pickGit({git, root, status: () => status(git, root)}, action as PickAction);
@@ -456,7 +460,7 @@ export async function cloneHttps(clone: string, username: string, destination: s
 }
 
 export async function exchangeHttps(path: string, clone: string, username: string,
-  action: {kind: "fetch"} | {kind: "push"; expected: string; branch: string; lease?: string | undefined}, signal?: AbortSignal) {
+  action: {kind: "fetch"} | {kind: "push"; expected: string; branch: string; lease?: string | undefined} | {kind: "pushTag"; name: string; expected: string}, signal?: AbortSignal) {
   const root = await validateWorktree(path, signal);
   if (root !== path) return gitError("INVALID_WORKTREE");
   const {url, config} = await httpsOrigin(clone, username);
@@ -465,6 +469,8 @@ export async function exchangeHttps(path: string, clone: string, username: strin
   if (origin !== url) return gitError("REMOTE_MISMATCH");
   if (action.kind === "fetch") {
     await git(["fetch", "--no-tags", "--no-recurse-submodules", "--", url, "refs/heads/*:refs/remotes/origin/*"]);
+  } else if (action.kind === "pushTag") {
+    return {...await status(git, root), text: await pushTag(git, url, action.name, action.expected)};
   } else {
     await assertBranch(git, action.branch);
     const current = await status(git, root);

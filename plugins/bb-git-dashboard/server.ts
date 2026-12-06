@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { posix, win32 } from "node:path";
 import { z } from "zod";
 import { projectForCopy, repositoryKey } from "./src/core/project-workspace.ts";
-import { gitAction, reads } from "./src/core/git.ts";
+import { gitAction, reads, tagName } from "./src/core/git.ts";
 import { agentAllows, agentPullAllows } from "./src/core/agent-policy.ts";
 import { agentCheck } from "./src/core/commit-check.ts";
 import { agentRisks, risksByFile } from "./src/core/diff-risks.ts";
@@ -443,9 +443,10 @@ export default function plugin(bb: BbPluginApi) {
 
   bb.agents.registerTool({
     name:"git_dashboard_publish",
-    description:"Request explicit owner confirmation to push from this worktree or change a pull request for its origin. A pull request may be created as a draft (draft: true); defaults for its title, description and issue numbers are read with git_workspace_local pullDefaults. An agent cannot add reviewers while creating a pull request; requesting one is a separate pull request action the owner confirms.",
+    description:"Request explicit owner confirmation to push from this worktree, push one existing tag (never forced; tags are made, deleted and moved by the owner) or change a pull request for its origin. A pull request may be created as a draft (draft: true); defaults for its title, description and issue numbers are read with git_workspace_local pullDefaults. An agent cannot add reviewers while creating a pull request; requesting one is a separate pull request action the owner confirms.",
     parameters:remoteTarget.extend({action:z.discriminatedUnion("kind",[
       z.object({kind:z.literal("push")}),
+      z.object({kind:z.literal("pushTag"),name:tagName}),
       z.object({kind:z.literal("pull"),action:pullMutation}),
     ])}),
     async execute(input,{threadId,signal}) {
@@ -456,7 +457,7 @@ export default function plugin(bb: BbPluginApi) {
           return JSON.stringify(failureFor(new CodedError("ACCESS_DENIED","An agent cannot add reviewers while creating a pull request; requesting one is a separate pull request action the owner confirms. Create the pull request without reviewers, optionally as a draft."),"ACCESS_DENIED"));
         }
         await remote.matches(input,context.copy);
-        const action = input.action.kind === "push" ? {...input.action,copyId:context.copy.id} : input.action;
+        const action = input.action.kind === "push" || input.action.kind === "pushTag" ? {...input.action,copyId:context.copy.id} : input.action;
         if (action.kind === "pull" && action.action.kind === "create") {
           const current = await execute({copyId:context.copy.id,action:{kind:"status"}},threadId,signal);
           if (!current.ok) return JSON.stringify(current);
@@ -467,7 +468,7 @@ export default function plugin(bb: BbPluginApi) {
         const prepared = await remote.prepare({...input,action},threadId);
         if (!prepared.ok) return JSON.stringify(prepared);
         const {id,lines} = prepared.value;
-        const label = action.kind === "push" ? "push" : action.action.kind;
+        const label = action.kind === "push" || action.kind === "pushTag" ? action.kind === "push" ? "push" : "push of a tag" : action.action.kind;
         const body = action.kind === "pull" && "body" in action.action ? [action.action.body] : [];
         const approved = await approve(bb,threadId,id,"Approve Git " + label,[
           context.copy.hostId + " · " + context.copy.root, ...lines,...body,

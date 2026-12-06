@@ -14,6 +14,7 @@ const clone = z.url();
 const username = z.string().min(1).max(128);
 const exchangeAction = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("fetch")}),
+  z.object({kind:z.literal("pushTag"),name:z.string().min(1).max(250),expected:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)}),
   z.object({kind:z.literal("push"),expected:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),branch:z.string().max(250),lease:z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional()}),
 ]);
 export const hostContract = defineRpcContract({
