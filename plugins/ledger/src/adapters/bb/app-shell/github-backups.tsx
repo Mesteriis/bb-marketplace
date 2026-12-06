@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { z } from "zod";
 import { githubBackupContract, type githubBackupRecord } from "../github-backup/contract.ts";
+import { reasonText } from "../github-backup/failure.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
 import { Button } from "../../../ui/kit/button.tsx";
@@ -58,7 +59,7 @@ export function GithubBackupHistory({ call, records, refresh }: {
       </div>
       <Metrics label="Последняя копия в GitHub" items={[
         { id: "latest", label: "Последняя копия", value: latest ? date.format(new Date(latest.startedAt)) : "Нет копий" },
-        { id: "state", label: "Состояние", value: latest ? statuses[latest.status] : "—",
+        { id: "state", label: "Состояние", value: latest ? statuses[latest.status] : "—", note: latest?.reason ? reasonText(latest.reason) : undefined,
           tone: !latest ? undefined : latest.status === "uploaded" ? "success" : latest.status === "running" ? "warning" : "error" },
         { id: "schedule", label: "Расписание", value: "Ежедневно в 03:00", note: "по времени сервера · Mesteriis/ledger-backups" },
       ]} />
@@ -68,7 +69,10 @@ export function GithubBackupHistory({ call, records, refresh }: {
         { key: "date", label: "Дата" }, { key: "state", label: "Состояние" }, { key: "commit", label: "Коммит", align: "end" },
       ]} groups={[{ id: "records", rows: records.map(row => ({ id: row.id, cells: {
         date: <time dateTime={row.startedAt}>{date.format(new Date(row.startedAt))}</time>,
-        state: <span className="ledger-badge" data-tone={row.status === "uploaded" ? "success" : row.status === "running" ? "warning" : "error"}>{statuses[row.status]}</span>,
+        state: <>
+          <span className="ledger-badge" data-tone={row.status === "uploaded" ? "success" : row.status === "running" ? "warning" : "error"}>{statuses[row.status]}</span>
+          {row.reason && <small className="ledger-backup-reason"> — {reasonText(row.reason)}</small>}
+        </>,
         commit: row.status === "uploaded" && row.commit
           ? <a href={`https://github.com/Mesteriis/ledger-backups/commit/${row.commit}`}>Открыть коммит {row.commit.slice(0, 7)}</a> : "—",
       } })) }]} /> : <EmptyState>Автоматических копий пока нет.</EmptyState>}

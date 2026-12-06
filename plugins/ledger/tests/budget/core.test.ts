@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { categoryList } from "../../src/core/personal/categories.ts";
-import { annualTaxRows, mandatoryMonth, quarterTaxRows, type RecurringPayment } from "../../src/core/budget/mandatory.ts";
+import { annualObligation, mandatoryMonth, type RecurringPayment } from "../../src/core/budget/mandatory.ts";
+import { archive, dues, quarterly } from "../review2/dues.ts";
 import { limitFor, proposeLimits, uncategorizedShare } from "../../src/core/budget/limits.ts";
 import { budgetMonth, type BudgetOperation } from "../../src/core/budget/month.ts";
 
@@ -18,9 +19,9 @@ const netflix: RecurringPayment = {
   id: "nf", title: "Netflix", region: "ES", currency: "EUR", period: "month", nextDate: "2026-12-07", expectedMinor: "999",
   category: "subscriptions", owner: null, operations: [],
 };
-const quarter = (q: number, dueOn: string, accruedMinor: string | null, state: string) =>
-  ({ quarter: q, dueOn, accruedMinor, estimateMinor: accruedMinor, state }) as const;
-const taxes = quarterTaxRows(2026, [quarter(3, "2026-10-20", "40000", "paid"), quarter(4, "2027-01-30", "50000", "accruing")]);
+// 130: III quarter paid by the archive, IV quarter accruing (due 30.01).
+const taxes = dues([quarterly("130", 2026, 3, "2026-10-20", "40000", true, "Модель 130 · III квартал"),
+  quarterly("130", 2026, 4, "2027-01-30", "50000", false, "Модель 130 · IV квартал")], { archive: [archive("130", 2026, 3, "2026-10-19", "40000")] });
 
 test("обязательные: аренда ожидается, соцстрах оплачен, аванс 130 со сроком 30.01 — в январе, а не в декабре", () => {
   const december = mandatoryMonth({ month: "2026-12", today: "2026-12-10", categories, recurring: [rent, social, netflix], taxes, credits: [] });
@@ -52,12 +53,13 @@ test("обязательные: слово владельца выше кате�
 });
 
 test("годовая 100: 60 % до 30.06 и 40 % до 05.11 следующего года; без суммы к уплате — нет строк", () => {
-  assert.deepEqual(annualTaxRows(2026, "100001").map(row => [row.dueOn, row.minor, row.label]), [
+  const own = annualObligation(2026, "100001")!;
+  assert.deepEqual(own.instalments.map((row, index) => [row.dueOn, row.minor, own.labels[index]]), [
     ["2027-06-30", "60000", "Модель 100 за 2026 · первый платёж (60 %)"],
     ["2027-11-05", "40001", "Модель 100 за 2026 · второй платёж (40 %)"],
   ]);
-  assert.deepEqual(annualTaxRows(2026, "-5000"), []);
-  assert.deepEqual(annualTaxRows(2026, null), []);
+  assert.equal(annualObligation(2026, "-5000"), null);
+  assert.equal(annualObligation(2026, null), null);
 });
 
 const op = (date: string, minor: string, category: string | null, extra: Partial<BudgetOperation> = {}): BudgetOperation =>

@@ -24,7 +24,11 @@ export function registerSpainTax(bb: BbPluginApi, spainTax: SpainTax, resolveAct
     "spainTax.classify": input => run(actor => spainTax.classify(actor, input)),
     "spainTax.invoices": ({ year }) => run(async () => ({ year, rows: await spainTax.invoices(year) })),
     "spainTax.classifyInvoice": input => run(actor => spainTax.classifyInvoice(actor, input)),
-    "spainTax.recordFiled": input => run(actor => spainTax.recordFiled(actor, input)),
+    // The result of a filed form: the quarter is fixed as Ledger counts it now, if the declaration did not fix it already.
+    "spainTax.recordFiled": input => run(async actor => {
+      await spainTax.freezeFiled("result");
+      return spainTax.recordFiled(actor, input);
+    }),
     "spainTax.reconcile": ({ year }) => run(() => spainTax.reconcile(year)),
   });
 }

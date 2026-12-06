@@ -27,7 +27,10 @@ export type ResolveTaxArchiveActor = (context: ExperimentalPluginRpcHandlerConte
 /** Told after a record is added: a filed 130 or 100 closes its period for «IRPF». */
 export type ArchiveAdded = (record: z.output<typeof archiveRecord>, actor: Actor | null) => void;
 
-export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveTaxArchiveActor, added?: ArchiveAdded): void {
+/** Awaited after a record is added and committed: a filed quarter or year has its figures fixed. */
+export type ArchiveSettled = (record: z.output<typeof archiveRecord>, actor: Actor | null) => Promise<void>;
+
+export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveTaxArchiveActor, added?: ArchiveAdded, settled?: ArchiveSettled): void {
   const storage = bb.storage.database();
   const db: ImportDatabase = {
     exec: sql => storage.exec(sql),
@@ -48,7 +51,16 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
   }
 
   bb.rpc.register(taxArchiveRpcContract, {
-    "taxArchive.add": (input, context) => run(context, actor => archive.add(actor, input, record => added?.(record, actor))),
+    "taxArchive.add": async (input, context) => {
+      let done: { record: z.output<typeof archiveRecord>; actor: Actor | null } | null = null;
+      const result = run(context, actor => archive.add(actor, input, record => {
+        done = { record, actor };
+        added?.(record, actor);
+      }));
+      const after = done as { record: z.output<typeof archiveRecord>; actor: Actor | null } | null;
+      if (after && settled) await settled(after.record, after.actor);
+      return result;
+    },
     "taxArchive.get": ({ id }, context) => run(context, actor => archive.get(actor, id)),
     "taxArchive.list": (input, context) => run(context, actor => archive.list(actor, input)),
     "taxArchive.file": ({ id }, context) => run(context, actor => archive.file(actor, id)),

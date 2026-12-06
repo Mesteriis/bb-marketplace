@@ -19,12 +19,14 @@ export type RussiaTaxDeps = {
   residenceJournal(): { at: string; detail: unknown }[];
 };
 
+const switchEntry = taxResidence.pick({ year: true, includeForeign: true, foreignCredit: true }).loose();
 /** Each time «Учитывать в расчётах» of the year changed (the first saved word counts when it turned the switch on). */
 function switchLog(journal: { at: string; detail: unknown }[], year: number) {
   const log: { at: string; includeForeign: boolean; foreignCredit: "art80" | "none" | null }[] = [];
   let last = "off";
   for (const { at, detail } of journal) {
-    const read = taxResidence.safeParse(detail).data;
+    // The journal keeps the switch and its variant, not the personal part of the residence.
+    const read = switchEntry.safeParse(detail).data;
     if (!read || read.year !== year) continue;
     // Counted only with a chosen variant; a turn is a change of «off» / «art80» / «none».
     const now = read.includeForeign && read.foreignCredit ? read.foreignCredit : "off";

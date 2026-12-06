@@ -306,3 +306,54 @@ test("разовое скрытие: такт раньше включения п
   assert.deepEqual((await radar.call("radar.saveSettings", { ...settings, showThreads: true })).visibility, { updated: 3, failed: 0 });
   assert.deepEqual([...radar.hidden], []);
 });
+
+test("архивирование: временная ошибка BB — прогон не помечается, следующий запуск повторяет только недостающие (tech № 22)", async t => {
+  const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
+  await radar.configure({ weekday: 3, archiveAfterDays: 30 });
+  await radar.fullRun([lowValueLaw()]);
+  t.mock.timers.tick(40 * 86_400_000);
+  await radar.relogin();
+  radar.refuseArchive.add("thread-2");
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.deepEqual([...radar.archived], ["thread-1"]);
+  assert.deepEqual(radar.archiveCalls, ["thread-1", "thread-2"]);
+  radar.refuseArchive.clear();
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.deepEqual([...radar.archived].sort(), ["thread-1", "thread-2"]);
+  assert.deepEqual(radar.archiveCalls, ["thread-1", "thread-2", "thread-2"]);
+  await radar.harness.behavior.runSchedule("radar-watch");
+  assert.equal(radar.archiveCalls.length, 3);
+});
+
+test("архивирование: постоянный отказ BB — не больше 5 попыток, затем прогон «не архивирован» (не «архивирован») и запись в журнале (ревью 1, 2)", async t => {
+  const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
+  await radar.configure({ weekday: 3, archiveAfterDays: 30 });
+  await radar.fullRun([lowValueLaw()]);
+  t.mock.timers.tick(40 * 86_400_000);
+  await radar.relogin();
+  radar.forbidArchive.add("thread-2");
+  for (let run = 0; run < 8; run++) await radar.harness.behavior.runSchedule("radar-watch");
+  assert.equal(radar.archiveCalls.filter(id => id === "thread-2").length, 5);
+  const actions = radar.db.prepare("SELECT action FROM ledger_radar_journal WHERE action LIKE 'radar.mainThread.archive%' ORDER BY rowid").all()
+    .map((row: any) => row.action);
+  assert.deepEqual(actions, [...Array(4).fill("radar.mainThread.archiveRetry"), "radar.mainThread.archiveGaveUp"]);
+  const { runs } = await radar.call("radar.runs");
+  assert.deepEqual(runs.map((run: any) => [run.archived, run.archiveGaveUp ?? false]), [[false, true]]);
+});
+
+test("архивирование: временный сбой BB (недоступен) в лимит не идёт — восемь запусков, восемь попыток, прогон не брошен (ревью 2)", async t => {
+  const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
+  await radar.configure({ weekday: 3, archiveAfterDays: 30 });
+  await radar.fullRun([lowValueLaw()]);
+  t.mock.timers.tick(40 * 86_400_000);
+  await radar.relogin();
+  radar.refuseArchive.add("thread-2");
+  for (let run = 0; run < 8; run++) await radar.harness.behavior.runSchedule("radar-watch");
+  assert.equal(radar.archiveCalls.filter(id => id === "thread-2").length, 8);
+  const actions = radar.db.prepare("SELECT action FROM ledger_radar_journal WHERE action = 'radar.mainThread.archiveGaveUp'").all();
+  assert.deepEqual(actions, []);
+  radar.refuseArchive.clear();
+  await radar.harness.behavior.runSchedule("radar-watch");
+  const { runs } = await radar.call("radar.runs");
+  assert.deepEqual(runs.map((run: any) => run.archived), [true]);
+});

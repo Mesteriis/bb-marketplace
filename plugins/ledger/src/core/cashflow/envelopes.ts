@@ -106,10 +106,11 @@ const roman = ["I", "II", "III", "IV"];
  * one — plus IVA 303 of the quarter when its quotas are known. */
 export function taxesEnvelope(target: TaxTarget, vat: { minor: string | null; label: string } | null): Envelope {
   const lines: Envelope["lines"] = target.carryover.map(row =>
-    ({ label: `Не внесено: ${roman[row.quarter - 1]} квартал ${row.year}, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor }));
+    ({ label: `${row.review ? "Требует сверки" : "Не внесено"}: ${roman[row.quarter - 1]} квартал ${row.year}, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor }));
   for (const row of target.quarters) {
     const name = `${roman[row.quarter - 1]} квартал`;
     if (row.state === "overdue") lines.push({ label: `Не внесено: ${name} ${target.year}, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor });
+    if (row.state === "review") lines.push({ label: `Требует сверки: ${name} ${target.year}, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor });
     if (row.state === "due") lines.push({ label: `К уплате: ${name} ${target.year}, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor });
     if (row.state === "accruing") lines.push({ label: `Начислено за ${name} на сегодня, срок ${dayText(row.dueOn)}`, minor: row.unpaidMinor });
   }

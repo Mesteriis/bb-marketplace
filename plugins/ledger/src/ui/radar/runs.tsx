@@ -46,6 +46,7 @@ export function RunsBlock({ data, runNow, saveSettings, openThread, mainThread }
           <div><dt>Дубли и чужие источники</dt><dd>дублей {run.counts.duplicates}, отброшено источников {run.counts.droppedSources}</dd></div>
           <div><dt>Срочные уведомления</dt><dd>{run.counts.pushed}</dd></div>
           {run.finishedAt && <div><dt>Завершён</dt><dd>{momentText(run.finishedAt)}</dd></div>}
+          {run.archiveGaveUp && <div><dt>Треды</dt><dd>не архивированы: BB отказал {run.archiveTries ?? 0} раз — архивируйте вручную</dd></div>}
         </dl>
         {run.proposals.length > 0 && <ul className="ledger-radar-list" aria-label="Предложения прогона">
           {run.proposals.map(row => <li key={row.id}>{row.title} — {row.legal ? `${statusLabels[row.legal]}, ` : ""}{proposalText[row.state]}

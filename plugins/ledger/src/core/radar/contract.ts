@@ -115,6 +115,10 @@ export const radarRun = z.strictObject({
   notes: z.string().max(500).array().max(20),
   /** Its subthreads were archived by the radar's setting. */
   archived: z.boolean().default(false),
+  /** Archiving attempts that BB refused (a definite refusal; a failure of the moment is not counted). */
+  archiveTries: z.int().nonnegative().optional(),
+  /** After `archiveTryLimit` refusals the radar stopped asking: the threads are not archived (said in its journal). */
+  archiveGaveUp: z.literal(true).optional(),
   /** Its record went into the main chat (or was not due); runs stored before it read as written, so no reload writes again. */
   announced: z.boolean().default(true),
 });

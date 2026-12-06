@@ -32,6 +32,9 @@ export interface IrpfScreenProps extends FilingActions {
   /** Resolves to the warnings of closing the year (assets frozen in a conflict of versions). */
   saveSettings(settings: IrpfYearSettings): Promise<readonly string[]>;
   saveResidence(residence: TaxResidence): Promise<void>;
+  /** «Открыть год заново»: the preview of what changes, then the owner's confirmation with its token. */
+  previewReopen?(year: number): Promise<{ text: string; token: string }>;
+  reopenYear?(year: number, token: string): Promise<void>;
   /** «Россия и резидентство» of the year: НДФЛ by the payslips and ЭКОС for model 100. */
   russia: Data<RussiaYearView>;
   rules: Data<RulesView>;

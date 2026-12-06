@@ -37,5 +37,7 @@ export function registerIrpf(bb: BbPluginApi, irpf: Irpf, resolveActor: () => Ac
     "irpf.family": () => run(() => irpf.family()),
     "irpf.saveFamily": input => run(actor => irpf.saveFamily(actor, input)),
     "irpf.saveFiling": ({ year, filing }) => run(actor => irpf.saveFiling(actor, year, filing)),
+    "irpf.previewReopen": ({ year }) => run(actor => irpf.previewReopen(actor, year)),
+    "irpf.reopenYear": ({ year, confirmation }) => run(actor => irpf.reopenYear(actor, year, confirmation)),
   });
 }

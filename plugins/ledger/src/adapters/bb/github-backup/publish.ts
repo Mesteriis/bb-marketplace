@@ -5,6 +5,9 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 
+import { BackupFailure, ghFailure } from "./failure.ts";
+
+export { BackupFailure } from "./failure.ts";
 const execute = promisify(execFile);
 const account = "Mesteriis";
 const repository = `${account}/ledger-backups`;
@@ -23,19 +26,30 @@ export async function publishGithubSnapshot(
   })).stdout,
 ) {
   if (!/^ledger-[a-zA-Z0-9-]+\.sqlite$/.test(filename)) throw new Error("Недопустимое имя снимка.");
-  if ((await stat(path)).size > limit) throw new Error("Снимок слишком велик.");
+  // Every step fails with its own safe code (BackupFailure): the reason reaches the history, never gh's text.
+  const size = await step("file", async () => (await stat(path)).size);
+  if (size > limit) throw new BackupFailure("too_large", { sizeBytes: size });
   const api = ["api", "--hostname", "github.com"];
   // The machine's active gh account changes with other work; ask gh for the backup account's own token.
-  const token = (await run(["auth", "token", "--hostname", "github.com", "--user", account])).trim() || undefined;
-  z.object({ login: z.literal(account) }).parse(JSON.parse(await run([...api, "user"], token)));
-  target.parse(JSON.parse(await run([...api, `repos/${repository}`], token)));
-  const content = (await readFile(path, { signal })).toString("base64");
+  const token = await step("gh_account", async () => (await run(["auth", "token", "--hostname", "github.com", "--user", account])).trim() || undefined);
+  await step("gh_account", async () => z.object({ login: z.literal(account) }).parse(JSON.parse(await run([...api, "user"], token))));
+  await step("gh_repository", async () => target.parse(JSON.parse(await run([...api, `repos/${repository}`], token))));
   const input = join(dirname(path), "upload.json");
-  await writeFile(input, JSON.stringify({ message: "Back up Ledger", branch: "main", content }), {
-    mode: 0o600, flag: "wx", signal,
+  await step("file", async () => {
+    const content = (await readFile(path, { signal })).toString("base64");
+    await writeFile(input, JSON.stringify({ message: "Back up Ledger", branch: "main", content }), { mode: 0o600, flag: "wx", signal });
   });
   signal.throwIfAborted();
-  const result = await run([...api, "--method", "PUT",
-    `repos/${repository}/contents/snapshots/automatic/${filename}`, "--input", input], token);
-  return response.parse(JSON.parse(result)).commit.sha;
+  const result = await step("upload", () => run([...api, "--method", "PUT",
+    `repos/${repository}/contents/snapshots/automatic/${filename}`, "--input", input], token));
+  return step("bad_response", async () => response.parse(JSON.parse(result)).commit.sha);
+
+  async function step<T>(code: Parameters<typeof ghFailure>[1], work: () => Promise<T>) {
+    try {
+      return await work();
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw ghFailure(error, code);
+    }
+  }
 }

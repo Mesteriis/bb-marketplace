@@ -13,6 +13,7 @@ import { invoiceDecision, invoiceHint, invoiceId, type InvoiceDecision } from ".
 import { isEuCountry } from "../../../core/spain-tax/places.ts";
 import { matchDebits } from "../../../core/spain-tax/purchases.ts";
 import { envelopeVat, vatQuarter, type FiledVat, type VatDebit, type VatExpense, type VatSale } from "../../../core/spain-tax/quarter.ts";
+import { openVat, openVatLine, quartersUpTo, type OpenVat } from "../../../core/spain-tax/open-vat.ts";
 import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/scope.ts";
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
 import { supplierBrand, supplierDecision, supplierHint, supplierKey, supplierTitle, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
@@ -22,6 +23,8 @@ import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourc
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTaxStore } from "./store.ts";
+import { openFiledPeriods } from "./filed-periods.ts";
+import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid";
@@ -165,7 +168,17 @@ export function createSpainTax(deps: SpainTaxDeps) {
     });
   }
 
+  const filedPeriods = openFiledPeriods(db);
+  /** A filed 303: its quarter as filed, what changed since listed apart. */
   function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
+    const live = liveQuarterFrom(ctx, year, quarter);
+    const filed = filedPeriods.get("303", year, quarter);
+    if (!filed) return live;
+    const result = ctx.filed.find(row => row.year === year && row.quarter === quarter)?.resultMinor ?? null;
+    return applyFiledVat(live, { at: filed.at, view: filed.value as VatQuarterView, reason: filed.reason, filedResultMinor: result });
+  }
+
+  function liveQuarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     return ctx.problems.length ? { ...view, complete: false, issues: [...view.issues, ...ctx.problems] } : view;
@@ -184,6 +197,21 @@ export function createSpainTax(deps: SpainTaxDeps) {
         reason: `По счёту «${viaExpense.supplierName}» (${viaExpense.country}) — проверьте.` };
     }
     return supplierHint(description);
+  }
+
+  function openQuarters(cash: CashflowInput): OpenVat[] {
+    const today = cash.today;
+    const ctx = fresh(today) ?? remember(today, context(cash));
+    const filed = new Map(ctx.filed.map(row => [`${row.year}-${row.quarter}`, row.resultMinor]));
+    const from = ctx.activityFrom;
+    const now = quartersUpTo(today, 0)[0];
+    const quarters = quartersUpTo(today).filter(({ year, quarter }) => !from || (year === now.year && quarter === now.quarter)
+      || periodFor(year, quarter * 3, "quarterly").through >= from)
+      .map(({ year, quarter }) => {
+        const view = quarterFrom(ctx, year, quarter);
+        return { year, quarter, estimate: view.rows.length ? envelopeVat(view) : null, filedMinor: filed.get(`${year}-${quarter}`) ?? null };
+      });
+    return openVat({ today, quarters });
   }
 
   const input = () => cashflowInput(deps.cashflow);
@@ -214,12 +242,27 @@ export function createSpainTax(deps: SpainTaxDeps) {
     async quarter(year: number, quarter: number) {
       return quarterFrom(await current(), year, quarter);
     },
-    /** The IVA line of «Налоги» on «Обзор» for today's quarter; `null` when the quarter has nothing of the autónomo. */
+    /**
+     * The IVA line of «Налоги» on «Обзор» for today's quarter alone, when the one distribution of tax payments is not at
+     * hand (`taxState` gives the settled line of every open quarter).
+     */
     envelopeLine(cash: CashflowInput) {
-      const today = cash.today;
-      const ctx = fresh(today) ?? remember(today, context(cash));
-      const view = quarterFrom(ctx, Number(today.slice(0, 4)), Math.ceil(Number(today.slice(5, 7)) / 3));
-      return view.rows.length ? envelopeVat(view) : null;
+      return openVatLine(openQuarters(cash).filter(row => row.current));
+    },
+    /** Today's 303 and the earlier ones not paid yet (across the turn of the quarter and the year). */
+    openQuarters,
+    /**
+     * Every 303 of the AEAT archive not fixed yet gets its quarter as Ledger counts it now (a closing event: the declaration
+     * added, its result entered, or the first start with this version).
+     */
+    async freezeFiled(reason: "declaration" | "result" | "migration") {
+      const filed = archiveDeclarations(db).filter(row => row.model === "303" && row.quarter !== null && !filedPeriods.get("303", row.year, row.quarter));
+      if (!filed.length) return 0;
+      const ctx = await current();
+      const at = new Date().toISOString();
+      const views = filed.map(row => ({ row, view: liveQuarterFrom(ctx, row.year, row.quarter!) }));
+      return registryTransaction(db, () => views.filter(({ row, view }) =>
+        filedPeriods.add({ model: "303", year: row.year, quarter: row.quarter!, at, reason, value: view })).length);
     },
     /** Suppliers the invoice does not decide: debits without a Ledger expense, expenses of unknown regime. */
     async suppliers(year: number): Promise<SupplierView[]> {

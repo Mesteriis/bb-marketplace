@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cashKind } from "../../src/core/accounts/cash.ts";
-import { annualTaxRows, mandatoryMonth, settleTaxes, type RecurringPayment, type TaxDue } from "../../src/core/budget/mandatory.ts";
+import { mandatoryMonth, type RecurringPayment } from "../../src/core/budget/mandatory.ts";
+import { annual, archive, bank, dues, quarterly } from "../review2/dues.ts";
 import { budgetMonth, type BudgetOperation } from "../../src/core/budget/month.ts";
 import { categoryList } from "../../src/core/personal/categories.ts";
 
@@ -28,16 +29,12 @@ test("ревью С1: поздняя оплата 15.12 закрывает св�
   assert.deepEqual([january.paidMinor, january.leftMinor], ["0", "120000"]);
 });
 
-test("ревью С2: 100 оплачена по платежу архива AEAT, 303 — по налоговому списанию в окне срока", () => {
-  const vat: TaxDue = { key: "303:2027-04-20", label: "Модель 303 · I квартал", dueOn: "2027-04-20", minor: "21000", status: "expected", note: null,
-    model: "303", year: 2027, quarter: 1 };
-  const settled = settleTaxes([...annualTaxRows(2026, "100000"), vat], {
-    archive: [{ model: "100", year: 2026, quarter: null, paidOn: "2027-06-25", minor: "60000" }],
-    bank: [{ date: "2027-04-18", minor: "21500" }, { date: "2027-02-01", minor: "999" }],
-  });
+test("ревью С2: 100 оплачена по платежу архива AEAT; 303 со списанием больше оценки — «требует сверки» (проверка 2)", () => {
+  const settled = dues([annual(2026, "100000"), quarterly("303", 2027, 1, "2027-04-20", "21000", false, "Модель 303 · I квартал")], {
+    archive: [archive("100", 2026, null, "2027-06-25", "60000")], bank: [bank("2027-04-18", "21500"), bank("2027-02-01", "999")] });
   assert.deepEqual(settled.map(row => [row.key, row.status, row.note]), [
     ["100:2026:1", "paid", "Оплачено по архиву AEAT."], ["100:2026:2", "expected", null],
-    ["303:2027-04-20", "paid", "Списание «Pago de impuestos» 18.04.2027 — подтвердите в архиве AEAT."]]);
+    ["303:2027-04-20", "review", "Требует сверки: есть налоговые списания, которые нельзя однозначно отнести к этому сроку. Возможные списания: 215,00 € от 18.04.2027."]]);
 });
 
 const op = (date: string, minor: string, category: string | null, sphere = "personal"): BudgetOperation =>

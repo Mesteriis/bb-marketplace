@@ -8,7 +8,8 @@ import {
   settlement, settlementByAccount, settlementForContract, updateInput, type Actor,
 } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
-import { migrateRegistry } from "./migration.ts";
+import { migrateRegistry, registryTransaction } from "./migration.ts";
+import { redactJournals } from "./journal-privacy.ts";
 import { createRegistryStore } from "./store.ts";
 
 const guardedUpdate = z.strictObject({ record: updateInput, expected: updateInput });
@@ -47,6 +48,7 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
   function prepareRegistry() {
     try {
       migrateRegistry(db);
+      registryTransaction(db, () => redactJournals(db));
       return { available: true, registryDb: db };
     } catch {
       const unavailable = () => {

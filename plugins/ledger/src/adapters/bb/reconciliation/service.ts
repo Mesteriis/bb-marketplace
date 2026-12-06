@@ -15,6 +15,10 @@ import { budgetTablesDdl } from "../budget/schema.ts";
 import { exchangeTablesDdl } from "../personal/exchange.ts";
 import { goalTablesDdl } from "../goals/schema.ts";
 import { familyTablesDdl } from "../irpf/family.ts";
+import { closedYearsDdl } from "../irpf/closed-years.ts";
+import { filedPeriodsDdl } from "../spain-tax/filed-periods.ts";
+import { journalFieldsDdl } from "../registry/journal-privacy.ts";
+import { taxLinksDdl } from "../taxes/links.ts";
 import { radarTablesDdl } from "../radar/schema.ts";
 import { maskCards } from "../../../core/accounts/statement.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -38,14 +42,17 @@ function bankOperation(row: Row): BankOperation {
   };
 }
 
+/** A description as compared: card numbers masked (an earlier import kept them full), spaces collapsed. */
+const comparable = (description: string) => maskCards(description).replace(/\s+/gu, " ").trim();
+
 /**
- * The same bank operation: equal fields, or descriptions equal once card numbers are masked (operations stored by an
- * earlier import kept full card numbers).
+ * The same bank operation: the named fields equal — the amount as a number, the description once normalized. Field by
+ * field, not as JSON: a parser that builds the object in another order (Revolut) is the same operation.
  */
 function sameOperation(stored: BankOperation, incoming: BankOperation) {
-  if (JSON.stringify(stored) === JSON.stringify(incoming)) return true;
-  return JSON.stringify({ ...stored, description: maskCards(stored.description) })
-    === JSON.stringify({ ...incoming, description: maskCards(incoming.description) });
+  return stored.account === incoming.account && stored.id === incoming.id && stored.date === incoming.date
+    && stored.currency === incoming.currency && BigInt(stored.minor) === BigInt(incoming.minor)
+    && comparable(stored.description) === comparable(incoming.description);
 }
 
 /**
@@ -89,6 +96,10 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${goalTablesDdl}
     ${familyTablesDdl}
     ${radarTablesDdl}
+    ${closedYearsDdl}
+    ${filedPeriodsDdl}
+    ${journalFieldsDdl}
+    ${taxLinksDdl}
   `);
   if (usesLegacyPaymentNumbers(db)) registryTransaction(db, () => {
     if (usesLegacyPaymentNumbers(db)) migratePaymentNumbers(db);
