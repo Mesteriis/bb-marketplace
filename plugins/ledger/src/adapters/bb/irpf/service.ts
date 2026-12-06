@@ -430,7 +430,14 @@ export function createIrpf(deps: IrpfDeps) {
       }
       if (fixed?.view) {
         const view = fixed.view as AnnualView;
-        return { ...view, notes: [closedNote(fixed), ...view.notes] };
+        // A closed year is never counted again (small slice 5): where today's rules (a fee, a retention, a share of business use,
+        // devengo) give it other figures, they are said beside it — the owner reopens the year to take them.
+        const now = await count(actor, year, undefined, false);
+        const money = (minor: string | null) => minor === null ? "нет данных" : euro(minor);
+        const rule = (["incomeMinor", "expensesMinor", "resultMinor"] as const).some(key => now[key] !== view[key])
+          ? [`По действующему правилу было бы: доход ${money(now.incomeMinor)}, расходы ${money(now.expensesMinor)}, результат ${money(now.resultMinor)} — `
+            + "год закрыт и не пересчитывается. Применить — «Открыть год заново»."] : [];
+        return { ...view, notes: [closedNote(fixed), ...rule, ...view.notes] };
       }
       return count(actor, year, known, false);
     },
