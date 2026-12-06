@@ -92,6 +92,7 @@ import {
 import { createProjectProvider, createRunSpawner, createThreadStatusReader, createThreadActivityProbe, createWorklogSink } from "./src/adapters/bb/bb-lifecycle.ts";
 import { createWriteLog } from "./src/adapters/bb/write-log.ts";
 import { registerJiraCommentTools } from "./src/adapters/bb/jira-comment-tools.ts";
+import { registerJiraTransitionTools } from "./src/adapters/bb/jira-transition-tools.ts";
 import { createCommentDraftStore } from "./src/adapters/bb/comment-draft-store.ts";
 import { createLifecycleStore } from "./src/adapters/bb/lifecycle-store.ts";
 
@@ -261,7 +262,7 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   registerTaskMentionProvider(bb, boardDeps);
-  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps), ...registerHumanStepTools(bb, humanStepDeps)];
+  const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerJiraTransitionTools(bb, { ...syncDeps, log: writeLog }, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps), ...registerHumanStepTools(bb, humanStepDeps)];
 
   registerTaskboardCli(bb, { ...boardDeps, lifecycle: lifecycleDeps.lifecycle });
   bb.agents.configure((context) => agentConfiguration(context, worklogTools, threadTaskDeps));

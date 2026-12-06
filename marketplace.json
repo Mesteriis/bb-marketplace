@@ -1374,7 +1374,7 @@
     {
       "id": "makosh-taskboard",
       "displayName": "Makosh Taskboard [Experimental]",
-      "description": "Assigned Jira tasks, Kanban, dev threads, worklogs, approved Jira comments, agent task tools, @-mentions, thread context, human steps.",
+      "description": "Assigned Jira tasks, Kanban, dev threads, worklogs, approved Jira comments and moves, agent task tools, @-mentions, thread context.",
       "icon": {
         "url": "./plugins/taskboard/assets/icon.svg"
       },

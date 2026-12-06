@@ -23,11 +23,11 @@ export function WriteApproval({ payload, submit, cancel }: { payload: unknown; s
   }
 
   return <section aria-label="Approval" className="flex flex-col gap-2 rounded border border-border p-3 text-sm">
-    <strong>{parsed.success && parsed.data.kind === "worklog" ? "Approve time log" : "Approve Jira comment"}</strong>
+    <strong>{!parsed.success ? "Approve Jira write" : parsed.data.kind === "worklog" ? "Approve time log" : parsed.data.kind === "jira_transition" ? "Approve Jira status change" : "Approve Jira comment"}</strong>
     {parsed.success ? <>
       <p>{parsed.data.headline}: <bdi>{parsed.data.target}</bdi> {parsed.data.taskTitle}</p>
       <p className="whitespace-pre-wrap break-words rounded bg-muted p-2" aria-label="Text to send">{parsed.data.body === "" ? "(no comment)" : parsed.data.body}</p>
-      <p className="text-xs text-muted-foreground">It is sent exactly as shown, once, only if you approve.</p>
+      <p className="text-xs text-muted-foreground">It is done exactly as shown, once, only if you approve.</p>
     </> : <p role="alert">This approval request is invalid.</p>}
     {failed && <p role="alert">BB could not submit the decision. Try again.</p>}
     <div className="flex gap-2">

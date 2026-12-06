@@ -9,9 +9,8 @@ filters cover project, origin, status and labels. Updates lists Jira tasks newly
 fetched and those overdue or soon due. Reassigned issues are hidden after
 refresh; cached records, runs and time history stay intact. Jira titles and
 descriptions are read-only. Fetch also reads priority, due date, parent, subtask
-and link counts, estimates and fix versions, shown in task details and returned
-by `tasks_list`. Parent is Jira's parent field: on Server/Data Center it covers
-subtasks, not Epic Link.
+and link counts, estimates and fix versions, shown in task details and
+`tasks_list`. Parent is Jira's parent field, not Epic Link.
 
 ## Jira project Kanban
 
@@ -27,8 +26,7 @@ Drag a card or pick a column, then choose an available Jira transition.
 ## Local tasks and connections
 
 Local tasks support create, edit, move and confirmed delete; deleting a Jira task
-removes only its local copy. Local boards keep
-editable columns and List/Kanban. Narrow panels show details as an overlay.
+removes only its local copy. Local boards keep editable columns and List/Kanban.
 
 Cloud connects with email and API token; Server/Data Center with a personal
 access token and an HTTPS URL. Connections can be added, edited, tested, fetched
@@ -73,7 +71,10 @@ Task details read Jira comments when opened. An agent proposes one with
 sends it, once. The panel lists events (hash, length, no text). A doubtful
 result is marked for you, never resent.
 
-`human_step_request` asks you to do a step: a local task "waiting for you"; Mark
-done tells the agent's thread. A local agent could mark it done itself.
+`jira_transition_propose` asks to move a task to another status: a BB form shows
+the move, only your approval makes it, once.
+
+`human_step_request` asks you for a step; Mark done tells the thread. A local
+agent could mark it done itself.
 
 `bb taskboard list|show|move|worklogs` work in a terminal; none writes to Jira.

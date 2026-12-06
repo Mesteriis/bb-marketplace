@@ -36,7 +36,7 @@ export interface CommentDeps extends SyncDeps {
 }
 
 /** The Jira task and its connection, or not_found (local tasks have neither). */
-function jiraTarget(taskId: string, deps: SyncDeps): { issueKey: string; connectionId: string } {
+export function jiraTaskTarget(taskId: string, deps: SyncDeps): { issueKey: string; connectionId: string } {
   const task = deps.store.getTask(taskId);
   const board = task === null ? null : deps.store.getBoard(task.boardId);
   if (task === null || task.origin !== "jira" || task.originKey === null || board === null || board.connectionId === null) {
@@ -46,7 +46,7 @@ function jiraTarget(taskId: string, deps: SyncDeps): { issueKey: string; connect
 }
 
 export async function listJiraComments(taskId: string, deps: SyncDeps): Promise<{ comments: JiraIssueComment[]; total: number }> {
-  const { issueKey, connectionId } = jiraTarget(taskId, deps);
+  const { issueKey, connectionId } = jiraTaskTarget(taskId, deps);
   return jiraClientFor(connectionId, deps).listComments(issueKey);
 }
 
@@ -62,7 +62,7 @@ export interface PrepareCommentInput {
 }
 
 export function prepareComment(input: PrepareCommentInput, deps: CommentDeps): CommentDraft {
-  jiraTarget(input.taskId, deps);
+  jiraTaskTarget(input.taskId, deps);
   const body = input.body.trim();
   if (body === "" || body.length > COMMENT_BODY_MAX) throw new DomainError("invalid", "A comment needs 1 to " + COMMENT_BODY_MAX + " characters");
   const existing = input.draftId === undefined ? null : deps.drafts.getDraft(input.draftId);
@@ -101,7 +101,7 @@ export async function postApprovedComment(input: { draftId: string; hash: string
   // Durable claim before any request: a concurrent or repeated approval is refused.
   if (!deps.drafts.claimDraft(draft.id)) throw new DomainError("conflict", "This comment is already being posted");
   try {
-    const { issueKey, connectionId } = jiraTarget(draft.taskId, deps);
+    const { issueKey, connectionId } = jiraTaskTarget(draft.taskId, deps);
     const result = await jiraClientFor(connectionId, deps).addComment(issueKey, draft.body);
     deps.drafts.finishDraft(draft.id, "submitted", result.id, deps.clock.now().toISOString());
     recordWriteEvent(draft, "submitted", "form", result.id, deps);

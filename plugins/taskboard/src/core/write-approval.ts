@@ -12,7 +12,7 @@ import { idSchema } from "./model.ts";
 export const WRITE_APPROVAL_RENDERER = "taskboard-approve-write";
 export const WRITE_APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
 
-export const WRITE_KINDS = ["jira_comment", "worklog"] as const;
+export const WRITE_KINDS = ["jira_comment", "worklog", "jira_transition"] as const;
 
 /** What the form shows the owner. */
 export const approvalPayloadSchema = z

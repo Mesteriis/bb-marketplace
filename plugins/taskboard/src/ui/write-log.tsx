@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { WriteLogEntry } from "../core/index.ts";
 import { messageOf, type Notify, type TaskboardApi } from "./api.ts";
 
-const THING: Record<WriteLogEntry["kind"], string> = { jira_comment: "Comment", worklog: "Time log" };
+const THING: Record<WriteLogEntry["kind"], string> = { jira_comment: "Comment", worklog: "Time log", jira_transition: "Status change" };
 const OUTCOME: Record<WriteLogEntry["outcome"], string> = {
   submitted: "sent",
   failed: "rejected by Jira",
