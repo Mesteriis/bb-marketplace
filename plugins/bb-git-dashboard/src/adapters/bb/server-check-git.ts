@@ -37,7 +37,7 @@ const MAX_NAME = 250;
  */
 export async function lsRemoteHeads(url: string, transport: Transport | undefined, signal?: AbortSignal): Promise<Record<string, string>> {
   const run = gitRunner("/", signal, transport);
-  const {text} = await run(["ls-remote", "--heads", "--", url], {timeout: 60_000, limit: 4 * 1024 * 1024, ceiling: "/"});
+  const {text} = await run(["ls-remote", "--heads", "--", url], {timeout: 60_000, limit: 4 * 1024 * 1024, truncate: true, ceiling: "/"});
   const found: [string, string][] = [];
   for (const line of text.split("\n")) {
     const [sha, ref] = line.split("\t");
@@ -54,7 +54,9 @@ export async function serverCheck(input: ServerCheckInput): Promise<ServerCheckO
   const project = await input.validate();
   const git = gitRunner(project, signal);
   // Local half, read only: the branch and the commit its remote-tracking branch is at (no network, no credential).
-  const branch = (await git(["symbolic-ref", "--quiet", "--short", "HEAD"], {codes: [0, 1]})).text.trim() || null;
+  // A name longer than the answer schema takes (Git allows it) reads as no branch: silence, not a failed check every cycle.
+  const named = (await git(["symbolic-ref", "--quiet", "--short", "HEAD"], {codes: [0, 1]})).text.trim() || null;
+  const branch = named !== null && named.length <= MAX_NAME ? named : null;
   const tracked = branch === null ? "" : (await git(["rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + branch], {codes: [0, 1]})).text.trim();
   const localSha = SHA.test(tracked) ? tracked : null;
   // The address, as text: exactly one value, an https, ssh or scp address on a host an account is for.

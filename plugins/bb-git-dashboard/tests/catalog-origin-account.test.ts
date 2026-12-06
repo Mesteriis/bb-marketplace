@@ -13,18 +13,35 @@ import { assertAccountHost } from "../src/adapters/bb/account-host.ts";
 import { cloneHttps, exchangeHttps } from "../src/adapters/bb/local-git.ts";
 import { publishFirst, saveCredential } from "../src/adapters/bb/scaffold-host.ts";
 
-test("an account's host is its origin's host, an api. host as the web host", () => {
-  assert.equal(accountHostOf("https://API.GitHub.example/"), "github.example");
-  assert.equal(accountHostOf("https://git.example.org:8443/x"), "git.example.org");
+test("an account's host is its origin's host and non-default port; only api.github.com is the web host github.com", () => {
+  assert.equal(accountHostOf("https://API.GitHub.com/"), "github.com");
+  assert.equal(accountHostOf("https://api.github.com:8443/"), "github.com");
+  assert.equal(accountHostOf("https://api.gitea.example/"), "api.gitea.example");
+  assert.equal(accountHostOf("https://git.example.org:8443/x"), "git.example.org:8443");
+  assert.equal(accountHostOf("https://git.example.org:443/x"), "git.example.org");
   assert.equal(accountHostOf("nonsense"), null);
 });
 
-test("an address is on a host in https, ssh and scp form", () => {
+test("an address is on a host in https, ssh and scp form; github.com.evil.example and gist.github.com are not github.com", () => {
   assert.equal(addressOnHost("https://git.example.org/o/r.git", "git.example.org"), true);
   assert.equal(addressOnHost("ssh://git@git.example.org:2222/o/r", "git.example.org"), true);
   assert.equal(addressOnHost("git@git.example.org:o/r.git", "git.example.org"), true);
   assert.equal(addressOnHost("git@other.example.org:o/r.git", "git.example.org"), false);
   assert.equal(addressOnHost("/local/path", "git.example.org"), false);
+  for (const host of ["github.com.evil.example", "gist.github.com", "api.github.com"]) assert.equal(addressOnHost("https://" + host + "/o/r", "github.com"), false, host);
+  assert.equal(addressOnHost("https://api.gitea.example/o/r", "api.gitea.example"), true);
+  assert.equal(addressOnHost("https://gitea.example/o/r", "api.gitea.example"), false);
+});
+
+test("an https address matches the account's port: the default is 443, a non-default port of the account must be the address's; ssh ports are not compared", () => {
+  assert.equal(addressOnHost("https://github.com/o/r", "github.com"), true);
+  assert.equal(addressOnHost("https://github.com:443/o/r", "github.com"), true);
+  assert.equal(addressOnHost("https://github.com:8443/o/r", "github.com"), false);
+  assert.equal(addressOnHost("https://ghe.example.org:8443/o/r", "ghe.example.org:8443"), true);
+  assert.equal(addressOnHost("https://ghe.example.org:9443/o/r", "ghe.example.org:8443"), false);
+  assert.equal(addressOnHost("https://ghe.example.org/o/r", "ghe.example.org:8443"), false);
+  assert.equal(addressOnHost("ssh://git@github.com:2222/o/r", "github.com"), true);
+  assert.equal(addressOnHost("git@ghe.example.org:o/r", "ghe.example.org:8443"), true);
 });
 
 test("an account is picked by the origin's host: one that lists the repository first, none for ssh", () => {
@@ -47,6 +64,7 @@ test("config remotes are read as Git reads them: old header, url on the header l
 test("an address is checked against the account's host; an ssh alias is written with its host first", async () => {
   await assertAccountHost("https://git.example.org/o/r", "git.example.org");
   await assertAccountHost("git@git.example.org:o/r", "git.example.org");
+  await assert.rejects(assertAccountHost("https://github.com:8443/o/r", "github.com"), {message: "ACCOUNT_HOST_MISMATCH"});
   await assertAccountHost("work-gitlab:team/svc", "gitlab.example.org", async alias => alias === "work-gitlab" ? "gitlab.example.org" : "x");
   for (const [address, resolve] of [["https://evil.example.org/o/r", undefined], ["git@evil.example.org:o/r", undefined],
     ["work-gitlab:team/svc", async () => "evil.example.org"], ["work-gitlab:team/svc", async () => { throw new Error("x"); }], ["not an address", undefined]] as const) {
@@ -115,7 +133,7 @@ for (const [name, config] of forms) {
     await rpc.bulk("fetch", [copy("app")]);
     await settle();
     const fetched = rpc.calls.find(call => call.name === "catalogGit")!;
-    assert.deepEqual(fetched.input.https, {username: "user-b", host: "127.0.0.1"});
+    assert.deepEqual(fetched.input.https, {username: "user-b", host: "127.0.0.1:" + b.port});
     assert.equal(a.hits, 0);
     assert.ok(b.hits >= 1);
   });
@@ -146,7 +164,7 @@ test("the same calls with the matching host reach the server", async () => {
   makeCopy("app");
   const url = `https://127.0.0.1:${b.port}/o/r`;
   git(copy("app"), "remote", "add", "origin", url);
-  const right = {username: "u", host: "127.0.0.1"};
+  const right = {username: "u", host: "127.0.0.1:" + b.port};
   await assert.rejects(catalogGit(projects(), copy("app"), "fetch", right));
   await settle();
   assert.ok(b.hits >= 1);

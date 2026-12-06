@@ -6,7 +6,7 @@ import { sshHostname } from "./ssh-config.ts";
 export type AccountRef = {username: string; host: string};
 
 /**
- * Refuses (ACCOUNT_HOST_MISMATCH) an address that is not on the account's host, before any command that would send the
+ * Refuses (ACCOUNT_HOST_MISMATCH) an address that is not on the account's `host[:port]` (the https port is compared too), before any command that would send the
  * account's username or ask the system credential helper for it. An ssh alias (a host without a dot) is written with the
  * host `ssh -G` names, as the catalog's listing does; one that cannot be resolved does not match. Nothing runs for an https address.
  */

@@ -1,10 +1,10 @@
 ## Git in BB
 
-Git opens on what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull; an optional server check warns of new commits on the server. Attach copies from sources or a trusted path. Stage files or hunks, commit (checked for secrets, hidden text direction) or amend, stash, tag, pick, revert, reset, undo from the reflog, pull by merge or rebase, carry changes over a switch, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in editor. Your setup (hash-gated) prepares worktrees, not agents.
+Git opens on what needs you, as a list or board, by category. Projects is one table of attached copies with views, fetch and pull; an optional server check warns of new commits on the server. Attach copies from sources or a path. Stage files or hunks, commit (checked for secrets, hidden text direction) or amend, stash, tag, pick, revert, reset, undo from the reflog, pull by merge or rebase, carry changes over a switch, push after a dialog, tidy branches. Merge or rebase after a conflict preview; resolve in editor. Your setup (no shell, hash-gated) prepares worktrees, not agents.
 
 ## Forge and account detection
 
-Each copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Others by their version endpoint, anonymously. The account is chosen by owner, organization or server; if two fit equally, it asks.
+Each copy is matched to its forge from its `origin` remote (SSH aliases through `ssh -G`). Others by their version endpoint. The account is chosen by owner, organization or server; if two fit equally, it asks.
 
 ## Projects folder and catalog
 

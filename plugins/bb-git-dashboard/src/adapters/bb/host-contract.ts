@@ -14,7 +14,7 @@ const identity = z.string().regex(/^[a-f0-9]{64}$/);
 const rootResponse = z.discriminatedUnion("ok", [failure, z.object({ok: z.literal(true), root: path, identity, repository:identity.optional(), repositoryName:z.string().optional()})]);
 const clone = z.url();
 const username = z.string().min(1).max(128);
-/** The host of the account's server: its credential goes to no other host (ACCOUNT_HOST_MISMATCH). */
+/** The `host[:port]` of the account's server (port only when not 443): its credential goes to no other host (ACCOUNT_HOST_MISMATCH). */
 const accountHost = z.string().min(1).max(253);
 const exchangeAction = z.discriminatedUnion("kind", [
   z.object({kind:z.literal("fetch")}),

@@ -133,7 +133,7 @@ test("the token goes to the Keychain helper on stdin only, for the exact reposit
   const made = await scaffoldCreate(join(base, "projects"), "Personal", "kept", files, author, "Initial");
   const secret = "fixture-token-value-0123456789";
   const fake = recordingGit();
-  try { await saveCredential(made.root, made.identity, "https://git.example.org:8443/team/sub/kept.git", {username: "octo", host: "git.example.org"}, secret, undefined, "darwin"); }
+  try { await saveCredential(made.root, made.identity, "https://git.example.org:8443/team/sub/kept.git", {username: "octo", host: "git.example.org:8443"}, secret, undefined, "darwin"); }
   finally { fake.restore(); }
   // Git handed the helper exactly these fields: the path is the repository's own (credential.useHttpPath).
   assert.deepEqual(storedInputs(fake.stored), ["protocol=https\nhost=git.example.org:8443\npath=team/sub/kept.git\nusername=octo\npassword=" + secret + "\n"]);
