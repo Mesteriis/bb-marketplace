@@ -1,4 +1,4 @@
-// The top of the Gen-UI Gallery: one sticky header, two rows. BB's own page
+// The top of the TreadChat Gallery: one sticky header, two rows. BB's own page
 // bar already names the gallery, so the header is navigation only.
 //   - The top row is a search box on the index; on a component's page, back,
 //     where you are ("Data / Chart / Funnel") and a search button.
@@ -262,7 +262,7 @@ export function GalleryHeader({
             </>
           ) : current === null ? (
             <>
-              <h1 className="sr-only">Gen-UI Gallery</h1>
+              <h1 className="sr-only">TreadChat Gallery</h1>
               <button
                 ref={trigger}
                 type="button"

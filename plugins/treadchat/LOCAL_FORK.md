@@ -10,7 +10,9 @@ Maintained fork: https://github.com/Mesteriis/smsunarto-bb-plugins
 
 Branch: `marketplace/genui`
 
-Imported into `bb-marketplace/plugins/genui` with git subtree. Original branding and licenses are retained.
+Imported into `bb-marketplace/plugins/genui` with git subtree and moved to `plugins/treadchat` on 2026-12-07.
+
+Rebranding (the owner's decision of 2026-12-07, an exception to the rule that imported plugins keep their branding): the plugin is published as Makosh TreadChat, id `makosh-treadchat` (package `bb-plugin-makosh-treadchat`), CLI `bb treadchat`, gallery "TreadChat Gallery". It took the id of the earlier Makosh TreadChat thread-workspace plugin, which was deleted. Upstream authors, the Apache-2.0 license and notices are retained; the in-app `genui.*` API, the `ui`/`app` fences and the fork branch `marketplace/genui` keep their names.
 
 When Source Control is absent, Changes reads the reply thread's working tree
 through Makosh Git's read-only threadChanges RPC. The file list, scoped

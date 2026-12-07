@@ -1,5 +1,0 @@
-dist/
-node_modules/
-
-# The root .gitignore drops *.log; the gallery and its tests read these fixtures.
-!gallery/data/logs/*.log

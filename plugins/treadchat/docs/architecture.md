@@ -7,7 +7,7 @@ The internals behind [the README](../README.md): how agents learn the language, 
 1. Sessions whose replies a person reads get four instruction sections from
    `instructions.ts`. Threads spawned by another agent get none, and neither
    do threads run by plugins other than side chat (for example workflows),
-   except the subthreads `bb genui ask` opens to try a prompt.
+   except the subthreads `bb treadchat ask` opens to try a prompt.
    - `UI_REFERENCE` (the syntax; the Layout, Content, Data and Project
      signatures, generated from the catalog; when to write ```app) rides on
      the optional `check_ui` tool's instructions, and `UI_REFERENCE_MORE`
@@ -536,7 +536,7 @@ BB doesn't have (product search, flights, news, stocks) and image or video
 generation. Product and place cards (Entity) take their facts from the
 model or from `Load` instead of a shopping search.
 
-The Gen-UI Gallery page (`/plugins/genui/gallery`, in BB's sidebar) lists
+The TreadChat Gallery page (`/plugins/makosh-treadchat/gallery`, in BB's sidebar) lists
 every catalog component by group with its examples from `gallery/`
 (`<Component>.ui`, `<Component>-<variant>.ui`), rendered as they appear in a
 reply; `/gallery/<Component>` shows one component and `/gallery/<file>` one
@@ -557,7 +557,7 @@ doesn't render cleanly.
   same web app, so it loads this plugin and renders the UI too. Checked in
   WebKit with iPhone emulation, including taps, sliders and the app iframe.
   Not run on a device.
-- **CLI and SDK:** `bb genui render [thread]` prints the last reply with
+- **CLI and SDK:** `bb treadchat render [thread]` prints the last reply with
   ```ui blocks rendered as static markdown (data loaded) and ```app blocks
   replaced by a one-line pointer. The `render_markdown` RPC does the same
   for SDK consumers. `bb thread output` still returns the raw source. In
@@ -598,7 +598,7 @@ pilot stored.
     `gallery-search.ts`.
 - Backend:
   - `server.ts`: scopes the instructions and registers the tools, the RPCs
-    and the `bb genui` CLI.
+    and the `bb treadchat` CLI.
   - `data-source.ts`: the confined file loader, also for the gallery and the
     diagram font in `assets/fonts/`.
   - `web/`: web lookups (address-checked fetches, Commons search, Wikipedia
@@ -614,7 +614,7 @@ bb plugin build && bb plugin install .   # then: bb plugin reload genui
 node scripts/gallery-shot.mjs Map --mobile   # screenshot gallery/Map.ui at 393 px
 node scripts/gallery-shot.mjs Changes --thread thr_…   # examples that read a thread's state
 node scripts/scroll-jitter.mjs thr_… [--off]   # how far a thread moves while scrolling, vs BB alone
-bb genui ask "Plan a day in Lisbon"          # try a prompt in a subthread that gets the instructions
+bb treadchat ask "Plan a day in Lisbon"          # try a prompt in a subthread that gets the instructions
 ```
 
 Instruction changes apply to provider sessions started after the reload.

@@ -129,7 +129,7 @@ function useDecoded(src: string): Decoded {
       live = false;
     };
   }, [url, src]);
-  if (loaded.status === "failed") return { status: "failed", error: loaded.off ? "web lookups are off in the Generative UI plugin settings" : loaded.error };
+  if (loaded.status === "failed") return { status: "failed", error: loaded.off ? "web lookups are off in the Makosh TreadChat plugin settings" : loaded.error };
   if (url === null || decoded?.url !== url) return { status: "loading" };
   if (decoded.image === null) return { status: "failed", error: "the file is not an image this browser can show" };
   return { status: "ready", url, image: decoded.image, size: { width: decoded.image.naturalWidth, height: decoded.image.naturalHeight } };

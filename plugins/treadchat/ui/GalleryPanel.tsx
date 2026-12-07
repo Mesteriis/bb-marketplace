@@ -1,4 +1,4 @@
-// The Gen-UI Gallery page (/plugins/genui/gallery): every catalog component
+// The TreadChat Gallery page (/plugins/makosh-treadchat/gallery): every catalog component
 // with the example specs in the plugin's gallery/ folder (gallery/<Component>.ui
 // and gallery/<Component>-<variant>.ui), rendered exactly as in a chat reply,
 // so components can be checked without a thread. `/gallery/<Component>` shows

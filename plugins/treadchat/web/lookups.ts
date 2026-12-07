@@ -44,7 +44,7 @@ export type WebSearch = { readonly ok: true; readonly image: FoundImage } | WebF
 export type WebPhoto = { readonly ok: true; readonly photo: WikiPhoto } | WebFailure;
 export type WebPlace = ({ readonly ok: true } & Located) | WebFailure;
 
-const OFF: WebFailure = { ok: false, off: true, error: "Web lookups are off in the Generative UI plugin settings" };
+const OFF: WebFailure = { ok: false, off: true, error: "Web lookups are off in the Makosh TreadChat plugin settings" };
 
 /** Runs at most `max` tasks at once, the rest in arrival order. */
 function limiter(max: number): <T>(task: () => Promise<T>) => Promise<T> {

@@ -4,7 +4,7 @@ import plugin from "./server";
 
 describe("the plugin's settings", () => {
   it("lists Animations, on by default, beside Web lookups", async () => {
-    const host = createFakePluginHost({ pluginId: "genui" });
+    const host = createFakePluginHost({ pluginId: "makosh-treadchat" });
     await plugin(host.bb);
     expect(host.harness.registrations.settingsDescriptors).toMatchObject({
       animations: { type: "boolean", label: "Animations", default: true },
@@ -16,7 +16,7 @@ describe("the plugin's settings", () => {
 describe("check_ui local images", () => {
   it("rejects inaccessible evidence before publishing, and accepts a storage copy", async () => {
     const host = createFakePluginHost({
-      pluginId: "genui",
+      pluginId: "makosh-treadchat",
       sdk: {
         threads: {
           get: async () => ({
@@ -63,7 +63,7 @@ describe("check_ui local images", () => {
 it("streams video through a confined SDK lease and renews it without reading bytes", async () => {
   let leases = 0;
   const host = createFakePluginHost({
-    pluginId: "genui",
+    pluginId: "makosh-treadchat",
     sdk: {
       threads: {
         get: async () => ({
@@ -119,4 +119,15 @@ it("streams video through a confined SDK lease and renews it without reading byt
   } finally {
     await host.harness.lifecycle.dispose();
   }
+});
+
+describe("the plugin's CLI", () => {
+  it("is bb treadchat, and its hints name that command", async () => {
+    const host = createFakePluginHost({ pluginId: "makosh-treadchat" });
+    await plugin(host.bb);
+    const cli = host.harness.registrations.cli;
+    expect(cli?.name).toBe("treadchat");
+    expect(JSON.stringify(cli?.commands)).not.toContain("bb genui");
+    expect(JSON.stringify(cli?.commands)).toContain("bb treadchat render");
+  });
 });

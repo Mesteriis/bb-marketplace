@@ -596,26 +596,6 @@
       }
     },
     {
-      "id": "genui",
-      "displayName": "Generative UI",
-      "description": "Lets agents answer with interactive UI rendered inline in chat.",
-      "icon": {
-        "url": "./plugins/genui/assets/icon.svg"
-      },
-      "author": {
-        "name": "smsunarto",
-        "github": "smsunarto",
-        "url": "https://github.com/smsunarto"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/genui",
-          "ref": "main"
-        }
-      }
-    },
-    {
       "id": "gh-copilot",
       "displayName": "GitHub Copilot",
       "description": "Adds GitHub Copilot CLI to bb as an ACP coding-agent provider.",
@@ -1773,12 +1753,14 @@
     {
       "id": "makosh-treadchat",
       "displayName": "Makosh TreadChat",
-      "description": "Open a dedicated BB thread workspace with activity, conversation, and context.",
-      "icon": "MessagesSquare",
+      "description": "Lets agents answer with interactive UI rendered inline in chat.",
+      "icon": {
+        "url": "./plugins/treadchat/assets/icon.svg"
+      },
       "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
+        "name": "smsunarto",
+        "github": "smsunarto",
+        "url": "https://github.com/smsunarto"
       },
       "source": {
         "git": {

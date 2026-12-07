@@ -4,6 +4,14 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-07
+
+### Changed
+- Renamed to **Makosh TreadChat** in the Mesteriis marketplace: plugin id `makosh-treadchat`, CLI `bb treadchat` (was `bb genui`), sidebar page *TreadChat Gallery*. Settings do not carry over from the `genui` install. Apps keep the `genui.*` API.
+
+### Fixed
+- The gallery's log fixtures are in git, so the Logs examples load in an install from the marketplace.
+
 ## [0.3.1] - 2026-10-22
 
 ### Fixed

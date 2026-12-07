@@ -123,7 +123,7 @@ export function decodedSize(picture: HTMLImageElement): ImageSize | null {
 export function WebOffLine({ what }: { what: string }) {
   return (
     <p className="text-xs leading-5 text-muted-foreground">
-      {what}: not shown, because web lookups are off in the Generative UI plugin settings.
+      {what}: not shown, because web lookups are off in the Makosh TreadChat plugin settings.
     </p>
   );
 }

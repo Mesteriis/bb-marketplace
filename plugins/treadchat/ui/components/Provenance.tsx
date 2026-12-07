@@ -301,7 +301,7 @@ function ImageEvidence({ evidence, order }: { evidence: Extract<Evidence, { kind
           <div role="status" aria-label={`Loading ${caption}`} className="size-full animate-pulse motion-reduce:animate-none" />
         ) : (
           <p className="m-0 px-3 text-center text-xs leading-5 text-muted-foreground">
-            {image.off ? "Not shown: web lookups are off in the Generative UI plugin settings." : `Couldn't show ${evidence.src}: ${image.error}`}
+            {image.off ? "Not shown: web lookups are off in the Makosh TreadChat plugin settings." : `Couldn't show ${evidence.src}: ${image.error}`}
           </p>
         )}
       </div>
