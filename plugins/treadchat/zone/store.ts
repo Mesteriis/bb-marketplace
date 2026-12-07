@@ -156,6 +156,8 @@ export interface Store {
   reopen(threadId: string, viewId: number, itemId: string, now: string): Transition;
   /** Open or staged -> withdrawn. An answered or dismissed item stays as history. */
   withdrawItem(threadId: string, viewId: number, itemId: string, now: string): Transition;
+  /** Open or staged -> dismissed: the owner turned the question down. */
+  dismissItem(threadId: string, viewId: number, itemId: string, now: string): Transition;
   /** Removes one view of a thread, naming the staged items it held. */
   withdrawView(threadId: string, key: string): { removed: boolean; stagedItemIds: string[] };
   setRelated(viewId: number, itemId: string, entryId: string, result: ActionResult, now: string): StoredView | null;
@@ -331,6 +333,7 @@ export function createStore(db: Database): Store {
     stage: (threadId, viewId, itemId, result, now) => transition(threadId, viewId, itemId, ["open"], "staged", result, now),
     markAnswered: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "done", undefined, now),
     reopen: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["staged"], "open", null, now),
+    dismissItem: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "dismissed", undefined, now),
     withdrawItem: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "withdrawn", null, now),
 
     withdrawView(threadId, key) {

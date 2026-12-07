@@ -57,8 +57,6 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
   });
 
   async function publish(input: Input, ctx: PluginAgentToolContext): Promise<PluginAgentToolResult> {
-    const key = input.key ?? "default";
-    if (!KEY.test(key)) return failure("key: 1 to 60 letters, digits, or . _ -");
     if (input.view === undefined) return failure("view: publish needs a view");
     const parsed = viewSchema.safeParse(input.view);
     if (!parsed.success) {
@@ -67,6 +65,9 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
     }
     const view = parsed.data;
     const items = view.sections.flatMap((section) => section.items);
+    // A blocking question gets a key of its own, so it never replaces the other items of "default".
+    const key = input.key ?? (input.wait === true && items[0] !== undefined ? `wait-${items[0].id}`.slice(0, 60) : "default");
+    if (!KEY.test(key)) return failure("key: 1 to 60 letters, digits, or . _ -");
     let waiting: Item | undefined;
     if (input.wait === true) {
       const problems = items
@@ -83,11 +84,12 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
       return failure(error instanceof Error ? error.message : String(error));
     }
     if (waiting === undefined) return reply({ ok: true, viewId: stored.id, open: openItems([stored]).length }, false);
-    return block(ctx, stored.id, waiting);
+    return block(ctx, key, stored.id, waiting);
   }
 
   /** Detaches the call (the agent is told it waits) and returns what the owner answers. */
-  async function block(ctx: PluginAgentToolContext, viewId: number, item: Item): Promise<PluginAgentToolResult> {
+  async function block(ctx: PluginAgentToolContext, key: string, viewId: number, item: Item): Promise<PluginAgentToolResult> {
+    const controller = zone.waits.begin(ctx.threadId, viewId, item.id);
     let outcome;
     try {
       outcome = await bb.ui.requestInput(
@@ -98,20 +100,37 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
           payload: item,
           timeoutMs: WAIT_TIMEOUT_MS,
         },
-        { signal: ctx.signal },
+        { signal: AbortSignal.any([controller.signal, ctx.signal]) },
       );
     } catch (error) {
-      // The question stays in the zone as an ordinary one.
-      return failure(`the question is in the zone but could not block: ${error instanceof Error ? error.message : String(error)}`);
+      // Nothing stays behind: the view this call stored is taken back.
+      zone.waits.end(ctx.threadId, viewId, item.id, controller);
+      const stored = zone.store().get(viewId);
+      zone.store().withdrawView(ctx.threadId, key);
+      if (stored !== null) zone.changed(stored);
+      return failure(`the question was not shown: ${error instanceof Error ? error.message : String(error)}`);
     }
+    zone.waits.end(ctx.threadId, viewId, item.id, controller);
+    // The plugin released the form because the zone changed; the zone path owns what happened to the item.
+    if (controller.signal.aborted) return reply({ answered: false, reason: String(controller.signal.reason) }, false);
     if (outcome.outcome === "submitted") {
       const answered = zone.store().markAnswered(ctx.threadId, viewId, item.id, zone.now());
-      if (answered.stored !== null) zone.changed(answered.stored);
-      return reply({ answered: true, values: outcome.value }, false);
+      if (answered.changed && answered.stored !== null) {
+        zone.changed(answered.stored);
+        return reply({ answered: true, values: outcome.value }, false);
+      }
+      // The item moved on while the form was open; say how.
+      const was = answered.previous;
+      return reply({ answered: false, reason: was === "dismissed" ? "dismissed" : was === "done" ? "answered-in-zone" : "withdrawn" }, false);
     }
-    // Only a timeout is specified to leave the item as a zone question; no other cancel touches the store.
-    const reason = outcome.reason === "user" ? "dismissed" : outcome.reason;
-    return reply({ answered: false, reason }, false);
+    if (outcome.reason === "user") {
+      const dismissed = zone.store().dismissItem(ctx.threadId, viewId, item.id, zone.now());
+      if (dismissed.changed && dismissed.stored !== null) zone.changed(dismissed.stored);
+      return reply({ answered: false, reason: "dismissed" }, false);
+    }
+    // timeout, thread-stopped, plugin-disposed and server-restarted leave the item open in the zone as an ordinary
+    // question; thread-deleted and request-aborted are reported as they are.
+    return reply({ answered: false, reason: outcome.reason }, false);
   }
 
   function withdraw(input: Input, threadId: string): PluginAgentToolResult {
@@ -120,12 +139,16 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
     if (stored === undefined) return failure(`key: this thread has no view with key "${key}"`);
     if (input.itemId === undefined) {
       const { removed } = zone.store().withdrawView(threadId, key);
-      if (removed) zone.changed(stored);
+      if (removed) {
+        zone.waits.release(threadId, stored.id, null, "withdrawn");
+        zone.changed(stored);
+      }
       return reply({ ok: true, withdrawn: removed ? "view" : "nothing" }, false);
     }
     const transition = zone.store().withdrawItem(threadId, stored.id, input.itemId, zone.now());
     if (transition.stored === null) return failure(`itemId: no item "${input.itemId}" in view "${key}"`);
     if (!transition.changed) return failure(`itemId: "${input.itemId}" is ${transition.previous}; only a waiting item can be withdrawn`);
+    zone.waits.release(threadId, stored.id, input.itemId, "withdrawn");
     zone.changed(transition.stored);
     return reply({ ok: true, withdrawn: "item" }, false);
   }

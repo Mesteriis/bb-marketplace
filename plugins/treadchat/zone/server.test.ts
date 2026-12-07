@@ -2,10 +2,9 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import plugin from "../server";
 
-const THREAD = "thr_1";
 
 const question = (extra: Record<string, unknown> = {}) => ({
   id: "do",
@@ -15,14 +14,46 @@ const question = (extra: Record<string, unknown> = {}) => ({
 });
 const view = (items: unknown[], title = "Ship it") => ({ title, sections: [{ items }] });
 
-async function start(sdk: Record<string, unknown> = {}) {
-  const host = createFakePluginHost({
+// One fake host for the file, each test on a thread of its own: opening many
+// hosts (each a better-sqlite3 handle from the SDK) crashed the worker at exit.
+type Host = ReturnType<typeof createFakePluginHost>;
+let shared: Host;
+let thread = "";
+let counter = 0;
+const sdkCalls = { send: vi.fn(async (..._args: unknown[]) => ({})) };
+
+beforeAll(async () => {
+  shared = createFakePluginHost({
     pluginId: "makosh-treadchat",
-    sdk: { threads: { get: async () => ({ id: THREAD, archivedAt: null }), ...((sdk.threads as object) ?? {}) } } as never,
+    sdk: {
+      threads: {
+        get: async () => ({ id: "any", archivedAt: null }),
+        send: (...args: unknown[]) => sdkCalls.send(...args),
+      },
+    } as never,
   });
-  await plugin(host.bb);
+  await plugin(shared.bb);
+});
+
+afterAll(async () => {
+  await shared.harness.lifecycle.dispose();
+});
+
+beforeEach(() => {
+  thread = `thr_${++counter}`;
+  sdkCalls.send = vi.fn(async (..._args: unknown[]) => ({}));
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  // A form a test left waiting must not leak into the next test.
+  for (const pending of shared.harness.inspection.pendingInteractions) shared.harness.behavior.cancelInteraction(pending.id);
+});
+
+async function start() {
+  const host = shared;
   const ask = async (input: unknown) => {
-    const result = await host.harness.behavior.callAgentTool("ask_owner", input, { threadId: THREAD });
+    const result = await host.harness.behavior.callAgentTool("ask_owner", input, { threadId: thread });
     if (typeof result === "string") throw new Error(result);
     const part = result.content[0];
     return { isError: result.isError === true, data: JSON.parse(part && "text" in part ? part.text : "null") };
@@ -35,7 +66,7 @@ describe("ask_owner tool", () => {
   it("ask_owner is offered with the instructions", async () => {
     const { host } = await start();
     const configured = await host.harness.behavior.resolveAgentConfiguration({
-      thread: { id: THREAD, parentThreadId: null },
+      thread: { id: thread, parentThreadId: null },
       origin: { pluginId: null },
       pluginMetadata: {},
     } as never);
@@ -54,10 +85,9 @@ describe("ask_owner tool", () => {
       ["do", "open"],
       ["task", "open"],
     ]);
-    expect(host.harness.realtimeSignals.map((signal) => signal.channel)).toContain("treadchat-zone-published");
-    expect(host.harness.realtimeSignals.find((signal) => signal.channel === "treadchat-zone-published")?.payload).toEqual({
-      threadId: THREAD,
-      viewId: published.data.viewId,
+    expect(host.harness.realtimeSignals).toContainEqual({
+      channel: "treadchat-zone-published",
+      payload: { threadId: thread, viewId: published.data.viewId },
     });
   });
 
@@ -85,8 +115,12 @@ describe("ask_owner tool", () => {
     expect(unknown.data).toMatchObject({ ok: false });
     expect(unknown.data.issues).toEqual([expect.stringContaining('field "bad"')]);
     expect((await bad([field(), field({ label: "Again" })])).data.issues).toEqual([expect.stringContaining('duplicate field id "f"')]);
-    expect((await bad(Array.from({ length: 21 }, (_, i) => field({ id: `f${i}` })))).data.issues).toHaveLength(1);
-    expect((await bad([field({ options: [] })])).data.issues).toHaveLength(1);
+    expect((await bad(Array.from({ length: 21 }, (_, i) => field({ id: `f${i}` })))).data.issues).toEqual([
+      expect.stringMatching(/^sections\.0\.items\.0\.question\.fields: .*20/),
+    ]);
+    expect((await bad([field({ options: [] })])).data.issues).toEqual([
+      expect.stringMatching(/^sections\.0\.items\.0\.question\.fields\.0\.options: .*1 /),
+    ]);
     // Nothing was stored.
     expect((await ask({ op: "state" })).data.views).toEqual([]);
   });
@@ -94,15 +128,15 @@ describe("ask_owner tool", () => {
 
 describe("zone RPC", () => {
   it("message buttons send at once", async () => {
-    const send = vi.fn(async () => ({}));
-    const { ask, rpc } = await start({ threads: { send } });
+    const send = sdkCalls.send;
+    const { ask, rpc } = await start();
     const { data } = await ask({
       op: "publish",
       view: view([{ id: "row", title: "Row", actions: [{ type: "message", label: "Post and close", text: "Post it" }] }]),
     });
     const stored = await rpc("zone_action", { viewId: data.viewId, itemId: "row", index: 0 });
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith({ threadId: THREAD, mode: "auto", input: [{ type: "text", text: "Post it", mentions: [] }] });
+    expect(send).toHaveBeenCalledWith({ threadId: thread, mode: "auto", input: [{ type: "text", text: "Post it", mentions: [] }] });
     expect(stored.items.row.state).toBe("done");
   });
 
@@ -116,7 +150,7 @@ describe("zone RPC", () => {
     const { views } = await rpc("zone_answered", { items: [ref] });
     expect(views[0].items.do.state).toBe("done");
     expect((await rpc("zone_dismiss", { viewId: data.viewId, itemId: "b", dismissed: true })).items.b.state).toBe("dismissed");
-    expect((await rpc("zone_list", { threadId: THREAD })).views).toHaveLength(1);
+    expect((await rpc("zone_list", { threadId: thread })).views).toHaveLength(1);
     expect((await rpc("zone_get", { viewId: data.viewId })).id).toBe(data.viewId);
   });
 });
@@ -130,12 +164,12 @@ describe("blocking questions", () => {
     const pending = ask({ op: "publish", view: view([question()]), wait: true });
     await vi.waitFor(() => expect(host.harness.inspection.pendingInteractions).toHaveLength(1));
     const request = host.harness.inspection.pendingInteractions[0]!;
-    expect(request).toMatchObject({ threadId: THREAD, rendererId: "treadchat-ask", timeoutMs: 7 * 24 * 60 * 60 * 1000 });
+    expect(request).toMatchObject({ threadId: thread, rendererId: "treadchat-ask", timeoutMs: 7 * 24 * 60 * 60 * 1000 });
     expect(request.payload).toMatchObject({ id: "do", question: { fields: [{ id: "do" }] } });
     host.harness.behavior.submitInteraction(request.id, { do: ["Commit", "Push"] });
     const result = await pending;
     expect(result.data).toEqual({ answered: true, values: { do: ["Commit", "Push"] } });
-    const [stored] = (await rpc("zone_list", { threadId: THREAD })).views;
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
     expect(stored.items.do.state).toBe("done");
   });
 
@@ -150,21 +184,100 @@ describe("blocking questions", () => {
   });
 
   it("a dismissed wait reports dismissed", async () => {
-    const { host, ask } = await start();
+    const { host, ask, rpc } = await start();
     const pending = ask({ op: "publish", view: view([question()]), wait: true });
     await vi.waitFor(() => expect(host.harness.inspection.pendingInteractions).toHaveLength(1));
     host.harness.behavior.cancelInteraction(host.harness.inspection.pendingInteractions[0]!.id);
     expect((await pending).data).toEqual({ answered: false, reason: "dismissed" });
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
+    expect(stored.items.do.state).toBe("dismissed");
+    expect(host.harness.realtimeSignals.some((signal) => signal.channel === "treadchat-zone-changed")).toBe(true);
   });
 
   it("timeout leaves the item open", async () => {
-    const { host, ask, rpc } = await start();
+    const { host, ask } = await start();
     const pending = ask({ op: "publish", view: view([question()]), wait: true });
     await vi.waitFor(() => expect(host.harness.inspection.pendingInteractions).toHaveLength(1));
     await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000);
     expect((await pending).data).toEqual({ answered: false, reason: "timeout" });
-    const [stored] = (await rpc("zone_list", { threadId: THREAD })).views;
-    expect(stored.items.do?.state ?? "open").toBe("open");
+    const state = (await ask({ op: "state" })).data.views[0].items[0];
+    expect(state).toMatchObject({ id: "do", state: "open" });
+  });
+});
+
+describe("blocking questions release cleanly", () => {
+  const pendingCount = (host: Awaited<ReturnType<typeof start>>["host"]) => host.harness.inspection.pendingInteractions.length;
+  const waitFor = async (host: Awaited<ReturnType<typeof start>>["host"], count: number) =>
+    vi.waitFor(() => expect(pendingCount(host)).toBe(count));
+
+  it("a wait publish keeps the other open items of the default key", async () => {
+    const { host, ask } = await start();
+    await ask({ op: "publish", view: view([question({ id: "a", title: "A" }), question({ id: "b", title: "B" })]) });
+    void ask({ op: "publish", view: view([question({ id: "w", title: "W" })], "Blocking"), wait: true });
+    await waitFor(host, 1);
+    const { data } = await ask({ op: "state" });
+    const keys = data.views.map((v: { key: string }) => v.key).sort();
+    expect(keys).toEqual(["default", "wait-w"]);
+    const open = data.views.find((v: { key: string }) => v.key === "default").items.map((i: { state: string }) => i.state);
+    expect(open).toEqual(["open", "open"]);
+  });
+
+  it("withdrawing the item releases the form", async () => {
+    const { host, ask } = await start();
+    const pending = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    expect((await ask({ op: "withdraw", key: "wait-do" })).data.ok).toBe(true);
+    expect((await pending).data).toEqual({ answered: false, reason: "withdrawn" });
+    expect(pendingCount(host)).toBe(0);
+  });
+
+  it("republishing the view releases the form", async () => {
+    const { host, ask } = await start();
+    const pending = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    await ask({ op: "publish", key: "wait-do", view: view([question({ id: "other", title: "Other" })]) });
+    expect((await pending).data).toEqual({ answered: false, reason: "replaced" });
+    expect(pendingCount(host)).toBe(0);
+  });
+
+  it("a second wait for the same item releases the first", async () => {
+    const { host, ask } = await start();
+    const first = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    const second = ask({ op: "publish", view: view([question()]), wait: true });
+    expect((await first).data).toEqual({ answered: false, reason: "replaced" });
+    await waitFor(host, 1);
+    host.harness.behavior.submitInteraction(host.harness.inspection.pendingInteractions[0]!.id, { do: ["Push"] });
+    expect((await second).data).toEqual({ answered: true, values: { do: ["Push"] } });
+  });
+
+  it("answering through the zone releases the form and the tool reports it", async () => {
+    const { host, ask, rpc } = await start();
+    const pending = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
+    await rpc("zone_answered", { items: [{ viewId: stored.id, itemId: "do" }] });
+    expect((await pending).data).toEqual({ answered: false, reason: "answered-in-zone" });
+    expect(pendingCount(host)).toBe(0);
+  });
+
+  it("dismissing through the zone releases the form", async () => {
+    const { host, ask, rpc } = await start();
+    const pending = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
+    await rpc("zone_dismiss", { viewId: stored.id, itemId: "do", dismissed: true });
+    expect((await pending).data).toEqual({ answered: false, reason: "answered-in-zone" });
+    expect(pendingCount(host)).toBe(0);
+  });
+
+  it("a requestInput that throws leaves nothing stored", async () => {
+    const { host, ask } = await start();
+    vi.spyOn(host.bb.ui, "requestInput").mockRejectedValue(new Error("payload exceeds 64 KiB"));
+    const result = await ask({ op: "publish", view: view([question()]), wait: true });
+    expect(result.isError).toBe(true);
+    expect(result.data).toMatchObject({ ok: false, issues: [expect.stringContaining("64 KiB")] });
+    expect((await ask({ op: "state" })).data.views).toEqual([]);
   });
 });
 
@@ -174,7 +287,7 @@ describe("treadchat CLI zone commands", () => {
     const dir = await mkdtemp(join(tmpdir(), "treadchat-"));
     const file = join(dir, "view.json");
     await writeFile(file, JSON.stringify(view([question()])));
-    const run = (argv: string[]) => host.harness.behavior.runCli(argv, { threadId: THREAD, cwd: dir } as never);
+    const run = (argv: string[]) => host.harness.behavior.runCli(argv, { threadId: thread, cwd: dir } as never);
     const published = await run(["publish", "--file", file]);
     expect(published.exitCode).toBe(0);
     expect(published.stdout).toContain("Published");
@@ -183,7 +296,7 @@ describe("treadchat CLI zone commands", () => {
     expect(state.stdout).toContain("[open] do");
     expect((await run(["list"])).stdout).toContain("Ship it");
     expect((await run(["hide"])).exitCode).toBe(0);
-    expect((await rpc("zone_list", { threadId: THREAD })).views[0].hiddenAt).not.toBeNull();
+    expect((await rpc("zone_list", { threadId: thread })).views[0].hiddenAt).not.toBeNull();
     const bad = await run(["publish", "--file", join(dir, "missing.json")]);
     expect(bad.exitCode).toBe(1);
   });

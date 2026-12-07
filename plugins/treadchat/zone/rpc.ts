@@ -50,6 +50,7 @@ export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
         zone.findItem(stored, itemId);
         // An item already answered, dismissed or withdrawn stays as it is.
         store().markAnswered(stored.threadId, viewId, itemId, zone.now());
+        zone.waits.release(stored.threadId, viewId, itemId, "answered-in-zone");
         touched.set(viewId, stored);
       }
       const views = [...touched.keys()].map((viewId) => zone.requireView(viewId));

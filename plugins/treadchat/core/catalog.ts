@@ -719,7 +719,7 @@ export function componentSignature(name: ComponentName): string {
 export const ACTIONS = {
   Send: {
     params: [{ name: "text", kind: "string" }],
-    summary: "the answer a picked Button or List row puts in the user's message",
+    summary: "text a Button or List row sends as the user's message",
   },
   Set: {
     params: [

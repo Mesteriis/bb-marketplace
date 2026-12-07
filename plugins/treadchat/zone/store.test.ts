@@ -121,6 +121,18 @@ describe("zone store answer states", () => {
     expect(reopened.stored!.items["q"]).toMatchObject({ state: "open", result: null });
   });
 
+  it("dismissItem moves an open or staged item to dismissed and leaves the rest", () => {
+    const s = store();
+    const a = s.publish("t1", "k", view("A", ["q1", "q2", "q3"]), null, NOW);
+    expect(s.dismissItem("t1", a.id, "q1", LATER)).toMatchObject({ previous: "open", changed: true });
+    s.stage("t1", a.id, "q2", result, NOW);
+    expect(s.dismissItem("t1", a.id, "q2", LATER)).toMatchObject({ previous: "staged", changed: true });
+    s.markAnswered("t1", a.id, "q3", NOW);
+    expect(s.dismissItem("t1", a.id, "q3", LATER)).toMatchObject({ previous: "done", changed: false });
+    expect(s.dismissItem("t2", a.id, "q1", LATER).stored).toBeNull();
+    expect(states(s.get(a.id)!, "dismissed")).toEqual(["q1", "q2"]);
+  });
+
   it("reopen leaves an item that is not staged alone, markAnswered leaves a withdrawn one", () => {
     const s = store();
     const a = s.publish("t1", "a", view("A", ["q"]), null, NOW);

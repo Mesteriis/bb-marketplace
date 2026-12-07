@@ -48,7 +48,20 @@ export const ZONE_SETTINGS = {
   },
 } as const;
 
+/** Why a waiting question's form was released by the plugin rather than by the owner. */
+export type ReleaseReason = "withdrawn" | "replaced" | "answered-in-zone";
+
+/** The forms of blocking questions, so a change to the zone releases the form it makes stale. */
+export interface Waits {
+  /** Starts tracking a form, releasing an earlier one for the same item first. */
+  begin(threadId: string, viewId: number, itemId: string): AbortController;
+  end(threadId: string, viewId: number, itemId: string, controller: AbortController): void;
+  /** Releases the form of one item, or of every item of the view. */
+  release(threadId: string, viewId: number, itemId: string | null, reason: ReleaseReason): void;
+}
+
 export interface Zone {
+  waits: Waits;
   /** The store on the live database. */
   store(): Store;
   now(): string;
@@ -80,6 +93,30 @@ export function createZone(bb: BbPluginApi): Zone {
     return current;
   };
   const now = () => new Date().toISOString();
+
+  const pending = new Map<string, AbortController>();
+  const waitKey = (threadId: string, viewId: number, itemId: string) => `${threadId}\u0000${viewId}\u0000${itemId}`;
+  const waits: Waits = {
+    begin(threadId, viewId, itemId) {
+      waits.release(threadId, viewId, itemId, "replaced");
+      const controller = new AbortController();
+      pending.set(waitKey(threadId, viewId, itemId), controller);
+      return controller;
+    },
+    end(threadId, viewId, itemId, controller) {
+      const key = waitKey(threadId, viewId, itemId);
+      if (pending.get(key) === controller) pending.delete(key);
+    },
+    release(threadId, viewId, itemId, reason) {
+      const prefix = waitKey(threadId, viewId, itemId ?? "");
+      for (const [key, controller] of [...pending]) {
+        if (itemId === null ? key.startsWith(prefix) : key === prefix) {
+          pending.delete(key);
+          controller.abort(reason);
+        }
+      }
+    },
+  };
 
   /** projects.list leaves out the personal project; the sidebar bootstrap has it. */
   async function personalProjectId(): Promise<string | null> {
@@ -258,6 +295,7 @@ export function createZone(bb: BbPluginApi): Zone {
   function dismiss(viewId: number, itemId: string, dismissed: boolean): StoredView {
     const stored = requireView(viewId);
     findItem(stored, itemId);
+    if (dismissed) waits.release(stored.threadId, viewId, itemId, "answered-in-zone");
     const previous = stored.items[itemId]?.result ?? null;
     const updated = store().setItem(viewId, itemId, { state: dismissed ? "dismissed" : "open", result: previous }, now())!;
     changed(stored);
@@ -293,6 +331,8 @@ export function createZone(bb: BbPluginApi): Zone {
     const images = await loadImages(view, cwd);
     const stored = store().publish(threadId, key, view, cwd, now());
     store().putImages(stored.id, images);
+    // A form of this view's earlier version no longer matches what is shown.
+    waits.release(threadId, stored.id, null, "replaced");
     for (const shown of new Set([threadId, ...itemThreads(view)])) {
       bb.realtime.publish(PUBLISHED, { threadId: shown, viewId: stored.id });
     }
@@ -322,5 +362,5 @@ export function createZone(bb: BbPluginApi): Zone {
     return updated;
   }
 
-  return { store, now, changed, requireView, findItem, checkTargets, publish, runAction, dismiss, submitReview };
+  return { store, waits, now, changed, requireView, findItem, checkTargets, publish, runAction, dismiss, submitReview };
 }
