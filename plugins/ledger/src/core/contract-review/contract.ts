@@ -165,8 +165,6 @@ export const reviewProfile = z.strictObject({ ownerRole, counterpartyKind });
 export type ReviewProfile = z.output<typeof reviewProfile>;
 
 export const reviewSettings = z.strictObject({
-  /** The BB project of the agents' threads; `null` — the radar's project. */
-  projectId: z.string().min(1).max(256).nullable(),
   providerId: z.string().min(1).max(80),
   model: z.string().min(1).max(120),
   reviewModel: z.string().min(1).max(120),
@@ -177,7 +175,14 @@ export const reviewSettings = z.strictObject({
   maskNumbers: z.boolean().default(false),
 });
 export type ReviewSettings = z.output<typeof reviewSettings>;
-export const defaultReviewSettings: ReviewSettings = { projectId: null, providerId: "claude-code", model: "claude-fable-5-2",
+/** Settings stored before the agents' threads moved to BB's personal project carry the chosen `projectId`: it is dropped on
+ * reading (the threads no longer open in a chosen project). */
+export const storedReviewSettings = z.preprocess(body => {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+  const { projectId: _projectId, ...rest } = body as Record<string, unknown>;
+  return rest;
+}, reviewSettings);
+export const defaultReviewSettings: ReviewSettings = { providerId: "claude-code", model: "claude-fable-5-2",
   reviewModel: "claude-opus-5-5", requestTtlMinutes: 120, showThreads: false, maskNumbers: false };
 
 export const discrepancy = z.strictObject({ topic: z.enum(["payment", "currency", "compensation", "irpf"]), contract: z.string(), ledger: z.string(),
@@ -236,8 +241,7 @@ export const contractReviewRpcSchemas = {
   /** «Обзор»: ready assessments the owner has not opened. */
   "contractReview.pending": { input: z.strictObject({}), output: z.strictObject({ items: z.strictObject({ contractId: id, clientId: id, clientName: z.string(),
     reference: z.string(), version: z.int().positive(), createdAt: at }).array() }) },
-  "contractReview.settings": { input: z.strictObject({}), output: z.strictObject({ settings: reviewSettings,
-    projects: z.strictObject({ id: z.string(), name: z.string() }).array() }) },
+  "contractReview.settings": { input: z.strictObject({}), output: z.strictObject({ settings: reviewSettings }) },
   "contractReview.saveSettings": { input: reviewSettings, output: z.strictObject({ settings: reviewSettings, changed: z.boolean() }) },
 } as const;
 

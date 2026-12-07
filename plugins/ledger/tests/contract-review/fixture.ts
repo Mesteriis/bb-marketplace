@@ -2,8 +2,10 @@
 // agents' tools called as their threads would. Training contracts only (fixtures.ts).
 import type { TestContext } from "node:test";
 import { setup } from "../server/fixture.ts";
+import { checkSpawn, listProjects, personalProjectId } from "../support/bb-projects.ts";
 
-export const projectId = "proj-review";
+/** Where the review's threads open: BB's personal project (the fake BB refuses a personal workspace anywhere else). */
+export const projectId = personalProjectId;
 
 export async function reviewProfile(t: TestContext, options: { now?: string | null; models?: string[] } = {}) {
   if (options.now !== null) t.mock.timers.enable({ apis: ["Date"], now: new Date(options.now ?? "2026-12-06T10:00:00Z") });
@@ -19,12 +21,13 @@ export async function reviewProfile(t: TestContext, options: { now?: string | nu
   let refuseSpawn = false;
   harness.inspection.sdk.stub("threads.spawn", ((args: any) => {
     if (refuseSpawn) throw new Error("BB refused");
+    checkSpawn(args);
     const id = `thread-${spawned.length + 1}`;
     spawned.push({ id, args });
     return { id, projectId: args.projectId };
   }) as never);
   harness.inspection.sdk.stub("threads.stop", ((args: any) => { stopped.push(args.threadId); return { ok: true }; }) as never);
-  harness.inspection.sdk.stub("projects.list", (() => [{ id: projectId, name: "Оценка (синтетика)" }]) as never);
+  harness.inspection.sdk.stub("projects.list", listProjects as never);
   harness.inspection.sdk.stub("providers.models", (() => models === null
     ? { modelLoadError: { code: "provider_unavailable", detail: null, providerId: "claude-code" }, models: [] }
     : { modelLoadError: null, models: models.map(model => ({ id: model, model, displayName: model, description: "", isDefault: false,

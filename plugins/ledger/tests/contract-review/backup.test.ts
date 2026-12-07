@@ -22,7 +22,7 @@ test("копия 914ec73d восстанавливается без таблиц
   assert.deepEqual([restored.file?.name, restored.current, restored.assessment], ["old.txt", null, null]);
 
   const { settings } = await source.call("contractReview.settings");
-  await source.call("contractReview.saveSettings", { ...settings, projectId, reviewModel: "claude-fable-5-2", maskNumbers: true });
+  await source.call("contractReview.saveSettings", { ...settings, reviewModel: "claude-fable-5-2", maskNumbers: true });
   await source.call("contractReview.saveProfile", { contractId: "old", profile: { ownerRole: "provider", counterpartyKind: "individual" } });
   await source.call("registry.add", { kind: "contractVersion", id: "old-v2", contractId: "old", version: 2, startsOn: "2026-12-01", source: "Вторая версия" });
   await source.attach("old-v2", docxOf(servicesText), "services.docx", docx);

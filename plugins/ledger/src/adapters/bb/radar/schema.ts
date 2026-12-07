@@ -65,12 +65,13 @@ export function verifyRadarRows(db: ImportDatabase) {
   }
   for (const row of db.prepare(`SELECT detail FROM main.${radarJournalTable}`).all()) parseJson(row.detail);
   for (const row of db.prepare(`SELECT id, body FROM main.${radarSettingsTable}`).all()) {
-    const { projectId: _projectId, ...defaults } = defaultRadarSettings;
-    const body = parseJson(row.body);
+    // A copy made while the threads opened in a chosen project carries `projectId`: dropped on reading, as by the store.
+    const parsed = parseJson(row.body);
+    const object = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+    const { projectId: _projectId, ...body } = object ? parsed as Record<string, unknown> : {};
     // Domains a stricter check no longer takes are dropped on reading, not a broken copy (R3).
-    const domains = body && typeof body === "object" && Array.isArray((body as { domains?: unknown }).domains)
-      ? { domains: keptOwnerDomains((body as { domains: unknown[] }).domains) } : {};
-    requireIntegrity(row.id === 1 && radarSettings.safeParse(body && typeof body === "object" ? { ...defaults, ...body, ...domains } : body).success);
+    const domains = Array.isArray(body.domains) ? { domains: keptOwnerDomains(body.domains) } : {};
+    requireIntegrity(row.id === 1 && object && radarSettings.safeParse({ ...defaultRadarSettings, ...body, ...domains }).success);
   }
   for (const row of db.prepare(`SELECT id, body FROM main.${radarOpportunitiesTable}`).all()) {
     requireIntegrity(opportunity.safeParse(parseJson(row.body)).data?.id === row.id);

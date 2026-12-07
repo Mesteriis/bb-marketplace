@@ -3,8 +3,10 @@
 import type { TestContext } from "node:test";
 import type { SubmittedFinding } from "../../src/core/radar/model.ts";
 import { setup } from "../server/fixture.ts";
+import { checkSpawn, listProjects, personalProjectId } from "../support/bb-projects.ts";
 
-export const projectId = "proj-radar";
+/** Where the radar's threads open: BB's personal project (the fake BB refuses a personal workspace anywhere else). */
+export const projectId = personalProjectId;
 export const boe = (id: string, quote = "Se eleva el importe a 600 euros por unidad.") => ({
   url: `https://www.boe.es/diario_boe/txt.php?id=${id}`, authority: "BOE", publicationId: id, publishedOn: "2026-12-10", quote });
 
@@ -62,6 +64,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   const unpinned: string[] = [];
   harness.inspection.sdk.stub("threads.unpin", ((args: any) => { unpinned.push(args.threadId); return { id: args.threadId }; }) as never);
   harness.inspection.sdk.stub("threads.spawn", ((args: any) => {
+    checkSpawn(args);
     if (args.pluginMetadata?.radar?.role === "main") {
       const id = `main-${mains.length + 1}`;
       mains.push({ id, args });
@@ -91,7 +94,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
     return { ok: true };
   }) as never);
   harness.inspection.sdk.stub("threads.open", ((args: any) => { opened.push(args.threadId); return { ok: true }; }) as never);
-  harness.inspection.sdk.stub("projects.list", (() => [{ id: projectId, name: "Радар (синтетика)" }]) as never);
+  harness.inspection.sdk.stub("projects.list", listProjects as never);
   harness.inspection.sdk.stub("threads.stop", (() => ({ ok: true })) as never);
   harness.inspection.sdk.stub("plugins.callRpc", ((args: any) => {
     if (args.pluginId !== "push-notifications") throw new Error(`unexpected ${args.pluginId}`);
@@ -106,7 +109,7 @@ export async function radarProfile(t: TestContext, now: string | null = "2026-12
   const requestOf = (thread: number) => spawned[thread].args.pluginMetadata.radar.requestId as string;
   async function configure(extra: object = {}) {
     const { settings } = await call("radar.runs");
-    await call("radar.saveSettings", { ...settings, projectId, ...extra });
+    await call("radar.saveSettings", { ...settings, ...extra });
   }
   /** One whole run: the researcher submits, the verifier confirms everything it received. */
   async function fullRun(findings: SubmittedFinding[]) {

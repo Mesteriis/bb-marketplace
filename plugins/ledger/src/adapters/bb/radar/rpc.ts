@@ -15,8 +15,7 @@ export type RadarThreads = { ensure(): Promise<{ threadId: string; created: bool
   /** The same state for Ledger's own screens, whatever thread. */
   summary(): Promise<{ today: string; header: RadarHeaderView }> };
 
-export function registerRadarRpc(bb: BbPluginApi, owner: RadarOwner, runner: RadarRunner, resolveActor: () => Actor,
-  projects: () => Promise<{ id: string; name: string }[]>, threads: RadarThreads) {
+export function registerRadarRpc(bb: BbPluginApi, owner: RadarOwner, runner: RadarRunner, resolveActor: () => Actor, threads: RadarThreads) {
 
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
     const actor = resolveActor();
@@ -49,7 +48,7 @@ export function registerRadarRpc(bb: BbPluginApi, owner: RadarOwner, runner: Rad
         throw new RadarError("invalid", error instanceof Error ? error.message : "Основной чат не создан.");
       }
     }),
-    "radar.runs": () => run(() => owner.runs(projects)),
+    "radar.runs": () => run(() => owner.runs()),
     "radar.runNow": () => run(() => runner.start("manual")),
     "radar.saveSettings": settings => run(actor => owner.saveSettings(actor, settings)),
   });

@@ -12,7 +12,7 @@ import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
-import { disclaimer, limitations, modelSees, paragraphs, statusLabels, statusLine } from "./model.ts";
+import { agentPlace, disclaimer, limitations, modelSees, paragraphs, statusLabels, statusLine } from "./model.ts";
 import { ConfirmDialog } from "../kit/dialog.tsx";
 import { unconfirmedNote } from "../../core/contract-review/protocol.ts";
 import "./contract-review.css";
@@ -27,7 +27,7 @@ export type ContractReviewPort = {
   decide(contractId: string, assessmentId: string, itemId: string, state: "include" | "exclude", ownerText: string | null): Promise<void>;
   markSeen(contractId: string, assessmentId: string): Promise<void>;
   exportProtocol(contractId: string, assessmentId: string, format: "pdf" | "xlsx"): Promise<ReviewExport>;
-  settings(): Promise<{ settings: ReviewSettings; projects: readonly { id: string; name: string }[] }>;
+  settings(): Promise<{ settings: ReviewSettings }>;
   saveSettings(settings: ReviewSettings): Promise<void>;
 };
 
@@ -158,7 +158,7 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
 }
 
 function SettingsForm({ port, onSaved }: { port: ContractReviewPort; onSaved(): void }) {
-  const [state, setState] = useState<{ settings: ReviewSettings; projects: readonly { id: string; name: string }[] }>();
+  const [state, setState] = useState<{ settings: ReviewSettings }>();
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string }>();
   useEffect(() => {
     port.settings().then(setState, (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Настройки недоступны." }));
@@ -171,11 +171,6 @@ function SettingsForm({ port, onSaved }: { port: ContractReviewPort; onSaved(): 
       (error: unknown) => setMessage({ tone: "error", text: error instanceof Error ? error.message : "Настройки не сохранены." }));
   }}>
     <FieldGrid>
-      <Field label="Проект BB для тредов">{control => <select {...control} value={state.settings.projectId ?? ""}
-        onChange={event => set({ projectId: event.target.value || null })}>
-        <option value="">Как у радара</option>
-        {state.projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-      </select>}</Field>
       <Field label="Провайдер">{control => <input {...control} value={state.settings.providerId} maxLength={80} required onChange={event => set({ providerId: event.target.value })} />}</Field>
       <Field label="Модель оценки">{control => <input {...control} value={state.settings.model} maxLength={120} required onChange={event => set({ model: event.target.value })} />}</Field>
       <Field label="Модель проверки">{control => <input {...control} value={state.settings.reviewModel} maxLength={120} required onChange={event => set({ reviewModel: event.target.value })} />}</Field>
@@ -185,6 +180,7 @@ function SettingsForm({ port, onSaved }: { port: ContractReviewPort; onSaved(): 
     <p className="ledger-review-muted">{modelSees}</p>
     <label className="ledger-review-switch"><input type="checkbox" checked={state.settings.showThreads} onChange={event => set({ showThreads: event.target.checked })} />
       Показывать треды оценки в списке BB</label>
+    <p className="ledger-review-muted">{agentPlace}</p>
     <div className="ledger-review-actions"><Button rank="secondary" type="submit">Сохранить настройки</Button></div>
     {message && <Notice tone={message.tone}>{message.text}</Notice>}
   </form>;

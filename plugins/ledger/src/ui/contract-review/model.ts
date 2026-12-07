@@ -5,6 +5,8 @@ export const disclaimer = "Оценка модели, не юридическо�
 /** What leaves Ledger — one phrase on the tab, in the settings and in the spec, whatever the switch (the owner's decision
  * of 06.12.2026: requisites are open data; hiding IBAN and e-mail is an option, off by default). The switch shows its state. */
 export const modelSees = "Модель видит текст договора целиком, включая реквизиты. При желании Ledger может заменять метками банковские счета IBAN и адреса почты.";
+/** Where the agents' threads open (settings): BB's personal project, never a copy of a repository. */
+export const agentPlace = "Треды оценки открываются в личном проекте BB, без рабочей копии репозитория.";
 export const limitations = "Ограничения: сканы без текстового слоя не читаются; PDF в две колонки не проверен; договор длиннее 120\u00a0000 знаков не оценивается; при включённом скрытии IBAN с опечаткой (неверные контрольные цифры или длина) не распознаётся и остаётся в тексте.";
 
 export const statusLabels: Record<RunStatus, string> = {
@@ -30,7 +32,7 @@ export function statusLine(view: ContractReviewView): StatusLine | null {
     case "no_text": return { label, tone: "warning", working: false, text: "В файле нет текста: загрузите распознанную копию (PDF с текстовым слоем или DOCX)." };
     case "too_long": return { label, tone: "warning", working: false, text: run.notes.at(-1) ?? "Текст договора больше предела оценки." };
     case "model_unavailable": return { label, tone: "warning", working: false, text: run.notes.at(-1) ?? "Модель оценки недоступна." };
-    case "not_configured": return { label, tone: "warning", working: false, text: "Выберите проект BB для тредов оценки в настройках оценки договоров (или радара)." };
+    case "not_configured": return { label, tone: "warning", working: false, text: run.notes.at(-1) ?? "BB не назвал личный проект: оценку негде открыть." };
     case "unsupported": return { label, tone: "warning", working: false, text: "Оценка читает PDF с текстовым слоем и DOCX." };
     case "not_accepted": {
       const why = run.notAcceptedReason === "empty" ? "модель прислала пустой ответ — ни одного условия, риска и пункта протокола"

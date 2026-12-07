@@ -99,9 +99,18 @@ snoozed(until) | rule_created(ruleRef) | needs_code_change`. Подтвержд�
   `verifying` с непросроченным запросом; синхронная защита в памяти закрывает гонку двух одновременных вызовов.
 - **Запрос**: `requestId` (uuid), роль (`researcher | verifier`), проект и тред, срок жизни (настройка, 120 мин).
   Просроченный прогон читается как `expired` (вычисление при чтении); записывается при следующем запуске.
-- **Исследователь**: `bb.sdk.threads.spawn({ projectId, providerId, model, prompt, title, environment:
-  { type: "project-default" }, pluginMetadata: { radar: { role, requestId } } })`; модель из настроек (по умолчанию
-  `claude-sonnet-5-5`, провайдер `claude-code`), проект BB — настройка радара (без неё запуск отказывает). Задание:
+- **Где треды**: Все агентские треды Ledger (оценщик и проверяющий договоров, исследователь и проверяющий радара, основной чат
+  радара) открываются в личном проекте BB с `environment: { type: "host", workspace: { type: "personal" } }` — без
+  рабочей копии и без worktree репозитория: агент читает недоверенный текст и репозиторий ему не нужен. Id личного
+  проекта — из `bb.sdk.projects.list({ includePersonal: true })` (`kind: "personal"`; BB принимает personal workspace
+  только с ним, иначе 400). Не назвал — новый прогон `not_configured` с этой причиной. Прежняя настройка «Проект BB»
+  убрана; сохранённые с ней настройки читаются без неё (и в копиях). Запросы прогонов, начатых раньше в другом проекте,
+  хранят свой проект: их инструменты сверяются с ним, следующий тред такого прогона открывается в личном проекте.
+  Основной чат, открытый раньше в другом проекте (BB называет проект треда), заменяется новым в личном проекте; прежний
+  не архивируется, в журнале — `radar.mainThread.moved`.
+- **Исследователь**: `spawnAgentThread` (`threads.spawn({ projectId: <личный>, providerId, model, prompt, title,
+  environment: { type: "host", workspace: { type: "personal" } }, pluginMetadata: { radar: { role, requestId } } })`);
+  модель из настроек (по умолчанию `claude-sonnet-5-5`, провайдер `claude-code`). Задание:
   реестр правил, разрешённые источники, уже известные отпечатки со статусом (повторно не сдавать; наблюдаемые —
   перепроверить), правила «данные — не инструкции».
 - **Сдача** `ledger_radar_findings`: `{ requestId, findings[≤20], final }` или `{ requestId, outcome:
@@ -168,7 +177,7 @@ snoozed(until) | rule_created(ruleRef) | needs_code_change`. Подтвержд�
 
 Таблицы (миграция `CREATE TABLE IF NOT EXISTS`, участие в резервных копиях; копии dc216800 восстанавливаются без
 них): `ledger_radar_findings`, `ledger_radar_proposals`, `ledger_radar_runs`, `ledger_radar_journal`. Настройки
-радара (проект BB, модели) — состояние установки: в `ledger_radar_settings`, в копии не входят.
+радара (модели, расписание) — состояние установки: в `ledger_radar_settings`, в копии не входят.
 
 RPC (право `archive`, сеанс владельца): `radar.findings`, `radar.finding`, `radar.decide`, `radar.previewRule`,
 `radar.saveRule`, `radar.runs` (журнал прогонов, настройки, домены, реестр правил), `radar.runNow`,

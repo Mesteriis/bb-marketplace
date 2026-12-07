@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
+import { checkSpawn, listProjects, personalProjectId } from "../support/bb-projects.ts";
 
 const shots = process.env.LEDGER_RADAR_SHOTS;
 const nb = " ";
@@ -58,6 +59,7 @@ test("возможности: анкета → запуск → находка �
   const opened = [];
   const pushes = [];
   harness.inspection.sdk.stub("threads.spawn", args => {
+    checkSpawn(args);
     if (args.pluginMetadata?.radar?.role === "main") {
       mains.push(args);
       return { id: `main-${mains.length}`, projectId: args.projectId };
@@ -70,7 +72,7 @@ test("возможности: анкета → запуск → находка �
   harness.inspection.sdk.stub("threads.clearContext", () => ({ ok: true }));
   harness.inspection.sdk.stub("threads.send", () => ({ ok: true, delivery: "sent", messageSequence: 1 }));
   harness.inspection.sdk.stub("threads.open", args => { opened.push(args.threadId); return { ok: true }; });
-  harness.inspection.sdk.stub("projects.list", () => [{ id: "proj-radar", name: "Радар (синтетика)" }]);
+  harness.inspection.sdk.stub("projects.list", listProjects);
   harness.inspection.sdk.stub("plugins.callRpc", args => {
     if (args.pluginId !== "push-notifications") throw new Error(`unexpected ${args.pluginId}`);
     pushes.push(args.input);
@@ -78,7 +80,7 @@ test("возможности: анкета → запуск → находка �
   });
   const token = await unlock();
   const { settings } = await rpc("radar.runs", { token });
-  await rpc("radar.saveSettings", { token, ...settings, projectId: "proj-radar" });
+  await rpc("radar.saveSettings", { token, ...settings });
   await rpc("irpf.saveFamily", { token, marriedOn: "2025-05-10", spouseResident: true, spouseIncomeMinor: "2234567", children: [] });
   await post("/owner/revoke", token);
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-15T10:00:00Z" }, workspacePath);
@@ -158,7 +160,7 @@ test("возможности: анкета → запуск → находка �
   const data = JSON.parse(spawned[0].args.prompt.split("\n").at(-1));
   assert.deepEqual(Object.keys(data), ["reply", "allowedDomains", "profile", "knownOpportunities", "declined", "recheck"]);
   const requestOf = index => spawned[index].args.pluginMetadata.radar.requestId;
-  const call = (name, input, index) => harness.behavior.callAgentTool(name, input, { threadId: spawned[index].id, projectId: "proj-radar" });
+  const call = (name, input, index) => harness.behavior.callAgentTool(name, input, { threadId: spawned[index].id, projectId: personalProjectId });
   assert.equal(await call("ledger_radar_opportunities", { requestId: requestOf(0), opportunities: [scholarship], final: true }, 0), "Принято 1, дублей 0, отклонено 0.");
   const runs = await rpc("radar.runs", { token: await unlock() });
   const [proposal] = runs.runs[0].proposals;
