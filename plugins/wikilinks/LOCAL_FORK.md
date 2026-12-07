@@ -4,7 +4,7 @@ Upstream: https://github.com/classicrob/obsidian-at-home
 
 Upstream directory: `.`
 
-Base revision: `76cc237e6186ee24b2cf32a03a3157941455d9b0`
+Base revision: `da48a968d01040162f2f290be7e21aba0ba1231d`
 
 Maintained fork: https://github.com/Mesteriis/obsidian-at-home
 
