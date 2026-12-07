@@ -3,18 +3,26 @@
 // tools and the owner's contractReview.* RPC. The registry is read here (contracts, versions, signed files, settlement,
 // rates) and the expense marks for compensations: the review never writes into them.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
 import type { ReviewProfile } from "../../../core/contract-review/contract.ts";
 import type { LedgerFacts } from "../../../core/contract-review/reconcile.ts";
 import type { Actor, RegistryRecord } from "../../../core/registry/model.ts";
 import { personalProject } from "../agent-run/personal.ts";
 import { spawnAgentThread } from "../agent-run/spawn.ts";
+import { finalInvoiceDrafter } from "../contract-actions/final-invoice.ts";
+import { createActionOwner } from "../contract-actions/owner.ts";
+import { registerActionRpc } from "../contract-actions/rpc.ts";
+import { createActionRunner } from "../contract-actions/runner.ts";
+import { openContractActionStore } from "../contract-actions/store.ts";
+import { registerActionTools } from "../contract-actions/tools.ts";
 import { createReviewOwner, type ContractFacts } from "../contract-review/owner.ts";
 import { registerReviewRpc } from "../contract-review/rpc.ts";
-import { createReviewRunner, type ContractFile, type ModelProbe } from "../contract-review/runner.ts";
+import { createReviewRunner, type ContractFile, type ModelProbe, type RunnerDeps } from "../contract-review/runner.ts";
 import { openContractReviewStore } from "../contract-review/store.ts";
 import { fileLines } from "../contract-review/text-source.ts";
 import { registerReviewTools } from "../contract-review/tools.ts";
 import type { ImportDatabase } from "../import.ts";
+import { openInvoiceStore } from "../invoices/store.ts";
 import type { AgentToolSelection } from "./agent-tools.ts";
 
 /** Every ten minutes: the queue moves on, expired requests close. */
@@ -87,6 +95,7 @@ export function registryContracts(db: ImportDatabase): ContractFacts {
   };
 }
 
+const pushed = z.object({ ok: z.literal(true), channels: z.array(z.string()) });
 const loadErrors: Record<string, string> = { auth_required: "провайдер требует входа", failed: "список моделей не загрузился",
   missing_executable: "провайдер не установлен", provider_unavailable: "провайдер недоступен", timeout: "провайдер не ответил вовремя" };
 
@@ -94,11 +103,7 @@ export function openContractReview(bb: BbPluginApi, owner: BbPluginApi, deps: { 
   agentTools: AgentToolSelection; authorize: () => unknown }) {
   const store = openContractReviewStore(deps.db);
   const contracts = registryContracts(deps.db);
-  const runner = createReviewRunner({
-    db: deps.db, store, latestFile: contracts.latestFile,
-    readFile: fileId => Buffer.from(deps.registry.file(deps.actor, fileId).contentBase64, "base64"),
-    extract: fileLines,
-    profile: contractId => store.profile(contractId) ?? contracts.defaultProfile(contractId),
+  const host: Pick<RunnerDeps, "agentProject" | "probe" | "spawn" | "threadState" | "stop" | "delay" | "now"> = {
     agentProject: personalProject(args => bb.sdk.projects.list(args) as Promise<{ id: string; kind?: string }[]>),
     async probe(projectId, providerId, model): Promise<ModelProbe> {
       const answer = await bb.sdk.providers.models({ projectId, providerId });
@@ -118,19 +123,49 @@ export function openContractReview(bb: BbPluginApi, owner: BbPluginApi, deps: { 
     async stop(threadId) {
       await bb.sdk.threads.stop({ threadId });
     },
-    delay: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()),
+    delay: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms).unref?.()),
     now: () => new Date(),
+  };
+  const runner = createReviewRunner({
+    db: deps.db, store, latestFile: contracts.latestFile,
+    readFile: fileId => Buffer.from(deps.registry.file(deps.actor, fileId).contentBase64, "base64"),
+    extract: fileLines,
+    profile: contractId => store.profile(contractId) ?? contracts.defaultProfile(contractId),
+    ...host,
   });
   registerReviewTools(bb, runner, deps.agentTools);
-  bb.events.on("thread.idle", async ({ thread }) => runner.threadSettled(thread.id, "idle", null));
-  bb.events.on("thread.failed", async ({ thread, error }) => runner.threadSettled(thread.id, "failed", error));
-  bb.background.schedule("contract-review", contractReviewSchedule, () => runner.tick());
+  // Quick actions on a contract: packages of documents by the same agents' rules, from an accepted assessment.
+  const actionStore = openContractActionStore(deps.db);
+  const invoices = openInvoiceStore(deps.db, () => new Date().toISOString());
+  const actions = createActionRunner({ db: deps.db, store: actionStore, reviews: store, profile: contractId => store.profile(contractId) ?? contracts.defaultProfile(contractId),
+    agentProject: host.agentProject, probe: host.probe, spawn: host.spawn, threadState: host.threadState, stop: host.stop, delay: host.delay, now: host.now,
+    finalInvoice: finalInvoiceDrafter(invoices, deps.actor) });
+  registerActionTools(bb, actions, deps.agentTools);
+  const actionOwner = createActionOwner({ store: actionStore, reviews: store, runner: actions, contracts, now: host.now,
+    async push(message) {
+      const result = await bb.sdk.plugins.callRpc({ pluginId: "push-notifications", method: "notifications.send", input: message, outputSchema: pushed });
+      if (!result.channels.length) throw new Error("Уведомление никуда не доставлено.");
+    } });
+  registerActionRpc(owner, actionOwner, deps.authorize);
+  bb.events.on("thread.idle", async ({ thread }) => {
+    await runner.threadSettled(thread.id, "idle", null);
+    await actions.threadSettled(thread.id, "idle", null);
+  });
+  bb.events.on("thread.failed", async ({ thread, error }) => {
+    await runner.threadSettled(thread.id, "failed", error);
+    await actions.threadSettled(thread.id, "failed", error);
+  });
+  bb.background.schedule("contract-review", contractReviewSchedule, async () => {
+    await runner.tick();
+    await actions.tick();
+    await actionOwner.remind();
+  });
   const reviewOwner = createReviewOwner({ db: deps.db, store, runner, contracts, now: () => new Date() });
   registerReviewRpc(owner, reviewOwner, deps.authorize);
   // Runs left in the queue by a restart move on.
   void runner.schedule();
   return {
-    runner, owner: reviewOwner,
+    runner, owner: reviewOwner, actions, actionOwner,
     /** A record added through `registry.add`: a signed file of a contract version queues its assessment. */
     added(record: RegistryRecord) {
       if (record.kind !== "signedFile") return;

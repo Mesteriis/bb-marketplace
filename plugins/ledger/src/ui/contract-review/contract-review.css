@@ -45,3 +45,11 @@
 .ledger-review-ready li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); overflow-wrap: anywhere; }
 .ledger-review .ledger-review-lifecycle-status { font-variant-caps: all-small-caps; letter-spacing: .02em; }
 .ledger-review .ledger-review-lifecycle-status[data-status="absent"] { color: var(--ledger-warning-ink, inherit); }
+/* A quick action under its lifecycle card: the button, the latest package's state, the package behind a disclosure. */
+.ledger-review .ledger-review-action {
+  display: grid; gap: var(--ledger-space-2, 8px); min-width: 0;
+  padding-block-start: var(--ledger-space-2, 8px); border-block-start: 1px dashed var(--ledger-line, GrayText);
+}
+.ledger-review .ledger-review-package-part { display: grid; gap: var(--ledger-space-1, 4px); min-width: 0; padding-block-start: var(--ledger-space-2, 8px); }
+.ledger-review .ledger-review-package-part strong { overflow-wrap: anywhere; }
+.ledger-review .ledger-review-form textarea { width: 100%; box-sizing: border-box; font: inherit; }

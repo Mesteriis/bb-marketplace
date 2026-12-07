@@ -31,7 +31,7 @@ function heading(header: ProtocolHeader) {
 const signatures = (header: ProtocolHeader) => [`${header.ownerName}: ____________________`, `${header.counterpartyName}: ____________________`];
 
 /** Characters the documents' font has not (and controls but a line break) become «□»: a protocol always prints. */
-function printable(text: string) {
+export function printable(text: string) {
   const face = font();
   return [...text.replace(/\t/gu, "    ")].map(char => char === "\n" || (char.codePointAt(0)! >= 0x20 && char.codePointAt(0) !== 0x7f
     && face.glyphOf(char.codePointAt(0)!)) ? char : "□").join("");
@@ -51,7 +51,7 @@ function lifecycleRows(value: LifecycleExport) {
     const verdict = value.verdicts[card.itemId];
     const rows: [string, string][] = [["Статус", card.status], ["Как сделать", card.plain], ...card.lines,
       ...card.grounds.map(([label, text]): [string, string] => [`Основание: ${label}`, text]),
-      ...card.clauses.map((row): [string, string] => [`Пункт ${row.clause}`, row.quote]),
+      ...card.clauses.map((row): [string, string] => [`Пункт ${row.clause}${row.clauseUnconfirmed ? " · номер не подтверждён" : ""}`, row.quote]),
       ...card.unquoted ? [["Цитаты", "не подтвердились проверкой: сверьте с договором"] as [string, string]] : [],
       ...card.gaps.map(([what, ask]): [string, string] => [`Чего не хватает: ${what}`, ask]),
       ["Проверяющий", verdict ? `${reviewVerdictLabels[verdict.verdict]} — ${verdict.note}` : "вердикта нет"]];
