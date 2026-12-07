@@ -286,6 +286,44 @@ describe("Subagents backend", () => {
     await harness.lifecycle.dispose();
   });
 
+  it("counts active native and nested thread agents without fetching detail metadata", async () => {
+    const direct = thread("child", "root");
+    const nested = thread("nested", "child", {
+      runtime: { displayStatus: "starting", hostReconnectGraceExpiresAt: null },
+    });
+    const live = delegation("live", [delegation("nested-native")]);
+    const closed = delegation("closed");
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "subagents",
+      sdk: {
+        threads: {
+          list: async (input) => {
+            if (input?.parentThreadId === "root") return [direct];
+            if (input?.parentThreadId === "child") return [nested];
+            return [];
+          },
+          timeline: async () => timeline([
+            live, closed, { ...closed, status: "completed", completedAt: 12 },
+          ]),
+          get: async () => makeThreadResponse({ id: "root" }),
+          defaultExecutionOptions: async () => null,
+        },
+      },
+    });
+    await plugin(bb);
+
+    await expect(harness.behavior.callRpc("subagents_summary", {
+      rootThreadId: "root",
+    })).resolves.toEqual({
+      activeCount: 3,
+      totalCount: 4,
+      threadIds: ["child", "nested"],
+    });
+    expect(harness.inspection.sdk.callsTo("threads.get")).toEqual([]);
+    expect(harness.inspection.sdk.callsTo("threads.defaultExecutionOptions")).toEqual([]);
+    await harness.lifecycle.dispose();
+  });
+
   it("publishes a refetch signal for thread lifecycle changes", async () => {
     const { bb, harness } = createFakePluginHost({
       pluginId: "subagents",

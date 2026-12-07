@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { fireEvent, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { Subagent } from "../contract";
 
@@ -167,15 +167,17 @@ describe("Subagents app", () => {
 
   it("opens the panel from the header and shows the active count", async () => {
     const app = await loadPluginApp(() => import("../app"));
+    const list = vi.fn(() => ({
+      agents: [subagent("child-1", { status: "active", displayStatus: "active" })],
+      truncated: false,
+    }));
     const header = renderSlot(
       app.threadHeaderActions[0]!,
       { threadId: "root", projectId: "project-1", isCompactViewport: false },
       {
         rpc: {
-          subagents_list: () => ({
-            agents: [subagent("child-1", { status: "active", displayStatus: "active" })],
-            truncated: false,
-          }),
+          subagents_list: list,
+          subagents_summary: () => ({ activeCount: 1, totalCount: 1, threadIds: ["child-1"] }),
         },
         openThreadPanel: () => true,
       },
@@ -184,11 +186,45 @@ describe("Subagents app", () => {
     const button = await header.findByRole("button", {
       name: "Subagents: 1 active, 1 total",
     });
+    expect(list).not.toHaveBeenCalled();
     fireEvent.click(button);
     expect(header.inspection.navigateCalls).toContainEqual({
       method: "openThreadPanel",
       options: { actionId: "subagents" },
     });
+    header.lifecycle.unmount();
+  });
+
+  it("refreshes the header for descendants and reconnects but skips unrelated events", async () => {
+    const app = await loadPluginApp(() => import("../app"));
+    const summary = vi.fn()
+      .mockResolvedValueOnce({ activeCount: 1, totalCount: 1, threadIds: ["child-1"] })
+      .mockResolvedValueOnce({ activeCount: 2, totalCount: 2, threadIds: ["child-1", "nested"] })
+      .mockResolvedValueOnce({ activeCount: 0, totalCount: 0, threadIds: [] });
+    const header = renderSlot(
+      app.threadHeaderActions[0]!,
+      { threadId: "root", projectId: "project-1", isCompactViewport: false },
+      { rpc: { subagents_summary: summary } },
+    );
+
+    await header.findByRole("button", { name: "Subagents: 1 active, 1 total" });
+    await header.behavior.emitRealtime("subagents-changed", {
+      threadId: "other-child",
+      parentThreadId: "other-root",
+    });
+    expect(summary).toHaveBeenCalledTimes(1);
+
+    await header.behavior.emitRealtime("subagents-changed", {
+      threadId: "nested",
+      parentThreadId: "child-1",
+    });
+    await header.findByRole("button", { name: "Subagents: 2 active, 2 total" });
+    expect(summary).toHaveBeenCalledTimes(2);
+
+    await header.behavior.setRealtimeConnectionState("reconnecting");
+    await header.behavior.setRealtimeConnectionState("connected");
+    await header.findByRole("button", { name: "Subagents: 0 active, 0 total" });
+    expect(summary).toHaveBeenCalledTimes(3);
     header.lifecycle.unmount();
   });
 });

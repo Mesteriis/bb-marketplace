@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { rpcContract, type Subagent } from "./contract.js";
+import { isRunningStatus } from "./status.js";
 
 const SUBAGENTS_CHANGED = "subagents-changed";
 const MAX_SUBAGENTS = 100;
@@ -148,10 +149,7 @@ function delegationTitle(row: DelegationRow): string {
   return raw.replace(/^\/root\//, "").replaceAll("_", " ");
 }
 
-async function readNativeSubagents(
-  bb: BbPluginApi,
-  rootThreadId: string,
-): Promise<{ agents: Subagent[]; truncated: boolean }> {
+async function readActiveDelegations(bb: BbPluginApi, rootThreadId: string) {
   let timeline: ThreadTimelineResult;
   try {
     timeline = await bb.sdk.threads.timeline({
@@ -163,14 +161,13 @@ async function readNativeSubagents(
     bb.log.debug(
       `Could not read timeline for ${rootThreadId}: ${cause instanceof Error ? cause.message : String(cause)}`,
     );
-    return { agents: [], truncated: false };
+    return [];
   }
 
-  const byId = new Map<string, DelegationRow>();
-  const parentById = new Map<string, string>();
+  const byId = new Map<string, { row: DelegationRow; parentThreadId: string }>();
   visitRows(timeline.rows, (row, parentDelegationId) => {
     if (row.kind !== "work" || row.workKind !== "delegation") return;
-    const previous = byId.get(row.id);
+    const previous = byId.get(row.id)?.row;
     const rowIsTerminal = row.status !== "pending";
     const previousIsTerminal = previous !== undefined && previous.status !== "pending";
     if (
@@ -178,18 +175,23 @@ async function readNativeSubagents(
       (rowIsTerminal && !previousIsTerminal) ||
       (rowIsTerminal === previousIsTerminal && row.sourceSeqEnd >= previous.sourceSeqEnd)
     ) {
-      byId.set(row.id, row);
-      parentById.set(row.id, parentDelegationId ?? rootThreadId);
+      byId.set(row.id, { row, parentThreadId: parentDelegationId ?? rootThreadId });
     }
   });
 
-  const active = [...byId.values()]
-    .filter((row) => row.status === "pending")
-    .sort((left, right) => right.startedAt - left.startedAt);
+  return [...byId.values()].filter(({ row }) => row.status === "pending");
+}
+
+async function readNativeSubagents(
+  bb: BbPluginApi,
+  rootThreadId: string,
+): Promise<{ agents: Subagent[]; truncated: boolean }> {
+  const active = await readActiveDelegations(bb, rootThreadId);
   if (active.length === 0) return { agents: [], truncated: false };
 
   const root = await bb.sdk.threads.get({ threadId: rootThreadId });
-  const agents = active.slice(0, MAX_NATIVE_SUBAGENTS).map((row): Subagent => {
+  active.sort((left, right) => right.row.startedAt - left.row.startedAt);
+  const agents = active.slice(0, MAX_NATIVE_SUBAGENTS).map(({ row, parentThreadId }): Subagent => {
     const messages = readMessages(row);
     const updatedAt = Math.max(
       row.startedAt,
@@ -201,7 +203,7 @@ async function readNativeSubagents(
       chatThreadId: null,
       messages,
       projectId: root.projectId,
-      parentThreadId: parentById.get(row.id) ?? rootThreadId,
+      parentThreadId,
       relationship: "delegation",
       title: delegationTitle(row),
       titleFallback: row.subagentType,
@@ -226,6 +228,21 @@ async function readNativeSubagents(
 
 export default function plugin(bb: BbPluginApi) {
   bb.rpc.register(rpcContract, {
+    subagents_summary: async ({ rootThreadId }) => {
+      const [descendants, delegations] = await Promise.all([
+        readDescendants(bb, rootThreadId),
+        readActiveDelegations(bb, rootThreadId),
+      ]);
+      const nativeCount = Math.min(delegations.length, MAX_NATIVE_SUBAGENTS);
+      const activeThreadCount = descendants.rows.filter(
+        (thread) => isRunningStatus(thread.runtime.displayStatus),
+      ).length;
+      return {
+        activeCount: nativeCount + activeThreadCount,
+        totalCount: nativeCount + descendants.rows.length,
+        threadIds: descendants.rows.map((thread) => thread.id),
+      };
+    },
     subagents_list: async ({ rootThreadId }) => {
       const [descendants, native] = await Promise.all([
         readDescendants(bb, rootThreadId),
