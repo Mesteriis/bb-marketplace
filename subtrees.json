@@ -942,10 +942,10 @@
       "prefix": "plugins/wikilinks",
       "upstream": "https://github.com/classicrob/obsidian-at-home.git",
       "upstreamSubdir": ".",
-      "upstreamRevision": "76cc237e6186ee24b2cf32a03a3157941455d9b0",
+      "upstreamRevision": "da48a968d01040162f2f290be7e21aba0ba1231d",
       "fork": "https://github.com/Mesteriis/obsidian-at-home.git",
       "branch": "marketplace/wikilinks",
-      "commit": "7f0b648c1747dde0a11179fe71745a0be00c74f7",
+      "commit": "0c4d635d4fc6bae2caffdee32140ebfe78e67f2b",
       "remote": "plugin-wikilinks",
       "upstreamRemote": "upstream-wikilinks"
     },
