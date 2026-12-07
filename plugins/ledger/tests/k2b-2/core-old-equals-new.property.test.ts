@@ -127,8 +127,29 @@ const calcOf = (view: ReturnType<typeof formerVatQuarter>) => ({ period: { year:
   rows: view.rows.filter(row => row.form !== "349" && !row.late303 && row.treatment !== "foreign_currency")
     .map(row => ({ key: `${row.kind}:${row.id}`, title: row.title, hint: row.basis === "invoice_hint", baseMinor: row.baseMinor, vatMinor: row.outputMinor, deductibleMinor: row.deductibleMinor })) });
 
-test("K2b, этап 2: старый расчёт 303 = новый (из книг) через ядро — каждая графа, строка и 349 до цента (1 000 кварталов)", () => {
-  const seen = { rows: 0, kept: 0, foreign: 0, negative: 0 };
+/**
+ * The one allowed difference (owner's decision, dispatch-small-7 item 3): a negative amount in another currency at the
+ * owner's rate is now the nearest cent (away from zero), the former code rounded it up — at most one cent per such document,
+ * in its row and in the sums of the boxes, 349 and the result it enters. Everything else to the cent.
+ */
+function compare(now: unknown, old: unknown, allowance: bigint, path = ""): string[] {
+  if (typeof now === "string" && typeof old === "string" && /^-?\d+$/u.test(now) && /^-?\d+$/u.test(old) && /Minor$|\.minor$/u.test(path)) {
+    const gap = BigInt(now) - BigInt(old);
+    return (gap < 0n ? -gap : gap) <= allowance ? [] : [`${path}: ${old} → ${now}`];
+  }
+  if (Array.isArray(now) && Array.isArray(old)) {
+    if (now.length !== old.length) return [`${path}: длина ${old.length} → ${now.length}`];
+    return now.flatMap((item, at) => compare(item, old[at], allowance, `${path}[${at}]`));
+  }
+  if (now && old && typeof now === "object" && typeof old === "object") {
+    const keys = [...new Set([...Object.keys(now), ...Object.keys(old)])];
+    return keys.flatMap(key => compare((now as Record<string, unknown>)[key], (old as Record<string, unknown>)[key], allowance, `${path}.${key}`));
+  }
+  return JSON.stringify(now) === JSON.stringify(old) ? [] : [`${path}: ${JSON.stringify(old)} → ${JSON.stringify(now)}`];
+}
+
+test("K2b, этап 2: старый расчёт 303 = новый (из книг) через ядро — каждая графа, строка и 349 до цента, кроме ≤ 1 цента на документ с отрицательной суммой в валюте (1 000 кварталов)", () => {
+  const seen = { rows: 0, kept: 0, foreign: 0, negative: 0, fxNegative: 0, moved: 0 };
   const mismatched: string[] = [];
   for (let round = 0; round < 1000; round++) {
     const { input, books } = quarterOf(71000 + round);
@@ -138,11 +159,18 @@ test("K2b, этап 2: старый расчёт 303 = новый (из книг
     seen.kept += now.calculationRows?.length ?? 0;
     seen.foreign += input.expenses.filter(row => row.fx).length;
     seen.negative += now.rows.filter(row => row.baseMinor.startsWith("-")).length;
-    if (JSON.stringify(strip(now)) !== JSON.stringify(old)) mismatched.push(`квартал ${round}`);
+    const fxNegative = new Set(input.expenses.filter(row => row.currency !== "EUR" && row.fx && row.minor.startsWith("-")).map(row => row.expenseId));
+    seen.fxNegative += fxNegative.size;
+    // Rows other than those documents: exactly as before; theirs and the sums — within one cent per such document.
+    const exact = (view: { rows: readonly { kind: string; id: string }[] }) => view.rows.filter(row => !(row.kind === "purchase" && fxNegative.has(row.id)));
+    if (JSON.stringify(exact(strip(now) as typeof old)) !== JSON.stringify(exact(old))) mismatched.push(`квартал ${round}: строки`);
+    const gaps = compare(strip(now), old, BigInt(fxNegative.size));
+    if (gaps.length) mismatched.push(`квартал ${round}: ${gaps.join("; ")}`);
+    if (JSON.stringify(strip(now)) !== JSON.stringify(old)) seen.moved++;
     assert.equal(now.source, "books");
   }
   assert.deepEqual(mismatched, []);
-  assert.ok(seen.rows > 3000 && seen.kept > 100 && seen.foreign > 200 && seen.negative > 300, JSON.stringify(seen));
+  assert.ok(seen.rows > 3000 && seen.kept > 100 && seen.foreign > 200 && seen.negative > 300 && seen.fxNegative > 20 && seen.moved > 0, JSON.stringify(seen));
 });
 
 test("K2b, этап 2: мутации книги (± база, ± квота, потерянная строка, не тот квартал) — 303 из книг сдвигается, сверка с прежним расчётом никогда не «Сходятся» (1 000 кварталов)", () => {

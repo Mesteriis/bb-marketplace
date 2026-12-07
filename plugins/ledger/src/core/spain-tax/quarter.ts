@@ -74,12 +74,9 @@ type Input = {
 };
 
 /** Why a row keeps the calculation's amounts while the quarter reads the books (K2b, stage 2). */
-export type KeptReason = "hint" | "foreign_currency" | "apart" | "fx_negative";
-/** `fx_negative` — a negative amount in another currency at the owner's rate: the calculation rounds it half a cent up, the
- *  books away from zero (one cent apart) — the known open point, kept until the owner decides (K2b, stage 2). */
-const keptReason = (row: VatRow, fxNegative: ReadonlySet<string>): KeptReason | null => row.basis === "invoice_hint" ? "hint"
-  : row.treatment === "foreign_currency" ? "foreign_currency" : row.form === "349" || row.late303 ? "apart"
-  : row.kind === "purchase" && fxNegative.has(row.id) ? "fx_negative" : null;
+export type KeptReason = "hint" | "foreign_currency" | "apart";
+const keptReason = (row: VatRow): KeptReason | null => row.basis === "invoice_hint" ? "hint"
+  : row.treatment === "foreign_currency" ? "foreign_currency" : row.form === "349" || row.late303 ? "apart" : null;
 const treatments = new Set<string>(["domestic", "eu_b2b", "non_eu", "unknown_client", "eu_services", "isp", "es_vat", "eu_charged", "no_invoice",
   "missing_vat", "unclassified"]);
 
@@ -187,11 +184,14 @@ const reimbursedNote = "Возмещает клиент: IVA учтён как �
 
 const empty = { outputMinor: "0", deductibleMinor: "0", boxes: [] as string[], country: null, vatNumber: null, note: null, reference: null };
 
-/** EUR of a foreign amount at the owner's devengo rate, half a cent up. */
+/** EUR of a foreign amount at the owner's devengo rate, half a cent away from zero. */
 function inEuro(minor: string, rate: string) {
   const [whole, fraction = ""] = rate.split(".");
   const scale = 10n ** BigInt(fraction.length);
-  return ((BigInt(minor) * BigInt(whole + fraction) * 2n + scale) / (2n * scale)).toString();
+  // Half a cent away from zero (K2b, stage 2; dispatch-small-7 item 3): adding half and truncating rounded a negative amount
+  // up (−2 671,876 → −2 671,87); the nearest cent is −2 671,88, as the books count it.
+  const value = BigInt(minor) * BigInt(whole + fraction);
+  return ((value * 2n + (value < 0n ? -scale : scale)) / (2n * scale)).toString();
 }
 export const receivedNote = (day: string) => `Дата получения ${dayText(day)} отличается от даты счёта: по ст. 99.Tres–Cuatro LIVA вычет возможен с квартала получения и в последующих четырёх годах — Ledger этого пока не считает, ждёт бухгалтера.`;
 const fxNote = (fx: NonNullable<VatExpense["fx"]>) => `База в EUR по курсу ${fx.rate} на ${dayText(fx.on)} (${fx.source}; ст. 79.Once LIVA).`;
@@ -305,10 +305,9 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...purchaseRows(input, inside),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const books = input.books;
-  const fxNegative = new Set(input.expenses.filter(row => row.currency !== "EUR" && row.fx && row.minor.startsWith("-")).map(row => row.expenseId));
-  const rows = books ? own.map(row => keptReason(row, fxNegative) ? row : fromBooks(row, books.get(`${row.kind}:${row.id}`))) : own;
+  const rows = books ? own.map(row => keptReason(row) ? row : fromBooks(row, books.get(`${row.kind}:${row.id}`))) : own;
   const calculationRows = books ? own.flatMap(row => {
-    const reason = keptReason(row, fxNegative);
+    const reason = keptReason(row);
     return reason ? [{ key: `${row.kind}:${row.id}`, reason }] : [];
   }) : [];
   // A row placed for 349 only is not in 303, and the other way round. A sale its filed 303 did not hold is in no casilla.
