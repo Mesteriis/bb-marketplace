@@ -467,7 +467,8 @@ SOFTWARE.
 ## Plan Progress in Makosh Sidebar
 
 - Source: <https://github.com/mrsu-smirnov/bb-plugin-plan-progress>, the
-  repository's maintained `plugins/plan-progress` 0.6.0 snapshot. Protocol and
+  repository's maintained `plugins/plan-progress` 0.6.0 snapshot, with provider-aware reminders and their tests ported from
+  upstream 0.6.2 (commit `c4e0a65b41e2745467520774245b3b72248c0537`). Protocol and
   original idea: <https://github.com/zycck/claude-mods>.
 - Adapted paths: `plugins/sidebar/src/core/planning/`,
   `plugins/sidebar/src/adapters/bb/planning/`,
