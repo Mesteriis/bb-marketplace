@@ -193,6 +193,22 @@
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run** — PASS.
 - [ ] **Step 5: Commit** `feat(treadchat): zone answers follow the draft: sent, erased, withdrawn`.
 
+### Task 8b: Review under agent replies
+
+**Files:**
+- Create: `plugins/treadchat/zone/review-button.tsx` (the button in `app.slots.experimental_messageMetadata({ placement: "actionRow" })` and the panel card), `zone/turn-files.ts` (server side: files changed in a turn from `bb.sdk.threads.events.list` `item/completed`, with previews), `zone/file-preview.ts`; wire in `app.tsx` and `server.ts` (RPC `zone_turn_review`)
+- Modify: `plugins/treadchat/THIRD_PARTY_NOTICES.md` (MIT text, ported files, upstream revision = HEAD of `abenjamin765/bb-plugin-a2ui-renderer` at port time, recorded in the file)
+- Test: `plugins/treadchat/zone/turn-files.test.ts`, `zone/review-button.test.tsx`
+
+**Interfaces:**
+- Consumes: SDK `experimental_messageMetadata`, `bb.sdk.threads.events.list`; the composer send path used by zone action buttons.
+- Produces: card = last question/summary (reply text cut to the last paragraph holding a question, else 600 characters), changed files (text preview: first 40 lines; images as pictures; *Open* in BB), *Approve* (sends "Одобряю."), *Request changes* (sends "Нужны правки: <text>", text required), own answer (sent as written). No composer on screen: "Open the thread to answer", nothing sent.
+- Ported files carry `// Ported from A2UI Live Cards (MIT, abenjamin765): <path>`. Constraints as in other tasks.
+
+- [ ] **Step 1: Failing tests**: `review lists files changed in that turn` (fake `item/completed` events), `approve sends at once`, `request changes needs text`, `no composer, nothing sent`.
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement** (port, adapt). **Step 4: Run** `npm run typecheck && npm test` — PASS. **Step 5: Browser check** at 1280 and 1600 px, light and dark; screenshots `$BB_THREAD_STORAGE/review-*.png`.
+- [ ] **Step 6: Commit** `feat(treadchat): Review button under agent replies`.
+
 ### Task 9: Skills, docs and catalog text
 
 **Files:**

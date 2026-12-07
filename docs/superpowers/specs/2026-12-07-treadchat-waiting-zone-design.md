@@ -152,6 +152,12 @@ Zone items do not block the agent. When the agent cannot continue without the an
 
 *SDK 0.6.132 detail (builder, checked against the installed declarations):* `requestInput` returns `{ outcome: "submitted", value }` or `{ outcome: "cancelled", reason }` (reasons include `user`, `timeout`, `thread-stopped`, `thread-deleted`). Called inside a native tool's `execute`, it detaches the call: the agent gets an immediate "waiting" notice and the eventual outcome reaches it later as a system message. So "resolves the tool call" above means: the outcome, shaped as `{ answered, values }` / `{ answered: false, reason }`, is what the plugin returns from its own wrapper and what the agent reads in that later message. `reason: "user"` is reported to the agent as `"dismissed"`.
 
+## Review button *(owner, 2026-12-07)*
+
+Under every agent reply a *Review* button (`app.slots.experimental_messageMetadata({ placement: "actionRow" })`, after A2UI Live Cards, MIT, `abenjamin765/bb-plugin-a2ui-renderer`) opens a card in the right panel: the agent's last question or summary from that reply (the reply text cut to the last paragraph that holds a question, or to 600 characters), the files changed in that turn with a preview (text: first 40 lines; images: shown as pictures) and an *Open* button that opens the file in BB, then *Approve*, *Request changes* (with a text field) and a field for the owner's own answer. The server reads the turn's files from `bb.sdk.threads.events.list` (`item/completed`) as the upstream plugin does.
+
+The buttons act at once, like the zone's action buttons: *Approve* sends "Approve." — in the owner's language of the thread: "Одобряю." is the text the owner asked for; *Request changes* sends "Нужны правки: <text>" and needs text; the own answer is sent as written. With no composer on screen (gallery, another window) nothing is sent and the card says "Open the thread to answer".
+
 ### One component per job in replies
 
 Hidden components keep rendering in old replies; they are only removed from the agent
