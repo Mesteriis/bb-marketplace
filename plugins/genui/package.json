@@ -26,7 +26,8 @@
     "dev": "bb plugin dev .",
     "build": "bb plugin build .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --config vitest.config.ts"
+    "test": "vitest run --config vitest.config.ts && npm run test:vendor",
+    "test:vendor": "node --test vendor/instructions/src/*.test.ts"
   },
   "engines": {
     "bb": ">=0.49.0 <1.0.0",
