@@ -97,7 +97,11 @@ export function clauseSections(text: string) {
       // A number at a line's start opens a clause after a finished sentence, or with a capital word after it; a wrapped
       // line («в п.⏎5.1. настоящего», «within⏎2 Business Days») does neither (review 4).
       const capital = /^\s*\d{1,3}(?:\.\d{1,3})*\.?\s+[\p{Lu}"«“[(]/u.test(rest);
-      if ((prefixed || ended || (capital && !bare)) && (!bare || prefixed || top === lastTop + 1)) {
+      // A bare number with a capital word is a heading of its own line when it goes on with the numbering and the line is
+      // short and ends no sentence («1 Objeto del contrato», «2 PRECIO»); a wrap («2 Business Days of … in writing.») is a
+      // sentence (small slice 7, item 9).
+      const bareHeading = bare && capital && line.trim().length <= 60 && !/[.;:!?,]\s*$/u.test(line);
+      if ((prefixed || ended || (capital && !bare) || bareHeading) && (!bare || prefixed || top === lastTop + 1)) {
         if (!number[1].includes(".")) lastTop = top;
         parent = number[1];
         return sections.push({ id: number[1], line: index, title: line });
