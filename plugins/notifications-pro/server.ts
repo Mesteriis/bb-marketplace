@@ -15,6 +15,13 @@ import {
   suggestedMuteLabels,
 } from "./src/muted-labels";
 import {
+  EXTERNAL_BODY_MAX,
+  EXTERNAL_LABEL_MAX,
+  EXTERNAL_TITLE_MAX,
+  isSafeInternalHref,
+  sanitizeExternalText,
+} from "./src/external";
+import {
   LABELS_PRO_PLUGIN_ID,
   defaultAutoTagLabelName,
   listAssignmentsOut,
@@ -25,7 +32,18 @@ import {
   type LabelsProLabel,
 } from "./src/labels-pro";
 
-const notificationSourceSchema = z.enum(["thread", "assigned_task"]);
+const notificationSourceSchema = z.enum([
+  "thread",
+  "assigned_task",
+  "external",
+]);
+
+/** Internal BB route of a plugin (`/plugins/...`); see src/external.ts. */
+const externalHrefSchema = z
+  .string()
+  .refine(isSafeInternalHref, {
+    message: "href must be an internal /plugins/ route",
+  });
 const notificationTargetKindSchema = z.enum(["thread", "task"]);
 
 const notificationRowSchema = z
@@ -39,6 +57,9 @@ const notificationRowSchema = z
     createdAt: z.number().int(),
     readAt: z.number().int().nullable(),
     dismissedAt: z.number().int().nullable(),
+    // Present only on records that carry them (source "external").
+    sourceLabel: z.string().optional(),
+    href: z.string().optional(),
   })
   .strict();
 
@@ -68,6 +89,8 @@ export const rpcContract = defineRpcContract({
         body: z.string(),
         targetKind: notificationTargetKindSchema,
         targetId: z.string().min(1),
+        sourceLabel: z.string().optional(),
+        href: externalHrefSchema.optional(),
       })
       .strict(),
     output: z
@@ -245,6 +268,11 @@ type LabelsProSnapshot = {
   mutedThreadIds: string[];
 };
 
+/** Notification rows plus the extras stored for records from other plugins. */
+const SELECT_NOTIFICATIONS = `SELECT n.*, x.source_label AS source_label, x.href AS href
+  FROM notifications n
+  LEFT JOIN notification_external x ON x.notification_id = n.id`;
+
 function rowFromStmt(row: Record<string, unknown>): NotificationRow {
   return notificationRowSchema.parse({
     id: row.id,
@@ -256,6 +284,12 @@ function rowFromStmt(row: Record<string, unknown>): NotificationRow {
     createdAt: row.created_at,
     readAt: row.read_at ?? null,
     dismissedAt: row.dismissed_at ?? null,
+    ...(typeof row.source_label === "string" && row.source_label.length > 0
+      ? { sourceLabel: row.source_label }
+      : {}),
+    ...(typeof row.href === "string" && row.href.length > 0
+      ? { href: row.href }
+      : {}),
   });
 }
 
@@ -328,16 +362,16 @@ function listNotifications(
   let items = includeDismissed
     ? (db
         .prepare(
-          `SELECT * FROM notifications
-           ORDER BY (read_at IS NULL) DESC, created_at DESC
+          `${SELECT_NOTIFICATIONS}
+           ORDER BY (n.read_at IS NULL) DESC, n.created_at DESC
            LIMIT ?`,
         )
         .all(limit) as Record<string, unknown>[])
     : (db
         .prepare(
-          `SELECT * FROM notifications
-           WHERE dismissed_at IS NULL
-           ORDER BY (read_at IS NULL) DESC, created_at DESC
+          `${SELECT_NOTIFICATIONS}
+           WHERE n.dismissed_at IS NULL
+           ORDER BY (n.read_at IS NULL) DESC, n.created_at DESC
            LIMIT ?`,
         )
         .all(limit) as Record<string, unknown>[]);
@@ -382,6 +416,13 @@ export default async function plugin(bb: BbPluginApi) {
         "Notify when a Tasks Pro task is newly assigned to you.",
       default: true,
     },
+    sourceExternal: {
+      type: "boolean",
+      label: "Other plugins",
+      description:
+        "Show a system toast when another plugin records a notification here.",
+      default: true,
+    },
     webPush: {
       type: "boolean",
       label: "Phone web push",
@@ -423,6 +464,13 @@ export default async function plugin(bb: BbPluginApi) {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     )`,
+    // Append-only: the index is the migration id. Extras of records from
+    // other plugins; a separate table keeps `notifications` untouched.
+    `CREATE TABLE IF NOT EXISTS notification_external (
+      notification_id TEXT PRIMARY KEY NOT NULL,
+      source_label TEXT,
+      href TEXT
+    )`,
   ]);
 
   async function readMutedLabels(): Promise<string[]> {
@@ -445,7 +493,12 @@ export default async function plugin(bb: BbPluginApi) {
     await bb.storage.kv.set(MUTED_LABELS_KV_KEY, next);
     // Keep the settings string in sync with the panel/RPC list (CLI fallback).
     try {
-      await settings.set({ mutedLabels: next.join(", ") });
+      // The installed SDK typings (0.4.8) do not declare `set`; newer hosts do.
+      await (
+        settings as unknown as {
+          set?: (values: Record<string, unknown>) => Promise<void>;
+        }
+      ).set?.({ mutedLabels: next.join(", ") });
     } catch {
       // Older hosts may not expose settings.set; KV remains authoritative.
     }
@@ -614,17 +667,22 @@ export default async function plugin(bb: BbPluginApi) {
   async function sendPushesForRecord(item: NotificationRow): Promise<void> {
     const cfg = await settings.get();
     if (!cfg.webPush) return;
+    // Built-in sources are filtered on the client before they are recorded;
+    // records from other plugins arrive here directly, so check the switch.
+    if (item.source === "external" && cfg.sourceExternal === false) return;
 
     const subscriptions = listPushSubscriptions(db);
     if (subscriptions.length === 0) return;
 
     const keys = await ensureVapidKeys();
     const href =
-      item.targetKind === "thread"
-        ? `/threads/${encodeURIComponent(item.targetId)}`
-        : item.targetKind === "task"
-          ? `/plugins/tasks/tasks/task/${encodeURIComponent(item.targetId)}`
-          : "/";
+      item.href && isSafeInternalHref(item.href)
+        ? item.href
+        : item.targetKind === "thread"
+          ? `/threads/${encodeURIComponent(item.targetId)}`
+          : item.targetKind === "task"
+            ? `/plugins/tasks/tasks/task/${encodeURIComponent(item.targetId)}`
+            : "/";
     // Use the same title/body the desktop toast already recorded (from
     // attentionNotificationTitle / attentionNotificationBody on the client).
     await sendPushToSubscriptions({
@@ -676,7 +734,29 @@ export default async function plugin(bb: BbPluginApi) {
         muted,
       );
     },
-    record: async (input) => {
+    record: async (rawInput) => {
+      const external = rawInput.source === "external";
+      const { sourceLabel: rawLabel, href: rawHref, ...base } = rawInput;
+      // Foreign text is untrusted: cleaned and shortened here, once.
+      const input = external
+        ? {
+            ...base,
+            title: sanitizeExternalText(base.title, EXTERNAL_TITLE_MAX),
+            body: sanitizeExternalText(base.body, EXTERNAL_BODY_MAX),
+          }
+        : base;
+      if (external && input.title.length === 0) {
+        throw new Error("title is empty after cleaning");
+      }
+      if (!external && (rawLabel !== undefined || rawHref !== undefined)) {
+        throw new Error('sourceLabel and href need source "external"');
+      }
+      const extras: { sourceLabel?: string; href?: string } = {};
+      if (external) {
+        const label = sanitizeExternalText(rawLabel, EXTERNAL_LABEL_MAX);
+        if (label.length > 0) extras.sourceLabel = label;
+        if (rawHref !== undefined) extras.href = rawHref;
+      }
       if (input.targetKind === "thread") {
         const muted = await resolveMutedThreadIdSet();
         if (muted.has(input.targetId)) {
@@ -692,6 +772,7 @@ export default async function plugin(bb: BbPluginApi) {
               createdAt: Date.now(),
               readAt: Date.now(),
               dismissedAt: Date.now(),
+              ...extras,
             },
             created: false,
           };
@@ -702,24 +783,32 @@ export default async function plugin(bb: BbPluginApi) {
         .get(input.id) as { id: string } | undefined;
       if (existing) {
         const row = db
-          .prepare(`SELECT * FROM notifications WHERE id = ?`)
+          .prepare(`${SELECT_NOTIFICATIONS} WHERE n.id = ?`)
           .get(input.id) as Record<string, unknown>;
         return { item: rowFromStmt(row), created: false };
       }
       const createdAt = Date.now();
-      db.prepare(
-        `INSERT INTO notifications
-          (id, source, title, body, target_kind, target_id, created_at, read_at, dismissed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
-      ).run(
-        input.id,
-        input.source,
-        input.title,
-        input.body,
-        input.targetKind,
-        input.targetId,
-        createdAt,
-      );
+      db.transaction(() => {
+        db.prepare(
+          `INSERT INTO notifications
+            (id, source, title, body, target_kind, target_id, created_at, read_at, dismissed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+        ).run(
+          input.id,
+          input.source,
+          input.title,
+          input.body,
+          input.targetKind,
+          input.targetId,
+          createdAt,
+        );
+        if (extras.sourceLabel !== undefined || extras.href !== undefined) {
+          db.prepare(
+            `INSERT INTO notification_external (notification_id, source_label, href)
+             VALUES (?, ?, ?)`,
+          ).run(input.id, extras.sourceLabel ?? null, extras.href ?? null);
+        }
+      })();
       const item: NotificationRow = {
         id: input.id,
         source: input.source,
@@ -730,6 +819,7 @@ export default async function plugin(bb: BbPluginApi) {
         createdAt,
         readAt: null,
         dismissedAt: null,
+        ...extras,
       };
       const muted = await resolveMutedThreadIdSet();
       bb.realtime.publish("notifications", {
@@ -832,6 +922,10 @@ export default async function plugin(bb: BbPluginApi) {
       const result = db
         .prepare(`DELETE FROM notifications WHERE dismissed_at IS NOT NULL`)
         .run();
+      db.prepare(
+        `DELETE FROM notification_external
+         WHERE notification_id NOT IN (SELECT id FROM notifications)`,
+      ).run();
       return { removed: result.changes };
     },
     async listAssignedToMe() {

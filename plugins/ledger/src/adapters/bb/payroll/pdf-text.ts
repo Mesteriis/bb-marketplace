@@ -222,7 +222,12 @@ let queue: Promise<unknown> = Promise.resolve();
 
 /** One PDF at a time: the next starts when the previous child has answered or been stopped. */
 export function pdfLines(bytes: Uint8Array, options: PdfTextOptions = {}): Promise<string[]> {
+  return pdfPages(bytes, options).then(pages => pages.flat());
+}
+
+/** The same lines page by page (a contract's reader needs to know where a page ends). */
+export function pdfPages(bytes: Uint8Array, options: PdfTextOptions = {}): Promise<string[][]> {
   const run = queue.then(() => extract(bytes, options));
   queue = run.catch(() => undefined);
-  return run.then(joinLines);
+  return run.then(pages => pages.map(page => joinLines([page])));
 }

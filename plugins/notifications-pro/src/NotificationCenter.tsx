@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { threadNeedsAttention } from "./attention";
 import { openTasksPluginTask } from "./assigned-tasks";
 import { closeThreadOsNotification } from "./desktop-alerts";
+import { openInternalHref } from "./external-toast";
+import { itemOpenRoute } from "./open-route";
 import {
   applyUnreadBadgeCount,
   useNotificationEngine,
@@ -30,12 +32,14 @@ function relativeTime(epochMs: number, now: number): string {
   return `${days}d ago`;
 }
 
-function sourceLabel(source: NotificationRow["source"]): string {
-  switch (source) {
+function sourceLabel(item: NotificationRow): string {
+  switch (item.source) {
     case "thread":
       return "Thread";
     case "assigned_task":
       return "Task";
+    case "external":
+      return item.sourceLabel ?? "Plugin";
   }
 }
 
@@ -131,12 +135,14 @@ export function NotificationCenter() {
     if (item.readAt == null) {
       await rpc.call("markRead", { id: item.id }).catch(() => undefined);
     }
-    if (item.targetKind === "thread") {
-      await clearThreadAttention(item.targetId);
-      navigate.toThread(item.targetId);
+    const route = itemOpenRoute(item);
+    if (route.kind === "task") {
+      openTasksPluginTask(route.taskKey);
       return;
     }
-    openTasksPluginTask(item.targetId);
+    if (route.clearAttention) await clearThreadAttention(item.targetId);
+    if (route.kind === "href") openInternalHref(route.href);
+    else navigate.toThread(route.threadId);
   };
 
   const markAllRead = async () => {
@@ -145,7 +151,7 @@ export function NotificationCenter() {
     // except muted-label threads (they never raised a center edge).
     const threadIds = new Set<string>();
     for (const item of items) {
-      if (item.targetKind === "thread" && item.readAt == null) {
+      if (item.targetKind === "thread" && item.source !== "external" && item.readAt == null) {
         if (!mutedThreadIds.has(item.targetId)) {
           threadIds.add(item.targetId);
         }
@@ -168,7 +174,7 @@ export function NotificationCenter() {
 
   const dismiss = async (item: NotificationRow) => {
     await rpc.call("dismiss", { id: item.id });
-    if (item.targetKind === "thread") {
+    if (item.targetKind === "thread" && item.source !== "external") {
       await clearThreadAttention(item.targetId);
     }
     await refresh();
@@ -271,7 +277,7 @@ export function NotificationCenter() {
                       {item.body}
                     </p>
                     <p className="mt-1 pl-3.5 text-xs text-muted-foreground">
-                      {sourceLabel(item.source)} ·{" "}
+                      {sourceLabel(item)} ·{" "}
                       {relativeTime(item.createdAt, now)}
                     </p>
                   </button>

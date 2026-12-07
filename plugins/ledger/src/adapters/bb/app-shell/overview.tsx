@@ -5,6 +5,8 @@ import { overviewSummary } from "../../../core/workspace/overview.ts";
 import type { RegistryRecord } from "../../../core/registry/model.ts";
 import { Overview, RadarCard, RecentEvents } from "../../../ui/overview/index.tsx";
 import { radarRpcSchemas } from "../../../core/radar/contract.ts";
+import { contractReviewRpcSchemas } from "../../../core/contract-review/contract.ts";
+import { ReviewsReady } from "../../../ui/contract-review/pending.tsx";
 import { monthSummary } from "../../../ui/work/time-format.ts";
 import { monthTitle } from "../../../ui/kit/dates.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -28,10 +30,22 @@ function useRadarSummary(call: LedgerScreenProps["call"], allowed = true): Radar
 }
 type RadarSummary = Parameters<typeof RadarCard>[0]["summary"];
 
+/** Ready contract assessments the owner has not opened (`contractReview.pending`, the registry right). */
+export function ConnectedReviews({ call, navigate, setContext, allowed }: Pick<LedgerScreenProps, "call" | "navigate" | "setContext"> & { allowed: boolean }) {
+  const data = useFinanceData(async () => allowed ? contractReviewRpcSchemas["contractReview.pending"].output.parse(await call("contractReview.pending", {})).items : []).data;
+  if (data.status !== "ready") return null;
+  return <ReviewsReady items={data.value} onOpen={item => {
+    setContext(current => ({ ...current, client: { id: item.clientId, label: item.clientName }, contract: { id: item.contractId, label: item.reference },
+      project: undefined, reviewTab: true }));
+    navigate("contracts");
+  }} />;
+}
+
 /** Without a chosen contract: the radar's summary and the last events of the whole workspace. */
-export function ConnectedEvents({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
+export function ConnectedEvents({ call, navigate, setContext, session }: Pick<LedgerScreenProps, "call" | "navigate"> & Partial<Pick<LedgerScreenProps, "setContext" | "session">>) {
   const radar = useRadarSummary(call);
   return <>
+    {setContext && session && <ConnectedReviews call={call} navigate={navigate} setContext={setContext} allowed={session.scopes.includes("registry")} />}
     {radar && <RadarCard summary={radar} onOpen={() => navigate("radar")} />}
     <RecentEvents events={useEvents(call)} onHistory={() => navigate("history")} />
   </>;
@@ -64,8 +78,10 @@ export function ConnectedOverview(props: OverviewProps) {
   const archive = props.session.scopes.includes("archive");
   const events = useEvents(props.call, archive);
   const radar = useRadarSummary(props.call, archive);
-  return <MonthOverview key={props.month} {...props} events={archive ? events : undefined}
-    radar={archive ? radar : undefined} />;
+  return <>
+    <ConnectedReviews call={props.call} navigate={props.navigate} setContext={props.setContext} allowed={props.session.scopes.includes("registry")} />
+    <MonthOverview key={props.month} {...props} events={archive ? events : undefined} radar={archive ? radar : undefined} />
+  </>;
 }
 
 function MonthOverview({ call, session, navigate, setContext, month, timeZone, clientId, contractId, subtitle, reporting, projects, accountId, events, radar }:

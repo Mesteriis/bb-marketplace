@@ -21,7 +21,7 @@ import { CloseWithCompensations } from "./compensations.tsx";
 import { MonthChecks, checkSection, type CheckId } from "./activity.tsx";
 import { ConnectedHistory } from "./history.tsx";
 import { ConnectedCashflow } from "./cashflow.tsx";
-import { ConnectedEvents, ConnectedOverview } from "./overview.tsx";
+import { ConnectedEvents, ConnectedOverview, ConnectedReviews } from "./overview.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
 import { Notice } from "../../../ui/kit/notice.tsx";
@@ -132,7 +132,8 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         ? <div className="ledger-overview">
           <EmptyState>{!context.client ? "Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца."
             : "Выберите договор в строке над разделом."}</EmptyState>
-          {session.scopes.includes("archive") && <ConnectedEvents call={call} navigate={navigate} />}
+          {session.scopes.includes("archive") ? <ConnectedEvents call={call} navigate={navigate} setContext={props.setContext} session={session} />
+            : <ConnectedReviews call={call} navigate={navigate} setContext={props.setContext} allowed />}
         </div>
         : !binding
           ? billingUnavailable()

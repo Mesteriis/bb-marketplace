@@ -155,6 +155,14 @@ export function showAssignedTaskNotification(
   });
 }
 
+/** Toast for a record from another plugin; `tag` collapses repeats of one id. */
+export function showExternalNotification(
+  options: { title: string; body: string; tag: string },
+  onOpen: () => void,
+): boolean {
+  return showOsNotification({ ...options, onOpen });
+}
+
 /**
  * Badge the host app icon with a count.
  * On installed PWAs (and bb's Electron macOS Dock) this uses Chromium/WebKit

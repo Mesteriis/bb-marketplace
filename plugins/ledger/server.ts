@@ -40,6 +40,8 @@ import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.t
 import { agentToolSelection } from "./src/adapters/bb/composition/agent-tools.ts";
 import { radarCalculations } from "./src/adapters/bb/radar/calculations.ts";
 import { openRadar } from "./src/adapters/bb/composition/radar.ts";
+import { openContractReview } from "./src/adapters/bb/composition/contract-review.ts";
+import type { RegistryRecord } from "./src/core/registry/model.ts";
 import { openFamilyStore } from "./src/adapters/bb/irpf/family.ts";
 import { openSettlements } from "./src/adapters/bb/composition/settlements.ts";
 import { clientBalances, type ClientBalance } from "./src/adapters/bb/settlements/receivables.ts";
@@ -95,8 +97,10 @@ export default function plugin(bb: BbPluginApi) {
   };
   const directory = join(bb.server.experimental_dataDir, "plugins", "makosh-ledger", "mactower-import");
   const importer = createImporter(db, directory);
+  // «Юридическая оценка договора» opens below: a signed file attached to a contract version queues its assessment.
+  let registryAdded: ((record: RegistryRecord) => void) | undefined;
   const { registry, available: registryAvailable, registryDb } =
-    registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"));
+    registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"), { added: record => registryAdded?.(record) });
   const accounting = accountingContext(registryDb, registry, actor);
   // New statement operations pass the owner's labelling rules right after the import (bound once personal opens below).
   let labelNew: (() => void) | undefined;
@@ -339,6 +343,12 @@ export default function plugin(bb: BbPluginApi) {
     payments: async () => (await subscriptions.full()).subscriptions.filter(row => row.period === "month" && row.currency === "EUR"
       && !row.hidden && row.state === "active").map(row => ({ id: row.id, title: row.title, expectedMinor: row.expectedMinor, currency: row.currency })),
   });
+  // «Юридическая оценка договора»: the strongest model assesses a contract file, an independent reviewer checks it; nothing
+  // is applied, nothing is sent to the counterparty.
+  if (registryAvailable) {
+    const review = openContractReview(bb, owner.scoped("registry"), { db, registry, actor, agentTools, authorize: resolveOwner("registry") });
+    registryAdded = review.added;
+  }
   archiveAdded = (record, actorId) => {
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
   };

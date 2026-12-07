@@ -31,9 +31,12 @@ import {
   closeThreadOsNotification,
   ensureNotificationPermission,
   showAssignedTaskNotification,
+  showExternalNotification,
   showThreadResponseNotification,
   syncAppBadge,
 } from "./desktop-alerts";
+import { externalToastFor, openInternalHref } from "./external-toast";
+import { itemOpenRoute } from "./open-route";
 import { threadIdIsMuted } from "./muted-labels";
 
 export type NotificationEngineState = {
@@ -305,6 +308,8 @@ export function useNotificationEngine(): NotificationEngineState {
     (settings.values?.osNotifications as boolean | undefined) ?? true;
   const badgeEnabled =
     (settings.values?.appBadge as boolean | undefined) ?? true;
+  const externalEnabled =
+    (settings.values?.sourceExternal as boolean | undefined) ?? true;
 
   useEffect(() => {
     const listener = (count: number) => {
@@ -379,6 +384,25 @@ export function useNotificationEngine(): NotificationEngineState {
       typeof payload.targetId === "string"
     ) {
       closeThreadOsNotification(payload.targetId);
+    }
+    // Records from other plugins: toast with the same switches as the rest.
+    // Not before the owner's switches are loaded; never asks for the OS
+    // permission itself (a foreign plugin must not trigger that prompt).
+    const toast = externalToastFor(event, {
+      osEnabled: osEnabled && settings.values != null,
+      sourceEnabled: externalEnabled,
+    });
+    if (toast) {
+      showExternalNotification(toast, () => {
+        const route = itemOpenRoute({
+          ...toast,
+          href: toast.href ?? undefined,
+        });
+        if (route.kind === "href") openInternalHref(route.href);
+        else if (route.kind === "thread") navigate.toThread(route.threadId);
+        else openTasksPluginTask(route.taskKey);
+        void rpc.call("markRead", { id: toast.id }).catch(() => undefined);
+      });
     }
     if (payload?.type === "mute-labels-changed") {
       void rpc

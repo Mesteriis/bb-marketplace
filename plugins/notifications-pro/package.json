@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-notifications-pro",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Desktop OS notifications, Dock badge, and an in-app notification center for BB threads and assigned tasks.",
   "engines": {
@@ -9,7 +9,7 @@
   },
   "bb": {
     "name": "Notifications Pro",
-    "description": "Desktop OS notifications, Dock badge, and an in-app notification center for thread attention and assigned tasks.",
+    "description": "Desktop OS notifications, Dock badge, and an in-app notification center for thread attention, assigned tasks and records from other plugins.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
@@ -19,7 +19,8 @@
   "scripts": {
     "build": "bb plugin build",
     "test": "vitest run --config vitest.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "^4.1.3",

@@ -20,6 +20,7 @@ import { filedPeriodsDdl } from "../spain-tax/filed-periods.ts";
 import { journalFieldsDdl } from "../registry/journal-privacy.ts";
 import { taxLinksDdl } from "../taxes/links.ts";
 import { radarTablesDdl } from "../radar/schema.ts";
+import { contractReviewTablesDdl } from "../contract-review/schema.ts";
 import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { settlementTablesDdl } from "../settlements/schema.ts";
 import { booksDdl } from "../books/store.ts";
@@ -106,6 +107,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${goalTablesDdl}
     ${familyTablesDdl}
     ${radarTablesDdl}
+    ${contractReviewTablesDdl}
     ${invoiceTablesDdl}
     ${settlementTablesDdl}
     ${booksDdl}

@@ -14,6 +14,7 @@ import { ConnectedContextBar, markRegistryChanged } from "./context-bar.tsx";
 import { LedgerWorkScreen, type LedgerWorkScreenProps } from "../work-screen/index.tsx";
 import type { LedgerAppShellProps, LedgerContext, LedgerScreenProps, WorkSection } from "./index.ts";
 import { Button } from "../../../ui/kit/button.tsx";
+import { contractReviewPort } from "./contract-review.ts";
 
 export type WorkspaceWorkOptions = Pick<LedgerWorkScreenProps,
   "targets" | "meetings" | "jiraUnavailable" | "runningTimer">;
@@ -135,6 +136,14 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     },
   }), [call, employmentCall]);
 
+  // «Юридическая оценка» in the contract card, with the registry right (signed files live in the registry).
+  const reviewPort = useMemo(() => contractReviewPort((method, input, signal) => employmentCall(method, input, signal ?? new AbortController().signal)),
+    [employmentCall]);
+  // A requested review tab lasts while the owner stays on «Договоры».
+  useEffect(() => {
+    if (section !== "contracts" && context.reviewTab) changeContext(current => current.reviewTab ? { ...current, reviewTab: undefined } : current);
+  }, [section, context.reviewTab, changeContext]);
+
   let screen;
   if (isWorkSection(section)) {
     const registry = session.scopes.includes("registry");
@@ -155,6 +164,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       accountChoices: canReadAccounts ? accountChoices : undefined,
       clientBalances: canReadAccounts ? clientBalances : undefined,
       invoiceSeries: canReadAccounts ? invoiceSeries : undefined,
+      contractReview: registry ? reviewPort : undefined,
+      reviewTab: context.reviewTab,
       contractId: context.contract?.id,
       timeTab: context.timeTab,
       clearTimeTab: () => setContext(current => current.timeTab ? { ...current, timeTab: undefined } : current),
