@@ -105,9 +105,13 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
         // project) is replaced by one in the personal project; the earlier one is left as it is, never archived.
         const personal = state.projectId ? await deps.agentProject().catch(() => null) : null;
         if (!personal || state.projectId === personal) return { threadId: current, created: false };
-        record("radar.mainThread.moved", { previous: current });
-        note("Основной чат радара открыт заново в личном проекте BB; прежний тред остался в проекте, где был открыт.");
-        return create(() => undefined, null);
+        // Said after BB has opened the new chat; a failure says its own reason (small slice 7, item 12).
+        const made = await create(note, null);
+        if (made.created) {
+          record("radar.mainThread.moved", { previous: current, threadId: made.threadId });
+          note("Основной чат радара открыт заново в личном проекте BB; прежний тред остался в проекте, где был открыт.");
+        }
+        return made;
       }
       return create(note, current);
     })().finally(() => { ensuring = null; });
