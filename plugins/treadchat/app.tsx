@@ -11,9 +11,18 @@ import { definePluginApp } from "@get-bb/plugin-sdk/app";
 import { FENCE_LANGUAGES, SlotFence } from "./ui/SlotFence";
 import { GalleryPanel } from "./ui/GalleryPanel";
 import { UiDirective } from "./ui/UiDirective";
+import { AskInteraction, ASK_RENDERER } from "./zone/ask-interaction";
+import { ZoneBanner } from "./zone/banner";
+import { ZONE_TAB, ZONE_TITLE } from "./zone/panel-tab";
+import { ZonePanel } from "./zone/panel";
 
 export default definePluginApp((app) => {
   app.slots.experimental_codeFenceRenderer({ id: "genui", languages: FENCE_LANGUAGES, component: SlotFence });
   app.slots.messageDirective({ id: "ui", component: UiDirective });
+  // Everything waiting for the owner, above the composer and in the side panel.
+  app.composer.customize({ id: "zone", scopes: ["thread"], banners: [{ id: "zone", component: ZoneBanner }] });
+  app.slots.experimental_tab({ ...ZONE_TAB, title: ZONE_TITLE, icon: "makosh-treadchat/plugin", layout: "flush", component: ZonePanel });
+  // A question the agent cannot go on without (ask_owner with wait: true) replaces the composer.
+  app.slots.pendingInteraction({ id: ASK_RENDERER, component: AskInteraction });
   app.slots.navPanel({ id: "gallery", title: "TreadChat Gallery", icon: "makosh-treadchat/plugin", path: "gallery", component: GalleryPanel });
 });

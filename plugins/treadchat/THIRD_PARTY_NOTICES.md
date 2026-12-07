@@ -21,6 +21,15 @@ Ported files:
 - `zone/store.ts` from `view/store.ts` (the `command` result fields are dropped; states `staged` and `withdrawn`, the answer transitions and per-view publish bookkeeping are added)
 - `zone/contract.ts` from `view/contract.ts` (methods renamed with the `zone_` prefix; `staged`/`unstaged`/`answered` calls are added)
 - `zone/service.ts`, `zone/rpc.ts` and `zone/cli.ts` from `server.ts` (the publish, state, hide and list commands, the RPC handlers and the action handlers; the `command` action, related-entry buttons, thread seeding and the changes expansion are not ported, the provider setting is renamed `zoneProviderId`)
+- `zone/banner.tsx` from `view/banner.tsx` (rows come from `zone/banner-logic.ts`; the view header, collapse per view and the "list" preview row are replaced by one "Waiting for you" list; a short question answers in its row)
+- `zone/banner-logic.ts` from the row ordering helpers and `firstLine` of `view/banner.tsx`
+- `zone/panel.tsx` from the `ViewTab` of `app.tsx` (the side panel; one `zone_*` RPC per button, thread seeding, related buttons and the new-thread dialog are not ported)
+- `zone/view-panel.tsx` from `view/view-panel.tsx` (the changes block and the `command` confirmation are removed; a question block is added)
+- `zone/list-panel.tsx` from `view/list-panel.tsx` (the `command` confirmation is removed)
+- `zone/review-panel.tsx` from `view/review-panel.tsx`
+- `zone/draft-editor.tsx` from `view/draft-editor.tsx`
+- `zone/evidence-block.tsx` from `view/evidence-block.tsx`
+- `components/ui/input.tsx` and `components/ui/coarse-pointer-sizing.ts` from `components/ui/` (the rest of Impromptu UI's `components/ui` has an equivalent in TreadChat or is not needed; `@danielbachhuber/bb-plugin-component-library` is not a dependency)
 - `zone/view.test.ts`, `zone/closing.test.ts`, `zone/evidence.test.ts` and `zone/thread-environment.test.ts` from the tests of the same names in `view/`
 
 ```

@@ -1,0 +1,167 @@
+// Ported from Impromptu UI (MIT, Daniel Bachhuber): plugins/impromptu-ui/view/banner.tsx
+// "Waiting for you": everything the agent put in the zone for this thread, in
+// a compact list right above the composer. Open items come first, newest view
+// first; answered and dismissed ones sink. A short question (one or two single
+// or multi fields) is answered in the row; anything longer opens in the side
+// panel. Dismiss is on every row. Answers are staged into the draft, never sent.
+import { useState } from "react";
+import { experimental_useAppPanel, useBbNavigate, useComposer, useRpc } from "@get-bb/plugin-sdk/app";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import { cn } from "@/lib/utils";
+import { AnswerQuestion } from "./answer-question";
+import { firstLine, isActive, zoneRows, type ZoneRow } from "./banner-logic";
+import type { rpcContract } from "./contract";
+import { setFocus } from "./focus";
+import { ZONE_TAB, ZONE_TITLE } from "./panel-tab";
+import { answersInPlace } from "./question-logic";
+import { threadElsewhere } from "./schema";
+import type { StoredView } from "./store";
+import { reportFailure, useZoneViews } from "./use-zone";
+import { TONE_CLASS } from "./view-panel";
+
+/** The marker at a row's start: where the item stands. */
+function marker(row: ZoneRow): { text: string; className: string; label: string } {
+  switch (row.state) {
+    case "done":
+      return { text: "✓", className: "text-success", label: "Answered" };
+    case "dismissed":
+      return { text: "–", className: "text-muted-foreground", label: "Dismissed" };
+    case "staged":
+      return { text: "●", className: "text-foreground", label: "Answer in draft" };
+    default:
+      return { text: "○", className: "text-muted-foreground", label: "Open" };
+  }
+}
+
+export function ZoneBanner() {
+  const composer = useComposer();
+  const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
+  const rpc = useRpc<typeof rpcContract>();
+  const panel = experimental_useAppPanel();
+  const navigate = useBbNavigate();
+  const { views, replace } = useZoneViews(threadId);
+  const [collapsed, setCollapsed] = useState(false);
+
+  // Rendering nothing lets the host's card hide itself.
+  if (threadId === null) return null;
+  const rows = zoneRows(views, threadId);
+  if (rows.length === 0) return null;
+  const waiting = rows.filter((row) => isActive(row.state)).length;
+
+  const openPanel = (row: ZoneRow) => {
+    setFocus(threadId, { viewId: row.view.id, itemId: row.item.id });
+    // The same params focus an open tab, which then shows the picked item.
+    panel.openTab({ tab: ZONE_TAB, params: { viewId: row.view.id }, title: ZONE_TITLE });
+  };
+  const dismiss = (row: ZoneRow, dismissed: boolean) => {
+    rpc.call("zone_dismiss", { viewId: row.view.id, itemId: row.item.id, dismissed }).then(replace, reportFailure);
+  };
+
+  return (
+    <section aria-label={ZONE_TITLE}>
+      <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
+        <span className="text-xs text-muted-foreground" aria-hidden>
+          {collapsed ? "▸" : "▾"}
+        </span>
+        <span className="text-sm font-medium text-foreground">{ZONE_TITLE}</span>
+        <span className="text-sm text-muted-foreground">· {waiting === 0 ? "nothing left" : `${waiting} open`}</span>
+      </button>
+      {collapsed ? null : (
+        <ul className="max-h-72 overflow-y-auto border-t border-border">
+          {rows.map((row) => (
+            <Row
+              key={`${row.view.id}:${row.item.id}`}
+              row={row}
+              threadId={threadId}
+              onOpen={() => openPanel(row)}
+              onGoToThread={(id) => navigate.toThread(id)}
+              onDismiss={(dismissed) => dismiss(row, dismissed)}
+              onUpdated={replace}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Row({
+  row,
+  threadId,
+  onOpen,
+  onGoToThread,
+  onDismiss,
+  onUpdated,
+}: {
+  row: ZoneRow;
+  threadId: string;
+  onOpen: () => void;
+  onGoToThread: (threadId: string) => void;
+  onDismiss: (dismissed: boolean) => void;
+  onUpdated: (stored: StoredView) => void;
+}) {
+  const { item, state, view } = row;
+  const mark = marker(row);
+  const elsewhere = threadElsewhere(item, threadId);
+  const inPlace = state !== "done" && state !== "dismissed" && answersInPlace(item);
+  const summary = firstLine(item.summary);
+  const result = view.items[item.id]?.result;
+  return (
+    <li data-item={`${view.id}:${item.id}`} className={cn("border-b border-border px-3 py-1.5 last:border-0", state === "dismissed" && "opacity-50")}>
+      <div className="flex items-center gap-2">
+        <span className={cn("w-3 shrink-0 text-center text-xs", mark.className)} role="img" aria-label={mark.label}>
+          {mark.text}
+        </span>
+        <div className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate text-sm text-foreground">{item.title}</span>
+            {item.badges.slice(0, 2).map((badge) => (
+              <span key={badge.label} className={cn("shrink-0 rounded border px-1 text-[10px]", TONE_CLASS[badge.tone])}>
+                {badge.label}
+              </span>
+            ))}
+          </span>
+          {inPlace || (summary === "" && state !== "done") ? null : (
+            <span className="block truncate text-xs text-muted-foreground">{state === "done" && result !== null && result !== undefined ? result.label : summary}</span>
+          )}
+        </div>
+        {elsewhere !== null ? (
+          <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs" onClick={() => onGoToThread(elsewhere)}>
+            Open thread
+          </Button>
+        ) : inPlace || state === "done" ? null : state === "dismissed" ? (
+          <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs" onClick={() => onDismiss(false)}>
+            Restore
+          </Button>
+        ) : (
+          <button
+            type="button"
+            aria-label={`Review ${item.title}`}
+            title="Open in the side panel"
+            onClick={onOpen}
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <Icon name="ChevronRight" className="size-4" aria-hidden />
+          </button>
+        )}
+        {isActive(state) ? (
+          <button
+            type="button"
+            aria-label={`Dismiss ${item.title}`}
+            title="Dismiss"
+            onClick={() => onDismiss(true)}
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <Icon name="Archive" className="size-4" aria-hidden />
+          </button>
+        ) : null}
+      </div>
+      {inPlace ? (
+        <div className="pb-1 pl-5 pt-1">
+          <AnswerQuestion threadId={threadId} stored={view} item={item} state={state} onUpdated={onUpdated} />
+        </div>
+      ) : null}
+    </li>
+  );
+}
