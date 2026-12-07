@@ -106,6 +106,7 @@
     "project/",
     "ui/",
     "web/",
+    "zone/",
     "instructions/",
     "*.ts",
     "*.tsx",
