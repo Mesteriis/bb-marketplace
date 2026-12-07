@@ -17,6 +17,9 @@ test("сегодня — день Мадрида: 30.12 23:30Z — это 31.12;
     "Срок не соблюдается: уведомить нужно было не позже 30.12.2026; ближайшая допустимая дата — 31.03.2027."] });
   // «Обзор» and push by Madrid's day: the last day 07.01.2027 is 7 days ahead of 31.12 (8 of 30.12 by UTC).
   await profile.packaged(terminate("2027-04-07"));
+  // The hidden threads' titles carry Madrid's day too (review 2).
+  assert.deepEqual(profile.spawned.slice(2).map(row => row.args.title),
+    ["Ledger · комплект по договору · составитель · 31.12.2026", "Ledger · комплект по договору · проверяющий · 31.12.2026"]);
   assert.deepEqual((await profile.call("contractActions.pending")).items.map((row: any) => [row.lastSendDay, row.daysLeft]), [["2027-01-07", 7]]);
   await profile.harness.behavior.runSchedule("contract-review");
   assert.deepEqual(profile.pushes.map(row => row.title), ["Ledger: последний день отправки уведомления через 7 дн."]);

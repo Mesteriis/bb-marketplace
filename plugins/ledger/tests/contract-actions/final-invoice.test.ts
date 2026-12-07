@@ -1,11 +1,12 @@
 // The final invoice's draft of a termination (review 1 of the actions, point 2): with the month closed a draft is made —
 // a uuid of its own, no number, not issued; a month not closed and a failure say Ledger's own phrase, never an exception.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { finalInvoiceDrafter, finalInvoiceId } from "../../src/adapters/bb/contract-actions/final-invoice.ts";
+import { finalInvoiceDrafter, finalInvoiceId, issuedFinalInvoice } from "../../src/adapters/bb/contract-actions/final-invoice.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { openInvoiceStore } from "../../src/adapters/bb/invoices/store.ts";
-import { closedMonth } from "../invoices/stand.ts";
+import { closedMonth, invoiceOfMonth } from "../invoices/stand.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 
 const actor = { kind: "owner", id: "owner" } as never;
@@ -34,4 +35,74 @@ test("закрытый месяц: черновик итогового счёт�
 test("сбой не из Ledger: в заметке комплекта — фраза Ledger, без сырого текста исключения", () => {
   const draft = finalInvoiceDrafter({ draftFromMonth() { throw new Error("ZodError: id Invalid UUID at path [\"id\"]"); } }, actor);
   assert.deepEqual(draft("deal", "2026-11-30"), { invoiceId: null, note: "Черновик итогового счёта за 11.2026 не создан: сделайте его в «Счетах»." });
+});
+
+test("счёт за месяц уже выставлен: заметка «уже выставлен: № …», ничего не создано, счета и серия не меняются (проверка 2)", { timeout: 60_000 }, async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.startEmptyYear(2026);
+  await closedMonth(stand);
+  const issued = await invoiceOfMonth(stand);
+  const db = stand.bb.storage.database() as unknown as ImportDatabase;
+  const invoices = openInvoiceStore(db, () => new Date().toISOString());
+  const before = (await stand.call("invoices.list", { contractId: "deal" })).map((row: any) => [row.id, row.state, row.reference ?? null]);
+  const draft = finalInvoiceDrafter(invoices, actor, issuedFinalInvoice(db, invoices));
+  assert.deepEqual(draft("deal", "2026-11-30"), { invoiceId: null,
+    note: `Итоговый счёт за 11.2026 уже выставлен: № ${issued.reference}. Ledger ничего не создал и не менял.` });
+  assert.equal(issued.reference, "DEAL/2026/1");
+  assert.deepEqual((await stand.call("invoices.list", { contractId: "deal" })).map((row: any) => [row.id, row.state, row.reference ?? null]), before);
+  assert.equal(before.length, 1);
+});
+
+test("черновик комплекта выставлен владельцем, комплект повторён: не «черновик создан», а «уже выставлен: № …»", { timeout: 60_000 }, async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.startEmptyYear(2026);
+  await closedMonth(stand);
+  const db = stand.bb.storage.database() as unknown as ImportDatabase;
+  const invoices = openInvoiceStore(db, () => new Date().toISOString());
+  const draft = finalInvoiceDrafter(invoices, actor, issuedFinalInvoice(db, invoices));
+  const made = draft("deal", "2026-11-30");
+  const id = made.invoiceId!.slice("manual:".length);
+  const { token } = await stand.call("invoices.previewIssue", { id });
+  const issued = await stand.call("invoices.issue", { id, confirmation: token });
+  assert.deepEqual([issued.state, issued.reference], ["issued", "DEAL/2026/1"]);
+  assert.deepEqual(draft("deal", "2026-11-30"), { invoiceId: null,
+    note: "Итоговый счёт за 11.2026 уже выставлен: № DEAL/2026/1. Ledger ничего не создал и не менял." });
+  assert.deepEqual((await stand.call("invoices.list", { contractId: "deal" })).map((row: any) => [row.state, row.reference ?? null]), [["issued", "DEAL/2026/1"]]);
+});
+
+/** Voids an issued invoice on the stand's day. */
+async function voided(stand: Awaited<ReturnType<typeof settlementStand>>, id: string) {
+  const input = { id: id.slice("manual:".length), on: "2026-12-21", reason: "Ошибка" };
+  return stand.call("invoices.void", { requestId: randomUUID(), ...input, confirmation: (await stand.call("invoices.previewVoid", input)).token });
+}
+
+test("черновик комплекта выставлен и аннулирован, комплект повторён: честная заметка, ничего не создано, аннулированный счёт не тронут (проверка 3)", { timeout: 60_000 }, async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.startEmptyYear(2026);
+  await closedMonth(stand);
+  const db = stand.bb.storage.database() as unknown as ImportDatabase;
+  const invoices = openInvoiceStore(db, () => new Date().toISOString());
+  const draft = finalInvoiceDrafter(invoices, actor, issuedFinalInvoice(db, invoices));
+  const id = draft("deal", "2026-11-30").invoiceId!;
+  const { token } = await stand.call("invoices.previewIssue", { id: id.slice("manual:".length) });
+  await stand.call("invoices.issue", { id: id.slice("manual:".length), confirmation: token });
+  await voided(stand, id);
+  const before = JSON.stringify(await stand.call("invoices.list", { contractId: "deal" }));
+  assert.deepEqual(draft("deal", "2026-11-30"), { invoiceId: null,
+    note: "Итоговый счёт за 11.2026 № DEAL/2026/1 аннулирован; новый черновик Ledger не создал — сделайте его в «Счетах»." });
+  assert.equal(JSON.stringify(await stand.call("invoices.list", { contractId: "deal" })), before);
+});
+
+test("за месяц аннулированный счёт и новый выставленный: заметка называет номер нового (отсев аннулированных)", { timeout: 60_000 }, async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.startEmptyYear(2026);
+  await closedMonth(stand);
+  const first = await invoiceOfMonth(stand);
+  await voided(stand, first.id);
+  const second = await invoiceOfMonth(stand);
+  assert.deepEqual([first.reference, second.reference, second.state], ["DEAL/2026/1", "DEAL/2026/2", "issued"]);
+  const db = stand.bb.storage.database() as unknown as ImportDatabase;
+  const invoices = openInvoiceStore(db, () => new Date().toISOString());
+  assert.deepEqual(finalInvoiceDrafter(invoices, actor, issuedFinalInvoice(db, invoices))("deal", "2026-11-30"), { invoiceId: null,
+    note: "Итоговый счёт за 11.2026 уже выставлен: № DEAL/2026/2. Ledger ничего не создал и не менял." });
 });

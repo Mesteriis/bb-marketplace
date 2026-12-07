@@ -9,7 +9,7 @@ import type { LedgerFacts } from "../../../core/contract-review/reconcile.ts";
 import type { Actor, RegistryRecord } from "../../../core/registry/model.ts";
 import { personalProject } from "../agent-run/personal.ts";
 import { spawnAgentThread } from "../agent-run/spawn.ts";
-import { finalInvoiceDrafter } from "../contract-actions/final-invoice.ts";
+import { finalInvoiceDrafter, issuedFinalInvoice } from "../contract-actions/final-invoice.ts";
 import { createActionOwner } from "../contract-actions/owner.ts";
 import { registerActionRpc } from "../contract-actions/rpc.ts";
 import { createActionRunner } from "../contract-actions/runner.ts";
@@ -139,7 +139,7 @@ export function openContractReview(bb: BbPluginApi, owner: BbPluginApi, deps: { 
   const invoices = openInvoiceStore(deps.db, () => new Date().toISOString());
   const actions = createActionRunner({ db: deps.db, store: actionStore, reviews: store, profile: contractId => store.profile(contractId) ?? contracts.defaultProfile(contractId),
     agentProject: host.agentProject, probe: host.probe, spawn: host.spawn, threadState: host.threadState, stop: host.stop, delay: host.delay, now: host.now,
-    finalInvoice: finalInvoiceDrafter(invoices, deps.actor) });
+    finalInvoice: finalInvoiceDrafter(invoices, deps.actor, issuedFinalInvoice(deps.db, invoices)) });
   registerActionTools(bb, actions, deps.agentTools);
   const actionOwner = createActionOwner({ store: actionStore, reviews: store, runner: actions, contracts, now: host.now,
     async push(message) {
