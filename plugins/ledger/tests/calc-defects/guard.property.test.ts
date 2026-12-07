@@ -6,6 +6,7 @@
 //   register the same; what changes is IRPF only (the tax target, model 100 and its deductions, and the budget and the
 //   forecast that set money aside for it) — and with a fee without IVA the target's income less expenses is the same.
 // Devengo (item 4) and closed years have their literal tests (accrual.test.ts, closed-year.test.ts). PROFILES (default 20).
+import { withoutVatSource } from "../support/vat-source.ts";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
@@ -91,6 +92,8 @@ test(`страж дефектов расчёта: ${profiles} профилей �
   // K2b (owner's decision of 08.12.2026): by cash the target and model 100 read the record books — the answer names its
   // source, the source rows name the books' documents. Only those are left out; every figure is compared as before.
   const strip = (method: string, answer: string) => {
+    // K2b, stage 2: 303 names its source the same way — those three fields only.
+    if (method.startsWith("spainTax.quarter")) return JSON.stringify(withoutVatSource(JSON.parse(answer)));
     if (method !== "cashflow.view" && method !== "irpf.annual") return answer;
     const view = JSON.parse(answer);
     const target = view.taxTarget ?? view;

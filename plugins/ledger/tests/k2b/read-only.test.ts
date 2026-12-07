@@ -28,6 +28,9 @@ test("K2b, проверка 1: чтения цели 130, модели 100, бю
   await stand.call("books.view", { book: "issued", year: 2026, quarter: null });
   await stand.call("books.check");
   await stand.call("books.reconcile");
+  // K2b, stage 2: 303 and its reconciliation read the books too.
+  await stand.call("spainTax.quarter", { year: 2026, quarter: 4 });
+  await stand.call("spainTax.reconcile", { year: 2026 });
   const after = snapshot(db);
   assert.equal(JSON.parse(after.ledger_registry_journal).find((row: { record_id: string }) => row.record_id === "old-1").after_body,
     JSON.stringify({ kind: "business", id: "old-1", name: "Старая запись 1" }));

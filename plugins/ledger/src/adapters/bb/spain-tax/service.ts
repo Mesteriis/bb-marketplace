@@ -37,6 +37,12 @@ import { excessNote, quarterEndLabel } from "../../../core/settlements/excess.ts
 import { openFiledPeriods } from "./filed-periods.ts";
 import { openTaxLinks } from "../taxes/links.ts";
 import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
+import type { BookLine } from "../../../core/books/model.ts";
+import type { BookContext } from "../books/sources.ts";
+import { vatOfBooks, type BookVat } from "../../../core/books/vat.ts";
+
+/** The record books' lines of a context's documents (K2b, stage 2): `buildBooks(readBookSources(…))`, bound by the composition. */
+export type VatBooks = (context: BookContext, today: string) => readonly BookLine[];
 
 export class SpainTaxError extends Error {
   readonly code: "not_found" | "invalid" | "conflict";
@@ -306,8 +312,19 @@ export function createSpainTax(deps: SpainTaxDeps) {
    * A quarter as 303 and 349 give it (review 3 of the K1 audit): a filed 303 as recorded, what its list does not hold or
    * what changed since listed apart; 349 from its own filing, or live while 349 is not filed.
    */
-  function quarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
-    const live = liveQuarterFrom(ctx, year, quarter);
+  function quarterFrom(ctx: Context, year: number, quarter: number, withBooks = true): VatQuarterView {
+    const own = sourced(quarterAsFiled(ctx, year, quarter, withBooks));
+    return own;
+  }
+  /** Where the quarter's amounts come from, said in the answer (K2b, stage 2). */
+  function sourced(view: VatQuarterView & { filed303?: boolean }): VatQuarterView {
+    const { filed303, ...rest } = view;
+    return filed303 ? { ...rest, source: "calculation", sourceReason: "filed", calculationRows: [], calculationParts: [] }
+      : { ...rest, source: rest.source ?? "calculation", sourceReason: rest.source === "books" ? null : "outside", calculationRows: rest.calculationRows ?? [],
+        calculationParts: rest.calculationParts ?? [] };
+  }
+  function quarterAsFiled(ctx: Context, year: number, quarter: number, withBooks: boolean): VatQuarterView & { filed303?: boolean } {
+    const live = liveQuarterFrom(ctx, year, quarter, withBooks);
     const of = (model: "303" | "349") => ctx.filings.find(row => row.model === model && row.year === year && row.quarter === quarter);
     const f303 = of("303");
     const f349 = of("349");
@@ -335,8 +352,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
       resultMinor: item.resultMinor, documents: item.documents.length })));
     const withAmendments = recorded.length ? { ...withForm, amendments: recorded } : withForm;
     const waiting = [f303, f349].flatMap(row => row?.provisional ? [row.model] : []);
-    return waiting.length ? { ...withAmendments, unconfirmed: waiting, issues: [...withAmendments.issues, ...waiting.map(model =>
-      `${model} за ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».`)] } : withAmendments;
+    const marked = f303 ? { ...withAmendments, filed303: true } : withAmendments;
+    return waiting.length ? { ...marked, unconfirmed: waiting, issues: [...withAmendments.issues, ...waiting.map(model =>
+      `${model} за ${["I", "II", "III", "IV"][quarter - 1]} квартал ${year}: в архиве AEAT есть декларация, подача не записана — подтвердите состав в «Подаче декларации».`)] } : marked;
   }
 
   /**
@@ -370,21 +388,39 @@ export function createSpainTax(deps: SpainTaxDeps) {
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom }).rows;
   }
 
-  function liveQuarterFrom(ctx: Context, year: number, quarter: number): VatQuarterView {
+  /**
+   * K2b, stage 2: the record books' IVA of a quarter its 303 is not filed for (no list, provisional or recorded) — the
+   * documents of the same context, the derivation that posts them; counted once per context. `null` — the calculation's
+   * own count (a filed quarter keeps its composition; the books not wired).
+   */
+  const booksByContext = new WeakMap<Context, ReadonlyMap<string, ReadonlyMap<string, BookVat>>>();
+  function booksFor(ctx: Context, year: number, quarter: number): ReadonlyMap<string, BookVat> | null {
+    if (!vatBooks || ctx.filings.some(row => row.model === "303" && row.year === year && row.quarter === quarter)) return null;
+    const periods = booksByContext.get(ctx) ?? vatOfBooks(vatBooks(bookContextOf(ctx), deps.today()));
+    booksByContext.set(ctx, periods);
+    return periods.get(`${year}:${quarter}`) ?? new Map();
+  }
+
+  function liveQuarterFrom(ctx: Context, year: number, quarter: number, withBooks = true): VatQuarterView {
+    const books = withBooks ? booksFor(ctx, year, quarter) : null;
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
-      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
+      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom, ...books ? { books } : {} });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
     // The client's money the register holds unallocated at the quarter's end, from the events by then (small slices 4 and 6):
     // one note — an advance or a refund, the accountant's question. Spanish clients only: no IVA question otherwise.
     const accrual = incomeCriterionOf(db, year) === "accrual";
     const excess = clientExcess(db, lastDay(`${year}-${months[1]}`)).filter(row => row.domestic)
       .map(row => excessNote({ ...row, accrual }, quarterEndLabel(year, quarter)));
+    const held = heldInto(ctx, year, quarter);
     const problems = [...ctx.problems, ...excess, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
-      ...heldInto(ctx, year, quarter).map(group => group.text)];
+      ...held.map(group => group.text)];
     const monthly = monthly349(ctx, year, quarter);
     const counted = ctx.by349.size ? { ...view, form349: form349Of(rows349(ctx, view, year, quarter)) } : view;
     const withProblems = problems.length ? { ...counted, complete: false, issues: [...counted.issues, ...problems] } : counted;
-    return monthly ? { ...withProblems, issues: [...withProblems.issues, monthly] } : withProblems;
+    const withMonthly = monthly ? { ...withProblems, issues: [...withProblems.issues, monthly] } : withProblems;
+    // K2b, stage 2: what of a quarter reading the books the calculation still counts on its own (named, not switched).
+    const parts = books ? [...ctx.by349.size ? ["form349_placement" as const] : [], ...monthly ? ["monthly349" as const] : [], ...held.length ? ["held" as const] : []] : [];
+    return { ...withMonthly, calculationParts: parts };
   }
 
   /**
@@ -579,6 +615,14 @@ export function createSpainTax(deps: SpainTaxDeps) {
   const inYear = (year: number) => (row: { date: string }) => row.date.startsWith(`${year}-`);
   // «IRPF» binds its deductions model once it opens: the reconciliation's 130 estimate then uses it as «Кешфлоу» does.
   let targetExtras: CashflowSourceDeps["targetExtras"];
+  // The books' derivation, bound by the composition (K2b, stage 2); absent — 303 is the calculation's own count.
+  let vatBooks: VatBooks | undefined;
+  /** The documents the record books count from (K2a, review 1) — never a sum of 303. */
+  function bookContextOf(ctx: Context) {
+    // Ledger invoices (`manual:…`) the books read from the invoices themselves.
+    return { lists: ctx.lists, documentSales: ctx.natural.filter(row => !row.sale.id.startsWith("manual:")).map(row => row.sale),
+      expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, activityFrom: ctx.activityFrom };
+  }
 
   return {
     /** What «IRPF» counts from: the purchases of the context, read once per data version and day. */
@@ -607,10 +651,15 @@ export function createSpainTax(deps: SpainTaxDeps) {
      * (one purchase, one document), the autónomo debits no invoice stands behind, the costs outside IVA, the owner's word.
      */
     async bookContext() {
-      const ctx = await current();
-      // Ledger invoices (`manual:…`) the books read from the invoices themselves.
-      return { lists: ctx.lists, documentSales: ctx.natural.filter(row => !row.sale.id.startsWith("manual:")).map(row => row.sale),
-        expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, activityFrom: ctx.activityFrom };
+      return bookContextOf(await current());
+    },
+    /** K2b, stage 2: the books' derivation (wired once «IRPF» opens its store) — 303 of an open quarter reads it. */
+    useVatBooks(read: VatBooks) {
+      vatBooks = read;
+    },
+    /** The quarter as the calculation counts it on its own, without the books: the transition's former selection. */
+    async formerQuarter(year: number, quarter: number) {
+      return quarterFrom(await current(), year, quarter, false);
     },
     /**
      * A filing of 303 or 349 before it is recorded (review 3 of the K1 audit): every document of the quarter as Ledger

@@ -2,7 +2,8 @@
 // criterion), now «старый расчёт = новый» through the RPC. The calculation reads the books by cash, so the reconciliation
 // has no difference at all (new = books, to the cent); the transition compares the books with the calculation's former
 // selection — empty in every history (old = new), the client's advance included: by cash it is income of the receipt's day
-// in both (spec, «Аванс клиента: норма»). Posting is idempotent and the guard green. Synthetic data.
+// in both (spec, «Аванс клиента: норма»). K2b, stage 2: 303 of a quarter without a filed 303 reads the books; the IVA
+// transition (the books against 303 without them) is empty too. Posting is idempotent and the guard green. Synthetic data.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { wideHistory } from "./wide-history.ts";
@@ -19,6 +20,15 @@ test("K2b, широкое свойство по кассе: 200 историй �
     assert.equal(reconcile.ok, true, `история ${round}: «Сходятся»`);
     assert.deepEqual(reconcile.transition, [], `история ${round}: прежний расчёт = новый`);
     totals.oldEqualsNew++;
+    // K2b, stage 2: a quarter without a filed 303 reads 303 from the books; the transition above holds its IVA too (the
+    // books against the calculation without them, 303 by document and 349 by operator) — empty.
+    for (const [year, quarter] of [[2026, 4], [2027, 1]]) {
+      const view = await history.call("spainTax.quarter", { year, quarter });
+      assert.ok(view.source === "books" ? view.sourceReason === null : view.sourceReason === "filed", `история ${round}: источник ${quarter} квартала ${year}`);
+      if (view.source !== "books") continue;
+      totals.vatQuarters = (totals.vatQuarters ?? 0) + 1;
+      totals.vatRows = (totals.vatRows ?? 0) + view.rows.length - view.calculationRows.length;
+    }
     if (history.advance !== 0n) totals.advance++;
     if (history.simple) totals.simple++;
     await history.call("books.post");
@@ -27,5 +37,6 @@ test("K2b, широкое свойство по кассе: 200 историй �
   });
   t.diagnostic(JSON.stringify(totals));
   assert.ok(totals.oldEqualsNew === 200 && totals.advance >= 20 && totals.simple >= 50 && totals.fee >= 20 && totals.suplido >= 30 && totals.retention >= 40
-    && totals.usd >= 40 && totals.asset >= 50 && totals.filed >= 50, JSON.stringify(totals));
+    && totals.usd >= 40 && totals.asset >= 50 && totals.filed >= 50
+    && totals.vatQuarters >= 200, JSON.stringify(totals));
 });

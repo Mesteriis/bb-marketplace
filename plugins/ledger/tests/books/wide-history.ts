@@ -27,7 +27,8 @@ export type WideHistory = {
   counts: Record<string, number>;
 };
 
-export async function wideHistory(t: TestContext, seed: number, criterion: "cash" | "accrual"): Promise<WideHistory> {
+/** `open303` (K2b, stage 2): no 303 of IV 2026 is filed or listed — the quarter stays open and reads the books. */
+export async function wideHistory(t: TestContext, seed: number, criterion: "cash" | "accrual", options: { open303?: boolean } = {}): Promise<WideHistory> {
   const next = generator(seed);
   const counts: Record<string, number> = {};
   const seen = (name: string) => { counts[name] = (counts[name] ?? 0) + 1; };
@@ -136,8 +137,9 @@ export async function wideHistory(t: TestContext, seed: number, criterion: "cash
   }
   if (next(2)) await call("books.post");
   await stand.travel("2027-01-20");
-  const provisional = next(4) === 0;
-  if (provisional) {
+  const provisional = !options.open303 && next(4) === 0;
+  if (options.open303) seen("open303");
+  else if (provisional) {
     seen("provisional");
     await call("taxArchive.add", { kind: "period", id: "p4", taxpayerId: "biz", year: 2026, code: "4T" });
     await call("taxArchive.add", { kind: "document", id: "d4", periodId: "p4", name: "303-4T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
@@ -158,7 +160,7 @@ export async function wideHistory(t: TestContext, seed: number, criterion: "cash
       await call("invoices.previewVoid", input).then(({ token }) => call("invoices.void", { requestId: randomUUID(), ...input, confirmation: token })).catch(() => null);
     } else await rectify(stand, picked.inv.id, "2027-01-28", "-" + String(1 + next(900))).catch(() => undefined);
   }
-  if (!provisional && next(2)) {
+  if (!options.open303 && !provisional && next(2)) {
     seen("late");
     const db = stand.bb.storage.database() as unknown as ImportDatabase;
     await call("registry.add", { kind: "contract", id: "arc", clientId: "client", reference: "C-arch", importedArchive: "arch" }).catch(() => undefined);

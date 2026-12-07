@@ -29,6 +29,8 @@ export type BooksDeps = {
   context(): Promise<BookContext>;
   /** 303 and 349 of a quarter as «Налоги Испании» shows them. */
   quarter(year: number, quarter: number): Promise<VatQuarterView>;
+  /** K2b, stage 2: the quarter as the calculation counts it without the books — the transition's former selection. */
+  formerQuarter?(year: number, quarter: number): Promise<VatQuarterView>;
   /** The year's IRPF collection the target of model 130 counts (income, costs with depreciation), to today. */
   yearTotals(year: number): Promise<TargetYear>;
   /** K2b, the transition: the year's IRPF as the calculation's own selection counted it before it read the books. */
@@ -135,6 +137,7 @@ export function createBooks(deps: BooksDeps) {
         amendments.set(`${filing.year}:${filing.quarter}`, (filing.amendments ?? []).map(item => ({ documents: new Set(item.documents), quotaMinor: item.quotaMinor })));
       }
       const outsideKeys = new Set(lines.filter(line => line.outside).map(line => line.document));
+      const calcsOf = (views: readonly { year: number; quarter: number; view: VatQuarterView }[]) => {
       const vat: VatCalc[] = views.map(({ year, quarter, view }) => ({ period: { year, quarter },
         // Documents in another currency without a rate are out of the Spanish books on both sides: listed, not compared.
         rows: view.rows.filter(row => row.form !== "349" && !row.late303 && row.treatment !== "foreign_currency" && !outsideKeys.has(`${row.kind}:${row.id}`))
@@ -145,7 +148,22 @@ export function createBooks(deps: BooksDeps) {
         apart: apart.get(`${year}:${quarter}`) ?? [], amendments: amendments.get(`${year}:${quarter}`) ?? [] }));
       const form349: Form349Calc[] = views.map(({ year, quarter, view }) => ({ period: { year, quarter }, rows: view.form349.rows,
         rectifications: view.form349.rectifications ?? [], complementary: view.form349.complementary ?? [] }));
-      const differences = [...reconcileVat(lines, vat), ...reconcile349(lines, form349)];
+      return { vat, form349 };
+      };
+      const own = calcsOf(views);
+      const differences = [...reconcileVat(lines, own.vat), ...reconcile349(lines, own.form349)];
+      // K2b, stage 2: a quarter without a filed 303 reads the books — compared with itself it agrees by construction. The
+      // independent count there is the calculation's own (the transition): its unexplained difference is the books'.
+      const vatTransition: Difference[] = [];
+      const read = views.filter(row => row.view.source === "books");
+      if (deps.formerQuarter && read.length) {
+        const where = new Set(read.map(row => `${row.year}:${row.quarter}`));
+        const at = (period: { year: number; quarter: number }) => where.has(`${period.year}:${period.quarter}`);
+        const former = calcsOf(await Promise.all(read.map(async row => ({ ...row, view: await deps.formerQuarter!(row.year, row.quarter) }))));
+        vatTransition.push(...reconcileVat(lines.filter(line => at(line.period)), former.vat),
+          ...reconcile349(lines.filter(line => line.vat?.form349 && at(line.vat.form349.period)), former.form349)
+            .map(row => ({ ...row, title: `${row.title} · прежний расчёт` })));
+      }
       // Every year from the first the books know (or the first quarter compared) to today's: a year where only the
       // calculation counts something is compared too.
       const bookYears = [...lines.flatMap(line => line.irpf ? [Number(line.irpf.date.slice(0, 4))] : []), ...running.map(row => row.period.year), Math.floor(first / 4)];
@@ -183,6 +201,7 @@ export function createBooks(deps: BooksDeps) {
       }
       // In an open quarter the target reads the books themselves: there the former selection is the only independent count
       // (K2b, check 2). Its difference is a difference of the books — listed with them, never «Сходятся».
+      transition.push(...vatTransition.filter(row => row.explained === null));
       differences.push(...transition);
       const outside = lines.filter(line => line.outside && line.foreign).map(line => ({ document: line.document, title: line.title, period: line.period,
         currency: line.foreign!.currency, minor: line.foreign!.minor }));

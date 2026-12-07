@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { withoutVatSource } from "../support/vat-source.ts";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
@@ -128,6 +129,9 @@ for (const seed of Object.keys(expected)) {
       if (call.startsWith("forecast.view")) assert.equal(withoutSecondQueue(withoutReceipts(actual[call])), withoutSecondQueue(withoutReceipts(answer)), call);
       else if (call.startsWith("cashflow.view")) assert.equal(withoutBooksSource(withoutSecondQueue(withoutFees(withoutReceivable(actual[call])))), withoutBooksSource(withoutSecondQueue(answer)), call);
       else if (call.startsWith("irpf.annual")) assert.equal(withoutBooksSource(withoutSecondQueue(annualWithoutFees(actual[call], actual["cashflow.view {}"]))), withoutBooksSource(withoutSecondQueue(answer)), call);
+      // K2b, stage 2: 303 names its source — those three fields only are left out.
+      else if (call.startsWith("spainTax.quarter")) assert.equal(JSON.stringify(withoutVatSource(JSON.parse(withoutSecondQueue(actual[call])))),
+        JSON.stringify(withoutVatSource(JSON.parse(withoutSecondQueue(answer)))), call);
       else assert.equal(withoutSecondQueue(actual[call]), withoutSecondQueue(answer), call);
     }
   });

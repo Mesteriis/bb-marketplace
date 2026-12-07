@@ -7,6 +7,7 @@ import { forecastTax, type VatEntry } from "../tax-forecast/index.ts";
 import { clientTreatment, type VatClient } from "./clients.ts";
 import { countryOfVatNumber } from "./places.ts";
 import type { VatBox, VatQuarterView, VatRow } from "./contract.ts";
+import type { BookVat } from "../books/vat.ts";
 import { form349Of } from "./form349.ts";
 import { invoiceHint, invoiceId, type InvoiceDecision, type InvoiceExpense, type InvoiceRegime, type KnownSupplier } from "./invoices.ts";
 import { outsideExpenseKinds } from "./scope.ts";
@@ -64,7 +65,27 @@ type Input = {
   residence?: readonly TaxResidence[];
   /** The start of the activity (alta): quarters before it carry nothing. */
   activityFrom?: string | null;
+  /**
+   * K2b, stage 2: the record books' IVA of this quarter's documents, by `${kind}:${id}`. Given — the quarter reads its
+   * amounts (regime, base, quota, deduction, boxes) from the books; rows the books do not count as the calculation does
+   * keep the calculation's and are named (`calculationRows`). Absent — the calculation's own count.
+   */
+  books?: ReadonlyMap<string, BookVat>;
 };
+
+/** Why a row keeps the calculation's amounts while the quarter reads the books (K2b, stage 2). */
+export type KeptReason = "hint" | "foreign_currency" | "apart";
+const keptReason = (row: VatRow): KeptReason | null => row.basis === "invoice_hint" ? "hint"
+  : row.treatment === "foreign_currency" ? "foreign_currency" : row.form === "349" || row.late303 ? "apart" : null;
+const treatments = new Set<string>(["domestic", "eu_b2b", "non_eu", "unknown_client", "eu_services", "isp", "es_vat", "eu_charged", "no_invoice",
+  "missing_vat", "unclassified"]);
+
+/** A row with the books' amounts of its document; a document the books do not hold counts nothing. */
+function fromBooks(row: VatRow, book: BookVat | undefined): VatRow {
+  if (!book) return { ...row, baseMinor: "0", outputMinor: "0", deductibleMinor: "0", boxes: [] };
+  return { ...row, treatment: treatments.has(book.treatment) ? book.treatment as VatRow["treatment"] : row.treatment, baseMinor: book.baseMinor,
+    outputMinor: book.quotaMinor, deductibleMinor: book.deductibleMinor, boxes: [...book.boxes] };
+}
 
 /** What the purchase rows read: invoices, debits and the owner's word on them. */
 type Purchases = Pick<Input, "expenses" | "debits" | "decisions" | "invoices">;
@@ -163,11 +184,14 @@ const reimbursedNote = "Возмещает клиент: IVA учтён как �
 
 const empty = { outputMinor: "0", deductibleMinor: "0", boxes: [] as string[], country: null, vatNumber: null, note: null, reference: null };
 
-/** EUR of a foreign amount at the owner's devengo rate, half a cent up. */
+/** EUR of a foreign amount at the owner's devengo rate, half a cent away from zero. */
 function inEuro(minor: string, rate: string) {
   const [whole, fraction = ""] = rate.split(".");
   const scale = 10n ** BigInt(fraction.length);
-  return ((BigInt(minor) * BigInt(whole + fraction) * 2n + scale) / (2n * scale)).toString();
+  // Half a cent away from zero (K2b, stage 2; dispatch-small-7 item 3): adding half and truncating rounded a negative amount
+  // up (−2 671,876 → −2 671,87); the nearest cent is −2 671,88, as the books count it.
+  const value = BigInt(minor) * BigInt(whole + fraction);
+  return ((value * 2n + (value < 0n ? -scale : scale)) / (2n * scale)).toString();
 }
 export const receivedNote = (day: string) => `Дата получения ${dayText(day)} отличается от даты счёта: по ст. 99.Tres–Cuatro LIVA вычет возможен с квартала получения и в последующих четырёх годах — Ledger этого пока не считает, ждёт бухгалтера.`;
 const fxNote = (fx: NonNullable<VatExpense["fx"]>) => `База в EUR по курсу ${fx.rate} на ${dayText(fx.on)} (${fx.source}; ст. 79.Once LIVA).`;
@@ -276,10 +300,16 @@ export function vatQuarter(input: Input): VatQuarterView {
   const residence = residenceFor(input.residence ?? [], year);
   const period = periodFor(year, quarter * 3, "quarterly");
   const inside = (date: string) => period.from <= date && date <= period.through;
-  const rows = [
+  const own = [
     ...input.sales.filter(row => inside(row.date)).map(saleRow),
     ...purchaseRows(input, inside),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const books = input.books;
+  const rows = books ? own.map(row => keptReason(row) ? row : fromBooks(row, books.get(`${row.kind}:${row.id}`))) : own;
+  const calculationRows = books ? own.flatMap(row => {
+    const reason = keptReason(row);
+    return reason ? [{ key: `${row.kind}:${row.id}`, reason }] : [];
+  }) : [];
   // A row placed for 349 only is not in 303, and the other way round. A sale its filed 303 did not hold is in no casilla.
   const vat303 = rows.filter(row => row.form !== "349" && !row.late303);
   const omitted = rows.filter(row => row.kind === "sale" && row.form !== "349" && row.late303);
@@ -388,6 +418,7 @@ export function vatQuarter(input: Input): VatQuarterView {
     carry: { inMinor: carry.inMinor.toString(), note: carry.note }, resultMinor: general === null ? null : (general - applied).toString(),
     complete: !unclassified && !hinted && !bySupplier && !missingVat && !unknownClients && !foreign && !stateless && carry.known && general !== null, unclassified, issues, assumptions: vatAssumptions,
     review: "needs_review", residence: { country: residence.country, source: residence.source },
+    source: books ? "books" as const : "calculation" as const, sourceReason: books ? null : "outside" as const, calculationRows,
     ...omitted.length ? { complementary: omitted.map(row => ({ kind: "sale" as const, id: row.id, date: row.late303!.date, title: row.title,
       reference: row.reference, year: row.late303!.year, quarter: row.late303!.quarter, baseMinor: row.baseMinor, vatMinor: row.outputMinor })) } : {},
   };
