@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-read-aloud-local",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "scripts": {
     "build": "bb plugin build",
     "test": "vitest run --reporter=verbose",
@@ -28,7 +28,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.4.47",
+    "@get-bb/plugin-sdk": "0.6.132",
     "@pierre/diffs": "^1.2.9",
     "@radix-ui/react-alert-dialog": "^1.1.19",
     "@radix-ui/react-context-menu": "^2.3.3",
