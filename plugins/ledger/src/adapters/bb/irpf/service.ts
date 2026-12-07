@@ -133,7 +133,7 @@ export function createIrpf(deps: IrpfDeps) {
   const filedPeriods = openFiledPeriods(db);
   /** The year's deductions; the quarters whose 130 is filed keep the rows they were filed with (what changed is listed apart). */
   async function deductionsOf(year: number, cash?: CashflowInput):
-    Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
+    Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null; liveView?: DeductionsView }> {
     // A closed year keeps the deductions it was closed with (later expenses, compensations and decisions do not reach it).
     const closedYear = frozenOf(year);
     if (closedYear?.deductions) {
@@ -146,7 +146,7 @@ export function createIrpf(deps: IrpfDeps) {
     const live = await liveDeductionsOf(year, cash);
     const filed = filedPeriods.all("130").filter(row => row.year === year)
       .map(row => ({ quarter: row.quarter, rows: row.value as DeductionsView["rows"], reason: row.reason, at: row.at }));
-    return { ...live, view: applyFiledDeductions(live.view, filed) };
+    return { ...live, view: applyFiledDeductions(live.view, filed), liveView: live.view };
   }
 
   async function liveDeductionsOf(year: number, cash?: CashflowInput):
@@ -223,10 +223,13 @@ export function createIrpf(deps: IrpfDeps) {
   async function countExtras(cash: CashflowInput): Promise<Extras> {
     const year = Number(cash.today.slice(0, 4));
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
+    // K2b, check 2: the live rows (before a filed 130 or a closing froze them) — what the books' lines are checked against.
+    const liveViews = await Promise.all(views.map(async (item, at) => item.liveView ? item.liveView
+      : (await liveDeductionsOf(year - 1 + at, cash)).view));
     const titles = views[1].titles;
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
-      views[1].activityFrom, rules()),
+      views[1].activityFrom, rules(), liveViews),
       advanceRates: rates, incomeRecognition: await recognitionOf(cash), books: await booksOf(cash.today),
       // Model 130 casillas 06 and 13 as the owner entered them.
       advanceFacts: new Map(store.years.all().map(row => [row.year, {

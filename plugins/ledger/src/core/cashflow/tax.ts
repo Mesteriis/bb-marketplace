@@ -108,6 +108,10 @@ export type TaxDeductions = {
   rows: readonly { date: string; minor: string; account: string; accountTitle: string; id: string; description: string;
     reason: "expense" | "subscription" | "business" | "asset" }[];
   depreciationThrough(date: string): { minor: bigint; rows: readonly { id: string; title: string; minor: bigint }[] };
+  /** K2b, check 2: the calculation's live rows — before a filed 130 froze its quarter — keyed by the books' document; a
+   *  book line of a filed quarter or of an unconfirmed purchase is checked against them. `hintVatMinor` — the IVA 303
+   *  deducts by the hint (an unconfirmed regime). */
+  live?: readonly { document: string; date: string; minor: string; title: string; hintVatMinor: string | null }[];
   /** What makes the year's deductions incomplete (a conflict of escaso valor versions): shown with the target. */
   issuesFor?(year: number): readonly string[];
 };
@@ -228,42 +232,72 @@ export function yearTaxTarget(input: TargetInput): TaxTarget {
 export type HeldRow = { reason: "filed130"; year: number; quarter: number; deltaMinor: string } | { reason: "unconfirmed"; deltaMinor: string };
 
 export function yearTotals(input: TargetInput, year: number) {
-  const { target, held } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
-  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor, held };
+  const { target, held, mismatches } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
+  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor, held, mismatches };
 }
 
-/** The cost rows the calculation keeps apart from the books between two days: per filed 130 quarter, the books' costs
- *  (bank fees aside: never frozen) minus the model's frozen rows; for an unconfirmed IVA regime, the books' row minus the
- *  calculation's. */
-function heldCosts(books: BooksIrpf, rows: readonly { id: string; date: string; minor: string }[], from: string, until: string): HeldRow[] {
+/** A book line of a filed 130 quarter or of an unconfirmed purchase that differs from the calculation's live row of its
+ *  document (K2b, check 2): a defect of the book or of the calculation, named — never explained. */
+export type CostMismatch = { document: string; title: string; bookMinor: string; calcMinor: string };
+
+/**
+ * What the calculation keeps apart from the books between two days, from the CALCULATION alone (K2b, check 2): per filed
+ * 130 quarter, its live rows minus the rows it was filed with; for an unconfirmed IVA regime, the IVA 303 deducts by the
+ * hint. Each book line of such a quarter or purchase is checked against the live row of its document (plus that IVA):
+ * where they differ, a mismatch.
+ */
+function heldCosts(books: BooksIrpf, model: TaxDeductions, from: string, until: string): { held: HeldRow[]; mismatches: CostMismatch[] } {
   const quarterKey = (date: string) => `${date.slice(0, 4)}:${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1}`;
+  const inRange = (date: string) => date >= from && date <= until;
   const frozen = new Map<string, bigint>();
   const shift = (date: string, minor: bigint) => frozen.set(quarterKey(date), (frozen.get(quarterKey(date)) ?? 0n) + minor);
-  const inRange = (date: string) => date >= from && date <= until;
-  for (const row of rows) if (inRange(row.date) && books.frozen(row.date)) shift(row.date, -BigInt(row.minor));
-  const byId = new Map(rows.map(row => [row.id, row]));
-  let unconfirmed = 0n;
-  for (const row of books.expenses) {
+  const live = new Map<string, { date: string; minor: bigint; title: string; hintVat: bigint }>();
+  for (const row of model.live ?? []) {
     if (!inRange(row.date)) continue;
-    if (row.reason !== "bank_fee" && books.frozen(row.date)) shift(row.date, BigInt(row.minor));
-    else if (row.unconfirmed) {
-      const calculated = byId.get(row.id.replace(/^purchase:/u, ""));
-      if (calculated) unconfirmed += BigInt(row.minor) - BigInt(calculated.minor);
-    }
+    const own = live.get(row.document) ?? { date: row.date, minor: 0n, title: row.title, hintVat: 0n };
+    own.minor += BigInt(row.minor);
+    own.hintVat += BigInt(row.hintVatMinor ?? "0");
+    live.set(row.document, own);
+  }
+  for (const row of model.rows) if (inRange(row.date) && books.frozen(row.date)) shift(row.date, -BigInt(row.minor));
+  for (const row of live.values()) if (books.frozen(row.date)) shift(row.date, row.minor);
+  // The book's lines that the target does not take as they are, summed per document.
+  const book = new Map<string, { title: string; minor: bigint; unconfirmed: boolean; filed: boolean }>();
+  for (const row of books.expenses) {
+    if (!inRange(row.date) || row.reason === "bank_fee") continue;
+    const filed = books.frozen(row.date);
+    if (!filed && !row.unconfirmed) continue;
+    const own = book.get(row.id) ?? { title: row.description, minor: 0n, unconfirmed: false, filed: false };
+    own.minor += BigInt(row.minor);
+    own.unconfirmed ||= Boolean(row.unconfirmed);
+    own.filed ||= filed;
+    book.set(row.id, own);
+  }
+  let unconfirmed = 0n;
+  const mismatches: CostMismatch[] = [];
+  for (const [document, row] of book) {
+    const calc = live.get(document);
+    const vat = row.unconfirmed ? calc?.hintVat ?? 0n : 0n;
+    unconfirmed += vat;
+    const expected = (calc?.minor ?? 0n) + vat;
+    if (row.minor !== expected) mismatches.push({ document, title: calc?.title ?? row.title, bookMinor: row.minor.toString(), calcMinor: expected.toString() });
+  }
+  for (const [document, row] of live) if (books.frozen(row.date) && !book.has(document) && row.minor !== 0n) {
+    mismatches.push({ document, title: row.title, bookMinor: "0", calcMinor: row.minor.toString() });
   }
   const held: HeldRow[] = [...frozen].filter(([, delta]) => delta !== 0n).sort(([a], [b]) => a.localeCompare(b)).map(([key, delta]) => {
     const [year, quarter] = key.split(":").map(Number);
     return { reason: "filed130" as const, year, quarter, deltaMinor: delta.toString() };
   });
   if (unconfirmed !== 0n) held.push({ reason: "unconfirmed", deltaMinor: unconfirmed.toString() });
-  return held;
+  return { held, mismatches: mismatches.sort((a, b) => a.document.localeCompare(b.document)) };
 }
 
 function computeYear(input: TargetInput, year: number): TaxTarget {
   return countYear(input, year).target;
 }
 
-function countYear(input: TargetInput, year: number): { target: TaxTarget; held: HeldRow[] } {
+function countYear(input: TargetInput, year: number): { target: TaxTarget; held: HeldRow[]; mismatches: CostMismatch[] } {
   const { today, regime } = input;
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -284,7 +318,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const reading = input.books && criterion !== "accrual" ? input.books : null;
   const books = reading?.covers(year) ? reading : null;
   // A closed year counts by the calculation whole; it holds the same rows apart from the books (named, check 1).
-  const held = reading && model ? heldCosts(reading, model.rows, from, until) : [];
+  const { held, mismatches } = reading && model ? heldCosts(reading, model, from, until) : { held: [], mismatches: [] };
   if (model) for (const row of model.rows) if (row.date >= from && row.date <= until && (!books || books.frozen(row.date))) expenses.push({ ...row });
   if (books) {
     for (const row of books.income) if (row.date >= from && row.date <= until) income.push({ ...row });
@@ -545,7 +579,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const next = quarters.find(row => row.state === "due") ?? quarters.find(row => row.state === "accruing")
     ?? quarters.find(row => row.state === "upcoming");
   const nextFull = next && quarterOf(year, next.quarter);
-  return { held, target: {
+  return { held, mismatches, target: {
     review: "needs_review", year, status, source: books ? "books" as const : "calculation" as const,
     sourceReason: books ? null : criterion === "accrual" ? "accrual" as const : reading ? "closed" as const : "outside" as const,
     regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },

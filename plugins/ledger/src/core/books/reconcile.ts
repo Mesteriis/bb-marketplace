@@ -161,9 +161,23 @@ const heldText = (held: HeldCosts) => held.map(row => row.reason === "filed130"
   ? `поданная 130 за ${romanQuarter[row.quarter - 1]} квартал ${row.year}: расходы — состав подачи, книга больше на ${euro(row.deltaMinor)}`
   : `режим IVA покупки не подтверждён: расход — по подсказке расчёта (303 вычитает IVA по ней), книга больше на ${euro(row.deltaMinor)}`).join("; ");
 
+/** A book line that differs from the calculation's live row of its document (K2b, check 2): never explained. */
+export type CostMismatches = readonly { document: string; title: string; bookMinor: string; calcMinor: string }[];
+
+const mismatchTitle = (row: CostMismatches[number], source: string) => {
+  const delta = BigInt(row.bookMinor) - BigInt(row.calcMinor);
+  return `расход документа «${row.title}» (${source}): книга ${delta > 0n ? "больше" : "меньше"} на ${euro((delta < 0n ? -delta : delta).toString())}`;
+};
+
+/**
+ * `held` — what the calculation keeps apart from the books, counted from the calculation alone; `mismatches` — book lines of
+ * those quarters and purchases that differ from the calculation's live row of their document. The costs' difference is
+ * explained only when it is exactly `held` and no line differs; otherwise it is red, the explained part and each differing
+ * document are listed apart (K2b, check 2).
+ */
 export function reconcileIrpf(book: { incomeMinor: string; expensesMinor: string }, calc: { incomeMinor: string; expensesMinor: string },
   year: number, source: string, closed: { on: string; live: { incomeMinor: string; expensesMinor: string } } | null = null,
-  held: HeldCosts = []): Difference[] {
+  held: HeldCosts = [], mismatches: CostMismatches = []): Difference[] {
   const result: Difference[] = [];
   const heldMinor = held.reduce((sum, row) => sum + BigInt(row.deltaMinor), 0n);
   for (const [title, field] of [["доход", "incomeMinor"], ["расходы и амортизация", "expensesMinor"]] as const) {
@@ -171,13 +185,19 @@ export function reconcileIrpf(book: { incomeMinor: string; expensesMinor: string
     // Only the whole difference is explained — by what changed after the closing and by the rows the calculation keeps
     // apart from the books; a remainder stays unexplained.
     const live = closed ? closed.live[field] : calc[field];
-    const keeps = field === "expensesMinor" && held.length > 0 && BigInt(book[field]) - BigInt(live) === heldMinor;
+    const costs = field === "expensesMinor";
+    const keeps = costs && held.length > 0 && !mismatches.length && BigInt(book[field]) - BigInt(live) === heldMinor;
     const exact = BigInt(book[field]) === BigInt(live) || keeps;
     const closing = closed && live !== calc[field]
       ? `год закрыт ${closed.on.split("-").reverse().join(".")}: модель 100 держит цифры закрытия, после закрытия изменилось на ${euro((BigInt(live) - BigInt(calc[field])).toString())}`
       : null;
     const explained = !exact ? null : [closing, keeps ? heldText(held) : null].filter(Boolean).join("; ") || null;
     result.push({ area: "IRPF", period: String(year), document: null, title: `${title} (${source})`, book: euro(book[field]), calc: euro(calc[field]), explained });
+    if (!costs || explained !== null) continue;
+    if (held.length) result.push({ area: "IRPF", period: String(year), document: null, title: `расходы: объяснённая часть (${source})`, book: euro(heldMinor.toString()),
+      calc: euro("0"), explained: heldText(held) });
+    for (const row of mismatches) result.push({ area: "IRPF", period: String(year), document: row.document, title: mismatchTitle(row, source),
+      book: euro(row.bookMinor), calc: euro(row.calcMinor), explained: null });
   }
   return result;
 }
@@ -196,9 +216,9 @@ export const ACCRUAL_INCOME_HIDDEN = "Доход IRPF при начислени�
  * each year as `reconcileIrpf`.
  */
 export function reconcileIrpfYears(rows: readonly { year: number; book: { incomeMinor: string; expensesMinor: string }; calc: { incomeMinor: string; expensesMinor: string };
-  closed?: Parameters<typeof reconcileIrpf>[4]; held?: HeldCosts }[], source: string, criteria: ReadonlyMap<number, "accrual" | "cash">) {
+  closed?: Parameters<typeof reconcileIrpf>[4]; held?: HeldCosts; mismatches?: CostMismatches }[], source: string, criteria: ReadonlyMap<number, "accrual" | "cash">) {
   const accrual = (year: number) => criteria.get(year) === "accrual";
-  return { differences: rows.filter(row => !accrual(row.year)).flatMap(row => reconcileIrpf(row.book, row.calc, row.year, source, row.closed ?? null, row.held ?? [])),
+  return { differences: rows.filter(row => !accrual(row.year)).flatMap(row => reconcileIrpf(row.book, row.calc, row.year, source, row.closed ?? null, row.held ?? [], row.mismatches ?? [])),
     accrualYears: rows.filter(row => accrual(row.year)).map(row => row.year) };
 }
 

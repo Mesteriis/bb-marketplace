@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { ACCRUAL_INCOME_HIDDEN, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Difference, type HeldCosts, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { ACCRUAL_INCOME_HIDDEN, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type CostMismatches, type Difference, type HeldCosts, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -20,7 +20,7 @@ import { booksWorkbook, type Taxpayer } from "./workbook.ts";
 
 type YearFigures = { incomeMinor: string; expensesMinor: string };
 /** The target's year with the cost rows it keeps from the calculation on purpose (filed 130, unconfirmed regime). */
-type TargetYear = YearFigures & { held?: HeldCosts };
+type TargetYear = YearFigures & { held?: HeldCosts; mismatches?: CostMismatches };
 export type BooksDeps = {
   db: ImportDatabase; today(): string;
   /** The «IRPF» store opened at the start (assets, rules, criteria): read, never opened again. */
@@ -159,12 +159,12 @@ export function createBooks(deps: BooksDeps) {
       for (const year of years) {
         const book = irpfOfYear(lines, year, estimates, today);
         const live = await deps.yearTotals(year);
-        collected.push({ year, book, calc: live, held: live.held ?? [] });
+        collected.push({ year, book, calc: live, held: live.held ?? [], mismatches: live.mismatches ?? [] });
         const annual = await deps.annual(year);
         // Model 100 is compared only for a year it counts (in January it may still count the last one).
         // Model 100 keeps the same rows as the target (one count): the same explanation, closed or not.
         if (annual.comparable) annuals.push({ year, book, calc: annual, closed: annual.closedOn ? { on: annual.closedOn, live } : null,
-          held: live.held ?? [] });
+          held: live.held ?? [], mismatches: live.mismatches ?? [] });
       }
       const accrualYears: number[] = [];
       for (const [rows, source] of [[collected, "сбор года модели 130"], [annuals, "модель 100"]] as const) {
@@ -174,12 +174,16 @@ export function createBooks(deps: BooksDeps) {
       }
       // K2b: the calculation reads the books by cash; above they differ only by the cost rows it keeps on purpose (a filed 130
       // quarter, an unconfirmed IVA regime), named as explained. The transition compares the books with the calculation's
-      // former selection — «старый = новый»: only an unexplained difference is listed.
+      // former selection — «старый = новый»: only an unexplained difference is listed, and it is a difference of the books too.
       const transition: Difference[] = [];
       if (deps.formerYearTotals) {
-        const former = await Promise.all(collected.map(async row => ({ ...row, calc: await deps.formerYearTotals!(row.year) })));
+        // A differing document is already listed with the target: not again for the former selection.
+        const former = await Promise.all(collected.map(async row => ({ ...row, mismatches: [], calc: await deps.formerYearTotals!(row.year) })));
         transition.push(...reconcileIrpfYears(former, "прежний расчёт 130", criteria).differences.filter(row => row.explained === null));
       }
+      // In an open quarter the target reads the books themselves: there the former selection is the only independent count
+      // (K2b, check 2). Its difference is a difference of the books — listed with them, never «Сходятся».
+      differences.push(...transition);
       const outside = lines.filter(line => line.outside && line.foreign).map(line => ({ document: line.document, title: line.title, period: line.period,
         currency: line.foreign!.currency, minor: line.foreign!.minor }));
       const verdict = booksVerdict({ guardOk: guard.ok, differences, accrualYears });

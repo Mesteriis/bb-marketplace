@@ -23,7 +23,9 @@ test("K2b, проверка 1: поданная 130 за IV квартал 2026 
 
 test("K2b, проверка 1: разница 50,00 при удержанных 42,00 — необъяснённая, сверка красная; доход удержанием не объясняется", () => {
   const costs = reconcileIrpf(book, { incomeMinor: "640000", expensesMinor: "33910" }, 2026, "модель 100", null, held);
-  assert.deepEqual(costs.map(row => [row.book, row.calc, row.explained]), [["389,10 €", "339,10 €", null]]);
+  // Red: the costs' difference is not exactly the held part; the explained part (42,00, from the calculation) is listed apart.
+  assert.deepEqual(costs.map(row => [row.book, row.calc, row.explained]), [["389,10 €", "339,10 €", null],
+    ["42,00 €", "0,00 €", "режим IVA покупки не подтверждён: расход — по подсказке расчёта (303 вычитает IVA по ней), книга больше на 42,00 €"]]);
   assert.equal(booksVerdict({ guardOk: true, differences: costs, accrualYears: [] }).ok, false);
   const income = reconcileIrpf({ incomeMinor: "644200", expensesMinor: "34710" }, { incomeMinor: "640000", expensesMinor: "34710" }, 2026, "модель 100", null, held);
   assert.deepEqual(income.map(row => [row.title, row.explained]), [["доход (модель 100)", null]]);
