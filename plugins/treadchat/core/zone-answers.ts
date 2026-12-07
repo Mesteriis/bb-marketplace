@@ -29,3 +29,57 @@ export function zoneAnswerLines(
   }
   return lines.length === 0 ? "" : [title, ...lines].join("\n");
 }
+
+const ZONE_BLOCK = /^zone:(\d+):(.+)$/s;
+
+/** The answer sheet's block for one zone item. */
+export function zoneBlockId(viewId: number, itemId: string): string {
+  return `zone:${viewId}:${itemId}`;
+}
+
+/** The view and item a zone block names; null for any other block. */
+export function parseZoneBlock(block: string): { viewId: number; itemId: string } | null {
+  const match = ZONE_BLOCK.exec(block);
+  return match === null ? null : { viewId: Number(match[1]), itemId: match[2] };
+}
+
+/**
+ * The zone entries whose answer the owner took out of the draft: none of the
+ * entry's lines is a line of `draft` any more. One edited line leaves the
+ * entry (its title or another line still reads); entries that are not the
+ * zone's are never named.
+ */
+export function vanishedBlocks(entries: readonly { readonly block: string; readonly text: string }[], draft: string): string[] {
+  const present = new Set(draft.split("\n").map((line) => line.trim()));
+  return entries
+    .filter((entry) => parseZoneBlock(entry.block) !== null)
+    .filter((entry) => !entry.text.split("\n").some((line) => line.trim() !== "" && present.has(line.trim())))
+    .map((entry) => entry.block);
+}
+
+/**
+ * Where `text` stands in `draft` as whole lines, widened to the line break
+ * that set it apart (the ones after it, or before it when it ends the draft):
+ * the range to cut to remove it. Null when `text` is not there.
+ */
+export function removalRange(draft: string, text: string): { from: number; to: number } | null {
+  if (text === "") return null;
+  for (let from = draft.indexOf(text); from !== -1; from = draft.indexOf(text, from + 1)) {
+    let to = from + text.length;
+    if ((from > 0 && draft[from - 1] !== "\n") || (to < draft.length && draft[to] !== "\n")) continue;
+    if (to === draft.length) {
+      while (from > 0 && to - from - text.length < 2 && draft[from - 1] === "\n") from--;
+    } else {
+      const start = to;
+      while (to < draft.length && to - start < 2 && draft[to] === "\n") to++;
+    }
+    return { from, to };
+  }
+  return null;
+}
+
+/** `draft` without `text` (see `removalRange`); null when `text` is not there. */
+export function removeText(draft: string, text: string): string | null {
+  const range = removalRange(draft, text);
+  return range === null ? null : `${draft.slice(0, range.from)}${draft.slice(range.to)}`;
+}

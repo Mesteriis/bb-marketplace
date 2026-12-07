@@ -134,6 +134,7 @@ const bump = () => {
   for (const listener of [...versionListeners]) listener();
 };
 
+const submitted = new Set<() => void>();
 let draft: ComposerDraftSnapshot = { text: "", mentions: [], attachments: [] };
 const composer = {
   scope: { kind: "thread", threadId: THREAD },
@@ -150,7 +151,10 @@ const composer = {
     draft = { text: result.text, mentions: [...result.mentions], attachments: draft.attachments };
     bump();
   },
-  onSubmitted: () => () => undefined,
+  onSubmitted: (listener: () => void) => {
+    submitted.add(listener);
+    return () => submitted.delete(listener);
+  },
   isSubmitting: false,
   focus: () => undefined,
   submit: async () => undefined,
@@ -206,6 +210,10 @@ export const harness = {
         stored.items = rest;
         return structuredClone(stored);
       }
+      case "zone_answered": {
+        for (const { viewId, itemId } of input.items) setState(viewId, itemId, "done", "Answered");
+        return { views: structuredClone(views.filter((view) => input.items.some((ref: { viewId: number }) => ref.viewId === view.id))) };
+      }
       case "zone_dismiss":
         return setState(input.viewId, input.itemId, input.dismissed ? "dismissed" : "open", "Dismissed");
       case "zone_action": {
@@ -219,5 +227,21 @@ export const harness = {
       default:
         throw new Error(`harness: no rpc ${method}`);
     }
+  },
+};
+
+// For the screenshot script: the owner sends the draft, the agent withdraws an item.
+(window as unknown as { __zone: object }).__zone = {
+  send() {
+    draft = { text: "", mentions: [], attachments: draft.attachments };
+    bump();
+    for (const listener of [...submitted]) listener();
+  },
+  withdraw(viewId: number, itemId: string) {
+    const stored = requireView(viewId);
+    stored.view = { ...stored.view, sections: stored.view.sections.map((section) => ({ ...section, items: section.items.filter((item) => item.id !== itemId) })) };
+    const { [itemId]: _gone, ...rest } = stored.items;
+    stored.items = rest;
+    for (const listener of realtime.get("treadchat-zone-changed") ?? []) listener({ threadId: THREAD, viewId });
   },
 };

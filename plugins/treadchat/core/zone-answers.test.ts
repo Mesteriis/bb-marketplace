@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { zoneAnswerLines, type ZoneField } from "./zone-answers";
+import { parseZoneBlock, removeText, vanishedBlocks, zoneAnswerLines, zoneBlockId, type ZoneField } from "./zone-answers";
 
 const fields: ZoneField[] = [
   { id: "do", label: "What to do", type: "multi" },
@@ -54,5 +54,46 @@ describe("zoneAnswerLines", () => {
     expect(zoneAnswerLines("Setup", asked, { a: "Pro", b: "Ada", c: "none" })).toBe(
       "Setup\n- Which plan? Pro\n- Name: Ada\n- Notes: none",
     );
+  });
+});
+
+describe("zone block ids", () => {
+  it("round-trips a view and an item id, even one with colons", () => {
+    expect(zoneBlockId(12, "plan:b")).toBe("zone:12:plan:b");
+    expect(parseZoneBlock("zone:12:plan:b")).toEqual({ viewId: 12, itemId: "plan:b" });
+  });
+  it("is null for any other block", () => {
+    expect(parseZoneBlock("m1:0")).toBeNull();
+    expect(parseZoneBlock("zone:x:a")).toBeNull();
+    expect(parseZoneBlock("zone:3:")).toBeNull();
+  });
+});
+
+describe("vanishedBlocks", () => {
+  const entries = [
+    { block: "zone:1:a", text: "Publish\n- Steps: Commit" },
+    { block: "zone:1:b", text: "Pick a mode\n- Mode: Safe" },
+    { block: "m:0", text: "- Plan: Pro" },
+  ];
+  it("names the zone entries none of whose lines are in the draft", () => {
+    expect(vanishedBlocks(entries, "typed first\n\nPick a mode\n- Mode: Safe")).toEqual(["zone:1:a"]);
+  });
+  it("an edited answer line is not a vanished entry while another of its lines stays", () => {
+    expect(vanishedBlocks(entries, "Publish\n- Steps: Commit, and more\nPick a mode\n- Mode: Safe")).toEqual([]);
+  });
+  it("leaves entries that are not the zone's alone", () => {
+    expect(vanishedBlocks(entries, "Publish\nPick a mode")).toEqual([]);
+    expect(vanishedBlocks([entries[2]], "")).toEqual([]);
+  });
+});
+
+describe("removeText", () => {
+  it("takes the entry's lines and the line break that set them apart", () => {
+    expect(removeText("hello\n\nPublish\n- Steps: Commit\n\nbye", "Publish\n- Steps: Commit")).toBe("hello\n\nbye");
+    expect(removeText("hello\n\nPublish\n- Steps: Commit", "Publish\n- Steps: Commit")).toBe("hello");
+    expect(removeText("Publish\n- Steps: Commit\nnext", "Publish\n- Steps: Commit")).toBe("next");
+  });
+  it("is null when the lines are not there whole", () => {
+    expect(removeText("hello Publish\n- Steps: Commit", "Publish\n- Steps: Commit")).toBeNull();
   });
 });

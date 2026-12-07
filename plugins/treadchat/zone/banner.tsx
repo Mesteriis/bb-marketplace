@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { AnswerQuestion } from "./answer-question";
+import { useZoneLifecycle } from "./lifecycle";
 import { firstLine, isActive, zoneRows, type ZoneRow } from "./banner-logic";
 import type { rpcContract } from "./contract";
 import { setFocus } from "./focus";
@@ -71,7 +72,8 @@ export function ZoneBanner() {
   const rpc = useRpc<typeof rpcContract>();
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
-  const { views, replace } = useZoneViews(threadId);
+  const { views, loaded, replace } = useZoneViews(threadId);
+  const { notes, dismissNote } = useZoneLifecycle(threadId, views, loaded, replace);
   const [collapsed, setCollapsed] = useState(false);
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
@@ -79,7 +81,7 @@ export function ZoneBanner() {
   const below = useRowsBelow(list, collapsed ? 0 : rows.length);
 
   // Rendering nothing lets the host's card hide itself.
-  if (threadId === null || rows.length === 0) return null;
+  if (threadId === null || (rows.length === 0 && notes.length === 0)) return null;
   const waiting = rows.filter((row) => isActive(row.state)).length;
   const finished = rows.length - waiting;
 
@@ -103,6 +105,21 @@ export function ZoneBanner() {
       </button>
       {/* The list scrolls with the keyboard; a fade and a count say when rows lie below. */}
       <div hidden={collapsed} className="relative border-t border-border">
+        {notes.map((note) => (
+          <div key={note.block} role="status" className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground last:border-0">
+            <span className="shrink-0">The agent withdrew this question</span>
+            <span className="min-w-0 flex-1 truncate">{note.title === "" ? "" : `· ${note.title}`}</span>
+            <button
+              type="button"
+              aria-label="Dismiss note"
+              title="Dismiss note"
+              onClick={() => dismissNote(note.block)}
+              className="flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <span aria-hidden>×</span>
+            </button>
+          </div>
+        ))}
         <div
           ref={list}
           id={listId}

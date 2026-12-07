@@ -65,6 +65,20 @@ const STATES = {
     await page.getByRole("radio", { name: "Staged over a day" }).click();
     await page.getByTestId("composer-draft").getByText("Steps: Commit, Push").waitFor();
   },
+  // The owner sends the draft: the staged answer is answered.
+  sent: async (page) => {
+    await page.getByRole("radio", { name: "Staged over a day" }).click();
+    await page.getByTestId("composer-draft").getByText("Rollout: Staged over a day").waitFor();
+    await page.evaluate(() => window.__zone.send());
+    await page.getByRole("img", { name: "Answered" }).first().waitFor();
+  },
+  // The agent withdraws a question the owner already answered: its lines leave the draft and a note says so.
+  withdrawn: async (page) => {
+    await page.getByRole("radio", { name: "Staged over a day" }).click();
+    await page.getByTestId("composer-draft").getByText("Rollout: Staged over a day").waitFor();
+    await page.evaluate(() => window.__zone.withdraw(1, "mode"));
+    await page.getByText("The agent withdrew this question").waitFor();
+  },
   many: async () => {},
   long: async () => {},
   task: async () => {},

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useComposers, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
-import { zoneAnswerLines } from "../core/zone-answers";
+import { zoneAnswerLines, zoneBlockId } from "../core/zone-answers";
 import { sheetFor, useAnswerComposers, useBlockAnswers } from "../ui/answerSheet";
 import type { rpcContract } from "./contract";
 import { emptyValues, missingRequired, type FieldValue, type FieldValues } from "./question-logic";
@@ -16,9 +16,7 @@ import type { Item } from "./schema";
 import type { ItemState, StoredView } from "./store";
 
 /** The answer sheet's block for one zone item. */
-export function zoneBlock(viewId: number, itemId: string): string {
-  return `zone:${viewId}:${itemId}`;
-}
+export const zoneBlock = zoneBlockId;
 
 function readValues(selection: unknown): FieldValues | null {
   if (typeof selection !== "string") return null;
@@ -55,7 +53,12 @@ export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: Ans
   const [unsettled, setUnsettled] = useState(false);
   const [noComposer, setNoComposer] = useState(false);
   // The sheet holds what was staged, so the banner row and the panel show the same ticks.
-  const values = unsettled || entry === undefined ? local : (readValues(entry.selection) ?? local);
+  const staged = entry === undefined ? null : readValues(entry.selection);
+  const values = unsettled || staged === null ? local : staged;
+  // What was staged stays in the fields when the answer leaves the draft: the owner can send it again.
+  useEffect(() => {
+    if (staged !== null && !unsettled) setLocal(staged);
+  }, [entry?.selection, unsettled]);
   const position = stored.view.sections.flatMap((section) => section.items).findIndex((candidate) => candidate.id === item.id);
 
   const fail = useCallback((error: unknown) => toast.error(error instanceof Error ? error.message : String(error)), []);

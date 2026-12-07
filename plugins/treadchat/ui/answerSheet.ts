@@ -9,6 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PluginComposerApi } from "@get-bb/plugin-sdk/app";
 import { answersText, trackBlock, writeBlock, type StagedEntry, type WrittenBlock } from "../core/answers";
+import { removalRange, vanishedBlocks } from "../core/zone-answers";
 
 /** What a question's control shows as picked: a button's key, a row's index, `true` for a touched Form or an approved Plan. */
 export type Selection = string | number | boolean;
@@ -129,6 +130,12 @@ function readSent(block: string): SentAnswer[] | null {
   return legacy === null ? null : [{ question: null, text: legacy }];
 }
 
+/** What left the sheet without the owner picking it again: sent with the draft, or erased from it. */
+export interface Settled {
+  readonly sent: readonly SheetEntry[];
+  readonly erased: readonly SheetEntry[];
+}
+
 const keyOf = (entry: { readonly block: string; readonly question: string }) => `${entry.block}\n${entry.question}`;
 
 interface Attached {
@@ -156,6 +163,10 @@ export class AnswerSheet {
   private readonly sent = new Map<string, SentAnswer[] | null>();
   private readonly snapshots = new Map<string, BlockAnswers>();
   private readonly listeners = new Set<() => void>();
+  private readonly settledListeners = new Set<(settled: Settled) => void>();
+  /** Entries that left since the last commit, told to the settled listeners once it is done. */
+  private pendingSent: SheetEntry[] = [];
+  private pendingErased: SheetEntry[] = [];
   private readonly attached: Attached[] = [];
   /** The last draft `observe` read, so the same draft is never judged twice. */
   private lastDraft: unknown = null;
@@ -181,6 +192,32 @@ export class AnswerSheet {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+
+  /** Hears the entries that were sent with the draft and those the owner erased from it (not those a block withdrew or discarded itself). */
+  onSettled(listener: (settled: Settled) => void): () => void {
+    this.settledListeners.add(listener);
+    return () => this.settledListeners.delete(listener);
+  }
+
+  /** The staged entries whose block starts with `prefix`. */
+  entriesOf(prefix: string): readonly SheetEntry[] {
+    return this.entries.filter((entry) => entry.block.startsWith(prefix));
+  }
+
+  /**
+   * Takes the entries of `blocks` out of the sheet and their lines out of the
+   * draft, without telling the settled listeners: the caller knows why (the
+   * agent withdrew the question). A block the owner has edited is no longer
+   * tracked, so its lines are cut out of the draft where they still read.
+   */
+  discard(blocks: readonly string[]): void {
+    const gone = this.entries.filter((entry) => blocks.includes(entry.block));
+    if (gone.length === 0) return;
+    this.entries = this.entries.filter((entry) => !blocks.includes(entry.block));
+    if (this.written !== null) return this.commit(blocks);
+    this.cutFromDraft(gone);
+    this.commit(blocks, false);
+  }
 
   /** One block's view of the sheet; the same object until something of that block changes. */
   snapshot(block: string): BlockAnswers {
@@ -273,7 +310,10 @@ export class AnswerSheet {
       if (!empty) this.commit(this.confirmDeletion());
       return;
     }
-    if (this.written === null || this.base === null) return;
+    if (this.written === null || this.base === null) {
+      this.dropVanished(draft.text, empty || submitting);
+      return;
+    }
     if (this.pendingBefore !== null && draft.text === this.pendingBefore) return;
     this.pendingBefore = null;
     const tracked = trackBlock(this.base, draft, this.written);
@@ -287,6 +327,7 @@ export class AnswerSheet {
     this.base = null;
     if (tracked.kind === "edited") {
       this.persist();
+      this.dropVanished(draft.text, empty || submitting);
       return;
     }
     if (empty && submitting) {
@@ -299,13 +340,57 @@ export class AnswerSheet {
       return;
     }
     const blocks = this.entries.map((entry) => entry.block);
+    this.pendingErased.push(...this.entries);
     this.entries = [];
     this.commit(blocks);
+  }
+
+  /**
+   * The zone's entries whose lines the owner took out of an edited draft are
+   * erased: they may not be waited out as a send (`unsure`: the draft is empty
+   * or BB is submitting, where `submitted` says what became of them).
+   */
+  private dropVanished(draft: string, unsure: boolean): void {
+    if (unsure) return;
+    if (this.pendingBefore !== null) {
+      if (draft === this.pendingBefore) return;
+      this.pendingBefore = null;
+    }
+    const gone = vanishedBlocks(this.entries, draft);
+    if (gone.length === 0) return;
+    this.pendingErased.push(...this.entries.filter((entry) => gone.includes(entry.block)));
+    this.entries = this.entries.filter((entry) => !gone.includes(entry.block));
+    this.commit(gone, false);
+  }
+
+  /** Cuts the entries' lines out of the draft where they read whole; a mention they would cut through keeps its entry's lines. */
+  private cutFromDraft(entries: readonly SheetEntry[]): void {
+    const composer = this.composer();
+    if (composer === null) return;
+    try {
+      composer.replace((draft) => {
+        let text = draft.text;
+        let mentions = draft.mentions;
+        for (const entry of entries) {
+          const range = removalRange(text, entry.text.trim());
+          if (range === null || mentions.some((mention) => mention.from < range.to && mention.to > range.from)) continue;
+          const cut = range.to - range.from;
+          text = `${text.slice(0, range.from)}${text.slice(range.to)}`;
+          mentions = mentions.map((mention) => (mention.from >= range.to ? { ...mention, from: mention.from - cut, to: mention.to - cut } : mention));
+        }
+        if (text === draft.text) return draft;
+        this.pendingBefore = draft.text;
+        return { text, mentions: [...mentions] };
+      });
+    } catch {
+      // The draft is gone: nothing to keep in step.
+    }
   }
 
   /** The user sent the draft: every staged answer becomes its block's sent answer. */
   submitted(): void {
     const sent = this.entries;
+    this.pendingSent.push(...sent);
     this.entries = [];
     this.written = null;
     this.base = null;
@@ -330,6 +415,7 @@ export class AnswerSheet {
     if (!this.sending) return;
     const settled = this.entries.filter((entry) => entry.block === block);
     if (settled.length === 0) return;
+    this.pendingSent.push(...settled);
     this.entries = this.entries.filter((entry) => entry.block !== block);
     if (this.entries.length === 0) this.sending = false;
     this.addSent(
@@ -349,6 +435,7 @@ export class AnswerSheet {
     if (!this.sending) return [];
     this.sending = false;
     const blocks = this.entries.map((entry) => entry.block);
+    this.pendingErased.push(...this.entries);
     this.entries = [];
     return blocks;
   }
@@ -362,12 +449,16 @@ export class AnswerSheet {
   }
 
   /** Writes the answers block, persists, and tells the blocks; `blocks` null: every block changed. */
-  private commit(blocks: readonly string[] | null): void {
-    this.sync();
+  private commit(blocks: readonly string[] | null, write = true): void {
+    if (write) this.sync();
     this.persist();
     if (blocks === null) this.snapshots.clear();
     else for (const block of blocks) this.snapshots.delete(block);
     this.notify();
+    const settled: Settled = { sent: this.pendingSent, erased: this.pendingErased };
+    this.pendingSent = [];
+    this.pendingErased = [];
+    if (settled.sent.length > 0 || settled.erased.length > 0) for (const listener of [...this.settledListeners]) listener(settled);
   }
 
   private notify(): void {

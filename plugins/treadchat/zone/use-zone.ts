@@ -11,9 +11,10 @@ export function reportFailure(error: unknown): void {
 }
 
 /** The thread's stored views (newest first, then those linked to it), refetched when the server says they changed. */
-export function useZoneViews(threadId: string | null): { views: StoredView[]; replace: (view: StoredView) => void } {
+export function useZoneViews(threadId: string | null): { views: StoredView[]; loaded: boolean; replace: (view: StoredView) => void } {
   const rpc = useRpc<typeof rpcContract>();
   const [views, setViews] = useState<StoredView[]>([]);
+  const [loaded, setLoaded] = useState(false);
   // Only the newest request may write: a slower, older response must not bring back old data.
   const latest = useRef(0);
   const refetch = useCallback(() => {
@@ -21,7 +22,9 @@ export function useZoneViews(threadId: string | null): { views: StoredView[]; re
     const request = ++latest.current;
     rpc.call("zone_list", { threadId }).then(
       ({ views: all }) => {
-        if (request === latest.current) setViews(all);
+        if (request !== latest.current) return;
+        setViews(all);
+        setLoaded(true);
       },
       () => undefined,
     );
@@ -41,5 +44,5 @@ export function useZoneViews(threadId: string | null): { views: StoredView[]; re
     latest.current++;
     setViews((current) => current.map((candidate) => (candidate.id === view.id ? view : candidate)));
   }, []);
-  return { views, replace };
+  return { views, loaded, replace };
 }
