@@ -75,3 +75,8 @@ export function affectsConversation(change: ThreadChange): boolean {
     return types === undefined || types.some((type) => Object.hasOwn(CONVERSATION_EVENTS, type));
   });
 }
+
+/** Whether two outlines list the same messages, with the same roles, in the same order. */
+export function sameOutline(a: readonly OutlineItem[], b: readonly OutlineItem[]): boolean {
+  return a.length === b.length && a.every((item, i) => item.id === b[i]!.id && item.role === b[i]!.role);
+}

@@ -6,7 +6,7 @@
 // since it reads the thread from the server, not the DOM.
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useSdk, type PluginBrowserBbSdk as Sdk } from "@get-bb/plugin-sdk/app";
-import { affectsConversation, hasLaterUserMessage, type OutlineItem } from "./supersession";
+import { affectsConversation, hasLaterUserMessage, sameOutline, type OutlineItem } from "./supersession";
 
 /** Coalesces the burst of events a send produces into one read. */
 const REFRESH_DELAY_MS = 150;
@@ -26,7 +26,7 @@ interface ThreadEntry {
   releaseTimer: number | undefined;
 }
 
-class ThreadOutlines {
+export class ThreadOutlines {
   private readonly entries = new Map<string, ThreadEntry>();
   private stopConnection: (() => void) | null = null;
 
@@ -111,7 +111,10 @@ class ThreadOutlines {
       .conversationOutline({ threadId, signal: entry.abort.signal })
       .then(
         ({ items }) => {
-          entry.items = items.map(({ id, role }) => ({ id, role }));
+          const next = items.map(({ id, role }) => ({ id, role }));
+          // An unchanged outline keeps the held list and wakes nobody: every block would re-derive for nothing.
+          if (entry.items !== null && sameOutline(entry.items, next)) return;
+          entry.items = next;
           for (const listener of entry.listeners) listener();
         },
         // A failed read keeps the last outline; the next change reads again. Without one,

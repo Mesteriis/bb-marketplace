@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { affectsConversation, hasLaterUserMessage, type OutlineItem } from "./supersession";
+import { affectsConversation, hasLaterUserMessage, sameOutline, type OutlineItem } from "./supersession";
 
 // Ids as BB's conversation outline and timeline rows write them.
 const ASK = "thr_a:assistant:kind:assistant|turn:t12|parent:root|item:i20";
@@ -65,5 +65,15 @@ describe("affectsConversation", () => {
 
   it("skips changes that leave the messages alone", () => {
     expect(affectsConversation({ changes: ["status-changed", "title-changed", "read-state-changed"] })).toBe(false);
+  });
+});
+
+describe("sameOutline", () => {
+  it("compares ids and roles in order", () => {
+    expect(sameOutline(OUTLINE, [...OUTLINE])).toBe(true);
+    expect(sameOutline(OUTLINE, OUTLINE.slice(1))).toBe(false);
+    expect(sameOutline(OUTLINE, [OUTLINE[1]!, OUTLINE[0]!, ...OUTLINE.slice(2)])).toBe(false);
+    expect(sameOutline([{ id: "a", role: "user" }], [{ id: "a", role: "assistant" }])).toBe(false);
+    expect(sameOutline([], [])).toBe(true);
   });
 });
