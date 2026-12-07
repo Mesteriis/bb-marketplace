@@ -58,6 +58,8 @@ lets any plugin claim its own fence language with `app.slots.experimental_codeFe
 (reply to a mail, confirm a Telegram send). Not yet asked: which moments in a thread
 need which widget, and what the owner wants to do with it there.
 
+A2UI (https://a2ui.org/, an open protocol; MIT plugins `abenjamin765/bb-plugin-a2ui-renderer` and `cristoslc/bb-plugin-a2ui` in BB Community) is a candidate format for these widgets: a plugin sends a declarative JSON card and TreadChat draws it. Not decided.
+
 ## Anti-goals
 
 - A second place to answer. If any interactive answer control is still drawn inside
@@ -143,6 +145,12 @@ rows send at once *(owner; see below)*.
   form or buttons in the reply, and never through a provider's own question dialog."
 - Impromptu UI's two skills (`impromptu-ui`, `refine-impromptu-ui`) move into the
   plugin under the TreadChat name, minus the change-card guidance.
+
+## Blocking questions *(owner, 2026-12-07)*
+
+Zone items do not block the agent. When the agent cannot continue without the answer (approving a plan, permission to publish, push, delete or spend), it publishes the same question with `wait: true`. The plugin then calls `bb.ui.requestInput({ threadId, rendererId: "treadchat-ask", title, payload: <the item>, timeoutMs: 7 * 24 * 60 * 60 * 1000 })`; the app registers `app.slots.pendingInteraction({ id: "treadchat-ask", component })`, which draws the same question fields in place of the composer. BB marks the thread as waiting for the owner and leaves a "Waiting for … / Submitted …" row in the timeline. Submit resolves the tool call with the answers as structured data (`{ answered: true, values }`) and marks the item answered in the store; nothing is staged into the draft. Cancel resolves `{ answered: false, reason: "dismissed" }`. On timeout the tool resolves `{ answered: false, reason: "timeout" }` and the item stays open in the zone as a normal (non-blocking) question. One look for both: the same field components. Only question items may wait; a task row or design pick with `wait: true` is a validation error. Instructions: "Set wait only when you cannot continue without the answer; otherwise publish without wait and carry on."
+
+*SDK 0.6.132 detail (builder, checked against the installed declarations):* `requestInput` returns `{ outcome: "submitted", value }` or `{ outcome: "cancelled", reason }` (reasons include `user`, `timeout`, `thread-stopped`, `thread-deleted`). Called inside a native tool's `execute`, it detaches the call: the agent gets an immediate "waiting" notice and the eventual outcome reaches it later as a system message. So "resolves the tool call" above means: the outcome, shaped as `{ answered, values }` / `{ answered: false, reason }`, is what the plugin returns from its own wrapper and what the agent reads in that later message. `reason: "user"` is reported to the agent as `"dismissed"`.
 
 ### One component per job in replies
 

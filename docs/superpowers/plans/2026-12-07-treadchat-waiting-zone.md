@@ -32,6 +32,8 @@
 4. **A thread whose composer is not on screen.** Answering from the side panel of another window or the gallery stages nothing and says "open the thread to answer". Pinned by Task 7 (`no composer, no staging`).
 5. **Malformed tool input from an agent.** Unknown field type, duplicate field ids, more than 20 fields, empty options: the tool returns one readable error per problem and stores nothing. Pinned by Task 6 (`rejects malformed questions`).
 
+6. **A blocking question while the owner is away for days.** After 7 days the agent is released with reason `timeout` and the question remains in the zone. Pinned by Task 6 (`timeout leaves the item open`).
+
 ---
 
 ### Task 1: Hide duplicate components from agents; Steps merges into Plan
@@ -71,7 +73,7 @@
   - `handoff names Acceptance once`: `CODE_WORK_INSTRUCTIONS` contains `Acceptance` and no `Steps(`.
   - the existing size limit (`assertInstructionLimit`) still passes.
 - [ ] **Step 2: Run** `npx vitest run instructions.test.ts` — expect FAIL.
-- [ ] **Step 3: Rewrite** the pick list to the spec's table, one name per line; replace the "Questions: …" paragraph with the zone rule (publish with `ask_owner`, say in the reply that a question waits above the input; combinable options are checkboxes); drop examples of hidden components.
+- [ ] **Step 3: Rewrite** the pick list to the spec's table, one name per line; replace the "Questions: …" paragraph with the zone rule (publish with `ask_owner`, say in the reply that a question waits above the input; combinable options are checkboxes; "Set wait only when you cannot continue without the answer; otherwise publish without wait and carry on."); drop examples of hidden components.
 - [ ] **Step 4: Run** `npm run typecheck && npm test` — expect PASS.
 - [ ] **Step 5: Commit** `feat(treadchat): instructions name one component per job and send questions to the zone`.
 
@@ -139,12 +141,15 @@
 
 **Interfaces:**
 - Consumes: Task 3 schema, Task 5 store.
-- Produces: agent tool `ask_owner` with input `{ op: "publish", view: View } | { op: "withdraw", key: string, itemId?: string } | { op: "state", key?: string }`; publish returns `{ ok: true, viewId, open: number }` or `{ ok: false, issues: string[] }`; state returns items with `state` and, for started threads, `threadId`. Events `treadchat-zone-published` and `treadchat-zone-changed` with `{ threadId, viewId }`.
+- Produces: agent tool `ask_owner` with input `{ op: "publish", view: View, wait?: boolean } | { op: "withdraw", key: string, itemId?: string } | { op: "state", key?: string }`; publish returns `{ ok: true, viewId, open: number }` or `{ ok: false, issues: string[] }`; state returns items with `state` and, for started threads, `threadId`. With `wait`, the plugin calls `bb.ui.requestInput({ threadId, rendererId: "treadchat-ask", title, payload: <the item>, timeoutMs: 7 days })`; the outcome is `{ answered: true, values }`, `{ answered: false, reason: "dismissed" }` or `{ answered: false, reason: "timeout" }` (see the design, "Blocking questions"); only question items may wait. Events `treadchat-zone-published` and `treadchat-zone-changed` with `{ threadId, viewId }`.
 
 - [ ] **Step 1: Failing tests** with `createFakePluginHost({ pluginId: "makosh-treadchat" })`:
   - `ask_owner is offered with the instructions`: `configure` result `tools` equals `["check_ui", "ui_examples", "ask_owner"]`.
   - `publish then state`, `withdraw an item`, `rejects malformed questions` (Review Focus 5: issues listed, nothing stored).
   - `message buttons send at once`: `zone_action` on a `message` action calls `sdk.threads.send` once with the action text.
+  - `wait resolves with the submitted values`: fake host `ui.requestInput` resolves `{ outcome: "submitted", value: { do: ["Commit", "Push"] } }` → result `{ answered: true, values: { do: ["Commit", "Push"] } }`, item answered.
+  - `wait on a task row is rejected`.
+  - `timeout leaves the item open`: `requestInput` resolves `{ outcome: "cancelled", reason: "timeout" }` → `{ answered: false, reason: "timeout" }`, item open (Review Focus 6).
   - CLI `bb treadchat publish --file` accepts a view file; `bb treadchat state` prints items.
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement** (port `server.ts` publish/state/hide/list and the action handlers from Impromptu, minus `command`). **Step 4: Run** — PASS.
 - [ ] **Step 5: Commit** `feat(treadchat): ask_owner tool and zone commands`.
@@ -153,6 +158,7 @@
 
 **Files:**
 - Create: `plugins/treadchat/zone/banner.tsx`, `zone/view-panel.tsx`, `zone/list-panel.tsx`, `zone/review-panel.tsx`, `zone/draft-editor.tsx`, `zone/evidence-block.tsx`, `zone/question-fields.tsx`; port `components/ui/*` that these need and TreadChat lacks
+- Create: `plugins/treadchat/zone/ask-interaction.tsx`, registered in `app.tsx` with `app.slots.pendingInteraction({ id: "treadchat-ask", component: AskInteraction })`; it draws question fields with the same components as the panel (`PluginPendingInteractionProps`: `interaction`, `submit(value)`, `cancel()`)
 - Modify: `plugins/treadchat/app.tsx` (`app.composer.customize({ id: "zone", scopes: ["thread"], banners: [{ id: "zone", component: ZoneBanner }] })`, `app.slots.threadPanelAction({ id: "zone", title: "Waiting for you", layout: "flush", component: ZonePanel })`)
 - Modify: `plugins/treadchat/package.json` dependencies that ported UI needs (check `@danielbachhuber/bb-plugin-component-library`'s license first; MIT/Apache → add and record in notices; otherwise replace its use with TreadChat's own components)
 - Test: `plugins/treadchat/zone/banner.test.tsx`, `zone/question-fields.test.tsx`
@@ -165,9 +171,10 @@
   - `banner lists open items newest view first`, `done items sink`.
   - `short question answers in place`: ticking Commit and Push stages `zoneAnswerLines(...)` into the sheet and calls `zone_stage`.
   - `long question opens the panel`: 3 fields → a row that opens the panel.
+  - `ask interaction submits values`, `cancel calls cancel`.
   - `no composer, no staging` (Review Focus 4): with no composer for the thread, ticking shows "Open the thread to answer" and stages nothing.
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement** by porting the Impromptu components and rendering question fields with TreadChat's controls (single → radio list, multi → checkboxes, text/number/date/list → TreadChat inputs). Titles: banner "Waiting for you", panel tab "Waiting for you". **Step 4: Run** — PASS.
-- [ ] **Step 5: Browser check** in BB at 1280 and 1600 px, light and dark: banner, a short question, a long question in the panel, a task row, a design film strip. Save screenshots to `$BB_THREAD_STORAGE/zone-*.png`.
+- [ ] **Step 5: Browser check** in BB at 1280 and 1600 px, light and dark: banner, a short question, a long question in the panel, a task row, a design film strip, a blocking question (`wait: true`). Save screenshots to `$BB_THREAD_STORAGE/zone-*.png`.
 - [ ] **Step 6: Commit** `feat(treadchat): Waiting for you zone above the composer and in the side panel`.
 
 ### Task 8: Answer lifecycle — sent, erased, withdrawn
