@@ -1,0 +1,61 @@
+// Ported from Impromptu UI (MIT, Daniel Bachhuber): plugins/impromptu-ui/server.ts (the RPC handlers)
+// What the zone's UI calls: the views a thread has, one button, a dismissal,
+// and the staged-answer bookkeeping that lets an answer ride in the composer
+// draft until the owner sends it.
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { rpcContract } from "./contract.js";
+import type { Zone } from "./service.js";
+import type { StoredView } from "./store.js";
+
+export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
+  const { store } = zone;
+
+  /** Staging an answer again (the owner edited the draft) updates what is staged. */
+  function stage(viewId: number, itemId: string, draft: string): StoredView {
+    const stored = zone.requireView(viewId);
+    zone.findItem(stored, itemId);
+    const result = { label: "Answer in draft", at: zone.now(), draft };
+    const moved = store().stage(stored.threadId, viewId, itemId, result, zone.now());
+    if (moved.stored === null) throw new Error(`No item ${itemId} in view ${viewId}.`);
+    if (!moved.changed) {
+      if (moved.previous !== "staged") throw new Error(`Item ${itemId} is ${moved.previous}, not waiting for an answer.`);
+      store().setItem(viewId, itemId, { state: "staged", result }, zone.now());
+    }
+    const updated = zone.requireView(viewId);
+    zone.changed(updated);
+    return updated;
+  }
+
+  function unstage(viewId: number, itemId: string): StoredView {
+    const stored = zone.requireView(viewId);
+    zone.findItem(stored, itemId);
+    const moved = store().reopen(stored.threadId, viewId, itemId, zone.now());
+    const updated = zone.requireView(viewId);
+    if (moved.changed) zone.changed(updated);
+    return updated;
+  }
+
+  bb.rpc.register(rpcContract, {
+    // A thread's own views first, then the ones whose items show in it.
+    zone_list: ({ threadId }) => ({ views: [...store().forThread(threadId), ...store().linkedTo(threadId)] }),
+    zone_get: ({ viewId }) => store().get(viewId),
+    zone_action: ({ viewId, itemId, index, draft, note }) => zone.runAction(viewId, itemId, index, draft, note),
+    zone_dismiss: ({ viewId, itemId, dismissed }) => zone.dismiss(viewId, itemId, dismissed),
+    zone_stage: ({ viewId, itemId, draft }) => stage(viewId, itemId, draft),
+    zone_unstage: ({ viewId, itemId }) => unstage(viewId, itemId),
+    zone_answered: ({ items }) => {
+      const touched = new Map<number, StoredView>();
+      for (const { viewId, itemId } of items) {
+        const stored = zone.requireView(viewId);
+        zone.findItem(stored, itemId);
+        // An item already answered, dismissed or withdrawn stays as it is.
+        store().markAnswered(stored.threadId, viewId, itemId, zone.now());
+        touched.set(viewId, stored);
+      }
+      const views = [...touched.keys()].map((viewId) => zone.requireView(viewId));
+      for (const view of views) zone.changed(view);
+      return { views };
+    },
+    zone_feedback: ({ viewId, itemId, pick, notes, overall }) => zone.submitReview(viewId, itemId, { pick, notes, overall }),
+  });
+}

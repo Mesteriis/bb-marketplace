@@ -20,6 +20,7 @@ Ported files:
 - `zone/focus.ts` from `view/focus.ts`
 - `zone/store.ts` from `view/store.ts` (the `command` result fields are dropped; states `staged` and `withdrawn`, the answer transitions and per-view publish bookkeeping are added)
 - `zone/contract.ts` from `view/contract.ts` (methods renamed with the `zone_` prefix; `staged`/`unstaged`/`answered` calls are added)
+- `zone/service.ts`, `zone/rpc.ts` and `zone/cli.ts` from `server.ts` (the publish, state, hide and list commands, the RPC handlers and the action handlers; the `command` action, related-entry buttons, thread seeding and the changes expansion are not ported, the provider setting is renamed `zoneProviderId`)
 - `zone/view.test.ts`, `zone/closing.test.ts`, `zone/evidence.test.ts` and `zone/thread-environment.test.ts` from the tests of the same names in `view/`
 
 ```

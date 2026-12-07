@@ -74,6 +74,7 @@ import { locatedSchema } from "./web/geocode";
 import { createWebLookups, MAX_TILE_ZOOM } from "./web/lookups";
 import { createProjectSource, projectReader } from "./project/source";
 import { createEnvironmentsSource } from "./project/environments";
+import { registerZone, zoneCliCommands } from "./zone/server";
 import type { EnvironmentDetailResult } from "./core/environments";
 
 const instructionText = instructionFiles(import.meta.url);
@@ -387,8 +388,11 @@ export default async function plugin(bb: BbPluginApi) {
     if (personThreads.size > MAX_PERSON_THREADS)
       personThreads.delete(personThreads.values().next().value!);
     const instructions = web.isOn() ? AGENT_INSTRUCTIONS : AGENT_INSTRUCTIONS_WEB_OFF;
-    return { tools: ["check_ui", "ui_examples"], skills: [], instructions };
+    return { tools: ["check_ui", "ui_examples", "ask_owner"], skills: [], instructions };
   });
+  // The "Waiting for you" zone: the ask_owner tool and the zone's RPC methods;
+  // its CLI commands join the one registration below.
+  registerZone(bb);
   bb.agents.contributeInstructions(({ threadId }) =>
     personThreads.has(threadId) ? CODE_WORK_INSTRUCTIONS : null,
   );
@@ -466,8 +470,9 @@ export default async function plugin(bb: BbPluginApi) {
   bb.cli.register(
     defineCli({
       name: "treadchat",
-      summary: "Read replies that contain inline UI as plain markdown",
+      summary: "Read replies that contain inline UI as plain markdown; publish to the Waiting for you zone",
       commands: {
+        ...zoneCliCommands(bb),
         ask: cliCommand({
           summary:
             "Try a prompt in a subthread of this thread whose agent gets the inline UI instructions",
