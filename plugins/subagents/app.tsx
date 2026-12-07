@@ -18,31 +18,38 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { rpcContract, Subagent } from "./contract";
+import type { PluginRpcResult } from "@get-bb/plugin-sdk";
+import { isRunningStatus } from "./status";
 
 const SUBAGENTS_CHANGED = "subagents-changed";
 
-function useSubagents(rootThreadId: string) {
+type SubagentQuery = keyof typeof rpcContract;
+type SubagentResult<Method extends SubagentQuery> = PluginRpcResult<(typeof rpcContract)[Method]>;
+
+function useSubagentQuery<Method extends SubagentQuery>(rootThreadId: string, method: Method) {
   const rpc = useRpc<typeof rpcContract>();
   const connection = useRealtimeConnectionState();
   const previousConnection = useRef(connection);
   const requestSequence = useRef(0);
-  const [agents, setAgents] = useState<Subagent[] | null>(null);
-  const [truncated, setTruncated] = useState(false);
+  const [result, setResult] = useState<{
+    rootThreadId: string;
+    data: SubagentResult<Method>;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const data = result?.rootThreadId === rootThreadId ? result.data : null;
 
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     try {
-      const result = await rpc.call("subagents_list", { rootThreadId });
+      const data = await rpc.call(method, { rootThreadId });
       if (sequence !== requestSequence.current) return;
-      setAgents(result.agents);
-      setTruncated(result.truncated);
+      setResult({ rootThreadId, data });
       setError(null);
     } catch (cause) {
       if (sequence !== requestSequence.current) return;
       setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [rootThreadId, rpc]);
+  }, [rootThreadId, method, rpc]);
 
   useEffect(() => {
     void refresh();
@@ -51,8 +58,19 @@ function useSubagents(rootThreadId: string) {
     };
   }, [refresh]);
 
-  useRealtime(SUBAGENTS_CHANGED, () => {
-    void refresh();
+  useRealtime(SUBAGENTS_CHANGED, (payload) => {
+    if (payload === null || typeof payload !== "object" || !("threadId" in payload)) return;
+    const { threadId } = payload;
+    const parentId = "parentThreadId" in payload ? payload.parentThreadId : null;
+    const belongsToThread = (id: unknown) => {
+      if (typeof id !== "string") return false;
+      if (id === rootThreadId) return true;
+      if (data === null) return false;
+      return "threadIds" in data
+        ? data.threadIds.includes(id)
+        : data.agents.some((agent) => agent.chatThreadId === id);
+    };
+    if (belongsToThread(threadId) || belongsToThread(parentId)) void refresh();
   });
 
   useEffect(() => {
@@ -69,13 +87,11 @@ function useSubagents(rootThreadId: string) {
     return () => window.clearInterval(intervalId);
   }, [refresh]);
 
-  return { agents, truncated, error, refresh };
+  return { data, error, refresh };
 }
 
 function isRunning(agent: Subagent): boolean {
-  return ["active", "pending", "provisioning", "starting", "stopping"].includes(
-    agent.displayStatus,
-  );
+  return isRunningStatus(agent.displayStatus);
 }
 
 function agentName(agent: Subagent): string {
@@ -203,7 +219,8 @@ function NativeTranscript({ agent }: { agent: Subagent }) {
 }
 
 function SubagentsPanel({ threadId, params }: PluginThreadPanelProps) {
-  const { agents, truncated, error, refresh } = useSubagents(threadId);
+  const { data, error, refresh } = useSubagentQuery(threadId, "subagents_list");
+  const { agents, truncated } = data ?? { agents: null, truncated: false };
   const { providers } = experimental_useProviders();
   const threadActions = experimental_useSidebarThreadActions();
   const initialSelection = readSelectedThreadId(params);
@@ -376,10 +393,9 @@ function SubagentsPanel({ threadId, params }: PluginThreadPanelProps) {
 }
 
 function SubagentsHeaderAction({ threadId }: PluginThreadHeaderActionProps) {
-  const { agents } = useSubagents(threadId);
+  const { data } = useSubagentQuery(threadId, "subagents_summary");
   const navigate = useBbNavigate();
-  const activeCount = agents?.filter(isRunning).length ?? 0;
-  const totalCount = agents?.length ?? 0;
+  const { activeCount, totalCount } = data ?? { activeCount: 0, totalCount: 0 };
   const label = `Subagents: ${activeCount} active, ${totalCount} total`;
 
   return (

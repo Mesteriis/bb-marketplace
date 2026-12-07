@@ -44,6 +44,16 @@ export const subagentSchema = z
 export type Subagent = z.infer<typeof subagentSchema>;
 
 export const rpcContract = defineRpcContract({
+  subagents_summary: {
+    input: z.object({ rootThreadId: z.string().min(1) }).strict(),
+    output: z
+      .object({
+        activeCount: z.number().int().nonnegative(),
+        totalCount: z.number().int().nonnegative(),
+        threadIds: z.array(z.string()),
+      })
+      .strict(),
+  },
   subagents_list: {
     input: z.object({ rootThreadId: z.string().min(1) }).strict(),
     output: z
