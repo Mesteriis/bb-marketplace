@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { ACCRUAL_INCOME_HIDDEN, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Difference, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { ACCRUAL_INCOME_HIDDEN, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Difference, type HeldCosts, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -19,6 +19,8 @@ import { openBooks } from "./store.ts";
 import { booksWorkbook, type Taxpayer } from "./workbook.ts";
 
 type YearFigures = { incomeMinor: string; expensesMinor: string };
+/** The target's year with the cost rows it keeps from the calculation on purpose (filed 130, unconfirmed regime). */
+type TargetYear = YearFigures & { held?: HeldCosts };
 export type BooksDeps = {
   db: ImportDatabase; today(): string;
   /** The «IRPF» store opened at the start (assets, rules, criteria): read, never opened again. */
@@ -28,7 +30,7 @@ export type BooksDeps = {
   /** 303 and 349 of a quarter as «Налоги Испании» shows them. */
   quarter(year: number, quarter: number): Promise<VatQuarterView>;
   /** The year's IRPF collection the target of model 130 counts (income, costs with depreciation), to today. */
-  yearTotals(year: number): Promise<YearFigures>;
+  yearTotals(year: number): Promise<TargetYear>;
   /** K2b, the transition: the year's IRPF as the calculation's own selection counted it before it read the books. */
   formerYearTotals?(year: number): Promise<YearFigures>;
   /** Model 100 of the year as «IRPF» shows it; `comparable` — it counts this year (in January it may still count the last
@@ -157,10 +159,12 @@ export function createBooks(deps: BooksDeps) {
       for (const year of years) {
         const book = irpfOfYear(lines, year, estimates, today);
         const live = await deps.yearTotals(year);
-        collected.push({ year, book, calc: live });
+        collected.push({ year, book, calc: live, held: live.held ?? [] });
         const annual = await deps.annual(year);
         // Model 100 is compared only for a year it counts (in January it may still count the last one).
-        if (annual.comparable) annuals.push({ year, book, calc: annual, closed: annual.closedOn ? { on: annual.closedOn, live } : null });
+        // Model 100 keeps the same rows as the target (one count): the same explanation, closed or not.
+        if (annual.comparable) annuals.push({ year, book, calc: annual, closed: annual.closedOn ? { on: annual.closedOn, live } : null,
+          held: live.held ?? [] });
       }
       const accrualYears: number[] = [];
       for (const [rows, source] of [[collected, "сбор года модели 130"], [annuals, "модель 100"]] as const) {
@@ -168,8 +172,9 @@ export function createBooks(deps: BooksDeps) {
         differences.push(...result.differences);
         accrualYears.push(...result.accrualYears);
       }
-      // K2b: the calculation reads the books by cash, so above they agree by construction; the transition compares the books
-      // with the calculation's former selection — «старый = новый», every difference named.
+      // K2b: the calculation reads the books by cash; above they differ only by the cost rows it keeps on purpose (a filed 130
+      // quarter, an unconfirmed IVA regime), named as explained. The transition compares the books with the calculation's
+      // former selection — «старый = новый»: only an unexplained difference is listed.
       const transition: Difference[] = [];
       if (deps.formerYearTotals) {
         const former = await Promise.all(collected.map(async row => ({ ...row, calc: await deps.formerYearTotals!(row.year) })));

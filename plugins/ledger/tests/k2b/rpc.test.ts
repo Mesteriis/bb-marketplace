@@ -56,6 +56,47 @@ test("K2b: поданный 130 IV не меняется — покупка, в�
   assert.deepEqual(deductions.afterFiling.map((row: any) => [row.quarter, row.differenceMinor]), [[4, "20000"]]);
 });
 
+// Check 1, finding 2: the books count the purchase (200,00), the target keeps the filed quarter's rows — the difference is
+// named as the filing's composition, the books agree, and the transition (former = new) is empty.
+test("K2b, проверка 1: покупка 200,00 после поданной 130 IV — сверка книг «Сходятся», разница расходов объяснена поданной 130, transition пуст", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-10-10", amount: "7744.00" }], "2026-10-05T10:00:00Z");
+  const invoice = await stand.issue("2026-10-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
+  await stand.travel("2027-01-20");
+  await stand.call("taxArchive.add", { kind: "period", id: "p4", taxpayerId: "biz", year: 2026, code: "4T" });
+  await stand.call("taxArchive.add", { kind: "document", id: "d4", periodId: "p4", name: "130-4T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
+  await stand.call("taxArchive.add", { kind: "declaration", id: "decl4", periodId: "p4", model: "130", formVersion: "2026", documentId: "d4", filingYear: 2026,
+    filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  await stand.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "late", supplier: "SYNTHTOOLS SL", category: "other",
+    date: "2026-11-20", minor: "24200", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
+  await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
+    vatNumber: null, reference: "ST-9" });
+  const reconcile = await stand.call("books.reconcile");
+  const irpf = reconcile.differences.filter((row: any) => row.area === "IRPF").map((row: any) => [row.title, row.book, row.calc, row.explained]);
+  assert.deepEqual(irpf, [
+    ["расходы и амортизация (сбор года модели 130)", "200,00 €", "0,00 €", "поданная 130 за IV квартал 2026: расходы — состав подачи, книга больше на 200,00 €"],
+    ["расходы и амортизация (модель 100)", "200,00 €", "0,00 €", "поданная 130 за IV квартал 2026: расходы — состав подачи, книга больше на 200,00 €"],
+  ]);
+  assert.equal(reconcile.ok, true);
+  assert.deepEqual(reconcile.transition, []);
+});
+
+// A purchase 200,00 + IVA 42,00 whose regime the owner did not confirm: the books count it whole (242,00), the target keeps
+// the calculation's row (200,00 by the hint; 303 deducts 42,00 by it) — named, not red.
+test("K2b, проверка 1: покупка 200,00 + 42,00 без подтверждённого режима IVA — разница 42,00 объяснена, «Сходятся», transition пуст", async t => {
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }]);
+  const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
+  await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
+  await stand.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "hint", supplier: "SYNTHTOOLS SL", category: "other",
+    date: "2026-12-01", minor: "24200", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
+  const reconcile = await stand.call("books.reconcile");
+  const irpf = reconcile.differences.filter((row: any) => row.area === "IRPF").map((row: any) => [row.title, row.book, row.calc, row.explained]);
+  const why = "режим IVA покупки не подтверждён: расход — по подсказке расчёта (303 вычитает IVA по ней), книга больше на 42,00 €";
+  assert.deepEqual(irpf, [["расходы и амортизация (сбор года модели 130)", "242,00 €", "200,00 €", why], ["расходы и амортизация (модель 100)", "242,00 €", "200,00 €", why]]);
+  assert.equal(reconcile.ok, true);
+  assert.deepEqual(reconcile.transition, []);
+});
+
 test("K2b: закрытый 2026 не пересчитывается — источник прежний, цифры закрытия", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }], "2026-12-05T10:00:00Z");
   const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
@@ -80,7 +121,7 @@ test("K2b: расход 5 000,00 RUB без курса — в EUR не попа�
   assert.deepEqual((await stand.call("books.reconcile")).outside.map((row: any) => [row.currency, row.minor]), [["RUB", "500000"]]);
 });
 
-test("K2b: сверка по кассе «Сходятся» по построению — не тавтология: проведённая запись, расходящаяся с выводом из документов (доход 6 400,00 → 6 000,00), страж books.check называет её «записано 6 000,00, сейчас 6 400,00»", async t => {
+test("K2b: сверка по кассе — не тавтология: проведённая запись, расходящаяся с выводом из документов (доход 6 400,00 → 6 000,00), страж books.check называет её «записано 6 000,00, сейчас 6 400,00»", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }]);
   const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);

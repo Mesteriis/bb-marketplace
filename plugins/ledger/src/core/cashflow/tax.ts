@@ -220,12 +220,50 @@ export function yearTaxTarget(input: TargetInput): TaxTarget {
 }
 
 /** The year's IRPF totals as its target counts them (to today): what the record books are reconciled with (K2a). */
+/**
+ * A cost row the target took from the calculation, not from the books (K2b, check 1): a quarter whose 130 is filed keeps
+ * the rows it was filed with; a purchase whose IVA regime is not confirmed keeps the calculation's row (303 deducts by the
+ * hint). `deltaMinor` — the books' sum minus the target's: what a reconciliation of the books names as explained.
+ */
+export type HeldRow = { reason: "filed130"; year: number; quarter: number; deltaMinor: string } | { reason: "unconfirmed"; deltaMinor: string };
+
 export function yearTotals(input: TargetInput, year: number) {
-  const target = computeYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
-  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor };
+  const { target, held } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
+  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor, held };
+}
+
+/** The cost rows the calculation keeps apart from the books between two days: per filed 130 quarter, the books' costs
+ *  (bank fees aside: never frozen) minus the model's frozen rows; for an unconfirmed IVA regime, the books' row minus the
+ *  calculation's. */
+function heldCosts(books: BooksIrpf, rows: readonly { id: string; date: string; minor: string }[], from: string, until: string): HeldRow[] {
+  const quarterKey = (date: string) => `${date.slice(0, 4)}:${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1}`;
+  const frozen = new Map<string, bigint>();
+  const shift = (date: string, minor: bigint) => frozen.set(quarterKey(date), (frozen.get(quarterKey(date)) ?? 0n) + minor);
+  const inRange = (date: string) => date >= from && date <= until;
+  for (const row of rows) if (inRange(row.date) && books.frozen(row.date)) shift(row.date, -BigInt(row.minor));
+  const byId = new Map(rows.map(row => [row.id, row]));
+  let unconfirmed = 0n;
+  for (const row of books.expenses) {
+    if (!inRange(row.date)) continue;
+    if (row.reason !== "bank_fee" && books.frozen(row.date)) shift(row.date, BigInt(row.minor));
+    else if (row.unconfirmed) {
+      const calculated = byId.get(row.id.replace(/^purchase:/u, ""));
+      if (calculated) unconfirmed += BigInt(row.minor) - BigInt(calculated.minor);
+    }
+  }
+  const held: HeldRow[] = [...frozen].filter(([, delta]) => delta !== 0n).sort(([a], [b]) => a.localeCompare(b)).map(([key, delta]) => {
+    const [year, quarter] = key.split(":").map(Number);
+    return { reason: "filed130" as const, year, quarter, deltaMinor: delta.toString() };
+  });
+  if (unconfirmed !== 0n) held.push({ reason: "unconfirmed", deltaMinor: unconfirmed.toString() });
+  return held;
 }
 
 function computeYear(input: TargetInput, year: number): TaxTarget {
+  return countYear(input, year).target;
+}
+
+function countYear(input: TargetInput, year: number): { target: TaxTarget; held: HeldRow[] } {
   const { today, regime } = input;
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -243,7 +281,10 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const criterion = input.incomeRecognition?.criteria.get(year) ?? null;
   // K2b: by cash, an open year reads the record books — the derivation that posts them; costs of a quarter whose 130 is
   // filed stay as filed (the model's frozen rows).
-  const books = input.books && criterion !== "accrual" && input.books.covers(year) ? input.books : null;
+  const reading = input.books && criterion !== "accrual" ? input.books : null;
+  const books = reading?.covers(year) ? reading : null;
+  // A closed year counts by the calculation whole; it holds the same rows apart from the books (named, check 1).
+  const held = reading && model ? heldCosts(reading, model.rows, from, until) : [];
   if (model) for (const row of model.rows) if (row.date >= from && row.date <= until && (!books || books.frozen(row.date))) expenses.push({ ...row });
   if (books) {
     for (const row of books.income) if (row.date >= from && row.date <= until) income.push({ ...row });
@@ -504,7 +545,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const next = quarters.find(row => row.state === "due") ?? quarters.find(row => row.state === "accruing")
     ?? quarters.find(row => row.state === "upcoming");
   const nextFull = next && quarterOf(year, next.quarter);
-  return {
+  return { held, target: {
     review: "needs_review", year, status, source: books ? "books" as const : "calculation" as const,
     regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },
     allowanceMinor: allowance?.toString() ?? null,
@@ -517,7 +558,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       certainty: nextFull.certainty } : null,
     quarters, carryover: [], assumptions: assumptionsFor(regime, year, Boolean(model), input.advanceRates?.get(year) ?? null), notes,
     sources: { income: latest(income), expenses: latest(expenses), payments: latest(payments) },
-  };
+  } };
 }
 
 /** The quarter an archive payment without its period paid: the nearest deadline on or after it in that year. */
