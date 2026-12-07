@@ -6,7 +6,9 @@
 import { layoutPdf } from "../billing/layout-pdf.ts";
 import { font } from "../billing/pdf.ts";
 import { writeXlsx } from "../export/xlsx.ts";
-import { ownerRoleLabels, type ReviewProfile } from "../../../core/contract-review/contract.ts";
+import { ownerRoleLabels, reviewVerdictLabels, type ReviewProfile, type StoredVerdict } from "../../../core/contract-review/contract.ts";
+import { lifecycleMissing, type StoredLifecycle } from "../../../core/contract-review/lifecycle.ts";
+import { lifecycleCards } from "../../../core/contract-review/lifecycle-view.ts";
 import { unconfirmedNote } from "../../../core/contract-review/protocol.ts";
 
 export type ProtocolHeader = { reference: string; ownerName: string; counterpartyName: string; date: string; ownerRole: ReviewProfile["ownerRole"];
@@ -35,6 +37,28 @@ function printable(text: string) {
     && face.glyphOf(char.codePointAt(0)!)) ? char : "□").join("");
 }
 
+/** «Расторжение, продление, изменение условий» of the assessment (`section: null` — stored before the section existed) with
+ * the reviewer's verdicts: the owner's memo, a file of its own — never a part of the protocol the parties sign. */
+export type LifecycleExport = { section: StoredLifecycle | null; verdicts: Readonly<Record<string, StoredVerdict>> };
+const memoTitle = "Памятка: расторжение, продление, изменение условий";
+/** The memo is the owner's own: the plate of the tab goes into it (unlike the protocol, review 1). */
+const memoNote = "Оценка модели, не юридическое заключение: сверьте с договором; значимые шаги обсудите с юристом.";
+
+/** One part as [what, content] rows, in the order of the tab's card. */
+function lifecycleRows(value: LifecycleExport) {
+  if (!value.section) return [{ title: "Расторжение, продление, изменение условий", rows: [["", lifecycleMissing]] as [string, string][] }];
+  return lifecycleCards(value.section).map(card => {
+    const verdict = value.verdicts[card.itemId];
+    const rows: [string, string][] = [["Статус", card.status], ["Как сделать", card.plain], ...card.lines,
+      ...card.grounds.map(([label, text]): [string, string] => [`Основание: ${label}`, text]),
+      ...card.clauses.map((row): [string, string] => [`Пункт ${row.clause}`, row.quote]),
+      ...card.unquoted ? [["Цитаты", "не подтвердились проверкой: сверьте с договором"] as [string, string]] : [],
+      ...card.gaps.map(([what, ask]): [string, string] => [`Чего не хватает: ${what}`, ask]),
+      ["Проверяющий", verdict ? `${reviewVerdictLabels[verdict.verdict]} — ${verdict.note}` : "вердикта нет"]];
+    return { title: card.title, rows };
+  });
+}
+
 export function protocolPdf(header: ProtocolHeader, rows: readonly ProtocolRow[]): Buffer {
   const [title, reference, owner, counterparty, date] = heading(header).map(printable);
   const notes = rows.some(row => row.clauseUnconfirmed) ? [unconfirmedNote] : [];
@@ -58,4 +82,23 @@ export function protocolXlsx(header: ProtocolHeader, rows: readonly ProtocolRow[
     ...rows.some(row => row.clauseUnconfirmed) ? [[unconfirmedNote]] : [],
     [], ...signatures(header).map(line => [line]),
   ] }]);
+}
+
+/** The owner's memo as a PDF: the contract and the parties, the plate, then a block per part. No signatures: nobody signs it. */
+export function memoPdf(header: ProtocolHeader, lifecycle: LifecycleExport): Buffer {
+  const [, , owner, counterparty, date] = heading(header).map(printable);
+  return layoutPdf({ language: "es", footer: "стр. {page} из {pages}", blocks: [
+    { kind: "title", text: printable(memoTitle) },
+    { kind: "facts", rows: [{ label: "Договор", value: printable(header.reference) }, { label: "Стороны", value: `${owner}\n${counterparty}` },
+      { label: "Дата", value: date.replace(/^Дата: /u, "") }] },
+    { kind: "section", title: printable("Важно"), rows: [{ value: printable(memoNote) }] },
+    ...lifecycleRows(lifecycle).map(part => ({ kind: "section" as const, title: printable(part.title),
+      rows: part.rows.map(([label, value]) => ({ ...label ? { label: printable(label) } : {}, value: printable(value) })) })),
+  ] });
+}
+
+/** The owner's memo as an XLSX: one sheet «Памятка» — Раздел / Что / Содержание. */
+export function memoXlsx(header: ProtocolHeader, lifecycle: LifecycleExport): Buffer {
+  return writeXlsx([{ name: "Памятка", rows: [[`Памятка к договору ${header.reference}`], [memoNote], [],
+    ["Раздел", "Что", "Содержание"], ...lifecycleRows(lifecycle).flatMap(part => part.rows.map(([label, value]) => [part.title, label, value]))] }]);
 }

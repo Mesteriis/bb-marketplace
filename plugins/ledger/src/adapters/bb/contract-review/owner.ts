@@ -11,7 +11,7 @@ import { protocolItems, protocolRows } from "../../../core/contract-review/proto
 import { reconcile, type LedgerFacts } from "../../../core/contract-review/reconcile.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { protocolPdf, protocolXlsx, type ProtocolHeader } from "./export.ts";
+import { memoPdf, memoXlsx, protocolPdf, protocolXlsx, type ProtocolHeader } from "./export.ts";
 import { ReviewError, type ContractFile, type ReviewRunner } from "./runner.ts";
 import type { ContractReviewStore } from "./store.ts";
 
@@ -140,6 +140,23 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
         contentBase64: protocolXlsx(header, rows).toString("base64") };
   }
 
+  /** «Расторжение, продление, изменение условий» as the owner's memo — a file of its own, never inside the protocol. */
+  function exportMemo(contractId: string, assessmentId: string, format: "pdf" | "xlsx") {
+    const stored = assessmentOf(contractId, assessmentId);
+    const labels = stored.labels ?? store.text(stored.sha256)?.labels ?? {};
+    const verdicts = Object.fromEntries(store.verdicts(stored.id).map(row => [row.itemId, unmaskDeep(row, labels)]));
+    const memo = { section: stored.body.lifecycle ? unmaskDeep(stored.body.lifecycle, labels) : null, verdicts };
+    const profile = profileOf(contractId);
+    const header: ProtocolHeader = { ...contracts.header(contractId), date: deps.now().toISOString().slice(0, 10), ownerRole: profile.ownerRole,
+      counterpartyRole: counterpartRoles[profile.ownerRole] };
+    const base = `memo-${contractId}-v${stored.version}`;
+    store.record("owner", "contractReview.exportMemo", { contract: contractId, assessment: assessmentId, format });
+    return format === "pdf"
+      ? { name: `${base}.pdf`, contentType: "application/pdf", contentBase64: memoPdf(header, memo).toString("base64") }
+      : { name: `${base}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        contentBase64: memoXlsx(header, memo).toString("base64") };
+  }
+
   function pending() {
     const known = new Map(contracts.contracts().map(row => [row.contractId, row]));
     return { items: store.unseen().flatMap(row => {
@@ -158,7 +175,7 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
   }
 
   return { view, version: (contractId: string, assessmentId: string) => assessmentView(assessmentOf(contractId, assessmentId)), start, retry,
-    saveProfile, decide, markSeen, exportProtocol, pending, settings, saveSettings };
+    saveProfile, decide, markSeen, exportProtocol, exportMemo, pending, settings, saveSettings };
 }
 
 export type ReviewOwner = ReturnType<typeof createReviewOwner>;

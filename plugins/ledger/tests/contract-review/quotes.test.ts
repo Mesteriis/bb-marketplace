@@ -53,6 +53,8 @@ test("без распознанной нумерации пункт помеча
     input.terms = [{ topic: "payment", said: "60 дней.", clause: "3.2", quote: "paid within sixty days of each invoice" }];
     input.risks = [];
     input.disagreements = [];
+    // The section's quotes are of the training contract, not of this text.
+    input.lifecycle.termination.clauses = [];
   }, plain);
   assert.deepEqual(result.rejected, []);
   assert.equal(result.assessment.terms[0].clauseUnconfirmed, true);

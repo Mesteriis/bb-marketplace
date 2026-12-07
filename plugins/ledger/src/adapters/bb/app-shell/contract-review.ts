@@ -31,6 +31,9 @@ export function contractReviewPort(call: Call): ContractReviewPort {
     async exportProtocol(contractId, assessmentId, format) {
       return schemas["contractReview.export"].output.parse(await call("contractReview.export", { contractId, assessmentId, format }));
     },
+    async exportMemo(contractId, assessmentId, format) {
+      return schemas["contractReview.exportMemo"].output.parse(await call("contractReview.exportMemo", { contractId, assessmentId, format }));
+    },
     async settings() {
       return schemas["contractReview.settings"].output.parse(await call("contractReview.settings", {}));
     },

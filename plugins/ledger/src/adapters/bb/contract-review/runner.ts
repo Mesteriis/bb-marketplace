@@ -7,6 +7,7 @@ import {
   maxRefusalStreak, type AgentRequest, type ReviewProfile, type ReviewRun, type StoredAssessment,
 } from "../../../core/contract-review/contract.ts";
 import { readAssessmentArguments, readReviewArguments, screenAssessment } from "../../../core/contract-review/intake.ts";
+import { lifecycleItemIds } from "../../../core/contract-review/lifecycle.ts";
 import { maskIdentifiers } from "../../../core/contract-review/masking.ts";
 import { assessorTask, reviewerTask } from "../../../core/contract-review/prompts.ts";
 import { readContractText } from "../../../core/contract-review/text.ts";
@@ -276,7 +277,7 @@ export function createReviewRunner(deps: RunnerDeps) {
       finish(store.run(run.id) ?? run, "done", [`Модель проверки ${settings.reviewModel} недоступна: ${probe.reason} Проверка не состоялась.`], { reviewMissing: true });
       return;
     }
-    if (!stored.body.risks.length && !stored.body.disagreements.length) {
+    if (!stored.body.risks.length && !stored.body.disagreements.length && !stored.body.lifecycle) {
       finish(store.run(run.id) ?? run, "done", ["Проверять нечего: нет рисков и пунктов протокола."]);
       return;
     }
@@ -291,7 +292,8 @@ export function createReviewRunner(deps: RunnerDeps) {
     if (!read.ok) return refuse(found, "reviewer", refusedArguments(read.error));
     const assessment = found.assessmentId ? store.assessment(found.assessmentId) : null;
     if (!assessment) return refuse(found, "reviewer", "Оценка недоступна в Ledger.");
-    const known = new Set([...assessment.body.risks.map(row => row.id), ...assessment.body.disagreements.map(row => row.id)]);
+    const known = new Set([...assessment.body.risks.map(row => row.id), ...assessment.body.disagreements.map(row => row.id),
+      ...assessment.body.lifecycle ? lifecycleItemIds : []]);
     const kept = read.value.verdicts.filter(row => known.has(row.itemId));
     const ignored = read.value.verdicts.length - kept.length;
     registryTransaction(deps.db, () => {

@@ -1,6 +1,7 @@
 // Wire contracts of «Юридическая оценка договора»: the agents' two strict tools, the stored assessment with Ledger's own
 // item ids, the runs and their statuses, the settings, and the owner's contractReview.* RPC.
 import { z } from "zod";
+import { storedLifecycle, submittedLifecycle } from "./lifecycle.ts";
 
 export const assessmentTool = "ledger_contract_assessment";
 export const reviewTool = "ledger_contract_assessment_review";
@@ -73,6 +74,7 @@ export const assessmentArguments = z.strictObject({
     advisor: text(1000).array().max(assessmentLimits.questions).describe("Вопросы бухгалтеру или юристу (налоговые последствия — вопросами, не выводами)."),
   }),
   norms: submittedNorm.array().max(assessmentLimits.norms).describe("Нормы, на которые ссылается оценка."),
+  lifecycle: submittedLifecycle,
 });
 export type AssessmentArguments = z.output<typeof assessmentArguments>;
 
@@ -81,10 +83,10 @@ export const reviewVerdictLabels: Record<z.output<typeof reviewVerdict>, string>
 export const reviewArguments = z.strictObject({
   requestId: requestId.describe("requestId из задания Ledger."),
   verdicts: z.strictObject({
-    itemId: z.string().trim().min(1).max(40).describe("id риска или пункта протокола из задания (risk-1, item-1…)."),
+    itemId: z.string().trim().min(1).max(40).describe("id из задания: риска, пункта протокола или части lifecycle (risk-1, item-1, lifecycle-termination…)."),
     verdict: reviewVerdict.describe("confirm — подтверждаю; disagree — не согласен; inaccurate — неточно."),
     note: text(2000).describe("Почему (обязательно для disagree и inaccurate; для confirm — коротко)."),
-  }).array().max(assessmentLimits.risks + assessmentLimits.disagreements).describe("Вердикты (массив объектов, не строка)."),
+  }).array().max(assessmentLimits.risks + assessmentLimits.disagreements + 3).describe("Вердикты (массив объектов, не строка)."),
 });
 export type ReviewArguments = z.output<typeof reviewArguments>;
 
@@ -102,9 +104,11 @@ export const assessmentBody = z.strictObject({
   disagreements: submittedDisagreement.extend({ id: z.string(), clauseUnconfirmed: z.literal(true).optional() }).array(),
   questions: assessmentArguments.shape.questions,
   norms: submittedNorm.extend({ mark: z.literal(normMark) }).array(),
+  /** «Как расторгнуть / продлить / изменить условия»; absent in assessments stored before the section existed. */
+  lifecycle: storedLifecycle.optional(),
 });
 export type AssessmentBody = z.output<typeof assessmentBody>;
-export const rejectedItem = z.strictObject({ kind: z.enum(["terms", "risks", "disagreements"]), index: z.int().nonnegative(),
+export const rejectedItem = z.strictObject({ kind: z.enum(["terms", "risks", "disagreements", "termination", "renewal", "amendment"]), index: z.int().nonnegative(),
   reason: z.enum(["цитата не найдена", "пункт не найден", "цитата слишком короткая", "цитата не из этого пункта"]) });
 export type RejectedItem = z.output<typeof rejectedItem>;
 
@@ -235,6 +239,11 @@ export const contractReviewRpcSchemas = {
   "contractReview.markSeen": { input: byContract.extend({ assessmentId: z.uuidv4() }), output: z.strictObject({ changed: z.boolean() }) },
   /** The protocol of disagreements with the values put back: PDF or XLSX. */
   "contractReview.export": {
+    input: byContract.extend({ assessmentId: z.uuidv4(), format: z.enum(["pdf", "xlsx"]) }),
+    output: z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.string() }),
+  },
+  /** «Расторжение, продление, изменение условий» as the owner's memo (PDF or XLSX): a file of its own, never inside the protocol. */
+  "contractReview.exportMemo": {
     input: byContract.extend({ assessmentId: z.uuidv4(), format: z.enum(["pdf", "xlsx"]) }),
     output: z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.string() }),
   },

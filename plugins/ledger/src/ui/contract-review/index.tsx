@@ -4,9 +4,11 @@
 // says it is a model's assessment, not a legal opinion. Data and actions come through the port; nothing is applied.
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  counterpartyLabels, ownerRoleLabels, reviewVerdictLabels, severityLabels, termTopicLabels,
-  type AssessmentView, type ContractReviewView, type ReviewProfile, type ReviewSettings, type StoredVerdict,
+  counterpartyLabels, ownerRoleLabels, severityLabels, termTopicLabels,
+  type AssessmentView, type ContractReviewView, type ReviewProfile, type ReviewSettings,
 } from "../../core/contract-review/contract.ts";
+import { Lifecycle } from "./lifecycle.tsx";
+import { Quote, Verdict } from "./parts.tsx";
 import { Button } from "../kit/button.tsx";
 import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
@@ -27,6 +29,8 @@ export type ContractReviewPort = {
   decide(contractId: string, assessmentId: string, itemId: string, state: "include" | "exclude", ownerText: string | null): Promise<void>;
   markSeen(contractId: string, assessmentId: string): Promise<void>;
   exportProtocol(contractId: string, assessmentId: string, format: "pdf" | "xlsx"): Promise<ReviewExport>;
+  /** «Как расторгнуть / продлить / изменить условия» as the owner's memo: a file of its own, never inside the protocol. */
+  exportMemo(contractId: string, assessmentId: string, format: "pdf" | "xlsx"): Promise<ReviewExport>;
   settings(): Promise<{ settings: ReviewSettings }>;
   saveSettings(settings: ReviewSettings): Promise<void>;
 };
@@ -43,15 +47,6 @@ function download(file: ReviewExport) {
   link.download = file.name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function Verdict({ verdict, missing }: { verdict: StoredVerdict | null; missing: boolean }) {
-  if (!verdict) return <p className="ledger-review-verdict" data-verdict="none">Проверяющий: {missing ? "проверка не состоялась" : "вердикта нет"}</p>;
-  return <p className="ledger-review-verdict" data-verdict={verdict.verdict}>Проверяющий: {reviewVerdictLabels[verdict.verdict]} — {verdict.note}</p>;
-}
-
-function Quote({ clause, text, unconfirmed }: { clause: string; text: string; unconfirmed?: boolean }) {
-  return <blockquote className="ledger-review-quote"><span className="ledger-review-clause">Пункт {clause}{unconfirmed ? " · номер не подтверждён" : ""}</span>{text}</blockquote>;
 }
 
 function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol"][number]; busy: boolean;
@@ -87,8 +82,9 @@ function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol
   </li>;
 }
 
-function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; busy: boolean;
-  decide(itemId: string, state: "include" | "exclude", ownerText: string | null): void; exportAs(format: "pdf" | "xlsx"): void }) {
+function Assessment({ value, busy, decide, exportAs, exportMemo }: { value: AssessmentView; busy: boolean;
+  decide(itemId: string, state: "include" | "exclude", ownerText: string | null): void; exportAs(format: "pdf" | "xlsx"): void;
+  exportMemo(format: "pdf" | "xlsx"): void }) {
   const { body } = value;
   // The protocol is a document the parties sign: the plate goes to the owner here, before the download, not into it.
   const [exporting, setExporting] = useState<"pdf" | "xlsx">();
@@ -105,6 +101,7 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
         <div><dt>Суд</dt><dd>{body.parties.court || "не указан"}</dd></div>
       </dl>
     </section>
+    <Lifecycle section={body.lifecycle ?? null} verdictOf={verdictOf} reviewMissing={value.reviewMissing} />
     <section className="ledger-review-block" aria-label="Ключевые условия"><h3>Ключевые условия</h3>
       {body.terms.length ? <ul className="ledger-review-list">{body.terms.map(term => <li key={term.id} className="ledger-review-item">
         <h4>{termTopicLabels[term.topic]}</h4><p className="ledger-review-text">{term.said}</p><Quote clause={term.clause} text={term.quote} unconfirmed={term.clauseUnconfirmed} />
@@ -133,8 +130,11 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
       <div className="ledger-review-actions">
         <Button rank="secondary" disabled={busy || !included} onClick={() => setExporting("pdf")}>Выгрузить PDF</Button>
         <Button rank="secondary" disabled={busy || !included} onClick={() => setExporting("xlsx")}>Выгрузить XLSX</Button>
+        <Button rank="secondary" disabled={busy || !body.lifecycle} onClick={() => exportMemo("pdf")}>Памятка PDF</Button>
+        <Button rank="secondary" disabled={busy || !body.lifecycle} onClick={() => exportMemo("xlsx")}>Памятка XLSX</Button>
       </div></div>
-      <p className="ledger-review-muted">В протоколе пунктов: {included} из {value.protocol.length}. Ledger ничего не отправляет контрагенту.</p>
+      <p className="ledger-review-muted">В протоколе пунктов: {included} из {value.protocol.length}. Ledger ничего не отправляет контрагенту.
+        Памятка — для вас: как расторгнуть, продлить и изменить условия, отдельным файлом; в протокол она не входит.</p>
       {exporting && <ConfirmDialog title={`Выгрузить протокол ${exporting.toUpperCase()}?`} confirm="Скачать" onCancel={() => setExporting(undefined)}
         onConfirm={() => { exportAs(exporting); setExporting(undefined); }}>
         <p>{disclaimer}</p>
@@ -282,7 +282,8 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
         await port.decide(contractId, assessment.id, itemId, state, ownerText);
         await reloadShown();
       }, "Протокол обновлён.")}
-      exportAs={format => act(async () => download(await port.exportProtocol(contractId, assessment.id, format)), "Протокол выгружен.")} />
+      exportAs={format => act(async () => download(await port.exportProtocol(contractId, assessment.id, format)), "Протокол выгружен.")}
+      exportMemo={format => act(async () => download(await port.exportMemo(contractId, assessment.id, format)), "Памятка выгружена.")} />
       : value.current?.status !== "queued" && value.current?.status !== "assessing" && value.current?.status !== "reviewing" && value.file
         && <p className="ledger-review-muted">Оценки пока нет.</p>}
     {value.runs.length > 0 && <Disclosure label={`Журнал запусков (${value.runs.length})`}>

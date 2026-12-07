@@ -39,7 +39,19 @@ async function seed(profile) {
     { itemId: "risk-1", verdict: "confirm", note: "Да, пункт забирает прежние наработки." },
     { itemId: "risk-3", verdict: "disagree", note: "Риск завышен: запрет касается только прямых конкурентов на практике." },
     { itemId: "item-1", verdict: "inaccurate", note: "Лучше просить 30 дней." },
+    { itemId: "lifecycle-termination", verdict: "inaccurate", note: "Не хватает формы уведомления: просите письменно, по e-mail." },
   ] }, profile.spawned[n - 1].id);
+  // An assessment stored before the section «lifecycle» existed.
+  await contract("old", "Д-старая");
+  await attach("old", docxOf(servicesText.replace("45 per hour", "47 per hour")), "old.docx");
+  await profile.thread(++n);
+  const oldAnswer = honestAssessment(profile.requestOf(n - 1));
+  await profile.tool("ledger_contract_assessment", oldAnswer, profile.spawned[n - 1].id);
+  await profile.thread(++n);
+  await profile.tool("ledger_contract_assessment_review", { requestId: profile.requestOf(n - 1), verdicts: [] }, profile.spawned[n - 1].id);
+  profile.db.exec("UPDATE ledger_contract_review_assessments SET body=json_remove(body, '$.body.lifecycle') WHERE contract_id='old'");
+  // Opened already: «Обзор» keeps only the fresh assessment.
+  await profile.call("contractReview.markSeen", { contractId: "old", assessmentId: (await profile.call("contractReview.view", { contractId: "old" })).assessment.id });
   await contract("failed", "Д-сбой");
   await attach("failed", docxOf(leaseText), "lease.docx");
   await profile.thread(++n);
@@ -137,6 +149,25 @@ test("юридическая оценка: шесть состояний, стр
   await differs.getByText("60 дн.", { exact: true }).waitFor();
   await differs.getByText("30 дн.", { exact: true }).waitFor();
   await look("готово", done);
+  // «Как расторгнуть», «Как продлить», «Как изменить условия»: right after «Простыми словами», before the key terms and risks.
+  const order = await done.locator("section[aria-label]").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")));
+  assert.deepEqual(order.slice(0, 6), ["Простыми словами", "Как расторгнуть", "Как продлить", "Как изменить условия", "Ключевые условия", "Риски"]);
+  const termination = done.getByRole("region", { name: "Как расторгнуть", exact: true });
+  await termination.getByText("Договор описывает", { exact: true }).waitFor();
+  await termination.getByText("90 дн. — клиент — без уведомления; вы — за 90 дней", { exact: true }).waitFor();
+  await termination.getByText("у обеих сторон", { exact: true }).first().waitFor();
+  await termination.getByText("Пункт 6.1", { exact: true }).waitFor();
+  await termination.getByText("Проверяющий: неточно — Не хватает формы уведомления: просите письменно, по e-mail.", { exact: true }).waitFor();
+  const renewal = done.getByRole("region", { name: "Как продлить", exact: true });
+  await renewal.getByText("Договор молчит", { exact: true }).waitFor();
+  await renewal.getByText("Указать срок и порядок продления", { exact: false }).waitFor();
+  await look("как-расторгнуть", termination);
+  // The assessment stored before the section: said so, «Оценить заново» is there.
+  const old = await tab("Д-старая");
+  await old.getByText("Раздела «Расторжение, продление, изменение условий» в этой оценке нет — оцените договор заново.", { exact: true }).waitFor();
+  await old.getByRole("button", { name: "Оценить заново", exact: true }).waitFor();
+  assert.equal(await old.getByRole("button", { name: "Памятка PDF", exact: true }).isDisabled(), true);
+  await look("старая-оценка", old);
   // The protocol: exclude the first item, write an own wording for the second, export.
   const protocol = done.getByRole("region", { name: "Протокол разногласий" });
   await protocol.getByText("В протоколе пунктов: 2 из 2. Ledger ничего не отправляет контрагенту.").waitFor();
@@ -156,6 +187,11 @@ test("юридическая оценка: шесть состояний, стр
   await dialog.getByText(/^Ledger ничего не отправляет контрагенту/u).waitFor();
   await dialog.getByRole("button", { name: "Скачать", exact: true }).click();
   assert.equal((await download).suggestedFilename(), "protocol-ready-v1.xlsx");
+  // The memo «Как расторгнуть / продлить / изменить условия» is a file of its own, downloaded at once (the owner's).
+  const memo = page.waitForEvent("download");
+  await protocol.getByRole("button", { name: "Памятка XLSX", exact: true }).click();
+  assert.equal((await memo).suggestedFilename(), "memo-ready-v1.xlsx");
+  await protocol.getByText("Памятка — для вас: как расторгнуть, продлить и изменить условия, отдельным файлом; в протокол она не входит.", { exact: false }).waitFor();
   await look("протокол", done);
 
   // The other states, one card each.

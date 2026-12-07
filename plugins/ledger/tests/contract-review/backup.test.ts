@@ -47,3 +47,25 @@ test("копия 914ec73d восстанавливается без таблиц
   target.db.exec(`UPDATE ledger_contract_review_assessments SET body=json_set(body, '$.version', 7)`);
   assert.throws(() => capture(target.db, "2026-12-06T12:00:00.000Z", 10_000_000), /целостность/u);
 });
+
+test("копии старого (без раздела lifecycle) и нового формата восстанавливаются; старая оценка показывается без раздела", { timeout: 60_000 }, async t => {
+  const source = await reviewProfile(t, { now: null });
+  await source.contract("c1");
+  await source.attach("c1-v1", docxOf(servicesText), "services.docx", docx);
+  await source.thread(1);
+  await source.tool("ledger_contract_assessment", honestAssessment(source.requestOf(0)), source.spawned[0].id);
+  await source.thread(2);
+  await source.tool("ledger_contract_assessment_review", { requestId: source.requestOf(1), verdicts: [] }, source.spawned[1].id);
+  const fresh = decode(capture(source.db, "2026-12-07T12:00:00.000Z", 10_000_000));
+  // The same profile as an assessment stored before the section existed.
+  source.db.exec(`UPDATE ledger_contract_review_assessments SET body=json_remove(body, '$.body.lifecycle')`);
+  const old = decode(capture(source.db, "2026-12-07T12:00:00.000Z", 10_000_000));
+
+  const target = await reviewProfile(t, { now: null });
+  restore(target.db, fresh);
+  assert.equal((await target.call("contractReview.view", { contractId: "c1" })).assessment.body.lifecycle.termination.status, "described");
+  const again = await reviewProfile(t, { now: null });
+  restore(again.db, old);
+  const shown = (await again.call("contractReview.view", { contractId: "c1" })).assessment;
+  assert.deepEqual([shown.version, shown.body.lifecycle], [1, undefined]);
+});
