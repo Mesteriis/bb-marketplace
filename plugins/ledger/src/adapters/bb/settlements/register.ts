@@ -16,6 +16,7 @@ import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { withoutVat } from "../invoices/billing-vat.ts";
 import { clientExcess } from "./receivables.ts";
 import { incomeCriterionOf } from "../irpf/criterion.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import {
   advanceOffsetsTable, legacyTermsTable, legacyUnlinksTable, moveOf, paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable, settlementRepairsTable, settlementTablesDdl,
   numberDecisionsTable,
@@ -216,7 +217,8 @@ export function checkSettlements(db: ImportDatabase) {
 
 /** The client's money the register holds unallocated today, any client (small slice 6); absent when there is none. */
 function excessToday(db: ImportDatabase) {
-  const accrual = incomeCriterionOf(db, Number(new Date().toISOString().slice(0, 4))) === "accrual";
+  // The year of the plugin's day (Madrid), not of UTC (small slice 7, item 5).
+  const accrual = incomeCriterionOf(db, Number(ledgerDay().slice(0, 4))) === "accrual";
   const rows = clientExcess(db).map(row => accrual ? { ...row, accrual } : row);
   return rows.length ? { clientExcess: rows } : {};
 }
