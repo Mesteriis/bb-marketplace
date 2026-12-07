@@ -106,3 +106,11 @@ test("за месяц аннулированный счёт и новый выс
   assert.deepEqual(finalInvoiceDrafter(invoices, actor, issuedFinalInvoice(db, invoices))("deal", "2026-11-30"), { invoiceId: null,
     note: "Итоговый счёт за 11.2026 уже выставлен: № DEAL/2026/2. Ledger ничего не создал и не менял." });
 });
+
+// Small slice 7, item 10 (review of the actions, finding 2): the fallback for a state other than draft or void. Through the
+// store it is unreachable (an issued month is caught by `monthInvoiced` first); the drafter alone still never calls an
+// invoice of another state a new draft.
+test("запасная ветка: счёт по id комплекта не черновик и не аннулирован, месяц не отмечен выставленным — «уже выставлен», не «черновик создан»", () => {
+  const draft = finalInvoiceDrafter({ draftFromMonth: (_actor, id) => ({ id: `manual:${id}`, state: "issued", reference: "DEAL/2026/7" }) }, actor, () => null);
+  assert.deepEqual(draft("deal", "2026-11-30"), { invoiceId: null, note: "Счёт за 11.2026 уже выставлен. Ledger ничего не создал и не менял." });
+});
