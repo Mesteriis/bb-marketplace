@@ -1,7 +1,8 @@
 // The final invoice of a termination: a draft from the closed calculation of the month the contract ends in — never
 // issued, never numbered (a number is given only at issue). The draft's id is a uuid derived from the contract and the
 // month (`finalInvoiceId`), so a repeated package returns the same draft; the package keeps the link. A month already
-// invoiced is said so with its number and nothing is made or changed. What the owner reads is Ledger's own phrase, never
+// invoiced is said so with its number and nothing is made or changed; a draft of the package issued and voided since is
+// said so too, and no new draft is made. What the owner reads is Ledger's own phrase, never
 // an exception's text.
 import { createHash } from "node:crypto";
 import { SettlementError } from "../../../core/settlements/payment.ts";
@@ -10,7 +11,8 @@ import { monthInvoiced } from "../billing/month-state.ts";
 import type { ImportDatabase } from "../import.ts";
 import { annulledInvoices } from "../invoices/annulled.ts";
 
-type Drafts = { draftFromMonth(actor: Actor, requestId: string, contractId: string, month: string): { id: string } };
+/** `state` and `reference` of the invoice the request id names (a repeat returns the invoice made before, whatever became of it). */
+type Drafts = { draftFromMonth(actor: Actor, requestId: string, contractId: string, month: string): { id: string; state?: string; reference?: string } };
 /** The month's issued invoice: its number when Ledger issued it (`null` — issued the earlier way); `null` — not issued. */
 type Issued = (contractId: string, month: string) => { reference: string | null } | null;
 
@@ -33,6 +35,11 @@ export function finalInvoiceDrafter(invoices: Drafts, actor: Actor, issued: Issu
         ? `Итоговый счёт за ${shown} уже выставлен: № ${done.reference}. Ledger ничего не создал и не менял.`
         : `Счёт за ${shown} уже выставлен. Ledger ничего не создал и не менял.` };
       const draft = invoices.draftFromMonth(actor, finalInvoiceId(contractId, month), contractId, month);
+      // The package's own draft was issued and then voided (review 3): the void stands, nothing new is made.
+      if (draft.state === "void") return { invoiceId: null,
+        note: `Итоговый счёт за ${shown}${draft.reference ? ` № ${draft.reference}` : ""} аннулирован; новый черновик Ledger не создал — сделайте его в «Счетах».` };
+      if (draft.state !== undefined && draft.state !== "draft") return { invoiceId: null,
+        note: `Счёт за ${shown} уже выставлен. Ledger ничего не создал и не менял.` };
       return { invoiceId: draft.id, note: `Черновик итогового счёта за ${shown} создан в «Счетах»: не выпущен и без номера — проверьте и выпустите сами.` };
     } catch (error) {
       if (error instanceof SettlementError && error.code === "not_found") {
