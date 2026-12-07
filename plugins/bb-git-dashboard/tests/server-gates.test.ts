@@ -46,9 +46,9 @@ test("an agent's call to check an account or to write settings is refused and re
   }
 });
 
-test("only GenUI can read a thread diff through threadChanges", async () => {
+test("only Makosh TreadChat can read a thread diff through threadChanges; the old genui id is denied", async () => {
   const {handlers, touched} = server();
-  for (const caller of [{kind:"client"}, {kind:"plugin",pluginId:"another"}]) {
+  for (const caller of [{kind:"client"}, {kind:"plugin",pluginId:"another"}, {kind:"plugin",pluginId:"genui"}]) {
     touched.length = 0;
     const result = await handlers.threadChanges!({threadId:"thr_test",target:{kind:"uncommitted"}}, {experimental_caller:caller}) as {code:string};
     assert.equal(result.code, "ACCESS_DENIED");
