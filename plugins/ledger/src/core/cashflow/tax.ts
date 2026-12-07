@@ -215,6 +215,12 @@ export function yearTaxTarget(input: TargetInput): TaxTarget {
       : `Не внесён аванс 130 за ${romanQuarter[row.quarter - 1]} квартал ${row.year} — внесите сразу.`), ...target.notes] };
 }
 
+/** The year's IRPF totals as its target counts them (to today): what the record books are reconciled with (K2a). */
+export function yearTotals(input: TargetInput, year: number) {
+  const target = computeYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
+  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor };
+}
+
 function computeYear(input: TargetInput, year: number): TaxTarget {
   const { today, regime } = input;
   const yearStart = `${year}-01-01`;
