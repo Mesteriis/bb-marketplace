@@ -318,10 +318,10 @@
       "prefix": "plugins/dockside",
       "upstream": "https://github.com/MateoCerquetella/bb-plugins.git",
       "upstreamSubdir": "plugins/dockside",
-      "upstreamRevision": "e8736f3858d0a544b70573ddbc92db0291faed53",
+      "upstreamRevision": "8a64e1361f77eaf172f6f24376d714f428451d96",
       "fork": "https://github.com/Mesteriis/mateocerquetella-bb-plugins.git",
       "branch": "marketplace/dockside",
-      "commit": "31ce0de76eb113b442c358ee45166f6bbc987c8d",
+      "commit": "e5b1d55422a474af35e02f603eed0f5dd6b7783b",
       "remote": "plugin-dockside",
       "upstreamRemote": "upstream-dockside"
     },
