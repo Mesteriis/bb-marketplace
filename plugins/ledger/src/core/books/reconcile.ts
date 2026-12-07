@@ -75,8 +75,10 @@ export function reconcileVat(lines: readonly BookLine[], calcs: readonly VatCalc
       const explained = amendment >= 0 && amendedQuota[amendment] ? "rectificativa подана — документ в её составе, квота совпадает с записанной"
         : !counted && calc?.apart.some(row => row.key === document && same(row, bookAmounts)) ? "не вошло в поданную 303 — autoliquidación rectificativa за этот период"
         : calc?.changed.some(row => row.key === document && same(row, delta)) ? "изменилось после подачи — поданная форма держит прежние цифры, изменение показано в «После подачи»"
-        // Exactly the hint's IVA (small slice 7): the same base, the books without IVA; any other difference stays red.
-        : counted?.hint && own?.unclassified && own.amounts.vatMinor === "0" && own.amounts.deductibleMinor === "0" && own.amounts.baseMinor === counted.baseMinor
+        // Exactly the hint's IVA (small slice 7): the books keep the whole sum as the base, without IVA, so their base is the
+        // calculation's base plus the IVA it deducts by the hint; any other difference stays red.
+        : counted?.hint && own?.unclassified && own.amounts.vatMinor === "0" && own.amounts.deductibleMinor === "0"
+          && BigInt(own.amounts.baseMinor) === BigInt(counted.baseMinor) + BigInt(counted.deductibleMinor) && counted.deductibleMinor !== "0"
           ? "режим счёта не подтверждён владельцем: расчёт берёт его по подсказке, книга IVA не считает — укажите режим в «Налогах Испании»"
         : null;
       result.push({ area: "303", period: periodText({ year, quarter }), document, title: own?.title ?? counted?.title ?? document,
