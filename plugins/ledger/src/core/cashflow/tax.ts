@@ -20,6 +20,8 @@ export type CashOperation = {
   invoice: unknown | null; expense: unknown | null; subscription: { id: string; title: string } | null;
   /** A client's receipt of an invoice with Spanish IVA: the activity's income without the IVA (K1); absent — all of it. */
   incomeMinor?: string;
+  /** The bank fee kept out of this receipt (marked in its payment): an expense of the activity, whole (small slice 5). */
+  feeMinor?: string;
 };
 export type SubscriptionFact = {
   id: string; title: string; region: "ES" | "RU"; currency: string; sphere: "personal" | "business"; category: string | null;
@@ -144,7 +146,9 @@ export function smallIncomeReduction(previous: AdvanceFacts["previousNet"]): big
  * invoices to clients in EUR, their base by issue date.
  */
 export type IncomeRecognition = { criteria: ReadonlyMap<number, "accrual" | "cash">;
-  accrual: readonly { id: string; date: string; minor: string; description: string }[] };
+  accrual: readonly { id: string; date: string; minor: string; description: string }[];
+  /** What devengo leaves to the accountant, by the year it is counted in (small slice 5: a correction made a year later). */
+  notes?: readonly { year: number; text: string }[] };
 
 
 
@@ -243,7 +247,11 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       minor: abs(row.minor) };
     if (!debit && row.minor !== "0" && row.invoice) {
       if (row.currency !== "EUR") foreignIncome++;
-      else income.push(row.incomeMinor === undefined ? source : { ...source, minor: row.incomeMinor });
+      else {
+        income.push(row.incomeMinor === undefined ? source : { ...source, minor: row.incomeMinor });
+        // The fee is no IVA (art. 20.Uno.18º LIVA): the whole of it, on the receipt's day — by cobros and by devengo alike.
+        if (row.feeMinor) expenses.push({ ...source, minor: row.feeMinor, reason: "bank_fee" });
+      }
       continue;
     }
     if (!debit || row.currency !== "EUR" || row.category === "taxes" || neutralSpheres.has(row.sphere)) continue;
@@ -256,6 +264,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     if (reason) expenses.push({ ...source, reason });
   }
   const criterion = input.incomeRecognition?.criteria.get(year) ?? null;
+  const accrualNotes = criterion === "accrual" ? (input.incomeRecognition?.notes ?? []).filter(row => row.year === year).map(row => row.text) : [];
   if (criterion === "accrual" && input.incomeRecognition) {
     // Devengo: the invoices of the year by their date; a payment of an invoice is not income a second time.
     income.length = 0;
@@ -446,6 +455,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     notes.push(`Декларация 130 за ${romanQuarter[index - 1]} квартал в архиве, платёж не внесён — добавьте платёж (для negativa — платёж 0,00 €).`);
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
+  notes.push(...accrualNotes);
   if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));
   notes.push(criterion === "accrual"
     ? `Критерий ${year}: начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта, расходы по дате счёта.`

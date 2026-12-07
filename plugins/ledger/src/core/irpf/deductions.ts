@@ -66,6 +66,22 @@ function rowOf(vat: VatRow, reason: DeductionRow["reason"], reimbursed: boolean,
     note: [vat.note, reimbursed ? reimbursedDebitNote : null].filter(Boolean).join(" ") || null };
 }
 
+/**
+ * A purchase used for the activity in part (small slice 5, item 3; review of it, finding 1). For a service or a supply (a
+ * subscription) the share of business use is the owner's estimate — no article settles it for IRPF, the accountant
+ * confirms; it is taken alike for every IVA regime (a Spanish invoice has its base cut by the share already, art. 95 LIVA).
+ * A fixed asset is not cut: art. 29.2 LIRPF / 22.3 RIRPF — «En ningún caso serán susceptibles de afectación parcial elementos
+ * patrimoniales indivisibles» — so the whole sum is kept beside it (`wholeMinor`) and an asset made of the expense takes that,
+ * as before the slice. Half a cent away from zero, as 303 cuts it.
+ */
+function businessShare(row: DeductionRow, percent: number | undefined): DeductionRow {
+  if (percent === undefined || row.treatment === "es_vat" || row.irpfMinor === null || row.assetId !== null) return row;
+  const minor = BigInt(row.irpfMinor);
+  const part = (minor < 0n ? -((-minor * BigInt(percent) + 50n) / 100n) : (minor * BigInt(percent) + 50n) / 100n).toString();
+  return { ...row, irpfMinor: part, wholeMinor: row.irpfMinor,
+    note: [row.note, `Расход IRPF — доля делового использования ${percent} %: оценка владельца, требует подтверждения бухгалтера.`].filter(Boolean).join(" ") };
+}
+
 export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const { year } = input;
   const inYear = (date: string) => date.startsWith(`${year}-`);
@@ -89,7 +105,8 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
       const looksLike = expense && (expense.category === "equipment" || equipmentSellers.test(expense.supplier));
       const candidate = !assetId && looksLike && amount >= candidateFromMinor
         ? "Похоже на оборудование от 300 € — проверьте: амортизировать как основное средство?" : null;
-      return byMark(rowOf(vat, "expense", false, assetId, candidate), input.compensations?.get(id), year, input.earlierRuleYears?.has(year) ?? false);
+      return byMark(businessShare(rowOf(vat, "expense", false, assetId, candidate), expense?.vat?.businessPercent), input.compensations?.get(id), year,
+        input.earlierRuleYears?.has(year) ?? false);
     }
     const debit = vat.account ? debitInfo.get(keyOf(vat.account, vat.id)) : undefined;
     return rowOf(vat, debit?.reason ?? "business", Boolean(debit?.reimbursed), null, null);

@@ -93,13 +93,17 @@ export function receivablesOf(db: ImportDatabase) {
   return balances.map(row => ({ clientId: row.clientId, client: names.get(row.clientId) ?? row.clientId, currency: row.currency, minor: row.minor }));
 }
 
-/** Invoices with IVA in their total as their rectifying invoices left them (K1 audit). */
-function correctedIvaInvoices(db: ImportDatabase) {
-  return readInvoiceCatalog(db).invoices.filter(row => row.baseMinor !== undefined && row.state !== "draft")
+/**
+ * Invoices as their rectifying invoices left them (K1 audit): the sum to pay and its base. One without a base of its own (a
+ * month's calculation, a carried-over one) is all base (small slice 5: its fee is an expense too).
+ */
+function correctedInvoices(db: ImportDatabase) {
+  return readInvoiceCatalog(db).invoices.filter(row => row.state !== "draft")
     .map(row => {
       const corrections = row.rectifications ?? [];
       const total = BigInt(row.totalMinor) + corrections.reduce((sum, item) => sum + BigInt(item.amountMinor), 0n);
-      const base = BigInt(row.baseMinor!) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
+      const base = row.baseMinor === undefined ? total
+        : BigInt(row.baseMinor) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
       return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString() };
     });
 }
@@ -131,15 +135,34 @@ export function clientExcess(db: ImportDatabase, through?: string): ClientExcess
 }
 
 /**
- * Income without IVA (K1): for each receipt that pays an invoice holding Spanish IVA, the activity's income — the
- * receipt less the IVA share of what it paid. Empty while no such invoice is issued.
+ * The bank fee each receipt left with the bank (the fee of its payment document, marked by the owner), by bank operation:
+ * an expense of the activity, whole (small slice 5; art. 20.Uno.18º LIVA exempts the transfer — no IVA in it).
+ */
+export function receiptFees(db: ImportDatabase) {
+  const result = new Map<string, string>();
+  if (!registerExists(db)) return result;
+  const operationOf = paymentOperations(db);
+  const moves = db.prepare(`SELECT id, document, minor, reverses FROM ${settlementMovesTable} WHERE kind = 'fee'`).all();
+  const reversed = new Set(moves.flatMap(row => row.reverses === null ? [] : [String(row.reverses)]));
+  for (const row of moves) {
+    if (row.reverses !== null || reversed.has(String(row.id))) continue;
+    const operation = operationOf(String(row.document));
+    if (operation) result.set(operation, (BigInt(result.get(operation) ?? "0") - BigInt(String(row.minor))).toString());
+  }
+  for (const [key, minor] of result) if (BigInt(minor) <= 0n) result.delete(key);
+  return result;
+}
+
+/**
+ * The activity's income of each receipt that pays an invoice (K1, small slice 5): the base share of what it paid — the IVA
+ * share out, a bank fee and a retention in. Only receipts whose income is not the receipt itself; empty while none.
  */
 export function ivaIncome(db: ImportDatabase, receipts: readonly { account: string; id: string; minor: string }[]) {
   const result = new Map<string, string>();
   if (!registerExists(db)) return result;
   // The IVA share of what a receipt pays is that of the invoice as its rectifying invoices left it (K1 audit): a line
   // with IVA taken off leaves the rest without IVA.
-  const invoices = correctedIvaInvoices(db);
+  const invoices = correctedInvoices(db);
   if (!invoices.length) return result;
   const wanted = new Set(invoices.map(row => row.invoiceId));
   const operationOf = paymentOperations(db);
