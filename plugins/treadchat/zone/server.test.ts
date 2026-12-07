@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import plugin from "../server";
+import { pinSqliteStatements } from "./sqlite-gc-guard";
+
+// The SDK fake's database leaves unreferenced Statements that crash the worker when collected; see the guard.
+pinSqliteStatements();
 
 
 const question = (extra: Record<string, unknown> = {}) => ({

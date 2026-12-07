@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { CACHE_MIGRATIONS } from "../web/cache";
 import { MIGRATIONS } from "../storage";
@@ -30,6 +30,26 @@ function states(stored: { items: Record<string, { state: ItemState }> }, wanted:
 const NOW = "2026-12-07T10:00:00Z";
 const LATER = "2026-12-07T11:00:00Z";
 const result = { label: "Answer in draft", at: NOW, draft: "Yes" };
+
+describe("zone store statements", () => {
+  // Node 24 aborts the process when the GC finalizes a better-sqlite3 Statement, so a store
+  // prepares each SQL text once instead of leaving one unreferenced Statement per call.
+  it("prepares each statement once, however often it runs", () => {
+    const db = new Database(":memory:");
+    for (const statement of MIGRATIONS) db.exec(statement);
+    const prepare = vi.spyOn(db, "prepare");
+    const s = createStore(db);
+    const a = s.publish("t1", "a", view("A", ids("a", 3)), null, NOW);
+    s.get(a.id);
+    s.forThread("t1");
+    const prepared = prepare.mock.calls.length;
+    for (let i = 0; i < 5; i++) {
+      s.get(a.id);
+      s.forThread("t1");
+    }
+    expect(prepare.mock.calls.length).toBe(prepared);
+  });
+});
 
 describe("zone store views", () => {
   it("store keeps open items of other views", () => {

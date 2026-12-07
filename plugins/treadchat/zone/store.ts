@@ -14,7 +14,7 @@
  * Views quote the user's own work, which is why they live in the database bb
  * keeps under its data directory and never in a file inside this checkout.
  */
-import type { Database } from "better-sqlite3";
+import type { Database, Statement } from "better-sqlite3";
 import type { Feedback } from "./review.js";
 import { dismissLabelOf, isQuiet, type Action, type Item, type View } from "./schema.js";
 
@@ -238,12 +238,25 @@ export function openItems(views: StoredView[]): Array<{ viewId: number; threadId
 }
 
 export function createStore(db: Database): Store {
+  // One prepared statement per SQL text, for the life of the store. A statement
+  // prepared per call is garbage the moment it runs, and Node 24's ObjectWrap
+  // aborts the process ("Assertion failed: (env) != nullptr") when the GC
+  // finalizes a better-sqlite3 Statement; the number of statements stays fixed.
+  const statements = new Map<string, Statement>();
+  const prepare = (sql: string): Statement => {
+    let statement = statements.get(sql);
+    if (statement === undefined) {
+      statement = db.prepare(sql);
+      statements.set(sql, statement);
+    }
+    return statement;
+  };
+
   function hydrate(row: ViewRow): StoredView {
     const view = JSON.parse(row.body) as View;
     const known = new Set(view.sections.flatMap((section) => section.items.map((item) => item.id)));
     const items: Record<string, ItemRecord> = {};
-    for (const state of db
-      .prepare("SELECT item_id, state, result, related FROM item_states WHERE view_id = ?")
+    for (const state of prepare("SELECT item_id, state, result, related FROM item_states WHERE view_id = ?")
       .all(row.id) as StateRow[]) {
       if (!known.has(state.item_id)) continue;
       items[state.item_id] = {
@@ -265,7 +278,7 @@ export function createStore(db: Database): Store {
   }
 
   function get(id: number): StoredView | null {
-    const row = db.prepare("SELECT * FROM views WHERE id = ?").get(id) as ViewRow | undefined;
+    const row = prepare("SELECT * FROM views WHERE id = ?").get(id) as ViewRow | undefined;
     return row === undefined ? null : hydrate(row);
   }
 
@@ -290,7 +303,7 @@ export function createStore(db: Database): Store {
     const previous = record?.state ?? "open";
     if (!from.includes(previous)) return { stored, previous, changed: false };
     const next = result === undefined ? (record?.result ?? null) : result;
-    db.prepare(
+    prepare(
       `INSERT INTO item_states (view_id, item_id, state, result, updated_at, answered_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (view_id, item_id) DO UPDATE SET state = excluded.state, result = excluded.result,
          updated_at = excluded.updated_at, answered_at = excluded.answered_at`,
@@ -305,27 +318,25 @@ export function createStore(db: Database): Store {
       // An upsert keeps the row id, so item states and any open tab that
       // names the view by id carry over to the new version.
       db.transaction(() => {
-      db.prepare(
+      prepare(
         `INSERT INTO views (thread_id, key, body, cwd, published_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (thread_id, key) DO UPDATE SET body = excluded.body, cwd = excluded.cwd,
            published_at = excluded.published_at, hidden_at = NULL`,
       ).run(threadId, key, JSON.stringify(view), cwd, now);
-      const row = db
-        .prepare("SELECT * FROM views WHERE thread_id = ? AND key = ?")
+      const row = prepare("SELECT * FROM views WHERE thread_id = ? AND key = ?")
         .get(threadId, key) as ViewRow;
       // Only this view's rows: another view's states are under its own id.
-      for (const state of db.prepare("SELECT item_id, state FROM item_states WHERE view_id = ?").all(row.id) as Array<{ item_id: string; state: ItemState }>) {
+      for (const state of prepare("SELECT item_id, state FROM item_states WHERE view_id = ?").all(row.id) as Array<{ item_id: string; state: ItemState }>) {
         if (keep.has(state.item_id)) {
           // The agent published it again, so it is waiting for the owner again.
-          if (state.state === "withdrawn") db.prepare("DELETE FROM item_states WHERE view_id = ? AND item_id = ?").run(row.id, state.item_id);
+          if (state.state === "withdrawn") prepare("DELETE FROM item_states WHERE view_id = ? AND item_id = ?").run(row.id, state.item_id);
           continue;
         }
         if (state.state === "staged") removedStaged.push(state.item_id);
-        db.prepare("DELETE FROM item_states WHERE view_id = ? AND item_id = ?").run(row.id, state.item_id);
+        prepare("DELETE FROM item_states WHERE view_id = ? AND item_id = ?").run(row.id, state.item_id);
       }
       })();
-      const row = db
-        .prepare("SELECT * FROM views WHERE thread_id = ? AND key = ?")
+      const row = prepare("SELECT * FROM views WHERE thread_id = ? AND key = ?")
         .get(threadId, key) as ViewRow;
       return { ...hydrate(row), removedStaged: removedStaged.sort() };
     },
@@ -337,7 +348,7 @@ export function createStore(db: Database): Store {
     withdrawItem: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "withdrawn", null, now),
 
     withdrawView(threadId, key) {
-      const row = db.prepare("SELECT * FROM views WHERE thread_id = ? AND key = ?").get(threadId, key) as ViewRow | undefined;
+      const row = prepare("SELECT * FROM views WHERE thread_id = ? AND key = ?").get(threadId, key) as ViewRow | undefined;
       if (row === undefined) return { removed: false, stagedItemIds: [] };
       const stagedItemIds = Object.entries(hydrate(row).items)
         .filter(([, record]) => record.state === "staged")
@@ -345,10 +356,10 @@ export function createStore(db: Database): Store {
         .sort();
       // Rows are deleted here, not left to the foreign keys' cascade.
       db.transaction(() => {
-        db.prepare("DELETE FROM item_states WHERE view_id = ?").run(row.id);
-        db.prepare("DELETE FROM images WHERE view_id = ?").run(row.id);
-        db.prepare("DELETE FROM linked_hidden WHERE view_id = ?").run(row.id);
-        db.prepare("DELETE FROM views WHERE id = ?").run(row.id);
+        prepare("DELETE FROM item_states WHERE view_id = ?").run(row.id);
+        prepare("DELETE FROM images WHERE view_id = ?").run(row.id);
+        prepare("DELETE FROM linked_hidden WHERE view_id = ?").run(row.id);
+        prepare("DELETE FROM views WHERE id = ?").run(row.id);
       })();
       return { removed: true, stagedItemIds };
     },
@@ -357,15 +368,14 @@ export function createStore(db: Database): Store {
 
     forThread(threadId) {
       return (
-        db
-          .prepare("SELECT * FROM views WHERE thread_id = ? ORDER BY published_at DESC, id DESC")
+        prepare("SELECT * FROM views WHERE thread_id = ? ORDER BY published_at DESC, id DESC")
           .all(threadId) as ViewRow[]
       ).map(hydrate);
     },
 
     setItem(viewId, itemId, record, now) {
       if (get(viewId) === null) return null;
-      db.prepare(
+      prepare(
         `INSERT INTO item_states (view_id, item_id, state, result, updated_at, answered_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (view_id, item_id) DO UPDATE SET state = excluded.state,
            result = excluded.result, updated_at = excluded.updated_at, answered_at = excluded.answered_at`,
@@ -377,7 +387,7 @@ export function createStore(db: Database): Store {
       const stored = get(viewId);
       if (stored === null) return null;
       const related = { ...stored.items[itemId]?.related, [entryId]: result };
-      db.prepare(
+      prepare(
         `INSERT INTO item_states (view_id, item_id, state, result, related, updated_at) VALUES (?, ?, 'open', NULL, ?, ?)
          ON CONFLICT (view_id, item_id) DO UPDATE SET related = excluded.related, updated_at = excluded.updated_at`,
       ).run(viewId, itemId, JSON.stringify(related), now);
@@ -386,10 +396,9 @@ export function createStore(db: Database): Store {
 
     linkedTo(threadId) {
       // The body is JSON, so a view naming the thread has its id in quotes.
-      const rows = db
-        .prepare("SELECT * FROM views WHERE thread_id != ? AND instr(body, ?) > 0 ORDER BY published_at DESC, id DESC")
+      const rows = prepare("SELECT * FROM views WHERE thread_id != ? AND instr(body, ?) > 0 ORDER BY published_at DESC, id DESC")
         .all(threadId, JSON.stringify(threadId)) as ViewRow[];
-      const hiddenAt = db.prepare("SELECT hidden_at FROM linked_hidden WHERE view_id = ? AND thread_id = ?");
+      const hiddenAt = prepare("SELECT hidden_at FROM linked_hidden WHERE view_id = ? AND thread_id = ?");
       return rows.flatMap((row) => {
         const stored = viewFor(hydrate(row), threadId);
         if (stored.view.sections.length === 0) return [];
@@ -401,31 +410,30 @@ export function createStore(db: Database): Store {
 
     setLinkedHidden(viewId, threadId, hidden, now) {
       if (hidden) {
-        db.prepare(
+        prepare(
           `INSERT INTO linked_hidden (view_id, thread_id, hidden_at) VALUES (?, ?, ?)
            ON CONFLICT (view_id, thread_id) DO UPDATE SET hidden_at = excluded.hidden_at`,
         ).run(viewId, threadId, now);
       } else {
-        db.prepare("DELETE FROM linked_hidden WHERE view_id = ? AND thread_id = ?").run(viewId, threadId);
+        prepare("DELETE FROM linked_hidden WHERE view_id = ? AND thread_id = ?").run(viewId, threadId);
       }
     },
 
     setHidden(viewId, hidden, now) {
-      db.prepare("UPDATE views SET hidden_at = ? WHERE id = ?").run(hidden ? now : null, viewId);
+      prepare("UPDATE views SET hidden_at = ? WHERE id = ?").run(hidden ? now : null, viewId);
       return get(viewId);
     },
 
     putImages(viewId, images) {
-      const insert = db.prepare("INSERT INTO images (view_id, item_id, idx, mime, data) VALUES (?, ?, ?, ?, ?)");
+      const insert = prepare("INSERT INTO images (view_id, item_id, idx, mime, data) VALUES (?, ?, ?, ?, ?)");
       db.transaction(() => {
-        db.prepare("DELETE FROM images WHERE view_id = ?").run(viewId);
+        prepare("DELETE FROM images WHERE view_id = ?").run(viewId);
         for (const image of images) insert.run(viewId, image.itemId, image.index, image.mime, image.data);
       })();
     },
 
     image(viewId, itemId, index) {
-      const row = db
-        .prepare("SELECT mime, data FROM images WHERE view_id = ? AND item_id = ? AND idx = ?")
+      const row = prepare("SELECT mime, data FROM images WHERE view_id = ? AND item_id = ? AND idx = ?")
         .get(viewId, itemId, index) as StoredImage | undefined;
       return row ?? null;
     },
