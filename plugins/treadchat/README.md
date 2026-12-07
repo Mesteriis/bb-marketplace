@@ -29,6 +29,20 @@ To switch an existing Git-sourced installation, first save its settings with
 installing the local path, and removal deletes its settings. Restore the saved
 values with `bb plugin config makosh-treadchat set <key> <value>` after installation.
 
+## Waiting for you
+
+Version 0.6.0 absorbs Impromptu UI (see `LOCAL_FORK.md`). Everything that waits for your answer lives in one place: a "Waiting for you" list above the composer and a tab in the thread's side panel.
+
+- Agents publish with the `ask_owner` tool (`publish`, `withdraw`, `state`), or from a file with the CLI `bb treadchat publish --file view.json [--key name]`; `bb treadchat state`, `bb treadchat hide` and `bb treadchat list` read a view back, take it down and list this thread's views. The view format and its skills are in `skills/treadchat-zone` and `skills/refine-treadchat-zone`.
+- An item is a question (fields: single choice, checkboxes, text, number, date, editable list), a task row (summary, editable draft, buttons that send a message, start a thread or open a link), or a design pick (variants with notes). Items stay until you answer or dismiss them.
+- Answers to a question are staged into your composer draft as one block and sent when you send; a row's action button sends at once.
+- A question the agent cannot go on without is published with `wait: true`. It takes the place of the composer, the thread shows as waiting for you, and the answer (or the reason there is none) reaches the agent as a later message. It times out after 7 days and then stays in the list as an ordinary question.
+- A Review button under every agent reply opens a card with the reply's last question or summary and the files the turn changed (previews; Approve, Request changes and your own answer send at once).
+- The setting `zoneProviderId` (default `claude-code`) is the provider a `thread` button starts its new thread with; empty uses the project's default.
+- To keep one component for each job, the agent instructions no longer offer Choice, Radio, Select, Checklist, OptionCards, Swatches, Rating, Form, FollowUps, Decision, Steps, Calendar, Gauge, Status, List and Carousel, nor Button as an answer. They still render in replies already written.
+
+Limits: not verified in a real BB yet; the Review card reads at most 3 files and previews only files in the workspace or the thread's storage; number fields are plain text inputs; the side panel does not open on its own.
+
 ---
 
 <div align="center">

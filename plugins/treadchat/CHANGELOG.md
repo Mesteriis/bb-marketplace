@@ -4,6 +4,26 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-07
+
+### Added
+- **Waiting for you.** A zone above the composer, and a tab in the thread's side panel, holds everything that waits for your answer: questions, plan approvals, rows with buttons and design picks. Items stay until you answer or dismiss them. Answers to questions are staged into the composer draft and sent with your message; a row's action button sends at once.
+- **`ask_owner` tool** for agents: `publish`, `withdraw` and `state`. `wait: true` on a single question blocks the agent on it: the question takes the place of the composer, BB shows the thread as waiting for you, and the answer arrives as a later message (`{ answered, values }` or `{ answered: false, reason }`); it times out after 7 days and then stays in the zone as an ordinary question.
+- CLI `bb treadchat publish`, `state`, `hide` and `list`, and the skills `treadchat-zone` and `refine-treadchat-zone`.
+- Setting `zoneProviderId`: the provider a zone row's `thread` button starts its new thread with.
+- **Review button** under every agent reply: a card in the side panel with the reply's last question or summary, the files the turn changed (previews, at most 3 files per card) and Approve, Request changes and an answer field.
+
+### Changed
+- Impromptu UI (upstream `danielbachhuber/bb-plugins`, directory `bb-plugin-impromptu-ui`) is absorbed into this plugin; its `command` action and change card are left out. See `LOCAL_FORK.md` and `THIRD_PARTY_NOTICES.md`.
+- The agent instructions name one component for each job. Choice, Radio, Select, Checklist, OptionCards, Swatches, Rating, Form, FollowUps, Decision, Steps, Calendar, Gauge, Status, List and Carousel are no longer offered to agents, and Button is for actions, not answers; they keep rendering in replies already written. Agents are told to ask through `ask_owner`, not through forms or buttons in a reply or a provider's own question dialog.
+- Plan takes a status for each step (in place of Steps).
+
+### Not verified
+- The zone, the blocking question and the Review button are not yet checked in a running BB.
+
+### For the maintainer
+- Impromptu UI is still in this marketplace (`plugins/impromptu-ui`); removing it from the marketplace and from BB is a separate step.
+
 ## [0.5.0] - 2026-12-07
 
 ### Changed

@@ -23,3 +23,9 @@ Reply blocks group source and clipboard actions under one disclosure. The code-w
 A named argument a component does not take is a warning, not an error: the argument is dropped and the block renders, and check_ui lists compile warnings in a passing report. One stray argument (a `source:` on Estimate) used to replace the whole block by "This UI couldn't be rendered".
 
 The gallery log fixtures (`gallery/data/logs/*.log`) are kept in git through `.gitignore` here, since the aggregate root ignores `*.log`. `vendor/instructions` tests use `node --test`, so vitest excludes `vendor/**` and `npm test` runs them as `test:vendor`.
+
+## Impromptu UI absorbed (2026-12-07)
+
+Impromptu UI (upstream https://github.com/danielbachhuber/bb-plugins, directory `bb-plugin-impromptu-ui`, revision `f88fc03ef1c1ab5ee086fe255bd6947e05fa87e7`, MIT) was absorbed into this plugin on 2026-12-07 as the "Waiting for you" zone (`zone/`), the CLI `bb treadchat publish|state|hide|list` and the skills `treadchat-zone` and `refine-treadchat-zone`. Left out: the `command` action (and `shellQuote`), the change card ("commit, push and open a PR") with the `changes` field of items, related-entry buttons other than links, and thread seeding. Ported files are listed in `THIRD_PARTY_NOTICES.md`. The Impromptu UI plugin itself is not changed by this and is removed separately.
+
+The Review button under agent replies is adapted from A2UI Live Cards (https://github.com/abenjamin765/bb-plugin-a2ui-renderer, MIT, abenjamin765, revision `da67715cfb964f4d13d41654cd48219ac2e0b331`); only the button, the turn's file listing and the file previews are taken, not the A2UI renderer.

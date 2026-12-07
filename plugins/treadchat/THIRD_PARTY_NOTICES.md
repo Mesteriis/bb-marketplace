@@ -30,6 +30,7 @@ Ported files:
 - `zone/draft-editor.tsx` from `view/draft-editor.tsx`
 - `zone/evidence-block.tsx` from `view/evidence-block.tsx`
 - `components/ui/input.tsx` and `components/ui/coarse-pointer-sizing.ts` from `components/ui/` (the rest of Impromptu UI's `components/ui` has an equivalent in TreadChat or is not needed; `@danielbachhuber/bb-plugin-component-library` is not a dependency)
+- `skills/treadchat-zone/SKILL.md` from `skills/impromptu-ui/SKILL.md` and `skills/refine-treadchat-zone/SKILL.md` from `skills/refine-impromptu-ui/SKILL.md` (commands renamed to `bb treadchat`, the `command` action and change-card guidance removed; the `ask_owner` question, blocking wait and Review button are added; each file carries a comment naming its original path)
 - `zone/view.test.ts`, `zone/closing.test.ts`, `zone/evidence.test.ts` and `zone/thread-environment.test.ts` from the tests of the same names in `view/`
 
 ```

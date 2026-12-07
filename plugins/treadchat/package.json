@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-makosh-treadchat",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "BB plugin: agents answer with charts, diagrams, maps, plans and forms rendered inline in the chat.",
   "keywords": [
     "bb-plugin",
@@ -35,7 +35,7 @@
   },
   "bb": {
     "name": "Makosh TreadChat",
-    "description": "Lets agents answer with interactive UI rendered inline in chat.",
+    "description": "Agents answer with UI inline in chat and ask you in one place above the composer.",
     "branding": {
       "icon": "./assets/icon.svg",
       "logo": {
@@ -47,7 +47,8 @@
       }
     },
     "server": "./server.ts",
-    "app": "./app.tsx"
+    "app": "./app.tsx",
+    "skills": ["skills"]
   },
   "dependencies": {
     "@bb-plugins/video-player": "file:vendor/video-player",
@@ -108,6 +109,7 @@
     "web/",
     "zone/",
     "instructions/",
+    "skills/",
     "*.ts",
     "*.tsx",
     "*.css",
