@@ -31,6 +31,7 @@ import { fixMissingParties } from "../invoices/parties.ts";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { settlementTables, verifySettlementRows } from "../settlements/schema.ts";
 import { booksTables, verifyBookRows } from "../books/store.ts";
+import { contractActionTables, verifyContractActionRows } from "../contract-actions/schema.ts";
 import { storedMoves, postSettlements } from "../settlements/register.ts";
 import { randomUUID } from "node:crypto";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
@@ -95,7 +96,9 @@ const beforeContractReview = [...beforeK1, ...invoiceTables, ...settlementTables
 // journal) came after 914ec73d.
 const beforeBooks = [...beforeContractReview, ...contractReviewTables] as const;
 // «Книги» (K2a): the record books' entries, added after the contract review (7f7443f6); a copy made before restores without them.
-const tables = [...beforeBooks, ...booksTables] as const;
+const beforeContractActions = [...beforeBooks, ...booksTables] as const;
+// Quick actions on a contract (packages of documents), added after the books; a copy made before restores without them.
+const tables = [...beforeContractActions, ...contractActionTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -139,7 +142,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = [tables, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
@@ -228,6 +231,7 @@ function verify(db: ImportDatabase) {
   verifyInvoiceRows(db);
   verifySettlementRows(db);
   verifyBookRows(db);
+  verifyContractActionRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -357,7 +361,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           taxLinksTables.some(table => table === row.tbl_name) || invoiceTables.some(table => table === row.tbl_name) ||
           invoiceNumberingTables.some(table => table === row.tbl_name) || invoicePartiesTables.some(table => table === row.tbl_name) ||
           settlementTables.some(table => table === row.tbl_name) || contractReviewTables.some(table => table === row.tbl_name) ||
-          booksTables.some(table => table === row.tbl_name) ||
+          booksTables.some(table => table === row.tbl_name) || contractActionTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

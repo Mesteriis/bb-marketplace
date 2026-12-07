@@ -31,7 +31,7 @@ function heading(header: ProtocolHeader) {
 const signatures = (header: ProtocolHeader) => [`${header.ownerName}: ____________________`, `${header.counterpartyName}: ____________________`];
 
 /** Characters the documents' font has not (and controls but a line break) become «□»: a protocol always prints. */
-function printable(text: string) {
+export function printable(text: string) {
   const face = font();
   return [...text.replace(/\t/gu, "    ")].map(char => char === "\n" || (char.codePointAt(0)! >= 0x20 && char.codePointAt(0) !== 0x7f
     && face.glyphOf(char.codePointAt(0)!)) ? char : "□").join("");
