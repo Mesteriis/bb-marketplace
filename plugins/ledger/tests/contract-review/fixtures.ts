@@ -66,10 +66,30 @@ export function docxOf(text: string) {
  * addresses, phones, NIE, DNI and CIF of the fixtures do reach it — by the decision of review 3. */
 export const fixtureIdentifiers = ["ES91 2100 0418 4502 0005 1332", "ES9121000418450200051332", "contractor@example.com"];
 
+const noNotice = () => ({ text: "", days: null, dayKind: null });
+/** The section «Как расторгнуть / продлить / изменить условия» of `servicesText`: termination in 6.1, the rest silent. */
+export function honestLifecycle() {
+  return {
+    termination: { status: "described", parties: "both",
+      plain: "Клиент может расторгнуть договор в любой момент без уведомления. Вы — уведомив клиента за 90 дней; форма уведомления не сказана, пишите письменно и сохраните подтверждение.",
+      notice: { text: "клиент — без уведомления; вы — за 90 дней", days: 90, dayKind: null }, form: "", consequences: "",
+      clauses: [{ clause: "6.1", quote: "The Client may terminate this Agreement at any time without notice." }],
+      gaps: [{ what: "Нет оплаты работ, сделанных до расторжения", ask: "Оплата всех часов до даты расторжения в течение 15 дней" }],
+      grounds: [{ kind: "without_cause", parties: "both", said: "Клиент — в любой момент без уведомления; исполнитель — за 90 дней.", cureDays: null }] },
+    renewal: { status: "absent", parties: "unclear", plain: "Договор не говорит о сроке и продлении: он действует, пока его не расторгнут.",
+      notice: noNotice(), form: "", consequences: "", clauses: [],
+      gaps: [{ what: "Нет срока действия", ask: "Указать срок и порядок продления" }], endDate: null, autoRenewal: null, optOut: noNotice() },
+    amendment: { status: "absent", parties: "unclear", plain: "Договор не говорит, как менять условия: любое изменение — только по согласию обеих сторон, подписанным соглашением.",
+      notice: noNotice(), form: "", consequences: "", clauses: [],
+      gaps: [{ what: "Нет порядка изменения ставки", ask: "Изменения — только письменным соглашением, подписанным обеими сторонами" }] },
+  };
+}
+
 /** An assessment of `servicesText` (masked) that an honest agent would send: every quote is in the text. */
 export function honestAssessment(requestId: string) {
   return {
     requestId,
+    lifecycle: honestLifecycle(),
     summary: "Это договор на услуги разработки с американской компанией.\n\nОплата через 60 дней, все права на результат уходят клиенту.",
     parties: { items: [{ label: "Northwind Example Labs LLC", role: "заказчик" }, { label: "Juan Ejemplo Ficticio ([EMAIL-1])", role: "исполнитель" }],
       law: "право штата Нью-Йорк", court: "суды округа Нью-Йорк" },
