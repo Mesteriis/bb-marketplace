@@ -1,9 +1,10 @@
-// The client's money beyond what a contract invoiced (small slice 4, the parent's rule): received less invoiced with its
-// corrections and voids, in the contract's currency — never added across currencies. No telling an advance from an
-// overpayment: one neutral note, the accountant decides. The figures stay as they are.
+// The client's money the register holds unallocated (small slice 6, after the repeat review of small slice 4): the
+// contract's advance — received and not set off against an invoice — by a date and in its currency, never added across
+// currencies. No telling an advance from an overpayment: one neutral note, the accountant decides. The text claims only
+// what is true: the IVA question for a Spanish client, the income of 130 / 100 by cobros in EUR. The figures stay as they are.
 
-/** What a contract's client paid beyond its invoices at a date, in its currency (`minor` > 0). */
-export type ClientExcess = { contractId: string; currency: string; minor: string };
+/** A contract's unallocated money at a date (`minor` > 0); `domestic` — a Spanish client; `accrual` — the year counts income by devengo. */
+export type ClientExcess = { contractId: string; currency: string; minor: string; domestic: boolean; accrual?: boolean };
 
 const romanQuarter = ["I", "II", "III", "IV"];
 const amount = (minor: bigint) => {
@@ -13,21 +14,29 @@ const amount = (minor: bigint) => {
 
 /** «На конец IV квартала 2026» — the date a quarter's note is counted at. */
 export const quarterEndLabel = (year: number, quarter: number) => `На конец ${romanQuarter[quarter - 1]} квартала ${year}`;
-/** Next to 130 / 100: the excess as it is today. */
+/** «На конец 2026 года» — model 100 of a year gone by. */
+export const yearEndLabel = (year: number) => `На конец ${year} года`;
+/** The current year: as it is today. */
 export const todayLabel = "На сегодня";
 
 /** The one note; `when` — the date it is counted at, absent — as the settlements screen says it, today. */
 export function excessNote(row: ClientExcess, when?: string) {
-  const text = `клиент заплатил на ${amount(BigInt(row.minor))} ${row.currency} больше выставленного по договору ${row.contractId}: IVA с этой `
-    + "суммы не начислен, в доходе 130/100 она учтена. Аванс это (нужен счёт на аванс) или возврат клиенту — вопрос бухгалтеру.";
-  return when ? `${when} ${text}` : `К${text.slice(1)}`;
+  const head = `по договору ${row.contractId} остаются не распределёнными по счетам ${amount(BigInt(row.minor))} ${row.currency} клиента`;
+  const said = [
+    row.domestic ? "IVA с этой суммы не начислен" : null,
+    // By devengo the income is the invoices: nothing is claimed of it. 130 / 100 count no currency but EUR.
+    row.accrual ? null : row.currency === "EUR" ? "в доходе 130/100 она учтена" : "в 130/100 она не учтена: оплаты не в EUR в расчёт не входят",
+  ].filter(Boolean);
+  const question = row.domestic ? "Аванс это (нужен счёт на аванс) или возврат клиенту — вопрос бухгалтеру." : "Аванс это или возврат клиенту — вопрос бухгалтеру.";
+  const text = `${head}${said.length ? `: ${said.join(", ")}.` : "."} ${question}`;
+  return when ? `${when} ${text}` : `П${text.slice(1)}`;
 }
 
 /**
- * The notes next to 130 / 100 today: EUR only (130 counts no other currency), none by devengo — its income is the
- * invoices, never a receipt.
+ * Next to 130 / 100: the money of the year whose income holds it (any client — the income question is the same), EUR only
+ * (130 counts no other currency); none by devengo — its income is the invoices, never a receipt.
  */
-export function excessTodayNotes(rows: readonly ClientExcess[] | undefined, criterion: string | null) {
+export function excessIncomeNotes(rows: readonly ClientExcess[] | undefined, when: string, criterion: string | null) {
   if (criterion === "accrual") return [];
-  return (rows ?? []).filter(row => row.currency === "EUR").map(row => excessNote(row, todayLabel));
+  return (rows ?? []).filter(row => row.currency === "EUR").map(row => excessNote({ ...row, accrual: false }, when));
 }

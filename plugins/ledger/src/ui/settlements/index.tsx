@@ -24,6 +24,9 @@ import "./settlements.css";
 import { rectificationGrounds, type RectificationGround } from "../../core/invoices/model.ts";
 import { ledgerDay } from "../../core/settlements/ledger-day.ts";
 
+/** The heading of the note of the client's unallocated money: seen on the screen, not only named (small slice 6). */
+const excessTitle = "Деньги клиента не распределены по счетам — вопрос бухгалтеру";
+
 export interface SettlementsData {
   invoices: readonly InvoiceView[];
   /** Each invoice's rest in the register; null for a draft. */
@@ -249,7 +252,7 @@ export function SettlementsScreen(props: SettlementsProps) {
           const on = ledgerDay();
           setDialog({ kind: "repair", preview: await props.onPreviewRepair(on), on });
         })}>Провести исправление</Button></div></Notice>}
-    {check.excess && <Notice tone="warning" label="Клиент заплатил больше выставленного — вопрос бухгалтеру"><p>{check.excess}</p></Notice>}
+    {check.excess && <Notice tone="warning" label={excessTitle}><p><strong>{excessTitle}</strong></p><p>{check.excess}</p></Notice>}
     {(value.check.conflicts ?? []).filter(row => row.choice === null).map(conflict =>
       <Notice key={conflict.imported.id} tone="warning" label={`Конфликт номера ${conflict.number}`}>
         <p>{conflictText(conflict).replace(/^./u, letter => letter.toUpperCase())}. Пока решения нет, в долге только один из них.</p>

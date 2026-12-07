@@ -66,7 +66,7 @@ test(`заметка III квартала не меняется от событ�
     // Numbers and dates of a series go in one order: the third quarter's invoices by date.
     for (const on of Array.from({ length: 1 + int(3) }, () => day(7 + int(3), 1 + int(28))).sort()) await issue(on);
     for (const receipt of q3) await pay(receipt);
-    const third = async () => (await call("spainTax.quarter", { year: 2026, quarter: 3 })).issues.filter((note: string) => note.includes("больше выставленного"));
+    const third = async () => (await call("spainTax.quarter", { year: 2026, quarter: 3 })).issues.filter((note: string) => note.includes("не распределёнными по счетам"));
     const before = await third();
     if (before.length) said++;
     // Events after the third quarter, in a random order; a refusal of the core (a correction beyond the base, nothing to set

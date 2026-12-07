@@ -134,7 +134,10 @@ export async function cashflowInput(deps: CashflowSourceDeps): Promise<CashflowI
     subscriptions: subscriptions.map(row => ({ id: row.id, title: row.title, region: row.region, currency: row.currency,
       sphere: row.sphere, category: row.category, reimbursedBy: row.clientGone ? null : row.reimbursedBy })),
     upcoming: upcoming.payments, compensations: deps.compensations(), clients, receivables: receivablesOf(deps.db),
-    receivablesWarning: settlementWarning(deps.db), clientExcess: clientExcess(deps.db),
+    receivablesWarning: settlementWarning(deps.db),
+    // The client's unallocated money of this year and the one before (the target looks back in January), each to its end or today.
+    clientExcess: [Number(today.slice(0, 4)) - 1, Number(today.slice(0, 4))].map(year => ({ year,
+      rows: clientExcess(deps.db, `${year}-12-31` < today ? `${year}-12-31` : today, `${year}-01-01`) })),
     archivePayments: archivePayments(deps.db), archiveDeclarations: archiveDeclarations(deps.db), vat: quarterVatEntries(deps.tax, today), regime: taxRegime(deps.db, today),
   };
 }

@@ -84,7 +84,8 @@ export const taxTarget = z.strictObject({
   regime: z.strictObject({
     method: z.enum(["normal", "simplified"]), startsOn: day.nullable(), source: z.string(), confirmed: z.boolean(),
   }),
-  incomeMinor: unsignedMinor, expensesMinor: signedMinor, netMinor: signedMinor,
+  // Signed (small slice 6): a year of a negative correction alone has a negative income — shown as it is.
+  incomeMinor: signedMinor, expensesMinor: signedMinor, netMinor: signedMinor,
   /** Gastos de difícil justificación of the simplified method (`tax-forecast`); `null` under the normal one. */
   allowanceMinor: unsignedMinor.nullable(),
   /** 20 % of the net year to date (model 130, cumulative). */
@@ -106,7 +107,8 @@ export const taxTarget = z.strictObject({
     review: z.literal(true).optional() }).array(),
   assumptions: z.string().array(), notes: z.string().array(),
   sources: z.strictObject({
-    income: sourceList(sourceRow),
+    // A correction counted by devengo is a negative row of income (small slice 6).
+    income: sourceList(sourceRow.extend({ minor: signedMinor })),
     /** Negative — a supplier's refund. */
     expenses: sourceList(sourceRow.extend({ reason: expenseReason, minor: signedMinor })),
     payments: sourceList(taxPaymentRow),

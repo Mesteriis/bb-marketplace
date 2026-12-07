@@ -32,6 +32,7 @@ import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { invoicesOutOfDebt } from "../settlements/register.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { clientExcess } from "../settlements/receivables.ts";
+import { incomeCriterionOf } from "../irpf/criterion.ts";
 import { excessNote, quarterEndLabel } from "../../../core/settlements/excess.ts";
 import { openFiledPeriods } from "./filed-periods.ts";
 import { openTaxLinks } from "../taxes/links.ts";
@@ -373,9 +374,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
       invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
-    // The client's money beyond the contract's invoices at the quarter's end, from the events dated by then (small slice 4):
-    // one note — an advance or a refund, the accountant's question. A later event does not change it.
-    const excess = clientExcess(db, lastDay(`${year}-${months[1]}`)).map(row => excessNote(row, quarterEndLabel(year, quarter)));
+    // The client's money the register holds unallocated at the quarter's end, from the events by then (small slices 4 and 6):
+    // one note — an advance or a refund, the accountant's question. Spanish clients only: no IVA question otherwise.
+    const accrual = incomeCriterionOf(db, year) === "accrual";
+    const excess = clientExcess(db, lastDay(`${year}-${months[1]}`)).filter(row => row.domestic)
+      .map(row => excessNote({ ...row, accrual }, quarterEndLabel(year, quarter)));
     const problems = [...ctx.problems, ...excess, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
       ...heldInto(ctx, year, quarter).map(group => group.text)];
     const monthly = monthly349(ctx, year, quarter);
