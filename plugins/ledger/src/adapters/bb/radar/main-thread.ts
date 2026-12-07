@@ -6,12 +6,14 @@
 // or a start BB does not answer in time, opens the run's threads without a parent, written to the journal.
 import { runRecord, mainChatTask } from "../../../core/radar/summary.ts";
 import type { RadarRun } from "../../../core/radar/contract.ts";
+import { noPersonalProject } from "../agent-run/personal.ts";
 import type { RadarStore } from "./store.ts";
 
 export const mainChatTitle = "Ledger · Фискальный радар";
 /** How long a start of the main chat may take before the run goes on without it. */
 export const mainThreadTimeoutMs = 20_000;
-export type MainThreadState = { status: string; archivedAt: number | null; deletedAt: number | null };
+/** `projectId` — the project the thread lives in (absent when BB does not say). */
+export type MainThreadState = { status: string; archivedAt: number | null; deletedAt: number | null; projectId?: string | null };
 export type MainThreadHost = {
   /** The thread as BB knows it; throws when BB does not answer or says there is no such thread. */
   get(threadId: string): Promise<MainThreadState>;
@@ -43,6 +45,8 @@ const busy = new Set(["active", "starting", "pending", "stopping"]);
 export const archiveTryLimit = 5;
 
 export function createMainThread(deps: { store: RadarStore; host: MainThreadHost; now(): Date; delay(ms: number): Promise<void>;
+  /** BB's personal project, where the main chat opens like every agent thread (agent-run/personal.ts). */
+  agentProject(): Promise<string | null>;
   /** The titles of what a run made new, for its record. */
   newTitles(run: RadarRun): string[] }) {
   const { store } = deps;
@@ -57,9 +61,13 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
   };
 
   async function create(note: (text: string) => void, previous: string | null): Promise<{ threadId: string | null; created: boolean }> {
+    const projectId = await deps.agentProject().catch(() => null);
+    if (!projectId) {
+      note(`Основной чат радара не создан: ${noPersonalProject}`);
+      return { threadId: null, created: false };
+    }
     const settings = store.settings();
-    if (!settings.projectId) return { threadId: null, created: false };
-    const started = deps.host.spawn({ projectId: settings.projectId, providerId: settings.providerId, model: settings.researcherModel,
+    const started = deps.host.spawn({ projectId, providerId: settings.providerId, model: settings.researcherModel,
       title: mainChatTitle, prompt: mainChatTask });
     const outcome = await Promise.race([started.then(value => value.threadId, () => null),
       deps.delay(mainThreadTimeoutMs).then(() => "timeout" as const)]);
@@ -92,7 +100,15 @@ export function createMainThread(deps: { store: RadarStore; host: MainThreadHost
           return { threadId: null, created: false };
         }
       }
-      if (state && state.archivedAt === null && state.deletedAt === null) return { threadId: current, created: false };
+      if (state && state.archivedAt === null && state.deletedAt === null) {
+        // A main chat opened before in a project's copy of a repository (before every agent thread moved to BB's personal
+        // project) is replaced by one in the personal project; the earlier one is left as it is, never archived.
+        const personal = state.projectId ? await deps.agentProject().catch(() => null) : null;
+        if (!personal || state.projectId === personal) return { threadId: current, created: false };
+        record("radar.mainThread.moved", { previous: current });
+        note("Основной чат радара открыт заново в личном проекте BB; прежний тред остался в проекте, где был открыт.");
+        return create(() => undefined, null);
+      }
       return create(note, current);
     })().finally(() => { ensuring = null; });
     return ensuring;

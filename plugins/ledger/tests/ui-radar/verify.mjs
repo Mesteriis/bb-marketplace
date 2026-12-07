@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
+import { checkSpawn, listProjects, personalProjectId } from "../support/bb-projects.ts";
 
 const shots = process.env.LEDGER_RADAR_SHOTS;
 const nb = " ";
@@ -53,6 +54,7 @@ test("радар: запуск → находки → вердикты → оч�
   const pushes = [];
   const mains = [];
   harness.inspection.sdk.stub("threads.spawn", args => {
+    checkSpawn(args);
     if (args.pluginMetadata?.radar?.role === "main") {
       mains.push(args);
       return { id: `main-${mains.length}`, projectId: args.projectId };
@@ -66,7 +68,7 @@ test("радар: запуск → находки → вердикты → оч�
   harness.inspection.sdk.stub("threads.clearContext", () => ({ ok: true }));
   harness.inspection.sdk.stub("threads.send", () => ({ ok: true, delivery: "sent", messageSequence: 1 }));
   harness.inspection.sdk.stub("threads.open", () => ({ ok: true }));
-  harness.inspection.sdk.stub("projects.list", () => [{ id: "proj-radar", name: "Радар (синтетика)" }]);
+  harness.inspection.sdk.stub("projects.list", listProjects);
   harness.inspection.sdk.stub("plugins.callRpc", args => {
     if (args.pluginId !== "push-notifications") throw new Error(`unexpected ${args.pluginId}`);
     pushes.push(args.input);
@@ -74,7 +76,7 @@ test("радар: запуск → находки → вердикты → оч�
   });
   const token = await unlock();
   const { settings } = await rpc("radar.runs", { token });
-  await rpc("radar.saveSettings", { token, ...settings, projectId: "proj-radar" });
+  await rpc("radar.saveSettings", { token, ...settings });
   await post("/owner/revoke", token);
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-15T10:00:00Z" }, workspacePath);
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
@@ -88,13 +90,15 @@ test("радар: запуск → находки → вердикты → оч�
   await screen.getByRole("tab", { name: "Запуски и источники" }).click();
   await screen.getByRole("table", { name: "Правила, которые сторожит радар" }).getByText(`закон: 300,00${nb}€ за единицу, 25${nb}000,00${nb}€ в год, налоговые периоды с 2015, приоритет 0 (общая норма LIS 12.3.e)`, { exact: true }).waitFor();
   const settingsForm = screen.getByRole("form", { name: "Настройки радара" });
-  assert.equal(await settingsForm.getByLabel("Проект BB для тредов").inputValue(), "proj-radar");
-  assert.deepEqual(await settingsForm.getByLabel("Проект BB для тредов").locator("option").allTextContents(), ["не выбран", "Радар (синтетика)"]);
+  // No project to choose: the threads open in BB's personal project, said in the settings.
+  assert.equal(await settingsForm.getByLabel("Проект BB для тредов").count(), 0);
+  await settingsForm.getByText("Треды радара открываются в личном проекте BB, без рабочей копии репозитория.", { exact: true }).waitFor();
   await screen.getByRole("button", { name: "Запустить сейчас" }).click();
   await screen.getByText("Прогон запущен.", { exact: true }).waitFor();
-  assert.deepEqual([spawned.length, spawned[0].args.model, spawned[0].args.projectId], [1, "claude-sonnet-5-5", "proj-radar"]);
+  assert.deepEqual([spawned.length, spawned[0].args.model, spawned[0].args.projectId], [1, "claude-sonnet-5-5", personalProjectId]);
+  assert.deepEqual(spawned[0].args.environment, { type: "host", workspace: { type: "personal" } });
   const requestOf = index => spawned[index].args.pluginMetadata.radar.requestId;
-  const call = (name, input, index) => harness.behavior.callAgentTool(name, input, { threadId: spawned[index].id, projectId: "proj-radar" });
+  const call = (name, input, index) => harness.behavior.callAgentTool(name, input, { threadId: spawned[index].id, projectId: personalProjectId });
   await call("ledger_radar_findings", { requestId: requestOf(0), final: true, findings: [law, bill,
     { ...bill, title: "Слух из блога", sources: [{ ...bill.sources[0], url: "https://blog.example.com/x", publicationId: "X-1" }] }] }, 0);
   assert.deepEqual([spawned.length, spawned[1].args.model], [2, "claude-opus-5-5"]);

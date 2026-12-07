@@ -1,5 +1,5 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
     "paths": {
@@ -11,6 +11,10 @@
   "include": [
     "server.ts",
     "synth.ts",
+    "synthesis.test.ts",
+    "routes.test.ts",
+    "audio-job.test.ts",
+    "download.test.ts",
     "synth.test.ts",
     "server.test.ts",
     "app.tsx",

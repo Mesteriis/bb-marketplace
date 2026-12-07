@@ -6,6 +6,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { ReviewProfile } from "../../../core/contract-review/contract.ts";
 import type { LedgerFacts } from "../../../core/contract-review/reconcile.ts";
 import type { Actor, RegistryRecord } from "../../../core/registry/model.ts";
+import { personalProject } from "../agent-run/personal.ts";
 import { spawnAgentThread } from "../agent-run/spawn.ts";
 import { createReviewOwner, type ContractFacts } from "../contract-review/owner.ts";
 import { registerReviewRpc } from "../contract-review/rpc.ts";
@@ -98,11 +99,7 @@ export function openContractReview(bb: BbPluginApi, owner: BbPluginApi, deps: { 
     readFile: fileId => Buffer.from(deps.registry.file(deps.actor, fileId).contentBase64, "base64"),
     extract: fileLines,
     profile: contractId => store.profile(contractId) ?? contracts.defaultProfile(contractId),
-    fallbackProjectId() {
-      if (!tableExists(deps.db, "ledger_radar_settings")) return null;
-      const id = json(deps.db.prepare("SELECT body FROM ledger_radar_settings WHERE id=1").get()?.body)?.projectId;
-      return typeof id === "string" && id ? id : null;
-    },
+    agentProject: personalProject(args => bb.sdk.projects.list(args) as Promise<{ id: string; kind?: string }[]>),
     async probe(projectId, providerId, model): Promise<ModelProbe> {
       const answer = await bb.sdk.providers.models({ projectId, providerId });
       if (answer.modelLoadError) return { ok: false, reason: `${loadErrors[answer.modelLoadError.code] ?? "ошибка провайдера"}.` };
@@ -128,10 +125,7 @@ export function openContractReview(bb: BbPluginApi, owner: BbPluginApi, deps: { 
   bb.events.on("thread.idle", async ({ thread }) => runner.threadSettled(thread.id, "idle", null));
   bb.events.on("thread.failed", async ({ thread, error }) => runner.threadSettled(thread.id, "failed", error));
   bb.background.schedule("contract-review", contractReviewSchedule, () => runner.tick());
-  const reviewOwner = createReviewOwner({ db: deps.db, store, runner, contracts, now: () => new Date(), async projects() {
-    const projects = await bb.sdk.projects.list();
-    return projects.map(project => ({ id: project.id, name: project.name })).slice(0, 200);
-  } });
+  const reviewOwner = createReviewOwner({ db: deps.db, store, runner, contracts, now: () => new Date() });
   registerReviewRpc(owner, reviewOwner, deps.authorize);
   // Runs left in the queue by a restart move on.
   void runner.schedule();

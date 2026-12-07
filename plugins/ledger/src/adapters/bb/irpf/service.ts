@@ -1,7 +1,9 @@
 // «IRPF» over the plugin's stores: the deductions of a year from the purchases «Налоги Испании» reads, the fixed assets,
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
-import { excessTodayNotes } from "../../../core/settlements/excess.ts";
+import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
+import { clientExcess } from "../settlements/receivables.ts";
+import { retentionLineNote } from "../settlements/unaccounted.ts";
 import { dataVersion } from "../data-version.ts";
 import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
@@ -168,13 +170,39 @@ export function createIrpf(deps: IrpfDeps) {
     return value;
   }
 
-  /** The years' criteria of imputation and, for devengo, the invoices to clients in EUR by issue date (their base). */
+  const signedEuro = (minor: string) => {
+    const value = BigInt(minor);
+    const digits = (value < 0n ? -value : value).toString().padStart(3, "0");
+    return `${value < 0n ? "−" : ""}${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${digits.slice(-2)} €`;
+  };
+  const day = (date: string) => date.split("-").reverse().join(".");
+  /** A correction of a later year counted, by devengo, in the year of the invoice: the accountant decides, Ledger says so. */
+  const correctionYearNote = (sale: { number: string; date: string; minor: string }, invoiceOn: string, countedOn: string) =>
+    `Исправление счёта ${sale.number} от ${day(sale.date)} (счёт от ${day(invoiceOn)}) при начислении отнесено к ${countedOn.slice(0, 4)} году `
+    + `(${signedEuro(sale.minor)}): к году счёта или к году исправления — вопрос бухгалтеру (исправление ошибки — к году операции, скидка, данная `
+    + "позже, — к году, когда дана). Ledger не выбирает и считает как раньше.";
+
+  /** The years' criteria of imputation and, for devengo, the invoices to clients in EUR by the date of the operation (their base). */
   async function recognitionOf(cash: CashflowInput): Promise<IncomeRecognition> {
     const criteria = new Map(store.years.all().flatMap(row => row.incomeCriterion ? [[row.year, row.incomeCriterion] as const] : []));
     if (![...criteria.values()].includes("accrual")) return { criteria, accrual: [] };
-    const { sales } = await deps.spainTax.purchases(cash);
-    return { criteria, accrual: sales.filter(row => row.currency === "EUR")
-      .map(row => ({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` })) };
+    const { sales, natural } = await deps.spainTax.purchases(cash);
+    // Small slice 5, item 4: by devengo a sale is income of the year of the operation and of no other (art. 14.1.b LIRPF →
+    // art. 11.1 LIS) — its own date, every document once, never the period 303 places a late one in (a December invoice
+    // imported after IV was filed went to 303 I and so into two years). A rectifying invoice of a later year: which year it
+    // belongs to is the accountant's question — counted as before (where 303 places it), and said.
+    const placed = new Map(sales.filter(row => !row.id.endsWith(":349")).map(row => [row.id, row]));
+    const accrual: IncomeRecognition["accrual"][number][] = [];
+    const notes: { year: number; text: string }[] = [];
+    for (const { sale, origin } of natural) {
+      if (sale.currency !== "EUR") continue;
+      // A correction where its 303 row stands (one row: 349's apart never counts again); one a provisional 303 holds — placed
+      // nowhere yet — at its own date, never lost.
+      const row = origin ? placed.get(sale.id) ?? sale : sale;
+      accrual.push({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` });
+      if (origin && origin.date.slice(0, 4) !== sale.date.slice(0, 4)) notes.push({ year: Number(row.date.slice(0, 4)), text: correctionYearNote(sale, origin.date, row.date) });
+    }
+    return { criteria, accrual, notes };
   }
 
   async function countExtras(cash: CashflowInput): Promise<Extras> {
@@ -211,11 +239,13 @@ export function createIrpf(deps: IrpfDeps) {
       const row = view.rows.find(item => item.expense && invoiceId(item.expense) === invoiceId(source));
       if (!row) throw new IrpfError("not_found", "Расход не найден среди вычетов IRPF года.");
       if (row.irpfMinor === null || BigInt(row.irpfMinor) <= 0n) throw new IrpfError("invalid", "У расхода нет суммы IRPF в EUR: сначала свяжите его со списанием в EUR.");
+      // An indivisible asset is never partly afecto (art. 29.2 LIRPF): the cost before the owner's share of business use.
+      const cost = row.wholeMinor ?? row.irpfMinor;
       const own = existing.find(item => item.source && invoiceId(item.source) === invoiceId(source));
       const id = input.id ?? own?.id ?? `expense:${source.projectId}:${source.expenseId}`;
-      const asset = parse({ id, title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: row.irpfMinor, isNew: input.isNew,
+      const asset = parse({ id, title: input.title, group: input.group, inServiceOn: input.inServiceOn, costMinor: cost, isNew: input.isNew,
         ...input.intangible ? { intangible: true } : {}, source, review: "needs_review" });
-      return { asset, expenseMinor: BigInt(row.irpfMinor), expenseYear: year, warning: null };
+      return { asset, expenseMinor: BigInt(cost), expenseYear: year, warning: null };
     }
     if (!input.costMinor) throw new IrpfError("invalid", "Укажите стоимость без IVA, вычтенного в 303.");
     // The same manual asset again (name, day, cost) is the one stored: a repeated request makes no second one.
@@ -331,10 +361,16 @@ export function createIrpf(deps: IrpfDeps) {
       ? [`По действующему правилу было бы ${euro(today_.resultMinor)} (совместная база с убытком деятельности, ст. 48 и 84.5 LIRPF): год закрыт прежней версией Ledger и не пересчитывается — ждёт бухгалтера.`] : [];
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
     // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
-    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий")) : [];
-    // The client's money beyond the contract's invoices today, within the year's income (small slice 4): as next to 130.
-    const overpaid = own && cash.today <= yearEnd ? excessTodayNotes(cash.clientExcess, extras.incomeRecognition?.criteria.get(year) ?? null) : [];
-    return { ...view, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...otherwise, ...view.notes] };
+    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий") || note.startsWith("Исправление счёта")
+      || note.startsWith("Доход деятельности за")) : [];
+    // The client's unallocated money that came in within the year, at its end or today (small slice 6): it is in this year's
+    // income — said with model 100 of this year, also after the year is over.
+    const overpaid = excessIncomeNotes(clientExcess(db, today, `${year}-01-01`), cash.today < yearEnd ? todayLabel : yearEndLabel(year),
+      extras.incomeRecognition?.criteria.get(year) ?? null);
+    // A client's retention is in the income, not yet in «Retenciones» (review of small slice 5, finding 2): said at the line.
+    const retention = retentionLineNote(db, year);
+    const lines = retention ? view.lines.map(line => line.key === "withholding" && line.minor === "0" && line.note === null ? { ...line, note: retention } : line) : view.lines;
+    return { ...view, lines, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...retention ? [retention] : [], ...otherwise, ...view.notes] };
   }
 
   return {
@@ -409,7 +445,14 @@ export function createIrpf(deps: IrpfDeps) {
       }
       if (fixed?.view) {
         const view = fixed.view as AnnualView;
-        return { ...view, notes: [closedNote(fixed), ...view.notes] };
+        // A closed year is never counted again (small slice 5): where today's rules (a fee, a retention, a share of business use,
+        // devengo) give it other figures, they are said beside it — the owner reopens the year to take them.
+        const now = await count(actor, year, undefined, false);
+        const money = (minor: string | null) => minor === null ? "нет данных" : euro(minor);
+        const rule = (["incomeMinor", "expensesMinor", "resultMinor"] as const).some(key => now[key] !== view[key])
+          ? [`По действующему правилу было бы: доход ${money(now.incomeMinor)}, расходы ${money(now.expensesMinor)}, результат ${money(now.resultMinor)} — `
+            + "год закрыт и не пересчитывается. Применить — «Открыть год заново»."] : [];
+        return { ...view, notes: [closedNote(fixed), ...rule, ...view.notes] };
       }
       return count(actor, year, known, false);
     },

@@ -526,7 +526,11 @@ test('idle threads keep plans behind disclosure and leave blockers visible', asy
  const toggle = await today.findByRole('button', { name: 'План: finished' });
  expect(today.getByText('Новый ответ')).toBeTruthy();
  expect(today.getByText('Choose the target branch')).toBeTruthy();
- expect(today.getByText('Build failed')).toBeTruthy();
+ const errorStatus = today.getByRole('button', {name: /Ошибка плана/});
+ const metadata = errorStatus.closest('.thread-meta');
+ expect(metadata).not.toBeNull();
+ expect(errorStatus.closest('a')).toBeNull();
+ expect(metadata?.contains(today.getByText('Build failed'))).toBe(false);
  expect(today.queryByRole('progressbar')).toBeNull();
  expect(today.queryByText('Merge the change')).toBeNull();
  expect(today.queryByText(/^Обновлён/)).toBeNull();
@@ -555,4 +559,23 @@ test('отложенная ветка возвращается в Сегодня
   fireEvent.click(slot.getByRole('tab',{name:'Сегодня'}));
   expect(slot.getByRole('link',{name:/parent/})).toBeTruthy();
  }finally{slot.lifecycle.unmount();vi.useRealTimers()}
+});
+
+test('thread header shows compact, labelled counts for all descendants and omits empty states', async () => {
+ const definition = await loadPluginApp(() => Promise.resolve({default: app}));
+ const threads = [make('OmniRouter', 'infra', 'error'),
+  ...['active','active','idle','idle','idle'].map((state,i) => ({
+   ...make('child-'+i,'infra',state as 'active'|'idle'), parentThreadId:i===4?'child-0':'OmniRouter', isUnread:i===4,
+  }))];
+ const slot = renderSlot(definition.threadLists[0]!, {
+  activeThreadId:null, activeProjectId:null, isCompactViewport:false, onNavigate:()=>{}, searchQuery:'',
+ }, {sidebarThreads:{status:'ready',sections:[],threads,projects:[{id:'infra',name:'infra',isPersonal:false,href:'/infra',settingsHref:'/settings'}]},
+  rpc:{paths:()=>[],attention:()=>({entries:[],incomplete:false})}});
+ const card=slot.getByRole('link',{name:'OmniRouter'}).closest('.thread-card')!;
+ const header=within(card.querySelector<HTMLElement>('.thread-meta')!);
+ for(const [label,count] of [['Субтреды','5'],['В работе','2'],['Новые','1']]){
+  expect(header.getByRole('img',{name:label+' '+count}).textContent).toBe(count);
+ }
+ expect(header.queryByRole('img',{name:/Ждут ответа|Ошибки/})).toBeNull();
+ slot.lifecycle.unmount();
 });

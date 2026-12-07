@@ -69,7 +69,6 @@ export function RadarScreen(props: RadarScreenProps) {
       </>}
       {tab === "opportunities" && <OpportunitiesTab lists={props.opportunities} actions={props} run={props.runOpportunities}
         active={props.runs.status === "ready" && props.runs.value.opportunityActive}
-        configured={props.runs.status !== "ready" || props.runs.value.settings.projectId !== null}
         gaps={props.questionnaire.status === "ready" ? profileGaps(props.questionnaire.value.profile) : []} />}
       {tab === "profile" && <ProfileTab data={props.questionnaire} save={props.saveQuestionnaire} />}
       {tab === "runs" && <>

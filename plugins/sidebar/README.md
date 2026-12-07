@@ -29,7 +29,7 @@ Collapsed subtrees also hide unread results and pending questions; their counts 
 различают состояние исполнения и непрочитанный результат. Статусы активных тредов также видны в каталоге проектов.
 
 Sidebar включает собственный движок Plan Progress: `plan_progress`, CLI
-`bb plan-progress`, напоминания с прежними ограничениями, диагностику,
+`bb plan-progress`, напоминания с учётом провайдера, диагностику,
 изолированный запуск Claude и оценку скорости ответа. Прогресс виден в списке тредов. Отдельный плагин Plan Progress не нужен и должен быть выключен
 до включения этой версии Sidebar, чтобы не регистрировать два одинаковых
 инструмента и CLI. Код не импортирует файлы другого плагина и не вызывает его RPC.
@@ -82,6 +82,8 @@ RPC `progress_import` принимает только ограниченные �
 Компактная компоновка сохраняет размер текста: контекст проекта и сводка потомков объединены, а бейдж состояния перенесён к подписи прогресса. Названию треда доступна полная ширина. Счётчик «+N» в той же подписи раскрывает остальные планы вместе с этапами текущего; закрытые дополнительные полоски не монтируются.
 
 Branch activity includes running descendants and the host's background agents, commands, workflows and plan mode, without changing the host execution status. This keeps the parent in **Сегодня / В работе** while its subtree works, including when folded.
+
+После трёх рабочих вызовов без плана или шести без его обновления Sidebar ждёт продолжения работы. В Claude Code, Codex и OpenCode v2 напоминание может уйти в начале следующего рабочего вызова. Для ACP, Pi и неизвестных провайдеров Sidebar ждёт завершения следующего рабочего вызова и всех параллельных вызовов. При неполной истории открытых вызовов в этом режиме отправка подавляется. Чтение файлов учитывается до создания плана. Перед отправкой Sidebar повторно проверяет активность треда. На один ход приходится не более одной попытки отправки.
 
 Progress polling retains the last successful plan on transport or per-thread failures, marks it stale, and retries every five seconds. A request times out after ten seconds; realtime notifications coalesce instead of cancelling in-flight reads. The attention index cannot block plan reads. Active descendants stay observed while folded. Sidebar polling rechecks the actual thread status after reload and restores the existing automatic reminder for a verified active turn when work-call thresholds are reached; its durable once-per-turn budget still applies. It never creates artificial steps or completion percentages.
 

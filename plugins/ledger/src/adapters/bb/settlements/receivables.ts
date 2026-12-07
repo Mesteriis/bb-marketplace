@@ -93,13 +93,17 @@ export function receivablesOf(db: ImportDatabase) {
   return balances.map(row => ({ clientId: row.clientId, client: names.get(row.clientId) ?? row.clientId, currency: row.currency, minor: row.minor }));
 }
 
-/** Invoices with IVA in their total as their rectifying invoices left them (K1 audit). */
-function correctedIvaInvoices(db: ImportDatabase) {
-  return readInvoiceCatalog(db).invoices.filter(row => row.baseMinor !== undefined && row.state !== "draft")
+/**
+ * Invoices as their rectifying invoices left them (K1 audit): the sum to pay and its base. One without a base of its own (a
+ * month's calculation, a carried-over one) is all base (small slice 5: its fee is an expense too).
+ */
+function correctedInvoices(db: ImportDatabase) {
+  return readInvoiceCatalog(db).invoices.filter(row => row.state !== "draft")
     .map(row => {
       const corrections = row.rectifications ?? [];
       const total = BigInt(row.totalMinor) + corrections.reduce((sum, item) => sum + BigInt(item.amountMinor), 0n);
-      const base = BigInt(row.baseMinor!) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
+      const base = row.baseMinor === undefined ? total
+        : BigInt(row.baseMinor) + corrections.flatMap(item => item.lines ?? []).reduce((sum, line) => sum + BigInt(line.minor), 0n);
       return { invoiceId: row.id, totalMinor: total.toString(), baseMinor: base.toString() };
     });
 }
@@ -115,31 +119,94 @@ function paymentOperations(db: ImportDatabase) {
 }
 
 /**
- * What each contract's client paid beyond its invoices by `through` (inclusive; absent — today, every move): the register's
- * moves dated by then — invoices, payments, corrections, voids, set-offs (a set-off nets to nothing) — summed by contract
- * and currency. Spanish clients only: their IVA is the question. A later event never changes an earlier date's sum: a
- * correction is dated its day, a payment moved to another invoice keeps its own date (small slice 4).
+ * The client's money the register holds unallocated by `through` (inclusive; absent — every move), by contract and currency
+ * (small slice 6): the advance — received and not set off against an invoice. With `from`, only what came in since then (the
+ * money of a year's income), never more than is unallocated at `through`.
+ * A later event never changes an earlier date: a payment's advance counts from the payment's date as far as the payment
+ * declared it when linked; what a correction freed beyond that (the register reallocates it, still dated the payment's day)
+ * counts from the day of that reallocation; a reversal from its own day; an offset or any other move from its date.
  */
-export function clientExcess(db: ImportDatabase, through?: string): ClientExcess[] {
+export function clientExcess(db: ImportDatabase, through?: string, from?: string): ClientExcess[] {
   if (!registerExists(db)) return [];
   const domestic = domesticClients(db);
-  return db.prepare(`SELECT client_id, contract_id, currency, -sum(CAST(minor AS INTEGER)) AS excess FROM ${settlementMovesTable}
-    WHERE (? IS NULL OR date <= ?) GROUP BY client_id, contract_id, currency HAVING excess > 0 ORDER BY contract_id, currency, client_id`)
-    .all(through ?? null, through ?? null)
-    .filter(row => domestic(String(row.client_id)))
-    .map(row => ({ contractId: String(row.contract_id), currency: String(row.currency), minor: String(row.excess) }));
+  const moves = db.prepare(`SELECT id, client_id, contract_id, currency, date, invoice_id, document, minor, reverses
+    FROM ${settlementMovesTable} ORDER BY rowid`).all();
+  const documentOf = new Map(moves.map(row => [String(row.id), String(row.document)]));
+  // A reversal is made on its day — a reallocation names it in its document, anything else is dated it.
+  const dayOf = (row: Record<string, unknown>) => {
+    const document = String(row.document);
+    return document.startsWith('["reallocation"') ? (JSON.parse(document) as string[])[1] : String(row.date);
+  };
+  // The latest day a payment's moves were reversed (a correction freed part of it and the register reallocated it).
+  const touched = new Map<string, string>();
+  for (const row of moves) {
+    const target = row.reverses === null ? undefined : documentOf.get(String(row.reverses));
+    if (target && dayOf(row) > (touched.get(target) ?? "")) touched.set(target, dayOf(row));
+  }
+  // What each payment declared as the client's advance when it was linked: that much counts from the payment's date.
+  const declared = new Map(db.prepare("SELECT id, json_extract(body, '$.advanceMinor') AS advance FROM ledger_settlement_payments").all()
+    .map(row => [String(row.id), BigInt(String(row.advance ?? "0"))]));
+  const left = new Map(declared);
+  const pools = new Map<string, { clientId: string; contractId: string; currency: string; rest: bigint; came: bigint }>();
+  const add = (row: Record<string, unknown>, minor: bigint, date: string) => {
+    if (through !== undefined && date > through) return;
+    const key = `${String(row.client_id)}\u0000${String(row.contract_id)}\u0000${String(row.currency)}`;
+    const pool = pools.get(key) ?? { clientId: String(row.client_id), contractId: String(row.contract_id), currency: String(row.currency), rest: 0n, came: 0n };
+    pool.rest -= minor;
+    if (minor < 0n && (from === undefined || date >= from)) pool.came -= minor;
+    pools.set(key, pool);
+  };
+  for (const row of moves) {
+    if (row.invoice_id !== null) continue;
+    const minor = BigInt(String(row.minor));
+    const document = String(row.document);
+    if (row.reverses !== null) add(row, minor, dayOf(row));
+    else if (minor < 0n && declared.has(document)) {
+      // The declared advance at the payment's date; what a later reallocation put beyond it, from the day it was made.
+      const own = left.get(document)! < -minor ? left.get(document)! : -minor;
+      left.set(document, left.get(document)! - own);
+      if (own > 0n) add(row, -own, String(row.date));
+      if (-minor > own) {
+        const day = touched.get(document);
+        add(row, minor + own, day && day > String(row.date) ? day : String(row.date));
+      }
+    } else add(row, minor, String(row.date));
+  }
+  return [...pools.values()].map(pool => ({ ...pool, minor: from === undefined || pool.came > pool.rest ? pool.rest : pool.came }))
+    .filter(pool => pool.minor > 0n)
+    .sort((a, b) => a.contractId.localeCompare(b.contractId) || a.currency.localeCompare(b.currency) || a.clientId.localeCompare(b.clientId))
+    .map(pool => ({ contractId: pool.contractId, currency: pool.currency, minor: pool.minor.toString(), domestic: domestic(pool.clientId) }));
 }
 
 /**
- * Income without IVA (K1): for each receipt that pays an invoice holding Spanish IVA, the activity's income — the
- * receipt less the IVA share of what it paid. Empty while no such invoice is issued.
+ * The bank fee each receipt left with the bank (the fee of its payment document, marked by the owner), by bank operation:
+ * an expense of the activity, whole (small slice 5; art. 20.Uno.18º LIVA exempts the transfer — no IVA in it).
+ */
+export function receiptFees(db: ImportDatabase) {
+  const result = new Map<string, string>();
+  if (!registerExists(db)) return result;
+  const operationOf = paymentOperations(db);
+  const moves = db.prepare(`SELECT id, document, minor, reverses FROM ${settlementMovesTable} WHERE kind = 'fee'`).all();
+  const reversed = new Set(moves.flatMap(row => row.reverses === null ? [] : [String(row.reverses)]));
+  for (const row of moves) {
+    if (row.reverses !== null || reversed.has(String(row.id))) continue;
+    const operation = operationOf(String(row.document));
+    if (operation) result.set(operation, (BigInt(result.get(operation) ?? "0") - BigInt(String(row.minor))).toString());
+  }
+  for (const [key, minor] of result) if (BigInt(minor) <= 0n) result.delete(key);
+  return result;
+}
+
+/**
+ * The activity's income of each receipt that pays an invoice (K1, small slice 5): the base share of what it paid — the IVA
+ * share out, a bank fee and a retention in. Only receipts whose income is not the receipt itself; empty while none.
  */
 export function ivaIncome(db: ImportDatabase, receipts: readonly { account: string; id: string; minor: string }[]) {
   const result = new Map<string, string>();
   if (!registerExists(db)) return result;
   // The IVA share of what a receipt pays is that of the invoice as its rectifying invoices left it (K1 audit): a line
   // with IVA taken off leaves the rest without IVA.
-  const invoices = correctedIvaInvoices(db);
+  const invoices = correctedInvoices(db);
   if (!invoices.length) return result;
   const wanted = new Set(invoices.map(row => row.invoiceId));
   const operationOf = paymentOperations(db);

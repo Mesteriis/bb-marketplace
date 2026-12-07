@@ -27,6 +27,11 @@ export const deductionRow = z.strictObject({
   paidMinor: signedMinor, vatDeductedMinor: signedMinor,
   /** The IRPF expense; `null` — not counted (no EUR amount); negative — a supplier's refund. */
   irpfMinor: signedMinor.nullable(),
+  /**
+   * The IRPF expense before the owner's share of business use (review of small slice 5): a fixed asset made of it takes this
+   * whole — an indivisible element is never partly afecto (art. 29.2 LIRPF). Absent — no share was taken.
+   */
+  wholeMinor: signedMinor.optional(),
   /** The fixed asset this expense became: it is depreciated instead. */
   assetId: z.string().nullable(),
   /** Looks like equipment: a hint to depreciate it, never applied by itself. */
@@ -111,7 +116,8 @@ export const annualView = z.strictObject({
   /** `non_resident` — the year's residence is not Spain; `unsupported` — no scales for the year. */
   status: z.enum(["estimated", "non_resident", "unsupported"]),
   residence: z.strictObject({ country: z.enum(["ES", "RU"]), source: z.string(), includeForeign: z.boolean(), stored: z.boolean() }),
-  incomeMinor: unsignedMinor, expensesMinor: signedMinor,
+  // Signed (small slice 6): by devengo a year may hold only a negative correction — rendimiento negativo, shown as it is.
+  incomeMinor: signedMinor, expensesMinor: signedMinor,
   netPreviousMinor: signedMinor, allowanceMinor: unsignedMinor, netMinor: signedMinor, baseMinor: unsignedMinor, minimumMinor: unsignedMinor,
   state: scaleResult, region: scaleResult,
   cuotaMinor: unsignedMinor.nullable(), advancesMinor: unsignedMinor, withholdingMinor: unsignedMinor,

@@ -1,6 +1,6 @@
 // What «Кешфлоу» reads from the plugin's own stores: accounts and their balances, labelled operations, subscriptions,
 // compensations due, AEAT archive payments and confirmed IVA quotas. Read only.
-import { clientExcess, ivaIncome, receivablesOf } from "../settlements/receivables.ts";
+import { clientExcess, ivaIncome, receiptFees, receivablesOf } from "../settlements/receivables.ts";
 import { settlementWarning } from "../settlements/pending.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import type { TaxStateDeps } from "./tax-state.ts";
@@ -118,6 +118,8 @@ export async function cashflowInput(deps: CashflowSourceDeps): Promise<CashflowI
   const { rows: subscriptions, upcoming, clients } = await deps.subscriptions.list({});
   // Receipts of invoices with Spanish IVA: their income for IRPF is without the IVA.
   const income = ivaIncome(deps.db, rows.filter(row => row.invoice !== null && !row.minor.startsWith("-")));
+  // The bank fee a receipt left with the bank: an expense of its own (small slice 5).
+  const fees = receiptFees(deps.db);
   return {
     today,
     accounts: views.map(view => ({ id: view.id, title: accountTitle(view), country: view.country, kind: view.kind, purpose: view.purpose,
@@ -125,12 +127,17 @@ export async function cashflowInput(deps: CashflowSourceDeps): Promise<CashflowI
     balances: deps.accounts.balances(),
     operations: rows.map(row => {
       const incomeMinor = income.get(`${row.account}\u0000${row.id}`);
-      return { ...row, subscription: index.get(JSON.stringify([row.account, row.id])) ?? null, ...incomeMinor === undefined ? {} : { incomeMinor } };
+      const feeMinor = row.invoice !== null && !row.minor.startsWith("-") ? fees.get(`${row.account}\u0000${row.id}`) : undefined;
+      return { ...row, subscription: index.get(JSON.stringify([row.account, row.id])) ?? null, ...incomeMinor === undefined ? {} : { incomeMinor },
+        ...feeMinor === undefined ? {} : { feeMinor } };
     }),
     subscriptions: subscriptions.map(row => ({ id: row.id, title: row.title, region: row.region, currency: row.currency,
       sphere: row.sphere, category: row.category, reimbursedBy: row.clientGone ? null : row.reimbursedBy })),
     upcoming: upcoming.payments, compensations: deps.compensations(), clients, receivables: receivablesOf(deps.db),
-    receivablesWarning: settlementWarning(deps.db), clientExcess: clientExcess(deps.db),
+    receivablesWarning: settlementWarning(deps.db),
+    // The client's unallocated money of this year and the one before (the target looks back in January), each to its end or today.
+    clientExcess: [Number(today.slice(0, 4)) - 1, Number(today.slice(0, 4))].map(year => ({ year,
+      rows: clientExcess(deps.db, `${year}-12-31` < today ? `${year}-12-31` : today, `${year}-01-01`) })),
     archivePayments: archivePayments(deps.db), archiveDeclarations: archiveDeclarations(deps.db), vat: quarterVatEntries(deps.tax, today), regime: taxRegime(deps.db, today),
   };
 }

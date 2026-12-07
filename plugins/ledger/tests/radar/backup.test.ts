@@ -32,13 +32,14 @@ test("копии dc216800 восстанавливаются без радара
     [["Порог escaso valor 600 € (синтетика)", "in_force", 1]]);
   const runs = await target.call("radar.runs");
   // Restored, the settings do not fall back to the defaults.
-  assert.deepEqual([runs.runs.map((row: any) => row.status), runs.settings.projectId, runs.settings.weekday, runs.settings.hour,
-    runs.settings.urgentDays, runs.settings.domains, runs.domains.at(-1)], [["done"], "proj-radar", 3, 9, 14, ["gencat.cat"], "gencat.cat"]);
+  // The copy's chosen project (`projectId`, before the threads moved to BB's personal project) is dropped on reading.
+  assert.deepEqual([runs.runs.map((row: any) => row.status), "projectId" in runs.settings, runs.settings.weekday, runs.settings.hour,
+    runs.settings.urgentDays, runs.settings.domains, runs.domains.at(-1)], [["done"], false, 3, 9, 14, ["gencat.cat"], "gencat.cat"]);
 
   // R3: domains stored before the public-suffix check are dropped on reading and in a copy; the rest of the settings stay.
   target.db.exec(`UPDATE ledger_radar_settings SET body=json_set(body, '$.domains', json('["gencat.cat","github.io","sede.boe.es"]'))`);
   const legacy = (await target.call("radar.runs")).settings;
-  assert.deepEqual([legacy.projectId, legacy.weekday, legacy.domains], ["proj-radar", 3, ["gencat.cat"]]);
+  assert.deepEqual(["projectId" in legacy, legacy.weekday, legacy.domains], [false, 3, ["gencat.cat"]]);
   const again = await radarProfile(t, null);
   restore(again.db, decode(capture(target.db, "2026-12-15T12:00:00.000Z", 10_000_000)));
   assert.deepEqual((await again.call("radar.runs")).settings.domains, ["gencat.cat"]);

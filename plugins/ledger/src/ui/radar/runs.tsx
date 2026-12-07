@@ -27,14 +27,13 @@ export function RunsBlock({ data, runNow, saveSettings, openThread, mainThread }
         одна свежая сводка. По расписанию —
         {" "}{weekdayLabels[data.settings.weekday - 1]}, {String(data.settings.hour).padStart(2, "0")}:00 (Мадрид).</p>
       <div className="ledger-radar-actions">
-        <Button rank="primary" disabled={action.busy || data.active || !data.settings.projectId}
+        <Button rank="primary" disabled={action.busy || data.active}
           onClick={() => void action.run(async () => { await runNow(); return "Прогон запущен."; })}>Запустить сейчас</Button>
         {data.settings.mainThreadId
           ? <Button disabled={action.busy} onClick={() => open(data.settings.mainThreadId!)}>Основной чат</Button>
-          : <Button disabled={action.busy || !data.settings.projectId}
+          : <Button disabled={action.busy}
             onClick={() => void action.run(async () => { await mainThread(); return "Основной чат создан."; })}>Создать основной чат</Button>}
         {data.active && <span className="ledger-radar-muted">Прогон идёт.</span>}
-        {!data.settings.projectId && <span className="ledger-radar-muted">Укажите проект BB в настройках.</span>}
       </div>
       {action.feedback}
       {data.runs.length ? <div className="ledger-radar-runs">{data.runs.map(run => <Disclosure key={run.id} label={runLine(run)}>
@@ -64,7 +63,7 @@ export function RunsBlock({ data, runNow, saveSettings, openThread, mainThread }
         {run.notes.map((line, index) => <p key={index} className="ledger-radar-muted">{line}</p>)}
       </Disclosure>)}</div> : <EmptyState>Прогонов ещё не было.</EmptyState>}
     </section>
-    <SettingsForm settings={data.settings} projects={data.projects} save={saveSettings} />
+    <SettingsForm settings={data.settings} save={saveSettings} />
     <DomainsBlock settings={data.settings} save={saveSettings} />
     <section className="ledger-radar-block" aria-label="Реестр правил">
       <h2>Реестр правил</h2>
@@ -80,16 +79,15 @@ export function RunsBlock({ data, runNow, saveSettings, openThread, mainThread }
   </div>;
 }
 
-function SettingsForm({ settings, projects, save }: { settings: RadarSettings; projects: readonly { id: string; name: string }[];
+function SettingsForm({ settings, save }: { settings: RadarSettings;
   save(settings: RadarSettings): Promise<{ updated: number; failed: number } | null> }) {
   const action = useAction();
-  const [draft, setDraft] = useState(() => ({ ...settings, projectId: settings.projectId ?? "", weekday: String(settings.weekday),
+  const [draft, setDraft] = useState(() => ({ ...settings, weekday: String(settings.weekday),
     hour: String(settings.hour), urgentDays: String(settings.urgentDays), requestTtlMinutes: String(settings.requestTtlMinutes),
     opportunityWeekday: String(settings.opportunityWeekday), opportunityHour: String(settings.opportunityHour),
     opportunityUrgentDays: String(settings.opportunityUrgentDays), opportunityOpeningDays: String(settings.opportunityOpeningDays),
     archiveAfterDays: settings.archiveAfterDays === null ? "" : String(settings.archiveAfterDays), announceRuns: settings.announceRuns,
     showThreads: settings.showThreads }));
-  const known = projects.some(row => row.id === draft.projectId) || !draft.projectId;
   const set = (key: keyof typeof draft) => (value: string | boolean) => setDraft(current => ({ ...current, [key]: value }));
   const number = (text: string, label: string, min: number, max: number) => {
     if (!/^\d{1,3}$/u.test(text.trim()) || Number(text) < min || Number(text) > max) throw new Error(`${label}: целое от ${min} до ${max}.`);
@@ -98,7 +96,7 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
   return <form className="ledger-radar-block" aria-label="Настройки радара" onSubmit={event => {
     event.preventDefault();
     void action.run(async () => {
-      const visibility = await save({ projectId: draft.projectId.trim() || null, providerId: draft.providerId.trim(), researcherModel: draft.researcherModel.trim(),
+      const visibility = await save({ providerId: draft.providerId.trim(), researcherModel: draft.researcherModel.trim(),
         verifierModel: draft.verifierModel.trim(), weekday: number(draft.weekday, "День", 1, 7), hour: number(draft.hour, "Час", 0, 23),
         urgentDays: number(draft.urgentDays, "Порог срочности", 0, 90), requestTtlMinutes: number(draft.requestTtlMinutes, "Срок запроса", 10, 720),
         // The domains are kept in their own block, saved at once: the latest list goes as is.
@@ -114,12 +112,8 @@ function SettingsForm({ settings, projects, save }: { settings: RadarSettings; p
     });
   }}>
     <h2>Настройки</h2>
+    <p className="ledger-radar-muted">Треды радара открываются в личном проекте BB, без рабочей копии репозитория.</p>
     <FieldGrid>
-      <Field label="Проект BB для тредов" hint="В этом проекте откроются треды агентов; без него радар не запускается">{control =>
-        projects.length && known ? <select {...control} value={draft.projectId} onChange={event => set("projectId")(event.target.value)}>
-          <option value="">не выбран</option>
-          {projects.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-        </select> : <input {...control} value={draft.projectId} onChange={event => set("projectId")(event.target.value)} />}</Field>
       <Field label="Провайдер">{control => <input {...control} value={draft.providerId} onChange={event => set("providerId")(event.target.value)} />}</Field>
       <Field label="Модель исследователя">{control => <input {...control} value={draft.researcherModel}
         onChange={event => set("researcherModel")(event.target.value)} />}</Field>

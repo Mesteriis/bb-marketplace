@@ -467,7 +467,8 @@ SOFTWARE.
 ## Plan Progress in Makosh Sidebar
 
 - Source: <https://github.com/mrsu-smirnov/bb-plugin-plan-progress>, the
-  repository's maintained `plugins/plan-progress` 0.6.0 snapshot. Protocol and
+  repository's maintained `plugins/plan-progress` 0.6.0 snapshot, with provider-aware reminders and their tests ported from
+  upstream 0.6.2 (commit `c4e0a65b41e2745467520774245b3b72248c0537`). Protocol and
   original idea: <https://github.com/zycck/claude-mods>.
 - Adapted paths: `plugins/sidebar/src/core/planning/`,
   `plugins/sidebar/src/adapters/bb/planning/`,
@@ -1229,3 +1230,8 @@ Chris Sells, csells/bb-plugins, open-in-window/v0.1.0. MIT license: [license tex
     given a different name.
 
     $Id$
+
+## Agent Plugins and Read Aloud local updates
+
+Agent Plugins integrates the 0.5.0 update from [patleeman/bb-plugins](https://github.com/patleeman/bb-plugins/tree/7c571582d2c94f557a99be391a5946e992ce546a/packages/bb-plugin-agent-plugins).
+Read Aloud local ports the audio chunk validation, download and recovery code and the standalone TypeScript settings from [csells/bb-plugins](https://github.com/csells/bb-plugins/tree/908e99bb89b28ddd075797fdf2ec73a8204ff3a1/plugins/read-aloud). See [the local integration notes](plugins/read-aloud-local/LOCAL_FORK.md) and [the upstream license](licenses/csells--bb-plugins/LICENSE).

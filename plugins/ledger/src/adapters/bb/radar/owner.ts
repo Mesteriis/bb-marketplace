@@ -213,15 +213,14 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
       return { finding: view(next), changed: true };
     },
 
-    async runs(projects: () => Promise<{ id: string; name: string }[]>) {
-      const list = await projects().catch(() => []);
+    async runs() {
       const runs = store.runs(20).map(run => run.kind === "opportunity"
         ? { ...deps.opportunityRuns.shown(run), proposals: deps.opportunityRuns.proposals(run.id).map(row => ({ ...row, legal: null })) }
         : { ...deps.runner.shown(run), proposals: store.proposals(run.id)
           .map(row => ({ id: row.id, title: row.finding.title, state: row.state, legal: row.finding.legal.status, reason: row.reason })) });
       const settings = store.settings();
       return { runs, active: deps.runner.active(), opportunityActive: deps.opportunityRuns.active(), settings, domains: [...radarDomains, ...settings.domains],
-        catalog: ruleCatalog(deps.thresholds.versions()), projects: list };
+        catalog: ruleCatalog(deps.thresholds.versions()) };
     },
 
     async saveSettings(actor: Actor, value: RadarSettings) {
@@ -229,7 +228,7 @@ export function createRadarOwner(deps: { db: ImportDatabase; store: RadarStore; 
       const before = store.settings();
       const settings = radarSettings.parse({ ...value, mainThreadId: before.mainThreadId });
       const stored = store.saveSettings(settings);
-      if (stored) store.record(actor.id, "radar.saveSettings", { ...settings, projectId: settings.projectId ? "set" : null });
+      if (stored) store.record(actor.id, "radar.saveSettings", settings);
       // «Show the threads» switched: the existing radar threads take it too.
       const visibility = settings.showThreads !== before.showThreads
         ? await applyVisibility(store, settings.showThreads ? "visible" : "hidden", deps.updateVisibility) : null;

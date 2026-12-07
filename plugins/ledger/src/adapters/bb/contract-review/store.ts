@@ -1,7 +1,7 @@
 // Persistence of «Юридическая оценка договора». Runs are rewritten whole; an assessment is a version and is never
 // rewritten (only the moment the owner opened it is set beside it); verdicts and the owner's decisions are kept per item.
 import {
-  defaultReviewSettings, reviewProfile, reviewRun, reviewSettings, storedAssessment, storedDecision, storedVerdict,
+  defaultReviewSettings, reviewProfile, reviewRun, reviewSettings, storedAssessment, storedReviewSettings, storedDecision, storedVerdict,
   type ReviewProfile, type ReviewRun, type ReviewSettings, type StoredAssessment, type StoredDecision, type StoredVerdict,
 } from "../../../core/contract-review/contract.ts";
 import type { MaskLabels } from "../../../core/contract-review/masking.ts";
@@ -29,7 +29,7 @@ export function openContractReviewStore(db: ImportDatabase) {
   return {
     settings(): ReviewSettings {
       const row = db.prepare(`SELECT body FROM ${reviewSettingsTable} WHERE id=1`).get();
-      return row ? parsed(reviewSettings, row.body) ?? defaultReviewSettings : defaultReviewSettings;
+      return row ? parsed(storedReviewSettings, row.body) ?? defaultReviewSettings : defaultReviewSettings;
     },
     saveSettings(value: ReviewSettings) {
       const body = JSON.stringify(reviewSettings.parse(value));

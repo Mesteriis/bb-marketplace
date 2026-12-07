@@ -17,7 +17,7 @@ const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 async function configured(t: Parameters<typeof reviewProfile>[0], options: Parameters<typeof reviewProfile>[1] = {}) {
   const profile = await reviewProfile(t, options);
   const { settings } = await profile.call("contractReview.settings");
-  await profile.call("contractReview.saveSettings", { ...settings, projectId, maskNumbers: true });
+  await profile.call("contractReview.saveSettings", { ...settings, maskNumbers: true });
   return profile;
 }
 const said = (value: unknown) => typeof value === "string" ? value : JSON.stringify(value);
@@ -335,7 +335,7 @@ test("решение владельца 06.12.2026: по умолчанию ск
   const profile = await reviewProfile(t);
   const { settings } = await profile.call("contractReview.settings");
   assert.equal(settings.maskNumbers, false);
-  await profile.call("contractReview.saveSettings", { ...settings, projectId });
+  await profile.call("contractReview.saveSettings", { ...settings });
   await profile.contract("c1");
   await profile.attach("c1-v1", docxOf(servicesText), "a.docx", docx);
   await profile.thread(1);
