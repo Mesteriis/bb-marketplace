@@ -38,6 +38,7 @@ export function openBooksRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "co
   const books = createBooks({ db: deps.db, irpfStore: deps.irpf.store, today: deps.today,
     context: () => deps.spainTax.bookContext(),
     quarter: (year, quarter) => deps.spainTax.quarter(year, quarter),
+    formerQuarter: (year, quarter) => deps.spainTax.formerQuarter(year, quarter),
     yearTotals: year => totalsOf(year, true),
     // K2b, the transition: the calculation's former selection (without the books), compared with the books apart.
     formerYearTotals: year => totalsOf(year, false),
