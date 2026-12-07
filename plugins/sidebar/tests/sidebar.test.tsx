@@ -526,7 +526,11 @@ test('idle threads keep plans behind disclosure and leave blockers visible', asy
  const toggle = await today.findByRole('button', { name: 'План: finished' });
  expect(today.getByText('Новый ответ')).toBeTruthy();
  expect(today.getByText('Choose the target branch')).toBeTruthy();
- expect(today.getByText('Build failed')).toBeTruthy();
+ const errorStatus = today.getByRole('button', {name: /Ошибка плана/});
+ const metadata = errorStatus.closest('.thread-meta');
+ expect(metadata).not.toBeNull();
+ expect(errorStatus.closest('a')).toBeNull();
+ expect(metadata?.contains(today.getByText('Build failed'))).toBe(false);
  expect(today.queryByRole('progressbar')).toBeNull();
  expect(today.queryByText('Merge the change')).toBeNull();
  expect(today.queryByText(/^Обновлён/)).toBeNull();

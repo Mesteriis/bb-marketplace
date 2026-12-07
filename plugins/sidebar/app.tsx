@@ -2,7 +2,7 @@ import {branchDeadlines} from './src/core/snooze';
 import {chooseSnooze,useSnoozes} from './src/adapters/bb/snooze';
 import {ProjectNotes} from './src/adapters/bb/project-notes';
 import { useEffect, useMemo, useState } from 'react';
-import { definePluginApp, experimental_useSidebarThreads as useThreads, useSettings, useRpc, useBbNavigate, experimental_ThreadActionsContextMenu as ThreadMenu, experimental_ThreadActionsMenu as ActionsMenu, type PluginThreadListProps, type PluginSidebarThread } from '@get-bb/plugin-sdk/app';
+import { experimental_Icon as Icon, definePluginApp, experimental_useSidebarThreads as useThreads, useSettings, useRpc, useBbNavigate, experimental_ThreadActionsContextMenu as ThreadMenu, experimental_ThreadActionsMenu as ActionsMenu, type PluginThreadListProps, type PluginSidebarThread } from '@get-bb/plugin-sdk/app';
 import { toast } from 'sonner';
 import type { contract } from './server';
 import type { ProjectLocation, ThreadNode } from './src/core/tree';
@@ -198,13 +198,30 @@ function ThreadRow({ thread, depth, active, muted, onNavigate, toggleControl,con
     const openAttention=()=>{const id=thread.hasPendingInteraction?thread.id:attentionThreadId??thread.id;if(!requestChertogTile(id))navigate.toThread(id);onNavigate();};
     const target = { ...thread, environment: thread.environment?.id ? { id: thread.environment.id, path: thread.environment.path } : null };
     const indent=26+Math.min(depth,3)*14;
-    return <ThreadMenu thread={target}><div className={'thread-item' + (active ? ' active' : '') + (muted ? ' user-hidden' : '')} style={{'--thread-indent':`${indent}px`} as React.CSSProperties}><div className="tree-row thread-row" style={{paddingLeft:indent}}>
+    const headerBadge = badge && (attentionState || !showTrack);
+    const statusText = attentionState ? `${badge} ↗` : badge;
+    const glyph = badgeState === 'error' ? 'CircleAlert' : badgeState === 'needs_input' ? 'CircleHelp' : running ? 'Clock' : 'Mail';
+    const badgeContent = <><Icon name={glyph} aria-hidden="true"/><span className="thread-status-label"><span>{statusText}</span></span></>;
+    return <ThreadMenu thread={target}><div className={'thread-item' + (active ? ' active' : '') + (muted ? ' user-hidden' : '')} style={{'--thread-indent':`${indent}px`} as React.CSSProperties}><div className="tree-row thread-row thread-card" style={{paddingLeft:indent}}>
  {toggleControl}
- <a href={thread.href} aria-current={active ? 'page' : undefined} onClick={e => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
-        return; e.preventDefault(); if(!requestChertogTile(thread.id))navigate.toThread(thread.id); onNavigate(); }}><span title={thread.indicatorLabel ?? undefined} className={`status-dot ${running?'running':thread.isUnread?'unread':'quiet'}`} aria-hidden="true"/><span className="thread-copy">{context||summary?<span className="thread-meta">{context?<span className="thread-context">{context}</span>:null}{summary?<span className="subthread-summary-inline">{summary}</span>:null}</span>:null}<span className="label">{thread.displayTitle}</span>{attentionNote?<span className="thread-waiting">{attentionNote}</span>:null}</span>{thread.isUnread&&badgeState!=='unread'?<span className="status-dot unread" role="img" aria-label="Новый ответ"/>:null}{!attentionState&&!showTrack&&badge?<span className={`state-badge plan-${badgeState}`}>{badge}</span>:null}</a>
- {attentionState?<button type="button" className={`state-badge plan-${attentionState}`} onClick={openAttention}>{badge} ↗</button>:null}
+ {context || summary || headerBadge ? <div className="thread-meta">
+   {context ? <span className="thread-context">{context}</span> : null}
+   {summary ? <span className="subthread-summary-inline">{summary}</span> : null}
+   {headerBadge && (attentionState
+     ? <button type="button" className={`thread-status state-badge plan-${badgeState}`} aria-label={statusText ?? undefined} onClick={openAttention}>{badgeContent}</button>
+     : <span className={`thread-status state-badge plan-${badgeState}`} tabIndex={0}>{badgeContent}</span>)}
+ </div> : null}
+ <a href={thread.href} aria-current={active ? 'page' : undefined} onClick={e => {
+   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+   e.preventDefault(); if(!requestChertogTile(thread.id))navigate.toThread(thread.id); onNavigate();
+ }}>
+   <span title={thread.indicatorLabel ?? undefined} className={`status-dot ${running?'running':thread.isUnread?'unread':'quiet'}`} aria-hidden="true"/>
+   <span className="label">{thread.displayTitle}</span>
+   {thread.isUnread && badgeState !== 'unread' ? <span className="status-dot unread" role="img" aria-label="Новый ответ"/> : null}
+ </a>
  {showHistory?<button type="button" className="plan-history-toggle" aria-label={`План: ${thread.displayTitle}`} title={historyOpen?'Скрыть план':'Показать план'} aria-expanded={historyOpen} onClick={()=>setHistoryOpen(open=>!open)}><span aria-hidden="true">{historyOpen?'▾':'▸'}</span></button>:null}
- <ActionsMenu thread={target} trigger={props => <button {...props} className={[props.className,"thread-menu"].filter(Boolean).join(" ")} aria-label={`Действия: ${thread.displayTitle}`}>⋯</button>}/>
+ <div className="thread-card-menu"><ActionsMenu thread={target} trigger={props => <button {...props} className={[props.className,"thread-menu"].filter(Boolean).join(" ")} aria-label={`Действия: ${thread.displayTitle}`}>⋯</button>}/></div>
+ {attentionNote ? <span className="thread-waiting">{attentionNote}</span> : null}
  </div>
  {running?<ThreadProgress plans={plans} effects={values?.effects!==false} status={!attentionState&&badge&&badgeState?{label:badge,state:badgeState}:undefined}/>:null}
  {showDetails?<ThreadPlanHistory plans={plans}/>:null}

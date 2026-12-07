@@ -62,3 +62,36 @@
 
 .sidebar-snooze-form {display:grid;gap:.6rem;background:var(--background,Canvas);color:var(--foreground,CanvasText);padding:1rem;border:1px solid currentColor;border-radius:.6rem}
 .sidebar-snooze-form label {display:grid;gap:.4rem}
+
+.makosh-sidebar .thread-card {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto;
+  column-gap:3px; row-gap:0; align-items:center;
+}
+.makosh-sidebar .thread-card>.thread-meta,
+.makosh-sidebar .thread-card>.thread-waiting {grid-column:1/-1; margin-left:14px; min-width:0}
+.makosh-sidebar .thread-card>.thread-meta {grid-row:1; align-items:center; padding-top:2px}
+.makosh-sidebar .thread-card>a {grid-column:1; grid-row:2; flex-wrap:nowrap; align-items:center}
+.makosh-sidebar .thread-card>a::after {content:""; position:absolute; inset:0}
+.makosh-sidebar .thread-card>a>.status-dot {margin-top:0; align-self:center}
+.makosh-sidebar .thread-card>a>.label {white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; line-height:1.4}
+.makosh-sidebar .thread-card>.plan-history-toggle {grid-column:2; grid-row:2}
+.makosh-sidebar .thread-card>.thread-card-menu {grid-column:3; grid-row:2; z-index:1}
+.makosh-sidebar .thread-card:is(:hover,:focus-within) .thread-menu {opacity:1}
+.makosh-sidebar .thread-card>.subthread-toggle {grid-row:2}
+.makosh-sidebar .thread-card>button,.makosh-sidebar .thread-status {z-index:1}
+.makosh-sidebar .thread-card>.thread-waiting {grid-row:3; overflow-wrap:anywhere; padding-bottom:3px}
+.makosh-sidebar .thread-meta>.thread-status {
+  position:relative; margin-left:auto; display:inline-flex; align-items:center; justify-content:center;
+  min-width:24px; min-height:24px; padding:2px 5px; max-width:100%;
+}
+.makosh-sidebar .thread-status svg {width:13px; height:13px; flex:none}
+.makosh-sidebar .thread-status-label {display:grid; grid-template-columns:0fr; transition:grid-template-columns 160ms ease}
+.makosh-sidebar .thread-status-label>span {overflow:hidden; min-width:0; white-space:nowrap; text-indent:4px}
+.makosh-sidebar .thread-status:is(:hover,:focus-visible) .thread-status-label {grid-template-columns:1fr}
+.makosh-sidebar .thread-status:focus-visible {outline:2px solid currentColor; outline-offset:1px}
+@media (hover:none) {
+  .makosh-sidebar .thread-status .thread-status-label {grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce) {
+  .makosh-sidebar .thread-status-label {transition:none}
+}
