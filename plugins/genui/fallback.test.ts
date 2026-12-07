@@ -92,6 +92,12 @@ describe("checkSpec", () => {
     expect(report).toMatch(/^No errors\. Tried 2 interactions\./);
   });
 
+  it("passes a block with an ignored argument and names the warning, so the agent can drop it", async () => {
+    const { ok, report } = await checkSpec('Card("Plan", [Estimate([{title: "a", low: 1, high: 2}], source: "illustrative")])', noFiles);
+    expect(ok).toBe(true);
+    expect(report).toMatch(/^No errors\. Warnings \(the block renders; fix them\):\n1:57 warning: `Estimate` has no parameter `source`; it is ignored\. Estimate\(tasks, unit\?\)\n\nText version of what the user will see:/);
+  });
+
   it("reports a broken shader with its pass and line", async () => {
     const spec = 'Card("x", [Shader(`\nvoid mainImage(out vec4 fragColor, in vec2 fragCoord) {\n  fragColor = vec4(nope, 1.0);\n}\n`)])';
     const { ok, report } = await checkSpec(spec, noFiles);

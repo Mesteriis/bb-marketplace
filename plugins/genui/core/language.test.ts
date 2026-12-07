@@ -232,8 +232,32 @@ describe("compile errors", () => {
     expect(errors(`Slider`)[0]).toContain("must be called");
     expect(errors(`$n = 1\nSlider($n, 0)`)[0]).toContain("missing `max`");
     expect(errors(`Badge("a", "good", "extra")`)[0]).toContain("too many arguments");
-    expect(errors(`Badge("a", colour: "good")`)[0]).toContain("no parameter `colour`");
     expect(errors(`Text(round())`)[0]).toContain("takes 1 to 2 arguments");
+  });
+
+  it("ignores a named argument the component does not take, with a warning, so the block still renders", () => {
+    // A stray `source:` on a component without a source caption (the reply that showed "This UI couldn't be rendered").
+    const estimate = `Estimate([{title: "a", low: 1, high: 2}], source: "illustrative")`;
+    const compiled = compile(estimate);
+    expect(compiled.diagnostics).toEqual([
+      { severity: "warning", line: 1, column: 43, message: "`Estimate` has no parameter `source`; it is ignored. Estimate(tasks, unit?)" },
+    ]);
+    expect(compiled.program).not.toBeNull();
+    const { roots, messages } = render(estimate);
+    expect(messages).toEqual([]);
+    expect(nodeOf(roots[0], "Estimate").props).toEqual({ tasks: [{ title: "a", low: 1, high: 2 }] });
+
+    // A style argument keeps its hint, as a warning.
+    const badge = compile(`Badge("a", colour: "good")`);
+    expect(badge.program).not.toBeNull();
+    expect(badge.diagnostics.map((d) => [d.severity, d.message])).toEqual([
+      ["warning", "`Badge` has no parameter `colour`; it is ignored. Components draw in BB's theme and take no style arguments; use `tone:` (good, warn, bad, info) for a status colour. Badge(text, tone?)"],
+    ]);
+    expect(nodeOf(render(`Badge("a", colour: "good")`).roots[0], "Badge").props).toEqual({ text: "a" });
+  });
+
+  it("still fails when a required parameter is missing, whatever else is passed", () => {
+    expect(errors(`Estimate(taks: [], source: "x")`)[0]).toContain("missing `tasks`");
   });
 
   it("detects cycles between named values", () => {

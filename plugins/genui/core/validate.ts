@@ -557,7 +557,9 @@ class Validator {
           hint === "" && Object.hasOwn(STYLE_ARGS, arg.name.toLowerCase())
             ? ` Components draw in BB's theme and take no style arguments${spec.params.some((param) => param.name === "tone") ? "; use `tone:` (good, warn, bad, info) for a status colour" : ""}.`
             : hint;
-        this.diagnostics.report(arg.pos, `\`${expr.name}\` has no parameter \`${arg.name}\`.${why} ${sig}`);
+        // A warning, not an error: the argument is dropped and the block renders. One stray argument
+        // (a `source:` on a component without a source caption) must not replace the whole block by an error.
+        this.diagnostics.report(arg.pos, `\`${expr.name}\` has no parameter \`${arg.name}\`; it is ignored.${why} ${sig}`, "warning");
       } else if (slots[index] !== undefined) {
         this.diagnostics.report(arg.pos, `\`${arg.name}\` is given twice: ${sig}`);
       } else {

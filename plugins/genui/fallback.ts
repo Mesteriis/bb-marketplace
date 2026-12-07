@@ -225,7 +225,9 @@ export async function checkSpec(
   ];
   const tried = probed.tried === 0 ? "" : ` Tried ${probed.tried} interaction${probed.tried === 1 ? "" : "s"}.`;
   const preview = `Text version of what the user will see:\n\n${await rootsMarkdown(roots, find, project)}`;
+  // What compiled with warnings renders, so it passes; the agent still reads them here (an ignored argument, an unused name).
+  const warnings = compiled.diagnostics.length === 0 ? " " : ` Warnings (the block renders; fix them):\n${formatDiagnostics(compiled.diagnostics)}\n\n`;
   return problems.length === 0
-    ? { ok: true, report: `No errors.${tried} ${preview}` }
+    ? { ok: true, report: `No errors.${tried}${warnings}${preview}` }
     : { ok: false, report: `Fix before replying:\n${problems.join("\n")}\n\n${preview}` };
 }
