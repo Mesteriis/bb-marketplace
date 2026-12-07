@@ -165,12 +165,15 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
     // The verifier opens in BB's personal project — also for a run whose researcher opened in a project chosen before
     // (each request keeps its own project, which its tools are checked against). After the wait the run is read again:
     // only a run still with its researcher moves on (a second final batch meanwhile changes nothing).
+    // `prompt` reads the batch only now, after the wait: a batch of the same researcher accepted meanwhile reaches the
+    // verifier too (small slice 7, item 11). With no personal project named the run ends here, nothing is started (item 13).
     const project = await deps.agentProject().catch(() => null);
     const current = runs().find(row => row.id === run.id) ?? run;
     if (current.status !== "researching") return current;
+    if (!project) return finish(current, "not_configured", [noPersonalProject]);
     const settings = store.settings();
     const next: RadarRun = { ...current, status: "verifying", researcher: closeRequest(current.researcher),
-      verifier: request(settings.verifierModel, project ?? current.researcher!.projectId) };
+      verifier: request(settings.verifierModel, project) };
     store.putRun(next);
     return spawnFor(next, "verifier", prompt(next.verifier!.requestId));
   }
