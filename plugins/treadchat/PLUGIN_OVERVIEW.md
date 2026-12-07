@@ -17,7 +17,6 @@ Once the plugin is on, agents in the threads you read learn the components and p
 ## Requirements and costs
 
 - Not yet verified in a running BB: the zone, the blocking question and the Review button were tested in code and in a browser harness only.
-
 - BB 0.45 or later.
 - About 6,400 tokens of instructions in each session whose replies you read. Worker threads that agents spawn get none.
 - Web lookups, on by default and switchable in the plugin's settings: photo search on Wikimedia Commons, lead photos of Wikipedia articles a map names, place names through Photon and map tiles from OpenStreetMap. These services see your IP address and what is looked up.
