@@ -169,6 +169,10 @@ export function reconcileIrpf(book: { incomeMinor: string; expensesMinor: string
 /** Why a year «по начислению» is not reconciled (review 3 of K2a, 1). */
 export const ACCRUAL_NOT_RECONCILED = "Сверка при начислении пока не выполняется: книга относит доход к дате операции, а расчёт — к периоду IVA, куда документ поставило размещение (исправление в следующем году, поздний импорт). Отличить дефект книги от такого сдвига по суммам года нельзя, поэтому IRPF этого года не сравнивается; 303 и 349 сверяются как обычно.";
 
+/** Under the issued book's totals by devengo (review 4 of K2a, 2): what «—» in «Доход IRPF» means, the reason left to the
+ * reconciliation's note above. */
+export const ACCRUAL_INCOME_HIDDEN = "Доход IRPF при начислении не показан: итоги книги идут по периоду IVA, а доход при начислении относится к дате операции — сумма по периоду ввела бы в заблуждение. Почему IRPF не сверяется — в блоке сверки выше.";
+
 /**
  * The IRPF of the years against one calculation. A year whose income is counted by devengo is not compared: the books
  * count income on the operation's day, the calculation in the IVA period placement gives, and no sum of the year tells a

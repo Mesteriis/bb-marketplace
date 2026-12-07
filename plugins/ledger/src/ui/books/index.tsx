@@ -130,7 +130,7 @@ function Book(props: BooksScreenProps) {
     ]} groups={[{ id: "totals", rows: value.totals.map(row => ({ id: String(row.quarter ?? "year"), muted: row.quarter !== null && props.quarter !== null && row.quarter !== props.quarter,
       cells: { period: row.quarter === null ? `${props.year} год` : periodTitle({ year: props.year, quarter: row.quarter }), base: eur(row.baseMinor), vat: eur(row.vatMinor),
         deductible: eur(row.deductibleMinor), irpf: row.irpfMinor === null ? "—" : eur(row.irpfMinor), withheld: eur(row.withheldMinor), amount: eur(row.amountMinor), outside: String(row.outside) } })) }]} />
-    {value.irpfNote && <Notice tone="warning" label="Доход IRPF при начислении не показан">
+    {value.irpfNote && <Notice tone="warning" label="Пометка к итогам">
       <p>{value.irpfNote}</p>
     </Notice>}
     {value.estimates.length > 0 && <DataTable label="Текущий квартал — оценка, в книгу не проведено" columns={[

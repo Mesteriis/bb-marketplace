@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { ACCRUAL_NOT_RECONCILED, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { ACCRUAL_INCOME_HIDDEN, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -97,7 +97,7 @@ export function createBooks(deps: BooksDeps) {
       const yearRows = entries.filter(row => row.book === input.book && row.period.year === input.year);
       const totals = [...[1, 2, 3, 4].map(quarter => total(yearRows.filter(row => row.period.quarter === quarter), quarter)), total(yearRows, null)];
       const years = [...new Set([...entries, ...lines].map(row => row.period.year))].sort();
-      return { book: input.book, year: input.year, quarter: input.quarter, entries: own, estimates, totals, irpfNote: hideIncome ? ACCRUAL_NOT_RECONCILED : null,
+      return { book: input.book, year: input.year, quarter: input.quarter, entries: own, estimates, totals, irpfNote: hideIncome ? ACCRUAL_INCOME_HIDDEN : null,
         pending: postBooks(lines, entries, deps.today(), lastSeq).length, years, today: deps.today() };
     },
     /**

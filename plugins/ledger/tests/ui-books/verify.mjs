@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { settlementStand } from "../settlements/fixture.ts";
 import { rectify } from "../settlements/filing.ts";
 import { defaultSettings } from "../../src/core/irpf/settings.ts";
+import { ledgerDay } from "../../src/core/settlements/ledger-day.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const shots = process.env.LEDGER_SCREENSHOTS ?? tmpdir();
@@ -26,8 +27,9 @@ const bundle = await build({
 });
 const cleanup = [];
 const t = { mock: { timers: { enable() {}, setTime() {} } }, after: fn => cleanup.push(fn) };
-// The stand's clock is the real one: the documents are dated in the past of today.
-const today = new Date().toISOString().slice(0, 10);
+// The stand's clock is the real one: the documents are dated in the past of today — the plugin's day (Madrid), not UTC's:
+// between 23:00 and 24:00 UTC they differ and a correction dated by UTC would be refused as before today.
+const today = ledgerDay();
 const year = Number(today.slice(0, 4));
 const stand = await settlementStand(t, [{ id: "r1", date: `${year}-01-10`, amount: "7744.00" }]);
 const invoice = await stand.issue(`${year}-01-05`, [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
@@ -143,7 +145,9 @@ try {
   const issuedTotals = page.getByRole("table", { name: `Итоги: Счета выставленные и доходы, ${year}` });
   const yearRow = (await texts(issuedTotals)).find(row => row[0] === `${year} год`);
   assert.equal(yearRow[3], "—", `доход IRPF при начислении: ${yearRow}`);
-  assert.equal(await page.getByText(note, { exact: true }).count(), 2);
+  // The reconciliation's note once; under the totals — what «—» means, without repeating it.
+  assert.equal(await page.getByText(note, { exact: true }).count(), 1);
+  await page.getByText("Доход IRPF при начислении не показан: итоги книги идут по периоду IVA, а доход при начислении относится к дате операции — сумма по периоду ввела бы в заблуждение. Почему IRPF не сверяется — в блоке сверки выше.", { exact: true }).waitFor();
   await page.screenshot({ path: resolve(shots, "books-accrual-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await issuedTotals.waitFor();

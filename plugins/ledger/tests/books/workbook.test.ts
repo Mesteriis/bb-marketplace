@@ -8,6 +8,7 @@ import { workbookRows } from "../../src/adapters/bb/accounts/xlsx-reader.ts";
 import { booksWorkbook } from "../../src/adapters/bb/books/workbook.ts";
 import type { BookEntry } from "../../src/core/books/model.ts";
 
+const GAP = "При доле делового использования испанский счёт показан деловой частью: «Base Imponible», «Cuota IVA Soportado» и «Total Factura» — как «Cuota Deducible» и «Gasto Deducible»; полные суммы такого счёта в запись книги не входят. При обратном начислении (услуги ЕС и третьих стран) база, IVA и итог — полные, деловая часть — только в «Cuota Deducible» и «Gasto Deducible».";
 const payer = { taxId: "99999999R", name: "Sintético, Autónomo" };
 const base = { counterparty: null, currency: "EUR", recordedOn: "2027-01-28", reverses: null, number: null } as const;
 const rowsOf = (file: { contentBase64: string }) => workbookRows(Buffer.from(file.contentBase64, "base64")).slice(10)
@@ -57,5 +58,17 @@ test("проверка 3 K2a, 3: покупка 121,00 € (100,00 + IVA 21,00) 
   const file = booksWorkbook(2026, "received", entries, payer);
   const [row] = rowsOf(file);
   assert.deepEqual([row[col("H")], row[col("Z")], row[col("AA")], row[col("AB")], row[col("AC")], row[col("AD")]], ["50,00", "60,50", "50,00", "21,00", "10,50", "10,50"]);
-  assert.ok(file.gaps.includes("«Base Imponible», «Cuota IVA Soportado» и «Total Factura» при доле делового использования — деловая часть счёта, как «Cuota Deducible» и «Gasto Deducible», а не полный счёт: полные суммы счёта в запись книги не входят."), file.gaps.join("\n"));
+  assert.ok(file.gaps.includes(GAP), file.gaps.join("\n"));
+});
+
+test("проверка 4 K2a, 3: услуга ЕС 50,00 € при доле 50 % (обратное начисление) — база, IVA и итог полные: AA 50,00, AC 10,50, Z 50,00; деловая часть — в вычете 5,25 и расходе 25,00; пробел так и говорит", () => {
+  const entries: BookEntry[] = [
+    { ...base, seq: 1, book: "received", document: "purchase:eu1", number: "SC-1", title: "Synthcloud Ltd", counterparty: { name: "Synthcloud Ltd", taxId: "IE9999999W" },
+      operationOn: "2026-11-20", period: { year: 2026, quarter: 4 },
+      vat: { treatment: "eu_services", baseMinor: "5000", rate: "21", quotaMinor: "1050", deductibleMinor: "525", boxes: ["10", "11", "36", "37"] }, irpf: { minor: "2500", date: "2026-11-20" } },
+  ];
+  const file = booksWorkbook(2026, "received", entries, payer);
+  const [row] = rowsOf(file);
+  assert.deepEqual([row[col("H")], row[col("Z")], row[col("AA")], row[col("AB")], row[col("AC")], row[col("AD")]], ["25,00", "50,00", "50,00", "21,00", "10,50", "5,25"]);
+  assert.ok(file.gaps.includes(GAP), file.gaps.join("\n"));
 });
