@@ -35,7 +35,7 @@ export function openBooksRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "co
       subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])), archivePayments: cash.archivePayments,
       archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...former, ...withBooks ? { books } : {} }, year);
   }
-  const books = createBooks({ db: deps.db, today: deps.today,
+  const books = createBooks({ db: deps.db, irpfStore: deps.irpf.store, today: deps.today,
     context: () => deps.spainTax.bookContext(),
     quarter: (year, quarter) => deps.spainTax.quarter(year, quarter),
     yearTotals: year => totalsOf(year, true),

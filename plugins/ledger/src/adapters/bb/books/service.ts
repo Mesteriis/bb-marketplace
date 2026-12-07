@@ -13,6 +13,7 @@ import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { spainJournalTable } from "../spain-tax/schema.ts";
 import { filings } from "../spain-tax/placed-sales.ts";
+import type { IrpfStore } from "../irpf/store.ts";
 import { readBookSources, type BookContext } from "./sources.ts";
 import { openBooks } from "./store.ts";
 import { booksWorkbook, type Taxpayer } from "./workbook.ts";
@@ -20,6 +21,8 @@ import { booksWorkbook, type Taxpayer } from "./workbook.ts";
 type YearFigures = { incomeMinor: string; expensesMinor: string };
 export type BooksDeps = {
   db: ImportDatabase; today(): string;
+  /** The «IRPF» store opened at the start (assets, rules, criteria): read, never opened again. */
+  irpfStore: IrpfStore;
   /** The documents of «Налоги Испании» (spainTax.bookContext): the filings' lists and the documents, no sums. */
   context(): Promise<BookContext>;
   /** 303 and 349 of a quarter as «Налоги Испании» shows them. */
@@ -49,7 +52,7 @@ const quarterOfDay = (day: string) => ({ year: Number(day.slice(0, 4)), quarter:
 export function createBooks(deps: BooksDeps) {
   const store = openBooks(deps.db);
   async function count() {
-    return buildBooks(readBookSources(deps.db, await deps.context(), deps.today()));
+    return buildBooks(readBookSources(deps.db, deps.irpfStore, await deps.context(), deps.today()));
   }
   const journal = (actor: string, action: string, detail: unknown) => deps.db.prepare(`INSERT INTO ${spainJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
     .run(actor, new Date().toISOString(), action, JSON.stringify(detail));

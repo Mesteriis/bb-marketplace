@@ -213,7 +213,7 @@ export function createIrpf(deps: IrpfDeps) {
    * a filed 130 quarter keep what was fixed.
    */
   async function booksOf(today: string): Promise<BooksIrpf> {
-    const sources = readBookSources(db, await deps.spainTax.bookContext(), today);
+    const sources = readBookSources(db, store, await deps.spainTax.bookContext(), today);
     const { lines, running } = buildBooks(sources);
     const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
     return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears,
@@ -390,6 +390,8 @@ export function createIrpf(deps: IrpfDeps) {
   }
 
   return {
+    /** The «IRPF» store opened at the start: the books read their sources through it, never opening it anew. */
+    store,
     targetExtras,
     async deductions(year: number) {
       return (await deductionsOf(year)).view;

@@ -59,7 +59,7 @@ test("K2a, проверка 1: книги не импортируют функц
     "src/adapters/bb/backup/integrity.ts#parseJson", "src/adapters/bb/backup/integrity.ts#requireIntegrity",
     "src/adapters/bb/expenses/marks.ts#openExpenseMarks", "src/adapters/bb/export/xlsx.ts#writeXlsx",
     "src/adapters/bb/invoices/catalog.ts#readInvoiceCatalog", "src/adapters/bb/invoices/parties.ts#partySnapshots",
-    "src/adapters/bb/irpf/store.ts#openIrpfStore", "src/adapters/bb/registry/migration.ts#registryTransaction",
+    "src/adapters/bb/registry/migration.ts#registryTransaction",
     "src/adapters/bb/settlements/register.ts#invoicesOutOfDebt", "src/adapters/bb/settlements/register.ts#settlementDocuments",
     "src/adapters/bb/spain-tax/placed-sales.ts#filings", "src/adapters/bb/spain-tax/placed-sales.ts#placePurchase",
     "src/adapters/bb/spain-tax/placed-sales.ts#placePurchase349", "src/adapters/bb/spain-tax/placed-sales.ts#placeSales",

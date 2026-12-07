@@ -19,7 +19,7 @@ import { openExpenseMarks } from "../expenses/marks.ts";
 import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { partySnapshots } from "../invoices/parties.ts";
-import { openIrpfStore } from "../irpf/store.ts";
+import type { IrpfStore } from "../irpf/store.ts";
 import { invoicesOutOfDebt, settlementDocuments } from "../settlements/register.ts";
 import { movesOf } from "../../../core/settlements/posting.ts";
 import { placePurchase, placePurchase349, placeSales, type Held, type Lists } from "../spain-tax/placed-sales.ts";
@@ -139,7 +139,8 @@ function placePurchaseDocument(key: string, id: string, date: string, lists: Lis
     in349: for349 ? { period: quarterOf(for349.date), rectifies: null, complementary: for349.late ?? null } : null };
 }
 
-export function readBookSources(db: ImportDatabase, context: BookContext, today: string): BookSources {
+/** `store` — the «IRPF» store opened once at the start: a read never opens it again (its opening rewrites old journals). */
+export function readBookSources(db: ImportDatabase, store: IrpfStore, context: BookContext, today: string): BookSources {
   const outOfDebt = invoicesOutOfDebt(db);
   const held: Held = new Map();
   const own = ledgerInvoices(db, outOfDebt);
@@ -151,7 +152,6 @@ export function readBookSources(db: ImportDatabase, context: BookContext, today:
   });
   const sales = placeAll([...documentSales, ...own.sales], context.lists, held);
 
-  const store = openIrpfStore(db);
   const storedAssets = store.assets.all();
   const assetOf = new Map(storedAssets.flatMap(asset => asset.source ? [[invoiceId(asset.source), asset.id] as const] : []));
   const marks = openExpenseMarks(db).reader();
