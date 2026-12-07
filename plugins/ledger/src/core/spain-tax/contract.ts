@@ -106,6 +106,15 @@ export const vatQuarterView = z.strictObject({
   /** The models whose declaration of this quarter is in the AEAT archive and counted by a provisional list (review 4):
    *  the owner is asked to record the filing. Absent — none. */
   unconfirmed: z.enum(["303", "349"]).array().optional(),
+  /** K2b, stage 2: where the quarter's amounts come from — the record books (a quarter without a filed 303) or the
+   *  calculation (`filed` — the 303 is filed or held by a list, its composition as fixed; `outside` — the books not given). */
+  source: z.enum(["books", "calculation"]).optional(),
+  sourceReason: z.enum(["filed", "outside"]).nullable().optional(),
+  /** Rows that keep the calculation's amounts while the quarter reads the books: `hint` — the regime from the calculation's
+   *  hint (the books do not count an unconfirmed regime); `foreign_currency` — no amount in EUR; `apart` — counted for 349
+   *  only or for an earlier filed 303; `fx_negative` — a negative amount in another currency at the owner's rate (the
+   *  known rounding: the calculation half a cent up, the books away from zero — the owner's decision). */
+  calculationRows: z.strictObject({ key: z.string(), reason: z.enum(["hint", "foreign_currency", "apart", "fx_negative"]) }).array().optional(),
 });
 export type VatQuarterView = z.output<typeof vatQuarterView>;
 

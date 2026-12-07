@@ -54,6 +54,6 @@ export async function closedFigures(call: Call) {
   const views = { annual: await call("irpf.annual", { year: 2026 }), deductions: await call("irpf.deductions", { year: 2026 }),
     quarter3: await call("spainTax.quarter", { year: 2026, quarter: 3 }) };
   // `unconfirmed` — K1's status of a 303 whose filing the owner has not recorded yet (the declaration is in the archive): no figure.
-  return JSON.parse(JSON.stringify(views, (key, value) => ["note", "notes", "issues", "assumptions", "label", "text", "title", "reason", "source", "sourceReason", "unconfirmed"].includes(key)
+  return JSON.parse(JSON.stringify(views, (key, value) => ["note", "notes", "issues", "assumptions", "label", "text", "title", "reason", "source", "sourceReason", "calculationRows", "unconfirmed"].includes(key)
     ? undefined : value).replace(/acct-[0-9a-f]{8}/gu, "acct"));
 }

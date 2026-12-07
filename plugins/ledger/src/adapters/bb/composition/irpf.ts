@@ -5,6 +5,8 @@ import type { CashflowSourceDeps } from "../cashflow/source.ts";
 import { registerIrpf } from "../irpf/rpc.ts";
 import { createIrpf } from "../irpf/service.ts";
 import { openIrpfStore } from "../irpf/store.ts";
+import { buildBooks } from "../../../core/books/build.ts";
+import { readBookSources } from "../books/sources.ts";
 import { openFamilyStore } from "../irpf/family.ts";
 import { openClosedYears } from "../irpf/closed-years.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -35,5 +37,8 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
   registryTransaction(deps.db, () => irpf.fixClosedInputs());
   registerIrpf(bb, irpf, resolveActor);
   deps.spainTax.useTargetExtras(irpf.targetExtras);
+  // K2b, stage 2: 303 of an open quarter reads the record books — the derivation that posts them, through the «IRPF» store
+  // opened above (a read never opens it again).
+  deps.spainTax.useVatBooks((context, today) => buildBooks(readBookSources(deps.db, store, context, today)).lines);
   return irpf;
 }
