@@ -31,9 +31,16 @@ export function openContractActionStore(db: ImportDatabase) {
       runs(`SELECT body FROM ${actionRunsTable} WHERE contract_id=? ORDER BY queued_at DESC, rowid DESC LIMIT ?`, contractId, limit),
     /** Runs not finished, oldest first. */
     open: () => runs(`SELECT body FROM ${actionRunsTable} WHERE json_extract(body, '$.status') IN (${open}) ORDER BY queued_at, rowid`),
-    /** Finished runs with a package whose deadline is still ahead or today (the reminders). */
-    withDeadline: (from: string) => runs(`SELECT body FROM ${actionRunsTable} WHERE json_extract(body, '$.status') IN ('reviewing', 'done')
-      AND json_extract(body, '$.packageId') IS NOT NULL AND json_extract(body, '$.deadlines.lastSendDay') >= ? ORDER BY json_extract(body, '$.deadlines.lastSendDay')`, from),
+    /** The latest package of each contract and action (a newer one replaces the older), its deadline today or ahead: the
+     * reminders. */
+    withDeadline: (from: string) => runs(`SELECT r.body FROM ${actionRunsTable} r
+      WHERE json_extract(r.body, '$.status') IN ('reviewing', 'done') AND json_extract(r.body, '$.packageId') IS NOT NULL
+        AND r.rowid = (SELECT l.rowid FROM ${actionRunsTable} l WHERE l.contract_id = r.contract_id
+          AND json_extract(l.body, '$.form.kind') = json_extract(r.body, '$.form.kind')
+          AND json_extract(l.body, '$.status') IN ('reviewing', 'done') AND json_extract(l.body, '$.packageId') IS NOT NULL
+          ORDER BY l.queued_at DESC, l.rowid DESC LIMIT 1)
+        AND json_extract(r.body, '$.deadlines.lastSendDay') >= ?
+      ORDER BY json_extract(r.body, '$.deadlines.lastSendDay')`, from),
     /** The latest run with these inputs. */
     lastOfKey(key: string): PackageRun | null {
       const row = db.prepare(`SELECT body FROM ${actionRunsTable} WHERE key=? ORDER BY queued_at DESC, rowid DESC LIMIT 1`).get(key);

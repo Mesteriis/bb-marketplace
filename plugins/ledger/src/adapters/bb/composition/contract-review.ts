@@ -6,10 +6,10 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { ReviewProfile } from "../../../core/contract-review/contract.ts";
 import type { LedgerFacts } from "../../../core/contract-review/reconcile.ts";
-import { SettlementError } from "../../../core/settlements/payment.ts";
 import type { Actor, RegistryRecord } from "../../../core/registry/model.ts";
 import { personalProject } from "../agent-run/personal.ts";
 import { spawnAgentThread } from "../agent-run/spawn.ts";
+import { finalInvoiceDrafter } from "../contract-actions/final-invoice.ts";
 import { createActionOwner } from "../contract-actions/owner.ts";
 import { registerActionRpc } from "../contract-actions/rpc.ts";
 import { createActionRunner } from "../contract-actions/runner.ts";
@@ -139,19 +139,7 @@ export function openContractReview(bb: BbPluginApi, owner: BbPluginApi, deps: { 
   const invoices = openInvoiceStore(deps.db, () => new Date().toISOString());
   const actions = createActionRunner({ db: deps.db, store: actionStore, reviews: store, profile: contractId => store.profile(contractId) ?? contracts.defaultProfile(contractId),
     agentProject: host.agentProject, probe: host.probe, spawn: host.spawn, threadState: host.threadState, stop: host.stop, delay: host.delay, now: host.now,
-    finalInvoice(contractId, date, requestId) {
-      const month = date.slice(0, 7);
-      const shown = `${month.slice(5, 7)}.${month.slice(0, 4)}`;
-      try {
-        const draft = invoices.draftFromMonth(deps.actor, requestId, contractId, month);
-        return { invoiceId: draft.id, note: `Черновик итогового счёта за ${shown} создан в «Счетах»: не выпущен и без номера — проверьте и выпустите сами.` };
-      } catch (error) {
-        if (error instanceof SettlementError && error.code === "not_found") {
-          return { invoiceId: null, note: `Месяц ${shown} ещё не закрыт: итоговый счёт за работы до даты расторжения сделайте в «Счетах» после закрытия месяца.` };
-        }
-        return { invoiceId: null, note: `Черновик итогового счёта не создан: ${error instanceof Error ? error.message.slice(0, 200) : "ошибка Ledger"}` };
-      }
-    } });
+    finalInvoice: finalInvoiceDrafter(invoices, deps.actor) });
   registerActionTools(bb, actions, deps.agentTools);
   const actionOwner = createActionOwner({ store: actionStore, reviews: store, runner: actions, contracts, now: host.now,
     async push(message) {

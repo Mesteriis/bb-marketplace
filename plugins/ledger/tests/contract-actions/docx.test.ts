@@ -20,3 +20,9 @@ test("DOCX: заголовок, разделы и абзацы читаются 
   assert.match(document, /<w:b\/>/u);
   assert.match(files.get("[Content_Types].xml")!.toString("utf8"), /wordprocessingml\.document\.main\+xml/u);
 });
+
+test("DOCX: «&», «<», «>» и кавычки в тексте записаны как сущности XML (откат экранирования ловится)", () => {
+  const document = readZip(writeDocx([{ style: "body", text: "Smith & Sons <Ltd> \"A\"" }])).get("word/document.xml")!.toString("utf8");
+  assert.ok(document.includes("Smith &amp; Sons &lt;Ltd&gt; &quot;A&quot;"), document);
+  assert.equal(document.includes("Smith & Sons"), false);
+});

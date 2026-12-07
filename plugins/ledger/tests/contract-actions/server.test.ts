@@ -2,38 +2,15 @@
 // same inputs, the drafting agent and the reviewer in BB's personal project through their strict tools only, the package
 // version with the reviewer's verdicts, the files (DOCX, PDF, ZIP), «Обзор» and the one push a week before the last day.
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { readZip } from "../../src/adapters/bb/accounts/zip-reader.ts";
 import { docxLines } from "../../src/adapters/bb/contract-review/text-source.ts";
 import { pdfLines } from "../../src/adapters/bb/payroll/pdf-text.ts";
-import { projectId, reviewProfile, until } from "../contract-review/fixture.ts";
-import { docxOf, honestAssessment, servicesText } from "../contract-review/fixtures.ts";
+import { projectId } from "../contract-review/fixture.ts";
 import { honestPackage } from "./fixtures.ts";
+import { assessed } from "./profile.ts";
 
 const terminate = { kind: "terminate", date: "2027-03-31", ground: "without_cause", comment: "" } as const;
-
-/** A contract assessed and reviewed: the ground the actions stand on. */
-async function assessed(t: TestContext) {
-  const profile = await reviewProfile(t);
-  const pushes: { title: string; body: string }[] = [];
-  profile.harness.inspection.sdk.stub("plugins.callRpc", ((args: any) => {
-    if (args.pluginId !== "push-notifications") throw new Error(`unexpected ${args.pluginId}`);
-    pushes.push(args.input);
-    return { ok: true, channels: ["web"] };
-  }) as never);
-  await profile.contract("c1");
-  await profile.attach("c1-v1", docxOf(servicesText), "a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-  await profile.thread(1);
-  await profile.tool("ledger_contract_assessment", honestAssessment(profile.requestOf(0)), profile.spawned[0].id);
-  await profile.thread(2);
-  await profile.tool("ledger_contract_assessment_review", { requestId: profile.requestOf(1), verdicts: [] }, profile.spawned[1].id);
-  const view = await profile.call("contractReview.view", { contractId: "c1" });
-  /** The n-th thread (1-based) is bound to its action run. */
-  const actionThread = (n: number) => until(() => profile.spawned.length >= n && profile.db.prepare(
-    `SELECT 1 FROM ledger_contract_action_runs WHERE instr(body, ?) > 0`).get(`"threadId":"${profile.spawned[n - 1].id}"`) !== undefined, `тред ${n}`);
-  const actionRequest = (thread: number) => profile.spawned[thread].args.pluginMetadata.contractAction.requestId as string;
-  return { ...profile, assessmentId: view.assessment.id as string, pushes, actionThread, actionRequest };
-}
 
 test("комплект «Расторжение»: сроки кодом, один запуск на те же входы, составитель и проверяющий, вердикты, выгрузка", { timeout: 120_000 }, async t => {
   const profile = await assessed(t);

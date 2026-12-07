@@ -55,11 +55,13 @@ export function packagePdf(header: PackageHeader, value: StoredPackage, verdicts
 /** The package's files by format: the document (DOCX, PDF) or all four in a ZIP. */
 export function packageFile(header: PackageHeader, value: StoredPackage, verdicts: readonly PackageVerdict[], format: "docx" | "pdf" | "zip") {
   const name = (extension: string) => packageFileName(value.kind, value.contractId, value.version, extension);
+  // The model's «language» is text: only a language code (en, es, pt-BR…) goes into a file name (review 1, point 4).
+  const code = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/iu.test(value.body.document.language.trim()) ? `-${value.body.document.language.trim().toLowerCase()}` : "";
   if (format === "docx") return { name: name("docx"), contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes: documentDocx(value) };
   if (format === "pdf") return { name: name("pdf"), contentType: "application/pdf", bytes: documentPdf(value) };
   return { name: name("zip"), contentType: "application/zip", bytes: writeZip([
-    { path: `document-${value.body.document.language}.docx`, bytes: documentDocx(value) },
-    { path: `document-${value.body.document.language}.pdf`, bytes: documentPdf(value) },
+    { path: `document${code}.docx`, bytes: documentDocx(value) },
+    { path: `document${code}.pdf`, bytes: documentPdf(value) },
     { path: "package-ru.docx", bytes: packageDocx(header, value, verdicts) },
     { path: "package-ru.pdf", bytes: packagePdf(header, value, verdicts) },
   ]) };

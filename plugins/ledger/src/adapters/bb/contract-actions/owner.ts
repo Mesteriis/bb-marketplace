@@ -8,6 +8,7 @@ import {
 } from "../../../core/contract-review/package-run.ts";
 import { unmaskDeep, type MaskLabels } from "../../../core/contract-review/masking.ts";
 import type { ContractFacts } from "../contract-review/owner.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { ReviewError } from "../contract-review/runner.ts";
 import type { ContractReviewStore } from "../contract-review/store.ts";
 import { packageFile } from "./export.ts";
@@ -23,7 +24,8 @@ const shown = (day: string) => day.split("-").reverse().join(".");
 export function createActionOwner(deps: { store: ContractActionStore; reviews: ContractReviewStore; runner: ActionRunner; contracts: ContractFacts;
   push?(message: { title: string; body: string }): Promise<void>; now(): Date }) {
   const { store, reviews, runner, contracts } = deps;
-  const today = () => deps.now().toISOString().slice(0, 10);
+  /** The plugin's day (Europe/Madrid), not UTC (review 1, point 1). */
+  const today = () => ledgerDay(deps.now());
 
   function requireContract(contractId: string) {
     if (!contracts.exists(contractId)) throw new ReviewError("not_found", "Договор не найден в реестре.");
@@ -94,11 +96,13 @@ export function createActionOwner(deps: { store: ContractActionStore; reviews: C
     async remind() {
       if (!deps.push) return 0;
       let sent = 0;
+      // Only a contract still in the registry (review 1, point 3).
+      const known = new Map(contracts.contracts().map(row => [row.contractId, row]));
       for (const run of store.withDeadline(today())) {
-        if (run.pushedAt) continue;
+        if (run.pushedAt || !known.has(run.contractId)) continue;
         const daysLeft = daysBetween(today(), run.deadlines.lastSendDay!);
         if (daysLeft > reminderDays) continue;
-        const reference = contracts.contracts().find(row => row.contractId === run.contractId)?.reference ?? run.contractId;
+        const reference = known.get(run.contractId)!.reference;
         const when = daysLeft === 0 ? "сегодня" : `через ${daysLeft} дн.`;
         try {
           await deps.push({ title: `Ledger: последний день отправки уведомления ${when}`,

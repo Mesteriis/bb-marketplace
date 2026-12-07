@@ -7,6 +7,7 @@ import { maxRefusalStreak, type AgentRequest, type ReviewProfile } from "../../.
 import { packageReviewerTask, packageTask, readPackageArguments, readPackageReviewArguments, screenPackage,
   type AcceptedEdit, type ActionForm, type PackageBody } from "../../../core/contract-review/package.ts";
 import type { PackageRun, StoredPackage } from "../../../core/contract-review/package-run.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { protocolRows } from "../../../core/contract-review/protocol.ts";
 import { noPersonalProject } from "../agent-run/personal.ts";
 import { requestIdOf, refusedArguments, spawnTimeoutMs, spawnWithin, type AgentThreadRequest, type ToolAnswer } from "../agent-run/spawn.ts";
@@ -26,7 +27,7 @@ export type ActionRunnerDeps = {
   spawn(request: AgentThreadRequest): Promise<{ threadId: string }>;
   threadState?(threadId: string): Promise<"working" | "ended" | "failed" | "unknown">;
   /** The final invoice's draft of a termination: never issued, never numbered; `invoiceId: null` — none, the note says why. */
-  finalInvoice?(contractId: string, date: string, requestId: string): { invoiceId: string | null; note: string };
+  finalInvoice?(contractId: string, date: string): { invoiceId: string | null; note: string };
   stop(threadId: string): Promise<void>;
   delay(ms: number): Promise<void>;
   now(): Date;
@@ -35,7 +36,8 @@ export type ActionRunnerDeps = {
 export const unavailablePackageRequest = "Запрос комплекта недоступен для этого треда или истёк.";
 const note = (text: string) => text.slice(0, 300);
 const roleWords: Record<ActionRole, string> = { drafter: "составитель", reviewer: "проверяющий" };
-const today = (now: Date) => now.toISOString().slice(0, 10);
+/** The plugin's day (Europe/Madrid), as every other date of Ledger. */
+const today = (now: Date) => ledgerDay(now);
 
 async function sha256(value: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -108,7 +110,8 @@ export function createActionRunner(deps: ActionRunnerDeps) {
     if (form.kind === "amend" && !edits.length && !form.comment) {
       throw new ReviewError("invalid", "Для изменения условий нужны принятые правки протокола или ваш комментарий: что изменить.");
     }
-    const key = await sha256(JSON.stringify({ assessmentId, form, edits }));
+    // The deadlines are part of the inputs: the same form on another day is counted anew (review 1, point 5).
+    const key = await sha256(JSON.stringify({ assessmentId, form, edits, deadlines }));
     const result = registryTransaction(deps.db, () => {
       closeStale();
       const last = store.lastOfKey(key);
@@ -214,7 +217,7 @@ export function createActionRunner(deps: ActionRunnerDeps) {
     const { body, rejected } = screenPackage(read.value, text.masked, found.deadlines);
     const packageId = crypto.randomUUID();
     const invoiceDraft = found.form.kind === "terminate" && deps.finalInvoice
-      ? deps.finalInvoice(found.contractId, found.form.date, `contract-action:${found.id}`) : null;
+      ? deps.finalInvoice(found.contractId, found.form.date) : null;
     const next = registryTransaction(deps.db, () => {
       const stored: StoredPackage = { id: packageId, runId: found.id, contractId: found.contractId, assessmentId: found.assessmentId, kind: found.form.kind,
         version: store.nextVersion(found.contractId, found.form.kind), createdAt: iso(), model: found.drafter!.model, form: found.form,
