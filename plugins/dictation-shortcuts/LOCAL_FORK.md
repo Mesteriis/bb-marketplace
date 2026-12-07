@@ -4,7 +4,7 @@ Upstream: https://github.com/architawr/bb-plugin-dictation-shortcuts
 
 Upstream directory: `.`
 
-Base revision: `2f87366af3b44cae6f6d03d8d155e2b7db98f11f`
+Base revision: `b08eabbbe58847b05f6f41b6977a4e3edc0679a8`
 
 Maintained fork: https://github.com/Mesteriis/bb-plugin-dictation-shortcuts
 
