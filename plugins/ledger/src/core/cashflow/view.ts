@@ -1,4 +1,5 @@
 // «Кешфлоу» of the owner: two regions in their own currencies and the year's tax target, from plain data.
+import type { BooksIrpf } from "../books/irpf.ts";
 import type { ExpectedPayment } from "../subscriptions/forecast.ts";
 import type { VatEntry } from "../tax-forecast/index.ts";
 import { regionLines, type CashAccount, type CashBalance } from "./balances.ts";
@@ -44,6 +45,8 @@ export type CashflowInput = {
   taxSettlement?: TaxSettlement;
   incomeRecognition?: IncomeRecognition;
   advanceFacts?: ReadonlyMap<number, AdvanceFacts>;
+  /** K2b: the record books' IRPF by cash (absent — the calculation's own selection). */
+  books?: BooksIrpf;
 };
 
 export function cashflowView(input: CashflowInput): CashflowView {
@@ -54,7 +57,7 @@ export function cashflowView(input: CashflowInput): CashflowView {
     archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions, advanceRates: input.advanceRates,
     ...input.taxSettlement ? { settlement: input.taxSettlement } : {},
     ...input.incomeRecognition ? { incomeRecognition: input.incomeRecognition } : {},
-    ...input.advanceFacts ? { advanceFacts: input.advanceFacts } : {} });
+    ...input.advanceFacts ? { advanceFacts: input.advanceFacts } : {}, ...input.books ? { books: input.books } : {} });
   // Small slices 4 and 6: the client's unallocated money that came in within the target's year — beside the income it is in.
   const excess = excessIncomeNotes(input.clientExcess?.find(row => row.year === target.year)?.rows,
     target.year === Number(today.slice(0, 4)) ? todayLabel : yearEndLabel(target.year), input.incomeRecognition?.criteria.get(target.year) ?? null);

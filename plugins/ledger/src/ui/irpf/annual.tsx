@@ -5,6 +5,7 @@ import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
 import { annualResult, romanQuarter } from "./model.ts";
 import { FilingBlock } from "./filing.tsx";
+import { sourceLine } from "../../core/irpf/source.ts";
 import { russiaIncludedWarning, russiaIncomeDecision } from "../../core/russia-tax/decision.ts";
 
 /** «Модель 100»: the Spanish part of the year's return, line by line; income from Russia is not counted (decision of 06.12.2026). */
@@ -24,6 +25,7 @@ export function AnnualBlock(props: IrpfScreenProps) {
       { id: "advances", label: "Авансы 130", value: amount(view.advancesMinor, "EUR"), note: "поданные" },
       { id: "result", label: "Итог", value: result.value, note: result.note, tone: result.tone },
     ]} />
+    <p className="ledger-irpf-muted" data-source={view.source}>{sourceLine(view)}</p>
     {notes.length > 0 && <Notice tone={view.status === "estimated" ? "info" : "warning"} label="Пояснения к годовой оценке">
       <ul className="ledger-irpf-list">{notes.map(note => <li key={note}>{note}</li>)}</ul>
     </Notice>}

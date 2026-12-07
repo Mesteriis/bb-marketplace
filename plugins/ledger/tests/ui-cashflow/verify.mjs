@@ -84,6 +84,8 @@ test("кешфлоу: регионы порознь, конверты, нало�
   // (review 2 of the installed fixes), kept to pay, never «не внесено».
   const goal = body.getByRole("region", { name: "Налоговая цель года" });
   await goal.getByText("Оценка, ждёт PBA", { exact: true }).waitFor();
+  // K2b, check 1, finding 3: where the target comes from — one quiet line.
+  await goal.getByText("Источник: книги учёта", { exact: true }).waitFor();
   assert.deepEqual(await goal.locator(".ledger-metric").evaluateAll(items => items.map(item =>
     [item.querySelector("dt").textContent, item.querySelector("dd").textContent])), [
     ["Чистый доход с начала года", `15${nb}116,90${nb}€`], ["Аванс 130 за год (20 %)", `2${nb}872,21${nb}€`],
@@ -97,7 +99,7 @@ test("кешфлоу: регионы порознь, конверты, нало�
   await thirdQuarter.getByText("Требует сверки — выберите платёж в «Бюджете» или внесите декларацию в архив AEAT", { exact: true }).waitFor();
   await goal.getByText("IV квартал · Modelo 130 · срок 01.02.2027 (нормативный)", { exact: true }).waitFor();
   await goal.locator("summary", { hasText: "Источники: оплаты 1, расходы 0, платежи 1" }).click();
-  await goal.getByRole("list", { name: "Оплаты клиентов" }).getByText("Synthetic Client invoice 1", { exact: true }).waitFor();
+  await goal.getByRole("list", { name: "Оплаты клиентов" }).getByText("Поступление · Synthetic Client invoice 1 · счёт № 2026/1", { exact: true }).waitFor();
   await goal.getByRole("list", { name: "Налоговые платежи" })
     .getByText("20.10.2026 · выписка, не отнесён к 130", { exact: true }).waitFor();
   // The III quarter kept to pay is a need: its progress shows (review 2).

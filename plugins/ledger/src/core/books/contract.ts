@@ -30,7 +30,9 @@ export const booksReconcile = z.strictObject({ ok: z.boolean(), check: booksChec
   /** Documents in another currency without a rate: out of the Spanish books, with their own amount and sign. */
   outside: z.strictObject({ document: z.string(), title: z.string(), period: bookPeriod, currency: z.string(), minor: z.string() }).array(),
   /** Years whose IRPF is counted by devengo: not reconciled (review 3 of K2a, 1), with the reason; `null` — every year by cash. */
-  accrual: z.strictObject({ years: year.array().min(1), text: z.string() }).nullable() });
+  accrual: z.strictObject({ years: year.array().min(1), text: z.string() }).nullable(),
+  /** K2b, the transition: the IRPF of the books (by cash) against the calculation's former selection, every difference named. */
+  transition: difference.array() });
 export type BooksReconcile = z.output<typeof booksReconcile>;
 
 export const booksRpcSchemas = {

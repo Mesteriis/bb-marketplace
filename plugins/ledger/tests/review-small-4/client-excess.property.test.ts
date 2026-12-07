@@ -19,6 +19,9 @@ const spanish = { kind: "client", id: "client", businessId: "biz", name: "Client
   address: "Calle Real 1, València" };
 
 function figures(value: unknown, path = "", out: string[] = []) {
+  // K2b (owner's decision of 08.12.2026): the target's source rows name the books' documents (a receipt — its invoice's
+  // payment and the client's advance apart), not the bank operation; their list is no figure of a calculation.
+  if (path.endsWith("/taxTarget/sources")) return out;
   if (Array.isArray(value)) value.forEach(item => figures(item, `${path}/*`, out));
   else if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) {
     if (typeof item === "string" && /(Minor|Bps)$/u.test(key)) out.push(`${path}/${key}=${item}`);
@@ -115,7 +118,8 @@ test(`заметка III квартала не меняется от событ�
     writeFileSync(golden, JSON.stringify(got, null, 1) + "\n");
     return;
   }
-  const want = JSON.parse(readFileSync(golden, "utf8")) as typeof got;
+  const want = Object.fromEntries(Object.entries(JSON.parse(readFileSync(golden, "utf8")) as typeof got)
+    .map(([key, rows]) => [key, rows.filter(row => !row.includes("/taxTarget/sources/"))])) as typeof got;
   assert.deepEqual(Object.keys(got), Object.keys(want));
   for (const key of Object.keys(want)) assert.deepEqual(got[key], want[key], key);
   console.log(`историй ${histories}, с заметкой III квартала ${said}, поздних событий ${later}`);

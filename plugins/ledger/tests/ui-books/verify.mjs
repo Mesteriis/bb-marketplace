@@ -1,8 +1,8 @@
 // «Книги» (K2a, review 1) in a real browser over the plugin's own server (fake BB host, synthetic data): before posting the
 // books already agree with the calculations (they count the documents) and the guard says what waits; «Провести», the tabs
 // and the period, the running quarter's depreciation as an estimate, the way to a document's section, one book in the
-// columns of the AEAT format with what it lacks; a correction after the payment — the calculation's known defect (the
-// client's advance counted as income) shown as a difference, never hidden; then the same screen at 390 px. Review 3: the
+// columns of the AEAT format with what it lacks; a correction after the payment — the client's advance, income of the
+// receipt's day in the books as in the calculation (K2b), the two agree; then the same screen at 390 px. Review 3: the
 // year switched to devengo — IRPF not reconciled (its own state with the reason, never «Сходятся»), the issued book's
 // income not summed, the same note — at 1280 and 390 px.
 import assert from "node:assert/strict";
@@ -101,25 +101,23 @@ try {
   await page.getByRole("list", { name: "Чего нет в файле" }).getByText("«Actividad» (код, тип, эпиграф IAE) не заполнена: в карточке дела этих данных нет.", { exact: true }).waitFor();
   await page.screenshot({ path: resolve(shots, "books-desktop.png"), fullPage: true });
 
-  // A correction after the payment leaves the client an advance of 54,84: the books count the income as the base (6 354,68),
-  // the calculation counts the advance in (6 409,52) — a difference without an explanation, its known defect.
+  // A correction after the payment leaves the client an advance of 54,84 (K2b): by cash the books count it as the
+  // calculation does — income of the receipt's day, whole (6 409,52); whether that is the norm is a question to the
+  // accountant (spec, «Аванс клиента: норма»). The books and the calculation agree; the advance is its own line.
   await rectify(stand, invoice.id, today, "-4532");
   await page.evaluate(() => document.getElementById("root")?.remove());
   await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div id="root"></div>'));
   await mount();
-  const differences = page.getByRole("table", { name: "Расхождения книг и расчётов" });
-  await differences.locator("tbody tr").first().waitFor();
-  assert.deepEqual((await texts(differences)).map(row => row.slice(0, 5)), [
-    ["IRPF", String(year), "доход (сбор года модели 130)", "6 354,68 €", "6 409,52 €"],
-    ["IRPF", String(year), "доход (модель 100)", "6 354,68 €", "6 409,52 €"],
-  ]);
-  assert.equal(await differences.getByText("Расхождение: книга и расчёт считают по-разному — проверьте документы и норму.", { exact: true }).count(), 2);
-  await metrics.getByText("Есть расхождения", { exact: true }).waitFor();
-  await button("Провести: записей 3").click();
-  await page.getByText("Проведено записей: 3. Прежние записи не меняются — изменения проведены сторно или по разнице.", { exact: true }).waitFor();
+  await metrics.getByText("Сходятся", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("table", { name: "Расхождения книг и расчётов" }).count(), 0);
+  await button("Провести: записей 4").click();
+  await page.getByText("Проведено записей: 4. Прежние записи не меняются — изменения проведены сторно или по разнице.", { exact: true }).waitFor();
   // The correction under its own number, the collection's IRPF part reversed and posted anew.
   await entries.getByRole("button", { name: `Счёт DEAL/${year}/R/1 — открыть раздел «Счета»`, exact: true }).waitFor();
   await entries.getByText("Сторно записи № 4", { exact: true }).waitFor();
+  // The advance: its own line, income of the receipt's day.
+  const advance = entries.locator("tr", { hasText: "Аванс клиента · Синтетический клиент" });
+  await advance.getByText("54,84 €", { exact: true }).waitFor();
 
   // Narrow pane: nothing runs off to the side.
   await page.setViewportSize({ width: 390, height: 844 });

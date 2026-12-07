@@ -25,7 +25,7 @@ const shortRow = (row: any) => [id(row.document), row.period.quarter, row.vat?.b
   row.irpf?.minor ?? null, row.irpf?.withheldMinor ?? null, row.reverses];
 const cells = (file: { contentBase64: string }) => workbookRows(Buffer.from(file.contentBase64, "base64"))
   .map(row => Array.from(row, cell => cell === undefined ? null : "text" in cell ? cell.text : cell.number));
-const clean = { ok: true, check: { ok: true, problems: [], pending: [] }, differences: [], outside: [], accrual: null };
+const clean = { ok: true, check: { ok: true, problems: [], pending: [] }, differences: [], outside: [], accrual: null, transition: [] };
 
 test("K2a: счёт 6 400,00 € + IVA 1 344,00 €, оплата 7 744,00 €, чек 242,00 € — книга считает сама: доход 6 400,00, расход 200,00, вычет 42,00; сверка зелёная", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }]);
@@ -78,20 +78,17 @@ test("K2a, проверка 1, A: удержание 15 % — счёт 1 000,00 
   assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
 
-// DEFECT OF THE CALCULATION (review 1, C; review 2, 6a; fixed by another slice): the calculation takes the client's advance
-// for income. When it is fixed in main, the calculation counts 6 354,68 and this literal changes to a green reconciliation.
-test("K2a, проверка 1, C: оплата 7 744,00 с переплатой после исправления −45,32 — книга: доход 6 354,68 (переплата 54,84 — деньги клиента), расчёт 6 409,52: расхождение без объяснения", async t => {
+// Review 1, C → K2b: the client's advance (the correction after the payment left 54,84 above the invoice) is by cash income
+// of the receipt's day, whole — the calculation's behaviour, the accountant's question (spec, «Аванс клиента: норма»).
+test("K2a, проверка 1, C → K2b: оплата 7 744,00, исправление −45,32 после оплаты — книга: доход 6 354,68 по счёту + аванс 54,84 в день поступления = 6 409,52; «Сходятся», переходная сверка пуста", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }]);
   const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
   await rectify(stand, invoice.id, "2026-12-21", "-4532");
   await stand.call("books.post");
-  assert.equal(totals(await stand.call("books.view", { book: "issued", year: 2026, quarter: null })).irpfMinor, "635468");
+  assert.equal(totals(await stand.call("books.view", { book: "issued", year: 2026, quarter: null })).irpfMinor, "640952");
   const result = await stand.call("books.reconcile");
-  assert.deepEqual([result.ok, result.differences], [false, [
-    { area: "IRPF", period: "2026", document: null, title: "доход (сбор года модели 130)", book: "6 354,68 €", calc: "6 409,52 €", explained: null },
-    { area: "IRPF", period: "2026", document: null, title: "доход (модель 100)", book: "6 354,68 €", calc: "6 409,52 €", explained: null },
-  ]]);
+  assert.deepEqual([result.ok, result.differences, result.transition], [true, [], []]);
 });
 
 test("K2a, проверка 1, 2: расход 5 000,00 RUB без курса — «вне книги» в рублях со своим знаком, расхождения нет", async t => {
@@ -300,7 +297,7 @@ const accrual = async (stand: Stand) => {
 // Review 3 of K2a, 1: a year «по начислению» is not reconciled — its own state with the reason, never «Сходятся»; 303 and
 // 349 are reconciled as usual.
 const accrualText = "Сверка при начислении пока не выполняется: книга относит доход к дате операции, а расчёт — к периоду IVA, куда документ поставило размещение (исправление в следующем году, поздний импорт). Отличить дефект книги от такого сдвига по суммам года нельзя, поэтому IRPF этого года не сравнивается; 303 и 349 сверяются как обычно.";
-const notReconciled = (years: number[]) => ({ ok: false, check: { ok: true, problems: [], pending: [] }, differences: [], outside: [], accrual: { years, text: accrualText } });
+const notReconciled = (years: number[]) => ({ ok: false, check: { ok: true, problems: [], pending: [] }, differences: [], outside: [], accrual: { years, text: accrualText }, transition: [] });
 
 test("проверка 3 K2a, 1: начисление — счета B 20.11.2026 на 100,00 и A 05.12.2026 на 1 000,00, исправление A 10.02.2027 на −100,00 (пример проверяющего, книга без дефекта): «Сверка при начислении пока не выполняется», не «Сходятся»", async t => {
   const stand = await settlementStand(t, [], "2026-11-20T10:00:00Z");

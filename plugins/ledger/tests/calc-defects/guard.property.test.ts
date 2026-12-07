@@ -88,6 +88,21 @@ test(`страж дефектов расчёта: ${profiles} профилей �
   }
   const want = JSON.parse(readFileSync(golden, "utf8")) as typeof got;
   assert.deepEqual(Object.keys(got), Object.keys(want));
+  // K2b (owner's decision of 08.12.2026): by cash the target and model 100 read the record books — the answer names its
+  // source, the source rows name the books' documents. Only those are left out; every figure is compared as before.
+  const strip = (method: string, answer: string) => {
+    if (method !== "cashflow.view" && method !== "irpf.annual") return answer;
+    const view = JSON.parse(answer);
+    const target = view.taxTarget ?? view;
+    delete target.source;
+    delete target.sourceReason;
+    if (target.sources) target.sources = { income: { count: 0, rows: [] }, expenses: { count: 0, rows: [] }, payments: target.sources.payments };
+    return JSON.stringify(view);
+  };
+  for (const name of Object.keys(got)) for (const method of Object.keys(got[name])) {
+    got[name][method] = strip(method, got[name][method]);
+    want[name][method] = strip(method, want[name][method]);
+  }
   let changedCases = 0;
   for (const [name, , kind] of all) {
     const changed = Object.keys(want[name]).filter(method => got[name][method] !== want[name][method]);

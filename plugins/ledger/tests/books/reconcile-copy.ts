@@ -32,7 +32,9 @@ try {
     const key = `${row.area} · ${row.explained === null ? "без объяснения" : row.explained}`;
     summary[key] = (summary[key] ?? 0) + 1;
   }
-  console.log(JSON.stringify({ posted: posted.added, ok: result.ok, check: result.check, summary, differences: result.differences }, null, 2));
+  // K2b: the transition — the IRPF of the books against the calculation's former selection by year (empty: old = new).
+  console.log(JSON.stringify({ posted: posted.added, ok: result.ok, check: result.check, summary, differences: result.differences,
+    accrual: result.accrual, transition: result.transition }, null, 2));
 } finally {
   for (const fn of cleanup.reverse()) await fn();
 }

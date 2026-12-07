@@ -1,36 +1,31 @@
-// Review 2 of K2a, 3: the reviewer's wide property, 200 histories by collections (cobros, the owner's criterion). Every
-// difference without an explanation is the IRPF income of a year and has exactly the size of the calculation's one defect
-// left after main f9c5413c — the client's advance (calculation − books = advance); the bank's fee, the retention without
-// IVA and the share of a reverse charge, fixed there, never give a difference (no costs row at all). A history without an
-// advance is green. Posting is idempotent and the guard green. Synthetic data.
+// Review 2 of K2a, 3 → K2b, stage 1: the reviewer's wide property, 200 histories by collections (cobros, the owner's
+// criterion), now «старый расчёт = новый» through the RPC. The calculation reads the books by cash, so the reconciliation
+// has no difference at all (new = books, to the cent); the transition compares the books with the calculation's former
+// selection — empty in every history (old = new), the client's advance included: by cash it is income of the receipt's day
+// in both (spec, «Аванс клиента: норма»). Posting is idempotent and the guard green. Synthetic data.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { euros, wideHistory } from "./wide-history.ts";
+import { wideHistory } from "./wide-history.ts";
 
-test("проверка 2 K2a, 3, широкое свойство по кассе: 200 историй — открытые расхождения только доход IRPF и ровно на аванс клиента (дефект расчёта, оставшийся после f9c5413c); без аванса — зелёные", { timeout: 3_600_000 }, async t => {
-  const totals: Record<string, number> = { green: 0, defectFree: 0, simple: 0 };
+test("K2b, широкое свойство по кассе: 200 историй — новый расчёт = книги до цента; прежний = новый до цента (аванс клиента — доход дня поступления в обоих)", { timeout: 3_600_000 }, async t => {
+  const totals: Record<string, number> = { oldEqualsNew: 0, advance: 0, simple: 0 };
   for (let round = 0; round < 200; round++) await t.test(`история ${round}`, async t => {
     const history = await wideHistory(t, 7300 + round, "cash");
     for (const [name, count] of Object.entries(history.counts)) totals[name] = (totals[name] ?? 0) + count;
     const { reconcile } = history;
-    const open = reconcile.differences.filter((row: any) => row.explained === null);
     assert.deepEqual(reconcile.check.problems, [], `история ${round}: страж`);
     assert.equal(reconcile.accrual, null, `история ${round}: по кассе IRPF сверяется`);
-    for (const row of open) assert.ok(row.area === "IRPF" && row.title.startsWith("доход"), `история ${round}: ${JSON.stringify(row)}`);
-    if (reconcile.ok) totals.green++;
-    if (history.advance === 0n) {
-      totals.defectFree++;
-      assert.deepEqual(open, [], `история ${round}: без аванса — зелёная`);
-    }
-    if (history.simple) {
-      totals.simple++;
-      for (const row of open) assert.equal(euros(row.calc) - euros(row.book), history.advance, `история ${round}: ${row.title} ${row.book} / ${row.calc}`);
-      assert.equal(open.length > 0, history.advance !== 0n, `история ${round}: строки дохода ↔ аванс`);
-    }
+    assert.deepEqual(reconcile.differences.filter((row: any) => row.explained === null), [], `история ${round}: новый расчёт = книги`);
+    assert.equal(reconcile.ok, true, `история ${round}: «Сходятся»`);
+    assert.deepEqual(reconcile.transition, [], `история ${round}: прежний расчёт = новый`);
+    totals.oldEqualsNew++;
+    if (history.advance !== 0n) totals.advance++;
+    if (history.simple) totals.simple++;
     await history.call("books.post");
     assert.deepEqual(await history.call("books.post"), { added: 0 }, `история ${round}: повтор`);
     assert.equal((await history.call("books.check")).ok, true, `история ${round}: страж после проведения`);
   });
   t.diagnostic(JSON.stringify(totals));
-  assert.ok(totals.defectFree >= 40 && totals.simple >= 50 && totals.fee >= 20 && totals.suplido >= 30 && totals.retention >= 40 && totals.usd >= 40, JSON.stringify(totals));
+  assert.ok(totals.oldEqualsNew === 200 && totals.advance >= 20 && totals.simple >= 50 && totals.fee >= 20 && totals.suplido >= 30 && totals.retention >= 40
+    && totals.usd >= 40 && totals.asset >= 50 && totals.filed >= 50, JSON.stringify(totals));
 });

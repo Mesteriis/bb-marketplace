@@ -85,6 +85,14 @@ export type CostDocument = { key: string; title: string; date: string; minor: st
 
 /** A payment of an invoice in the register of settlements: what came in for it (net of the bank fee) and the fee. */
 export type PaymentDocument = { key: string; invoice: string; date: string; netMinor: string; feeMinor: string; currency: string };
+/**
+ * A client's money the register holds above the invoices (an advance or an overpayment), on the receipt's day. By cash it
+ * is income of that day, whole (K2b, spec «Аванс клиента: норма»: the calculation's behaviour, the accountant's question).
+ */
+export type AdvanceDocument = { key: string; clientId: string; date: string; minor: string; feeMinor: string; currency: string;
+  /** A receipt the earlier reconciliation matched to an invoice Ledger does not hold (its archive not loaded): the bank's
+   *  description and the archive invoice's number (year/number) the owner finds it by. No client. */
+  receipt?: { description: string; number: string } };
 
 /** A fixed asset as registered in «IRPF». */
 export type AssetDocument = {
@@ -106,6 +114,7 @@ export type BookSources = {
   sales: readonly SaleDocument[]; suplidos: readonly SuplidoDocument[];
   purchases: readonly PurchaseDocument[]; costs: readonly CostDocument[];
   payments: readonly PaymentDocument[];
+  advances: readonly AdvanceDocument[];
   assets: readonly AssetDocument[]; rules: readonly WriteOffRule[];
   /** The owner's criterion of imputation of each year (art. 7.2.1º RIRPF); absent — collections (cobros). */
   criteria: ReadonlyMap<number, "accrual" | "cash">;

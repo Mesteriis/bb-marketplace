@@ -18,6 +18,9 @@ const tax = (id: string, date: string, amount: string) => `${id},${date},-${amou
 
 /** Every number of a view with its path: figures only, never texts. */
 function figures(value: unknown, path = "", out: Record<string, string | number> = {}) {
+  // K2b (owner's decision of 08.12.2026): the target's source rows name the books' documents (a receipt — its invoice's
+  // payment and the client's advance apart), not the bank operation; their list is no figure of a calculation.
+  if (path.endsWith("/taxTarget/sources")) return out;
   if (Array.isArray(value)) value.forEach((item, i) => figures(item, `${path}/${i}`, out));
   else if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) {
     if (typeof item === "string" && /(Minor|Bps)$/u.test(key)) out[`${path}/${key}`] = item;
@@ -100,7 +103,8 @@ test("решение 06.12.2026: цифры всех испанских расч
     writeFileSync(golden, JSON.stringify(got, null, 1) + "\n");
     return;
   }
-  const want = JSON.parse(readFileSync(golden, "utf8")) as typeof got;
+  const want = Object.fromEntries(Object.entries(JSON.parse(readFileSync(golden, "utf8")) as typeof got)
+    .map(([key, rows]) => [key, Object.fromEntries(Object.entries(rows).filter(([path]) => !path.includes("/taxTarget/sources/")))])) as typeof got;
   for (const key of Object.keys(want)) assert.deepEqual(got[key], want[key], key);
   // The stand does count something: the switch changes the main result of 2026 (both versions).
   const result = (key: string) => got[key]["/irpf.annual 2026/resultMinor"];

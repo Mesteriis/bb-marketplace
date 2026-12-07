@@ -53,8 +53,10 @@ test("irpf: ноутбук Amazon Business — кандидат; перевод 
 
   const target = (await call<CashflowView>("cashflow.view")).taxTarget;
   // Depreciation to 04.12.2026: 1 500 × 26 % × 157/365 = 167,75.
-  assert.deepEqual(target.sources.expenses.rows.map(row => [row.id, row.minor, row.reason]),
-    [["s1", "20000", "business"], ["expense:_general:inv-lap", "16775", "asset"]]);
+  // K2b: depreciation is the books' (per asset); the debit s1 has no IVA regime from the owner — 303 counts it by the
+  // calculation's word, so its IRPF row stays the calculation's (spec, «K2b»: no IVA in both).
+  assert.deepEqual(target.sources.expenses.rows.map(row => [row.id, row.description, row.minor, row.reason]),
+    [["s1", "SYNTHCLOUD INC", "20000", "business"], ["expense:_general:inv-lap", "Амортизация: Ноутбук (синтетика)", "16775", "asset"]]);
   assert.equal(target.expensesMinor, "36775");
 
   assert.deepEqual(await call("irpf.removeAsset", { id: saved.asset.id }), { removed: true });

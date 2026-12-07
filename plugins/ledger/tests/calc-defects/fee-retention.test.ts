@@ -26,7 +26,8 @@ async function target(s: Awaited<ReturnType<typeof stand>>) {
   const view = (await s.call("cashflow.view")).taxTarget;
   const annual = await s.call("irpf.annual", { year: 2026 });
   return { income: view.incomeMinor, expenses: view.expensesMinor, net: view.netMinor,
-    fees: view.sources.expenses.rows.filter((row: { reason: string }) => row.reason === "bank_fee").map((row: { id: string; minor: string }) => [row.id, row.minor]),
+    // K2b: the fee's source row names the books' document (owner's decision 08.12.2026).
+    fees: view.sources.expenses.rows.filter((row: { reason: string }) => row.reason === "bank_fee").map((row: { description: string; date: string; minor: string }) => [row.description, row.date, row.minor]),
     annual: [annual.incomeMinor, annual.expensesMinor] };
 }
 
@@ -35,7 +36,7 @@ test("1. комиссия 10,00 удержана из оплаты счёта 6 
   const invoice = await s.issue("2026-12-05", [{ description: "Consultoría", minor: "640000", vat: "domestic", rate: "21" }]);
   await s.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }], "1000");
   // Was: income 6 391,74 (the base share of the fee taken off), no expense.
-  assert.deepEqual(await target(s), { income: "640000", expenses: "1000", net: "639000", fees: [["r1", "1000"]], annual: ["640000", "1000"] });
+  assert.deepEqual(await target(s), { income: "640000", expenses: "1000", net: "639000", fees: [["Комиссия банка: DEAL/2026/1", "2026-12-10", "1000"]], annual: ["640000", "1000"] });
   const fourth = await s.call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(["07", "09", "27"].map(id => fourth.boxes.find((row: { box: string }) => row.box === id)?.minor), ["640000", "134400", "134400"]);
   assert.deepEqual((await s.call("settlements.balances")).map((row: { minor: string }) => row.minor), ["0"]);
@@ -55,7 +56,7 @@ test("1. клиент из США без IVA, банки удержали 25,00:
   const invoice = await s.issue("2026-12-05", [{ description: "Consulting", minor: "100000", vat: "non_eu" }]);
   await s.pay("r1", [{ invoiceId: invoice.id, minor: "100000" }], "2500");
   // Was: income 975,00, no expense.
-  assert.deepEqual(await target(s), { income: "100000", expenses: "2500", net: "97500", fees: [["r1", "2500"]], annual: ["100000", "2500"] });
+  assert.deepEqual(await target(s), { income: "100000", expenses: "2500", net: "97500", fees: [["Комиссия банка: DEAL/2026/1", "2026-12-10", "2500"]], annual: ["100000", "2500"] });
 });
 
 test("2. счёт без IVA 1 000,00 с удержанием 15 %, оплата 850,00: доход 1 000,00, удержание — не уменьшение дохода", async t => {

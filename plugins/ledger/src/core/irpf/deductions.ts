@@ -193,12 +193,23 @@ export type TaxDeductions = {
   depreciationThrough(date: string): { minor: bigint; rows: { id: string; title: string; minor: bigint }[] };
   /** The deductions view's issues of a year (a conflict of escaso valor versions makes it incomplete). */
   issuesFor(year: number): readonly string[];
+  /** The live rows, before a filed 130 or a closing froze them, by the books' document (K2b, check 2). */
+  live: readonly { document: string; date: string; minor: string; title: string; hintVatMinor: string | null }[];
 };
 
 /** The tax target's deductions from the model: every year's counted rows, depreciation on any day. */
+/** The books' document of a deduction row (K2b, check 2): the key the books give the same purchase, cost or reimbursement. */
+export function bookDocumentOf(row: Pick<DeductionRow, "id" | "expense" | "account" | "treatment">) {
+  if (row.expense) return row.id.startsWith("compensation:") ? `compensation:purchase:${row.expense.expenseId}` : `purchase:${row.expense.expenseId}`;
+  return row.treatment === "outside_vat" && row.account ? `cost:${row.account}:${row.id}` : `purchase:${row.id}`;
+}
+
 export function taxDeductions(views: readonly DeductionsView[], assets: readonly FixedAsset[], accountTitle: (account: string | null) => string,
-  activityFrom: string | null = null, rules: readonly LowValueRule[] = lawRules): TaxDeductions {
+  activityFrom: string | null = null, rules: readonly LowValueRule[] = lawRules, liveViews: readonly DeductionsView[] = []): TaxDeductions {
   return {
+    live: liveViews.flatMap(view => view.rows.filter(row => row.irpfMinor !== null && row.assetId === null).map(row => ({
+      document: bookDocumentOf(row), date: row.date, minor: row.irpfMinor!, title: row.title,
+      hintVatMinor: row.basis === "invoice_hint" ? row.vatDeductedMinor : null }))),
     rows: views.flatMap(view => view.rows.filter(row => row.irpfMinor !== null && row.assetId === null).map(row => ({
       date: row.date, minor: row.irpfMinor!, account: row.account ?? "", accountTitle: accountTitle(row.account), id: row.expense ? row.expense.expenseId : row.id,
       description: row.title, reason: row.reason,

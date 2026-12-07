@@ -70,7 +70,7 @@ type Scales = NonNullable<ReturnType<typeof scalesFor>>;
 const cuotaFor = (scales: Scales, base: bigint) =>
   cuotaIntegra(scales.state, base, scales.minimumMinor) + cuotaIntegra(scales.catalonia, base, scales.minimumMinor);
 
-export function annualEstimate(input: AnnualInput): AnnualView {
+export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | "sourceReason"> {
   const { year, residence, settings } = input;
   const income = BigInt(input.incomeMinor);
   const expenses = BigInt(input.expensesMinor);
