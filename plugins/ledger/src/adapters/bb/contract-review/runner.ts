@@ -10,6 +10,7 @@ import { readAssessmentArguments, readReviewArguments, screenAssessment } from "
 import { maskIdentifiers } from "../../../core/contract-review/masking.ts";
 import { assessorTask, reviewerTask } from "../../../core/contract-review/prompts.ts";
 import { readContractText } from "../../../core/contract-review/text.ts";
+import { noPersonalProject } from "../agent-run/personal.ts";
 import { requestIdOf, refusedArguments, spawnTimeoutMs, spawnWithin, type AgentThreadRequest, type ToolAnswer } from "../agent-run/spawn.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -34,8 +35,8 @@ export type RunnerDeps = {
   readFile(fileId: string): Uint8Array;
   extract(bytes: Uint8Array): Promise<FileLines>;
   profile(contractId: string): ReviewProfile;
-  /** The radar's BB project, used while the review's own is not chosen. */
-  fallbackProjectId(): string | null;
+  /** BB's personal project, where every agent thread opens (agent-run/personal.ts); `null` — BB named none. */
+  agentProject(): Promise<string | null>;
   /** Whether the provider offers the model now (BB's model list for the project). */
   probe(projectId: string, providerId: string, model: string): Promise<ModelProbe>;
   spawn(request: AgentThreadRequest): Promise<{ threadId: string }>;
@@ -138,8 +139,8 @@ export function createReviewRunner(deps: RunnerDeps) {
     let run: ReviewRun = { ...queued, status: "assessing", startedAt: iso() };
     store.putRun(run);
     store.record("contract-review", "contractReview.start", { run: run.id, contract: run.contractId });
-    const projectId = settings.projectId ?? deps.fallbackProjectId();
-    if (!projectId) return finish(run, "not_configured", ["Не выбран проект BB для тредов оценки (настройки оценки или радара)."]);
+    const projectId = await deps.agentProject().catch(() => null);
+    if (!projectId) return finish(run, "not_configured", [noPersonalProject]);
     // The file is read at every run (the owner's notices about it are said each time); the masking is deterministic,
     // so the labels of earlier versions stay the same.
     let lines: FileLines;
@@ -219,6 +220,10 @@ export function createReviewRunner(deps: RunnerDeps) {
   }
 
   async function submitAssessment(context: ToolContext, input: unknown): Promise<ToolAnswer> {
+    // The reviewer opens in BB's personal project — also for a run whose assessor opened in a project chosen before
+    // (each request keeps its own project, which its tools are checked against). Asked before anything is read: no
+    // waiting between the check of the request and its transaction.
+    const reviewProject = await deps.agentProject().catch(() => null);
     const read = readAssessmentArguments(input);
     const id = requestIdOf(input);
     const found = id && own(id, "assessor", context);
@@ -252,7 +257,7 @@ export function createReviewRunner(deps: RunnerDeps) {
         version: store.nextVersion(found.contractId), createdAt: iso(), model: found.assessor!.model, reviewModel: null, body: assessment, ...extra };
       store.putAssessment(stored);
       const next: ReviewRun = { ...found, status: "reviewing", assessmentId: stored.id, rejected: rejected.slice(0, 200), assessor: close(found.assessor),
-        reviewer: request(store.settings().reviewModel, found.assessor!.projectId) };
+        reviewer: request(store.settings().reviewModel, reviewProject ?? found.assessor!.projectId) };
       store.putRun(next);
       store.record("contract-review", "contractReview.assessment", { run: found.id, contract: found.contractId, version: stored.version,
         terms: assessment.terms.length, risks: assessment.risks.length, items: assessment.disagreements.length, rejected: rejected.length });
@@ -332,7 +337,7 @@ export function createReviewRunner(deps: RunnerDeps) {
           finish(run, "failed", ["Перезапуск плагина прервал передачу оценки проверяющему: повторите оценку."]);
           continue;
         }
-        const next: ReviewRun = { ...run, reviewer: request(store.settings().reviewModel, run.assessor.projectId) };
+        const next: ReviewRun = { ...run, reviewer: request(store.settings().reviewModel, await deps.agentProject().catch(() => null) ?? run.assessor.projectId) };
         store.putRun(next);
         store.record("contract-review", "contractReview.resume", { run: run.id, contract: run.contractId, step: "reviewing" });
         await startReview(next, stored, text.masked);

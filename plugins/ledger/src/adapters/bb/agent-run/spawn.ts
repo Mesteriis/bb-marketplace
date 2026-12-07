@@ -1,12 +1,13 @@
-// What every Ledger agent run shares (the radar's runs, the contract review): the thread opened by `threads.spawn` with
-// the provider and model given explicitly (without that provenance BB takes the project's defaults), in the project's
-// default environment, hidden unless the owner shows the threads; the start given one minute — a thread BB opens after
+// What every Ledger agent run shares (the radar's runs and main chat, the contract review): the thread opened by
+// `threads.spawn` with the provider and model given explicitly (without that provenance BB takes the project's defaults),
+// in BB's personal project with a personal workspace (personal.ts: no worktree, no checkout of a repository), hidden unless the owner shows the threads; the start given one minute — a thread BB opens after
 // that is stopped, so a hung start never blocks a run; the answer of an agent tool and the role a thread was spawned for.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 
 /** BB answers a thread start in seconds; past this the run fails and is free again. */
 export const spawnTimeoutMs = 60_000;
 
+/** `projectId` — BB's personal project (personal.ts); BB refuses a personal workspace in any other project. */
 export type AgentThreadRequest = { projectId: string; providerId: string; model: string; prompt: string; title: string; hidden: boolean;
   pluginMetadata: Record<string, unknown>;
   /** A subthread of this thread for history; its outcomes never wake the parent. */
@@ -15,7 +16,7 @@ export type AgentThreadRequest = { projectId: string; providerId: string; model:
 export async function spawnAgentThread(sdk: BbPluginApi["sdk"], request: AgentThreadRequest) {
   const thread = await sdk.threads.spawn({
     projectId: request.projectId, providerId: request.providerId, model: request.model, prompt: request.prompt, title: request.title,
-    environment: { type: "project-default" }, pluginMetadata: request.pluginMetadata as never,
+    environment: { type: "host", workspace: { type: "personal" } }, pluginMetadata: request.pluginMetadata as never,
     visibility: request.hidden ? "hidden" : "visible",
     executionInputSources: { providerId: "explicit", model: "explicit" },
     ...request.parentThreadId ? { parentThreadId: request.parentThreadId, parentNotifications: "off" as const } : {},

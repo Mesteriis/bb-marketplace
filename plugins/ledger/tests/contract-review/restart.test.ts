@@ -21,7 +21,7 @@ function process(db: DatabaseSync, spawned: { id: string; role: string; requestI
     readFile: () => new Uint8Array(),
     extract: async () => ({ kind: "lines", lines: servicesText.split("\n") }),
     profile: () => ({ ownerRole: "provider", counterpartyKind: "company" }),
-    fallbackProjectId: () => projectId,
+    agentProject: async () => projectId,
     probe: async () => ({ ok: true }),
     spawn: request => hang ? new Promise(() => undefined) : Promise.resolve().then(() => {
       const meta = request.pluginMetadata.contractReview as { role: string; requestId: string };

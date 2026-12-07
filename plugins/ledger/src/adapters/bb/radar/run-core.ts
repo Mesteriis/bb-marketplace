@@ -2,6 +2,7 @@
 // its lifetime, the agent's thread opened within a minute or given up, the tool call accepted only from its own thread
 // and project, refused calls counted apart from refused items, one run of each kind at a time, an expired run read as
 // expired and written so only by the next start, a scheduled run that cannot start written to the journal.
+import { noPersonalProject } from "../agent-run/personal.ts";
 import { maxRefusalStreak, type AgentRequest, type RadarRun, type RunKind } from "../../../core/radar/contract.ts";
 import { madridDay } from "../../../core/radar/schedule.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -27,6 +28,8 @@ export type SpawnRequest = { projectId: string; providerId: string; model: strin
   parentThreadId: string | null };
 export type RunCoreDeps = {
   db: ImportDatabase; store: RadarStore;
+  /** BB's personal project, where every agent thread opens (agent-run/personal.ts); `null` — BB named none. */
+  agentProject(): Promise<string | null>;
   spawn(request: SpawnRequest): Promise<{ threadId: string }>;
   /** Stops a thread BB opened after its run had already given up on it. */
   stop(threadId: string): Promise<void>;
@@ -137,15 +140,16 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
   /** Creates the run and opens the researcher's thread with the task `prompt` builds for the new request. */
   async function begin(trigger: RadarRun["trigger"], prompt: (requestId: string) => string): Promise<RadarRun> {
     if (starting || active()) throw conflict();
-    const settings = store.settings();
-    if (!settings.projectId) throw new RadarError("invalid", "Выберите проект BB для тредов радара в настройках.");
     starting = true;
     try {
+      const project = await deps.agentProject().catch(() => null);
+      if (!project) throw new RadarError("invalid", noPersonalProject);
+      const settings = store.settings();
       const run = registryTransaction(deps.db, () => {
         if (active()) throw conflict();
         for (const stale of runs().filter(row => activeStatuses.has(row.status))) finish(stale, "expired", ["Срок запроса истёк."]);
         const created: RadarRun = { id: crypto.randomUUID(), kind, trigger, startedAt: iso(), finishedAt: null, status: "researching",
-          researcher: request(settings.researcherModel, settings.projectId!), verifier: null, counts: emptyCounts(), rejections: [], notes: [], archived: false, announced: false };
+          researcher: request(settings.researcherModel, project), verifier: null, counts: emptyCounts(), rejections: [], notes: [], archived: false, announced: false };
         store.putRun(created);
         store.record("radar", "radar.start", { run: created.id, kind, trigger });
         return created;
@@ -158,9 +162,15 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
 
   /** Hands the batch to the verifier: closes the researcher's request and opens the verifier's thread. */
   async function toVerifier(run: RadarRun, prompt: (requestId: string) => string): Promise<RadarRun> {
+    // The verifier opens in BB's personal project — also for a run whose researcher opened in a project chosen before
+    // (each request keeps its own project, which its tools are checked against). After the wait the run is read again:
+    // only a run still with its researcher moves on (a second final batch meanwhile changes nothing).
+    const project = await deps.agentProject().catch(() => null);
+    const current = runs().find(row => row.id === run.id) ?? run;
+    if (current.status !== "researching") return current;
     const settings = store.settings();
-    const next: RadarRun = { ...run, status: "verifying", researcher: closeRequest(run.researcher),
-      verifier: request(settings.verifierModel, run.researcher!.projectId) };
+    const next: RadarRun = { ...current, status: "verifying", researcher: closeRequest(current.researcher),
+      verifier: request(settings.verifierModel, project ?? current.researcher!.projectId) };
     store.putRun(next);
     return spawnFor(next, "verifier", prompt(next.verifier!.requestId));
   }
@@ -187,13 +197,13 @@ export function createRunCore(deps: RunCoreDeps, kind: RunKind, threads: Record<
 
   /** The schedule's slot came: start, or write why not. */
   async function scheduled(start: () => Promise<RadarRun>) {
-    if (!store.settings().projectId) {
-      missed("not_configured", "Не настроен проект BB для тредов радара: прогон по расписанию не запущен.");
-      return;
-    }
     try {
       await start();
     } catch (error) {
+      if (error instanceof RadarError && error.message === noPersonalProject) {
+        missed("not_configured", `${noPersonalProject} Прогон по расписанию не запущен.`);
+        return;
+      }
       if (!(error instanceof RadarError && error.code === "conflict")) throw error;
       missed("skipped", "Пропущено: прогон уже идёт.");
     }

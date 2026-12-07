@@ -29,8 +29,7 @@ export type ContractFacts = {
   contracts(): { contractId: string; clientId: string; clientName: string; reference: string }[];
 };
 
-export function createReviewOwner(deps: { db: ImportDatabase; store: ContractReviewStore; runner: ReviewRunner; contracts: ContractFacts; now(): Date;
-  projects(): Promise<{ id: string; name: string }[]> }) {
+export function createReviewOwner(deps: { db: ImportDatabase; store: ContractReviewStore; runner: ReviewRunner; contracts: ContractFacts; now(): Date }) {
   const { store, runner, contracts } = deps;
 
   function requireContract(contractId: string) {
@@ -150,8 +149,7 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
   }
 
   async function settings() {
-    const projects = await deps.projects().catch(() => []);
-    return { settings: store.settings(), projects };
+    return { settings: store.settings() };
   }
   function saveSettings(value: ReviewSettings) {
     const changed = store.saveSettings(reviewSettings.parse(value));

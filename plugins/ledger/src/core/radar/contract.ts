@@ -39,8 +39,6 @@ export const findingsToolSchema = z.toJSONSchema(findingsArguments, { io: "input
 export const verdictsToolSchema = z.toJSONSchema(verdictsArguments, { io: "input" }) as Record<string, unknown>;
 
 export const radarSettings = z.strictObject({
-  /** The BB project the agents' threads open in; `null` — not chosen, nothing runs. */
-  projectId: z.string().min(1).max(256).nullable(),
   providerId: z.string().min(1).max(80),
   researcherModel: z.string().min(1).max(120),
   verifierModel: z.string().min(1).max(120),
@@ -75,12 +73,13 @@ export const radarSettings = z.strictObject({
   showThreads: z.boolean(),
 });
 export type RadarSettings = z.output<typeof radarSettings>;
-export const defaultRadarSettings: RadarSettings = { projectId: null, providerId: "claude-code", researcherModel: "claude-sonnet-5-5",
+export const defaultRadarSettings: RadarSettings = { providerId: "claude-code", researcherModel: "claude-sonnet-5-5",
   verifierModel: "claude-opus-5-5", weekday: 1, hour: 7, urgentDays: 21, requestTtlMinutes: 120, domains: [],
   opportunityWeekday: 4, opportunityHour: 7, opportunityUrgentDays: 21, opportunityOpeningDays: 7, mainThreadId: null, archiveAfterDays: null, announceRuns: false,
   showThreads: false };
 
-/** `not_configured` — the schedule came, but no BB project is chosen for the agents' threads. */
+/** `not_configured` — the schedule came, but BB named no personal project for the agents' threads (before: no project
+ * chosen in the settings). */
 /** `skipped` — the schedule came while another run was going. */
 export const runStatus = z.enum(["researching", "verifying", "done", "no_result", "no_source_access", "failed", "expired", "not_configured", "skipped"]);
 export type RunStatus = z.output<typeof runStatus>;
@@ -191,9 +190,7 @@ export const radarRpcSchemas = {
     output: z.strictObject({ runs: runView.array(), active: z.boolean(),
       /** A search of opportunities is running (R2). */
       opportunityActive: z.boolean(), settings: radarSettings, domains: z.string().array(),
-      catalog: catalogRow.array(),
-      /** BB projects to choose from for the agents' threads; empty when BB does not answer. */
-      projects: z.strictObject({ id: z.string(), name: z.string() }).array() }),
+      catalog: catalogRow.array() }),
   },
   /** Opens a radar thread (the main chat or a run's subthread) in BB. */
   "radar.openThread": { input: z.strictObject({ threadId: z.string().min(1).max(256) }), output: z.strictObject({ ok: z.boolean() }) },

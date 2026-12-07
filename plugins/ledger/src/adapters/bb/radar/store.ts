@@ -97,8 +97,12 @@ export function openRadarStore(db: ImportDatabase) {
       // Settings stored before the threads were hidden (no `showThreads`): hidden threads and no records in the main
       // chat — the owner reads the outcome in Ledger.
       try {
-        const { projectId: _projectId, ...defaults } = defaultRadarSettings;
-        const stored = JSON.parse(String(row.body));
+        // Settings stored while the agents' threads opened in a chosen project carry its `projectId`: dropped, the threads
+        // open in BB's personal project now.
+        const parsed = JSON.parse(String(row.body));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return defaultRadarSettings;
+        const { projectId: _projectId, ...stored } = parsed;
+        const defaults = defaultRadarSettings;
         const hidden = stored && typeof stored === "object" && !("showThreads" in stored) ? { announceRuns: false, showThreads: false } : {};
         // Domains stored before the stricter check (a public suffix, a subdomain of a built-in one) are dropped, the rest kept.
         const domains = stored && typeof stored === "object" && Array.isArray(stored.domains) ? { domains: keptOwnerDomains(stored.domains) } : {};

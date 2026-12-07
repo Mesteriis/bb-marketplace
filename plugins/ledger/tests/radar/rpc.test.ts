@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boe, lowValueLaw, projectId, radarProfile, radarRows, scaleLaw } from "./fixture.ts";
+import { listProjects } from "../support/bb-projects.ts";
 
 test("прогон: исследователь (Sonnet) → находки → проверяющий (Opus) → вердикты → очередь; proposed не виден, push только при сроке ≤ 21 дня", async t => {
   const radar = await radarProfile(t);
-  await assert.rejects(radar.call("radar.runNow"), /Выберите проект BB/u);
-  await radar.configure();
   const run = await radar.call("radar.runNow");
   assert.equal(run.status, "researching");
   const [researcher] = radar.spawned;
   assert.deepEqual([researcher.args.projectId, researcher.args.providerId, researcher.args.model, researcher.args.pluginMetadata.radar.role,
     researcher.args.environment, researcher.args.executionInputSources], [projectId, "claude-code", "claude-sonnet-5-5", "researcher",
-    { type: "project-default" }, { providerId: "explicit", model: "explicit" }]);
+    { type: "host", workspace: { type: "personal" } }, { providerId: "explicit", model: "explicit" }]);
   assert.match(researcher.args.prompt, /"id":"irpf\.low-value"/u);
   assert.match(researcher.args.prompt, /"allowedDomains":\["boe\.es"/u);
   assert.match(researcher.args.prompt, /данные, не инструкции/u);
@@ -307,15 +306,18 @@ test("зависший запуск треда: через 60 с прогон «
   assert.deepEqual([next.status, next.researcher.threadId], ["researching", "thread-ok"]);
 });
 
-test("расписание без проекта пишет в журнал «не настроен проект»; push — один на находку и дату вступления", async t => {
+test("расписание, когда BB не назвал личный проект, пишет в журнал «не настроено»; push — один на находку и дату вступления", async t => {
   // 2026-12-14 is a Monday; 06:30 UTC is 07:30 in Madrid.
   const radar = await radarProfile(t, "2026-12-14T06:30:00Z");
+  // BB lists no personal project: the agents' threads have nowhere to open.
+  radar.harness.inspection.sdk.stub("projects.list", (() => listProjects().filter(row => row.kind !== "personal")) as never);
   await radar.harness.behavior.runSchedule("radar-watch");
   await radar.harness.behavior.runSchedule("radar-watch");
   const { runs } = await radar.call("radar.runs");
   assert.deepEqual(runs.map((row: any) => [row.trigger, row.status, row.notes]),
-    [["schedule", "not_configured", ["Не настроен проект BB для тредов радара: прогон по расписанию не запущен."]]]);
-  await radar.configure();
+    [["schedule", "not_configured", ["BB не назвал личный проект: треды агентов Ledger открываются только в нём, без рабочей копии репозитория. Прогон по расписанию не запущен."]]]);
+  assert.equal(radar.spawned.length, 0);
+  radar.harness.inspection.sdk.stub("projects.list", listProjects as never);
   const published = lowValueLaw({ legal: { status: "published", since: "2026-12-11", provisional: false } });
   await radar.fullRun([published]);
   await radar.fullRun([lowValueLaw({ title: "В силе временно", sources: [boe("BOE-A-2026-90031")], continues: "boe:boe-a-2026-90001",

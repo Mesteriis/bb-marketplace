@@ -1,7 +1,7 @@
 // Tables of «Юридическая оценка договора». All of them go into backups: copies made before them restore without them.
 // The journal holds actions and identifiers only (run, contract, status, counts) — no contract text and no personal value.
 import {
-  reviewProfile, reviewRun, reviewSettings, storedAssessment, storedDecision, storedVerdict,
+  reviewProfile, reviewRun, storedAssessment, storedReviewSettings, storedDecision, storedVerdict,
 } from "../../../core/contract-review/contract.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -49,7 +49,7 @@ export const contractReviewTablesDdl = `
 /** Backup check: every row reads as what it is and carries its own key. */
 export function verifyContractReviewRows(db: ImportDatabase) {
   for (const row of db.prepare(`SELECT id, body FROM main.${reviewSettingsTable}`).all()) {
-    requireIntegrity(row.id === 1 && reviewSettings.safeParse(parseJson(row.body)).success);
+    requireIntegrity(row.id === 1 && storedReviewSettings.safeParse(parseJson(row.body)).success);
   }
   for (const row of db.prepare(`SELECT body FROM main.${reviewProfilesTable}`).all()) requireIntegrity(reviewProfile.safeParse(parseJson(row.body)).success);
   for (const row of db.prepare(`SELECT labels FROM main.${reviewTextsTable}`).all()) {

@@ -24,6 +24,7 @@ import { hideEarlierThreads, spawnVisibility, type VisibilityUpdate } from "../r
 import { radarHeader } from "../../../core/radar/summary.ts";
 import { madridDay } from "../../../core/radar/schedule.ts";
 import type { AgentToolSelection } from "./agent-tools.ts";
+import { personalProject } from "../agent-run/personal.ts";
 import { spawnAgentThread } from "../agent-run/spawn.ts";
 
 /** Every hour; the run itself starts on the day and hour of the settings (Madrid). */
@@ -38,8 +39,9 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   const updateVisibility: VisibilityUpdate = async (threadId, visibility) => {
     await bb.sdk.threads.update({ threadId, visibility });
   };
+  const agentProject = personalProject(args => bb.sdk.projects.list(args) as Promise<{ id: string; kind?: string }[]>);
   const host = {
-    db: deps.db, store, now: () => new Date(), newId: () => crypto.randomUUID(),
+    db: deps.db, store, agentProject, now: () => new Date(), newId: () => crypto.randomUUID(),
     delay: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()),
     async stop(threadId) {
       await bb.sdk.threads.stop({ threadId });
@@ -90,16 +92,14 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
   } });
   const opportunityOwner = createOpportunityOwner({ db: deps.db, store, opportunities, profiles, now: host.now,
     task: () => opportunityRunner.previewTask() });
-  const main = createMainThread({ store, now: host.now, delay: host.delay, host: {
+  const main = createMainThread({ store, now: host.now, delay: host.delay, agentProject, host: {
     async get(threadId) {
       const thread = await bb.sdk.threads.get({ threadId });
-      return { status: thread.status, archivedAt: thread.archivedAt, deletedAt: thread.deletedAt };
+      return { status: thread.status, archivedAt: thread.archivedAt, deletedAt: thread.deletedAt, projectId: thread.projectId };
     },
     async spawn(request) {
-      // Not pinned, and hidden unless «show the threads» is on.
-      const thread = await bb.sdk.threads.spawn({ ...request, environment: { type: "project-default" }, visibility: spawnVisibility(store),
-        pluginMetadata: { radar: { role: "main" } }, executionInputSources: { providerId: "explicit", model: "explicit" } });
-      return { threadId: thread.id };
+      // Not pinned, and hidden unless «show the threads» is on; in BB's personal project like every agent thread.
+      return spawnAgentThread(bb.sdk, { ...request, hidden: spawnVisibility(store) === "hidden", pluginMetadata: { radar: { role: "main" } } });
     },
     async send(threadId, text) {
       // Every `@thread:<id>` of a record is a thread mention: BB draws it as a link to the subthread.
@@ -129,10 +129,7 @@ export function openRadar(bb: BbPluginApi, owner: BbPluginApi, deps: { db: Impor
         next: row.next })) });
   }
   registerOpportunityRpc(owner, opportunityOwner, opportunityRunner, deps.resolveActor);
-  registerRadarRpc(owner, radar, runner, deps.resolveActor, async () => {
-    const projects = await bb.sdk.projects.list();
-    return projects.map(project => ({ id: project.id, name: project.name })).slice(0, 200);
-  }, { ensure: () => main.ensure(),
+  registerRadarRpc(owner, radar, runner, deps.resolveActor, { ensure: () => main.ensure(),
     header: async threadId => main.isMain(threadId) ? { main: true as const, today: madridDay(host.now()), header: await header() } : { main: false as const },
     summary: async () => ({ today: madridDay(host.now()), header: await header() }),
     async open(threadId) {

@@ -20,7 +20,7 @@ const now = "2026-12-06T10:00:00Z";
 async function seed(profile) {
   const { settings } = await profile.call("contractReview.settings");
   // Hiding IBAN and e-mail is off by default (the owner's decision of 06.12.2026); the stand turns it on to show the values put back.
-  await profile.call("contractReview.saveSettings", { ...settings, projectId, maskNumbers: true });
+  await profile.call("contractReview.saveSettings", { ...settings, maskNumbers: true });
   await profile.call("registry.add", { kind: "business", id: "biz", name: "Учебное дело" });
   await profile.call("registry.add", { kind: "client", id: "cl", businessId: "biz", name: "Клиент оценки", legalName: "Northwind Example Labs LLC", taxKind: "non_eu_business" });
   let n = 0;
@@ -183,6 +183,9 @@ test("юридическая оценка: шесть состояний, стр
   const hide = form.getByRole("checkbox", { name: "Скрывать IBAN и почту" });
   await hide.waitFor();
   assert.equal(await hide.isChecked(), true);
+  // No project to choose: the threads open in BB's personal project, without a copy of a repository.
+  assert.equal(await form.getByLabel("Проект BB для тредов").count(), 0);
+  await form.getByText("Треды оценки открываются в личном проекте BB, без рабочей копии репозитория.", { exact: true }).waitFor();
   await form.getByText(sees, { exact: true }).waitFor();
   await hide.uncheck();
   await form.getByText(sees, { exact: true }).waitFor();

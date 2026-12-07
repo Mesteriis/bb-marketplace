@@ -22,7 +22,7 @@ async function stored(pageStarts: number[] | undefined) {
     readFile: () => new Uint8Array(),
     extract: async () => ({ kind: "lines", lines: [...body, "2", "0418 4502 0005 1332, a nombre del profesional."], pageStarts }),
     profile: () => ({ ownerRole: "provider", counterpartyKind: "company" }),
-    fallbackProjectId: () => "proj",
+    agentProject: async () => "proj",
     probe: async () => ({ ok: false, reason: "нет" }),
     spawn: () => new Promise(() => undefined),
     stop: async () => undefined,
