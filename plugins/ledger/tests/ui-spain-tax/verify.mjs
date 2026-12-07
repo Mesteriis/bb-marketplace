@@ -64,7 +64,7 @@ test("налоги Испании: 303 по casillas, классификация
     ["Начислено (27)", `0,00${nb}€`], ["К вычету (45)", `21,00${nb}€`], ["Результат (71)", `−21,00${nb}€`], ["Данные квартала", "неполные"],
   ]);
   // K2b, stage 2: where 303 comes from — one quiet line (an open quarter reads the books; the hinted invoice stays the calculation's).
-  await screen.locator('p[data-source="books"]').getByText("Источник: книги учёта; прежним расчётом — режим по подсказке — 1", { exact: true }).waitFor();
+  await screen.locator('p[data-source="books"]').getByText("Источник: книги учёта; прежним расчётом — режим по подсказке: 1", { exact: true }).waitFor();
   const issues = screen.getByRole("status", { name: "Что мешает точной оценке" });
   await issues.getByText("Не классифицированы поставщики: 1.", { exact: true }).waitFor();
   await issues.getByText("Режим IVA счёта не подтверждён: 1.", { exact: true }).waitFor();
