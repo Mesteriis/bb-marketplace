@@ -369,7 +369,7 @@
       "upstreamRevision": "fc12842e87495f2a6370dbc0d21893e49b27a258",
       "fork": "https://github.com/Mesteriis/smsunarto-bb-plugins.git",
       "branch": "marketplace/genui",
-      "commit": "f4d8c21bb8ace210bb8135b068ad94a96af5fcf1",
+      "commit": "d839e598cfddc44a626d2509baedbc73d1581101",
       "remote": "plugin-genui",
       "upstreamRemote": "upstream-genui"
     },
