@@ -63,6 +63,10 @@ export function numberDecisions(db: ImportDatabase) {
 export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog = readInvoiceCatalog(db),
   choices: ReadonlyMap<string, NumberChoice> = new Map([...numberDecisions(db)].map(([key, row]) => [key, row.choice]))) {
   const documents: SettlementDocument[] = [];
+  /** Receipts the earlier reconciliation matched to an invoice Ledger does not hold (its archive not loaded): no document of
+   *  the register, read by the books as a receipt of the activity (K2b). */
+  const orphans: { account: string; operationId: string; date: string; netMinor: string; feeMinor: string; currency: string;
+    description: string; number: string }[] = [];
   const byId = new Map(catalog.invoices.map(row => [row.id, row]));
   const unassigned: string[] = [];
   // One number, two invoices (core/settlements/numbers.ts): the same document is replaced; different ones conflict.
@@ -96,13 +100,18 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
       .map(row => [`${String(row.account)}\u0000${String(row.id)}`, legacyTerms.parse(JSON.parse(String(row.body)))]) : []);
     const unlinks = new Map(tableExists(db, legacyUnlinksTable) ? db.prepare(`SELECT account, id, body FROM ${legacyUnlinksTable}`).all()
       .map(row => [`${String(row.account)}\u0000${String(row.id)}`, legacyUnlink.parse(JSON.parse(String(row.body)))]) : []);
-    for (const row of db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number, p.net_minor, p.fee_minor, p.receipt, b.date
+    for (const row of db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number, p.net_minor, p.fee_minor, p.receipt, b.date, b.currency, b.description
       FROM ledger_bank_payments p JOIN ledger_bank_operations b USING (account, id) ORDER BY p.account, p.id`).all()) {
       const issued = receiptIssued(row.receipt);
       const invoiceId = issued ? issuedInvoiceId(issued)
         : importedInvoiceId({ archive: String(row.archive), year: Number(row.year), number: receiptNumber(row.number) });
-      if (!byId.has(invoiceId)) continue;
       const opKey = `${String(row.account)}\u0000${String(row.id)}`;
+      if (!byId.has(invoiceId)) {
+        if (!unlinks.has(opKey)) orphans.push({ account: String(row.account), operationId: String(row.id), date: String(row.date),
+          netMinor: String(row.net_minor), feeMinor: String(row.fee_minor), currency: String(row.currency),
+          description: String(row.description), number: `${Number(row.year)}/${receiptNumber(row.number)}` });
+        continue;
+      }
       const split = terms.get(opKey);
       const unlink = unlinks.get(opKey);
       documents.push({ kind: "legacy_payment", account: String(row.account), operationId: String(row.id), invoiceId: split?.invoiceId ?? invoiceId, date: String(row.date),
@@ -127,7 +136,7 @@ export function settlementDocuments(db: ImportDatabase, catalog: InvoiceCatalog 
         date: offset.on, invoiceId: offset.invoiceId, minor: offset.minor });
     }
   }
-  return { documents, unassigned, duplicates: numbers.duplicates, conflicts: numbers.conflicts, catalog,
+  return { documents, orphans, unassigned, duplicates: numbers.duplicates, conflicts: numbers.conflicts, catalog,
     outOfDebt: new Set([...numbers.replaced.keys(), ...numbers.held.keys()]) };
 }
 

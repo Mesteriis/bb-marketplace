@@ -89,7 +89,10 @@ export type PaymentDocument = { key: string; invoice: string; date: string; netM
  * A client's money the register holds above the invoices (an advance or an overpayment), on the receipt's day. By cash it
  * is income of that day, whole (K2b, spec «Аванс клиента: норма»: the calculation's behaviour, the accountant's question).
  */
-export type AdvanceDocument = { key: string; clientId: string; date: string; minor: string; feeMinor: string; currency: string };
+export type AdvanceDocument = { key: string; clientId: string; date: string; minor: string; feeMinor: string; currency: string;
+  /** A receipt the earlier reconciliation matched to an invoice Ledger does not hold (its archive not loaded): the bank's
+   *  description and the archive invoice's number (year/number) the owner finds it by. No client. */
+  receipt?: { description: string; number: string } };
 
 /** A fixed asset as registered in «IRPF». */
 export type AssetDocument = {

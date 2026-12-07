@@ -125,3 +125,13 @@ test("K2b: поступление 2 420,00 на счёт 1 000,00 + 210,00 — �
   const reconcile = await stand.call("books.reconcile");
   assert.deepEqual([reconcile.ok, reconcile.differences], [true, []]);
 });
+
+test("K2b: поступление 1 511,69, связанное прежней сверкой со счётом архива, которого нет в Ledger (архив не загружен) — доход дня поступления целиком, как прежде: 1 511,69", async t => {
+  const stand = await settlementStand(t, []);
+  const db = stand.bb.storage.database() as unknown as { prepare(sql: string): { run(...args: unknown[]): unknown } };
+  db.prepare(`INSERT INTO ledger_bank_operations (account, id, date, minor, currency, description) VALUES (?, 'inc1', '2026-08-10', '151169', 'EUR', 'Synthetic Client invoice 1')`).run(stand.account);
+  db.prepare("INSERT INTO ledger_bank_payments VALUES (?, 'inc1', 'synthetic', 2026, 1, '151169', '0', 'x', '{}')").run(stand.account);
+  const annual = await stand.call("irpf.annual", { year: 2026 });
+  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "151169"]);
+  assert.deepEqual((await stand.call("books.reconcile")).transition, []);
+});

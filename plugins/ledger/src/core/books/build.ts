@@ -108,7 +108,8 @@ export function buildBooks(sources: BookSources) {
   for (const advance of sources.advances) {
     if (criterion(advance.date) !== "cash") continue;
     const client = clients.get(advance.clientId) ?? null;
-    const head = { book: "issued" as const, document: `advance:${advance.key}`, number: null, title: `Аванс клиента · ${client?.name ?? advance.clientId}`,
+    const head = { book: "issued" as const, document: `advance:${advance.key}`, number: advance.receipt?.number ?? null,
+      title: advance.receipt ? `Поступление · ${advance.receipt.description}` : `Аванс клиента · ${client?.name ?? advance.clientId}`,
       counterparty: client ? { name: client.name, taxId: client.taxId } : null, operationOn: advance.date, period: periodOfDay(advance.date), vat: null };
     if (advance.currency !== "EUR") {
       lines.push({ ...head, currency: advance.currency, irpf: null, outside: "no_rate", foreign: { currency: advance.currency, minor: advance.minor } });

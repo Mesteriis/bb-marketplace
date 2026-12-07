@@ -200,9 +200,11 @@ export function readBookSources(db: ImportDatabase, context: BookContext, today:
   const payments = new Map<string, { key: string; invoice: string; date: string; netMinor: bigint; feeMinor: bigint; currency: string }>();
   // The client's money above the invoices (kind «advance», no invoice) with the fee it carried: income of the receipt's
   // day by cash (K2b); a later set-off moves it within the register and is no second receipt.
-  const all = movesOf(settlementDocuments(db).documents).moves.sort((a, b) => a.date.localeCompare(b.date));
+  const register = settlementDocuments(db);
+  const all = movesOf(register.documents).moves.sort((a, b) => a.date.localeCompare(b.date));
   const allReversed = new Set(all.flatMap(move => move.reverses === null ? [] : [move.reverses]));
-  const advances = new Map<string, { key: string; clientId: string; date: string; minor: bigint; feeMinor: bigint; currency: string }>();
+  const advances = new Map<string, { key: string; clientId: string; date: string; minor: bigint; feeMinor: bigint; currency: string;
+    receipt?: { description: string; number: string } }>();
   for (const move of all) {
     if (move.invoiceId !== null || (move.kind !== "advance" && move.kind !== "fee") || move.reverses !== null || allReversed.has(move.id)) continue;
     const key = `${move.document}|${move.contractId}|${move.currency}`;
@@ -210,6 +212,13 @@ export function readBookSources(db: ImportDatabase, context: BookContext, today:
     if (move.kind === "advance") entry.minor -= BigInt(move.minor);
     else entry.feeMinor -= BigInt(move.minor);
     advances.set(key, entry);
+  }
+  // A receipt the earlier reconciliation matched to an invoice Ledger does not hold (its archive not loaded): a receipt of
+  // the activity all the same — income of its day, whole, as the calculation counted it (K2b).
+  for (const orphan of register.orphans) {
+    const key = `legacy:${orphan.account}:${orphan.operationId}`;
+    advances.set(key, { key, clientId: "", date: orphan.date, minor: BigInt(orphan.netMinor), feeMinor: BigInt(orphan.feeMinor), currency: orphan.currency,
+      receipt: { description: orphan.description, number: orphan.number } });
   }
   const moves = all.filter(move => (move.kind === "payment" || move.kind === "fee") && move.invoiceId !== null);
   const reversed = new Set(moves.flatMap(move => move.reverses === null ? [] : [move.reverses]));
