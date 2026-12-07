@@ -167,7 +167,7 @@ export function createActionRunner(deps: ActionRunnerDeps) {
   async function spawnFor(run: PackageRun, role: ActionRole, prompt: string) {
     const settings = reviews.settings();
     const own = requestOf(run, role)!;
-    const title = `Ledger · комплект по договору · ${roleWords[role]} · ${iso().slice(0, 10).split("-").reverse().join(".")}`;
+    const title = `Ledger · комплект по договору · ${roleWords[role]} · ${today(deps.now()).split("-").reverse().join(".")}`;
     const outcome = await spawnWithin(deps.spawn({ projectId: own.projectId, providerId: settings.providerId, model: own.model, prompt, title,
       hidden: !settings.showThreads, pluginMetadata: { contractAction: { role, requestId: own.requestId } } }), deps);
     const latest = store.run(run.id) ?? run;
