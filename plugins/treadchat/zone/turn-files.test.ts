@@ -1,0 +1,206 @@
+import { describe, expect, it, vi } from "vitest";
+import type { FileContent } from "../data-source";
+import { collectTurnRows, turnContent, turnReview, type ReviewDeps } from "./turn-files";
+
+const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+const b64 = (bytes: Buffer) => bytes.toString("base64");
+
+let seq = 0;
+const message = (turnId: string, text: string) => ({ seq: ++seq, scope: { kind: "turn", turnId }, type: "item/completed", data: { item: { type: "agentMessage", text } } });
+const change = (turnId: string, ...changes: Array<{ path: string; kind: string; movePath?: string }>) => ({
+  seq: ++seq,
+  scope: { kind: "turn", turnId },
+  type: "item/completed",
+  data: { item: { type: "fileChange", changes } },
+});
+/** Events as the server lists them: newest first. */
+const newestFirst = (...rows: Array<{ seq: number }>) => [...rows].sort((a, b) => b.seq - a.seq);
+
+const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i + 1}`).join("\n");
+
+function deps(rows: unknown[], files: Record<string, FileContent>): ReviewDeps & { reads: string[] } {
+  const reads: string[] = [];
+  return {
+    reads,
+    list: async ({ beforeSeq }) => (beforeSeq === undefined ? rows : []),
+    roots: async () => ({ workspace: { path: "/ws", hostId: "host1" }, storage: { path: "/store", hostId: "host1" } }),
+    read: async ({ target }) => {
+      reads.push(target);
+      return files[target] ?? { ok: false, error: "file not found" };
+    },
+  };
+}
+
+describe("a turn's content", () => {
+  it("takes the turn's last message and the files it changed, in the order they were first changed", () => {
+    const rows = newestFirst(
+      message("t1", "Earlier reply"),
+      change("t1", { path: "/ws/other.ts", kind: "add" }),
+      message("t2", "First thought"),
+      change("t2", { path: "/ws/a.ts", kind: "add" }, { path: "/ws/b.ts", kind: "add" }),
+      change("t2", { path: "/ws/a.ts", kind: "update" }, { path: "/ws/gone.ts", kind: "delete" }),
+      message("t2", "All done. Is this right?"),
+    );
+    expect(turnContent(rows, "t2")).toEqual({ text: "All done. Is this right?", files: ["/ws/a.ts", "/ws/b.ts"] });
+  });
+
+  it("a file deleted after it was added is not listed; a moved file is listed at its new path", () => {
+    const rows = newestFirst(
+      change("t", { path: "/ws/tmp.ts", kind: "add" }, { path: "/ws/old.ts", kind: "add" }),
+      change("t", { path: "/ws/tmp.ts", kind: "delete" }, { path: "/ws/old.ts", kind: "update", movePath: "/ws/new.ts" }),
+    );
+    expect(turnContent(rows, "t").files).toEqual(["/ws/new.ts"]);
+  });
+
+  it("ignores rows that are not completed items or that carry no usable data", () => {
+    expect(turnContent([null, 3, { scope: { kind: "turn", turnId: "t" }, data: {} }, { scope: { kind: "thread" } }], "t")).toEqual({ text: "", files: [] });
+  });
+});
+
+describe("reading a turn's events", () => {
+  it("pages back until the turn is behind it", async () => {
+    const pages = [
+      newestFirst(message("t3", "newer"), message("t3", "newer still")),
+      newestFirst(change("t2", { path: "/ws/a.ts", kind: "add" }), message("t2", "mine")),
+      newestFirst(message("t1", "older")),
+    ];
+    const list = vi.fn(async (args: { beforeSeq?: string }) => (args.beforeSeq === undefined ? pages[0]! : args.beforeSeq === String(pages[0]!.at(-1)!.seq) ? pages[1]! : pages[2]!));
+    const rows = await collectTurnRows(list, "t2", 2);
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(list.mock.calls[0]![0]).toEqual({});
+    expect(list.mock.calls[1]![0]).toEqual({ beforeSeq: String(pages[0]!.at(-1)!.seq) });
+    expect(turnContent(rows, "t2").files).toEqual(["/ws/a.ts"]);
+  });
+
+  it("stops at a page that is not full", async () => {
+    const list = vi.fn(async () => [message("t", "x")]);
+    await collectTurnRows(list, "t");
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the review", () => {
+  it("review lists files changed in that turn", async () => {
+    const rows = newestFirst(
+      change("t1", { path: "/ws/other.ts", kind: "add" }),
+      message("t2", "Built it.\n\nShould I open the pull request?"),
+      change(
+        "t2",
+        { path: "/ws/src/a.ts", kind: "add" },
+        { path: "/ws/img/shot.png", kind: "add" },
+        { path: "/ws/notes.txt", kind: "update" },
+        { path: "/ws/old.ts", kind: "delete" },
+        { path: "/etc/passwd", kind: "update" },
+      ),
+    );
+    const d = deps(rows, {
+      "/ws/src/a.ts": { ok: true, content: "const a = 1;\nconst b = 2;\n", encoding: "utf8" },
+      "/ws/img/shot.png": { ok: true, content: b64(PNG), encoding: "base64" },
+      "/ws/notes.txt": { ok: true, content: lines(55), encoding: "utf8" },
+    });
+    const review = await turnReview(d, "t2");
+    expect(review.found).toBe(true);
+    expect(review.ask).toBe("Should I open the pull request?");
+    expect(review.hostId).toBe("host1");
+    expect(review.files.map((file) => [file.name, file.openable])).toEqual([
+      ["src/a.ts", true],
+      ["img/shot.png", true],
+      ["notes.txt", true],
+      ["/etc/passwd", false],
+    ]);
+    expect(review.files[0]!.preview).toEqual({ kind: "text", text: "const a = 1;\nconst b = 2;", truncated: false });
+    expect(review.files[1]!.preview).toEqual({ kind: "image", dataUrl: `data:image/png;base64,${b64(PNG)}` });
+    const notes = review.files[2]!.preview;
+    expect(notes.kind === "text" && notes.text.split("\n")).toHaveLength(40);
+    expect(notes).toMatchObject({ kind: "text", truncated: true });
+    expect(review.files[3]!.preview).toEqual({ kind: "none", note: "Outside this thread's workspace; not shown." });
+    // The path outside the workspace is never read.
+    expect(d.reads).not.toContain("/etc/passwd");
+    expect(review.more).toBe(0);
+  });
+
+  it("files in the thread's storage are shown and a path with .. cannot leave the workspace", async () => {
+    const rows = newestFirst(
+      change("t", { path: "/store/report.md", kind: "add" }, { path: "/ws/../etc/shadow", kind: "add" }, { path: "../secret.txt", kind: "add" }, { path: "docs/x.md", kind: "add" }),
+    );
+    const d = deps(rows, {
+      "/store/report.md": { ok: true, content: "# Report", encoding: "utf8" },
+      "/ws/docs/x.md": { ok: true, content: "relative", encoding: "utf8" },
+    });
+    const review = await turnReview(d, "t");
+    expect(review.files.map((file) => [file.name, file.openable])).toEqual([
+      ["/store/report.md", true],
+      ["/etc/shadow", false],
+      ["/secret.txt", false],
+      ["docs/x.md", true],
+    ]);
+    expect(d.reads).toEqual(["/store/report.md", "/ws/docs/x.md"]);
+  });
+
+  it("shows only png, jpeg, gif and webp as pictures, and by their bytes, not their names", async () => {
+    const rows = newestFirst(
+      change("t", { path: "/ws/fake.png", kind: "add" }, { path: "/ws/logo.svg", kind: "add" }, { path: "/ws/photo.webp", kind: "add" }, { path: "/ws/big.png", kind: "add" }),
+    );
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.from([0, 0, 0, 0]), Buffer.from("WEBP")]);
+    const d = deps(rows, {
+      "/ws/fake.png": { ok: true, content: b64(Buffer.from(svg)), encoding: "base64" },
+      "/ws/logo.svg": { ok: true, content: svg, encoding: "utf8" },
+      "/ws/photo.webp": { ok: true, content: b64(webp), encoding: "base64" },
+      "/ws/big.png": { ok: false, error: "9000000 bytes is over the 750000-byte limit" },
+    });
+    const previews = (await turnReview(d, "t")).files.map((file) => file.preview);
+    expect(previews[0]).toEqual({ kind: "none", note: "Not a picture this view can show. Use Open to inspect it." });
+    // An SVG is text here: shown as source, never as a picture.
+    expect(previews[1]).toEqual({ kind: "text", text: svg, truncated: false });
+    expect(previews[2]).toEqual({ kind: "image", dataUrl: `data:image/webp;base64,${b64(webp)}` });
+    expect(previews[3]).toEqual({ kind: "none", note: "File is too large to preview here. Use Open to inspect it." });
+  });
+
+  it("binary and unreadable files get a note, not garbage", async () => {
+    const rows = newestFirst(change("t", { path: "/ws/a.bin", kind: "add" }, { path: "/ws/b.zip", kind: "add" }, { path: "/ws/link", kind: "add" }));
+    const d = deps(rows, {
+      "/ws/a.bin": { ok: true, content: "ab\u0000cd", encoding: "utf8" },
+      "/ws/b.zip": { ok: true, content: b64(Buffer.from([80, 75, 3, 4])), encoding: "base64" },
+    });
+    expect((await turnReview(d, "t")).files.map((file) => file.preview)).toEqual([
+      { kind: "none", note: "Binary file. Use Open to inspect it." },
+      { kind: "none", note: "Binary file. Use Open to inspect it." },
+      { kind: "none", note: "Not readable from here. Use Open to inspect it." },
+    ]);
+  });
+
+  it("shows ten files and counts the rest", async () => {
+    const rows = newestFirst(change("t", ...Array.from({ length: 13 }, (_, i) => ({ path: `/ws/f${i}.txt`, kind: "add" }))));
+    const review = await turnReview(deps(rows, {}), "t");
+    expect(review.files).toHaveLength(10);
+    expect(review.more).toBe(3);
+  });
+
+  it("images share a budget: past it a picture is left to Open", async () => {
+    const big = Buffer.concat([PNG, Buffer.alloc(700_000)]);
+    const rows = newestFirst(change("t", ...Array.from({ length: 6 }, (_, i) => ({ path: `/ws/p${i}.png`, kind: "add" }))));
+    const files = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`/ws/p${i}.png`, { ok: true, content: b64(big), encoding: "base64" } as FileContent]));
+    const kinds = (await turnReview(deps(rows, files), "t")).files.map((file) => file.preview.kind);
+    expect(kinds).toEqual(["image", "image", "image", "image", "none", "none"]);
+  });
+
+  it("an unknown turn or no events: nothing found", async () => {
+    expect(await turnReview(deps([], {}), "nope")).toEqual({ found: false, ask: "", hostId: "host1", files: [], more: 0 });
+    const other = newestFirst(message("t1", "x"));
+    expect((await turnReview(deps(other, {}), "t2")).found).toBe(false);
+  });
+
+  it("a turn with a reply and no files still has its question", async () => {
+    const review = await turnReview(deps(newestFirst(message("t", "Which one?")), {}), "t");
+    expect(review).toMatchObject({ found: true, ask: "Which one?", files: [] });
+  });
+
+  it("a thread with no workspace shows names without previews", async () => {
+    const rows = newestFirst(change("t", { path: "/ws/a.ts", kind: "add" }));
+    const d = { ...deps(rows, {}), roots: async () => ({ workspace: null, storage: null }) };
+    const review = await turnReview(d, "t");
+    expect(review.hostId).toBeNull();
+    expect(review.files).toEqual([{ path: "/ws/a.ts", name: "/ws/a.ts", openable: false, preview: { kind: "none", note: "Outside this thread's workspace; not shown." } }]);
+  });
+});

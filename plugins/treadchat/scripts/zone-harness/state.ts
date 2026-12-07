@@ -8,6 +8,8 @@ import type { StoredView } from "../../zone/store";
 import { viewFor } from "../../zone/store";
 
 export const THREAD = "thr_harness";
+/** What the fake side panel shows: a zone view, or the Review card of a turn. */
+export type PanelState = { viewId: number } | { turnId: string };
 
 const params = new URLSearchParams(location.hash.slice(1));
 
@@ -126,6 +128,38 @@ function fixtures(): StoredView[] {
   return all;
 }
 
+/** A small picture drawn in the browser: a PNG, as a review sends one. */
+function png(): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = 480;
+  canvas.height = 300;
+  const context = canvas.getContext("2d")!;
+  context.fillStyle = "#c7d2fe";
+  context.fillRect(0, 0, 480, 300);
+  context.fillStyle = "rgba(255,255,255,.75)";
+  context.fillRect(30, 30, 420, 50);
+  context.fillRect(30, 110, 250, 160);
+  return canvas.toDataURL("image/png");
+}
+
+const SOURCE = Array.from({ length: 40 }, (_, i) => (i % 7 === 0 ? `// step ${i + 1}` : `export const value${i + 1} = ${i + 1};`)).join("\n");
+
+function reviewFixture() {
+  return {
+    found: true,
+    ask: "I moved the header into its own component and the tests pass. Should I open the pull request now, or do you want to look at the layout first?",
+    hostId: "host_harness",
+    more: 2,
+    files: [
+      { path: "/ws/plugins/treadchat/zone/header.tsx", name: "plugins/treadchat/zone/header.tsx", openable: true, preview: { kind: "text", text: SOURCE, truncated: true } },
+      { path: "/ws/docs/header-layout.png", name: "docs/header-layout.png", openable: true, preview: { kind: "image", dataUrl: png() } },
+      { path: "/ws/CHANGELOG.md", name: "CHANGELOG.md", openable: true, preview: { kind: "text", text: "## 0.6.0\n\n- The header is its own component.", truncated: false } },
+      { path: "/ws/dist/app.js.map", name: "dist/app.js.map", openable: true, preview: { kind: "none", note: "File is too large to preview here. Use Open to inspect it." } },
+      { path: "/etc/hosts", name: "/etc/hosts", openable: false, preview: { kind: "none", note: "Outside this thread's workspace; not shown." } },
+    ],
+  };
+}
+
 type Listener = () => void;
 const versionListeners = new Set<Listener>();
 let version = 0;
@@ -163,7 +197,7 @@ const composer = {
 let views = fixtures();
 const realtime = new Map<string, Set<(payload: unknown) => void>>();
 const panelListeners = new Set<Listener>();
-let panel: { viewId: number } | null = null;
+let panel: PanelState | null = null;
 const logs: string[] = [];
 
 const requireView = (id: number) => views.find((view) => view.id === id)!;
@@ -180,12 +214,12 @@ export const harness = {
   hasComposer: params.get("composer") !== "0",
   useVersion: () => useSyncExternalStore((l) => (versionListeners.add(l), () => versionListeners.delete(l)), () => version),
   usePanel: () => useSyncExternalStore((l) => (panelListeners.add(l), () => panelListeners.delete(l)), () => panel),
-  setPanel(next: { viewId: number } | null) {
+  setPanel(next: PanelState | null) {
     panel = next;
     for (const listener of [...panelListeners]) listener();
   },
-  openTab: ((options: { params?: { viewId: number } }) => {
-    harness.setPanel(options.params === undefined ? null : { viewId: options.params.viewId });
+  openTab: ((options: { params?: PanelState }) => {
+    harness.setPanel(options.params === undefined ? null : options.params);
     return true;
   }) as never,
   log: (line: string) => logs.push(line),
@@ -222,6 +256,13 @@ export const harness = {
       }
       case "zone_feedback":
         return setState(input.viewId, input.itemId, "done", "Send feedback", { feedback: { pick: input.pick, notes: input.notes, overall: input.overall } });
+      case "zone_turn_review":
+        return reviewFixture();
+      case "zone_turn_send": {
+        const text = input.kind === "approve" ? "Одобряю." : input.kind === "changes" ? `Нужны правки: ${input.text.trim()}` : input.text.trim();
+        logs.push(`send ${text}`);
+        return { text };
+      }
       case "zone_image":
         return { dataUrl: svg(["Original", "Compact", "Bold"][input.index] ?? "?", ["#c7d2fe", "#fde68a", "#bbf7d0"][input.index] ?? "#ddd") };
       default:

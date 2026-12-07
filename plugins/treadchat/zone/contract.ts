@@ -94,4 +94,31 @@ export const rpcContract = defineRpcContract({
     }),
     output: storedViewSchema,
   },
+  /** The files an agent turn changed, with previews, and the agent's question, for the Review card. */
+  zone_turn_review: {
+    input: z.object({ threadId: z.string().min(1), turnId: z.string().min(1).max(200) }),
+    output: z.object({
+      found: z.boolean(),
+      ask: z.string(),
+      hostId: z.string().nullable(),
+      files: z.array(
+        z.object({
+          path: z.string(),
+          name: z.string(),
+          openable: z.boolean(),
+          preview: z.discriminatedUnion("kind", [
+            z.object({ kind: z.literal("text"), text: z.string(), truncated: z.boolean() }),
+            z.object({ kind: z.literal("image"), dataUrl: z.string() }),
+            z.object({ kind: z.literal("none"), note: z.string() }),
+          ]),
+        }),
+      ),
+      more: z.number().int().min(0),
+    }),
+  },
+  /** One of the Review card's buttons: sends its message to the thread at once. */
+  zone_turn_send: {
+    input: z.object({ threadId: z.string().min(1), kind: z.enum(["approve", "changes", "own"]), text: z.string().max(10_000).optional() }),
+    output: z.object({ text: z.string() }),
+  },
 });

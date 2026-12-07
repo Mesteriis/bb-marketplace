@@ -15,7 +15,7 @@ export const MAX_DATA_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** One way to read a requested file: the root BB confines the read to, and the path in it. */
-interface Attempt {
+export interface Attempt {
   root: Root;
   target: string;
 }
@@ -84,17 +84,17 @@ export const MAX_ASSET_BYTES = 10 * 1024 * 1024;
 
 export type LoadedImage = { readonly ok: true; readonly dataUrl: string } | { readonly ok: false; readonly error: string };
 
-interface Root {
+export interface Root {
   path: string;
   hostId: string;
 }
 
-type FileContent = { ok: true; content: string; encoding: "utf8" | "base64" } | { ok: false; error: string };
+export type FileContent = { ok: true; content: string; encoding: "utf8" | "base64" } | { ok: false; error: string };
 
 /** Reads one requested path within its allowed roots; failures are values, never throws. */
 type FileReader = (requested: string, maxBytes: number) => Promise<FileContent>;
 
-function contains(root: string, target: string): boolean {
+export function contains(root: string, target: string): boolean {
   const relative = path.relative(path.resolve(root), target);
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
@@ -152,7 +152,7 @@ async function readThreadFile(bb: BbPluginApi, threadId: string, requested: stri
   return first!;
 }
 
-async function readInRoot(bb: BbPluginApi, { root, target }: Attempt, maxBytes: number): Promise<FileContent> {
+export async function readInRoot(bb: BbPluginApi, { root, target }: Attempt, maxBytes: number): Promise<FileContent> {
   try {
     const result = await bb.sdk.files.read({ path: target, rootPath: root.path, hostId: root.hostId });
     if (!("content" in result)) return { ok: false, error: "the file could not be read" };

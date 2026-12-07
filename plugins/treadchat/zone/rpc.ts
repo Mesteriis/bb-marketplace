@@ -3,7 +3,10 @@
 // and the staged-answer bookkeeping that lets an answer ride in the composer
 // draft until the owner sends it.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { readInRoot, threadRoots } from "../data-source";
 import { rpcContract } from "./contract.js";
+import { APPROVE_TEXT, changesText, ownAnswerText } from "./review-rules.js";
+import { PAGE_SIZE, turnReview } from "./turn-files.js";
 import type { Zone } from "./service.js";
 import type { StoredView } from "./store.js";
 
@@ -61,6 +64,30 @@ export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
     zone_image: ({ viewId, itemId, index }) => {
       const image = store().image(viewId, itemId, index);
       return { dataUrl: image === null ? null : `data:${image.mime};base64,${Buffer.from(image.data).toString("base64")}` };
+    },
+    zone_turn_review: ({ threadId, turnId }) =>
+      turnReview(
+        {
+          list: ({ beforeSeq }) =>
+            bb.sdk.threads.events.list({
+              threadId,
+              types: ["item/completed"],
+              order: "desc",
+              limit: String(PAGE_SIZE),
+              ...(beforeSeq === undefined ? {} : { beforeSeq }),
+            }) as Promise<unknown[]>,
+          // A thread whose workspace cannot be found shows the changed files by name only.
+          roots: () => threadRoots(bb, threadId).catch(() => ({ workspace: null, storage: null })),
+          read: (attempt, maxBytes) => readInRoot(bb, attempt, maxBytes),
+        },
+        turnId,
+      ),
+    zone_turn_send: async ({ threadId, kind, text }) => {
+      const message = kind === "approve" ? APPROVE_TEXT : kind === "changes" ? changesText(text ?? "") : ownAnswerText(text ?? "");
+      if (message === null) throw new Error(kind === "changes" ? "Write what to change before Request changes." : "Write an answer first.");
+      // "auto" starts a turn in an idle thread and joins a running one, as typing into it would.
+      await bb.sdk.threads.send({ threadId, mode: "auto", input: [{ type: "text", text: message, mentions: [] }] });
+      return { text: message };
     },
     zone_feedback: ({ viewId, itemId, pick, notes, overall }) => zone.submitReview(viewId, itemId, { pick, notes, overall }),
   });

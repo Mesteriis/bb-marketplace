@@ -55,3 +55,44 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## A2UI Live Cards
+
+The Review button under agent replies and its card are ported from A2UI Live Cards
+(https://github.com/abenjamin765/bb-plugin-a2ui-renderer, revision
+`da67715cfb964f4d13d41654cd48219ac2e0b331`), which is licensed under the MIT license.
+Each ported file starts with a comment naming its original path. The A2UI renderer,
+catalog, diagrams, team board, reply cards in place of the composer and the
+`open_review` flow are not ported: only the button, the turn's file listing and the
+file previews.
+
+Ported files:
+
+- `zone/review-button.tsx` from `app.tsx` (`ReviewButton`, and the card's file header, preview and Open button; the A2UI surface is replaced by a React card in the side panel, and the answer buttons send through `zone_turn_send`)
+- `zone/turn-files.ts` from `server.ts` (`readTurn` and `openReview`: the turn's last agent message and changed files from `item/completed` events; paging past 100 events, the workspace and thread-storage confinement and the ten-file cap are added)
+- `zone/file-preview.ts` from `file-preview.ts` (the picture type check by bytes and the binary check; the file is read through BB's confined file read, SVG is never a picture, and size caps differ)
+- `zone/review-rules.ts` from `ask-card.ts` (the quote of the last paragraph holding a question) and `file-preview.ts` (the 40-line preview)
+
+```
+MIT License
+
+Copyright (c) 2026 abenjamin765
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

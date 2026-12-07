@@ -8,6 +8,7 @@ import { ASK_RENDERER, AskInteraction } from "../../zone/ask-interaction";
 import { ZoneBanner } from "../../zone/banner";
 import { setFocus } from "../../zone/focus";
 import { ZonePanel } from "../../zone/panel";
+import { ReviewButton, ReviewPanel } from "../../zone/review-button";
 import { harness, THREAD } from "./state";
 
 const state = harness.params.get("state") ?? "banner";
@@ -47,14 +48,23 @@ function Composer() {
 function Thread() {
   const panelOpen = harness.usePanel();
   const wanted = PANELS[state];
-  const panel = panelOpen ?? (wanted === undefined ? null : { viewId: wanted.viewId });
+  const panel = panelOpen ?? (wanted === undefined ? (state.startsWith("review") ? { turnId: "turn_1" } : null) : { viewId: wanted.viewId });
   useEffect(() => {
     if (wanted !== undefined) setFocus(THREAD, { viewId: wanted.viewId, itemId: wanted.itemId });
   }, [wanted]);
   return (
     <div className="flex h-screen">
       <div className="flex min-w-0 flex-1 flex-col justify-end">
-        <div className="flex-1 px-6 py-4 text-sm text-muted-foreground">The thread's messages are above.</div>
+        {state.startsWith("review") ? (
+          <div className="flex-1 px-6 py-4 text-sm">
+            <p className="max-w-xl rounded-xl bg-muted px-4 py-3 text-foreground">I moved the header into its own component and the tests pass. Should I open the pull request now?</p>
+            <div className="mt-1 flex items-center gap-1" data-testid="action-row">
+              <ReviewButton message={{ id: "m1", threadId: THREAD, createdAt: 0, turnId: "turn_1", role: "assistant" }} />
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 px-6 py-4 text-sm text-muted-foreground">The thread's messages are above.</div>
+        )}
         <div className="mx-3 mb-2 overflow-hidden rounded-xl border border-border bg-card" data-testid="composer-card">
           {state === "blocking" ? (
             <AskInteraction
@@ -77,7 +87,7 @@ function Thread() {
       </div>
       {panel === null ? null : (
         <aside className="w-[440px] shrink-0 border-l border-border bg-background" data-testid="panel">
-          <ZonePanel threadId={THREAD} params={{ viewId: panel.viewId }} />
+          {"turnId" in panel ? <ReviewPanel threadId={THREAD} params={{ turnId: panel.turnId }} /> : <ZonePanel threadId={THREAD} params={{ viewId: panel.viewId }} />}
         </aside>
       )}
     </div>

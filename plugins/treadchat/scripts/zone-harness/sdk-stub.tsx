@@ -19,7 +19,10 @@ export const useRpc = () => rpcClient;
 export const useRealtime = (channel: string, handler: (payload: unknown) => void) => harness.useRealtime(channel, handler);
 const appPanel = { openTab: harness.openTab };
 export const experimental_useAppPanel = () => appPanel;
-const navigate = { toThread: (id: string) => harness.log(`toThread ${id}`) };
+const navigate = {
+  toThread: (id: string) => harness.log(`toThread ${id}`),
+  experimental_openFilePreview: (options: { target: { path: string } }) => (harness.log(`openFilePreview ${options.target.path}`), true),
+};
 export const useBbNavigate = () => navigate;
 const settings = { values: { animations: false }, isLoading: false };
 export const useSettings = () => settings;
@@ -29,7 +32,7 @@ export const experimental_saveFile = async () => ({ saved: false });
 export const experimental_Diff = () => null;
 export const experimental_ProviderIcon = () => null;
 
-const GLYPHS: Record<string, string> = { ChevronRight: "›", Archive: "▤", ArchiveRestore: "↺", ExternalLink: "↗", SideChat: "◫", CornerDownRight: "↳", MessageSquarePlus: "✎" };
+const GLYPHS: Record<string, string> = { ChevronRight: "›", Archive: "▤", ArchiveRestore: "↺", ExternalLink: "↗", SideChat: "◫", CornerDownRight: "↳", MessageSquarePlus: "✎", ListTodo: "☑" };
 export function experimental_Icon({ name, className }: { name: string; className?: string }) {
   return (
     <span aria-hidden className={className} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>

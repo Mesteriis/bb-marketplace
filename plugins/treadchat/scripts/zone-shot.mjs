@@ -6,7 +6,7 @@
 //   npm run build            # compiles the utilities into dist/app.css
 //   node scripts/zone-shot.mjs [--out dir] [--only state[,state]] [--widths 1280,1600]
 //
-// Screenshots: <out>/zone-<state>-<width>-<theme>.png (default out:
+// Screenshots: <out>/zone-<state>-<width>-<theme>.png, and review-<state>-… for the Review card's states (default out:
 // $BB_THREAD_STORAGE, else a temp dir). BB's real theme is not reproduced:
 // scripts/zone-harness/tokens.css stands in for its variables.
 import { existsSync, mkdirSync, readdirSync, readFileSync, mkdtempSync } from "node:fs";
@@ -84,6 +84,23 @@ const STATES = {
   task: async () => {},
   design: async () => {},
   blocking: async () => {},
+  // The Review card under an agent reply: the owner answers with the three controls, and each sends at once.
+  review: async (page) => {
+    await page.getByRole("heading", { name: "header-layout.png" }).waitFor();
+    await page.getByRole("img", { name: "header-layout.png" }).waitFor();
+    await page.getByLabel("Your own answer").fill("Open the pull request, and put the layout screenshot in its description.");
+    await page.getByLabel("What to change").fill("Keep the old header in the settings page.");
+  },
+  "review-sent": async (page) => {
+    await page.getByRole("heading", { name: "header.tsx" }).waitFor();
+    await page.getByRole("button", { name: "Approve" }).click();
+    await page.getByText("Sent: Одобряю.").scrollIntoViewIfNeeded();
+  },
+  // No composer on screen (another window): the card cannot send, and says so.
+  "review-nocomposer": async (page) => {
+    await page.getByRole("heading", { name: "header.tsx" }).waitFor();
+    await page.getByText("Open the thread to answer").scrollIntoViewIfNeeded();
+  },
   nocomposer: async (page) => {
     await page.getByRole("checkbox", { name: "Commit", exact: true }).click();
     await page.getByText("Open the thread to answer").waitFor();
@@ -96,20 +113,21 @@ try {
   for (const theme of ["light", "dark"]) {
     for (const width of widths) {
       for (const [state, act] of Object.entries(STATES)) {
-        if (only !== undefined && !only.includes(state)) continue;
+        if (only !== undefined && !only.some((name) => state === name || state.startsWith(`${name}-`))) continue;
         const page = await browser.newPage({ viewport: { width, height: 900 } });
         const errors = [];
         page.on("response", (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
         page.on("pageerror", (error) => errors.push(String(error)));
         page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-        const composer = state === "nocomposer" ? "&composer=0" : "";
+        const composer = state.endsWith("nocomposer") ? "&composer=0" : "";
         await page.goto(`${base}/#state=${state}&theme=${theme}${composer}`);
         await page.reload();
         await page.waitForSelector("[data-testid=composer-card]");
         await page.waitForTimeout(400);
         await act(page);
         await page.waitForTimeout(150);
-        const file = path.join(out, `zone-${state}-${width}-${theme}.png`);
+        // The Review card's screenshots are named review-<state>-<width>-<theme>.png.
+        const file = path.join(out, `${state.startsWith("review") ? state : `zone-${state}`}-${width}-${theme}.png`);
         await page.screenshot({ path: file });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
         // (16 px of slack: option lists use -mx-1.5 and the review strip -mx-4 on purpose.) An element inside the banner or the panel wider than its box, other than one that scrolls or ends in an ellipsis on purpose.

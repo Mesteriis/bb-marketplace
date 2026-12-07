@@ -20,16 +20,23 @@ type Host = ReturnType<typeof createFakePluginHost>;
 let shared: Host;
 let thread = "";
 let counter = 0;
-const sdkCalls = { send: vi.fn(async (..._args: unknown[]) => ({})) };
+const sdkCalls = {
+  send: vi.fn(async (..._args: unknown[]) => ({})),
+  events: vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []),
+  read: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ content: "", contentEncoding: "utf8", sizeBytes: 0 })),
+};
 
 beforeAll(async () => {
   shared = createFakePluginHost({
     pluginId: "makosh-treadchat",
     sdk: {
       threads: {
-        get: async () => ({ id: "any", archivedAt: null }),
+        get: async () => ({ id: "any", archivedAt: null, environment: { path: "/ws", hostId: "host1" } }),
         send: (...args: unknown[]) => sdkCalls.send(...args),
+        events: { list: (...args: unknown[]) => sdkCalls.events(...args) },
+        storageLocation: async () => ({ storageRootPath: "/store", hostId: "host1" }),
       },
+      files: { read: (...args: unknown[]) => sdkCalls.read(...args) },
     } as never,
   });
   await plugin(shared.bb);
@@ -42,6 +49,8 @@ afterAll(async () => {
 beforeEach(() => {
   thread = `thr_${++counter}`;
   sdkCalls.send = vi.fn(async (..._args: unknown[]) => ({}));
+  sdkCalls.events = vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []);
+  sdkCalls.read = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ content: "", contentEncoding: "utf8", sizeBytes: 0 }));
 });
 
 afterEach(async () => {
@@ -332,5 +341,64 @@ describe("treadchat CLI zone commands", () => {
     expect((await rpc("zone_list", { threadId: thread })).views[0].hiddenAt).not.toBeNull();
     const bad = await run(["publish", "--file", join(dir, "missing.json")]);
     expect(bad.exitCode).toBe(1);
+  });
+});
+
+describe("review RPC", () => {
+  const completed = (seq: number, turnId: string, item: unknown) => ({ seq, scope: { kind: "turn", turnId }, type: "item/completed", data: { item } });
+
+  it("zone_turn_review reads the turn's events and its files through the confined read", async () => {
+    const { rpc } = await start();
+    sdkCalls.events = vi.fn(async () => [
+      completed(3, "t1", { type: "fileChange", changes: [{ path: "/ws/a.ts", kind: "add" }, { path: "/etc/passwd", kind: "update" }] }),
+      completed(2, "t1", { type: "agentMessage", text: "Is this what you wanted?" }),
+      completed(1, "t0", { type: "agentMessage", text: "earlier" }),
+    ]);
+    sdkCalls.read = vi.fn(async () => ({ content: "const a = 1;", contentEncoding: "utf8", sizeBytes: 12 }));
+    const review = await rpc("zone_turn_review", { threadId: thread, turnId: "t1" });
+    expect(sdkCalls.events).toHaveBeenCalledWith({ threadId: thread, types: ["item/completed"], order: "desc", limit: "100" });
+    expect(review).toEqual({
+      found: true,
+      ask: "Is this what you wanted?",
+      hostId: "host1",
+      more: 0,
+      files: [
+        { path: "/ws/a.ts", name: "a.ts", openable: true, preview: { kind: "text", text: "const a = 1;", truncated: false } },
+        { path: "/etc/passwd", name: "/etc/passwd", openable: false, preview: { kind: "none", note: "Outside this thread's workspace; not shown." } },
+      ],
+    });
+    // Only the file inside the workspace was read, confined to the workspace.
+    expect(sdkCalls.read).toHaveBeenCalledTimes(1);
+    expect(sdkCalls.read).toHaveBeenCalledWith({ path: "/ws/a.ts", rootPath: "/ws", hostId: "host1" });
+  });
+
+  it("zone_turn_review for a turn with no events finds nothing", async () => {
+    const { rpc } = await start();
+    expect(await rpc("zone_turn_review", { threadId: thread, turnId: "nope" })).toMatchObject({ found: false, ask: "", files: [], more: 0 });
+  });
+
+  it("approve sends at once", async () => {
+    const { rpc } = await start();
+    await rpc("zone_turn_send", { threadId: thread, kind: "approve" });
+    expect(sdkCalls.send).toHaveBeenCalledTimes(1);
+    expect(sdkCalls.send).toHaveBeenCalledWith({ threadId: thread, mode: "auto", input: [{ type: "text", text: "Одобряю.", mentions: [] }] });
+  });
+
+  it("request changes needs text", async () => {
+    const { rpc } = await start();
+    await expect(rpc("zone_turn_send", { threadId: thread, kind: "changes", text: "   " })).rejects.toThrow(/changes/i);
+    await expect(rpc("zone_turn_send", { threadId: thread, kind: "changes" })).rejects.toThrow(/changes/i);
+    expect(sdkCalls.send).not.toHaveBeenCalled();
+    await rpc("zone_turn_send", { threadId: thread, kind: "changes", text: "Rename the helper" });
+    expect(sdkCalls.send).toHaveBeenCalledWith({ threadId: thread, mode: "auto", input: [{ type: "text", text: "Нужны правки: Rename the helper", mentions: [] }] });
+  });
+
+  it("the own answer is sent as written, and an empty one is not sent", async () => {
+    const { rpc } = await start();
+    await expect(rpc("zone_turn_send", { threadId: thread, kind: "own", text: "" })).rejects.toThrow(/answer/i);
+    expect(sdkCalls.send).not.toHaveBeenCalled();
+    await rpc("zone_turn_send", { threadId: thread, kind: "own", text: "Сделай A, потом B" });
+    expect(sdkCalls.send).toHaveBeenCalledTimes(1);
+    expect(sdkCalls.send).toHaveBeenCalledWith({ threadId: thread, mode: "auto", input: [{ type: "text", text: "Сделай A, потом B", mentions: [] }] });
   });
 });
