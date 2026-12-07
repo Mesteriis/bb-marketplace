@@ -151,7 +151,7 @@ test("юридическая оценка: шесть состояний, стр
   await look("готово", done);
   // «Как расторгнуть», «Как продлить», «Как изменить условия»: right after «Простыми словами», before the key terms and risks.
   const order = await done.locator("section[aria-label]").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")));
-  assert.deepEqual(order.slice(0, 6), ["Простыми словами", "Как расторгнуть", "Как продлить", "Как изменить условия", "Ключевые условия", "Риски"]);
+  assert.deepEqual(order.slice(0, 7), ["Простыми словами", "Памятка", "Как расторгнуть", "Как продлить", "Как изменить условия", "Ключевые условия", "Риски"]);
   const termination = done.getByRole("region", { name: "Как расторгнуть", exact: true });
   await termination.getByText("Договор описывает", { exact: true }).waitFor();
   await termination.getByText("90 дн. — клиент — без уведомления; вы — за 90 дней", { exact: true }).waitFor();
@@ -188,10 +188,13 @@ test("юридическая оценка: шесть состояний, стр
   await dialog.getByRole("button", { name: "Скачать", exact: true }).click();
   assert.equal((await download).suggestedFilename(), "protocol-ready-v1.xlsx");
   // The memo «Как расторгнуть / продлить / изменить условия» is a file of its own, downloaded at once (the owner's).
+  // Its buttons stand by the section, not among the protocol's (review of lifecycle, point 3).
+  assert.equal(await protocol.getByRole("button", { name: /Памятка/u }).count(), 0);
+  const memoBlock = done.getByRole("region", { name: "Памятка", exact: true });
   const memo = page.waitForEvent("download");
-  await protocol.getByRole("button", { name: "Памятка XLSX", exact: true }).click();
+  await memoBlock.getByRole("button", { name: "Памятка XLSX", exact: true }).click();
   assert.equal((await memo).suggestedFilename(), "memo-ready-v1.xlsx");
-  await protocol.getByText("Памятка — для вас: как расторгнуть, продлить и изменить условия, отдельным файлом; в протокол она не входит.", { exact: false }).waitFor();
+  await memoBlock.getByText("Памятка — для вас: как расторгнуть, продлить и изменить условия, отдельным файлом; в протокол она не входит.", { exact: false }).waitFor();
   await look("протокол", done);
 
   // The other states, one card each.

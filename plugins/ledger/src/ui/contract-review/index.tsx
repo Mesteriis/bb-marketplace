@@ -101,7 +101,7 @@ function Assessment({ value, busy, decide, exportAs, exportMemo }: { value: Asse
         <div><dt>Суд</dt><dd>{body.parties.court || "не указан"}</dd></div>
       </dl>
     </section>
-    <Lifecycle section={body.lifecycle ?? null} verdictOf={verdictOf} reviewMissing={value.reviewMissing} />
+    <Lifecycle section={body.lifecycle ?? null} verdictOf={verdictOf} reviewMissing={value.reviewMissing} busy={busy} exportMemo={exportMemo} />
     <section className="ledger-review-block" aria-label="Ключевые условия"><h3>Ключевые условия</h3>
       {body.terms.length ? <ul className="ledger-review-list">{body.terms.map(term => <li key={term.id} className="ledger-review-item">
         <h4>{termTopicLabels[term.topic]}</h4><p className="ledger-review-text">{term.said}</p><Quote clause={term.clause} text={term.quote} unconfirmed={term.clauseUnconfirmed} />
@@ -130,11 +130,8 @@ function Assessment({ value, busy, decide, exportAs, exportMemo }: { value: Asse
       <div className="ledger-review-actions">
         <Button rank="secondary" disabled={busy || !included} onClick={() => setExporting("pdf")}>Выгрузить PDF</Button>
         <Button rank="secondary" disabled={busy || !included} onClick={() => setExporting("xlsx")}>Выгрузить XLSX</Button>
-        <Button rank="secondary" disabled={busy || !body.lifecycle} onClick={() => exportMemo("pdf")}>Памятка PDF</Button>
-        <Button rank="secondary" disabled={busy || !body.lifecycle} onClick={() => exportMemo("xlsx")}>Памятка XLSX</Button>
       </div></div>
-      <p className="ledger-review-muted">В протоколе пунктов: {included} из {value.protocol.length}. Ledger ничего не отправляет контрагенту.
-        Памятка — для вас: как расторгнуть, продлить и изменить условия, отдельным файлом; в протокол она не входит.</p>
+      <p className="ledger-review-muted">В протоколе пунктов: {included} из {value.protocol.length}. Ledger ничего не отправляет контрагенту.</p>
       {exporting && <ConfirmDialog title={`Выгрузить протокол ${exporting.toUpperCase()}?`} confirm="Скачать" onCancel={() => setExporting(undefined)}
         onConfirm={() => { exportAs(exporting); setExporting(undefined); }}>
         <p>{disclaimer}</p>

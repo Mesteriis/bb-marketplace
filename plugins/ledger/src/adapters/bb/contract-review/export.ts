@@ -51,7 +51,7 @@ function lifecycleRows(value: LifecycleExport) {
     const verdict = value.verdicts[card.itemId];
     const rows: [string, string][] = [["Статус", card.status], ["Как сделать", card.plain], ...card.lines,
       ...card.grounds.map(([label, text]): [string, string] => [`Основание: ${label}`, text]),
-      ...card.clauses.map((row): [string, string] => [`Пункт ${row.clause}`, row.quote]),
+      ...card.clauses.map((row): [string, string] => [`Пункт ${row.clause}${row.clauseUnconfirmed ? " · номер не подтверждён" : ""}`, row.quote]),
       ...card.unquoted ? [["Цитаты", "не подтвердились проверкой: сверьте с договором"] as [string, string]] : [],
       ...card.gaps.map(([what, ask]): [string, string] => [`Чего не хватает: ${what}`, ask]),
       ["Проверяющий", verdict ? `${reviewVerdictLabels[verdict.verdict]} — ${verdict.note}` : "вердикта нет"]];

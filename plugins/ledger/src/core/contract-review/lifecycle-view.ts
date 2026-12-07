@@ -9,7 +9,7 @@ const formatDay = (value: string) => value.split("-").reverse().join(".");
 
 export type LifecycleCard = {
   part: LifecyclePart; title: string; status: string; statusKey: StoredLifecycle[LifecyclePart]["status"]; itemId: string;
-  plain: string; lines: [string, string][]; grounds: [string, string][]; clauses: { clause: string; quote: string }[];
+  plain: string; lines: [string, string][]; grounds: [string, string][]; clauses: { clause: string; quote: string; clauseUnconfirmed?: true }[];
   gaps: [string, string][];
   /** The part says the contract describes it, but none of its quotes passed the code's check. */
   unquoted: boolean;

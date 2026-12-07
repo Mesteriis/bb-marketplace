@@ -40,7 +40,7 @@ export function screenAssessment(input: AssessmentArguments, text: string): { as
   }
   /** A part of «lifecycle»: its quotes checked like the others; a part said to be described with no quote left is marked. */
   function part<T extends { status: string; clauses: { clause: string; quote: string }[] }>(name: "termination" | "renewal" | "amendment", value: T) {
-    const clauses = keep(name, value.clauses, name).map(({ id: _id, clauseUnconfirmed: _unconfirmed, ...row }) => row);
+    const clauses = keep(name, value.clauses, name).map(({ id: _id, ...row }) => row);
     return { ...value, clauses, ...value.status !== "absent" && !clauses.length ? { unquoted: true as const } : {} };
   }
   const terms = keep("terms", input.terms, "term", true);

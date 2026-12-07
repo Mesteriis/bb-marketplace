@@ -57,7 +57,9 @@ export const submittedLifecycle = z.strictObject({
 export type SubmittedLifecycle = z.output<typeof submittedLifecycle>;
 
 /** `unquoted` — the part says the contract describes it, but no quote of it passed the code's check. */
-const kept = { unquoted: z.literal(true).optional() };
+/** `clauseUnconfirmed` of a quote — the text has no recognizable numbering: the clause could not be tied to it (as of a risk). */
+const storedClauses = lifecycleClause.extend({ clauseUnconfirmed: z.literal(true).optional() }).array();
+const kept = { unquoted: z.literal(true).optional(), clauses: storedClauses };
 export const storedLifecycle = z.strictObject({
   termination: submittedLifecycle.shape.termination.extend(kept),
   renewal: submittedLifecycle.shape.renewal.extend(kept),

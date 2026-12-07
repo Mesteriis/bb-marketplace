@@ -6,6 +6,9 @@ import { test } from "node:test";
 import { assessmentBody } from "../../src/core/contract-review/contract.ts";
 import { readAssessmentArguments, screenAssessment } from "../../src/core/contract-review/intake.ts";
 import { lifecycleItemIds } from "../../src/core/contract-review/lifecycle.ts";
+import { readZip } from "../../src/adapters/bb/accounts/zip-reader.ts";
+import { memoXlsx } from "../../src/adapters/bb/contract-review/export.ts";
+import { lifecycleCards } from "../../src/core/contract-review/lifecycle-view.ts";
 import { assessorTask, reviewerTask } from "../../src/core/contract-review/prompts.ts";
 import { honestAssessment, honestLifecycle, servicesText } from "./fixtures.ts";
 
@@ -98,8 +101,50 @@ test("сервер: вердикты проверяющего по частям 
   for (const value of ["Как расторгнуть", "Пункт 6.1", "неточно — Исполнитель тоже может расторгнуть"]) assert.ok(sheet.includes(value), value);
   const pdfMemo = await profile.call("contractReview.exportMemo", { contractId: "c1", assessmentId: view.assessment.id, format: "pdf" });
   assert.equal(pdfMemo.contentType, "application/pdf");
+  // The protocol through the RPC, PDF and XLSX: no line of the section, no verdict of the reviewer (review of lifecycle, point 2).
   const protocol = await profile.call("contractReview.export", { contractId: "c1", assessmentId: view.assessment.id, format: "xlsx" });
   const files = readZip(Buffer.from(protocol.contentBase64, "base64"));
   assert.equal(files.has("xl/worksheets/sheet2.xml"), false);
-  for (const value of ["Как расторгнуть", "Исполнитель тоже может расторгнуть"]) assert.equal(files.get("xl/worksheets/sheet1.xml")!.toString("utf8").includes(value), false, value);
+  const protocolSheet = files.get("xl/worksheets/sheet1.xml")!.toString("utf8");
+  const { pdfLines } = await import("../../src/adapters/bb/payroll/pdf-text.ts");
+  const protocolPdf = await profile.call("contractReview.export", { contractId: "c1", assessmentId: view.assessment.id, format: "pdf" });
+  const protocolText = (await pdfLines(Buffer.from(protocolPdf.contentBase64, "base64"))).join(" ");
+  // Positive control: the protocol is the protocol (its own proposal is there).
+  assert.ok(protocolSheet.includes("Invoices are payable within 15 days of receipt."));
+  assert.ok(protocolText.includes("Invoices are payable within 15"), protocolText);
+  for (const value of ["Как расторгнуть", "Как продлить", "Как изменить условия", "Договор описывает", "Договор молчит", "Срок уведомления",
+    "клиент — без уведомления; вы — за 90 дней", "Клиент может расторгнуть договор", "уведомив клиента за 90 дней", "The Client may terminate",
+    "Нет оплаты работ, сделанных до расторжения", "Оплата всех часов до даты расторжения", "Без причины", "Клиент — в любой момент",
+    "Договор не говорит о сроке и продлении", "Нет срока действия", "Указать срок и порядок продления", "Договор не говорит, как менять условия",
+    "Нет порядка изменения ставки", "Изменения — только письменным соглашением", "Чего не хватает", "Основание", "Проверяющий",
+    "Исполнитель тоже может расторгнуть", "Срока нет.", "Чужой id.", "неточно", "подтверждаю", "Для вас", "памятк", "Памятк", "юридическ"]) {
+    assert.equal(protocolSheet.includes(value), false, `XLSX: ${value}`);
+    assert.equal(protocolText.includes(value), false, `PDF: ${value}`);
+  }
+  // A table cell wraps a long line into pieces between the columns: short words of the section can not be split that way.
+  for (const word of ["расторг", "продлен", "уведомлен", "Проверяющ", "вердикт", "terminate", "lifecycle"]) {
+    assert.equal(protocolSheet.includes(word), false, `XLSX: ${word}`);
+    assert.equal(protocolText.includes(word), false, `PDF: ${word}`);
+  }
+});
+
+test("цитата раздела в тексте без нумерации: номер пункта помечен «не подтверждён», как у риска (проверка lifecycle, замечание 1)", () => {
+  const plain = "This agreement says the Contractor may terminate with ninety days written notice and nothing else of note here.";
+  const input = honestAssessment(requestId);
+  input.terms = [];
+  input.disagreements = [];
+  input.risks = [{ ...input.risks[0], clause: "9.9", quote: "may terminate with ninety days written notice" }];
+  input.lifecycle.termination.clauses = [{ clause: "9.9", quote: "may terminate with ninety days written notice" }];
+  const read = readAssessmentArguments(input);
+  const { assessment, rejected } = screenAssessment(read.ok ? read.value : (null as never), plain);
+  assert.deepEqual(rejected, []);
+  assert.equal(assessment.risks[0].clauseUnconfirmed, true);
+  assert.deepEqual(assessment.lifecycle!.termination.clauses, [{ clause: "9.9", quote: "may terminate with ninety days written notice", clauseUnconfirmed: true }]);
+  // Stored, read back and shown: the mark survives the schema, the card and the memo.
+  const stored = assessmentBody.parse(assessment);
+  assert.equal(stored.lifecycle!.termination.clauses[0].clauseUnconfirmed, true);
+  assert.deepEqual(lifecycleCards(stored.lifecycle!)[0].clauses, [{ clause: "9.9", quote: "may terminate with ninety days written notice", clauseUnconfirmed: true }]);
+  const memo = readZip(memoXlsx({ reference: "Д-c1", ownerName: "Учебное дело", counterpartyName: "Учебный клиент", date: "2026-12-06",
+    ownerRole: "provider", counterpartyRole: "заказчик" }, { section: stored.lifecycle!, verdicts: {} })).get("xl/worksheets/sheet1.xml")!.toString("utf8");
+  assert.ok(memo.includes("Пункт 9.9 · номер не подтверждён"));
 });
