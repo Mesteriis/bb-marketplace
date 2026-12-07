@@ -85,7 +85,7 @@ export function createActionOwner(deps: { store: ContractActionStore; reviews: C
         if (!contract || seen.has(key)) continue;
         seen.add(key);
         const lastSendDay = run.deadlines.lastSendDay!;
-        items.push({ contractId: run.contractId, clientName: contract.clientName, reference: contract.reference, runId: run.id, kind: run.form.kind,
+        items.push({ contractId: run.contractId, clientId: contract.clientId, clientName: contract.clientName, reference: contract.reference, runId: run.id, kind: run.form.kind,
           label: actionLabels[run.form.kind], lastSendDay, daysLeft: daysBetween(today(), lastSendDay), state: packageState(runner.shown(run)) });
       }
       return { items };

@@ -69,7 +69,7 @@ export type PackageRunView = z.output<typeof packageRunView>;
 export const packageView = storedPackage.extend({ verdicts: packageVerdict.array(), reviewModel: z.string().nullable() });
 export type PackageView = z.output<typeof packageView>;
 export const actionGround = z.strictObject({ kind: actionForm.shape.ground.unwrap(), label: z.string() });
-export const actionReminder = z.strictObject({ contractId: id, clientName: z.string(), reference: z.string(), runId: z.uuidv4(), kind: actionForm.shape.kind,
+export const actionReminder = z.strictObject({ contractId: id, clientId: id, clientName: z.string(), reference: z.string(), runId: z.uuidv4(), kind: actionForm.shape.kind,
   label: z.string(), lastSendDay: day, daysLeft: z.int().nonnegative(), state: packageRunView.shape.state });
 export type ActionReminder = z.output<typeof actionReminder>;
 

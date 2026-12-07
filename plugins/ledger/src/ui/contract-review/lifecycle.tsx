@@ -2,7 +2,8 @@
 // the status, who has the right, the notice and the form, the steps in plain words, the grounds of termination, the end
 // date and automatic renewal, the quoted clauses, what to ask for and the reviewer's verdict. An assessment stored before
 // the section existed says so and points to «Оценить заново».
-import { lifecycleMissing } from "../../core/contract-review/lifecycle.ts";
+import type { ReactNode } from "react";
+import { lifecycleMissing, type LifecyclePart, type StoredLifecycle } from "../../core/contract-review/lifecycle.ts";
 import type { StoredVerdict } from "../../core/contract-review/contract.ts";
 import { Button } from "../kit/button.tsx";
 import { Notice } from "../kit/notice.tsx";
@@ -22,8 +23,10 @@ function Memo({ busy, ready, exportMemo }: { busy: boolean; ready: boolean; expo
   </section>;
 }
 
-export function Lifecycle({ section, verdictOf, reviewMissing, busy, exportMemo }: { section: Parameters<typeof lifecycleCards>[0] | null;
-  verdictOf(itemId: string): StoredVerdict | null; reviewMissing: boolean; busy: boolean; exportMemo(format: "pdf" | "xlsx"): void }) {
+export function Lifecycle({ section, verdictOf, reviewMissing, busy, exportMemo, cardAction }: { section: Parameters<typeof lifecycleCards>[0] | null;
+  verdictOf(itemId: string): StoredVerdict | null; reviewMissing: boolean; busy: boolean; exportMemo(format: "pdf" | "xlsx"): void;
+  /** The quick action of a card and its latest package (actions.tsx). */
+  cardAction?(part: LifecyclePart, section: StoredLifecycle): ReactNode }) {
   const memo = <Memo busy={busy} ready={section !== null} exportMemo={exportMemo} />;
   if (!section) return <>{memo}<Notice tone="warning" label="Расторжение, продление, изменение условий">{lifecycleMissing}</Notice></>;
   return <>{memo}{lifecycleCards(section).map(card => <section key={card.part} className="ledger-review-block" aria-label={card.title}>
@@ -38,5 +41,6 @@ export function Lifecycle({ section, verdictOf, reviewMissing, busy, exportMemo 
     {card.gaps.length > 0 && <><h4>Чего не хватает и что просить</h4>
       <ul className="ledger-review-bullets">{card.gaps.map(([what, ask], index) => <li key={index}><strong>{what}</strong> — {ask}</li>)}</ul></>}
     <Verdict verdict={verdictOf(card.itemId)} missing={reviewMissing} />
+    {cardAction?.(card.part, section)}
   </section>)}</>;
 }

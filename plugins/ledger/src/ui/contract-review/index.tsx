@@ -8,7 +8,8 @@ import {
   type AssessmentView, type ContractReviewView, type ReviewProfile, type ReviewSettings,
 } from "../../core/contract-review/contract.ts";
 import { Lifecycle } from "./lifecycle.tsx";
-import { Quote, Verdict } from "./parts.tsx";
+import { download, Quote, Verdict } from "./parts.tsx";
+import { ActionCard, useContractActions, type ContractActionsPort } from "./actions.tsx";
 import { Button } from "../kit/button.tsx";
 import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
@@ -33,21 +34,13 @@ export type ContractReviewPort = {
   exportMemo(contractId: string, assessmentId: string, format: "pdf" | "xlsx"): Promise<ReviewExport>;
   settings(): Promise<{ settings: ReviewSettings }>;
   saveSettings(settings: ReviewSettings): Promise<void>;
+  /** Quick actions on the lifecycle cards (packages of documents). */
+  actions?: ContractActionsPort;
 };
 
 /** While a run is at work the tab asks again every few seconds. */
 const pollMs = 5000;
 const dayOf = (at: string) => formatDay(at.slice(0, 10));
-
-function download(file: ReviewExport) {
-  const blob = new Blob([Uint8Array.from(atob(file.contentBase64), char => char.charCodeAt(0))], { type: file.contentType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = file.name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol"][number]; busy: boolean;
   onDecide(state: "include" | "exclude", ownerText: string | null): void }) {
@@ -82,9 +75,9 @@ function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol
   </li>;
 }
 
-function Assessment({ value, busy, decide, exportAs, exportMemo }: { value: AssessmentView; busy: boolean;
+function Assessment({ value, busy, decide, exportAs, exportMemo, cardAction }: { value: AssessmentView; busy: boolean;
   decide(itemId: string, state: "include" | "exclude", ownerText: string | null): void; exportAs(format: "pdf" | "xlsx"): void;
-  exportMemo(format: "pdf" | "xlsx"): void }) {
+  exportMemo(format: "pdf" | "xlsx"): void; cardAction?: Parameters<typeof Lifecycle>[0]["cardAction"] }) {
   const { body } = value;
   // The protocol is a document the parties sign: the plate goes to the owner here, before the download, not into it.
   const [exporting, setExporting] = useState<"pdf" | "xlsx">();
@@ -101,7 +94,7 @@ function Assessment({ value, busy, decide, exportAs, exportMemo }: { value: Asse
         <div><dt>Суд</dt><dd>{body.parties.court || "не указан"}</dd></div>
       </dl>
     </section>
-    <Lifecycle section={body.lifecycle ?? null} verdictOf={verdictOf} reviewMissing={value.reviewMissing} busy={busy} exportMemo={exportMemo} />
+    <Lifecycle section={body.lifecycle ?? null} verdictOf={verdictOf} reviewMissing={value.reviewMissing} busy={busy} exportMemo={exportMemo} cardAction={cardAction} />
     <section className="ledger-review-block" aria-label="Ключевые условия"><h3>Ключевые условия</h3>
       {body.terms.length ? <ul className="ledger-review-list">{body.terms.map(term => <li key={term.id} className="ledger-review-item">
         <h4>{termTopicLabels[term.topic]}</h4><p className="ledger-review-text">{term.said}</p><Quote clause={term.clause} text={term.quote} unconfirmed={term.clauseUnconfirmed} />
@@ -191,6 +184,7 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
   const [reload, setReload] = useState(0);
   const seen = useRef(new Set<string>());
   const refresh = useCallback(() => setReload(count => count + 1), []);
+  const actions = useContractActions(port.actions, contractId);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -280,7 +274,9 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
         await reloadShown();
       }, "Протокол обновлён.")}
       exportAs={format => act(async () => download(await port.exportProtocol(contractId, assessment.id, format)), "Протокол выгружен.")}
-      exportMemo={format => act(async () => download(await port.exportMemo(contractId, assessment.id, format)), "Памятка выгружена.")} />
+      exportMemo={format => act(async () => download(await port.exportMemo(contractId, assessment.id, format)), "Памятка выгружена.")}
+      cardAction={port.actions && assessment.body.lifecycle ? (part, section) => <ActionCard part={part} section={section}
+        assessmentId={assessment.id} contractId={contractId} items={actions.items} port={port.actions!} canEdit={canEdit} onChanged={actions.refresh} /> : undefined} />
       : value.current?.status !== "queued" && value.current?.status !== "assessing" && value.current?.status !== "reviewing" && value.file
         && <p className="ledger-review-muted">Оценки пока нет.</p>}
     {value.runs.length > 0 && <Disclosure label={`Журнал запусков (${value.runs.length})`}>

@@ -6,7 +6,8 @@ import type { RegistryRecord } from "../../../core/registry/model.ts";
 import { Overview, RadarCard, RecentEvents } from "../../../ui/overview/index.tsx";
 import { radarRpcSchemas } from "../../../core/radar/contract.ts";
 import { contractReviewRpcSchemas } from "../../../core/contract-review/contract.ts";
-import { ReviewsReady } from "../../../ui/contract-review/pending.tsx";
+import { contractActionRpcSchemas } from "../../../core/contract-review/package-run.ts";
+import { PackageDeadlines, ReviewsReady } from "../../../ui/contract-review/pending.tsx";
 import { monthSummary } from "../../../ui/work/time-format.ts";
 import { monthTitle } from "../../../ui/kit/dates.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -33,12 +34,16 @@ type RadarSummary = Parameters<typeof RadarCard>[0]["summary"];
 /** Ready contract assessments the owner has not opened (`contractReview.pending`, the registry right). */
 export function ConnectedReviews({ call, navigate, setContext, allowed }: Pick<LedgerScreenProps, "call" | "navigate" | "setContext"> & { allowed: boolean }) {
   const data = useFinanceData(async () => allowed ? contractReviewRpcSchemas["contractReview.pending"].output.parse(await call("contractReview.pending", {})).items : []).data;
-  if (data.status !== "ready") return null;
-  return <ReviewsReady items={data.value} onOpen={item => {
-    setContext(current => ({ ...current, client: { id: item.clientId, label: item.clientName }, contract: { id: item.contractId, label: item.reference },
-      project: undefined, reviewTab: true }));
+  const deadlines = useFinanceData(async () => allowed ? contractActionRpcSchemas["contractActions.pending"].output.parse(await call("contractActions.pending", {})).items : []).data;
+  const open = (item: { clientId: string; clientName: string; contractId: string; reference: string }) => {
+    setContext(current => ({ ...current, client: { id: item.clientId, label: item.clientName },
+      contract: { id: item.contractId, label: item.reference }, project: undefined, reviewTab: true }));
     navigate("contracts");
-  }} />;
+  };
+  return <>
+    {data.status === "ready" && <ReviewsReady items={data.value} onOpen={open} />}
+    {deadlines.status === "ready" && <PackageDeadlines items={deadlines.value} onOpen={open} />}
+  </>;
 }
 
 /** Without a chosen contract: the radar's summary and the last events of the whole workspace. */

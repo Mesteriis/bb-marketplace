@@ -9,3 +9,14 @@ export function Verdict({ verdict, missing }: { verdict: StoredVerdict | null; m
 export function Quote({ clause, text, unconfirmed }: { clause: string; text: string; unconfirmed?: boolean }) {
   return <blockquote className="ledger-review-quote"><span className="ledger-review-clause">Пункт {clause}{unconfirmed ? " · номер не подтверждён" : ""}</span>{text}</blockquote>;
 }
+
+/** A file of the owner's, downloaded at once. */
+export function download(file: { name: string; contentType: string; contentBase64: string }) {
+  const blob = new Blob([Uint8Array.from(atob(file.contentBase64), char => char.charCodeAt(0))], { type: file.contentType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

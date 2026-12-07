@@ -1,6 +1,7 @@
 // The host's port of «Юридическая оценка» for the contract card: the owner's contractReview.* RPC, each answer read with
-// its own schema.
+// its own schema; the quick actions (contractActions.*) ride along.
 import { contractReviewRpcSchemas as schemas } from "../../../core/contract-review/contract.ts";
+import { contractActionRpcSchemas as actions } from "../../../core/contract-review/package-run.ts";
 import type { ContractReviewPort } from "../../../ui/contract-review/index.tsx";
 
 type Call = (method: string, input: object, signal?: AbortSignal) => Promise<unknown>;
@@ -39,6 +40,20 @@ export function contractReviewPort(call: Call): ContractReviewPort {
     },
     async saveSettings(settings) {
       schemas["contractReview.saveSettings"].output.parse(await call("contractReview.saveSettings", settings));
+    },
+    actions: {
+      async view(contractId, signal) {
+        return actions["contractActions.view"].output.parse(await call("contractActions.view", { contractId }, signal));
+      },
+      async preview(contractId, assessmentId, form) {
+        return actions["contractActions.preview"].output.parse(await call("contractActions.preview", { contractId, assessmentId, form }));
+      },
+      async start(contractId, assessmentId, form) {
+        return actions["contractActions.start"].output.parse(await call("contractActions.start", { contractId, assessmentId, form }));
+      },
+      async exportPackage(contractId, packageId, format) {
+        return actions["contractActions.export"].output.parse(await call("contractActions.export", { contractId, packageId, format }));
+      },
     },
   };
 }
