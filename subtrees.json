@@ -438,10 +438,10 @@
       "prefix": "plugins/handoff",
       "upstream": "https://github.com/vburojevic/bb-plugin-handoff.git",
       "upstreamSubdir": ".",
-      "upstreamRevision": "1286e545210eedf65ca04158a2968c3cf2dae5b9",
+      "upstreamRevision": "184943a18c9b471027a790441559c315b9859512",
       "fork": "https://github.com/Mesteriis/bb-plugin-handoff.git",
       "branch": "marketplace/handoff",
-      "commit": "5e140f0eac2be8a5cd84f47778e250d5b2380f8e",
+      "commit": "4173e3b966f37372eaae75cadf4b728a25cb2220",
       "remote": "plugin-handoff",
       "upstreamRemote": "upstream-handoff"
     },
