@@ -13,9 +13,10 @@ export type FilePreview =
 
 /** Largest text file the card reads. */
 export const MAX_TEXT_BYTES = 1_000_000;
-/** Largest picture the card reads, and the most picture bytes it reads for one review. */
+/** Largest picture the card shows. */
 export const MAX_IMAGE_BYTES = 750_000;
-export const IMAGE_BUDGET = 3_000_000;
+// Known limit: BB's file read has no size check or partial read, so a file is read whole before
+// these caps apply; turn-files.ts therefore reads at most three files per card.
 
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
 
@@ -37,30 +38,22 @@ function failure(error: string): FilePreview {
   return /limit|too large/i.test(error) ? TOO_LARGE : none("Not readable from here. Use Open to inspect it.");
 }
 
-export interface Preview {
-  readonly preview: FilePreview;
-  /** Picture bytes this preview used from the review's budget. */
-  readonly imageBytes: number;
-}
-
-/** Previews one file; `read` reads it up to the given size and says what went wrong as a value. */
-export async function previewFile(path: string, read: (maxBytes: number) => Promise<FileContent>, imageBudgetLeft: number): Promise<Preview> {
+/** Previews one file; `read` reads it and says what went wrong as a value. */
+export async function previewFile(path: string, read: (maxBytes: number) => Promise<FileContent>): Promise<FilePreview> {
   const extension = path.split(".").pop()?.toLowerCase() ?? "";
   if (IMAGE_EXTENSIONS.has(extension)) {
-    const maxBytes = Math.min(MAX_IMAGE_BYTES, imageBudgetLeft);
-    if (maxBytes <= 0) return { preview: none("Picture preview limit reached. Use Open to inspect it."), imageBytes: 0 };
-    const file = await read(maxBytes);
-    if (!file.ok) return { preview: failure(file.error), imageBytes: 0 };
+    const file = await read(MAX_IMAGE_BYTES);
+    if (!file.ok) return failure(file.error);
     const bytes = Buffer.from(file.content, file.encoding === "base64" ? "base64" : "utf8");
-    if (bytes.length > maxBytes) return { preview: TOO_LARGE, imageBytes: 0 };
+    if (bytes.length > MAX_IMAGE_BYTES) return TOO_LARGE;
     const mime = imageMime(bytes);
-    if (mime === null) return { preview: none("Not a picture this view can show. Use Open to inspect it."), imageBytes: 0 };
-    return { preview: { kind: "image", dataUrl: `data:${mime};base64,${bytes.toString("base64")}` }, imageBytes: bytes.length };
+    if (mime === null) return none("Not a picture this view can show. Use Open to inspect it.");
+    return { kind: "image", dataUrl: `data:${mime};base64,${bytes.toString("base64")}` };
   }
   const file = await read(MAX_TEXT_BYTES);
-  if (!file.ok) return { preview: failure(file.error), imageBytes: 0 };
+  if (!file.ok) return failure(file.error);
   // BB hands over a file that is not valid text as base64.
-  const binary = file.encoding !== "utf8" || file.content.includes("\u0000") || (file.content.match(/�/g)?.length ?? 0) > 3;
-  if (binary) return { preview: none("Binary file. Use Open to inspect it."), imageBytes: 0 };
-  return { preview: { kind: "text", ...firstLines(file.content) }, imageBytes: 0 };
+  const binary = file.encoding !== "utf8" || file.content.includes("\u0000") || (file.content.match(/\uFFFD/g)?.length ?? 0) > 3;
+  if (binary) return none("Binary file. Use Open to inspect it.");
+  return { kind: "text", ...firstLines(file.content) };
 }

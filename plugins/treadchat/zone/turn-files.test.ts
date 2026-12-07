@@ -101,6 +101,7 @@ describe("the review", () => {
     const review = await turnReview(d, "t2");
     expect(review.found).toBe(true);
     expect(review.ask).toBe("Should I open the pull request?");
+    expect(review.question).toBe(true);
     expect(review.hostId).toBe("host1");
     expect(review.files.map((file) => [file.name, file.openable])).toEqual([
       ["src/a.ts", true],
@@ -139,7 +140,7 @@ describe("the review", () => {
 
   it("shows only png, jpeg, gif and webp as pictures, and by their bytes, not their names", async () => {
     const rows = newestFirst(
-      change("t", { path: "/ws/fake.png", kind: "add" }, { path: "/ws/logo.svg", kind: "add" }, { path: "/ws/photo.webp", kind: "add" }, { path: "/ws/big.png", kind: "add" }),
+      change("t", { path: "/ws/fake.png", kind: "add" }, { path: "/ws/logo.svg", kind: "add" }, { path: "/ws/photo.webp", kind: "add" }),
     );
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
     const webp = Buffer.concat([Buffer.from("RIFF"), Buffer.from([0, 0, 0, 0]), Buffer.from("WEBP")]);
@@ -147,14 +148,12 @@ describe("the review", () => {
       "/ws/fake.png": { ok: true, content: b64(Buffer.from(svg)), encoding: "base64" },
       "/ws/logo.svg": { ok: true, content: svg, encoding: "utf8" },
       "/ws/photo.webp": { ok: true, content: b64(webp), encoding: "base64" },
-      "/ws/big.png": { ok: false, error: "9000000 bytes is over the 750000-byte limit" },
     });
     const previews = (await turnReview(d, "t")).files.map((file) => file.preview);
     expect(previews[0]).toEqual({ kind: "none", note: "Not a picture this view can show. Use Open to inspect it." });
     // An SVG is text here: shown as source, never as a picture.
     expect(previews[1]).toEqual({ kind: "text", text: svg, truncated: false });
     expect(previews[2]).toEqual({ kind: "image", dataUrl: `data:image/webp;base64,${b64(webp)}` });
-    expect(previews[3]).toEqual({ kind: "none", note: "File is too large to preview here. Use Open to inspect it." });
   });
 
   it("binary and unreadable files get a note, not garbage", async () => {
@@ -177,23 +176,39 @@ describe("the review", () => {
     expect(review.more).toBe(3);
   });
 
-  it("images share a budget: past it a picture is left to Open", async () => {
-    const big = Buffer.concat([PNG, Buffer.alloc(700_000)]);
-    const rows = newestFirst(change("t", ...Array.from({ length: 6 }, (_, i) => ({ path: `/ws/p${i}.png`, kind: "add" }))));
-    const files = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`/ws/p${i}.png`, { ok: true, content: b64(big), encoding: "base64" } as FileContent]));
-    const kinds = (await turnReview(deps(rows, files), "t")).files.map((file) => file.preview.kind);
-    expect(kinds).toEqual(["image", "image", "image", "image", "none", "none"]);
+  it("reads at most three files per review (the SDK cannot tell a file's size before reading it); the rest keep their name and Open", async () => {
+    const rows = newestFirst(change("t", ...Array.from({ length: 5 }, (_, i) => ({ path: `/ws/f${i}.txt`, kind: "add" }))));
+    const files = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`/ws/f${i}.txt`, { ok: true, content: "x", encoding: "utf8" } as FileContent]));
+    const d = deps(rows, files);
+    const review = await turnReview(d, "t");
+    expect(d.reads).toEqual(["/ws/f0.txt", "/ws/f1.txt", "/ws/f2.txt"]);
+    expect(review.files.map((file) => [file.name, file.openable, file.preview.kind])).toEqual([
+      ["f0.txt", true, "text"],
+      ["f1.txt", true, "text"],
+      ["f2.txt", true, "text"],
+      ["f3.txt", true, "none"],
+      ["f4.txt", true, "none"],
+    ]);
+    expect(review.files[3]!.preview).toEqual({ kind: "none", note: "Too many files to preview here. Use Open to inspect it." });
+  });
+
+  it("a file the read reports as over the size cap is named, not shown, and keeps Open", async () => {
+    const rows = newestFirst(change("t", { path: "/ws/huge.log", kind: "add" }));
+    const d = deps(rows, { "/ws/huge.log": { ok: false, error: "300000000 bytes is over the 1000000-byte limit" } });
+    expect((await turnReview(d, "t")).files).toEqual([
+      { path: "/ws/huge.log", name: "huge.log", openable: true, preview: { kind: "none", note: "File is too large to preview here. Use Open to inspect it." } },
+    ]);
   });
 
   it("an unknown turn or no events: nothing found", async () => {
-    expect(await turnReview(deps([], {}), "nope")).toEqual({ found: false, ask: "", hostId: "host1", files: [], more: 0 });
+    expect(await turnReview(deps([], {}), "nope")).toEqual({ found: false, ask: "", question: false, hostId: "host1", files: [], more: 0 });
     const other = newestFirst(message("t1", "x"));
     expect((await turnReview(deps(other, {}), "t2")).found).toBe(false);
   });
 
   it("a turn with a reply and no files still has its question", async () => {
     const review = await turnReview(deps(newestFirst(message("t", "Which one?")), {}), "t");
-    expect(review).toMatchObject({ found: true, ask: "Which one?", files: [] });
+    expect(review).toMatchObject({ found: true, ask: "Which one?", question: true, files: [] });
   });
 
   it("a thread with no workspace shows names without previews", async () => {

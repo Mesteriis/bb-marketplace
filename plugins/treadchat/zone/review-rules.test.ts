@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APPROVE_TEXT, askText, changesText, firstLines, ownAnswerText } from "./review-rules";
+import { APPROVE_TEXT, askText, asksQuestion, changesText, firstLines, ownAnswerText } from "./review-rules";
 
 describe("the question the card quotes", () => {
   it("cuts to the last paragraph that holds a question", () => {
@@ -11,14 +11,23 @@ describe("the question the card quotes", () => {
     expect(askText("Which region?\n\nAnd which tier?\n\nThat is all.")).toBe("And which tier?");
   });
 
-  it("without a question keeps the first 600 characters", () => {
-    const reply = "a".repeat(700);
-    expect(askText(reply)).toBe(`${"a".repeat(600)}…`);
+  it("without a question shows the last paragraph, where the summary sits", () => {
+    expect(askText("Done with the migration.\n\nThe tests pass.\n\nSummary: 3 files changed.")).toBe("Summary: 3 files changed.");
   });
 
-  it("keeps a reply of 600 characters or less whole", () => {
-    expect(askText("All done.\n\nTests pass.")).toBe("All done.\n\nTests pass.");
-    expect(askText("b".repeat(600))).toBe("b".repeat(600));
+  it("a last paragraph over 600 characters keeps its first 600 and an ellipsis", () => {
+    expect(askText(`First.\n\n${"a".repeat(700)}`)).toBe(`${"a".repeat(600)}…`);
+  });
+
+  it("a last paragraph of exactly 600 characters is whole", () => {
+    expect(askText(`First.\n\n${"b".repeat(600)}`)).toBe("b".repeat(600));
+  });
+
+  it("says whether a question paragraph was found", () => {
+    expect(asksQuestion("Done.\n\nShould I push?")).toBe(true);
+    expect(asksQuestion("Done.\n\nTests pass.")).toBe(false);
+    expect(asksQuestion("```js\nx ? 1 : 2\n```")).toBe(false);
+    expect(asksQuestion("")).toBe(false);
   });
 
   it("caps a long question paragraph at 600 characters too", () => {
@@ -26,7 +35,7 @@ describe("the question the card quotes", () => {
   });
 
   it("does not take a question mark inside a code fence", () => {
-    expect(askText("Ready.\n\n```js\nconst a = b ? 1 : 2;\n```")).toBe("Ready.\n\n```js\nconst a = b ? 1 : 2;\n```");
+    expect(askText("Ready.\n\n```js\nconst a = b ? 1 : 2;\n```")).toBe("```js\nconst a = b ? 1 : 2;\n```");
   });
 
   it("is empty for an empty reply", () => {

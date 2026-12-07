@@ -27,6 +27,7 @@ const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const REVIEW = {
   found: true,
   ask: "Should I open the pull request?",
+  question: true,
   hostId: "host1",
   more: 0,
   files: [
@@ -127,7 +128,7 @@ describe("the Review card", () => {
   });
 
   it("an unknown turn: nothing changed in this turn", async () => {
-    serve({ found: false, ask: "", hostId: null, files: [], more: 0 });
+    serve({ found: false, ask: "", question: false, hostId: null, files: [], more: 0 });
     await mountPanel();
     expect(screen.getByText("Nothing changed in this turn.")).toBeTruthy();
   });
@@ -137,6 +138,43 @@ describe("the Review card", () => {
     await mountPanel();
     expect(screen.getByText("No files changed in this turn.")).toBeTruthy();
     expect(screen.getByText("Should I open the pull request?")).toBeTruthy();
+  });
+
+  it("titles the quote by what it is", async () => {
+    serve();
+    await mountPanel();
+    expect(screen.getByRole("heading", { name: "The agent asks" })).toBeTruthy();
+    cleanup();
+    serve({ ...REVIEW, ask: "All done. Tests pass.", question: false });
+    await mountPanel();
+    expect(screen.getByRole("heading", { name: "Last reply of this turn" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "The agent asks" })).toBeNull();
+  });
+
+  it("after Approve is sent, Approve stays off for this turn", async () => {
+    serve();
+    await mountPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await act(async () => undefined);
+    const approve = screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    fireEvent.click(approve);
+    await act(async () => undefined);
+    expect(sends()).toHaveLength(1);
+    // The other answers are still open to the owner.
+    fireEvent.change(screen.getByLabelText("Your own answer"), { target: { value: "one more thing" } });
+    expect((screen.getByRole("button", { name: "Send answer" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("a failed Approve can be tried again", async () => {
+    bb.call.mockImplementation(async (method: string) => {
+      if (method === "zone_turn_review") return REVIEW;
+      throw new Error("thread is archived");
+    });
+    await mountPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await act(async () => undefined);
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("approve sends at once", async () => {

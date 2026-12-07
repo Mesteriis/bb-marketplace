@@ -100,6 +100,7 @@ export const rpcContract = defineRpcContract({
     output: z.object({
       found: z.boolean(),
       ask: z.string(),
+      question: z.boolean(),
       hostId: z.string().nullable(),
       files: z.array(
         z.object({

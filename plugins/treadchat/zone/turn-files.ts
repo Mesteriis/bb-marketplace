@@ -4,11 +4,17 @@
 // file read come in as functions, so the rules are tested without a host.
 import path from "node:path";
 import { contains, type Attempt, type FileContent, type Root } from "../data-source";
-import { IMAGE_BUDGET, OUTSIDE, previewFile, type FilePreview } from "./file-preview.js";
-import { askText } from "./review-rules.js";
+import { OUTSIDE, previewFile, type FilePreview } from "./file-preview.js";
+import { askText, asksQuestion } from "./review-rules.js";
 
 /** Files the card lists; more are counted. */
 export const MAX_FILES = 10;
+/**
+ * Files read per card. BB's file read has no size check, stat or partial read, and an
+ * event carries no size, so the size cannot be known before a file is read whole;
+ * a few reads per card keeps one huge file from being read for every listed file.
+ */
+export const MAX_READS = 3;
 /** Events asked for at a time, and pages read at most (a long turn has many tool events). */
 export const PAGE_SIZE = 100;
 const MAX_PAGES = 6;
@@ -88,8 +94,10 @@ export interface ReviewFile {
 export interface TurnReview {
   /** False when the turn has no reply and no changed file (or is unknown). */
   readonly found: boolean;
-  /** The agent's question or summary, cut. */
+  /** The agent's question or, with none, the last paragraph of its reply, cut. */
   readonly ask: string;
+  /** Whether `ask` is a question. */
+  readonly question: boolean;
   /** The host the files are on, for Open. */
   readonly hostId: string | null;
   readonly files: ReviewFile[];
@@ -110,7 +118,7 @@ export async function turnReview(deps: ReviewDeps, turnId: string): Promise<Turn
   const content = turnContent(rows, turnId);
   const hostId = roots.workspace?.hostId ?? roots.storage?.hostId ?? null;
   const files: ReviewFile[] = [];
-  let budget = IMAGE_BUDGET;
+  let reads = 0;
   for (const requested of content.files.slice(0, MAX_FILES)) {
     // The path is the agent's: it must resolve inside the workspace or the thread's storage, else it is only named.
     const target = path.isAbsolute(requested) ? path.resolve(requested) : roots.workspace === null ? null : path.resolve(roots.workspace.path, requested);
@@ -122,13 +130,17 @@ export async function turnReview(deps: ReviewDeps, turnId: string): Promise<Turn
     }
     const inWorkspace = roots.workspace !== null && contains(roots.workspace.path, target);
     const name = inWorkspace ? path.relative(roots.workspace!.path, target) : target;
-    const { preview, imageBytes } = await previewFile(target, (maxBytes) => deps.read({ root, target }, maxBytes), budget);
-    budget -= imageBytes;
-    files.push({ path: target, name, openable: true, preview });
+    if (reads >= MAX_READS) {
+      files.push({ path: target, name, openable: true, preview: { kind: "none", note: "Too many files to preview here. Use Open to inspect it." } });
+      continue;
+    }
+    reads++;
+    files.push({ path: target, name, openable: true, preview: await previewFile(target, (maxBytes) => deps.read({ root, target }, maxBytes)) });
   }
   return {
     found: content.text.trim() !== "" || content.files.length > 0,
     ask: askText(content.text),
+    question: asksQuestion(content.text),
     hostId,
     files,
     more: Math.max(0, content.files.length - MAX_FILES),

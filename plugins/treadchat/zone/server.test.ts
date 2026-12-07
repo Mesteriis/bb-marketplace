@@ -360,6 +360,7 @@ describe("review RPC", () => {
     expect(review).toEqual({
       found: true,
       ask: "Is this what you wanted?",
+      question: true,
       hostId: "host1",
       more: 0,
       files: [

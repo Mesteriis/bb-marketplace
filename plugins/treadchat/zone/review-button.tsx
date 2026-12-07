@@ -108,6 +108,7 @@ export function ReviewPanel({ threadId, params }: Pick<ExperimentalThreadActionT
   const [own, setOwn] = useState("");
   const [sent, setSent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [approved, setApproved] = useState(false);
   const sending = useRef(false);
 
   useEffect(() => {
@@ -115,6 +116,7 @@ export function ReviewPanel({ threadId, params }: Pick<ExperimentalThreadActionT
     let current = true;
     setReview(null);
     setSent(null);
+    setApproved(false);
     rpc.call("zone_turn_review", { threadId, turnId }).then(
       (value) => current && setReview({ turnId, value, error: null }),
       (error: unknown) => current && setReview({ turnId, value: null, error: error instanceof Error ? error.message : String(error) }),
@@ -134,6 +136,7 @@ export function ReviewPanel({ threadId, params }: Pick<ExperimentalThreadActionT
       .then((result) => {
         clear();
         setSent(result.text);
+        if (kind === "approve") setApproved(true);
       }, reportFailure)
       .finally(() => {
         sending.current = false;
@@ -149,8 +152,8 @@ export function ReviewPanel({ threadId, params }: Pick<ExperimentalThreadActionT
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4" data-testid="review-card">
-      <section aria-label="The agent's question" className="min-w-0">
-        <h2 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">The agent asks</h2>
+      <section aria-label="The agent's reply" className="min-w-0">
+        <h2 className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{value?.question === false && value.ask !== "" ? "Last reply of this turn" : "The agent asks"}</h2>
         {turnId === null ? (
           <p className="text-sm text-muted-foreground">Nothing changed in this turn.</p>
         ) : ready === null ? (
@@ -188,7 +191,7 @@ export function ReviewPanel({ threadId, params }: Pick<ExperimentalThreadActionT
             Open the thread to answer
           </p>
         )}
-        <Button className="self-start" disabled={off} onClick={() => send("approve", undefined, () => undefined)}>
+        <Button className="self-start" disabled={off || approved} onClick={() => send("approve", undefined, () => undefined)}>
           Approve
         </Button>
         <div className="flex flex-col gap-2">

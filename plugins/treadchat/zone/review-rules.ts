@@ -14,15 +14,23 @@ export const APPROVE_TEXT = "Одобряю.";
 
 const cap = (text: string): string => (text.length > ASK_LIMIT ? `${text.slice(0, ASK_LIMIT).trimEnd()}…` : text);
 
+const paragraphsOf = (reply: string): string[] => reply.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph !== "");
+const lastQuestion = (paragraphs: string[]): string | undefined =>
+  [...paragraphs].reverse().find((paragraph) => paragraph.includes("?") && !paragraph.startsWith("```"));
+
+/** Whether the reply has a paragraph that asks something (a fenced code block does not count). */
+export function asksQuestion(reply: string): boolean {
+  return lastQuestion(paragraphsOf(reply)) !== undefined;
+}
+
 /**
- * The agent's last question or summary from a reply: the last paragraph that
- * holds a question mark (a fenced code block does not count), else the reply
- * itself, either way cut to 600 characters.
+ * What the card quotes of a reply: the last paragraph that holds a question
+ * mark, else the reply's last paragraph (a summary sits at the end), either
+ * way cut to its first 600 characters.
  */
 export function askText(reply: string): string {
-  const paragraphs = reply.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph !== "");
-  const question = [...paragraphs].reverse().find((paragraph) => paragraph.includes("?") && !paragraph.startsWith("```"));
-  return cap(question ?? paragraphs.join("\n\n"));
+  const paragraphs = paragraphsOf(reply);
+  return cap(lastQuestion(paragraphs) ?? paragraphs.at(-1) ?? "");
 }
 
 /** The first 40 lines of a text file (and at most 2500 characters), and whether the rest was left out. */
