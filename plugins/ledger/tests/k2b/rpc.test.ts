@@ -39,7 +39,7 @@ test("K2b: оплата 7 744,00, затем исправление счёта �
   assert.deepEqual([reconcile.ok, reconcile.differences, reconcile.transition], [true, [], []]);
 });
 
-test("K2b: поданный 130 IV не меняется — покупка, внесённая после подачи, в расходы IV не входит (как было), видна после подачи", async t => {
+test("K2b: поданный 130 IV не меняется — покупка, внесённая после подачи, в расходы IV не входит (как было), видна после подачи; модель 100 её берёт", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-10-10", amount: "7744.00" }], "2026-10-05T10:00:00Z");
   const invoice = await stand.issue("2026-10-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
@@ -53,7 +53,8 @@ test("K2b: поданный 130 IV не меняется — покупка, в�
   await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
     vatNumber: null, reference: "ST-9" });
   const annual = await stand.call("irpf.annual", { year: 2026 });
-  assert.deepEqual([annual.source, annual.incomeMinor, annual.expensesMinor], ["books", "640000", "0"]);
+  // Small slice 7, item 3: model 100 counts the year whole (art. 28 LIRPF); the filed 130 keeps its quarter. Was: expenses 0,00.
+  assert.deepEqual([annual.source, annual.incomeMinor, annual.expensesMinor], ["books", "640000", "20000"]);
   const deductions = await stand.call("irpf.deductions", { year: 2026 });
   assert.deepEqual(deductions.afterFiling.map((row: any) => [row.quarter, row.differenceMinor]), [[4, "20000"]]);
 });
@@ -77,7 +78,7 @@ test("K2b, проверка 1: покупка 200,00 после поданной
   const irpf = reconcile.differences.filter((row: any) => row.area === "IRPF").map((row: any) => [row.title, row.book, row.calc, row.explained]);
   assert.deepEqual(irpf, [
     ["расходы и амортизация (сбор года модели 130)", "200,00 €", "0,00 €", "поданная 130 за IV квартал 2026: расходы — состав подачи, книга больше на 200,00 €"],
-    ["расходы и амортизация (модель 100)", "200,00 €", "0,00 €", "поданная 130 за IV квартал 2026: расходы — состав подачи, книга больше на 200,00 €"],
+    // Small slice 7, item 3: model 100 takes the purchase, so it agrees with the books — no model 100 row any more.
   ]);
   assert.equal(reconcile.ok, true);
   assert.deepEqual(reconcile.transition, []);

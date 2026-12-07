@@ -159,7 +159,9 @@ export function createIrpf(deps: IrpfDeps) {
   }
 
   type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20>; incomeRecognition: IncomeRecognition;
-    advanceFacts: ReadonlyMap<number, AdvanceFacts>; books: BooksIrpf };
+    advanceFacts: ReadonlyMap<number, AdvanceFacts>; books: BooksIrpf;
+    /** The year's deductions as they are now, no filed 130 quarter frozen: what model 100 counts (small slice 7, item 3). */
+    annualDeductions: TaxDeductions };
   // Counted again only when the data changed (any write on the plugin's database) or the day turned, as the context of
   // «Налоги Испании»: «Обзор» opened again reuses it.
   const version = () => dataVersion(db);
@@ -228,8 +230,9 @@ export function createIrpf(deps: IrpfDeps) {
       : (await liveDeductionsOf(year - 1 + at, cash)).view));
     const titles = views[1].titles;
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
-    return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
-      views[1].activityFrom, rules(), liveViews),
+    const titleOf = (account: string | null) => account ? titles.get(account) ?? account : "Счёт поставщика";
+    return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
+      annualDeductions: taxDeductions(liveViews, assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
       advanceRates: rates, incomeRecognition: await recognitionOf(cash), books: await booksOf(cash.today),
       // Model 130 casillas 06 and 13 as the owner entered them.
       advanceFacts: new Map(store.years.all().map(row => [row.year, {
@@ -360,13 +363,20 @@ export function createIrpf(deps: IrpfDeps) {
       : yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
         archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras });
     const own = target.year === year;
+    // Small slice 7, item 3: the 130 is a payment on account (art. 99 LIRPF, art. 109–110 RIRPF) — its filed quarter keeps the
+    // rows it was filed with; model 100 is the year's return, the activity's net income of the whole year (art. 28 LIRPF), the
+    // filed payments taken off it. With a 130 of the year filed, its income and costs are counted with nothing frozen.
+    const filedYear = filedPeriods.all("130").some(row => row.year === year);
+    const whole = own && filedYear ? yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
+      archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras,
+      deductions: extras.annualDeductions, ...extras.books ? { books: { ...extras.books, frozen: () => false } } : {} }) : target;
     // A closed year counts from what it was closed with: the questionnaire, the decisions and the residence of then.
     const fixed = live ? null : frozenOf(year);
     const settings = fixed?.inputs.settings ?? settingsFor(store.years.all(), year);
     const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
     const foreignWork = await deps.foreignWork?.(actor, year) ?? null;
     const estimate = (earlierRules: boolean) => annualEstimate({ year, residence, settings, activityStart: cash.regime.startsOn, earlierRules,
-      method: cash.regime.method, incomeMinor: own ? target.incomeMinor : "0", expensesMinor: own ? target.expensesMinor : "0",
+      method: cash.regime.method, incomeMinor: own ? whole.incomeMinor : "0", expensesMinor: own ? whole.expensesMinor : "0",
       quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state,
         unpaidMinor: row.unpaidMinor })) : [],
       issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork,
