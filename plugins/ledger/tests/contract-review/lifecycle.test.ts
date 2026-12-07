@@ -90,9 +90,16 @@ test("сервер: вердикты проверяющего по частям 
     [["lifecycle-termination", "inaccurate"], ["lifecycle-renewal", "confirm"]]);
   assert.equal(view.assessment.body.lifecycle.termination.notice.days, 90);
   assert.match(view.current.notes.join(" "), /Вердиктов не к пунктам оценки: 1/u);
-  // The export carries the section on its own sheet, with the reviewer's verdict on the part.
+  // The memo is its own file with the reviewer's verdict on the part; the protocol has neither the section nor the verdicts.
   const { readZip } = await import("../../src/adapters/bb/accounts/zip-reader.ts");
-  const file = await profile.call("contractReview.export", { contractId: "c1", assessmentId: view.assessment.id, format: "xlsx" });
-  const sheet = readZip(Buffer.from(file.contentBase64, "base64")).get("xl/worksheets/sheet2.xml")!.toString("utf8");
+  const memo = await profile.call("contractReview.exportMemo", { contractId: "c1", assessmentId: view.assessment.id, format: "xlsx" });
+  assert.equal(memo.name, `memo-c1-v${view.assessment.version}.xlsx`);
+  const sheet = readZip(Buffer.from(memo.contentBase64, "base64")).get("xl/worksheets/sheet1.xml")!.toString("utf8");
   for (const value of ["Как расторгнуть", "Пункт 6.1", "неточно — Исполнитель тоже может расторгнуть"]) assert.ok(sheet.includes(value), value);
+  const pdfMemo = await profile.call("contractReview.exportMemo", { contractId: "c1", assessmentId: view.assessment.id, format: "pdf" });
+  assert.equal(pdfMemo.contentType, "application/pdf");
+  const protocol = await profile.call("contractReview.export", { contractId: "c1", assessmentId: view.assessment.id, format: "xlsx" });
+  const files = readZip(Buffer.from(protocol.contentBase64, "base64"));
+  assert.equal(files.has("xl/worksheets/sheet2.xml"), false);
+  for (const value of ["Как расторгнуть", "Исполнитель тоже может расторгнуть"]) assert.equal(files.get("xl/worksheets/sheet1.xml")!.toString("utf8").includes(value), false, value);
 });

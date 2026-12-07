@@ -29,6 +29,8 @@ export type ContractReviewPort = {
   decide(contractId: string, assessmentId: string, itemId: string, state: "include" | "exclude", ownerText: string | null): Promise<void>;
   markSeen(contractId: string, assessmentId: string): Promise<void>;
   exportProtocol(contractId: string, assessmentId: string, format: "pdf" | "xlsx"): Promise<ReviewExport>;
+  /** «Как расторгнуть / продлить / изменить условия» as the owner's memo: a file of its own, never inside the protocol. */
+  exportMemo(contractId: string, assessmentId: string, format: "pdf" | "xlsx"): Promise<ReviewExport>;
   settings(): Promise<{ settings: ReviewSettings }>;
   saveSettings(settings: ReviewSettings): Promise<void>;
 };
@@ -80,8 +82,9 @@ function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol
   </li>;
 }
 
-function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; busy: boolean;
-  decide(itemId: string, state: "include" | "exclude", ownerText: string | null): void; exportAs(format: "pdf" | "xlsx"): void }) {
+function Assessment({ value, busy, decide, exportAs, exportMemo }: { value: AssessmentView; busy: boolean;
+  decide(itemId: string, state: "include" | "exclude", ownerText: string | null): void; exportAs(format: "pdf" | "xlsx"): void;
+  exportMemo(format: "pdf" | "xlsx"): void }) {
   const { body } = value;
   // The protocol is a document the parties sign: the plate goes to the owner here, before the download, not into it.
   const [exporting, setExporting] = useState<"pdf" | "xlsx">();
@@ -127,8 +130,11 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
       <div className="ledger-review-actions">
         <Button rank="secondary" disabled={busy || !included} onClick={() => setExporting("pdf")}>Выгрузить PDF</Button>
         <Button rank="secondary" disabled={busy || !included} onClick={() => setExporting("xlsx")}>Выгрузить XLSX</Button>
+        <Button rank="secondary" disabled={busy || !body.lifecycle} onClick={() => exportMemo("pdf")}>Памятка PDF</Button>
+        <Button rank="secondary" disabled={busy || !body.lifecycle} onClick={() => exportMemo("xlsx")}>Памятка XLSX</Button>
       </div></div>
-      <p className="ledger-review-muted">В протоколе пунктов: {included} из {value.protocol.length}. Ledger ничего не отправляет контрагенту.</p>
+      <p className="ledger-review-muted">В протоколе пунктов: {included} из {value.protocol.length}. Ledger ничего не отправляет контрагенту.
+        Памятка — для вас: как расторгнуть, продлить и изменить условия, отдельным файлом; в протокол она не входит.</p>
       {exporting && <ConfirmDialog title={`Выгрузить протокол ${exporting.toUpperCase()}?`} confirm="Скачать" onCancel={() => setExporting(undefined)}
         onConfirm={() => { exportAs(exporting); setExporting(undefined); }}>
         <p>{disclaimer}</p>
@@ -276,7 +282,8 @@ export function ContractReview({ contractId, port, canEdit }: { contractId: stri
         await port.decide(contractId, assessment.id, itemId, state, ownerText);
         await reloadShown();
       }, "Протокол обновлён.")}
-      exportAs={format => act(async () => download(await port.exportProtocol(contractId, assessment.id, format)), "Протокол выгружен.")} />
+      exportAs={format => act(async () => download(await port.exportProtocol(contractId, assessment.id, format)), "Протокол выгружен.")}
+      exportMemo={format => act(async () => download(await port.exportMemo(contractId, assessment.id, format)), "Памятка выгружена.")} />
       : value.current?.status !== "queued" && value.current?.status !== "assessing" && value.current?.status !== "reviewing" && value.file
         && <p className="ledger-review-muted">Оценки пока нет.</p>}
     {value.runs.length > 0 && <Disclosure label={`Журнал запусков (${value.runs.length})`}>

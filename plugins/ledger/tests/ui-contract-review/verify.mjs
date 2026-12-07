@@ -166,6 +166,7 @@ test("юридическая оценка: шесть состояний, стр
   const old = await tab("Д-старая");
   await old.getByText("Раздела «Расторжение, продление, изменение условий» в этой оценке нет — оцените договор заново.", { exact: true }).waitFor();
   await old.getByRole("button", { name: "Оценить заново", exact: true }).waitFor();
+  assert.equal(await old.getByRole("button", { name: "Памятка PDF", exact: true }).isDisabled(), true);
   await look("старая-оценка", old);
   // The protocol: exclude the first item, write an own wording for the second, export.
   const protocol = done.getByRole("region", { name: "Протокол разногласий" });
@@ -186,6 +187,11 @@ test("юридическая оценка: шесть состояний, стр
   await dialog.getByText(/^Ledger ничего не отправляет контрагенту/u).waitFor();
   await dialog.getByRole("button", { name: "Скачать", exact: true }).click();
   assert.equal((await download).suggestedFilename(), "protocol-ready-v1.xlsx");
+  // The memo «Как расторгнуть / продлить / изменить условия» is a file of its own, downloaded at once (the owner's).
+  const memo = page.waitForEvent("download");
+  await protocol.getByRole("button", { name: "Памятка XLSX", exact: true }).click();
+  assert.equal((await memo).suggestedFilename(), "memo-ready-v1.xlsx");
+  await protocol.getByText("Памятка — для вас: как расторгнуть, продлить и изменить условия, отдельным файлом; в протокол она не входит.", { exact: false }).waitFor();
   await look("протокол", done);
 
   // The other states, one card each.

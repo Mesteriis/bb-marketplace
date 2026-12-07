@@ -23,6 +23,7 @@ export function registerReviewRpc(bb: BbPluginApi, owner: ReviewOwner, authorize
     "contractReview.decide": ({ contractId, assessmentId, itemId, state, ownerText }) => run(() => owner.decide(contractId, assessmentId, itemId, state, ownerText)),
     "contractReview.markSeen": ({ contractId, assessmentId }) => run(() => owner.markSeen(contractId, assessmentId)),
     "contractReview.export": ({ contractId, assessmentId, format }) => run(() => owner.exportProtocol(contractId, assessmentId, format)),
+    "contractReview.exportMemo": ({ contractId, assessmentId, format }) => run(() => owner.exportMemo(contractId, assessmentId, format)),
     "contractReview.pending": () => run(() => owner.pending()),
     "contractReview.settings": () => run(() => owner.settings()),
     "contractReview.saveSettings": settings => run(() => owner.saveSettings(settings)),

@@ -242,6 +242,11 @@ export const contractReviewRpcSchemas = {
     input: byContract.extend({ assessmentId: z.uuidv4(), format: z.enum(["pdf", "xlsx"]) }),
     output: z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.string() }),
   },
+  /** «Расторжение, продление, изменение условий» as the owner's memo (PDF or XLSX): a file of its own, never inside the protocol. */
+  "contractReview.exportMemo": {
+    input: byContract.extend({ assessmentId: z.uuidv4(), format: z.enum(["pdf", "xlsx"]) }),
+    output: z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.string() }),
+  },
   /** «Обзор»: ready assessments the owner has not opened. */
   "contractReview.pending": { input: z.strictObject({}), output: z.strictObject({ items: z.strictObject({ contractId: id, clientId: id, clientName: z.string(),
     reference: z.string(), version: z.int().positive(), createdAt: at }).array() }) },
