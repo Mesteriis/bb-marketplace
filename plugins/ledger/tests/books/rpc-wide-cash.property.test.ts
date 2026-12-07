@@ -1,12 +1,13 @@
 // Review 2 of K2a, 3: the reviewer's wide property, 200 histories by collections (cobros, the owner's criterion). Every
-// difference without an explanation is the IRPF of a year and has exactly the size of the calculation's known defects in
-// that history (calculation − books: income = advance − the fee's share − the retention gap; costs = − the fee); a history
-// without them is green. Posting is idempotent and the guard green. Synthetic data.
+// difference without an explanation is the IRPF income of a year and has exactly the size of the calculation's one defect
+// left after main f9c5413c — the client's advance (calculation − books = advance); the bank's fee, the retention without
+// IVA and the share of a reverse charge, fixed there, never give a difference (no costs row at all). A history without an
+// advance is green. Posting is idempotent and the guard green. Synthetic data.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { euros, wideHistory } from "./wide-history.ts";
 
-test("проверка 2 K2a, 3, широкое свойство по кассе: 200 историй — открытые расхождения только IRPF и ровно на известные дефекты расчёта; бездефектные зелёные", { timeout: 3_600_000 }, async t => {
+test("проверка 2 K2a, 3, широкое свойство по кассе: 200 историй — открытые расхождения только доход IRPF и ровно на аванс клиента (дефект расчёта, оставшийся после f9c5413c); без аванса — зелёные", { timeout: 3_600_000 }, async t => {
   const totals: Record<string, number> = { green: 0, defectFree: 0, simple: 0 };
   for (let round = 0; round < 200; round++) await t.test(`история ${round}`, async t => {
     const history = await wideHistory(t, 7300 + round, "cash");
@@ -15,22 +16,16 @@ test("проверка 2 K2a, 3, широкое свойство по кассе
     const open = reconcile.differences.filter((row: any) => row.explained === null);
     assert.deepEqual(reconcile.check.problems, [], `история ${round}: страж`);
     assert.equal(reconcile.accrual, null, `история ${round}: по кассе IRPF сверяется`);
-    for (const row of open) assert.ok(row.area === "IRPF" && /^(доход|расходы)/u.test(row.title), `история ${round}: ${JSON.stringify(row)}`);
+    for (const row of open) assert.ok(row.area === "IRPF" && row.title.startsWith("доход"), `история ${round}: ${JSON.stringify(row)}`);
     if (reconcile.ok) totals.green++;
-    if (history.advance === 0n && history.feeExpense === 0n && !history.skipped) {
+    if (history.advance === 0n) {
       totals.defectFree++;
-      assert.deepEqual(open, [], `история ${round}: без дефектов — зелёная`);
+      assert.deepEqual(open, [], `история ${round}: без аванса — зелёная`);
     }
     if (history.simple) {
       totals.simple++;
-      const income = history.advance - history.feeIncome - history.retentionGap;
-      const costs = -history.feeExpense;
-      for (const row of open) {
-        const gap = euros(row.calc) - euros(row.book);
-        assert.equal(gap, row.title.startsWith("доход") ? income : costs, `история ${round}: ${row.title} ${row.book} / ${row.calc}`);
-      }
-      assert.equal(open.some((row: any) => row.title.startsWith("доход")), income !== 0n, `история ${round}: строки дохода`);
-      assert.equal(open.some((row: any) => row.title.startsWith("расходы")), costs !== 0n, `история ${round}: строки расходов`);
+      for (const row of open) assert.equal(euros(row.calc) - euros(row.book), history.advance, `история ${round}: ${row.title} ${row.book} / ${row.calc}`);
+      assert.equal(open.length > 0, history.advance !== 0n, `история ${round}: строки дохода ↔ аванс`);
     }
     await history.call("books.post");
     assert.deepEqual(await history.call("books.post"), { added: 0 }, `история ${round}: повтор`);

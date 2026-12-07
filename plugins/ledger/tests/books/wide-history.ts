@@ -19,13 +19,11 @@ export const euros = (text: string) => BigInt(text.replace(/[^0-9,−-]/gu, "").
 
 export type WideHistory = {
   reconcile: any; call: (method: string, input?: object) => Promise<any>;
-  /** The calculation's known defects in this history: a client's advance; a fee's share of the income and the fee as a
-   *  cost; an invoice whose base is not below what is paid (retention without IVA) — the cash it takes for income. */
-  advance: bigint; feeIncome: bigint; feeExpense: bigint; retentionGap: bigint;
+  /** The calculation's one known defect left after main f9c5413c in this history: the client's advance counted as income
+   *  (the fee's share and the retention without IVA, defects before, are fixed there). */
+  advance: bigint;
   /** The expected amounts above are exact only when nothing else touched the paid invoices. */
   simple: boolean;
-  /** An invoice the calculation leaves out of its shares (base ≥ what the client pays). */
-  skipped: boolean;
   counts: Record<string, number>;
 };
 
@@ -68,16 +66,11 @@ export async function wideHistory(t: TestContext, seed: number, criterion: "cash
   }
   await stand.travel("2026-12-14");
   let simple = true;
-  let skipped = false;
-  let feeIncome = 0n;
-  let feeExpense = 0n;
-  let retentionGap = 0n;
   const baseOf = (inv: any) => BigInt(inv.baseMinor ?? inv.lines[0].minor);
   for (const [index, row] of invoices.entries()) {
     const total = BigInt(row.inv.totalMinor);
     const mode = next(4);
     if (mode === 0) continue;
-    if (retention && baseOf(row.inv) > total) skipped = true;
     if (mode === 1 && index === 0) {
       const part = total > 2000n ? 1000n : total;
       await stand.pay(await receive("2026-12-12", part), [{ invoiceId: row.inv.id, minor: String(part) }]).catch(() => undefined);
@@ -94,10 +87,7 @@ export async function wideHistory(t: TestContext, seed: number, criterion: "cash
     if (fee || baseOf(row.inv) >= total) row.special = true;
     if (fee) {
       seen("fee");
-      feeExpense += fee;
-      feeIncome += row.vat !== "domestic" ? fee : fee * baseOf(row.inv) / total;
     }
-    if (baseOf(row.inv) >= total && !fee) retentionGap += baseOf(row.inv) - total;
   }
   if (suplido && next(2)) {
     const total = BigInt(suplido.totalMinor);
@@ -184,5 +174,5 @@ export async function wideHistory(t: TestContext, seed: number, criterion: "cash
   if (provisional && next(2)) await recordFiling(call, "303", 2026, 4, null, next(2) ? "in" : "out");
   const reconcile = await call("books.reconcile");
   const advance = (await call("settlements.balances")).reduce((sum: bigint, row: any) => sum + BigInt(row.advanceMinor), 0n);
-  return { reconcile, call, advance, feeIncome, feeExpense, retentionGap, simple, skipped, counts };
+  return { reconcile, call, advance, simple, counts };
 }

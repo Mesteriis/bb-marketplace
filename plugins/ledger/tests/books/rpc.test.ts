@@ -212,18 +212,17 @@ test("K2a: услуга клиенту ЕС 1 000,00 € — 349 (S, DE, DE99999
   assert.deepEqual([rows[10][13], rows[10][15], rows[10][18], rows[10][20], rows[10][22]], ["02", "DE999999999", "N2", "1000,00", null]);
 });
 
-// DEFECT OF THE CALCULATION (review 1; fixed by another slice): without IVA the calculation takes the cash (850,00) for
-// income. When it is fixed in main, it counts 1 000,00 and this literal changes to a green reconciliation.
-test("K2a, проверка 1, найдено: счёт без IVA (клиент ЕС) с удержанием 15 % — 1 000,00 − 150,00, оплата 850,00: книга — доход 1 000,00, расчёт — 850,00 (дефект расчёта, не исправлен)", async t => {
+// Was a defect of the calculation (review 1: without IVA it took the cash, 850,00, for income); fixed in main f9c5413c — the
+// books' figures unchanged, the reconciliation green.
+test("K2a, проверка 1: счёт без IVA (клиент ЕС) с удержанием 15 % — 1 000,00 − 150,00, оплата 850,00: книга — доход 1 000,00, удержание 150,00; расчёт после f9c5413c тоже — «Сходятся»", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "850.00" }]);
   await stand.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, irpfRetention: "15" });
   const invoice = await stand.issue("2026-12-01", [{ description: "Honorarios", minor: "100000", vat: "eu_b2b" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "85000" }]);
-  const result = await stand.call("books.reconcile");
-  assert.deepEqual([result.ok, result.differences], [false, [
-    { area: "IRPF", period: "2026", document: null, title: "доход (сбор года модели 130)", book: "1 000,00 €", calc: "850,00 €", explained: null },
-    { area: "IRPF", period: "2026", document: null, title: "доход (модель 100)", book: "1 000,00 €", calc: "850,00 €", explained: null },
-  ]]);
+  await stand.call("books.post");
+  const year = totals(await stand.call("books.view", { book: "issued", year: 2026, quarter: null }));
+  assert.deepEqual([year.irpfMinor, year.withheldMinor], ["100000", "15000"]);
+  assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
 
 test("K2a, проверка 1, 11: суплидо 100,00 € в счёте 1 000,00 + IVA 210,00 − удержание 150,00 — книга провизий и суплидо (ст. 6.3 HAC/773/2019); доход по оплате 1 160,00 — база 1 000,00", async t => {
@@ -258,19 +257,17 @@ test("K2a, проверка 1: поступление датировано 10.12
   assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
 
-// DEFECT OF THE CALCULATION (review 1; fixed by another slice): the calculation counts the fee's share as missing income
-// and not as a cost. When it is fixed in main, it counts 6 400,00 and a cost of 10,00 and this literal changes to green.
-test("K2a, проверка 1, найдено: оплата 7 734,00 + комиссия банка 10,00 по счёту 6 400,00 + 1 344,00 — книга: доход 6 400,00, расход-комиссия 10,00; расчёт: доход 6 391,74 без расхода (дефект расчёта, не исправлен)", async t => {
+// Was a defect of the calculation (review 1: the fee's share lowered the income, 6 391,74, and was no cost); fixed in main
+// f9c5413c — the books' figures unchanged, the reconciliation green.
+test("K2a, проверка 1: оплата 7 734,00 + комиссия банка 10,00 по счёту 6 400,00 + 1 344,00 — книга: доход 6 400,00, расход-комиссия 10,00; расчёт после f9c5413c тоже — «Сходятся»", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7734.00" }]);
   const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }], "1000");
   await stand.call("books.post");
   const fee = (await stand.call("books.view", { book: "received", year: 2026, quarter: null })).entries.find((row: any) => row.document.startsWith("fee:"));
   assert.deepEqual([fee.title, fee.irpf.minor, fee.vat], ["Комиссия банка: DEAL/2026/1", "1000", null]);
-  const result = await stand.call("books.reconcile");
-  assert.deepEqual(result.differences.map((row: any) => [row.title, row.book, row.calc, row.explained]), [
-    ["доход (сбор года модели 130)", "6 400,00 €", "6 391,74 €", null], ["расходы и амортизация (сбор года модели 130)", "10,00 €", "0,00 €", null],
-    ["доход (модель 100)", "6 400,00 €", "6 391,74 €", null], ["расходы и амортизация (модель 100)", "10,00 €", "0,00 €", null]]);
+  assert.equal(totals(await stand.call("books.view", { book: "issued", year: 2026, quarter: null })).irpfMinor, "640000");
+  assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
 
 test("проверка 2 K2a, 2: покупка 940,60 + 197,53 при доле 86 % — запись: база 808,92, к вычету 169,88, расход 808,92; сверка зелёная", async t => {
@@ -282,17 +279,17 @@ test("проверка 2 K2a, 2: покупка 940,60 + 197,53 при доле 
   assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
 
-// DEFECT OF THE CALCULATION (review 2 of K2a, 3; fixed by another slice): when it is fixed in main, the calculation's figure
-// here becomes 250,00 and this test turns into a green reconciliation.
-test("проверка 2 K2a, 3, найдено: услуга из Ирландии 500,00 € при доле 50 % — книга: расход 250,00; расчёт: 500,00 (дефект расчёта, не исправлен)", async t => {
+// Was a defect of the calculation (review 2, 3: a reverse charge with a share took the whole 500,00 for a cost); fixed in
+// main f9c5413c — the books' figures unchanged, the reconciliation green.
+test("проверка 2 K2a, 3: услуга из Ирландии 500,00 € при доле 50 % — книга: расход 250,00; расчёт после f9c5413c тоже — «Сходятся»", async t => {
   const stand = await settlementStand(t, []);
   await stand.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "eu1", supplier: "SYNTHCLOUD LTD", category: "other", date: "2026-11-20",
     minor: "50000", currency: "EUR", basis: "Cloud (sintética)", vat: { baseMinor: "50000", rate: "0", vatMinor: "0", businessPercent: 50 } } });
   await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "eu1", regime: "eu_reverse", supplierName: "Synthcloud Ltd", country: "IE",
     vatNumber: "IE9999999W", reference: "SC-1" });
-  const result = await stand.call("books.reconcile");
-  assert.deepEqual([result.ok, result.differences.map((row: any) => [row.area, row.title, row.book, row.calc, row.explained])], [false, [
-    ["IRPF", "расходы и амортизация (сбор года модели 130)", "250,00 €", "500,00 €", null], ["IRPF", "расходы и амортизация (модель 100)", "250,00 €", "500,00 €", null]]]);
+  await stand.call("books.post");
+  assert.equal(totals(await stand.call("books.view", { book: "received", year: 2026, quarter: null })).irpfMinor, "25000");
+  assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
 
 const accrual = async (stand: Stand) => {
