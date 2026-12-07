@@ -67,6 +67,8 @@ test("PDF: раздел — отдельный блок после подпис�
   const own = lines.findIndex(line => line === "ДЛЯ ВАС, НЕ ЧАСТЬ ПРОТОКОЛА");
   assert.ok(signatures > 0 && own > signatures, `${signatures} ${own}`);
   assert.ok(lines[own + 1].startsWith("Как расторгнуть, продлить и изменить условия договора — оценка модели"), lines[own + 1]);
+  // The protocol's file carries no «не юридическое заключение» (review 1), the owner's block included.
+  assert.equal(/юридическ/iu.test(lines.join("\n")), false);
   for (const value of ["КАК РАСТОРГНУТЬ", "КАК ПРОДЛИТЬ", "КАК ИЗМЕНИТЬ УСЛОВИЯ", "Пункт 6.1 The Client may terminate this Agreement at any time"]) {
     assert.ok(lines.slice(own).some(line => line.includes(value)), value);
   }

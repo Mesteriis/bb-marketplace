@@ -41,7 +41,8 @@ function printable(text: string) {
  * the reviewer's verdicts: the owner's note beside the protocol, never a part of it. */
 export type LifecycleExport = { section: StoredLifecycle | null; verdicts: Readonly<Record<string, StoredVerdict>> };
 const ownTitle = "Для вас, не часть протокола";
-const ownNote = "Как расторгнуть, продлить и изменить условия договора — оценка модели, не юридическое заключение.";
+// The protocol is signed by the parties (review 1): no «не юридическое заключение» anywhere in its file.
+const ownNote = "Как расторгнуть, продлить и изменить условия договора — оценка модели, сверьте с договором.";
 
 /** One part as [what, content] rows, in the order of the tab's card. */
 function lifecycleRows(value: LifecycleExport) {
