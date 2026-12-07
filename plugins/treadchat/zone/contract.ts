@@ -80,6 +80,11 @@ export const rpcContract = defineRpcContract({
     input: z.object({ items: z.array(itemRefSchema).min(1).max(100) }),
     output: z.object({ views: z.array(storedViewSchema) }),
   },
+  /** A visual review's image, as a data URL; null when the variation has none. */
+  zone_image: {
+    input: itemRefSchema.extend({ index: z.number().int().min(0).max(5) }),
+    output: z.object({ dataUrl: z.string().nullable() }),
+  },
   /** Sends a visual review's pick and notes to the thread as one message. */
   zone_feedback: {
     input: itemRefSchema.extend({

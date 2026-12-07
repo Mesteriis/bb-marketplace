@@ -155,6 +155,21 @@ describe("zone RPC", () => {
   });
 });
 
+describe("review images", () => {
+  it("zone_image returns a stored variation as a data URL, or null for none", async () => {
+    const { ask, rpc } = await start();
+    const dir = await mkdtemp(join(tmpdir(), "zone-image-"));
+    const png = join(dir, "shot.png");
+    await writeFile(png, Buffer.from([1, 2, 3]));
+    const { data } = await ask({
+      op: "publish",
+      view: view([{ id: "pick", title: "Pick one", variations: [{ label: "Original", image: png }, { label: "New", image: png }] }]),
+    });
+    expect(await rpc("zone_image", { viewId: data.viewId, itemId: "pick", index: 1 })).toEqual({ dataUrl: "data:image/png;base64,AQID" });
+    expect(await rpc("zone_image", { viewId: data.viewId, itemId: "pick", index: 5 })).toEqual({ dataUrl: null });
+  });
+});
+
 describe("blocking questions", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());

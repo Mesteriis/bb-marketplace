@@ -57,6 +57,10 @@ export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
       for (const view of views) zone.changed(view);
       return { views };
     },
+    zone_image: ({ viewId, itemId, index }) => {
+      const image = store().image(viewId, itemId, index);
+      return { dataUrl: image === null ? null : `data:${image.mime};base64,${Buffer.from(image.data).toString("base64")}` };
+    },
     zone_feedback: ({ viewId, itemId, pick, notes, overall }) => zone.submitReview(viewId, itemId, { pick, notes, overall }),
   });
 }
