@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import type { rpcContract } from "./contract";
 import type { StoredView } from "./store";
 
+const NONE: StoredView[] = [];
+
 export function reportFailure(error: unknown): void {
   toast.error(error instanceof Error ? error.message : String(error));
 }
@@ -13,8 +15,10 @@ export function reportFailure(error: unknown): void {
 /** The thread's stored views (newest first, then those linked to it), refetched when the server says they changed. */
 export function useZoneViews(threadId: string | null): { views: StoredView[]; loaded: boolean; replace: (view: StoredView) => void } {
   const rpc = useRpc<typeof rpcContract>();
-  const [views, setViews] = useState<StoredView[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  // The views come with the thread they were read for: another thread's list is never this one's.
+  const [data, setData] = useState<{ threadId: string | null; views: StoredView[] }>({ threadId: null, views: [] });
+  const loaded = threadId !== null && data.threadId === threadId;
+  const views = loaded ? data.views : NONE;
   // Only the newest request may write: a slower, older response must not bring back old data.
   const latest = useRef(0);
   const refetch = useCallback(() => {
@@ -23,8 +27,7 @@ export function useZoneViews(threadId: string | null): { views: StoredView[]; lo
     rpc.call("zone_list", { threadId }).then(
       ({ views: all }) => {
         if (request !== latest.current) return;
-        setViews(all);
-        setLoaded(true);
+        setData({ threadId, views: all });
       },
       () => undefined,
     );
@@ -42,7 +45,7 @@ export function useZoneViews(threadId: string | null): { views: StoredView[]; lo
   const replace = useCallback((view: StoredView) => {
     // A list requested before this answer may predate it.
     latest.current++;
-    setViews((current) => current.map((candidate) => (candidate.id === view.id ? view : candidate)));
+    setData((current) => ({ ...current, views: current.views.map((candidate) => (candidate.id === view.id ? view : candidate)) }));
   }, []);
   return { views, loaded, replace };
 }

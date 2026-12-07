@@ -155,6 +155,24 @@ describe("zone RPC", () => {
   });
 });
 
+describe("zone_answered with items that vanished", () => {
+  it("answers the items that exist and skips a withdrawn item and a missing view", async () => {
+    const { ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question(), question({ id: "b", title: "B" })]) });
+    await rpc("zone_stage", { viewId: data.viewId, itemId: "do", draft: "Commit" });
+    await ask({ op: "withdraw", itemId: "b" });
+    const { views } = await rpc("zone_answered", {
+      items: [
+        { viewId: data.viewId, itemId: "b" },
+        { viewId: 9999, itemId: "x" },
+        { viewId: data.viewId, itemId: "do" },
+      ],
+    });
+    expect(views).toHaveLength(1);
+    expect(views[0].items.do.state).toBe("done");
+  });
+});
+
 describe("review images", () => {
   it("zone_image returns a stored variation as a data URL, or null for none", async () => {
     const { ask, rpc } = await start();

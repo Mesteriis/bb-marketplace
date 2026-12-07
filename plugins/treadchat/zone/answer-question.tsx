@@ -66,6 +66,8 @@ export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: Ans
   /** Writes the answer into the draft, or takes it out when it is empty or lacks a required field. */
   const settle = (next: FieldValues) => {
     setUnsettled(false);
+    // The server says this question no longer waits (withdrawn, dismissed, answered): nothing to stage.
+    if (state !== "open" && state !== "staged") return;
     if (!answers.composer) {
       setNoComposer(true);
       return;

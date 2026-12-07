@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
 import { sheetFor } from "../ui/answerSheet";
+import { AnswerQuestion } from "./answer-question";
 import { ZoneBanner } from "./banner";
 import { fakeComposer, storedView, type FakeComposer } from "./test-support";
 import type { ItemState, StoredView } from "./store";
@@ -249,5 +250,45 @@ describe("withdraw removes a staged answer", () => {
     await serverChanged();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss note" }));
     expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+  });
+});
+
+describe("switching threads", () => {
+  it("a thread whose list has not loaded is not cleaned against the old thread's views; then it reconciles normally", async () => {
+    await mount();
+    const other = `${threadId}_b`;
+    const otherComposer = fakeComposer(other);
+    // Thread B already holds a staged zone answer (a reload), and its list is slow.
+    const sheet = sheetFor(other);
+    sheet.stage({ block: "zone:7:pub", question: "pub", message: "zone:7", reply: null, fence: 0, position: 0, text: "Publish it\n- Steps: Commit", selection: "{}" });
+    let release: (value: unknown) => void = () => undefined;
+    const slow = new Promise((resolve) => (release = resolve));
+    const before = bb.call.getMockImplementation()!;
+    bb.call.mockImplementation((method: string, input: unknown) => (method === "zone_list" ? slow : before(method, input as never)));
+    bb.composers = [otherComposer.composer];
+    rendered.rerender(<ZoneBanner />);
+    await act(async () => undefined);
+    expect(otherComposer.text()).toBe("Publish it\n- Steps: Commit");
+    expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+    expect(sheet.entriesOf("zone:").length).toBe(1);
+    // The list arrives and B's item is gone: now it is withdrawn.
+    await act(async () => release({ views: [] }));
+    expect(sheet.entriesOf("zone:").length).toBe(0);
+    expect(screen.getByText("The agent withdrew this question")).toBeTruthy();
+  });
+});
+
+describe("an item withdrawn while its answer waits to settle", () => {
+  it("does not stage it when the owner leaves after the server says withdrawn", async () => {
+    json = { title: "T", sections: [{ items: [{ id: "note", title: "Say why", question: { fields: [{ id: "n", label: "Note", type: "text" }] } }] }] };
+    const stored = current();
+    const item = stored.view.sections[0].items[0];
+    const view = render(<AnswerQuestion threadId={threadId} stored={stored} item={item} state="open" />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "because" } });
+    view.rerender(<AnswerQuestion threadId={threadId} stored={stored} item={item} state="withdrawn" />);
+    view.unmount();
+    await act(async () => undefined);
+    expect(calls("zone_stage")).toEqual([]);
+    expect(sheetFor(threadId).entriesOf("zone:").length).toBe(0);
   });
 });

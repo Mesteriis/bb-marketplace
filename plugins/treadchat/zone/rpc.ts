@@ -46,8 +46,9 @@ export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
     zone_answered: ({ items }) => {
       const touched = new Map<number, StoredView>();
       for (const { viewId, itemId } of items) {
-        const stored = zone.requireView(viewId);
-        zone.findItem(stored, itemId);
+        // An item or view withdrawn or republished since the owner's draft was written is skipped; the rest are answered.
+        const stored = store().get(viewId);
+        if (stored === null || !stored.view.sections.some((section) => section.items.some((item) => item.id === itemId))) continue;
         // An item already answered, dismissed or withdrawn stays as it is.
         store().markAnswered(stored.threadId, viewId, itemId, zone.now());
         zone.waits.release(stored.threadId, viewId, itemId, "answered-in-zone");
