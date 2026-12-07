@@ -114,6 +114,10 @@ export const vatQuarterView = z.strictObject({
    *  hint (the books do not count an unconfirmed regime); `foreign_currency` — no amount in EUR; `apart` — counted for 349
    *  only or for an earlier filed 303. */
   calculationRows: z.strictObject({ key: z.string(), reason: z.enum(["hint", "foreign_currency", "apart"]) }).array().optional(),
+  /** Parts of a quarter reading the books that the calculation still counts on its own: `form349_placement` — 349 by its own
+   *  filings' placement; `monthly349` — the warning of a monthly 349; `held` — what provisional lists hold for this quarter.
+   *  (The plan of a filing lists the calculation's documents too.) */
+  calculationParts: z.enum(["form349_placement", "monthly349", "held"]).array().optional(),
 });
 export type VatQuarterView = z.output<typeof vatQuarterView>;
 

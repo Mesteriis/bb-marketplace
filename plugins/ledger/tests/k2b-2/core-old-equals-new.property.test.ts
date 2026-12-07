@@ -20,7 +20,7 @@ import { generator } from "../spain-tax/archive-profile.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const strip = (view: object) => {
-  const { source: _source, sourceReason: _reason, calculationRows: _rows, ...rest } = view as Record<string, unknown>;
+  const { source: _source, sourceReason: _reason, calculationRows: _rows, calculationParts: _parts, ...rest } = view as Record<string, unknown>;
   return rest;
 };
 const clients = [

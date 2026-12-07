@@ -1,4 +1,5 @@
 import type { AmendmentPreview, FiledInput, FilingPreview, InvoiceView, ReconcileView, SupplierView, VatQuarterView } from "../../core/spain-tax/contract.ts";
+import { vatSourceLine } from "../../core/spain-tax/source.ts";
 import type { InvoiceDecision } from "../../core/spain-tax/invoices.ts";
 import type { SupplierDecision } from "../../core/spain-tax/suppliers.ts";
 import { DataTable } from "../kit/data-table.tsx";
@@ -76,6 +77,7 @@ function QuarterBlock({ view }: { view: VatQuarterView }) {
       { id: "state", label: "Данные квартала", value: view.complete ? "полные" : "неполные", tone: view.complete ? "success" : "warning",
         note: view.dueOn ? `срок ${formatDay(view.dueOn)}` : undefined },
     ]} />
+    <p className="ledger-spain-tax-muted" data-source={view.source}>{vatSourceLine(view)}</p>
     {view.issues.length > 0 && <Notice tone="warning" label="Что мешает точной оценке">
       <ul className="ledger-spain-tax-list">{view.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
     </Notice>}

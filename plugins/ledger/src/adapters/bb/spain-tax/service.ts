@@ -319,8 +319,9 @@ export function createSpainTax(deps: SpainTaxDeps) {
   /** Where the quarter's amounts come from, said in the answer (K2b, stage 2). */
   function sourced(view: VatQuarterView & { filed303?: boolean }): VatQuarterView {
     const { filed303, ...rest } = view;
-    return filed303 ? { ...rest, source: "calculation", sourceReason: "filed", calculationRows: [] }
-      : { ...rest, source: rest.source ?? "calculation", sourceReason: rest.source === "books" ? null : "outside", calculationRows: rest.calculationRows ?? [] };
+    return filed303 ? { ...rest, source: "calculation", sourceReason: "filed", calculationRows: [], calculationParts: [] }
+      : { ...rest, source: rest.source ?? "calculation", sourceReason: rest.source === "books" ? null : "outside", calculationRows: rest.calculationRows ?? [],
+        calculationParts: rest.calculationParts ?? [] };
   }
   function quarterAsFiled(ctx: Context, year: number, quarter: number, withBooks: boolean): VatQuarterView & { filed303?: boolean } {
     const live = liveQuarterFrom(ctx, year, quarter, withBooks);
@@ -410,12 +411,16 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const accrual = incomeCriterionOf(db, year) === "accrual";
     const excess = clientExcess(db, lastDay(`${year}-${months[1]}`)).filter(row => row.domestic)
       .map(row => excessNote({ ...row, accrual }, quarterEndLabel(year, quarter)));
+    const held = heldInto(ctx, year, quarter);
     const problems = [...ctx.problems, ...excess, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
-      ...heldInto(ctx, year, quarter).map(group => group.text)];
+      ...held.map(group => group.text)];
     const monthly = monthly349(ctx, year, quarter);
     const counted = ctx.by349.size ? { ...view, form349: form349Of(rows349(ctx, view, year, quarter)) } : view;
     const withProblems = problems.length ? { ...counted, complete: false, issues: [...counted.issues, ...problems] } : counted;
-    return monthly ? { ...withProblems, issues: [...withProblems.issues, monthly] } : withProblems;
+    const withMonthly = monthly ? { ...withProblems, issues: [...withProblems.issues, monthly] } : withProblems;
+    // K2b, stage 2: what of a quarter reading the books the calculation still counts on its own (named, not switched).
+    const parts = books ? [...ctx.by349.size ? ["form349_placement" as const] : [], ...monthly ? ["monthly349" as const] : [], ...held.length ? ["held" as const] : []] : [];
+    return { ...withMonthly, calculationParts: parts };
   }
 
   /**
