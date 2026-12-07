@@ -128,10 +128,6 @@
       "source": "./plugins/firstmate-crew"
     },
     {
-      "name": "genui",
-      "source": "./plugins/genui"
-    },
-    {
       "name": "gh-copilot",
       "source": "./plugins/gh-copilot"
     },

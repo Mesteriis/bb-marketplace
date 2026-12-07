@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.1 — 2026-12-07
+
+GenUI is now Makosh TreadChat. GenUI теперь Makosh TreadChat.
+
+- `threadChanges` accepts the plugin caller `makosh-treadchat` instead of `genui`: GenUI was renamed and republished under that id, and its Changes view reads a thread's working tree through this RPC when Source Control is absent. The old id is denied. RPC `threadChanges` пускает только `makosh-treadchat`; старый id `genui` отклоняется.
+
 ## 0.31.0 — 2026-12-06
 
 Catalog: the account by the real origin. Каталог: аккаунт по настоящему origin.

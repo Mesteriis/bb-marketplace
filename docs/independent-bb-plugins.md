@@ -77,7 +77,7 @@ The monorepo shared dependencies needed by the Scott Sunarto packages are vendor
 | diff-review | git:https://github.com/gpambrozio/bb-plugins.git@semver:diff-review/:>=0.5.1 | BB managed catalog |
 | docker | path:/Users/owner/projects/Personal/bb-plugin-docker-local | ./plugins/docker |
 | dockside | git:https://github.com/MateoCerquetella/bb-plugins.git@semver:dockside/:^0.1.0 | BB managed catalog |
-| genui | path:/Users/owner/projects/Personal/bb-smsunarto-plugins/plugins/genui | ./plugins/genui |
+| makosh-treadchat (was genui) | path:/Users/owner/projects/Personal/bb-smsunarto-plugins/plugins/genui | ./plugins/treadchat |
 | gh-copilot | git:https://github.com/ai-ecoverse/bb-gh-copilot.git@semver:^1.0.0 | BB managed catalog |
 | gigaam | git:https://github.com/AiXenix/bb-plugin-gigaam.git@semver:^0.1.0 | BB managed catalog |
 | gitea | git:https://github.com/Nick-Motion/bb-plugin-gitea.git@semver:^1.0.2 | BB managed catalog |

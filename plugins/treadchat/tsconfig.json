@@ -7,17 +7,35 @@
     "jsx": "react-jsx",
     "lib": [
       "ES2022",
-      "DOM"
+      "DOM",
+      "DOM.Iterable"
     ],
     "types": [
       "node"
     ],
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": false
   },
   "include": [
     "server.ts",
+    "data-source.ts",
+    "fallback.ts",
     "app.tsx",
-    "src"
+    "instructions.ts",
+    "*.test.ts",
+    "vitest.config.ts",
+    "test-setup.ts",
+    "core",
+    "ui",
+    "components",
+    "lib",
+    "hooks",
+    "web",
+    "project"
   ]
 }

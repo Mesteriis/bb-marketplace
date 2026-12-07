@@ -225,13 +225,6 @@
    "own": false
   },
   {
-   "id": "genui",
-   "name": "Generative UI",
-   "description": "Lets agents answer with interactive UI rendered inline in chat.",
-   "author": "smsunarto",
-   "own": false
-  },
-  {
    "id": "gigaam",
    "name": "GigaAM Voice Input",
    "description": "Offline Russian voice input powered by GigaAM v3. Installs and runs the model on your own machine; CPU only, no API keys.",
@@ -320,6 +313,13 @@
    "name": "KodaForge",
    "description": "Edit, run and debug your project inside BB, with agent chat, threads and workflows open beside the code. A Monaco code editor with tabs, split editors, quick open (⌘P), find in files, and search and replace with a preview. Language servers (LSP) for Python and TypeScript give completion, go to definition, find references, rename and a Problems panel. Debug Python with breakpoints, pick the Python environment (venv, uv, Poetry, conda), run Makefile and npm tasks, and work in split terminals that survive restarts. Source control stages, diffs, commits, stashes, pulls and pushes with git. The Agent Network maps the agents and MCP servers working on your project, and in App mode the agents, tools, MCP servers, models and skills your code builds. Install the language servers (pyright or basedpyright, typescript-language-server) and debugpy yourself.",
    "author": "Kodaks94",
+   "own": false
+  },
+  {
+   "id": "makosh-treadchat",
+   "name": "Makosh TreadChat",
+   "description": "Lets agents answer with interactive UI rendered inline in chat.",
+   "author": "smsunarto",
    "own": false
   },
   {
