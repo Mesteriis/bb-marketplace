@@ -8,7 +8,8 @@
 // here throws to the caller.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type Database from "better-sqlite3";
-import { CACHE_MIGRATIONS, WebCache, type CacheEntry } from "./cache";
+import { WebCache, type CacheEntry } from "./cache";
+import { MIGRATIONS } from "../storage";
 import { findWikiPhoto, foundImageSchema, pickImage, searchUrl, wikiPhotoSchema, type FoundImage, type WikiPhoto } from "./commons";
 import { geocodeUrl, locatedSchema, pickLocation, type Located } from "./geocode";
 import { declaresImage, sniffImage } from "./image";
@@ -98,7 +99,7 @@ export function createWebLookups(bb: BbPluginApi): WebLookups {
   const cache = new WebCache(() => {
     const db = bb.storage.database();
     if (db !== migrated) {
-      bb.storage.migrate(db, [...CACHE_MIGRATIONS]);
+      bb.storage.migrate(db, [...MIGRATIONS]);
       migrated = db;
     }
     return db;

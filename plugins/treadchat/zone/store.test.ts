@@ -1,6 +1,9 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { MIGRATIONS, createStore, describeItems, openItems, type ItemState } from "./store.js";
+import { createHash } from "node:crypto";
+import { CACHE_MIGRATIONS } from "../web/cache";
+import { MIGRATIONS } from "../storage";
+import { createStore, describeItems, openItems, type ItemState } from "./store.js";
 import { parseView, type View } from "./schema.js";
 
 function store() {
@@ -118,10 +121,9 @@ describe("zone store answer states", () => {
     expect(reopened.stored!.items["q"]).toMatchObject({ state: "open", result: null });
   });
 
-  it("markAnswered and reopen leave an item that is not staged alone", () => {
+  it("reopen leaves an item that is not staged alone, markAnswered leaves a withdrawn one", () => {
     const s = store();
     const a = s.publish("t1", "a", view("A", ["q"]), null, NOW);
-    expect(s.markAnswered("t1", a.id, "q", NOW)).toMatchObject({ previous: "open", changed: false });
     expect(s.reopen("t1", a.id, "q", NOW)).toMatchObject({ previous: "open", changed: false });
     expect(s.get(a.id)!.items["q"]?.state ?? "open").toBe("open");
   });
@@ -154,10 +156,10 @@ describe("zone store answer states", () => {
     const a = s.publish("t1", "a", view("A", ["q1", "q2", "q3"]), null, NOW);
     s.stage("t1", a.id, "q1", result, NOW);
     s.setItem(a.id, "q2", { state: "done", result: null }, NOW);
-    const out = s.withdrawView("t1", "a", LATER);
+    const out = s.withdrawView("t1", "a");
     expect(out.stagedItemIds).toEqual(["q1"]);
     expect(s.forThread("t1")).toEqual([]);
-    expect(s.withdrawView("t1", "a", LATER).stagedItemIds).toEqual([]);
+    expect(s.withdrawView("t1", "a").stagedItemIds).toEqual([]);
   });
 
   it("republishing without a staged item reports it so the caller can drop the staged line", () => {
@@ -180,5 +182,86 @@ describe("zone store answer states", () => {
     const a = s.publish("t1", "a", withStatus, null, NOW);
     s.withdrawItem("t1", a.id, "q", NOW);
     expect(s.get(a.id)!.items["q"]!.state).toBe("withdrawn");
+  });
+});
+
+/** bb.storage.migrate as documented: index = id, hash recorded, a changed statement is rejected. */
+function migrate(db: Database.Database, statements: string[]) {
+  db.exec("CREATE TABLE IF NOT EXISTS _bb_migrations (id INTEGER PRIMARY KEY, hash TEXT NOT NULL)");
+  const hash = (statement: string) => createHash("sha256").update(statement).digest("hex");
+  statements.forEach((statement, id) => {
+    const seen = db.prepare("SELECT hash FROM _bb_migrations WHERE id = ?").get(id) as { hash: string } | undefined;
+    if (seen !== undefined) {
+      if (seen.hash !== hash(statement)) throw new Error(`migration ${id} changed`);
+      return;
+    }
+    db.transaction(() => {
+      db.exec(statement);
+      db.prepare("INSERT INTO _bb_migrations (id, hash) VALUES (?, ?)").run(id, hash(statement));
+    })();
+  });
+}
+
+describe("zone store shares the plugin database", () => {
+  it("applies on a database that only had the web cache migration", () => {
+    const db = new Database(":memory:");
+    migrate(db, [...CACHE_MIGRATIONS]);
+    db.prepare("INSERT INTO web_cache (key, body, meta, bytes, expires_at, used_at) VALUES ('k', x'01', '{}', 1, 9, 9)").run();
+    migrate(db, [...MIGRATIONS]);
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((row) => row.name);
+    expect(tables).toEqual(expect.arrayContaining(["web_cache", "views", "item_states", "images", "linked_hidden"]));
+    expect((db.prepare("SELECT key FROM web_cache").all() as Array<{ key: string }>)).toEqual([{ key: "k" }]);
+    const s = createStore(db);
+    expect(s.publish("t1", "a", view("A", ["x"]), null, NOW).key).toBe("a");
+  });
+
+  it("keeps the cache migrations first and unchanged", () => {
+    expect(MIGRATIONS.slice(0, CACHE_MIGRATIONS.length)).toEqual([...CACHE_MIGRATIONS]);
+  });
+});
+
+describe("zone store review fixes", () => {
+  it("markAnswered accepts an open item (a blocking question with nothing staged)", () => {
+    const db = new Database(":memory:");
+    for (const statement of MIGRATIONS) db.exec(statement);
+    const s = createStore(db);
+    const a = s.publish("t1", "a", view("A", ["q"]), null, NOW);
+    const out = s.markAnswered("t1", a.id, "q", LATER);
+    expect(out).toMatchObject({ previous: "open", changed: true });
+    expect(out.stored!.items["q"]!.state).toBe("done");
+    expect(db.prepare("SELECT answered_at FROM item_states WHERE item_id = 'q'").get()).toEqual({ answered_at: LATER });
+  });
+
+  it("setItem to done records answered_at", () => {
+    const db = new Database(":memory:");
+    for (const statement of MIGRATIONS) db.exec(statement);
+    const s = createStore(db);
+    const a = s.publish("t1", "a", view("A", ["q"]), null, NOW);
+    s.setItem(a.id, "q", { state: "done", result: null }, LATER);
+    expect(db.prepare("SELECT answered_at FROM item_states WHERE item_id = 'q'").get()).toEqual({ answered_at: LATER });
+  });
+
+  it("republishing a withdrawn id revives it as open", () => {
+    const s = store();
+    const a = s.publish("t1", "a", view("A", ["q1", "q2"]), null, NOW);
+    s.withdrawItem("t1", a.id, "q1", NOW);
+    s.setItem(a.id, "q2", { state: "done", result: null }, NOW);
+    const again = s.publish("t1", "a", view("A", ["q1", "q2"]), null, LATER);
+    expect(again.items["q1"]?.state ?? "open").toBe("open");
+    expect(again.items["q2"]!.state).toBe("done");
+    expect(openItems([again]).map((row) => row.item.id)).toEqual(["q1"]);
+  });
+
+  it("withdrawView deletes the view's state and image rows itself", () => {
+    const db = new Database(":memory:");
+    for (const statement of MIGRATIONS) db.exec(statement);
+    db.pragma("foreign_keys = OFF");
+    const s = createStore(db);
+    const a = s.publish("t1", "a", view("A", ["q"]), null, NOW);
+    s.stage("t1", a.id, "q", result, NOW);
+    s.putImages(a.id, [{ itemId: "q", index: 0, mime: "image/png", data: Buffer.from([1]) }]);
+    s.withdrawView("t1", "a");
+    expect(db.prepare("SELECT count(*) AS n FROM item_states").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM images").get()).toEqual({ n: 0 });
   });
 });

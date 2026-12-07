@@ -18,7 +18,8 @@ import type { Database } from "better-sqlite3";
 import type { Feedback } from "./review.js";
 import { dismissLabelOf, isQuiet, type Action, type Item, type View } from "./schema.js";
 
-export const MIGRATIONS = [
+/** The zone's statements. They run after the web cache's: see `../storage.ts`. */
+export const ZONE_MIGRATIONS = [
   `CREATE TABLE views (
      id           INTEGER PRIMARY KEY AUTOINCREMENT,
      thread_id    TEXT NOT NULL,
@@ -149,14 +150,14 @@ export interface Store {
   setItem(viewId: number, itemId: string, record: ItemRecord, now: string): StoredView | null;
   /** Open -> staged, with the staged answer as `result`. Applies to an open item only. */
   stage(threadId: string, viewId: number, itemId: string, result: ActionResult, now: string): Transition;
-  /** Staged -> done: the owner sent the message with the answers. */
+  /** Staged or open -> done: the owner sent the message with the answers, or answered a blocking question that stages nothing. */
   markAnswered(threadId: string, viewId: number, itemId: string, now: string): Transition;
   /** Staged -> open: the answer left the draft. */
   reopen(threadId: string, viewId: number, itemId: string, now: string): Transition;
   /** Open or staged -> withdrawn. An answered or dismissed item stays as history. */
   withdrawItem(threadId: string, viewId: number, itemId: string, now: string): Transition;
   /** Removes one view of a thread, naming the staged items it held. */
-  withdrawView(threadId: string, key: string, now: string): { removed: boolean; stagedItemIds: string[] };
+  withdrawView(threadId: string, key: string): { removed: boolean; stagedItemIds: string[] };
   setRelated(viewId: number, itemId: string, entryId: string, result: ActionResult, now: string): StoredView | null;
   setHidden(viewId: number, hidden: boolean, now: string): StoredView | null;
   /** Hides a view from above a thread that shows some of its items, leaving it in the thread that published it. */
@@ -312,7 +313,11 @@ export function createStore(db: Database): Store {
         .get(threadId, key) as ViewRow;
       // Only this view's rows: another view's states are under its own id.
       for (const state of db.prepare("SELECT item_id, state FROM item_states WHERE view_id = ?").all(row.id) as Array<{ item_id: string; state: ItemState }>) {
-        if (keep.has(state.item_id)) continue;
+        if (keep.has(state.item_id)) {
+          // The agent published it again, so it is waiting for the owner again.
+          if (state.state === "withdrawn") db.prepare("DELETE FROM item_states WHERE view_id = ? AND item_id = ?").run(row.id, state.item_id);
+          continue;
+        }
         if (state.state === "staged") removedStaged.push(state.item_id);
         db.prepare("DELETE FROM item_states WHERE view_id = ? AND item_id = ?").run(row.id, state.item_id);
       }
@@ -324,7 +329,7 @@ export function createStore(db: Database): Store {
     },
 
     stage: (threadId, viewId, itemId, result, now) => transition(threadId, viewId, itemId, ["open"], "staged", result, now),
-    markAnswered: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["staged"], "done", undefined, now),
+    markAnswered: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "done", undefined, now),
     reopen: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["staged"], "open", null, now),
     withdrawItem: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "withdrawn", null, now),
 
@@ -335,7 +340,13 @@ export function createStore(db: Database): Store {
         .filter(([, record]) => record.state === "staged")
         .map(([id]) => id)
         .sort();
-      db.prepare("DELETE FROM views WHERE id = ?").run(row.id);
+      // Rows are deleted here, not left to the foreign keys' cascade.
+      db.transaction(() => {
+        db.prepare("DELETE FROM item_states WHERE view_id = ?").run(row.id);
+        db.prepare("DELETE FROM images WHERE view_id = ?").run(row.id);
+        db.prepare("DELETE FROM linked_hidden WHERE view_id = ?").run(row.id);
+        db.prepare("DELETE FROM views WHERE id = ?").run(row.id);
+      })();
       return { removed: true, stagedItemIds };
     },
 
@@ -352,10 +363,10 @@ export function createStore(db: Database): Store {
     setItem(viewId, itemId, record, now) {
       if (get(viewId) === null) return null;
       db.prepare(
-        `INSERT INTO item_states (view_id, item_id, state, result, updated_at) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO item_states (view_id, item_id, state, result, updated_at, answered_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (view_id, item_id) DO UPDATE SET state = excluded.state,
-           result = excluded.result, updated_at = excluded.updated_at`,
-      ).run(viewId, itemId, record.state, record.result === null ? null : JSON.stringify(record.result), now);
+           result = excluded.result, updated_at = excluded.updated_at, answered_at = excluded.answered_at`,
+      ).run(viewId, itemId, record.state, record.result === null ? null : JSON.stringify(record.result), now, record.state === "done" ? now : null);
       return get(viewId);
     },
 
