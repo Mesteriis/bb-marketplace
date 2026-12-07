@@ -396,7 +396,10 @@ export function createIrpf(deps: IrpfDeps) {
     const overpaid = excessIncomeNotes(clientExcess(db, today, `${year}-01-01`), cash.today < yearEnd ? todayLabel : yearEndLabel(year),
       extras.incomeRecognition?.criteria.get(year) ?? null);
     // A client's retention is in the income, not yet in «Retenciones» (review of small slice 5, finding 2): said at the line.
-    const retention = retentionLineNote(db, year);
+    // Said only while the line is empty: once the owner has entered the retention there, neither the line nor the year's
+    // notes say it is missing (small slice 7, item 4).
+    const empty = view.lines.some(line => line.key === "withholding" && line.minor === "0" && line.note === null);
+    const retention = empty ? retentionLineNote(db, year) : null;
     const lines = retention ? view.lines.map(line => line.key === "withholding" && line.minor === "0" && line.note === null ? { ...line, note: retention } : line) : view.lines;
     return { ...view, source: own ? target.source : "calculation", sourceReason: own ? target.sourceReason : "outside", lines,
       notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...retention ? [retention] : [], ...otherwise, ...view.notes] };
