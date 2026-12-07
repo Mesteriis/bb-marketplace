@@ -58,7 +58,7 @@ test("K2b: старый расчёт = новый через ядро — дох
     const quotas = [1, 2, 3, 4].filter(q => q < current && next(2)).map(q => ({ q, minor: BigInt(1 + next(50_000)) }));
     for (const quota of quotas) lines.push({ ...head, book: "assets", document: `asset:m:2026Q${quota.q}`, operationOn: "2026-01-02", period: { year: 2026, quarter: quota.q },
       irpf: { minor: quota.minor.toString(), date: quarterEnd(quota.q) } });
-    const running = current <= 4 && next(2) ? [{ period: { year: 2026, quarter: current }, minor: String(1 + next(20_000)) }] : [];
+    const running = current <= 4 && next(2) ? [{ period: { year: 2026, quarter: current }, minor: String(1 + next(20_000)), asset: { id: "m", title: "Doc" } }] : [];
     const filed = new Set([1, 2, 3, 4].filter(q => q < current && next(3) === 0).map(q => `2026:${q}`));
     filedSeen += filed.size;
     const deductions: TaxDeductions = {
@@ -66,7 +66,7 @@ test("K2b: старый расчёт = новый через ядро — дох
       depreciationThrough(date) {
         const minor = quotas.filter(quota => quarterEnd(quota.q) <= date && date.startsWith("2026")).reduce((sum, quota) => sum + quota.minor, 0n)
           + (date >= today && date.startsWith("2026") ? running.reduce((sum, row) => sum + BigInt(row.minor), 0n) : 0n);
-        return { minor, rows: [] };
+        return { minor, rows: minor ? [{ id: "m", title: "Doc", minor }] : [] };
       },
     };
     const input = { today, operations, subscriptions: new Map(), archivePayments: [], archiveDeclarations: [], regime, deductions };

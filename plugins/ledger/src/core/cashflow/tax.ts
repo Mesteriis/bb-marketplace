@@ -248,7 +248,15 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   if (books) {
     for (const row of books.income) if (row.date >= from && row.date <= until) income.push({ ...row });
     // A bank fee is no deduction row of «IRPF» (the calculation took it from the receipt): a filed quarter never froze it.
-    for (const row of books.expenses) if (row.date >= from && row.date <= until && (row.reason === "bank_fee" || !books.frozen(row.date))) expenses.push({ ...row });
+    // A purchase whose IVA regime the owner did not confirm: 303 (not yet reading the books) deducts its IVA by the hint, so
+    // the IRPF cost stays the calculation's row — never the IVA in both.
+    const byId = new Map((model?.rows ?? []).map(row => [row.id, row]));
+    for (const row of books.expenses) {
+      if (row.date < from || row.date > until || (row.reason !== "bank_fee" && books.frozen(row.date))) continue;
+      const { unconfirmed, ...own } = row;
+      const calculated = unconfirmed ? byId.get(row.id.replace(/^purchase:/u, "")) : undefined;
+      expenses.push(calculated ? { ...calculated } : own);
+    }
   }
   const bankTaxes: CashOperation[] = [];
   let foreignIncome = 0;
@@ -441,8 +449,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
       unpaidMinor: unpaid === null ? null : unpaid.toString(), state };
   });
 
-  if (model && until >= from) {
-    for (const row of model.depreciationThrough(until).rows) {
+  if ((books || model) && until >= from) {
+    for (const row of books ? books.depreciationRows(until) : model!.depreciationThrough(until).rows) {
       expenses.push({ account: "", accountTitle: "Основные средства", id: row.id, date: until, description: `Амортизация: ${row.title}`,
         minor: row.minor.toString(), reason: "asset" });
     }

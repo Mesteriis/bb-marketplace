@@ -64,7 +64,8 @@ function withoutFees(answer: string) {
   const fees = target.sources.expenses.rows.filter((row: { reason: string }) => row.reason === "bank_fee");
   let sum = 0n;
   for (const fee of fees) {
-    const income = target.sources.income.rows.find((row: { id: string }) => row.id === fee.id);
+    // K2b: the rows name the books' documents — a fee `fee:<receipt>`, its receipt's income `income:<receipt>`.
+    const income = target.sources.income.rows.find((row: { id: string }) => row.id === fee.id.replace(/^fee:/u, "income:"));
     assert.ok(income, `доход поступления ${fee.id}`);
     income.minor = (BigInt(income.minor) - BigInt(fee.minor)).toString();
     sum += BigInt(fee.minor);
@@ -92,6 +93,19 @@ function annualWithoutFees(answer: string, cashflow: string) {
   return JSON.stringify(view);
 }
 
+/**
+ * K2b (owner's decision of 08.12.2026): by cash the target and model 100 read the record books — the answer names its source,
+ * and the source rows name the books' documents, not the bank operation. Only those two are left out of the comparison; every
+ * figure is compared as before.
+ */
+function withoutBooksSource(answer: string) {
+  const view = JSON.parse(answer);
+  const target = view.taxTarget ?? view;
+  delete target.source;
+  if (target.sources) target.sources = { income: { count: 0, rows: [] }, expenses: { count: 0, rows: [] }, payments: target.sources.payments };
+  return JSON.stringify(view);
+}
+
 for (const seed of Object.keys(expected)) {
   test(`расчётные RPC на случайном наборе ${seed} без ручных счетов — побайтно как в b38d3f11, кроме ожидаемых поступлений`, async t => {
     const { answers, bb, call } = await randomProfile(t, Number(seed));
@@ -111,8 +125,8 @@ for (const seed of Object.keys(expected)) {
     }
     for (const [call, answer] of Object.entries(expected[seed])) {
       if (call.startsWith("forecast.view")) assert.equal(withoutSecondQueue(withoutReceipts(actual[call])), withoutSecondQueue(withoutReceipts(answer)), call);
-      else if (call.startsWith("cashflow.view")) assert.equal(withoutSecondQueue(withoutFees(withoutReceivable(actual[call]))), withoutSecondQueue(answer), call);
-      else if (call.startsWith("irpf.annual")) assert.equal(withoutSecondQueue(annualWithoutFees(actual[call], actual["cashflow.view {}"])), withoutSecondQueue(answer), call);
+      else if (call.startsWith("cashflow.view")) assert.equal(withoutBooksSource(withoutSecondQueue(withoutFees(withoutReceivable(actual[call])))), withoutBooksSource(withoutSecondQueue(answer)), call);
+      else if (call.startsWith("irpf.annual")) assert.equal(withoutBooksSource(withoutSecondQueue(annualWithoutFees(actual[call], actual["cashflow.view {}"]))), withoutBooksSource(withoutSecondQueue(answer)), call);
       else assert.equal(withoutSecondQueue(actual[call]), withoutSecondQueue(answer), call);
     }
   });

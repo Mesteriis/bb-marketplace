@@ -198,18 +198,27 @@ export function readBookSources(db: ImportDatabase, context: BookContext, today:
   // derives them from its documents now («регистр = пересчёт из документов»), posted or not (K2b: an archive imported after
   // its receipts were reconciled is income before the next write posts the register).
   const payments = new Map<string, { key: string; invoice: string; date: string; netMinor: bigint; feeMinor: bigint; currency: string }>();
-  // An advance set off against an invoice pays it on the day of the set-off: the client's money becomes the invoice's
-  // payment then (K2b: before, the books never counted it).
-  const moves = movesOf(settlementDocuments(db).documents).moves.filter(move => (move.kind === "payment" || move.kind === "fee" || move.kind === "offset")
-    && move.invoiceId !== null)
-    .sort((a, b) => a.date.localeCompare(b.date));
+  // The client's money above the invoices (kind «advance», no invoice) with the fee it carried: income of the receipt's
+  // day by cash (K2b); a later set-off moves it within the register and is no second receipt.
+  const all = movesOf(settlementDocuments(db).documents).moves.sort((a, b) => a.date.localeCompare(b.date));
+  const allReversed = new Set(all.flatMap(move => move.reverses === null ? [] : [move.reverses]));
+  const advances = new Map<string, { key: string; clientId: string; date: string; minor: bigint; feeMinor: bigint; currency: string }>();
+  for (const move of all) {
+    if (move.invoiceId !== null || (move.kind !== "advance" && move.kind !== "fee") || move.reverses !== null || allReversed.has(move.id)) continue;
+    const key = `${move.document}|${move.contractId}|${move.currency}`;
+    const entry = advances.get(key) ?? { key, clientId: move.clientId, date: move.date, minor: 0n, feeMinor: 0n, currency: move.currency };
+    if (move.kind === "advance") entry.minor -= BigInt(move.minor);
+    else entry.feeMinor -= BigInt(move.minor);
+    advances.set(key, entry);
+  }
+  const moves = all.filter(move => (move.kind === "payment" || move.kind === "fee") && move.invoiceId !== null);
   const reversed = new Set(moves.flatMap(move => move.reverses === null ? [] : [move.reverses]));
   for (const move of moves) {
     if (move.reverses !== null || reversed.has(move.id)) continue;
     const key = `${move.document}|${move.invoiceId}`;
     const entry = payments.get(key) ?? { key, invoice: move.invoiceId!, date: move.date, netMinor: 0n, feeMinor: 0n, currency: move.currency };
     // A payment lowers what the client owes: its move is negative.
-    if (move.kind === "payment" || move.kind === "offset") entry.netMinor -= BigInt(move.minor);
+    if (move.kind === "payment") entry.netMinor -= BigInt(move.minor);
     else entry.feeMinor -= BigInt(move.minor);
     payments.set(key, entry);
   }
@@ -221,6 +230,8 @@ export function readBookSources(db: ImportDatabase, context: BookContext, today:
     today, activityFrom: context.activityFrom,
     sales, suplidos: own.suplidos, purchases, costs,
     payments: [...payments.values()].map(row => ({ ...row, netMinor: row.netMinor.toString(), feeMinor: row.feeMinor.toString() })),
+    advances: [...advances.values()].filter(row => row.minor !== 0n || row.feeMinor !== 0n)
+      .map(row => ({ ...row, minor: row.minor.toString(), feeMinor: row.feeMinor.toString() })),
     assets: storedAssets.map(asset => ({ id: asset.id, title: asset.title, inServiceOn: asset.inServiceOn, costMinor: asset.costMinor, isNew: asset.isNew,
       intangible: Boolean(asset.intangible), group: asset.group, ratePercent: assetGroups[asset.group].ratePercent, writeOff: asset.writeOff?.method ?? null,
       addedAt: asset.addedAt ?? null })),

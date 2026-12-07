@@ -19,7 +19,8 @@ async function stand(t: TestContext) {
   await call("irpf.saveSettings", { ...settings, filing: "joint", closed: true });
   return { call };
 }
-const figure = (view: Annual) => JSON.stringify({ ...view, notes: undefined });
+// K2b: an open year reads the books, a closed one keeps the calculation's figures — the source changes, the figures may not.
+const figure = (view: Annual) => JSON.stringify({ ...view, notes: undefined, source: undefined });
 const residence = { year: 2026, es: { status: "nonresident" }, ru: { status: "resident", daysInRussia: 200 }, source: "Синтетика",
   review: "needs_review", includeForeign: false, foreignCredit: null };
 /** Every write of «IRPF» (a version of the escaso valor threshold never starts in the past: refused for 2026 anyway), «Налоги Испании», the archive, the questionnaire and residence that reaches a year's model 100. */

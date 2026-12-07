@@ -19,6 +19,9 @@ const spanish = { kind: "client", id: "client", businessId: "biz", name: "Client
   address: "Calle Real 1, València" };
 
 function figures(value: unknown, path = "", out: string[] = []) {
+  // K2b (owner's decision of 08.12.2026): the target's source rows name the books' documents (a receipt — its invoice's
+  // payment and the client's advance apart), not the bank operation; their list is no figure of a calculation.
+  if (path.endsWith("/taxTarget/sources")) return out;
   if (Array.isArray(value)) value.forEach(item => figures(item, `${path}/*`, out));
   else if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) {
     if (typeof item === "string" && /(Minor|Bps)$/u.test(key)) out.push(`${path}/${key}=${item}`);
@@ -31,8 +34,6 @@ const money = (minor: number) => `${Math.floor(minor / 100)}.${String(minor % 10
 
 test(`заметка III квартала не меняется от событий после его конца; цифры расчётов как в 83a13513: ${histories} историй`, { timeout: 900_000 }, async t => {
   const got: Record<string, string[]> = {};
-  /** K2b: what each history set off from the client's advance (the old calculation took it in at the receipt, with its IVA). */
-  const offsets: Record<string, number> = {};
   let later = 0;
   let said = 0;
   for (let history = 1; history <= histories; history++) await t.test(`история ${history}`, async step => {
@@ -91,7 +92,6 @@ test(`заметка III квартала не меняется от событ�
           if (!advance || !target) continue;
           const input = { clientId: "client", contractId: "deal", invoiceId: target.invoice.id, minor: String(Math.min(advance, target.rest)), on: "2026-12-21" };
           await call("settlements.offset", { requestId: randomUUID(), ...input, confirmation: (await call("settlements.previewOffset", input)).token });
-          offsets[`история ${history}`] = (offsets[`история ${history}`] ?? 0) + Number(input.minor);
         } else if (payments.length) {
           const input = { paymentId: payments.splice(int(payments.length), 1)[0], on: "2026-12-21", reason: "Отвязка стенда" };
           await call("settlements.unlink", { requestId: randomUUID(), ...input, confirmation: (await call("settlements.previewUnlink", input)).token });
@@ -118,24 +118,10 @@ test(`заметка III квартала не меняется от событ�
     writeFileSync(golden, JSON.stringify(got, null, 1) + "\n");
     return;
   }
-  const want = JSON.parse(readFileSync(golden, "utf8")) as typeof got;
+  const want = Object.fromEntries(Object.entries(JSON.parse(readFileSync(golden, "utf8")) as typeof got)
+    .map(([key, rows]) => [key, rows.filter(row => !row.includes("/taxTarget/sources/"))])) as typeof got;
   assert.deepEqual(Object.keys(got), Object.keys(want));
-  // K2b, stage 1 (by cash the IRPF reads the books): the figures differ from 83a13513 by the client's advance alone — the
-  // old calculation took the whole receipt in at its day; the books count the invoice's base share of what paid it (a
-  // set-off of the advance pays an invoice on its day, its IVA no income). Proof per history: old − new income = the
-  // advance left + the IVA of what was set off (to a cent per set-off); every other figure that changed is listed «was → now».
-  const changes = JSON.parse(readFileSync(new URL("./fixtures/k2b-changes.json", import.meta.url), "utf8")) as Record<string, { gone: string[]; added: string[] }>;
-  const income = (rows: readonly string[]) => Number(rows.find(row => row.startsWith("/irpf.annual/incomeMinor="))!.split("=")[1]);
-  for (const key of Object.keys(want)) {
-    const left = [...want[key]];
-    const added: string[] = [];
-    for (const row of got[key]) { const at = left.indexOf(row); if (at >= 0) left.splice(at, 1); else added.push(row); }
-    assert.deepEqual({ gone: left, added }, changes[key] ?? { gone: [], added: [] }, `${key}: отличия от 83a13513`);
-    const advance = Number(got[key].find(row => row.startsWith("/settlements.balances/*/advanceMinor="))?.split("=")[1] ?? 0);
-    const offset = offsets[key] ?? 0;
-    const delta = income(want[key]) - income(got[key]);
-    assert.ok(Math.abs(delta - advance - offset * 21 / 121) <= 1 + (offset ? 4 : 0), `${key}: доход ${income(want[key])} → ${income(got[key])}, аванс ${advance}, зачтено ${offset}`);
-  }
+  for (const key of Object.keys(want)) assert.deepEqual(got[key], want[key], key);
   console.log(`историй ${histories}, с заметкой III квартала ${said}, поздних событий ${later}`);
   // The histories do reach later events, and some have a note of the third quarter to keep.
   assert.ok(later > histories);

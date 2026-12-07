@@ -102,6 +102,22 @@ export function buildBooks(sources: BookSources) {
       irpf: { minor: row.incomeMinor, date: payment.date,
         ...row.withheldMinor !== "0" ? { withheldMinor: row.withheldMinor, ...invoice.retentionRate ? { retentionRate: invoice.retentionRate } : {} } : {} } });
   }
+  // The client's advance (money above the invoices) by cash: income of the receipt's day, whole — the calculation's
+  // behaviour, the accountant's question (spec «Аванс клиента: норма»); a fee it carried is a cost of that day.
+  const clients = new Map(sources.sales.flatMap(sale => sale.client ? [[sale.client.id, sale.client] as const] : []));
+  for (const advance of sources.advances) {
+    if (criterion(advance.date) !== "cash") continue;
+    const client = clients.get(advance.clientId) ?? null;
+    const head = { book: "issued" as const, document: `advance:${advance.key}`, number: null, title: `Аванс клиента · ${client?.name ?? advance.clientId}`,
+      counterparty: client ? { name: client.name, taxId: client.taxId } : null, operationOn: advance.date, period: periodOfDay(advance.date), vat: null };
+    if (advance.currency !== "EUR") {
+      lines.push({ ...head, currency: advance.currency, irpf: null, outside: "no_rate", foreign: { currency: advance.currency, minor: advance.minor } });
+      continue;
+    }
+    if (advance.minor !== "0") lines.push({ ...head, currency: "EUR", amountMinor: advance.minor, irpf: { minor: advance.minor, date: advance.date } });
+    if (advance.feeMinor !== "0") lines.push({ book: "received", document: `fee:advance:${advance.key}`, number: null, title: `Комиссия банка: аванс клиента`,
+      counterparty: null, operationOn: advance.date, period: periodOfDay(advance.date), currency: "EUR", vat: null, irpf: { minor: advance.feeMinor, date: advance.date } });
+  }
   for (const suplido of sources.suplidos) {
     lines.push({ book: "provisions", document: `suplido:${suplido.key}`, number: suplido.number, title: suplido.description,
       counterparty: suplido.client ? { name: suplido.client.name, taxId: suplido.client.taxId } : null, operationOn: suplido.date, period: periodOfDay(suplido.date),

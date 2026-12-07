@@ -19,19 +19,22 @@ test("K2b: по кассе модель 100 и цель 130 — из книг (s
   assert.deepEqual([accrual.source, accrual.incomeMinor], ["calculation", "640000"]);
 });
 
-// Was: the calculation took the client's advance for income (books' specification, §5, «не закрыты»: defect 1).
-test("K2b, изменение поведения: оплата 7 744,00, затем исправление счёта −45,32 — было: доход 6 409,52 (переплата 54,84 как доход); стало: 6 354,68 — база счёта после исправления; 54,84 — деньги клиента (аванс), не доход деятельности (ст. 28.1 LIRPF → ст. 10.3 LIS: доход — по базе счёта)", async t => {
+// The client's advance by cash (spec, «Аванс клиента: норма»): a cobro is income of its day (art. 7.2 RIRPF); whether the
+// excess is an advance for future work or an overpayment to refund, and whether its IVA is income, is the accountant's
+// question — the calculation's behaviour stays: the whole advance is income on the receipt's day, and the books count it so.
+test("K2b: оплата 7 744,00, затем исправление счёта −45,32 — переплата 54,84 (аванс) — доход дня поступления, как прежде: 6 354,68 + 54,84 = 6 409,52; переходная сверка пуста", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }]);
   const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
   await rectify(stand, invoice.id, "2026-12-21", "-4532");
   const annual = await stand.call("irpf.annual", { year: 2026 });
-  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "635468"]);
-  assert.equal((await stand.call("cashflow.view")).taxTarget.incomeMinor, "635468");
-  // The transition: the books against the calculation's former selection — exactly the advance, said, not hidden.
+  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "640952"]);
+  assert.equal((await stand.call("cashflow.view")).taxTarget.incomeMinor, "640952");
+  await stand.call("books.post");
+  const advance = (await stand.call("books.view", { book: "issued", year: 2026, quarter: null })).entries.filter((row: any) => row.document.startsWith("advance:"));
+  assert.deepEqual(advance.map((row: any) => [row.operationOn, row.irpf.minor]), [["2026-12-10", "5484"]]);
   const reconcile = await stand.call("books.reconcile");
-  assert.deepEqual([reconcile.ok, reconcile.differences, reconcile.transition.map((row: any) => [row.period, row.title, row.book, row.calc])], [true, [], [
-    ["2026", "доход (прежний расчёт 130)", "6 354,68 €", "6 409,52 €"]]]);
+  assert.deepEqual([reconcile.ok, reconcile.differences, reconcile.transition], [true, [], []]);
 });
 
 test("K2b: поданный 130 IV не меняется — покупка, внесённая после подачи, в расходы IV не входит (как было), видна после подачи", async t => {
@@ -93,7 +96,7 @@ test("K2b: сверка по кассе «Сходятся» по построе
   assert.deepEqual(reconcile.check.pending, check.pending);
 });
 
-test("K2b: счёт MacTower 1 000,00 + IVA 210,00, оплаченный прежней сверкой (ledger_bank_payments), пока регистр не проведён — книга и цель 130 его видят: доход 1 000,00", async t => {
+test("K2b: счёт MacTower 1 000,00, оплаченный 1 210,00 прежней сверкой (ledger_bank_payments), пока регистр не проведён — книга и цель 130 его видят: 1 000,00 по счёту + аванс 210,00", async t => {
   const stand = await settlementStand(t, []);
   await stand.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, importedArchive: "arch" });
   const db = stand.bb.storage.database() as unknown as { prepare(sql: string): { run(...args: unknown[]): unknown } };
@@ -101,10 +104,11 @@ test("K2b: счёт MacTower 1 000,00 + IVA 210,00, оплаченный пре�
   db.prepare(`INSERT INTO ledger_bank_operations (account, id, date, minor, currency, description) VALUES (?, 'in1', '2026-12-01', '121000', 'EUR', 'Transferencia')`).run(stand.account);
   db.prepare("INSERT INTO ledger_bank_payments VALUES (?, 'in1', 'arch', 2026, 1, '121000', '0', 'x', '{}')").run(stand.account);
   const annual = await stand.call("irpf.annual", { year: 2026 });
-  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "100000"]);
+  // 1 000,00 pays the invoice (the register's debt), 210,00 above it is the client's advance — income of the day, as before.
+  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "121000"]);
 });
 
-test("K2b: переплата 1 210,00 по счёту 1 000,00 + 210,00 оставила аванс; новый счёт 500,00 + 105,00 погашен зачётом аванса 605,00 — его доход 500,00 в году зачёта (книга и цель 130: 1 000,00 + 500,00)", async t => {
+test("K2b: поступление 2 420,00 на счёт 1 000,00 + 210,00 — аванс 1 210,00 — доход дня поступления (1 000,00 + 1 210,00); зачёт аванса 605,00 в новый счёт 500,00 + 105,00 — не второй доход: 2 210,00", async t => {
   const { randomUUID } = await import("node:crypto");
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-11-10", amount: "2420.00" }], "2026-11-05T10:00:00Z");
   await stand.call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999",
@@ -117,7 +121,7 @@ test("K2b: переплата 1 210,00 по счёту 1 000,00 + 210,00 ост�
   const input = { clientId: "client", contractId: "deal", invoiceId: second.id, minor: "60500", on: "2026-12-01" };
   await stand.call("settlements.offset", { requestId: randomUUID(), ...input, confirmation: (await stand.call("settlements.previewOffset", input)).token });
   const annual = await stand.call("irpf.annual", { year: 2026 });
-  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "150000"]);
+  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "221000"]);
   const reconcile = await stand.call("books.reconcile");
   assert.deepEqual([reconcile.ok, reconcile.differences], [true, []]);
 });

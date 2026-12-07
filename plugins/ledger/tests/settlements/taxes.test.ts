@@ -6,15 +6,16 @@ import { filingDay, recordFiling } from "./filing.ts";
 import { legacyArchive, seedInvoices } from "./legacy-seed.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 
-function incomeRows(view: unknown): { id: string; date: string; minor: string }[] {
-  const found: { id: string; date: string; minor: string }[][] = [];
+function incomeRows(view: unknown): { description: string; date: string; minor: string }[] {
+  const found: { description: string; date: string; minor: string }[][] = [];
   (function walk(value: unknown) {
     if (!value || typeof value !== "object") return;
     const record = value as Record<string, any>;
     if (record.sources?.income?.rows) found.push(record.sources.income.rows);
     for (const child of Object.values(record)) walk(child);
   })(view);
-  return found.flat().map(({ id, date, minor }) => ({ id, date, minor }));
+  // K2b: a source row names the books' document — its counterparty and invoice number, its day (owner's decision 08.12.2026).
+  return found.flat().map(({ description, date, minor }) => ({ description, date, minor }));
 }
 
 test("ручной счёт ЕС B2B от 30.09 — в 303 (casilla 59) и 349 (ключ S) III квартала; его оплата 10.11 — доход 130 IV квартала", async t => {
@@ -27,7 +28,7 @@ test("ручной счёт ЕС B2B от 30.09 — в 303 (casilla 59) и 349 (
   assert.deepEqual(third.form349.rows, [{ key: "S", country: "DE", vatNumber: "DE999999999", name: "Синтетический клиент", baseMinor: "100000" }]);
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(fourth.rows.filter((row: any) => row.kind === "sale"), []);
-  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", date: "2026-11-10", minor: "100000" }]);
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ description: "Cobro · Синтетический клиент · счёт № DEAL/2026/1", date: "2026-11-10", minor: "100000" }]);
 });
 
 /** Voids on `on`, the stand's clock moved to that day: a void is dated today or later. */
@@ -258,7 +259,7 @@ test("аудит K1-6: счёт 100 € с IVA 21 € и 100 € без IVA; с�
   await travel("2026-12-21");
   await pay("r1", [{ invoiceId: invoice.id, minor: "10000" }]);
   assert.equal((await call("invoices.get", { id: invoice.id })).restMinor, "0");
-  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", date: "2026-12-15", minor: "10000" }]);
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ description: "Cobro · Синтетический клиент · счёт № DEAL/2026/1", date: "2026-12-15", minor: "10000" }]);
 });
 
 test("аудит K1-8: строки с IVA 10 % и 4 % по 100 € — 303 разносит базы и квоты по ячейкам ставок: 04–06 и 01–03, ячейки 21 % пусты", async t => {

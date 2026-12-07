@@ -18,6 +18,9 @@ const tax = (id: string, date: string, amount: string) => `${id},${date},-${amou
 
 /** Every number of a view with its path: figures only, never texts. */
 function figures(value: unknown, path = "", out: Record<string, string | number> = {}) {
+  // K2b (owner's decision of 08.12.2026): the target's source rows name the books' documents (a receipt — its invoice's
+  // payment and the client's advance apart), not the bank operation; their list is no figure of a calculation.
+  if (path.endsWith("/taxTarget/sources")) return out;
   if (Array.isArray(value)) value.forEach((item, i) => figures(item, `${path}/${i}`, out));
   else if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) {
     if (typeof item === "string" && /(Minor|Bps)$/u.test(key)) out[`${path}/${key}`] = item;
@@ -100,19 +103,9 @@ test("решение 06.12.2026: цифры всех испанских расч
     writeFileSync(golden, JSON.stringify(got, null, 1) + "\n");
     return;
   }
-  const want = JSON.parse(readFileSync(golden, "utf8")) as typeof got;
-  // K2b, stage 1 (by cash the IRPF reads the books): every figure as in 914ec73d except the list below, each «was → now».
-  // Its one cause: the four MacTower receipts of 1 210,00 against invoices of 1 000,00 the register holds as their debt —
-  // 210,00 each is the client's advance (books' specification, §5, defect 1), no income; the rest follows from the income.
-  const diff: Record<string, Record<string, [unknown, unknown]>> = {};
-  for (const key of Object.keys(want)) for (const path of new Set([...Object.keys(want[key]), ...Object.keys(got[key])])) {
-    if (want[key][path] !== got[key][path]) (diff[key] ??= {})[path] = [want[key][path] ?? null, got[key][path] ?? null];
-  }
-  const changes = JSON.parse(readFileSync(new URL("./fixtures/k2b-changes.json", import.meta.url), "utf8"));
-  for (const key of Object.keys(want)) {
-    assert.deepEqual(diff[key]?.["/irpf.annual 2026/incomeMinor"], ["484000", "400000"], `${key}: доход 4 840,00 → 4 000,00 (аванс 4 × 210,00)`);
-    assert.deepEqual(diff[key], changes[key], key);
-  }
+  const want = Object.fromEntries(Object.entries(JSON.parse(readFileSync(golden, "utf8")) as typeof got)
+    .map(([key, rows]) => [key, Object.fromEntries(Object.entries(rows).filter(([path]) => !path.includes("/taxTarget/sources/")))])) as typeof got;
+  for (const key of Object.keys(want)) assert.deepEqual(got[key], want[key], key);
   // The stand does count something: the switch changes the main result of 2026 (both versions).
   const result = (key: string) => got[key]["/irpf.annual 2026/resultMinor"];
   assert.notEqual(result("2026-12-06T10:00:00Z включён"), result("2026-12-06T10:00:00Z выключен"));

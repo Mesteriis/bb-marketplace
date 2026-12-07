@@ -78,19 +78,17 @@ test("K2a, проверка 1, A: удержание 15 % — счёт 1 000,00 
   assert.deepEqual(await stand.call("books.reconcile"), clean);
 });
 
-// Was the calculation's defect 1 (review 1, C): it took the client's advance for income. K2b: by cash the calculation reads
-// the books — the reconciliation agrees, and the transition names the former figure.
-test("K2a, проверка 1, C → K2b: оплата 7 744,00 с переплатой после исправления −45,32 — книга: доход 6 354,68 (переплата 54,84 — деньги клиента); расчёт читает книгу — «Сходятся»; прежняя выборка 6 409,52 — в переходной сверке", async t => {
+// Review 1, C → K2b: the client's advance (the correction after the payment left 54,84 above the invoice) is by cash income
+// of the receipt's day, whole — the calculation's behaviour, the accountant's question (spec, «Аванс клиента: норма»).
+test("K2a, проверка 1, C → K2b: оплата 7 744,00, исправление −45,32 после оплаты — книга: доход 6 354,68 по счёту + аванс 54,84 в день поступления = 6 409,52; «Сходятся», переходная сверка пуста", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }]);
   const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
   await rectify(stand, invoice.id, "2026-12-21", "-4532");
   await stand.call("books.post");
-  assert.equal(totals(await stand.call("books.view", { book: "issued", year: 2026, quarter: null })).irpfMinor, "635468");
+  assert.equal(totals(await stand.call("books.view", { book: "issued", year: 2026, quarter: null })).irpfMinor, "640952");
   const result = await stand.call("books.reconcile");
-  assert.deepEqual([result.ok, result.differences, result.transition], [true, [], [
-    { area: "IRPF", period: "2026", document: null, title: "доход (прежний расчёт 130)", book: "6 354,68 €", calc: "6 409,52 €", explained: null },
-  ]]);
+  assert.deepEqual([result.ok, result.differences, result.transition], [true, [], []]);
 });
 
 test("K2a, проверка 1, 2: расход 5 000,00 RUB без курса — «вне книги» в рублях со своим знаком, расхождения нет", async t => {

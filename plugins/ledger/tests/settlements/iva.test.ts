@@ -16,15 +16,16 @@ async function spanishStand(t: TestContext, receipts: { id: string; date: string
   return stand;
 }
 
-function incomeRows(view: unknown): { id: string; minor: string }[] {
-  const found: { id: string; minor: string }[][] = [];
+function incomeRows(view: unknown): { description: string; date: string; minor: string }[] {
+  const found: { description: string; date: string; minor: string }[][] = [];
   (function walk(value: unknown) {
     if (!value || typeof value !== "object") return;
     const record = value as Record<string, any>;
     if (record.sources?.income?.rows) found.push(record.sources.income.rows);
     for (const child of Object.values(record)) walk(child);
   })(view);
-  return found.flat().map(({ id, minor }) => ({ id, minor }));
+  // K2b: a source row names the books' document — its counterparty and invoice number, its day (owner's decision 08.12.2026).
+  return found.flat().map(({ description, date, minor }) => ({ description, date, minor }));
 }
 
 test("счёт с IVA 21 %: строка — база 1 000,00, ставка и IVA 210,00; итог и долг 1 210,00; оплата 1 210,00 закрывает без аванса; 303 — база и квота; доход 130 — 1 000,00", async t => {
@@ -38,7 +39,7 @@ test("счёт с IVA 21 %: строка — база 1 000,00, ставка и 
   const quarter = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(quarter.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.treatment, row.baseMinor, row.outputMinor, row.boxes]),
     [["domestic", "100000", "21000", ["07", "09"]]]);
-  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "100000" }]);
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ description: "Cobro · Cliente sintético · счёт № DEAL/2026/1", date: "2026-12-10", minor: "100000" }]);
 });
 
 test("частичные оплаты 605,00 + 605,00 счёта 1 210,00 — доход по 500,00; ставка 10 % — IVA 10 %; ставка фиксируется при выпуске", async t => {
@@ -48,7 +49,8 @@ test("частичные оплаты 605,00 + 605,00 счёта 1 210,00 — д
   assert.deepEqual([invoice.totalMinor, invoice.lines[0].rate], ["121000", "21"]);
   await pay("r1", [{ invoiceId: invoice.id, minor: "60500" }]);
   await pay("r2", [{ invoiceId: invoice.id, minor: "60500" }]);
-  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "50000" }, { id: "r2", minor: "50000" }]);
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ description: "Cobro · Cliente sintético · счёт № DEAL/2026/1", date: "2026-12-10", minor: "50000" },
+    { description: "Cobro · Cliente sintético · счёт № DEAL/2026/1", date: "2026-12-12", minor: "50000" }]);
   const reduced = await issue("2026-12-05", [{ description: "Книги", minor: "10000", vat: "domestic", rate: "10" } as never]);
   assert.deepEqual([reduced.totalMinor, reduced.lines[0].vatMinor], ["11000", "1000"]);
   // The client's type changes later: the issued invoices keep their IVA.
@@ -110,7 +112,8 @@ test("аванс клиента с испанским IVA: переплата 29
   await pay("r1", [{ invoiceId: invoice.id, minor: "121000" }]);
   assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "-29000", advanceMinor: "29000" }]);
   // One receipt: 1 000,00 of the invoice's base plus the whole advance 290,00 (its IVA included) — no refund document in K1.
-  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ id: "r1", minor: "129000" }]);
+  assert.deepEqual(incomeRows(await call("cashflow.view")), [{ description: "Cobro · Cliente sintético · счёт № DEAL/2026/1", date: "2026-12-10", minor: "100000" },
+    { description: "Аванс клиента · Cliente sintético", date: "2026-12-10", minor: "29000" }]);
   const check = await call("settlements.check");
   // Small slice 4: said as the client's money beyond the contract's invoices.
   assert.deepEqual([check.ok, check.clientExcess], [true, [{ contractId: "deal", currency: "EUR", minor: "29000", domestic: true }]]);
@@ -156,7 +159,7 @@ test("налоговый аудит 24: удержание IRPF 15 % по дог
   await pay("r1", [{ invoiceId: invoice.id, minor: "106000" }]);
   assert.deepEqual((await call("settlements.balances")).map((row: any) => row.minor), ["0"]);
   const cash = await call("cashflow.view");
-  assert.deepEqual(incomeRows(cash), [{ id: "r1", minor: "100000" }]);
+  assert.deepEqual(incomeRows(cash), [{ description: "Cobro · Cliente sintético · счёт № DEAL/2026/1", date: "2026-12-10", minor: "100000" }]);
   // Review of the K1 audit, 5: the retention is not in the estimate yet — said beside it, the estimate unchanged.
   assert.deepEqual(cash.taxTarget.notes.filter((note: string) => note.startsWith("Не учтено: удержания")),
     ["Не учтено: удержания IRPF клиентами 150,00\u00a0€ за 2026 — это уже уплаченный налог, а оценка 130 и 100 его пока не вычитает."]);
