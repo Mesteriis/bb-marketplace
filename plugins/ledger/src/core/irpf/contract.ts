@@ -116,6 +116,9 @@ export const annualView = z.strictObject({
   /** `non_resident` — the year's residence is not Spain; `unsupported` — no scales for the year. */
   status: z.enum(["estimated", "non_resident", "unsupported"]),
   residence: z.strictObject({ country: z.enum(["ES", "RU"]), source: z.string(), includeForeign: z.boolean(), stored: z.boolean() }),
+  /** K2b: where income and costs come from — the record books (by cash, an open year) or the calculation's own selection
+   * (devengo, a closed year: its figures as fixed). */
+  source: z.enum(["books", "calculation"]),
   // Signed (small slice 6): by devengo a year may hold only a negative correction — rendimiento negativo, shown as it is.
   incomeMinor: signedMinor, expensesMinor: signedMinor,
   netPreviousMinor: signedMinor, allowanceMinor: unsignedMinor, netMinor: signedMinor, baseMinor: unsignedMinor, minimumMinor: unsignedMinor,

@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { ACCRUAL_INCOME_HIDDEN, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { ACCRUAL_INCOME_HIDDEN, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type Difference, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -26,6 +26,8 @@ export type BooksDeps = {
   quarter(year: number, quarter: number): Promise<VatQuarterView>;
   /** The year's IRPF collection the target of model 130 counts (income, costs with depreciation), to today. */
   yearTotals(year: number): Promise<YearFigures>;
+  /** K2b, the transition: the year's IRPF as the calculation's own selection counted it before it read the books. */
+  formerYearTotals?(year: number): Promise<YearFigures>;
   /** Model 100 of the year as «IRPF» shows it; `comparable` — it counts this year (in January it may still count the last
    *  one); `closedOn` — closed, the figures are those it was closed with. */
   annual(year: number): Promise<YearFigures & { comparable: boolean; closedOn: string | null }>;
@@ -163,10 +165,17 @@ export function createBooks(deps: BooksDeps) {
         differences.push(...result.differences);
         accrualYears.push(...result.accrualYears);
       }
+      // K2b: the calculation reads the books by cash, so above they agree by construction; the transition compares the books
+      // with the calculation's former selection — «старый = новый», every difference named.
+      const transition: Difference[] = [];
+      if (deps.formerYearTotals) {
+        const former = await Promise.all(collected.map(async row => ({ ...row, calc: await deps.formerYearTotals!(row.year) })));
+        transition.push(...reconcileIrpfYears(former, "прежний расчёт 130", criteria).differences.filter(row => row.explained === null));
+      }
       const outside = lines.filter(line => line.outside && line.foreign).map(line => ({ document: line.document, title: line.title, period: line.period,
         currency: line.foreign!.currency, minor: line.foreign!.minor }));
       const verdict = booksVerdict({ guardOk: guard.ok, differences, accrualYears });
-      return { ok: verdict.ok, check: guard, differences, outside, accrual: verdict.accrual };
+      return { ok: verdict.ok, check: guard, differences, outside, accrual: verdict.accrual, transition };
     },
     async export(input: { year: number; book: Exclude<BookKind, "provisions"> | "provisions" }) {
       const taxpayer = deps.taxpayer();

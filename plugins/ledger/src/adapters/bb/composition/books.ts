@@ -26,18 +26,21 @@ export function autonomoTaxpayer(db: ImportDatabase): Taxpayer | null {
 
 export function openBooksRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & { spainTax: SpainTax; irpf: Irpf; actor: Actor },
   resolveActor: () => Actor) {
+  /** The target's own collection of the year, to today or the year's end; `withBooks: false` — as before K2b. */
+  async function totalsOf(year: number, withBooks: boolean) {
+    const read = await cashflowInput({ ...deps, compensations: () => [] });
+    const cash = { ...read, today: read.today < `${year}-12-31` ? read.today : `${year}-12-31` };
+    const { books, ...former } = await deps.irpf.targetExtras(cash);
+    return yearTotals({ today: cash.today, operations: cash.operations,
+      subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])), archivePayments: cash.archivePayments,
+      archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...former, ...withBooks ? { books } : {} }, year);
+  }
   const books = createBooks({ db: deps.db, today: deps.today,
     context: () => deps.spainTax.bookContext(),
     quarter: (year, quarter) => deps.spainTax.quarter(year, quarter),
-    async yearTotals(year) {
-      // Counted afresh for the comparison: the target's own collection of the year, to today or the year's end.
-      const read = await cashflowInput({ ...deps, compensations: () => [] });
-      const cash = { ...read, today: read.today < `${year}-12-31` ? read.today : `${year}-12-31` };
-      const extras = await deps.irpf.targetExtras(cash);
-      return yearTotals({ today: cash.today, operations: cash.operations,
-        subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])), archivePayments: cash.archivePayments,
-        archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras }, year);
-    },
+    yearTotals: year => totalsOf(year, true),
+    // K2b, the transition: the calculation's former selection (without the books), compared with the books apart.
+    formerYearTotals: year => totalsOf(year, false),
     async annual(year) {
       const view = await deps.irpf.annual(deps.actor, year);
       const today = deps.today();

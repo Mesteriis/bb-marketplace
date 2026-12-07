@@ -31,6 +31,9 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { closedYearRules, type ClosedYear, type ClosedYears } from "./closed-years.ts";
 import { taxJournalDetail } from "../registry/journal-privacy.ts";
 import { openFiledPeriods } from "../spain-tax/filed-periods.ts";
+import { buildBooks } from "../../../core/books/build.ts";
+import { booksIrpf, type BooksIrpf } from "../../../core/books/irpf.ts";
+import { readBookSources } from "../books/sources.ts";
 import { applyFiledDeductions } from "../../../core/irpf/filed-period.ts";
 import { filingFor, type FamilyStatus, type FamilyStatusReader, type FilingKind } from "../../../core/irpf/family.ts";
 
@@ -50,7 +53,7 @@ export type IrpfDeps = {
   db: ImportDatabase; store: IrpfStore; today(): string; newId(): string;
   /** Tax residence lives with «Налоги Испании» (slice A laid the table). */
   residence: SpainTaxStore["residence"];
-  spainTax: Pick<SpainTax, "purchases">;
+  spainTax: Pick<SpainTax, "purchases" | "bookContext">;
   /** ЭКОС of a year in euros from the payslips («Россия и резидентство»); `null` — none. */
   foreignWork?(actor: Actor, year: number): Promise<{ incomeMinor: string; taxMinor: string; source: string; complete: boolean } | null>;
   /** The compensation marks as «Расходы и компенсации» shows them, read once: a lookup by expense. */
@@ -156,7 +159,7 @@ export function createIrpf(deps: IrpfDeps) {
   }
 
   type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20>; incomeRecognition: IncomeRecognition;
-    advanceFacts: ReadonlyMap<number, AdvanceFacts> };
+    advanceFacts: ReadonlyMap<number, AdvanceFacts>; books: BooksIrpf };
   // Counted again only when the data changed (any write on the plugin's database) or the day turned, as the context of
   // «Налоги Испании»: «Обзор» opened again reuses it.
   const version = () => dataVersion(db);
@@ -205,6 +208,18 @@ export function createIrpf(deps: IrpfDeps) {
     return { criteria, accrual, notes };
   }
 
+  /**
+   * K2b: the IRPF of the record books by cash — the lines K2a posts, derived the same way (posted or not); a closed year and
+   * a filed 130 quarter keep what was fixed.
+   */
+  async function booksOf(today: string): Promise<BooksIrpf> {
+    const sources = readBookSources(db, await deps.spainTax.bookContext(), today);
+    const { lines, running } = buildBooks(sources);
+    const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
+    return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears,
+      filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) });
+  }
+
   async function countExtras(cash: CashflowInput): Promise<Extras> {
     const year = Number(cash.today.slice(0, 4));
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
@@ -212,7 +227,7 @@ export function createIrpf(deps: IrpfDeps) {
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), account => account ? titles.get(account) ?? account : "Счёт поставщика",
       views[1].activityFrom, rules()),
-      advanceRates: rates, incomeRecognition: await recognitionOf(cash),
+      advanceRates: rates, incomeRecognition: await recognitionOf(cash), books: await booksOf(cash.today),
       // Model 130 casillas 06 and 13 as the owner entered them.
       advanceFacts: new Map(store.years.all().map(row => [row.year, {
         ...row.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},
@@ -370,7 +385,8 @@ export function createIrpf(deps: IrpfDeps) {
     // A client's retention is in the income, not yet in «Retenciones» (review of small slice 5, finding 2): said at the line.
     const retention = retentionLineNote(db, year);
     const lines = retention ? view.lines.map(line => line.key === "withholding" && line.minor === "0" && line.note === null ? { ...line, note: retention } : line) : view.lines;
-    return { ...view, lines, notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...retention ? [retention] : [], ...otherwise, ...view.notes] };
+    return { ...view, source: own ? target.source : "calculation", lines,
+      notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...retention ? [retention] : [], ...otherwise, ...view.notes] };
   }
 
   return {
@@ -444,7 +460,8 @@ export function createIrpf(deps: IrpfDeps) {
         fixed = frozenOf(year);
       }
       if (fixed?.view) {
-        const view = fixed.view as AnnualView;
+        // A closed year keeps the figures it was closed with: the calculation's, whatever counts today (K2b).
+        const view = { ...fixed.view as AnnualView, source: "calculation" as const };
         // A closed year is never counted again (small slice 5): where today's rules (a fee, a retention, a share of business use,
         // devengo) give it other figures, they are said beside it — the owner reopens the year to take them.
         const now = await count(actor, year, undefined, false);

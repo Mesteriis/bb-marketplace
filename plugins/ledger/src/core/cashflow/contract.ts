@@ -78,6 +78,9 @@ export type QuarterState = z.output<typeof quarterState>;
 
 export const taxTarget = z.strictObject({
   review: needsReview, year: z.int(),
+  /** K2b: where income, costs and depreciation come from — the record books (by cash, an open year) or the calculation's own
+   * selection (devengo, a closed year). */
+  source: z.enum(["books", "calculation"]),
   /** `estimated` — counted; `needs_data` — a figure the rules need is missing; `unsupported` — no rules for the year. */
   status: z.enum(["estimated", "needs_data", "unsupported"]),
   /** The IRPF regime the figures follow and where it comes from (a tax planning profile or the default). */

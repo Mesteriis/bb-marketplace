@@ -1,6 +1,7 @@
 // «Налоговая цель года» (Spain): the year's IRPF advances by model 130 from what Ledger already holds. Ordinary IRPF,
 // estimación directa normal, 20 % of the net income of the activity year to date, through `tax-forecast`. Every
 // figure is an estimate waiting for the gestoría (PBA). The Russian contour (salary, НДФЛ) never enters.
+import type { BooksIrpf } from "../books/irpf.ts";
 import { neutralSpheres } from "../personal/label.ts";
 import { isAeatTaxPayment } from "../personal/tax-payment.ts";
 import { autonomoReason } from "./autonomo.ts";
@@ -122,6 +123,9 @@ type TargetInput = {
   incomeRecognition?: IncomeRecognition;
   /** The owner's facts of model 130 per year (casillas 06 and 13); absent — none entered (0 and no reduction, as before). */
   advanceFacts?: ReadonlyMap<number, AdvanceFacts>;
+  /** K2b: the record books' IRPF by cash; a year they cover takes income, costs and depreciation from them. Absent — the
+   * calculation's own selection, as before (what the transition is compared with). */
+  books?: BooksIrpf;
 };
 /**
  * Model 130 facts of a year the owner enters from documents (AEAT instructions of model 130, casillas 06 and 13):
@@ -236,7 +240,16 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   const income: TaxTarget["sources"]["income"]["rows"] = [];
   const expenses: TaxTarget["sources"]["expenses"]["rows"] = [];
   const model = input.deductions;
-  if (model) for (const row of model.rows) if (row.date >= from && row.date <= until) expenses.push({ ...row });
+  const criterion = input.incomeRecognition?.criteria.get(year) ?? null;
+  // K2b: by cash, an open year reads the record books — the derivation that posts them; costs of a quarter whose 130 is
+  // filed stay as filed (the model's frozen rows).
+  const books = input.books && criterion !== "accrual" && input.books.covers(year) ? input.books : null;
+  if (model) for (const row of model.rows) if (row.date >= from && row.date <= until && (!books || books.frozen(row.date))) expenses.push({ ...row });
+  if (books) {
+    for (const row of books.income) if (row.date >= from && row.date <= until) income.push({ ...row });
+    // A bank fee is no deduction row of «IRPF» (the calculation took it from the receipt): a filed quarter never froze it.
+    for (const row of books.expenses) if (row.date >= from && row.date <= until && (row.reason === "bank_fee" || !books.frozen(row.date))) expenses.push({ ...row });
+  }
   const bankTaxes: CashOperation[] = [];
   let foreignIncome = 0;
   for (const row of input.operations) {
@@ -253,6 +266,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     const source = { account: row.account, accountTitle: row.accountTitle, id: row.id, date: row.date, description: row.description,
       minor: abs(row.minor) };
     if (!debit && row.minor !== "0" && row.invoice) {
+      if (books) continue;
       if (row.currency !== "EUR") foreignIncome++;
       else {
         income.push(row.incomeMinor === undefined ? source : { ...source, minor: row.incomeMinor });
@@ -270,7 +284,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     const reason = autonomoReason(row, subscription);
     if (reason) expenses.push({ ...source, reason });
   }
-  const criterion = input.incomeRecognition?.criteria.get(year) ?? null;
+  if (books) foreignIncome = books.foreignIncome(from, until);
   const accrualNotes = criterion === "accrual" ? (input.incomeRecognition?.notes ?? []).filter(row => row.year === year).map(row => row.text) : [];
   if (criterion === "accrual" && input.incomeRecognition) {
     // Devengo: the invoices of the year by their date; a payment of an invoice is not income a second time.
@@ -282,7 +296,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   }
   const total = (rows: readonly { minor: string }[]) => rows.reduce((sum, row) => sum + BigInt(row.minor), 0n);
   // Depreciation of the year to a day (the activity's days only): the model gives it; the old way has none.
-  const depreciation = (date: string) => model && date >= from ? model.depreciationThrough(date).minor : 0n;
+  const depreciation = (date: string) => books ? (date >= from ? books.depreciationThrough(date) : 0n)
+    : model && date >= from ? model.depreciationThrough(date).minor : 0n;
   const netThrough = (date: string) => total(income.filter(row => row.date <= date)) - total(expenses.filter(row => row.date <= date))
     - depreciation(date);
 
@@ -482,7 +497,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
     ?? quarters.find(row => row.state === "upcoming");
   const nextFull = next && quarterOf(year, next.quarter);
   return {
-    review: "needs_review", year, status,
+    review: "needs_review", year, status, source: books ? "books" as const : "calculation" as const,
     regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },
     allowanceMinor: allowance?.toString() ?? null,
     incomeMinor: incomeTotal.toString(), expensesMinor: expenseTotal.toString(), netMinor: net.toString(),
