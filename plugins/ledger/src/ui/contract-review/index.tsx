@@ -4,9 +4,11 @@
 // says it is a model's assessment, not a legal opinion. Data and actions come through the port; nothing is applied.
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  counterpartyLabels, ownerRoleLabels, reviewVerdictLabels, severityLabels, termTopicLabels,
-  type AssessmentView, type ContractReviewView, type ReviewProfile, type ReviewSettings, type StoredVerdict,
+  counterpartyLabels, ownerRoleLabels, severityLabels, termTopicLabels,
+  type AssessmentView, type ContractReviewView, type ReviewProfile, type ReviewSettings,
 } from "../../core/contract-review/contract.ts";
+import { Lifecycle } from "./lifecycle.tsx";
+import { Quote, Verdict } from "./parts.tsx";
 import { Button } from "../kit/button.tsx";
 import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
@@ -43,15 +45,6 @@ function download(file: ReviewExport) {
   link.download = file.name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function Verdict({ verdict, missing }: { verdict: StoredVerdict | null; missing: boolean }) {
-  if (!verdict) return <p className="ledger-review-verdict" data-verdict="none">Проверяющий: {missing ? "проверка не состоялась" : "вердикта нет"}</p>;
-  return <p className="ledger-review-verdict" data-verdict={verdict.verdict}>Проверяющий: {reviewVerdictLabels[verdict.verdict]} — {verdict.note}</p>;
-}
-
-function Quote({ clause, text, unconfirmed }: { clause: string; text: string; unconfirmed?: boolean }) {
-  return <blockquote className="ledger-review-quote"><span className="ledger-review-clause">Пункт {clause}{unconfirmed ? " · номер не подтверждён" : ""}</span>{text}</blockquote>;
 }
 
 function ProtocolItem({ item, busy, onDecide }: { item: AssessmentView["protocol"][number]; busy: boolean;
@@ -105,6 +98,7 @@ function Assessment({ value, busy, decide, exportAs }: { value: AssessmentView; 
         <div><dt>Суд</dt><dd>{body.parties.court || "не указан"}</dd></div>
       </dl>
     </section>
+    <Lifecycle section={body.lifecycle ?? null} verdictOf={verdictOf} reviewMissing={value.reviewMissing} />
     <section className="ledger-review-block" aria-label="Ключевые условия"><h3>Ключевые условия</h3>
       {body.terms.length ? <ul className="ledger-review-list">{body.terms.map(term => <li key={term.id} className="ledger-review-item">
         <h4>{termTopicLabels[term.topic]}</h4><p className="ledger-review-text">{term.said}</p><Quote clause={term.clause} text={term.quote} unconfirmed={term.clauseUnconfirmed} />

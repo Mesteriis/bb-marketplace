@@ -90,4 +90,9 @@ test("сервер: вердикты проверяющего по частям 
     [["lifecycle-termination", "inaccurate"], ["lifecycle-renewal", "confirm"]]);
   assert.equal(view.assessment.body.lifecycle.termination.notice.days, 90);
   assert.match(view.current.notes.join(" "), /Вердиктов не к пунктам оценки: 1/u);
+  // The export carries the section on its own sheet, with the reviewer's verdict on the part.
+  const { readZip } = await import("../../src/adapters/bb/accounts/zip-reader.ts");
+  const file = await profile.call("contractReview.export", { contractId: "c1", assessmentId: view.assessment.id, format: "xlsx" });
+  const sheet = readZip(Buffer.from(file.contentBase64, "base64")).get("xl/worksheets/sheet2.xml")!.toString("utf8");
+  for (const value of ["Как расторгнуть", "Пункт 6.1", "неточно — Исполнитель тоже может расторгнуть"]) assert.ok(sheet.includes(value), value);
 });

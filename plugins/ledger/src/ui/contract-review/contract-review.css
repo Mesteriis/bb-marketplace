@@ -43,3 +43,5 @@
 }
 .ledger-review-ready { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ledger-space-1, 4px); }
 .ledger-review-ready li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); overflow-wrap: anywhere; }
+.ledger-review .ledger-review-lifecycle-status { font-variant-caps: all-small-caps; letter-spacing: .02em; }
+.ledger-review .ledger-review-lifecycle-status[data-status="absent"] { color: var(--ledger-warning-ink, inherit); }

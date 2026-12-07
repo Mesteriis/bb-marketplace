@@ -36,3 +36,43 @@ test("PDF: номера страниц «стр. N из M», сноска, ко�
   assert.ok(lines.some(line => /^2 3\.2\*/u.test(line)), "звёздочка у пункта");
   assert.equal(lines.some(line => /\]стр\.|\]ágina/u.test(line)), false);
 });
+
+// The section «Расторжение, продление, изменение условий» in the export: its own sheet of the XLSX and its own block of
+// the PDF after the signatures, marked as the owner's note (the protocol itself is what the parties sign).
+const lifecycleOf = async () => {
+  const { readAssessmentArguments, screenAssessment } = await import("../../src/core/contract-review/intake.ts");
+  const { honestAssessment, servicesText } = await import("./fixtures.ts");
+  const read = readAssessmentArguments(honestAssessment("00000000-0000-4000-8000-000000000001"));
+  return screenAssessment(read.ok ? read.value : (null as never), servicesText).assessment.lifecycle!;
+};
+const verdicts = { "lifecycle-termination": { itemId: "lifecycle-termination", verdict: "inaccurate" as const, note: "Не хватает формы уведомления." } };
+
+test("XLSX: раздел — отдельный лист «Расторжение и продление» со строками всех трёх частей и вердиктом", async () => {
+  const zip = readZip(protocolXlsx(header, rows, { section: await lifecycleOf(), verdicts }));
+  const workbook = zip.get("xl/workbook.xml")!.toString("utf8");
+  assert.match(workbook, /name="Расторжение и продление"/u);
+  const sheet = zip.get("xl/worksheets/sheet2.xml")!.toString("utf8");
+  for (const value of ["Раздел", "Как расторгнуть", "Договор описывает", "Срок уведомления", "90 дн. — клиент — без уведомления; вы — за 90 дней",
+    "Пункт 6.1", "The Client may terminate this Agreement at any time without notice.", "Основание: Без причины", "Как продлить", "Договор молчит",
+    "Чего не хватает: Нет срока действия", "Указать срок и порядок продления", "Как изменить условия",
+    "Проверяющий", "неточно — Не хватает формы уведомления.", "вердикта нет"]) assert.ok(sheet.includes(value), value);
+  // The protocol's own sheet stays as it was.
+  assert.equal(zip.get("xl/worksheets/sheet1.xml")!.toString("utf8").includes("Как расторгнуть"), false);
+});
+
+test("PDF: раздел — отдельный блок после подписей, с пометкой «для вас, не часть протокола»", async () => {
+  const lines = await pdfLines(protocolPdf(header, rows, { section: await lifecycleOf(), verdicts }));
+  // Section titles print in capitals.
+  const signatures = lines.findIndex(line => line === "ПОДПИСИ");
+  const own = lines.findIndex(line => line === "ДЛЯ ВАС, НЕ ЧАСТЬ ПРОТОКОЛА");
+  assert.ok(signatures > 0 && own > signatures, `${signatures} ${own}`);
+  assert.ok(lines[own + 1].startsWith("Как расторгнуть, продлить и изменить условия договора — оценка модели"), lines[own + 1]);
+  for (const value of ["КАК РАСТОРГНУТЬ", "КАК ПРОДЛИТЬ", "КАК ИЗМЕНИТЬ УСЛОВИЯ", "Пункт 6.1 The Client may terminate this Agreement at any time"]) {
+    assert.ok(lines.slice(own).some(line => line.includes(value)), value);
+  }
+});
+
+test("старая оценка без раздела: в выгрузке сказано «раздела нет — оцените заново»", async () => {
+  const sheet = readZip(protocolXlsx(header, rows, { section: null, verdicts: {} })).get("xl/worksheets/sheet2.xml")!.toString("utf8");
+  assert.ok(sheet.includes("в этой оценке нет — оцените договор заново"));
+});

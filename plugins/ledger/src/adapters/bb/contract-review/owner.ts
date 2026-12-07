@@ -132,12 +132,14 @@ export function createReviewOwner(deps: { db: ImportDatabase; store: ContractRev
     const profile = profileOf(contractId);
     const header: ProtocolHeader = { ...contracts.header(contractId), date: deps.now().toISOString().slice(0, 10), ownerRole: profile.ownerRole,
       counterpartyRole: counterpartRoles[profile.ownerRole] };
+    // The section with the values put back, as the tab shows it.
+    const lifecycle = { section: stored.body.lifecycle ? unmaskDeep(stored.body.lifecycle, labels) : null, verdicts: byItem };
     const base = `protocol-${contractId}-v${stored.version}`;
     store.record("owner", "contractReview.export", { contract: contractId, assessment: assessmentId, format, rows: rows.length });
     return format === "pdf"
-      ? { name: `${base}.pdf`, contentType: "application/pdf", contentBase64: protocolPdf(header, rows).toString("base64") }
+      ? { name: `${base}.pdf`, contentType: "application/pdf", contentBase64: protocolPdf(header, rows, lifecycle).toString("base64") }
       : { name: `${base}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        contentBase64: protocolXlsx(header, rows).toString("base64") };
+        contentBase64: protocolXlsx(header, rows, lifecycle).toString("base64") };
   }
 
   function pending() {
