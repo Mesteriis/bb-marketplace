@@ -1,14 +1,14 @@
 {
   "name": "bb-plugin-agent-plugins",
-  "version": "0.3.1",
+  "version": "0.5.0",
   "type": "module",
   "files": [
     "dist",
     "schemas"
   ],
   "engines": {
-    "bb": ">=0.39",
-    "bbPluginSdk": ">=0.4.16"
+    "bb": ">=0.44",
+    "bbPluginSdk": ">=0.5.29"
   },
   "bb": {
     "name": "Agent Plugins",
@@ -32,12 +32,13 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run test",
     "build": "bb plugin build .",
     "prepack": "bb plugin build . && node -e \"const fs=require('node:fs'); for (const file of ['dist/app.js','dist/app.css','dist/app.meta.json','dist/server.js','dist/server.meta.json','dist/host.js','dist/host.meta.json']) { if (!fs.existsSync(file)) throw new Error('Missing release artifact: '+file); }\"",
     "test": "vitest run"
   },
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.4.21",
+    "@get-bb/plugin-sdk": "0.5.29",
     "@testing-library/react": "16.3.2",
     "@types/better-sqlite3": "^7.6.12",
     "@types/js-yaml": "^4.0.9",

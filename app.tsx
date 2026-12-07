@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { definePluginApp, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
+import { serversNeedingAttention } from "./src/attention";
+import { CONFIRM_CHANNEL } from "./src/confirm-channel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -22,9 +24,142 @@ type Snapshot = {
   }[];
   skills: { pluginId: string; skillName: string; status: string; lastError: string | null; enabled: boolean }[];
   mcpServers: { pluginId: string; serverId: string; type: string; status: string; authStatus?: string; lastError: string | null; approved: number; enabled: boolean; configJson: string }[];
+  requests?: ApprovalRequest[];
   updates?: PluginUpdate[];
   dataDir: string | null;
 };
+
+type ApprovalRequest = {
+  action?: "approve" | "enable" | "disable";
+  id: string;
+  pluginId: string;
+  serverId: string;
+  source: "cli" | "agent" | "update";
+  threadId: string | null;
+  reason: string | null;
+  createdAt: number;
+};
+
+type GrantAction = "approve" | "enable" | "disable" | "update";
+
+const CONFIRM_TIMEOUT_MS = 10_000;
+
+function randomNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * A person's go-ahead for one trust change: the server sends a one-time token
+ * over realtime, which reaches BB app windows and not the bb CLI.
+ */
+function useConfirm() {
+  const rpc = useRpc<typeof rpcContract>();
+  const waiters = useRef(new Map<string, (token: string) => void>());
+  useRealtime(CONFIRM_CHANNEL, (payload) => {
+    const message = payload as { clientNonce?: unknown; token?: unknown } | null;
+    if (typeof message?.clientNonce !== "string" || typeof message.token !== "string") return;
+    const resolve = waiters.current.get(message.clientNonce);
+    if (!resolve) return;
+    waiters.current.delete(message.clientNonce);
+    resolve(message.token);
+  });
+  return useCallback(async (action: GrantAction, id: string, serverId?: string): Promise<string> => {
+    const clientNonce = randomNonce();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Listen before asking: the token can arrive before the reply does.
+    const token = new Promise<string>((resolve, reject) => {
+      timer = setTimeout(() => {
+        waiters.current.delete(clientNonce);
+        reject(new Error("BB did not confirm in time. Check that this window is connected, then try again."));
+      }, CONFIRM_TIMEOUT_MS);
+      waiters.current.set(clientNonce, (value) => { clearTimeout(timer); resolve(value); });
+    });
+    token.catch(() => {});
+    try {
+      await rpc.call("requestConfirmToken", { action, id, ...(serverId ? { serverId } : {}), clientNonce });
+      return await token;
+    } finally {
+      clearTimeout(timer);
+      waiters.current.delete(clientNonce);
+    }
+  }, [rpc]);
+}
+
+function withToken<T extends object>(input: T, confirmToken: string | undefined): T & { confirmToken?: string } {
+  return confirmToken ? { ...input, confirmToken } : input;
+}
+
+function requestSourceLabel(request: ApprovalRequest): string {
+  if (request.source === "agent") return request.threadId ? `Asked by an agent (thread ${request.threadId})` : "Asked by an agent";
+  if (request.source === "cli") return request.threadId ? `Asked from the CLI (thread ${request.threadId})` : "Asked from the CLI";
+  return "Changed by an update";
+}
+
+function serverSummary(server: Snapshot["mcpServers"][number] | undefined): string {
+  if (!server) return "";
+  try {
+    const cfg = JSON.parse(server.configJson) as Record<string, unknown>;
+    if (server.type === "stdio") {
+      const args = Array.isArray(cfg.args) ? ` ${(cfg.args as unknown[]).map(String).join(" ")}` : "";
+      return `Runs: ${String(cfg.command ?? "—")}${args}`;
+    }
+    return `Connects to: ${String(cfg.url ?? "—")}`;
+  } catch {
+    return "";
+  }
+}
+
+function ApprovalRequests({
+  snap,
+  busyKey,
+  onApprove,
+  onDecline,
+  onToggle,
+  compact = false,
+}: {
+  snap: Snapshot;
+  busyKey: string | null;
+  onApprove: (pluginId: string, serverId: string) => void;
+  onToggle: (pluginId: string, serverId: string, enabled: boolean) => void;
+  onDecline: (requestId: string) => void;
+  compact?: boolean;
+}) {
+  const requests = snap.requests ?? [];
+  if (requests.length === 0) return null;
+  const names = new Map(snap.plugins.map((plugin) => [plugin.id, plugin.name]));
+  return (
+    <ul aria-label="Approval requests" className={compact ? "space-y-2" : "divide-y divide-border"}>
+      {requests.map((request) => {
+        const server = snap.mcpServers.find((s) => s.pluginId === request.pluginId && s.serverId === request.serverId);
+        const summary = serverSummary(server);
+        const action = request.action ?? "approve";
+        const key = `${action === "approve" ? "approve" : "mcp"}:${request.pluginId}:${request.serverId}`;
+        return (
+          <li key={request.id} className={compact ? "space-y-1" : "space-y-1 px-4 py-3"}>
+            <div className="truncate text-xs font-medium">
+              <span className="font-mono">{request.serverId}</span>
+              <span className="font-normal text-muted-foreground"> · {names.get(request.pluginId) ?? request.pluginId}</span>
+            </div>
+            <p className="text-[11px] text-muted-foreground">{requestSourceLabel(request)}</p>
+            {request.reason && <p className="text-[11px] leading-snug">{request.reason}</p>}
+            {summary && <p className="truncate font-mono text-[11px] text-muted-foreground" title={summary}>{summary}</p>}
+            <div className="flex gap-2 pt-1">
+              <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busyKey === key || !server || (action === "approve" && !server.enabled)} onClick={() => action === "approve" ? onApprove(request.pluginId, request.serverId) : onToggle(request.pluginId, request.serverId, action === "enable")}>
+                {action === "approve" ? "Approve" : action === "enable" ? "Enable" : "Disable"} {request.serverId}
+              </Button>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-muted-foreground" disabled={busyKey === key} onClick={() => onDecline(request.id)}>
+                Decline
+              </Button>
+            </div>
+            {action === "approve" && server && !server.enabled && <p className="text-[11px] text-muted-foreground">Enable this server before approving it.</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 type PluginUpdate = {
   id: string;
@@ -102,6 +237,35 @@ function navigateAuthorizationWindow(authWindow: Window | null, url: string | nu
   const opened = window.open(url, "_blank", "noopener,noreferrer");
   if (!opened) {
     throw new Error("BB could not open the authorization window. Allow pop-ups and try again.");
+  }
+}
+
+type AuthMethod = "authenticate" | "reconnect" | "reauthorize";
+
+async function startAuthFlow(
+  rpc: ReturnType<typeof useRpc<typeof rpcContract>>,
+  method: AuthMethod,
+  p: string,
+  s: string,
+): Promise<void> {
+  const key = `mcp-auth:${p}:${s}`;
+  // Open synchronously inside the click so pop-up blockers allow it.
+  const authWindow = window.open("about:blank", "_blank");
+  try {
+    const result = await rpc.call(method, { id: p, serverId: s });
+    navigateAuthorizationWindow(authWindow, result.url);
+    if (result.url) {
+      toast.info("Authorization window opened", {
+        description: "Finish the consent flow, then return to BB.",
+        id: `${key}:started`,
+        duration: 7000,
+      });
+    } else {
+      toast.success(`${s} connected`, { id: `${key}:connected`, duration: 4000 });
+    }
+  } catch (e) {
+    authWindow?.close();
+    throw e;
   }
 }
 
@@ -247,6 +411,32 @@ function InstallBar({ onDone }: { onDone: () => void }) {
   );
 }
 
+function CallbackPasteForm({
+  pluginId, serverId, busy, onFinish,
+}: {
+  pluginId: string;
+  serverId: string;
+  busy: boolean;
+  onFinish: (url: string) => Promise<boolean>;
+}) {
+  const [callbackUrl, setCallbackUrl] = useState("");
+  return (
+    <form className="mt-3 space-y-2" onSubmit={(event) => {
+      event.preventDefault();
+      if (!callbackUrl.trim()) return;
+      void onFinish(callbackUrl.trim()).then((completed) => { if (completed) setCallbackUrl(""); });
+    }}>
+      <label className="block text-[11px] leading-snug text-muted-foreground" htmlFor={`mcp-callback-${pluginId}-${serverId}`}>
+        If your browser cannot open localhost after sign-in, copy its full address and paste it here. The URL contains a one-use code; do not paste it into chat.
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Input id={`mcp-callback-${pluginId}-${serverId}`} aria-label={`Callback URL for ${serverId}`} type="url" className="min-w-0 flex-1 text-xs" value={callbackUrl} onChange={(event) => setCallbackUrl(event.target.value)} autoComplete="off" spellCheck={false} disabled={busy} />
+        <Button type="submit" size="sm" variant="outline" disabled={busy || !callbackUrl.trim()}>{busy ? "Finishing…" : "Finish sign-in"}</Button>
+      </div>
+    </form>
+  );
+}
+
 function PluginRow({
   plugin,
   update,
@@ -258,6 +448,7 @@ function PluginRow({
   onReconnect,
   onReauthorize,
   onDisconnect,
+  onFinishAuthentication,
   onSkillEnabledChange,
   onMcpEnabledChange,
   onUpdate,
@@ -273,6 +464,7 @@ function PluginRow({
   onReconnect: (p: string, s: string) => void;
   onReauthorize: (p: string, s: string) => void;
   onDisconnect: (p: string, s: string) => void;
+  onFinishAuthentication: (p: string, s: string, url: string) => Promise<boolean>;
   onSkillEnabledChange: (pluginId: string, skillName: string, enabled: boolean) => void;
   onMcpEnabledChange: (pluginId: string, serverId: string, enabled: boolean) => void;
   onUpdate: (pluginId: string) => void;
@@ -446,6 +638,9 @@ function PluginRow({
                                 {authStatus === "authorizing" ? "Continue authentication" : "Authenticate"} {srv.serverId}
                               </Button>
                             )}
+                            {canManageAuth && srv.enabled && authStatus === "authorizing" && (
+                              <CallbackPasteForm pluginId={plugin.id} serverId={srv.serverId} busy={isAuthBusy} onFinish={(url) => onFinishAuthentication(plugin.id, srv.serverId, url)} />
+                            )}
                             {canManageAuth && srv.enabled && (srv.status === "ready" || srv.status === "error" || (srv.status === "idle" && authStatus === "authenticated")) && (
                               <Button size="sm" variant="outline" className="mt-2 h-7 text-xs" disabled={isAuthBusy} onClick={() => onReconnect(plugin.id, srv.serverId)}>
                                 Reconnect {srv.serverId}
@@ -511,6 +706,7 @@ function PluginRow({
 function AgentPluginsView() {
   const { snap, err, load } = useSnapshot();
   const rpc = useRpc<typeof rpcContract>();
+  const confirm = useConfirm();
   const [localErr, setLocalErr] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [updates, setUpdates] = useState<Record<string, PluginUpdate>>({});
@@ -658,7 +854,8 @@ function AgentPluginsView() {
     setPendingAction(key);
     setLocalErr(null);
     try {
-      const result = await rpc.call("update", { id });
+      const confirmToken = await confirm("update", id);
+      const result = await rpc.call("update", withToken({ id }, confirmToken));
       toast.success(`${plugin?.name ?? result.name ?? "Plugin"} updated`, {
         description: result.version ? `Now running v${result.version}.` : "The latest tracked source is installed.",
         duration: 5000,
@@ -689,40 +886,56 @@ function AgentPluginsView() {
   };
 
   const approve = async (p: string, s: string) => {
+    const key = `approve:${p}:${s}`;
+    setPendingAction(key);
     try {
-      await rpc.call("approve", { id: p, serverId: s });
-      toast.success(`${s} approved`, { duration: 4000 });
+      const alreadyApproved = snap?.mcpServers.some((server) => server.pluginId === p && server.serverId === s && server.approved === 1);
+      const confirmToken = alreadyApproved ? undefined : await confirm("approve", p, s);
+      await rpc.call("approve", withToken({ id: p, serverId: s }, confirmToken));
+      toast.success(alreadyApproved ? `${s} restarted` : `${s} approved`, { duration: 4000 });
       await load();
     } catch (e) {
       const message = errorText(e);
       setLocalErr(message);
       notifyError(message, `agent-plugins:approve:${p}:${s}:error`);
+    } finally {
+      setPendingAction(null);
     }
   };
 
-  const runAuthAction = async (method: "authenticate" | "reconnect" | "reauthorize", p: string, s: string) => {
+  const decline = (requestId: string) => {
+    void runAction(`decline:${requestId}`, () => rpc.call("declineRequest", { requestId }), "Request declined");
+  };
+
+  const runAuthAction = async (method: AuthMethod, p: string, s: string) => {
     const key = `mcp-auth:${p}:${s}`;
-    let authWindow: Window | null = null;
     setPendingAction(key);
     setLocalErr(null);
     try {
-      authWindow = window.open("about:blank", "_blank");
-      const result = await rpc.call(method, { id: p, serverId: s });
-      navigateAuthorizationWindow(authWindow, result.url);
-      if (result.url) {
-        toast.info("Authorization window opened", {
-          description: "Finish the consent flow, then return to BB.",
-          id: `${key}:started`,
-          duration: 7000,
-        });
-      } else {
-        toast.success(`${s} connected`, { id: `${key}:connected`, duration: 4000 });
-      }
+      await startAuthFlow(rpc, method, p, s);
     } catch (e) {
-      authWindow?.close();
       const message = errorText(e);
       setLocalErr(message);
       notifyError(message, `agent-plugins:${key}:error`);
+    } finally {
+      setPendingAction(null);
+      await load();
+    }
+  };
+
+  const finishAuthentication = async (p: string, s: string, callbackUrl: string): Promise<boolean> => {
+    const key = `mcp-auth:${p}:${s}`;
+    setPendingAction(key);
+    setLocalErr(null);
+    try {
+      await rpc.call("finishAuthentication", { id: p, serverId: s, callbackUrl });
+      toast.success(`${s} connected`, { duration: 4000 });
+      return true;
+    } catch {
+      const message = "Could not finish sign-in. Check that you pasted the full, most recent localhost URL and try again.";
+      setLocalErr(message);
+      notifyError(message, `agent-plugins:${key}:error`);
+      return false;
     } finally {
       setPendingAction(null);
       await load();
@@ -747,9 +960,10 @@ function AgentPluginsView() {
   };
 
   const setMcpEnabled = (pluginId: string, serverId: string, enabled: boolean) => {
-    void runAction(`mcp:${pluginId}:${serverId}`, () =>
-      rpc.call("setMcpEnabled", { id: pluginId, serverId, enabled }),
-    );
+    void runAction(`mcp:${pluginId}:${serverId}`, async () => {
+      const confirmToken = await confirm(enabled ? "enable" : "disable", pluginId, serverId);
+      return rpc.call("setMcpEnabled", withToken({ id: pluginId, serverId, enabled }, confirmToken));
+    });
   };
 
   return (
@@ -770,6 +984,16 @@ function AgentPluginsView() {
             </p>
           )}
         </div>
+
+        {snap && (snap.requests ?? []).length > 0 && (
+          <div className="rounded-lg border border-warning/50 bg-card">
+            <div className="border-b border-border px-4 py-3">
+              <h2 className="text-sm font-medium">Waiting for your approval</h2>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">Agents and the CLI can ask; only you can approve. Approving lets agents run this server.</p>
+            </div>
+            <ApprovalRequests snap={snap} busyKey={pendingAction} onToggle={setMcpEnabled} onApprove={(p, s) => void approve(p, s)} onDecline={decline} />
+          </div>
+        )}
 
         <div className="rounded-lg border border-border bg-card">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
@@ -817,6 +1041,7 @@ function AgentPluginsView() {
                   onReconnect={reconnect}
                   onReauthorize={reauthorize}
                   onDisconnect={disconnect}
+                  onFinishAuthentication={finishAuthentication}
                   onSkillEnabledChange={setSkillEnabled}
                   onMcpEnabledChange={setMcpEnabled}
                   onUpdate={updatePlugin}
@@ -835,7 +1060,147 @@ function AgentPluginsView() {
   );
 }
 
+const ATTENTION_POLL_MS = 60_000;
+
+// App-wide panel pinned above the sidebar footer. Renders nothing unless an
+// MCP server needs to sign in again or failed to connect.
+function McpAttentionOverlay() {
+  const { snap, load, rpc } = useSnapshot();
+  const confirm = useConfirm();
+  const [pending, setPending] = useState<string | null>(null);
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const timer = setInterval(() => void load(), ATTENTION_POLL_MS);
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [load]);
+
+  const attention = snap ? serversNeedingAttention(snap) : [];
+  const requests = snap?.requests ?? [];
+  // Closing hides the panel until the set of broken servers or requests changes.
+  const attentionKey = [
+    ...attention.map((server) => `${server.pluginId}:${server.serverId}:${server.status}`),
+    ...requests.map((request) => `request:${request.id}:${request.createdAt}`),
+  ].join("|");
+  if ((attention.length === 0 && requests.length === 0) || attentionKey === dismissedKey) return null;
+
+  const approveRequest = async (p: string, s: string) => {
+    const key = `approve:${p}:${s}`;
+    setPending(key);
+    try {
+      const confirmToken = await confirm("approve", p, s);
+      await rpc.call("approve", withToken({ id: p, serverId: s }, confirmToken));
+      toast.success(`${s} approved`, { duration: 4000 });
+    } catch (e) {
+      notifyError(errorText(e), `agent-plugins:${key}:error`);
+    } finally {
+      setPending(null);
+      await load();
+    }
+  };
+
+  const toggleRequest = async (id: string, serverId: string, enabled: boolean) => {
+    const key = `mcp:${id}:${serverId}`;
+    setPending(key);
+    try {
+      const confirmToken = await confirm(enabled ? "enable" : "disable", id, serverId);
+      await rpc.call("setMcpEnabled", withToken({id, serverId, enabled}, confirmToken));
+    } catch (error) {
+      notifyError(errorText(error), `agent-plugins:${key}:error`);
+    } finally {
+      setPending(null);
+      await load();
+    }
+  };
+
+  const declineRequest = async (requestId: string) => {
+    try {
+      await rpc.call("declineRequest", { requestId });
+    } catch (e) {
+      notifyError(errorText(e), `agent-plugins:decline:${requestId}:error`);
+    } finally {
+      await load();
+    }
+  };
+
+  const run = async (method: AuthMethod, p: string, s: string) => {
+    const key = `mcp-auth:${p}:${s}`;
+    setPending(key);
+    try {
+      await startAuthFlow(rpc, method, p, s);
+    } catch (e) {
+      notifyError(errorText(e), `agent-plugins:${key}:error`);
+    } finally {
+      setPending(null);
+      await load();
+    }
+  };
+
+  return (
+    <section
+      aria-label="MCP connections"
+      className="fixed bottom-12 left-2 z-50 w-[min(15rem,calc(100vw-1rem))] space-y-2 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-lg"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xs font-medium">MCP connections</h2>
+        <button
+          type="button"
+          className="text-[11px] text-muted-foreground hover:text-foreground"
+          onClick={() => setDismissedKey(attentionKey)}
+        >
+          Close
+        </button>
+      </div>
+      {snap && requests.length > 0 && (
+        <div className="space-y-1">
+          <h3 className="text-[11px] font-medium text-warning">Waiting for your approval</h3>
+          <ApprovalRequests snap={snap} busyKey={pending} onToggle={toggleRequest} compact onApprove={(p, s) => void approveRequest(p, s)} onDecline={(id) => void declineRequest(id)} />
+        </div>
+      )}
+      <ul className="space-y-2">
+        {attention.map((server) => {
+          const key = `mcp-auth:${server.pluginId}:${server.serverId}`;
+          const method: AuthMethod = server.authStatus === "authenticated" ? "reconnect" : "authenticate";
+          return (
+            <li key={key} className="flex items-start gap-2">
+              <span className="mt-1.5"><Dot status={server.status} /></span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-medium">
+                  <span className="font-mono">{server.serverId}</span>
+                  <span className="font-normal text-muted-foreground"> · {server.pluginName}</span>
+                </div>
+                <p className="truncate text-[11px] text-muted-foreground" title={server.lastError ?? undefined}>
+                  {server.lastError ?? (server.status === "needs-auth" ? "Authentication required" : server.status)}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-7 shrink-0 text-xs"
+                disabled={pending === key}
+                onClick={() => void run(method, server.pluginId, server.serverId)}
+              >
+                {method === "reconnect" ? "Reconnect" : "Sign in"}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export default definePluginApp((app) => {
+  app.slots.experimental_appOverlay({ id: "mcp-attention", component: McpAttentionOverlay });
   app.slots.settingsSection({
     id: "agent-plugins-status",
     title: "Agent Plugins",

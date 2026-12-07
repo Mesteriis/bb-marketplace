@@ -48,6 +48,32 @@ export interface McpServerRecord {
   enabled: number; // 0/1
 }
 
+/** The last catalog an MCP server reported, kept on disk across restarts. */
+export interface McpCatalogRecord {
+  pluginId: string;
+  serverId: string;
+  /** Hash of the server's configJson the catalog was listed with. */
+  configHash: string;
+  /** JSON object with tools, prompts, resources and resourceTemplates arrays. */
+  catalogJson: string;
+  updatedAt: number;
+}
+
+/** A pending ask, from an agent or the CLI, for a person to approve a server. */
+export type RequestAction = "approve" | "enable" | "disable";
+
+export interface ApprovalRequestRecord {
+  action: RequestAction;
+  id: string;
+  pluginId: string;
+  serverId: string;
+  /** What asked: the `bb` CLI, an agent tool, or an update that changed the server's code. */
+  source: "cli" | "agent" | "update";
+  threadId: string | null;
+  reason: string | null;
+  createdAt: number;
+}
+
 export interface AgentPluginSnapshot {
   plugins: PluginRecord[];
   skills: PluginSkillRecord[];
