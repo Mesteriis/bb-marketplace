@@ -24,7 +24,8 @@ export function zoneAnswerLines(
   for (const field of fields) {
     const value = Object.hasOwn(values, field.id) ? values[field.id] : undefined;
     const text = (typeof value === "string" ? value.trim() : Array.isArray(value) ? value.map((v) => v.trim()).filter((v) => v !== "").join(", ") : "");
-    if (text !== "") lines.push(`- ${field.label}: ${text}`);
+    // A label that already ends in "?" or ":" is not given a second colon.
+    if (text !== "") lines.push(/[?:]$/.test(field.label.trimEnd()) ? `- ${field.label.trimEnd()} ${text}` : `- ${field.label}: ${text}`);
   }
   return lines.length === 0 ? "" : [title, ...lines].join("\n");
 }

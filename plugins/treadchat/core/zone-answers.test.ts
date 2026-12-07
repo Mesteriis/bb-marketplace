@@ -44,4 +44,15 @@ describe("zoneAnswerLines", () => {
   it("follows the order of fields, not of values", () => {
     expect(zoneAnswerLines("Publish", fields, { note: "n", do: ["A"] })).toBe("Publish\n- What to do: A\n- Note: n");
   });
+
+  it("a label that ends in ? or : gets no second colon", () => {
+    const asked: ZoneField[] = [
+      { id: "a", label: "Which plan?", type: "single" },
+      { id: "b", label: "Name:", type: "text" },
+      { id: "c", label: "Notes", type: "text" },
+    ];
+    expect(zoneAnswerLines("Setup", asked, { a: "Pro", b: "Ada", c: "none" })).toBe(
+      "Setup\n- Which plan? Pro\n- Name: Ada\n- Notes: none",
+    );
+  });
 });
