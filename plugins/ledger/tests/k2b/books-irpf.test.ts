@@ -37,3 +37,15 @@ test("K2b: начисление, закрытый год — книги год �
   assert.deepEqual([source.covers(2025), source.covers(2026), source.covers(2027), source.covers(2028)], [false, false, true, true]);
   assert.deepEqual([source.frozen("2027-03-31"), source.frozen("2027-04-01")], [true, false]);
 });
+
+test("K2b: счёт, который книга читает одной суммой (MacTower, расчёт месяца) — долг регистра = эта сумма: оплата 1 210,00 счёта 1 000,00 (испанский клиент, IVA 21 % сверху) — доход 1 000,00, 210,00 — аванс клиента, не доход", async () => {
+  const { collections, invoiceTotals } = await import("../../src/core/books/income.ts");
+  const placed = { period303: { year: 2026, quarter: 4 }, date303: "2026-11-30" };
+  const client = { id: "c", name: "Cliente", country: "ES", taxId: "B00000000", taxKind: "es_business" };
+  const sale = (invoice: string) => ({ key: `sale:${invoice}`, invoice, number: "1", date: "2026-11-30", issuedOn: "2026-11-30", currency: "EUR", client,
+    baseMinor: "100000", vat: "domestic", rate: "21", quotaMinor: null, origin: null, retention: null, placed }) as any;
+  const totals = invoiceTotals([sale("imported:arch:2026:1"), sale("ledger:deal:2026-11:1"), sale("manual:m1")], []);
+  assert.deepEqual(["imported:arch:2026:1", "ledger:deal:2026-11:1", "manual:m1"].map(id => totals.get(id)!.totalMinor.toString()), ["100000", "100000", "121000"]);
+  const paid = collections([{ key: "p", invoice: "imported:arch:2026:1", date: "2026-12-01", netMinor: "100000", feeMinor: "0", currency: "EUR" }], totals);
+  assert.deepEqual(paid.map(row => row.incomeMinor), ["100000"]);
+});

@@ -92,3 +92,32 @@ test("K2b: сверка по кассе «Сходятся» по построе
     ["Документ income:ID в книге «Счета выставленные и доходы»: записано база 0,00 €, IVA 0,00 €, IRPF 6 000,00 €, сейчас база 0,00 €, IVA 0,00 €, IRPF 6 400,00 € — ждёт «Провести»."]);
   assert.deepEqual(reconcile.check.pending, check.pending);
 });
+
+test("K2b: счёт MacTower 1 000,00 + IVA 210,00, оплаченный прежней сверкой (ledger_bank_payments), пока регистр не проведён — книга и цель 130 его видят: доход 1 000,00", async t => {
+  const stand = await settlementStand(t, []);
+  await stand.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, importedArchive: "arch" });
+  const db = stand.bb.storage.database() as unknown as { prepare(sql: string): { run(...args: unknown[]): unknown } };
+  db.prepare("INSERT INTO imported_invoices VALUES ('arch', 2026, 1, '2026-11', 'EUR', '100000', x'00', 'h', x'00', 'p')").run();
+  db.prepare(`INSERT INTO ledger_bank_operations (account, id, date, minor, currency, description) VALUES (?, 'in1', '2026-12-01', '121000', 'EUR', 'Transferencia')`).run(stand.account);
+  db.prepare("INSERT INTO ledger_bank_payments VALUES (?, 'in1', 'arch', 2026, 1, '121000', '0', 'x', '{}')").run(stand.account);
+  const annual = await stand.call("irpf.annual", { year: 2026 });
+  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "100000"]);
+});
+
+test("K2b: переплата 1 210,00 по счёту 1 000,00 + 210,00 оставила аванс; новый счёт 500,00 + 105,00 погашен зачётом аванса 605,00 — его доход 500,00 в году зачёта (книга и цель 130: 1 000,00 + 500,00)", async t => {
+  const { randomUUID } = await import("node:crypto");
+  const stand = await settlementStand(t, [{ id: "r1", date: "2026-11-10", amount: "2420.00" }], "2026-11-05T10:00:00Z");
+  await stand.call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999",
+    taxKind: "es_business", address: "Calle Real 1, València" });
+  const first = await stand.issue("2026-11-05", [{ description: "Honorarios", minor: "100000", vat: "domestic", rate: "21" }]);
+  await stand.travel("2026-11-10");
+  await stand.pay("r1", [{ invoiceId: first.id, minor: "121000" }]);
+  await stand.travel("2026-12-01");
+  const second = await stand.issue("2026-12-01", [{ description: "Honorarios", minor: "50000", vat: "domestic", rate: "21" }]);
+  const input = { clientId: "client", contractId: "deal", invoiceId: second.id, minor: "60500", on: "2026-12-01" };
+  await stand.call("settlements.offset", { requestId: randomUUID(), ...input, confirmation: (await stand.call("settlements.previewOffset", input)).token });
+  const annual = await stand.call("irpf.annual", { year: 2026 });
+  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "150000"]);
+  const reconcile = await stand.call("books.reconcile");
+  assert.deepEqual([reconcile.ok, reconcile.differences], [true, []]);
+});

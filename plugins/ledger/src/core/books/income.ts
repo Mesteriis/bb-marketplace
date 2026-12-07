@@ -21,7 +21,10 @@ export function invoiceTotals(sales: readonly SaleDocument[], suplidos: readonly
     const own = of(sale.invoice, sale.number, sale.currency);
     const amounts = saleAmounts(sale);
     own.baseMinor += BigInt(sale.baseMinor);
-    own.totalMinor += BigInt(sale.baseMinor) + BigInt(amounts.quotaMinor) - BigInt(sale.retention?.minor ?? "0");
+    // An invoice the books read as one sum (a month calculation, a MacTower one): the register's debt is that sum, so a
+    // payment shares in it alone and money above it is the client's advance (K2b). A Ledger invoice: base, IVA, retention.
+    const single = sale.invoice.startsWith("ledger:") || sale.invoice.startsWith("imported:");
+    own.totalMinor += single ? BigInt(sale.baseMinor) : BigInt(sale.baseMinor) + BigInt(amounts.quotaMinor) - BigInt(sale.retention?.minor ?? "0");
     own.retentionMinor += BigInt(sale.retention?.minor ?? "0");
     if (sale.retention) own.retentionRate = sale.retention.rate;
   }

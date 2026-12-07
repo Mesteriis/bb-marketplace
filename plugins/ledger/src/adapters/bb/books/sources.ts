@@ -20,8 +20,8 @@ import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { partySnapshots } from "../invoices/parties.ts";
 import { openIrpfStore } from "../irpf/store.ts";
-import { invoicesOutOfDebt } from "../settlements/register.ts";
-import { settlementMovesTable } from "../settlements/schema.ts";
+import { invoicesOutOfDebt, settlementDocuments } from "../settlements/register.ts";
+import { movesOf } from "../../../core/settlements/posting.ts";
 import { placePurchase, placePurchase349, placeSales, type Held, type Lists } from "../spain-tax/placed-sales.ts";
 
 /** What «Налоги Испании» holds as documents (spainTax.bookContext): no sums of its own. */
@@ -194,21 +194,24 @@ export function readBookSources(db: ImportDatabase, context: BookContext, today:
     key: `${debit.account}:${debit.id}`, title: supplierTitle(debit.description), date: debit.date,
     minor: debit.minor.startsWith("-") ? debit.minor.slice(1) : `-${debit.minor}`, currency: debit.currency }));
 
-  // The register's payments of invoices: per receipt and invoice, what came in net and the bank's fee.
+  // The register's payments of invoices: per receipt and invoice, what came in net and the bank's fee — as the register
+  // derives them from its documents now («регистр = пересчёт из документов»), posted or not (K2b: an archive imported after
+  // its receipts were reconciled is income before the next write posts the register).
   const payments = new Map<string, { key: string; invoice: string; date: string; netMinor: bigint; feeMinor: bigint; currency: string }>();
-  if (tableExists(db, settlementMovesTable)) {
-    const moves = db.prepare(`SELECT id, kind, invoice_id, document, minor, reverses, date, currency FROM ${settlementMovesTable}
-      WHERE kind IN ('payment', 'fee') AND invoice_id IS NOT NULL ORDER BY date, rowid`).all();
-    const reversed = new Set(moves.flatMap(row => row.reverses === null ? [] : [String(row.reverses)]));
-    for (const row of moves) {
-      if (row.reverses !== null || reversed.has(String(row.id))) continue;
-      const key = `${String(row.document)}|${String(row.invoice_id)}`;
-      const entry = payments.get(key) ?? { key, invoice: String(row.invoice_id), date: String(row.date), netMinor: 0n, feeMinor: 0n, currency: String(row.currency) };
-      // A payment lowers what the client owes: its move is negative.
-      if (row.kind === "payment") entry.netMinor -= BigInt(String(row.minor));
-      else entry.feeMinor -= BigInt(String(row.minor));
-      payments.set(key, entry);
-    }
+  // An advance set off against an invoice pays it on the day of the set-off: the client's money becomes the invoice's
+  // payment then (K2b: before, the books never counted it).
+  const moves = movesOf(settlementDocuments(db).documents).moves.filter(move => (move.kind === "payment" || move.kind === "fee" || move.kind === "offset")
+    && move.invoiceId !== null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const reversed = new Set(moves.flatMap(move => move.reverses === null ? [] : [move.reverses]));
+  for (const move of moves) {
+    if (move.reverses !== null || reversed.has(move.id)) continue;
+    const key = `${move.document}|${move.invoiceId}`;
+    const entry = payments.get(key) ?? { key, invoice: move.invoiceId!, date: move.date, netMinor: 0n, feeMinor: 0n, currency: move.currency };
+    // A payment lowers what the client owes: its move is negative.
+    if (move.kind === "payment" || move.kind === "offset") entry.netMinor -= BigInt(move.minor);
+    else entry.feeMinor -= BigInt(move.minor);
+    payments.set(key, entry);
   }
 
   const rules = [...lawRules, ...store.rules.all()].map(rule => ({ id: rule.id, from: rule.appliedFrom ?? rule.from, until: rule.until,
