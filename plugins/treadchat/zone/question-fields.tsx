@@ -3,7 +3,7 @@
 // number, date and list fields are TreadChat's inputs. The banner row, the
 // side panel and the blocking ask form all draw their fields through this
 // component, so a question looks the same wherever it is answered.
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import type { Value } from "../core/types";
 import { Checklist, Input } from "../ui/components/inputs";
 import { DateInput, ListEditor, Radio } from "../ui/components/fields";
@@ -44,15 +44,18 @@ const asText = (value: FieldValue | undefined): string => (typeof value === "str
 const asList = (value: FieldValue | undefined): string[] => (Array.isArray(value) ? value : []);
 
 export function QuestionFields({ fields, values, onChange }: QuestionFieldsProps) {
+  // The runtime is rebuilt only when the fields change, not on every render of a parent that passes a new callback.
+  const latest = useRef(onChange);
+  latest.current = onChange;
   const runtime = useMemo(
     () =>
       answerRuntime((name, value) => {
         const field = fields.find((candidate) => candidate.id === name);
         if (field === undefined) return;
-        if (Array.isArray(value)) onChange(name, value.map(String));
-        else onChange(name, value === null ? "" : String(value));
+        if (Array.isArray(value)) latest.current(name, value.map(String));
+        else latest.current(name, value === null ? "" : String(value));
       }),
-    [fields, onChange],
+    [fields],
   );
   return (
     <UiRuntimeContext value={runtime}>

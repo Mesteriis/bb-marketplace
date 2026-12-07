@@ -317,8 +317,8 @@ describe("messages to another thread", () => {
             ],
             related: {
               entries: [
-                { id: "export", text: "Shipped CSV export.", action: { type: "message", label: "Add", text: "Add the CSV export.", threadId: "thr_section1" } },
-                { id: "gadgets", text: "Maintained acme/gadgets.", action: { type: "message", label: "Add", text: "Add acme/gadgets." } },
+                { id: "export", text: "Shipped CSV export.", action: { type: "link", label: "Open", url: "https://example.com/export" } },
+                { id: "gadgets", text: "Maintained acme/gadgets." },
               ],
             },
           },
@@ -330,7 +330,6 @@ describe("messages to another thread", () => {
   it("lists every other thread a button sends to, naming where, and leaves out the publishing thread's", () => {
     expect(messageTargets(parseView(view))).toEqual([
       { threadId: "thr_section1", where: 'experience, "Revise"' },
-      { threadId: "thr_section1", where: 'experience, related export, "Add"' },
     ]);
   });
 });
@@ -388,7 +387,7 @@ describe("meter, related, and map", () => {
               related: {
                 title: "From the release notes",
                 entries: [
-                  { id: "security-queue", text: "38 security reports wait on triage.", detail: "Matches: maintenance burden", action: { type: "message", label: "Add", text: "Add the security queue to Need." } },
+                  { id: "security-queue", text: "38 security reports wait on triage.", detail: "Matches: maintenance burden", action: { type: "link", label: "Open", url: "https://example.com/queue" } },
                   { id: "downloads", text: "Downloads grew 40% this year.", badge: { label: "Used", tone: "success" } },
                 ],
               },
@@ -422,5 +421,36 @@ describe("meter, related, and map", () => {
     expect(() => parseView(view({ map: { pages: [{ label: "P", columns: [["nope"]] }] } }))).toThrow(/map\.pages\.0\.columns\.0\.0: no item "nope"/);
     expect(() => parseView(view({ map: { pages: [{ label: "P", columns: [["need"], ["need"]] }] } }))).toThrow(/map\.pages\.0\.columns\.1\.0: "need" is on the map twice/);
     expect(() => parseView(view({ layout: "list", map }))).toThrow(/a map needs the "cards" layout/);
+  });
+});
+
+describe("review round 1: schema rules", () => {
+  const view = (extra: Record<string, unknown>, layout = "cards") =>
+    JSON.stringify({ title: "T", layout, sections: [{ items: [{ id: "a", title: "A", ...extra }] }] });
+  const question = { fields: [{ id: "f", label: "F", type: "single", options: ["x", "y"] }] };
+
+  it("a question inside a list layout is rejected, naming the item", () => {
+    expect(() => parseView(view({ question }, "list"))).toThrow(/sections\.0\.items\.0\.question: item "a" asks a question, and a "list" layout cannot draw one; use the "cards" layout/);
+    expect(() => parseView(view({ question }))).not.toThrow();
+  });
+
+  it("an item with a question is never quiet", () => {
+    const parsed = parseView(view({ question }));
+    expect(isQuiet({ ...parsed, layout: "list" }, parsed.sections[0]!.items[0]!)).toBe(false);
+  });
+
+  it("a related entry may carry a link but no other button", () => {
+    const entry = (action: unknown) => ({ related: { entries: [{ id: "r", text: "R", action }] } });
+    expect(() => parseView(view(entry({ type: "link", label: "Open", url: "https://example.com/x" })))).not.toThrow();
+    expect(() => parseView(view(entry({ type: "message", label: "Add", text: "add" })))).toThrow(
+      /sections\.0\.items\.0\.related\.entries\.0\.action: related entry "r" has a "message" button; only a link can be drawn there/,
+    );
+  });
+
+  it("urls are http or https only", () => {
+    expect(() => parseView(view({ url: "javascript:alert(1)" }))).toThrow(/url/);
+    expect(() => parseView(view({ url: "https://example.com/a" }))).not.toThrow();
+    expect(() => parseView(view({ actions: [{ type: "link", label: "Go", url: "javascript:alert(1)" }] }))).toThrow(/url/);
+    expect(() => parseView(view({ actions: [{ type: "link", label: "Go", url: "data:text/html,x" }] }))).toThrow(/url/);
   });
 });

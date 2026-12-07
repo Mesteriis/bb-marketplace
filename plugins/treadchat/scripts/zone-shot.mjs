@@ -65,6 +65,7 @@ const STATES = {
     await page.getByRole("radio", { name: "Staged over a day" }).click();
     await page.getByTestId("composer-draft").getByText("Steps: Commit, Push").waitFor();
   },
+  many: async () => {},
   long: async () => {},
   task: async () => {},
   design: async () => {},
@@ -97,6 +98,18 @@ try {
         const file = path.join(out, `zone-${state}-${width}-${theme}.png`);
         await page.screenshot({ path: file });
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+        // (16 px of slack: option lists use -mx-1.5 and the review strip -mx-4 on purpose.) An element inside the banner or the panel wider than its box, other than one that scrolls or ends in an ellipsis on purpose.
+        const clipped = await page.evaluate(() =>
+          [...document.querySelectorAll("[data-testid=composer-card] *, [data-testid=panel] *")]
+            .filter((element) => {
+              const style = getComputedStyle(element);
+              if (element.scrollWidth <= element.clientWidth + 16 || element.clientWidth === 0) return false;
+              return !["auto", "scroll"].includes(style.overflowX) && style.textOverflow !== "ellipsis";
+            })
+            .slice(0, 5)
+            .map((element) => `${element.tagName.toLowerCase()}.${String(element.className).slice(0, 60)}`),
+        );
+        if (clipped.length > 0) errors.push(`content wider than its box: ${clipped.join(" | ")}`);
         results.push({ file, overflow, errors });
         await page.close();
       }
@@ -107,4 +120,4 @@ try {
   server.close();
 }
 for (const result of results) console.log(JSON.stringify(result));
-if (results.some((r) => r.errors.length > 0)) process.exitCode = 1;
+if (results.some((r) => r.overflow || r.errors.length > 0)) process.exitCode = 1;

@@ -13,14 +13,17 @@ const bb = vi.hoisted(() => ({
   call: vi.fn(),
   openTab: vi.fn(() => true),
   toThread: vi.fn(),
+  // One object for good, as the real hook returns: effects depend on it.
+  rpc: { call: (...args: unknown[]) => (bb.call as (...a: unknown[]) => unknown)(...args) },
+  realtime: [] as Array<{ channel: string; handler: (payload: unknown) => void }>,
 }));
 
 vi.mock("@get-bb/plugin-sdk/app", async (importOriginal) => ({
   ...(await importOriginal<typeof PluginSdkApp>()),
   useComposer: () => bb.composers[0],
   useComposers: () => bb.composers,
-  useRpc: () => ({ call: bb.call }),
-  useRealtime: () => undefined,
+  useRpc: () => bb.rpc,
+  useRealtime: (channel: string, handler: (payload: unknown) => void) => void bb.realtime.push({ channel, handler }),
   experimental_useAppPanel: () => ({ openTab: bb.openTab }),
   useBbNavigate: () => ({ toThread: bb.toThread }),
   useSettings: () => ({ values: { animations: false }, isLoading: false }),
@@ -53,6 +56,7 @@ beforeEach(() => {
   bb.composers = [composer.composer];
   bb.call.mockReset();
   bb.openTab.mockClear();
+  bb.realtime = [];
 });
 afterEach(() => {
   cleanup();
@@ -197,5 +201,144 @@ describe("ZonePanel without a composer", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Push" }));
     expect(composer.text()).toBe("Publish it\n- Steps: Push");
     expect(screen.queryByText("Open the thread to answer")).toBeNull();
+  });
+});
+
+const items = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}`, title: `${prefix} item ${i}`, actions: [{ type: "message", label: "Go", text: "go" }] }));
+
+describe("many open items (review focus 1)", () => {
+  it("20 open items across 3 views are all rendered, newest view first, with a cue that more are below", async () => {
+    const a = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 8) }] });
+    const b = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "B", sections: [{ items: items("b", 7) }] });
+    const c = storedView(3, threadId, "2026-12-07T11:00:00Z", { title: "C", sections: [{ items: items("c", 5) }] });
+    serve([a, b, c]);
+    await mountBanner();
+    const titles = rowTitles();
+    expect(titles).toHaveLength(20);
+    expect(titles.slice(0, 5)).toEqual(["3:c0", "3:c1", "3:c2", "3:c3", "3:c4"]);
+    expect(titles.slice(5, 7)).toEqual(["2:b0", "2:b1"]);
+    expect(titles.at(-1)).toBe("1:a7");
+    expect(screen.getByText("· 20 open")).toBeTruthy();
+    expect(screen.getByText("15 more below")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Waiting for you items" }).getAttribute("tabindex")).toBe("0");
+  });
+
+  it("a short list has no cue", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 3) }] })]);
+    await mountBanner();
+    expect(screen.queryByText(/more below/)).toBeNull();
+  });
+
+  it("the header counts open and done rows alike", async () => {
+    const v = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 3) }] }, { a2: "done" });
+    serve([v]);
+    await mountBanner();
+    expect(screen.getByText("· 2 open · 1 done")).toBeTruthy();
+  });
+
+  it("the collapse button controls the list", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 2) }] })]);
+    await mountBanner();
+    const toggle = screen.getByRole("button", { name: /Waiting for you/ });
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBe(screen.getByRole("region", { name: "Waiting for you items" }));
+  });
+
+  it("an older zone_list response that arrives late does not overwrite a newer one", async () => {
+    const old = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "Old", sections: [{ items: items("old", 1) }] });
+    const fresh = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "Fresh", sections: [{ items: items("new", 1) }] });
+    const resolvers: Array<(value: unknown) => void> = [];
+    bb.call.mockImplementation((method: string) => (method === "zone_list" ? new Promise((resolve) => resolvers.push(resolve)) : Promise.resolve(null)));
+    render(<ZoneBanner />);
+    await act(async () => undefined);
+    // A change event starts a second fetch while the first is still out.
+    act(() => bb.realtime.filter((entry) => entry.channel === "treadchat-zone-changed").forEach((entry) => entry.handler({ threadId })));
+    expect(resolvers).toHaveLength(2);
+    await act(async () => resolvers[1]!({ views: [fresh] }));
+    await act(async () => resolvers[0]!({ views: [old] }));
+    expect(rowTitles()).toEqual(["2:new0"]);
+  });
+});
+
+const TEXT_QUESTION = {
+  title: "Describe",
+  sections: [{ items: [{ id: "why", title: "Why this change", question: { fields: [{ id: "why", label: "Reason", type: "text" }] } }] }],
+};
+
+describe("staging settles", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  async function mountPanel(stored: StoredView) {
+    serve([stored]);
+    render(<ZonePanel threadId={threadId} params={{ viewId: stored.id }} />);
+    await act(async () => undefined);
+    bb.call.mockClear();
+  }
+
+  it("typing stages once, 400 ms after the last keystroke", async () => {
+    await mountPanel(storedView(1, threadId, "2026-12-07T09:00:00Z", TEXT_QUESTION));
+    const box = screen.getByRole("textbox", { name: "Reason" });
+    fireEvent.change(box, { target: { value: "a" } });
+    await act(async () => vi.advanceTimersByTime(300));
+    fireEvent.change(box, { target: { value: "ab" } });
+    await act(async () => vi.advanceTimersByTime(399));
+    expect(bb.call).not.toHaveBeenCalled();
+    expect(composer.text()).toBe("");
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(bb.call).toHaveBeenCalledTimes(1);
+    expect(bb.call).toHaveBeenCalledWith("zone_stage", { viewId: 1, itemId: "why", draft: "Why this change\n- Reason: ab" });
+    expect(composer.text()).toBe("Why this change\n- Reason: ab");
+    expect((box as HTMLInputElement).value).toBe("ab");
+  });
+
+  it("leaving the field stages at once", async () => {
+    await mountPanel(storedView(1, threadId, "2026-12-07T09:00:00Z", TEXT_QUESTION));
+    const box = screen.getByRole("textbox", { name: "Reason" });
+    fireEvent.change(box, { target: { value: "done" } });
+    expect(bb.call).not.toHaveBeenCalled();
+    fireEvent.blur(box);
+    expect(bb.call).toHaveBeenCalledWith("zone_stage", { viewId: 1, itemId: "why", draft: "Why this change\n- Reason: done" });
+  });
+
+  it("a choice stages at once, with no wait", async () => {
+    await mountPanel(storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Push" }));
+    expect(bb.call).toHaveBeenCalledWith("zone_stage", { viewId: 1, itemId: "pub", draft: "Publish it\n- Steps: Push" });
+  });
+});
+
+describe("server state after a reload", () => {
+  it("the item is staged on the server but the sheet is empty: an answer that stops being valid is unstaged", async () => {
+    const required = {
+      title: "Req",
+      sections: [{ items: [{ id: "r", title: "Required one", question: { fields: [
+        { id: "mode", label: "Mode", type: "single", options: ["Fast", "Safe"], required: true },
+        { id: "steps", label: "Steps", type: "multi", options: ["Tests"] },
+      ] } }] }],
+    };
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", required, { r: "staged" })]);
+    render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
+    await act(async () => undefined);
+    bb.call.mockClear();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tests" }));
+    expect(bb.call).toHaveBeenCalledWith("zone_unstage", { viewId: 1, itemId: "r" });
+    expect(bb.call).not.toHaveBeenCalledWith("zone_stage", expect.anything());
+  });
+});
+
+describe("start a thread from a row", () => {
+  it("the thread button calls zone_action with the item and the action index, with no composer", async () => {
+    bb.composers = [];
+    const start = storedView(1, threadId, "2026-12-07T09:00:00Z", {
+      title: "Work",
+      sections: [{ items: [{ id: "t", title: "Fix the flaky test", actions: [{ type: "thread", label: "Start thread", project: "personal", title: "Fix it", prompt: "Fix the flaky test." }] }] }],
+    });
+    serve([start]);
+    render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
+    await act(async () => undefined);
+    bb.call.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Start thread" }));
+    expect(bb.call).toHaveBeenCalledWith("zone_action", { viewId: 1, itemId: "t", index: 0 });
   });
 });

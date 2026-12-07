@@ -1,6 +1,6 @@
 // What the banner and the panel share: the thread's views from the server,
 // kept current by the zone's realtime events.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import type { rpcContract } from "./contract";
@@ -14,9 +14,17 @@ export function reportFailure(error: unknown): void {
 export function useZoneViews(threadId: string | null): { views: StoredView[]; replace: (view: StoredView) => void } {
   const rpc = useRpc<typeof rpcContract>();
   const [views, setViews] = useState<StoredView[]>([]);
+  // Only the newest request may write: a slower, older response must not bring back old data.
+  const latest = useRef(0);
   const refetch = useCallback(() => {
     if (threadId === null) return;
-    rpc.call("zone_list", { threadId }).then(({ views: all }) => setViews(all), () => undefined);
+    const request = ++latest.current;
+    rpc.call("zone_list", { threadId }).then(
+      ({ views: all }) => {
+        if (request === latest.current) setViews(all);
+      },
+      () => undefined,
+    );
   }, [rpc, threadId]);
   useEffect(refetch, [refetch]);
   const onSignal = useCallback(
@@ -28,6 +36,10 @@ export function useZoneViews(threadId: string | null): { views: StoredView[]; re
   useRealtime("treadchat-zone-changed", onSignal);
   useRealtime("treadchat-zone-published", onSignal);
   /** A view the server just returned replaces its older copy. */
-  const replace = useCallback((view: StoredView) => setViews((current) => current.map((candidate) => (candidate.id === view.id ? view : candidate))), []);
+  const replace = useCallback((view: StoredView) => {
+    // A list requested before this answer may predate it.
+    latest.current++;
+    setViews((current) => current.map((candidate) => (candidate.id === view.id ? view : candidate)));
+  }, []);
   return { views, replace };
 }

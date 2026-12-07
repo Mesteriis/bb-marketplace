@@ -29,6 +29,13 @@ const actionBase = {
   doneLabel: label.optional(),
 };
 
+/** A link the owner can open: http or https only, never `javascript:` or `data:`. */
+const webUrl = z
+  .string()
+  .trim()
+  .url()
+  .refine((value) => /^https?:\/\//i.test(value), "must be an http or https URL");
+
 /**
  * What a button does. `message` hands the decision back to the publishing
  * thread, which does the work with its own permissions; a link opens a page.
@@ -64,7 +71,7 @@ export const actionSchema = z.discriminatedUnion("type", [
   z.object({
     ...actionBase,
     type: z.literal("link"),
-    url: z.string().trim().url(),
+    url: webUrl,
   }),
 ]);
 export type Action = z.infer<typeof actionSchema>;
@@ -76,12 +83,6 @@ export function messageTargets(view: View): Array<{ threadId: string; where: str
     if (item.thread !== undefined) targets.push({ threadId: item.thread, where: `${item.id}, thread` });
     for (const action of item.actions) {
       if (action.type === "message" && action.threadId !== undefined) targets.push({ threadId: action.threadId, where: `${item.id}, "${action.label}"` });
-    }
-    for (const entry of item.related?.entries ?? []) {
-      const action = entry.action;
-      if (action?.type === "message" && action.threadId !== undefined) {
-        targets.push({ threadId: action.threadId, where: `${item.id}, related ${entry.id}, "${action.label}"` });
-      }
     }
   }
   return targets;
@@ -255,7 +256,7 @@ export const evidenceSchema = z.object({
         quote: z.string().trim().min(1).max(2_000),
         /** Where the quote is from: a file and its heading, a page. */
         source: z.string().trim().min(1).max(200),
-        url: z.string().trim().url().optional(),
+        url: webUrl.optional(),
       }),
     )
     .max(10)
@@ -321,7 +322,7 @@ export const itemSchema = z.object({
   id: itemId,
   title: z.string().trim().min(1).max(300),
   /** What the item is about on the web (an issue, a PR, a review comment); the opened item's title links to it. */
-  url: z.string().trim().url().optional(),
+  url: webUrl.optional(),
   badges: z.array(badgeSchema).max(8).default([]),
   status: statusSchema.optional(),
   meter: meterSchema.optional(),
@@ -431,6 +432,13 @@ export const viewSchema = z
           if (item.variations.length > 0) {
             ctx.addIssue({ code: "custom", path: ["sections", s, "items", i, "variations"], message: 'a visual review needs the "cards" layout' });
           }
+          if (item.question !== undefined) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["sections", s, "items", i, "question"],
+              message: `item "${item.id}" asks a question, and a "list" layout cannot draw one; use the "cards" layout`,
+            });
+          }
           if (item.actions.length > LIST_ACTIONS) {
             ctx.addIssue({
               code: "custom",
@@ -439,6 +447,16 @@ export const viewSchema = z
             });
           }
         }
+        // The zone has no handler for a related entry's button: only a link, which opens a page, can be drawn.
+        item.related?.entries.forEach((entry, e) => {
+          if (entry.action !== undefined && entry.action.type !== "link") {
+            ctx.addIssue({
+              code: "custom",
+              path: ["sections", s, "items", i, "related", "entries", e, "action"],
+              message: `related entry "${entry.id}" has a "${entry.action.type}" button; only a link can be drawn there`,
+            });
+          }
+        });
         item.actions.forEach((action, a) => {
           const path = ["sections", s, "items", i, "actions", a];
           // A card's text field can start empty: the user types the whole answer.
@@ -552,7 +570,7 @@ function sectionOf(view: View, item: Item): Section | undefined {
 
 /** An item in a list view with nothing to decide: a plain row, never counted as open. */
 export function isQuiet(view: View, item: Item): boolean {
-  return view.layout === "list" && item.actions.length === 0;
+  return view.layout === "list" && item.actions.length === 0 && item.question === undefined;
 }
 
 /** What Dismiss is called on this item. */

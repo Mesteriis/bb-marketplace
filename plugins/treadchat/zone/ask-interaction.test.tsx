@@ -73,6 +73,16 @@ describe("AskInteraction", () => {
     expect(button.disabled).toBe(false);
   });
 
+  it("a disabled Submit says which required field is missing", () => {
+    mount();
+    const button = screen.getByRole("button", { name: "Submit" });
+    const note = screen.getByText("Still needed: How");
+    expect(button.getAttribute("aria-describedby")).toBe(note.id);
+    fireEvent.click(screen.getByRole("radio", { name: "Commit" }));
+    expect(screen.queryByText(/Still needed/)).toBeNull();
+    expect(button.getAttribute("aria-describedby")).toBeNull();
+  });
+
   it("cancel calls cancel", () => {
     const { cancel, submit } = mount();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

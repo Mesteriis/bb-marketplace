@@ -32,10 +32,6 @@ export interface ViewPanelProps {
   onSubmitReview?: (item: Item, feedback: Feedback) => void;
   /** A visual review's starting pick and notes, for a story. */
   reviewInitial?: Feedback;
-  /** Opens the new-thread composer seeded with the item. */
-  onStartThread?: (item: Item) => void;
-  /** Runs a related entry's button. */
-  onRunRelated?: (item: Item, entryId: string) => void;
   /** Opens an item from the map. */
   onOpenItem?: (item: Item) => void;
   /** The other threads the view's buttons send to, by id; absent while they load. */
@@ -124,12 +120,18 @@ export function nextOpenItem(stored: StoredView, itemId: string, threadId?: stri
   const items = stored.view.sections.flatMap((section) => section.items);
   const at = items.findIndex((item) => item.id === itemId);
   const isOpen = (item: Item) =>
-    item.id !== itemId && showsInPanel(stored, item, threadId) && (stored.items[item.id]?.state ?? "open") === "open";
+    item.id !== itemId && showsInPanel(stored, item, threadId) && stillWaiting(stored, item);
   // The closing step comes once nothing else is left, wherever it sits in the list.
   const step = (item: Item) => isOpen(item) && !item.closing;
   return (
     items.slice(at + 1).find(step) ?? items.slice(0, Math.max(at, 0)).find(step) ?? items.find((item) => isOpen(item) && item.closing) ?? null
   );
+}
+
+/** An item that still asks something of the owner: open, or its answer sits in the draft. */
+function stillWaiting(stored: StoredView, item: Item): boolean {
+  const state = stored.items[item.id]?.state ?? "open";
+  return state === "open" || state === "staged";
 }
 
 /** Whether an item opens in this thread's side panel: not a list view's plain row, and not one worked in a thread of its own elsewhere. */
@@ -145,7 +147,7 @@ function showsInPanel(stored: StoredView, item: Item, threadId: string | undefin
 export function firstOpenItem(stored: StoredView, threadId?: string): Item | null {
   const open = stored.view.sections
     .flatMap((section) => section.items)
-    .filter((item) => showsInPanel(stored, item, threadId) && (stored.items[item.id]?.state ?? "open") === "open");
+    .filter((item) => showsInPanel(stored, item, threadId) && stillWaiting(stored, item));
   // A closing step waits until it is the only thing left.
   return open.find((item) => !item.closing) ?? open[0] ?? null;
 }
@@ -327,20 +329,8 @@ function MapView({ stored, focusedId, onOpenItem }: { stored: StoredView; focuse
 
 const RELATED_SHOWN = 4;
 
-/** An item's supporting material, each entry with its badge or its one button. */
-function RelatedCard({
-  related,
-  results,
-  publishedAt,
-  busy,
-  onRun,
-}: {
-  related: Related;
-  results: Record<string, ActionResult> | undefined;
-  publishedAt: string;
-  busy: boolean;
-  onRun?: (entryId: string) => void;
-}) {
+/** An item's supporting material, each entry with its badge and, at most, a link. */
+function RelatedCard({ related }: { related: Related }) {
   const [all, setAll] = useState(false);
   const shown = all ? related.entries : related.entries.slice(0, RELATED_SHOWN);
   return (
@@ -350,35 +340,22 @@ function RelatedCard({
         {related.detail === undefined ? null : <span className="truncate text-xs text-muted-foreground">{related.detail}</span>}
       </div>
       <ul className="divide-y divide-border">
-        {shown.map((entry) => {
-          const result = results?.[entry.id];
-          // Sent since the agent last published: it has not had a chance to mark the entry used.
-          const sent = result !== undefined && result.error === undefined && result.at >= publishedAt;
-          const used = entry.badge?.tone === "success" && entry.action === undefined;
-          return (
-            <li key={entry.id} className={cn("flex gap-2 py-2", used && "opacity-60")}>
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] leading-snug text-foreground">{entry.text}</div>
-                {entry.detail === undefined ? null : <div className="mt-0.5 text-[11px] text-muted-foreground">{entry.detail}</div>}
-                {result?.error === undefined ? null : <div className="mt-0.5 text-[11px] text-destructive">{result.label} failed: {result.error}</div>}
-              </div>
-              {entry.badge === undefined ? null : (
-                <span className={cn("h-fit shrink-0 rounded border px-1.5 py-px text-[11px]", TONE_CLASS[entry.badge.tone])}>{entry.badge.label}</span>
-              )}
-              {entry.action === undefined ? null : sent ? (
-                <span className="h-fit shrink-0 text-[11px] text-success">✓ {entry.action.doneLabel ?? "Sent"}</span>
-              ) : entry.action.type === "link" ? (
-                <Button size="sm" variant="outline" className="h-6 shrink-0 px-2 text-xs" asChild>
-                  <UrlLink href={entry.action.url}>{entry.action.label}</UrlLink>
-                </Button>
-              ) : (
-                <Button size="sm" variant="outline" className="h-6 shrink-0 px-2 text-xs" disabled={busy || onRun === undefined} onClick={() => onRun?.(entry.id)}>
-                  {entry.action.label}
-                </Button>
-              )}
-            </li>
-          );
-        })}
+        {shown.map((entry) => (
+          <li key={entry.id} className={cn("flex gap-2 py-2", entry.badge?.tone === "success" && entry.action === undefined && "opacity-60")}>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] leading-snug text-foreground">{entry.text}</div>
+              {entry.detail === undefined ? null : <div className="mt-0.5 text-[11px] text-muted-foreground">{entry.detail}</div>}
+            </div>
+            {entry.badge === undefined ? null : (
+              <span className={cn("h-fit shrink-0 rounded border px-1.5 py-px text-[11px]", TONE_CLASS[entry.badge.tone])}>{entry.badge.label}</span>
+            )}
+            {entry.action?.type !== "link" ? null : (
+              <Button size="sm" variant="outline" className="h-6 shrink-0 px-2 text-xs" asChild>
+                <UrlLink href={entry.action.url}>{entry.action.label}</UrlLink>
+              </Button>
+            )}
+          </li>
+        ))}
       </ul>
       {related.entries.length > RELATED_SHOWN && !all ? (
         <button type="button" className="text-xs text-muted-foreground hover:text-foreground hover:underline" onClick={() => setAll(true)}>
@@ -555,7 +532,6 @@ function ItemCard({
   onRun,
   onDismiss,
   onGo,
-  onStartThread,
   threads,
   currentThreadId,
   closing,
@@ -574,7 +550,6 @@ function ItemCard({
   onRun: (index: number, draft?: string, note?: string) => void;
   onDismiss: (dismissed: boolean) => void;
   onGo: (id: string) => void;
-  onStartThread?: () => void;
   threads?: Record<string, LinkedThread>;
   currentThreadId?: string;
   /** For a closing step: how many items are still open before it, and what was done with the rest. */
@@ -654,19 +629,14 @@ function ItemCard({
         </div>
         <div className="flex shrink-0 gap-1.5">
           {/* Beside Dismiss, not among the item's decisions, so it stays usable after one is made. */}
-          {/* An item worked in its own thread opens that one; starting another would make a duplicate. */}
+          {/* An item worked in its own thread opens that one. A `thread` button starts a new one through zone_action. */}
           {elsewhere !== null ? (
             <Button size="sm" variant="outline" className="max-w-[16rem]" onClick={() => onGo(elsewhere)}>
               <Icon name="SideChat" aria-hidden />
               <span className="truncate">Open {threads?.[elsewhere]?.title ?? "thread"}</span>
               {threads?.[elsewhere]?.archived ? <span className="shrink-0 text-warning">(archived)</span> : null}
             </Button>
-          ) : onStartThread === undefined ? null : (
-            <Button size="sm" variant="outline" onClick={onStartThread}>
-              <Icon name="MessageSquarePlus" aria-hidden />
-              Start thread
-            </Button>
-          )}
+          ) : null}
           {/* Archive, not X: a dismissed item can be restored, and an X reads as closing the panel. */}
           {state === "dismissed" ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={() => onDismiss(false)}>
@@ -787,8 +757,6 @@ export function ViewPanel({
   imageUrl,
   onSubmitReview,
   reviewInitial,
-  onStartThread,
-  onRunRelated,
   onOpenItem,
   threads,
   currentThreadId,
@@ -844,20 +812,11 @@ export function ViewPanel({
             onRun={(index, draft, note) => onRun(focused, index, draft, note)}
             onDismiss={(dismissed) => onDismiss(focused, dismissed)}
             onGo={onGoToThread}
-            onStartThread={onStartThread === undefined ? undefined : () => onStartThread(focused)}
             threads={threads}
             currentThreadId={currentThreadId}
           />
         </ol>
-        {focused.related === undefined || focused.related.entries.length === 0 ? null : (
-          <RelatedCard
-            related={focused.related}
-            results={stored.items[focused.id]?.related}
-            publishedAt={stored.publishedAt}
-            busy={busyItem === focused.id}
-            onRun={onRunRelated === undefined ? undefined : (entryId) => onRunRelated(focused, entryId)}
-          />
-        )}
+        {focused.related === undefined || focused.related.entries.length === 0 ? null : <RelatedCard related={focused.related} />}
       </div>
     </div>
   );

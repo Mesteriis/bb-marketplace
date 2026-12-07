@@ -4,7 +4,7 @@
 // first; answered and dismissed ones sink. A short question (one or two single
 // or multi fields) is answered in the row; anything longer opens in the side
 // panel. Dismiss is on every row. Answers are staged into the draft, never sent.
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { experimental_useAppPanel, useBbNavigate, useComposer, useRpc } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -34,6 +34,37 @@ function marker(row: ZoneRow): { text: string; className: string; label: string 
   }
 }
 
+/** Rows beyond this many may be out of sight; where nothing can be measured, the cue assumes this many fit. */
+export const ROWS_IN_VIEW = 5;
+
+/**
+ * How many rows lie below the visible part of the scrolling list. Measured
+ * where the list has a size; where it has none (no layout), the rows past
+ * ROWS_IN_VIEW count as hidden.
+ */
+function useRowsBelow(list: React.RefObject<HTMLDivElement | null>, rowCount: number): number {
+  const [measured, setMeasured] = useState<number | null>(null);
+  useEffect(() => {
+    const element = list.current;
+    if (element === null) return;
+    const measure = () => {
+      if (element.clientHeight === 0) return setMeasured(null);
+      const bottom = element.scrollTop + element.clientHeight;
+      const rows = Array.from(element.querySelectorAll<HTMLElement>("li[data-item]"));
+      setMeasured(rows.filter((row) => row.offsetTop + row.offsetHeight > bottom + 1).length);
+    };
+    measure();
+    element.addEventListener("scroll", measure, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    return () => {
+      element.removeEventListener("scroll", measure);
+      observer?.disconnect();
+    };
+  }, [list, rowCount]);
+  return measured ?? Math.max(0, rowCount - ROWS_IN_VIEW);
+}
+
 export function ZoneBanner() {
   const composer = useComposer();
   const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
@@ -42,12 +73,15 @@ export function ZoneBanner() {
   const navigate = useBbNavigate();
   const { views, replace } = useZoneViews(threadId);
   const [collapsed, setCollapsed] = useState(false);
+  const listId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const rows = threadId === null ? [] : zoneRows(views, threadId);
+  const below = useRowsBelow(list, collapsed ? 0 : rows.length);
 
   // Rendering nothing lets the host's card hide itself.
-  if (threadId === null) return null;
-  const rows = zoneRows(views, threadId);
-  if (rows.length === 0) return null;
+  if (threadId === null || rows.length === 0) return null;
   const waiting = rows.filter((row) => isActive(row.state)).length;
+  const finished = rows.length - waiting;
 
   const openPanel = (row: ZoneRow) => {
     setFocus(threadId, { viewId: row.view.id, itemId: row.item.id });
@@ -60,28 +94,43 @@ export function ZoneBanner() {
 
   return (
     <section aria-label={ZONE_TITLE}>
-      <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
+      <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-controls={listId}>
         <span className="text-xs text-muted-foreground" aria-hidden>
           {collapsed ? "▸" : "▾"}
         </span>
         <span className="text-sm font-medium text-foreground">{ZONE_TITLE}</span>
-        <span className="text-sm text-muted-foreground">· {waiting === 0 ? "nothing left" : `${waiting} open`}</span>
+        <span className="text-sm text-muted-foreground">{`· ${waiting === 0 ? "nothing left" : `${waiting} open`}${finished === 0 ? "" : ` · ${finished} done`}`}</span>
       </button>
-      {collapsed ? null : (
-        <ul className="max-h-72 overflow-y-auto border-t border-border">
-          {rows.map((row) => (
-            <Row
-              key={`${row.view.id}:${row.item.id}`}
-              row={row}
-              threadId={threadId}
-              onOpen={() => openPanel(row)}
-              onGoToThread={(id) => navigate.toThread(id)}
-              onDismiss={(dismissed) => dismiss(row, dismissed)}
-              onUpdated={replace}
-            />
-          ))}
-        </ul>
-      )}
+      {/* The list scrolls with the keyboard; a fade and a count say when rows lie below. */}
+      <div hidden={collapsed} className="relative border-t border-border">
+        <div
+          ref={list}
+          id={listId}
+          role="region"
+          aria-label="Waiting for you items"
+          tabIndex={0}
+          className="max-h-72 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring min-[1100px]:max-h-[26rem]"
+        >
+          <ul>
+            {rows.map((row) => (
+              <Row
+                key={`${row.view.id}:${row.item.id}`}
+                row={row}
+                threadId={threadId}
+                onOpen={() => openPanel(row)}
+                onGoToThread={(id) => navigate.toThread(id)}
+                onDismiss={(dismissed) => dismiss(row, dismissed)}
+                onUpdated={replace}
+              />
+            ))}
+          </ul>
+        </div>
+        {below > 0 && !collapsed ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center bg-gradient-to-t from-card to-transparent pb-1">
+            <span className="rounded-full border border-border bg-card px-2 py-px text-[11px] text-muted-foreground">{`${below} more below`}</span>
+          </div>
+        ) : null}
+      </div>
     </section>
   );
 }

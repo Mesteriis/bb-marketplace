@@ -4,7 +4,7 @@
 // (ui/answerSheet.ts, the same path replies' forms use) and tells the server
 // the answer sits in the draft (zone_stage). The owner sends with BB's send
 // button. With no composer for the thread nothing is staged.
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useComposers, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { zoneAnswerLines } from "../core/zone-answers";
@@ -39,6 +39,9 @@ export interface AnswerQuestionProps {
   onUpdated?: (stored: StoredView) => void;
 }
 
+/** How long typing pauses before a text, number, date or list answer is staged. */
+export const SETTLE_MS = 400;
+
 export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: AnswerQuestionProps) {
   const rpc = useRpc<typeof rpcContract>();
   useAnswerComposers(useComposers());
@@ -48,16 +51,18 @@ export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: Ans
   const answers = useBlockAnswers(sheet, block);
   const entry = answers.staged.get(item.id);
   const [local, setLocal] = useState<FieldValues>(() => emptyValues(fields));
+  // An answer typed but not yet staged: what the owner sees is what they typed.
+  const [unsettled, setUnsettled] = useState(false);
   const [noComposer, setNoComposer] = useState(false);
   // The sheet holds what was staged, so the banner row and the panel show the same ticks.
-  const values = readValues(entry?.selection) ?? local;
+  const values = unsettled || entry === undefined ? local : (readValues(entry.selection) ?? local);
   const position = stored.view.sections.flatMap((section) => section.items).findIndex((candidate) => candidate.id === item.id);
 
   const fail = useCallback((error: unknown) => toast.error(error instanceof Error ? error.message : String(error)), []);
 
-  const onChange = (fieldId: string, value: FieldValue) => {
-    const next = { ...values, [fieldId]: value };
-    setLocal(next);
+  /** Writes the answer into the draft, or takes it out when it is empty or lacks a required field. */
+  const settle = (next: FieldValues) => {
+    setUnsettled(false);
     if (!answers.composer) {
       setNoComposer(true);
       return;
@@ -67,15 +72,44 @@ export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: Ans
     if (text !== "" && missingRequired(fields, next).length === 0) {
       sheet.stage({ block, question: item.id, message: `zone:${stored.id}`, reply: null, fence: 0, position: Math.max(position, 0), text, selection: JSON.stringify(next) });
       rpc.call("zone_stage", { viewId: stored.id, itemId: item.id, draft: text }).then((updated) => onUpdated?.(updated), fail);
-    } else if (entry !== undefined) {
-      sheet.withdraw(block, item.id);
+    } else if (entry !== undefined || state === "staged") {
+      // The server may hold a staged answer the sheet no longer has (after a reload).
+      if (entry !== undefined) sheet.withdraw(block, item.id);
       rpc.call("zone_unstage", { viewId: stored.id, itemId: item.id }).then((updated) => onUpdated?.(updated), fail);
     }
   };
 
+  // The latest answer and settle, for the timer and for leaving the field.
+  const pending = useRef<{ values: FieldValues; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+  const flush = useCallback(() => {
+    const waiting = pending.current;
+    if (waiting === null) return;
+    clearTimeout(waiting.timer);
+    pending.current = null;
+    settleRef.current(waiting.values);
+  }, []);
+  // Leaving (the item moved on, the tab closed) does not lose what was typed.
+  useEffect(() => flush, [flush]);
+
+  const onChange = (fieldId: string, value: FieldValue) => {
+    const next = { ...values, [fieldId]: value };
+    setLocal(next);
+    if (pending.current !== null) clearTimeout(pending.current.timer);
+    const choice = fields.find((field) => field.id === fieldId)?.type;
+    if (choice === "single" || choice === "multi") {
+      pending.current = null;
+      settle(next);
+      return;
+    }
+    setUnsettled(true);
+    pending.current = { values: next, timer: setTimeout(flush, SETTLE_MS) };
+  };
+
   if (state === "done") return <p className="text-xs text-muted-foreground">Answered</p>;
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2" onBlur={flush}>
       <QuestionFields fields={fields} values={values} onChange={onChange} />
       {noComposer ? (
         <p role="status" className="text-xs text-muted-foreground">

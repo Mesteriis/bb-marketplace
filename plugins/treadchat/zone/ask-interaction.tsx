@@ -3,7 +3,7 @@
 // nothing is staged: Submit hands the values back as { [fieldId]: answer },
 // Cancel gives the question up. The fields are the very ones the banner and
 // the side panel draw.
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { PluginPendingInteractionProps } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { emptyValues, missingRequired, type FieldValue, type FieldValues } from "./question-logic";
@@ -19,6 +19,7 @@ export function AskInteraction({ interaction, submit, cancel }: PluginPendingInt
   const [values, setValues] = useState<FieldValues>(() => emptyValues(fields));
   const [busy, setBusy] = useState(false);
   const missing = missingRequired(fields, values);
+  const needId = useId();
 
   const finish = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -44,9 +45,14 @@ export function AskInteraction({ interaction, submit, cancel }: PluginPendingInt
       ) : (
         <QuestionFields fields={fields} values={values} onChange={(id: string, value: FieldValue) => setValues((current) => ({ ...current, [id]: value }))} />
       )}
+      {missing.length === 0 ? null : (
+        <p id={needId} className="text-xs text-muted-foreground">
+          Still needed: {missing.map((field) => field.label).join(", ")}
+        </p>
+      )}
       <div className="flex gap-2">
         {item === null ? null : (
-          <Button type="submit" size="sm" disabled={busy || missing.length > 0}>
+          <Button type="submit" size="sm" disabled={busy || missing.length > 0} aria-describedby={missing.length > 0 ? needId : undefined}>
             Submit
           </Button>
         )}

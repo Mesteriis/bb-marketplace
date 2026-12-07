@@ -111,7 +111,19 @@ function fixtures(): StoredView[] {
     },
     { d1: "done", d2: "dismissed" },
   );
-  return [ship, setup, tasks, design, done];
+  const all = [ship, setup, tasks, design, done];
+  if (params.get("state") === "many") {
+    // Enough open rows that the banner list scrolls, to show its "more below" cue.
+    for (let id = 6; id < 9; id++) {
+      all.push(
+        storedView(id, THREAD, `2026-12-07T1${id - 6}:30:00Z`, {
+          title: `Batch ${id}`,
+          sections: [{ items: Array.from({ length: 4 }, (_, i) => ({ id: `b${id}-${i}`, title: `Batch ${id} item ${i + 1}`, summary: "One line of context.", actions: [{ type: "message", label: "Go", text: "go" }] })) }],
+        }),
+      );
+    }
+  }
+  return all;
 }
 
 type Listener = () => void;
