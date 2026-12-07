@@ -86,7 +86,11 @@ export interface PlanStep {
   /** The estimate as an amount, when it is one. */
   readonly amount: Quantity | null;
   readonly optional: boolean;
+  /** Progress of the step, when the plan reports it. */
+  readonly status: PlanStatus | null;
 }
+
+export type PlanStatus = "done" | "current" | "blocked";
 
 const RISKS: Record<string, Risk> = { low: "low", medium: "medium", med: "medium", moderate: "medium", high: "high" };
 
@@ -167,6 +171,7 @@ export function readPlan(value: Value | undefined): PlanRead {
         estimate,
         amount: estimate === null ? null : parseQuantity(fields.estimate),
         optional: fields.optional === true,
+        status: fields.status === "done" || fields.status === "current" || fields.status === "blocked" ? fields.status : null,
       },
     ];
   });

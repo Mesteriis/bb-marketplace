@@ -44,6 +44,7 @@ function componentLines(groups: readonly ComponentGroup[]): string {
   const lines = new Map<ComponentGroup, string[]>(groups.map((group) => [group, []]));
   for (const name of Object.keys(COMPONENTS) as ComponentName[]) {
     const spec: ComponentSpec = COMPONENTS[name];
+    if ("hidden" in COMPONENTS[name]) continue;
     const brief = `${name}(${spec.params
       .filter((param) => !param.optional)
       .map((param) => param.name)

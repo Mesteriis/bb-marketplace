@@ -146,6 +146,9 @@ function acceptPlanState(stored: unknown): PlanState | null {
   return Object.values(toggled).every((value) => typeof value === "boolean") ? { toggled: toggled as Record<string, boolean> } : null;
 }
 
+const STATUS_TONE: Record<"done" | "current" | "blocked", Tone> = { done: "good", current: "info", blocked: "bad" };
+const STATUS_LABEL: Record<"done" | "current" | "blocked", string> = { done: "Done", current: "In progress", blocked: "Blocked" };
+
 function PlanRow({
   step,
   index,
@@ -184,6 +187,11 @@ function PlanRow({
             {step.title}
           </span>
           <span className="flex shrink-0 items-center gap-1.5">
+            {step.status === null ? null : (
+              <span data-step-status={step.status}>
+                <Pill tone={STATUS_TONE[step.status]}>{STATUS_LABEL[step.status]}</Pill>
+              </span>
+            )}
             {step.optional ? <Pill tone="neutral">Optional</Pill> : null}
             {step.risk === null ? null : <Pill tone={RISK_TONE[step.risk]}>{RISK_LABEL[step.risk]}</Pill>}
             {step.estimate === null ? null : (

@@ -68,6 +68,8 @@ export type ComponentGroup = "Layout" | "Content" | "Media" | "Data" | "Inputs" 
 
 export interface CatalogComponentSpec extends ComponentSpec {
   readonly group: ComponentGroup;
+  /** Not offered to agents (absent from the instructions); still validates and renders. */
+  readonly hidden?: true;
 }
 
 const TONES = ["neutral", "good", "warn", "bad", "info"] as const;
@@ -194,6 +196,7 @@ export const COMPONENTS = {
   },
   Steps: {
     group: "Data",
+    hidden: true,
     params: [{ name: "items", kind: "list" }],
     summary: "{title,detail?,status?:done|current|blocked}",
   },
@@ -266,21 +269,25 @@ export const COMPONENTS = {
   },
   Choice: {
     group: "Inputs",
+    hidden: true,
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
     summary: "short options",
   },
   Radio: {
     group: "Inputs",
+    hidden: true,
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
     summary: "{value,detail} options",
   },
   Select: {
     group: "Inputs",
+    hidden: true,
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
     summary: "many options",
   },
   Checklist: {
     group: "Inputs",
+    hidden: true,
     params: [{ name: "value", kind: "binding", holds: "list" }, { name: "options", kind: "list" }, label],
     summary: "multi-select, state []",
   },
@@ -316,6 +323,7 @@ export const COMPONENTS = {
   },
   Rating: {
     group: "Inputs",
+    hidden: true,
     params: [
       { name: "value", kind: "binding", holds: "number" },
       { name: "max", kind: "number", optional: true },
@@ -335,11 +343,11 @@ export const COMPONENTS = {
       },
       { name: "icon", kind: "string", optional: true },
     ],
-    summary:
-      "no action: a choice; its label is the answer; primary: the one main action; destructive: deleting or discarding; icon: lucide name",
+    summary: "an action button: primary, destructive, icon",
   },
   Form: {
     group: "Inputs",
+    hidden: true,
     params: [children, { name: "submit", kind: "string", optional: true, legacy: true }],
     summary: "one labeled field per question; the answers go into the user's message",
   },
@@ -422,11 +430,13 @@ export const COMPONENTS = {
   },
   List: {
     group: "Content",
+    hidden: true,
     params: [{ name: "items", kind: "list" }],
     summary: "rows {title, detail?, icon?, value?, tone?, action?}",
   },
   Calendar: {
     group: "Data",
+    hidden: true,
     params: [
       { name: "events", kind: "list" },
       { name: "month", kind: "string", optional: true },
@@ -435,6 +445,7 @@ export const COMPONENTS = {
   },
   Gauge: {
     group: "Data",
+    hidden: true,
     params: [
       { name: "value", kind: "number" },
       { name: "min", kind: "number", optional: true },
@@ -459,16 +470,19 @@ export const COMPONENTS = {
   },
   Carousel: {
     group: "Layout",
+    hidden: true,
     params: [children],
     summary: "a swipeable row of cards",
   },
   OptionCards: {
     group: "Inputs",
+    hidden: true,
     params: [{ name: "value", kind: "binding" }, { name: "options", kind: "list" }, label],
     summary: "picture or detail options {value, title?, detail?, image?, icon?}; a list state picks several",
   },
   Swatches: {
     group: "Inputs",
+    hidden: true,
     params: [
       { name: "colors", kind: "list" },
       { name: "value", kind: "binding", holds: "text", optional: true },
@@ -483,6 +497,7 @@ export const COMPONENTS = {
   },
   FollowUps: {
     group: "Inputs",
+    hidden: true,
     params: [{ name: "prompts", kind: "list" }],
     summary: "suggested next questions; a tap picks one",
   },
@@ -592,16 +607,18 @@ export const COMPONENTS = {
   },
   Status: {
     group: "Manage",
+    hidden: true,
     params: [{ name: "items", kind: "list" }],
     summary: "health [{name, status: on-track|at-risk|off-track|done, progress?, owner?, due?, note?}]",
   },
   Plan: {
     group: "Manage",
     params: [{ name: "steps", kind: "list" }, { name: "submit", kind: "string", optional: true, legacy: true }],
-    summary: "steps the user approves first [{title, detail?, files?, risk?, estimate?}]",
+    summary: "steps the user approves first, or progress [{title, detail?, files?, risk?, estimate?, status?: done|current|blocked}]",
   },
   Decision: {
     group: "Manage",
+    hidden: true,
     params: [
       { name: "options", kind: "list" },
       { name: "criteria", kind: "list" },

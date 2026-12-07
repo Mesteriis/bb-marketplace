@@ -43,9 +43,10 @@ describe("agent instructions", () => {
   });
 
   // The Evidence group's signatures ride on the code-work section, which every session that gets the references also gets.
-  it("list every component and action the parser accepts", () => {
+  it("list every offered component and action the parser accepts", () => {
     const reference = `${UI_REFERENCE}\n${UI_REFERENCE_MORE}\n${CODE_WORK_INSTRUCTIONS}`;
-    for (const name of [...Object.keys(COMPONENTS), ...Object.keys(ACTIONS)]) {
+    const offered = Object.entries(COMPONENTS).filter(([, spec]) => !("hidden" in spec)).map(([name]) => name);
+    for (const name of [...offered, ...Object.keys(ACTIONS)]) {
       expect(reference, name).toContain(`${name}(`);
     }
   });

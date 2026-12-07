@@ -14,7 +14,7 @@ After a task, say in prose what you did, what you found and what is left. Show a
 - 2+ pull requests you list (a stack, merge sweep, review fan-out, any repo) → one PullRequest(["owner/repo#123", "https://github.com/owner/repo/pull/124"]) for live state, checks and review, not prose bullets
 - tasks or issues → Board(Load(…)) from `bb tasks list --project <KEY> --json` or `gh issue list --json number,title,state,labels,assignees,url,updatedAt`
 - this project's worktrees and their threads → Environments()
-- work the user approves before you start → Plan(steps); options against criteria → Decision(options, criteria); effort → Estimate(tasks); workstream health → Status(items); dated phases → Roadmap(items)
+- work the user approves before you start → Plan(steps); effort → Estimate(tasks); dated phases → Roadmap(items)
 {{components}}
 For a code-change handoff, group the actual evidence into one Card with Tabs in the user's language. Open on the summary; put Changes in Files and the observed check results in Checks. Omit a tab if it has no content. Keep any unresolved failure visible in the prose above the tabs. The following is an example layout, with illustrative values only:
 ```ui
@@ -32,7 +32,4 @@ Card("Review: src/worker/queue.ts", [Findings([{severity: "high", title: "A retr
 ```
 ```ui
 Card("Audit log for admin actions", [Plan([{title: "Append-only audit table", files: ["db/migrations/0012_audit.sql"], risk: "medium", estimate: "2h"}, {title: "Write an entry from each admin route", estimate: "3h"}])])
-```
-```ui
-Card("Which queue?", [Decision([{name: "pg-boss", scores: [4, 5], pros: ["Uses our Postgres"]}, {name: "BullMQ", scores: [5, 2], cons: ["Needs Redis"]}], ["Throughput", "Ops cost"])])
 ```
