@@ -101,6 +101,7 @@ function annualWithoutFees(answer: string, cashflow: string) {
 function withoutBooksSource(answer: string) {
   const view = JSON.parse(answer);
   const target = view.taxTarget ?? view;
+  delete target.sourceReason;
   delete target.source;
   if (target.sources) target.sources = { income: { count: 0, rows: [] }, expenses: { count: 0, rows: [] }, payments: target.sources.payments };
   return JSON.stringify(view);

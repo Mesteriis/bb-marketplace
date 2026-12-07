@@ -95,6 +95,7 @@ test(`страж дефектов расчёта: ${profiles} профилей �
     const view = JSON.parse(answer);
     const target = view.taxTarget ?? view;
     delete target.source;
+    delete target.sourceReason;
     if (target.sources) target.sources = { income: { count: 0, rows: [] }, expenses: { count: 0, rows: [] }, payments: target.sources.payments };
     return JSON.stringify(view);
   };

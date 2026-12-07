@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { CashflowTarget, CashflowView, Envelope, RegionCash, TaxTarget } from "../../core/cashflow/contract.ts";
+import { sourceLine } from "../../core/irpf/source.ts";
 import { Button } from "../kit/button.tsx";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
@@ -91,6 +92,7 @@ function TaxGoal({ view, navigate }: { view: CashflowView; navigate: CashflowPro
   return <section className="ledger-overview-card ledger-cashflow-tax" aria-label="Налоговая цель года">
     <h2>Налоговая цель {target.year} <span className="ledger-badge" data-tone="warning">Оценка, ждёт PBA</span></h2>
     <p className="ledger-overview-muted">{target.regime.source}</p>
+    <p className="ledger-overview-muted" data-source={target.source}>{sourceLine(target)}</p>
     {target.quarter && <p className="ledger-overview-muted">{quarterText(target.quarter)}</p>}
     <Metrics label={`Налоговая цель ${target.year} · EUR`} items={metrics} />
     {aside && aside.reservedMinor !== null && (aside.neededMinor !== "0" || aside.overdueMinor !== "0") && <div className="ledger-cashflow-coverage">

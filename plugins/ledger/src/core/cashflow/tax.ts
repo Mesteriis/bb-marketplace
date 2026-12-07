@@ -547,6 +547,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const nextFull = next && quarterOf(year, next.quarter);
   return { held, target: {
     review: "needs_review", year, status, source: books ? "books" as const : "calculation" as const,
+    sourceReason: books ? null : criterion === "accrual" ? "accrual" as const : reading ? "closed" as const : "outside" as const,
     regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },
     allowanceMinor: allowance?.toString() ?? null,
     incomeMinor: incomeTotal.toString(), expensesMinor: expenseTotal.toString(), netMinor: net.toString(),

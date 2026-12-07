@@ -84,6 +84,8 @@ test("кешфлоу: регионы порознь, конверты, нало�
   // (review 2 of the installed fixes), kept to pay, never «не внесено».
   const goal = body.getByRole("region", { name: "Налоговая цель года" });
   await goal.getByText("Оценка, ждёт PBA", { exact: true }).waitFor();
+  // K2b, check 1, finding 3: where the target comes from — one quiet line.
+  await goal.getByText("Источник: книги учёта", { exact: true }).waitFor();
   assert.deepEqual(await goal.locator(".ledger-metric").evaluateAll(items => items.map(item =>
     [item.querySelector("dt").textContent, item.querySelector("dd").textContent])), [
     ["Чистый доход с начала года", `15${nb}116,90${nb}€`], ["Аванс 130 за год (20 %)", `2${nb}872,21${nb}€`],

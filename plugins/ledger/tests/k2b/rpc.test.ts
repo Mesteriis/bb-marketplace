@@ -12,11 +12,13 @@ test("K2b: по кассе модель 100 и цель 130 — из книг (s
   const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
   const cash = await stand.call("irpf.annual", { year: 2026 });
-  assert.deepEqual([cash.source, cash.incomeMinor], ["books", "640000"]);
-  assert.equal((await stand.call("cashflow.view")).taxTarget.source, "books");
+  assert.deepEqual([cash.source, cash.sourceReason, cash.incomeMinor], ["books", null, "640000"]);
+  const target = (await stand.call("cashflow.view")).taxTarget;
+  assert.deepEqual([target.source, target.sourceReason], ["books", null]);
   await stand.call("irpf.saveSettings", { ...defaultSettings(2026), incomeCriterion: "accrual" });
   const accrual = await stand.call("irpf.annual", { year: 2026 });
-  assert.deepEqual([accrual.source, accrual.incomeMinor], ["calculation", "640000"]);
+  assert.deepEqual([accrual.source, accrual.sourceReason, accrual.incomeMinor], ["calculation", "accrual", "640000"]);
+  assert.deepEqual([(await stand.call("cashflow.view")).taxTarget.sourceReason], ["accrual"]);
 });
 
 // The client's advance by cash (spec, «Аванс клиента: норма»): a cobro is income of its day (art. 7.2 RIRPF); whether the
@@ -108,6 +110,7 @@ test("K2b: закрытый 2026 не пересчитывается — ист�
   const after = await stand.call("irpf.annual", { year: 2026 });
   assert.deepEqual([after.incomeMinor, after.expensesMinor, after.resultMinor], [closed.incomeMinor, closed.expensesMinor, closed.resultMinor]);
   assert.equal(after.incomeMinor, "640000");
+  assert.deepEqual([after.source, after.sourceReason], ["calculation", "closed"]);
 });
 
 test("K2b: расход 5 000,00 RUB без курса — в EUR не попадает: расходы 0,00, в книге «вне книги» в рублях", async t => {

@@ -117,6 +117,8 @@ test("IRPF: вычеты по кварталам, основное средст�
   // Model 100: no income in this profile — the filed 130 comes back.
   await screen.getByRole("tab", { name: "Модель 100" }).click();
   const annual = screen.getByRole("region", { name: "Модель 100 · 2026" });
+  // K2b, check 1, finding 3: where model 100 comes from — one quiet line under its figures.
+  await screen.locator('p[data-source]').getByText("Источник: книги учёта", { exact: true }).waitFor();
   await annual.waitFor();
   assert.deepEqual(await metrics(annual), [
     ["Cuota", `0,00${nb}€`], ["Авансы 130", `2${nb}817,85${nb}€`], ["Итог", `2${nb}817,85${nb}€`],

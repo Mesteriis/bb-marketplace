@@ -385,7 +385,7 @@ export function createIrpf(deps: IrpfDeps) {
     // A client's retention is in the income, not yet in «Retenciones» (review of small slice 5, finding 2): said at the line.
     const retention = retentionLineNote(db, year);
     const lines = retention ? view.lines.map(line => line.key === "withholding" && line.minor === "0" && line.note === null ? { ...line, note: retention } : line) : view.lines;
-    return { ...view, source: own ? target.source : "calculation", lines,
+    return { ...view, source: own ? target.source : "calculation", sourceReason: own ? target.sourceReason : "outside", lines,
       notes: [...partial, ...own ? [] : [noTargetNote(year)], ...criterion, ...overpaid, ...retention ? [retention] : [], ...otherwise, ...view.notes] };
   }
 
@@ -463,7 +463,7 @@ export function createIrpf(deps: IrpfDeps) {
       }
       if (fixed?.view) {
         // A closed year keeps the figures it was closed with: the calculation's, whatever counts today (K2b).
-        const view = { ...fixed.view as AnnualView, source: "calculation" as const };
+        const view = { ...fixed.view as AnnualView, source: "calculation" as const, sourceReason: "closed" as const };
         // A closed year is never counted again (small slice 5): where today's rules (a fee, a retention, a share of business use,
         // devengo) give it other figures, they are said beside it — the owner reopens the year to take them.
         const now = await count(actor, year, undefined, false);

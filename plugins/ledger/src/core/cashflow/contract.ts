@@ -81,6 +81,9 @@ export const taxTarget = z.strictObject({
   /** K2b: where income, costs and depreciation come from — the record books (by cash, an open year) or the calculation's own
    * selection (devengo, a closed year). */
   source: z.enum(["books", "calculation"]),
+  /** Why the calculation, not the books: `accrual` — the year by devengo; `closed` — the year closed, its figures as fixed;
+   *  `outside` — the books do not count this year. `null` — the books. */
+  sourceReason: z.enum(["accrual", "closed", "outside"]).nullable(),
   /** `estimated` — counted; `needs_data` — a figure the rules need is missing; `unsupported` — no rules for the year. */
   status: z.enum(["estimated", "needs_data", "unsupported"]),
   /** The IRPF regime the figures follow and where it comes from (a tax planning profile or the default). */
