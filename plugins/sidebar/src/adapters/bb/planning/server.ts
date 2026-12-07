@@ -21,8 +21,8 @@ import {
 import { AGENTS_CHANGED, agentFromChild, agentsFromRows, flattenTurnRows, type Agent, type ChildThread } from "../../../core/planning/agents";
 import { acceptedHumanRequests, latestChildRun, backgroundEvidence, type EvidenceEvent } from "../../../core/planning/evidence";
 import { hostContract } from "./host-contract";
-import { advanceDiagnostic, DIAGNOSTICS_CHANGED, NO_DIAGNOSTIC, type ProgressDiagnostic } from "../../../core/planning/diagnostics";
-import { newReminderState, observeWork, type ReminderState } from "../../../core/planning/reminders";
+import { advanceDiagnostic, isMainEvent, DIAGNOSTICS_CHANGED, NO_DIAGNOSTIC, type ProgressDiagnostic } from "../../../core/planning/diagnostics";
+import { isCallStart, newReminderState, observeWork, releaseModeFor, type ReleaseMode, type ReminderState } from "../../../core/planning/reminders";
 import { visibilityReason } from "../../../core/planning/presentation";
 import { version as pluginVersion } from "../../../../package.json";
 import {sameRecord,type MigrationEntry} from '../../../core/planning/migration';
@@ -105,7 +105,7 @@ export default async function registerPlanning(bb: BbPluginApi) {
     rootPath:{type:'string',label:'Корневая папка проектов',description:'Абсолютный путь. Пустое значение включает все расположения в каталоге.',default:''},
     automaticReminders: {
       type: "boolean", label: "Automatic progress reminders",
-      description: "One attempt per observed root turn after 3 work calls without a bar or 6 without an update. Missing history can suppress it. Never starts a new turn.",
+      description: "One attempt per observed root turn after 3 work calls without a bar or 6 without an update. Waits for continued work and rechecks the active turn before sending. With an existing bar, file reads do not count. ACP and unknown providers wait until no call is running.",
       default: true,
     },
     isolateClaude: {
@@ -165,6 +165,21 @@ export default async function registerPlanning(bb: BbPluginApi) {
   const diagnosticCursors = new Map<string, number>();
   const diagnosticPulls = new Map<string, Promise<void>>();
   const reminderStates = new Map<string, ReminderState>();
+  // Provider per thread, remembered from event payloads; read once otherwise.
+  const providers = new Map<string, string | null>();
+  async function providerFor(threadId: string): Promise<string | null> {
+    const known = providers.get(threadId);
+    if (known !== undefined) return known;
+    try {
+      const thread = await bb.sdk.threads.get({ threadId });
+      const id = typeof thread.providerId === "string" ? thread.providerId : null;
+      providers.set(threadId, id);
+      return id;
+    } catch { return null; } // unknown: the safe "between calls" mode
+  }
+  const rememberProvider = (thread: {id: string; providerId?: string | null}) => {
+    if (typeof thread.providerId === "string") providers.set(thread.id, thread.providerId);
+  };
   const activeThreads = new Set<string>();
   // Observation only; event history supplies call evidence after plugin reload.
   const lastOperations = new Map<string, {at: number; route: "native" | "cli"; ok: boolean | null}>();
@@ -202,6 +217,22 @@ export default async function registerPlanning(bb: BbPluginApi) {
       return true;
     });
   }
+  // A fresh look right before a reminder is sent: the thread reports itself
+  // running and no turn completed after the events already read. Anything
+  // unreadable counts as "not running". A turn ending after this look can
+  // still slip through; the SDK offers no way to close that last window.
+  // Between calls, a call that began after those events means "not now".
+  async function turnStillRunning(threadId: string, afterSeq: number, mode: ReleaseMode): Promise<"running" | "ended" | "call-started"> {
+    try {
+      const thread = await bb.sdk.threads.get({ threadId });
+      if (thread.status !== "active") return "ended";
+      const between = mode === "between-calls";
+      const later = await bb.sdk.threads.events.list({ threadId,
+        types: between ? ["turn/completed", "item/started"] : ["turn/completed"], afterSeq: String(afterSeq), limit: "100" });
+      if (later.some(event => event.type === "turn/completed" && isMainEvent(event))) return "ended";
+      return between && later.some(event => isCallStart(event)) ? "call-started" : "running";
+    } catch { return "ended"; }
+  }
   async function refreshDiagnostic(threadId: string, allowSend = false): Promise<void> {
     if (!live(threadId)) return;
     const busy = diagnosticPulls.get(threadId);
@@ -215,7 +246,7 @@ export default async function registerPlanning(bb: BbPluginApi) {
       let caughtUp = false;
       for (let page = 0; page < 5; page++) {
         const events = await bb.sdk.threads.events.list({ threadId,
-          types: ["item/completed", "turn/started", "turn/completed"], limit: "100",
+          types: ["item/started", "item/completed", "turn/started", "turn/completed"], limit: "100",
           ...(cursor === undefined ? {order: "desc" as const} : {afterSeq: String(cursor)}) });
         if (!live(threadId)) return;
         const first = cursor === undefined;
@@ -228,8 +259,13 @@ export default async function registerPlanning(bb: BbPluginApi) {
         if (first || events.length < 100) { caughtUp = true; break; }
       }
       if (!live(threadId)) return;
+      const mode = releaseModeFor(await providerFor(threadId));
+      if (!live(threadId)) return;
       const before = JSON.stringify(reminder);
-      const due = observeWork(reminder, rows);
+      // After a reload the latest window may not reach the events already
+      // read: calls started in between would be invisible.
+      const gap = initial && initialWindowLimited && (rows[0]?.seq ?? 0) > reminder.lastSeq;
+      const due = observeWork(reminder, rows, mode, {gap});
       const covered = history.get(threadId);
       history.set(threadId, {fromSeq: covered?.fromSeq ?? rows[0]?.seq ?? null,
         throughSeq: cursor ?? 0, initialWindowLimited: initial ? initialWindowLimited : covered?.initialWindowLimited ?? true,
@@ -239,6 +275,7 @@ export default async function registerPlanning(bb: BbPluginApi) {
         const bars = await readBars(threadId);
         if (!live(threadId)) return;
         const updatedThisTurn = bars.some(bar => bar.updatedAt >= reminder.since);
+        const unsent = {delivery: reminder.delivery, attemptedAt: reminder.attemptedAt};
         reminder.sent = true;
         reminder.delivery = "skipped";
         if (!updatedThisTurn || bars.some(bar => bar.state === "running")) {
@@ -246,11 +283,23 @@ export default async function registerPlanning(bb: BbPluginApi) {
           reminder.attemptedAt = Date.now();
           if (!await persistReminder(threadId, reminder) || !live(threadId)) return;
           try {
+            // steer on an idle thread starts a turn and the SDK has no "only
+            // into a running turn" option, so confirm the turn is still going
+            const look = await turnStillRunning(threadId, cursor ?? 0, mode);
+            if (!live(threadId)) return;
+            if (look === "call-started") {
+              // not this time: wait for the next completion with nothing open
+              Object.assign(reminder, unsent, {sent: false, continued: false});
+              if (!await persistReminder(threadId, reminder) || !live(threadId)) return;
+            } else if (look === "ended") {
+              reminder.delivery = "skipped";
+            } else {
             const delivered = await bb.sdk.threads.send({threadId, mode: "steer", input: [{type: "text",
               visibility: "agent-only", mentions: [],
               text: "BB plan-progress automatic reminder: several work calls have run. Create or update BB's plan_progress bar now for the remaining work (Claude: mcp__bb-bridge__plan_progress). A bar is UI bookkeeping, not a subagent or file edit. If the task is already finished, do not invent a plan retroactively. Do not repeat completed work. If the tool is unavailable, report that once."}]});
             if (!live(threadId)) return;
             reminder.delivery = delivered.delivery === "sent" ? "sent" : "unknown";
+            }
           } catch { if (!live(threadId)) return; reminder.delivery = "send-error"; }
         }
       }
@@ -495,6 +544,7 @@ export default async function registerPlanning(bb: BbPluginApi) {
     if (thread.parentThreadId) { updateChild(thread.parentThreadId, thread); snapshots.delete(`${thread.parentThreadId}:agents`); void refreshAgents(thread.parentThreadId); }
   });
   bb.events.on("experimental_thread.events", ({ thread }) => {
+    rememberProvider(thread);
     if (thread.status === "active") activeThreads.add(thread.id);
     else if (thread.status) activeThreads.delete(thread.id);
     if (activeThreads.has(thread.id) || reminderStates.has(thread.id) || diagnostics.has(thread.id)) void refreshDiagnostic(thread.id, true);
@@ -533,6 +583,7 @@ export default async function registerPlanning(bb: BbPluginApi) {
     diagnostics.delete(thread.id);
     diagnosticCursors.delete(thread.id);
     reminderStates.delete(thread.id);
+    providers.delete(thread.id);
     activeThreads.delete(thread.id);
     history.delete(thread.id);
     diagnosticDirty.delete(thread.id);
@@ -544,6 +595,7 @@ export default async function registerPlanning(bb: BbPluginApi) {
   });
   // Activation alone does not establish that a human answered.
   bb.events.on("thread.active", ({ thread }) => {
+    rememberProvider(thread);
     activeThreads.add(thread.id);
     void refreshDiagnostic(thread.id, true);
   });
