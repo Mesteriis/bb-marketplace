@@ -295,13 +295,6 @@
    "own": false
   },
   {
-   "id": "impromptu-ui",
-   "name": "Impromptu UI",
-   "description": "Turns your agent's walls of text into interfaces you can click.",
-   "author": "danielbachhuber",
-   "own": false
-  },
-  {
    "id": "inline-review",
    "name": "Inline Review",
    "description": "Review exact assistant passages and send one clear feedback batch to the same thread.",

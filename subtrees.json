@@ -482,18 +482,6 @@
       "upstreamRemote": "upstream-image-preview"
     },
     {
-      "id": "impromptu-ui",
-      "prefix": "plugins/impromptu-ui",
-      "upstream": "https://github.com/danielbachhuber/bb-plugins.git",
-      "upstreamSubdir": "bb-plugin-impromptu-ui",
-      "upstreamRevision": "f88fc03ef1c1ab5ee086fe255bd6947e05fa87e7",
-      "fork": "https://github.com/Mesteriis/danielbachhuber-bb-plugins.git",
-      "branch": "marketplace/impromptu-ui",
-      "commit": "6109838801484d7dfaaefa5804f8f942e11d7e75",
-      "remote": "plugin-impromptu-ui",
-      "upstreamRemote": "upstream-impromptu-ui"
-    },
-    {
       "id": "inline-review",
       "prefix": "plugins/inline-review",
       "upstream": "https://github.com/rdanhau/bb-plugin-inline-review.git",

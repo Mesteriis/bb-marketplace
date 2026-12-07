@@ -164,10 +164,6 @@
       "source": "./plugins/image-preview"
     },
     {
-      "name": "impromptu-ui",
-      "source": "./plugins/impromptu-ui"
-    },
-    {
       "name": "inline-review",
       "source": "./plugins/inline-review"
     },

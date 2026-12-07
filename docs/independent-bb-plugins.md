@@ -86,7 +86,6 @@ The monorepo shared dependencies needed by the Scott Sunarto packages are vendor
 | handoff | git:https://github.com/vburojevic/bb-plugin-handoff.git@semver:>=0.7.0 | BB managed catalog |
 | hotspot | git:https://github.com/Hazihell/bb-plugin-hotspot.git@semver:^0.1.0 | BB managed catalog |
 | image-preview | git:https://github.com/Dwite/bb-plugin-image-preview.git@semver:^0.1.0 | BB managed catalog |
-| impromptu-ui | git:https://github.com/danielbachhuber/bb-plugins.git@semver:impromptu-ui/:^0.1.0 | BB managed catalog |
 | inline-review | git:https://github.com/rdanhau/bb-plugin-inline-review.git@semver:^1.0.0 | BB managed catalog |
 | kodaforge | git:https://github.com/Kodaks94/bb-plugin-kodaforge.git@>=0.4.0 <1.0.0 | ./plugins/kodaforge |
 | makosh-ai | path:/Users/owner/Library/Application Support/Makosh BB Backend/plugins/ai | ./plugins/makosh-ai |

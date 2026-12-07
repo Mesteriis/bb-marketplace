@@ -770,24 +770,6 @@
       }
     },
     {
-      "id": "impromptu-ui",
-      "displayName": "Impromptu UI",
-      "description": "Turns your agent's walls of text into interfaces you can click.",
-      "icon": "GridView",
-      "author": {
-        "name": "danielbachhuber",
-        "github": "danielbachhuber",
-        "url": "https://github.com/danielbachhuber"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/impromptu-ui",
-          "ref": "main"
-        }
-      }
-    },
-    {
       "id": "inline-review",
       "displayName": "Inline Review",
       "description": "Review exact assistant passages and send one clear feedback batch to the same thread.",
