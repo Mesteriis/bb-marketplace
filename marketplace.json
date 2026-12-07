@@ -504,7 +504,7 @@
     {
       "id": "dictation-shortcuts",
       "displayName": "Dictation Shortcuts",
-      "description": "Hold Space to dictate with BB native voice input; Enter finishes, Escape cancels, with button and modifier hints.",
+      "description": "Hold Space to dictate with BB native voice input; Enter while holding sends, release finishes, Escape cancels, with button and modifier hints.",
       "icon": {
         "url": "./plugins/dictation-shortcuts/assets/icon.svg"
       },
