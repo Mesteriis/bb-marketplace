@@ -68,4 +68,28 @@ describe("agent instructions", () => {
       expect(diagnostics, example).toEqual([]);
     }
   });
+
+  it("no \"or\" between two component names in the pick list", () => {
+    const lines = AGENT_INSTRUCTIONS.split("\n").filter((line) => line.startsWith("- "));
+    expect(lines.length).toBeGreaterThan(5);
+    for (const line of lines) expect(line).not.toMatch(/\b[A-Z][A-Za-z]+ or [A-Z][A-Za-z]+\b/);
+  });
+
+  it("send questions to the zone", () => {
+    expect(AGENT_INSTRUCTIONS).toContain("ask_owner");
+    expect(AGENT_INSTRUCTIONS).toContain(
+      "Never ask through a form or buttons in the reply, and never through a provider's own question dialog.",
+    );
+  });
+
+  it("name Acceptance once in the handoff and never Steps", () => {
+    expect(CODE_WORK_INSTRUCTIONS).toContain("Acceptance");
+    expect(CODE_WORK_INSTRUCTIONS).not.toContain("Steps(");
+  });
+
+  it("show no hidden component by name in a call", () => {
+    const hidden = Object.entries(COMPONENTS).filter(([, spec]) => "hidden" in spec).map(([name]) => name);
+    const text = `${AGENT_INSTRUCTIONS}\n${CODE_WORK_INSTRUCTIONS}`;
+    for (const name of hidden) expect(text, name).not.toMatch(new RegExp(`\\b${name}\\(`));
+  });
 });
