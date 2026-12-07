@@ -92,4 +92,10 @@ describe("agent instructions", () => {
     const text = `${AGENT_INSTRUCTIONS}\n${CODE_WORK_INSTRUCTIONS}`;
     for (const name of hidden) expect(text, name).not.toMatch(new RegExp(`\\b${name}\\(`));
   });
+
+  it("zone rule names wait", () => {
+    expect(AGENT_INSTRUCTIONS).toContain(
+      "Set wait only when you cannot continue without the answer; otherwise publish without wait and carry on.",
+    );
+  });
 });
