@@ -41,3 +41,61 @@ test('augments only linked native tooltip and restores its original text',async(
  assert.equal(accessible.textContent,'Start voice input · Right-click for voice preferences');
  assert.equal(tooltip.style.whiteSpace,'');f.dom.window.close();
 });
+
+test('unrelated UI updates and typing do not measure voice buttons', async () => {
+ const f = setup();
+ await f.dom.window.Promise.resolve();
+ const button = f.doc.querySelector('button')!;
+ let measurements = 0;
+ Object.defineProperty(button, 'getClientRects', { value() { measurements++; return [{}]; } });
+ try {
+  const timeline = f.doc.createElement('main');
+  timeline.append(f.doc.createElement('button'));
+  f.doc.body.prepend(timeline);
+  const editor = f.doc.createElement('textarea');
+  button.before(editor);
+  editor.dispatchEvent(new f.dom.window.KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+  editor.dispatchEvent(new f.dom.window.KeyboardEvent('keyup', { key: 'a', bubbles: true }));
+  f.doc.dispatchEvent(new f.dom.window.Event('scroll'));
+  await f.dom.window.Promise.resolve();
+  assert.equal(measurements, 0);
+ } finally {
+  f.dispose();
+  f.dom.window.close();
+ }
+});
+
+test('updates hints for new composers, changed buttons and late tooltip portals', async () => {
+ const f = setup();
+ try {
+  const panel = f.doc.createElement('section');
+  panel.innerHTML = '<div data-app-composer><button aria-label="Cancel recording"></button></div>';
+  f.doc.body.append(panel);
+  const button = panel.querySelector('button')!;
+  await f.dom.window.Promise.resolve();
+  assert.equal(button.getAttribute('aria-keyshortcuts'), 'Escape');
+
+  button.setAttribute('aria-label', 'Start voice input');
+  button.setAttribute('aria-describedby', 'late-voice-tooltip');
+  await f.dom.window.Promise.resolve();
+  assert.equal(button.getAttribute('aria-keyshortcuts'), 'Space');
+
+  const portal = f.doc.createElement('div');
+  portal.innerHTML = '<div data-side="top">Start voice input · Right-click for voice preferences<span id="late-voice-tooltip" role="tooltip">Start voice input · Right-click for voice preferences</span></div>';
+  f.doc.body.append(portal);
+  await f.dom.window.Promise.resolve();
+  assert.match(portal.textContent!, /Hold Space to dictate/);
+
+  button.disabled = true;
+  await f.dom.window.Promise.resolve();
+  assert.equal(button.hasAttribute('aria-keyshortcuts'), false);
+
+  panel.remove();
+  portal.remove();
+  await f.dom.window.Promise.resolve();
+  assert.equal(portal.querySelector('[role=tooltip]')!.textContent, 'Start voice input · Right-click for voice preferences');
+ } finally {
+  f.dispose();
+  f.dom.window.close();
+ }
+});
