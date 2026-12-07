@@ -113,6 +113,7 @@
     "*.css",
     "README.md",
     "PLUGIN_OVERVIEW.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ]
 }
