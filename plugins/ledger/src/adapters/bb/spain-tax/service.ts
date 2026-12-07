@@ -602,6 +602,17 @@ export function createSpainTax(deps: SpainTaxDeps) {
     /** Today's 303 and the earlier ones not paid yet (across the turn of the quarter and the year). */
     openQuarters,
     /**
+     * The documents the record books count from (K2a, review 1) — never a sum of 303: the filings' lists (placement), the
+     * invoices of month calculations and of MacTower as their documents say, the Ledger expenses with the debit paying each
+     * (one purchase, one document), the autónomo debits no invoice stands behind, the costs outside IVA, the owner's word.
+     */
+    async bookContext() {
+      const ctx = await current();
+      // Ledger invoices (`manual:…`) the books read from the invoices themselves.
+      return { lists: ctx.lists, documentSales: ctx.natural.filter(row => !row.sale.id.startsWith("manual:")).map(row => row.sale),
+        expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, activityFrom: ctx.activityFrom };
+    },
+    /**
      * A filing of 303 or 349 before it is recorded (review 3 of the K1 audit): every document of the quarter as Ledger
      * places it now, sorted by the day on the form — before it «вошло», after it «не вошло», on it (or, without the
      * day, every one after the quarter) for the owner to choose one by one. No default: nothing is guessed.
