@@ -4,7 +4,7 @@ Upstream: https://github.com/patleeman/bb-plugins
 
 Upstream directory: `packages/bb-plugin-agent-plugins`
 
-Base revision: `a956b4792b991f6ef2a183de8166d935db2d3c45`
+Base revision: `7c571582d2c94f557a99be391a5946e992ce546a`
 
 Maintained fork: https://github.com/Mesteriis/patleeman-bb-plugins
 
@@ -14,4 +14,4 @@ Imported into `bb-marketplace/plugins/agent-plugins` with git subtree. Original 
 
 ## Local changes
 
-- CLI `bb agent-plugins enable|disable <id> <serverId> [--json]`: a local change, proposed to upstream.
+- CLI `bb agent-plugins enable|disable <id> <serverId> [--json]`: queue a request for the named action. Confirm it in BB. The local host transport, idle shutdown, catalog cache and runtime timeouts are retained.

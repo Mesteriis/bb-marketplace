@@ -59,6 +59,21 @@ export interface McpCatalogRecord {
   updatedAt: number;
 }
 
+/** A pending ask, from an agent or the CLI, for a person to approve a server. */
+export type RequestAction = "approve" | "enable" | "disable";
+
+export interface ApprovalRequestRecord {
+  action: RequestAction;
+  id: string;
+  pluginId: string;
+  serverId: string;
+  /** What asked: the `bb` CLI, an agent tool, or an update that changed the server's code. */
+  source: "cli" | "agent" | "update";
+  threadId: string | null;
+  reason: string | null;
+  createdAt: number;
+}
+
 export interface AgentPluginSnapshot {
   plugins: PluginRecord[];
   skills: PluginSkillRecord[];

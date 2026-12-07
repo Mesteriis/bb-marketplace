@@ -14,6 +14,20 @@ afterEach(async () => {
   while (tempDirs.length > 0) await rimraf(tempDirs.pop()!);
 });
 
+describe("Agent Plugins OAuth route", () => {
+  it("accepts provider redirects without BB browser authentication and rejects missing context", async () => {
+    const host = createFakePluginHost({ pluginId: "agent-plugins" });
+    hosts.push(host);
+    await plugin(host.bb);
+    const callback = host.harness.registrations.httpRoutes.find((route) => route.path === "/oauth/callback");
+    expect(callback?.auth).toBe("none");
+    const route = callback!;
+    const response = await route.handler({ req: { url: "https://bb.example.test/api/v1/plugins/agent-plugins/http/oauth/callback" } } as Parameters<typeof route.handler>[0]);
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("Missing Agent Plugins OAuth callback context");
+  });
+});
+
 describe("Agent Plugins update flow", () => {
   it("keeps the installed identity, data path, and disabled skill state across an update", async () => {
     const dataDir = await fsp.mkdtemp(path.join(os.tmpdir(), "agent-plugins-data-"));
@@ -168,7 +182,7 @@ describe("Agent Plugins MCP runtime settings", () => {
     await plugin(host.bb);
 
     const installed = (await host.harness.callRpc("install", { source: `path:${source}` })) as { id: string };
-    await host.harness.callRpc("approve", { id: installed.id, serverId: "docs" });
+    await host.harness.callRpc("approve", { id: installed.id, serverId: "docs", confirmToken: await pageToken(host, installed.id, "docs", "approve") });
     expect(count("start")).toBe(1);
     expect((calls.find((call) => call.method === "start")!.input as { connectTimeoutMs?: number }).connectTimeoutMs).toBe(120_000);
 
@@ -190,6 +204,19 @@ describe("Agent Plugins MCP runtime settings", () => {
     expect(count("close")).toBe(1);
   }, 15_000);
 });
+
+async function pageToken(host: ReturnType<typeof createFakePluginHost>, id: string, serverId: string, action: string) {
+    const clientNonce = `nonce-${Math.random().toString(16).slice(2)}-${Date.now()}`;
+    const reply = await host.harness.callRpc("requestConfirmToken", { action, id: id, ...(serverId ? { serverId } : {}), clientNonce });
+    // The token never travels in the RPC reply.
+    expect(reply).toEqual({ sent: true });
+    const signal = host.harness.inspection.realtimeSignals
+      .filter((s) => s.channel === "agent-plugins-confirm")
+      .map((s) => s.payload as { clientNonce: string; token: string })
+      .find((payload) => payload.clientNonce === clientNonce);
+    expect(signal).toBeDefined();
+    return signal!.token;
+}
 
 describe("Agent Plugins CLI enable and disable", () => {
   async function setup() {
@@ -215,24 +242,32 @@ describe("Agent Plugins CLI enable and disable", () => {
     hosts.push(host);
     await plugin(host.bb);
     const installed = (await host.harness.callRpc("install", { source: `path:${source}` })) as { id: string };
-    await host.harness.callRpc("approve", { id: installed.id, serverId: "docs" });
+    await host.harness.callRpc("approve", { id: installed.id, serverId: "docs", confirmToken: await pageToken(host, installed.id, "docs", "approve") });
     // The registered bb.cli object is the CLI entry point; the harness has no separate runner.
     const run = (argv: string[]) => host.harness.registrations.cli!.run(argv, {} as never) as Promise<{ exitCode: number; stdout?: string; stderr?: string }>;
     return { host, id: installed.id, run };
   }
 
-  it("disables and enables an MCP server from the CLI", async () => {
+  it("queues CLI toggles and changes the enabled state only after BB confirmation", async () => {
     const { host, id, run } = await setup();
     const enabledOf = async () => ((await host.harness.callRpc("snapshot", null)) as { mcpServers: Array<{ enabled: boolean }> }).mcpServers[0]!.enabled;
 
     const off = await run(["disable", id, "docs", "--json"]);
     expect(off.exitCode).toBe(0);
-    expect(JSON.parse(off.stdout!)).toMatchObject({ enabled: false });
+    expect(JSON.parse(off.stdout!)).toMatchObject({ requested: true });
+    expect(await enabledOf()).toBe(true);
+    expect(((await host.harness.callRpc("snapshot", null)) as {requests:unknown[]}).requests).toEqual([expect.objectContaining({ action: "disable" })]);
+    await host.harness.callRpc("setMcpEnabled", {id, serverId:"docs", enabled:false, confirmToken:await pageToken(host,id,"docs","disable")});
+    expect(((await host.harness.callRpc("snapshot", null)) as {requests:unknown[]}).requests).toEqual([]);
     expect(await enabledOf()).toBe(false);
 
     const on = await run(["enable", id, "docs", "--json"]);
     expect(on.exitCode).toBe(0);
-    expect(JSON.parse(on.stdout!)).toMatchObject({ enabled: true });
+    expect(JSON.parse(on.stdout!)).toMatchObject({ requested: true });
+    expect(await enabledOf()).toBe(false);
+    expect(((await host.harness.callRpc("snapshot", null)) as {requests:unknown[]}).requests).toEqual([expect.objectContaining({ action: "enable" })]);
+    await host.harness.callRpc("setMcpEnabled", {id, serverId:"docs", enabled:true, confirmToken:await pageToken(host,id,"docs","enable")});
+    expect(((await host.harness.callRpc("snapshot", null)) as {requests:unknown[]}).requests).toEqual([]);
     expect(await enabledOf()).toBe(true);
   });
 

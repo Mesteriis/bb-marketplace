@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import type { PluginRecord, PluginSkillRecord, McpServerRecord, McpCatalogRecord } from "./types.js";
+import type { ApprovalRequestRecord, PluginRecord, PluginSkillRecord, McpServerRecord, McpCatalogRecord } from "./types.js";
 
 export class AgentPluginsStore {
   constructor(
@@ -76,6 +76,19 @@ export class AgentPluginsStore {
         catalogJson TEXT NOT NULL,
         updatedAt INTEGER NOT NULL,
         PRIMARY KEY (pluginId, serverId)
+      )`,
+      // Pending asks from agents or the CLI for a person to approve a server.
+      // New table only: existing approvals in mcp_servers are untouched.
+      `CREATE TABLE IF NOT EXISTS approval_requests (
+        id TEXT PRIMARY KEY,
+        pluginId TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+        serverId TEXT NOT NULL,
+        source TEXT NOT NULL CHECK(source IN ('cli','agent','update')),
+        threadId TEXT,
+        reason TEXT,
+        createdAt INTEGER NOT NULL,
+        action TEXT NOT NULL DEFAULT 'approve' CHECK(action IN ('approve','enable','disable')),
+        UNIQUE (pluginId, serverId, action)
       )`,
     ]);
   }
@@ -177,6 +190,7 @@ export class AgentPluginsStore {
 
   deleteMcpServer(pluginId: string, serverId: string): boolean {
     this.deleteMcpCatalog(pluginId, serverId);
+    this.deleteApprovalRequests(pluginId, serverId);
     const result = this.db
       .prepare(`DELETE FROM mcp_servers WHERE pluginId = ? AND serverId = ?`)
       .run(pluginId, serverId);
@@ -207,11 +221,46 @@ export class AgentPluginsStore {
     return result.changes > 0;
   }
 
+  listApprovalRequests(): ApprovalRequestRecord[] {
+    return this.db.prepare(`SELECT * FROM approval_requests ORDER BY createdAt ASC`).all() as ApprovalRequestRecord[];
+  }
+
+  getApprovalRequest(id: string): ApprovalRequestRecord | undefined {
+    return this.db.prepare(`SELECT * FROM approval_requests WHERE id = ?`).get(id) as ApprovalRequestRecord | undefined;
+  }
+
+  /** One pending request per server and action: a repeat ask refreshes who asked and why. */
+  upsertApprovalRequest(record: Omit<ApprovalRequestRecord, "action"> & {action?: ApprovalRequestRecord["action"]}): ApprovalRequestRecord {
+    this.db
+      .prepare(
+        `INSERT INTO approval_requests (id, pluginId, serverId, source, threadId, reason, createdAt, action)
+         VALUES (@id, @pluginId, @serverId, @source, @threadId, @reason, @createdAt, @action)
+         ON CONFLICT(pluginId, serverId, action) DO UPDATE SET
+           source=excluded.source, threadId=excluded.threadId, reason=excluded.reason, createdAt=excluded.createdAt`,
+      )
+      .run({...record, action:record.action ?? "approve"});
+    return this.db
+      .prepare(`SELECT * FROM approval_requests WHERE pluginId = ? AND serverId = ? AND action = ?`)
+      .get(record.pluginId, record.serverId, record.action ?? "approve") as ApprovalRequestRecord;
+  }
+
+  clearRequestedAction(pluginId: string, serverId: string, action: ApprovalRequestRecord["action"]): void {
+    this.db.prepare("DELETE FROM approval_requests WHERE pluginId = ? AND serverId = ? AND action = ?").run(pluginId, serverId, action);
+  }
+
+  deleteApprovalRequests(pluginId: string, serverId?: string): number {
+    const result = serverId === undefined
+      ? this.db.prepare(`DELETE FROM approval_requests WHERE pluginId = ?`).run(pluginId)
+      : this.db.prepare(`DELETE FROM approval_requests WHERE pluginId = ? AND serverId = ?`).run(pluginId, serverId);
+    return result.changes;
+  }
+
   snapshot() {
     return {
       plugins: this.listPlugins(),
       skills: this.listSkills(),
       mcpServers: this.listMcpServers(),
+      requests: this.listApprovalRequests(),
     };
   }
 
