@@ -123,7 +123,13 @@ function Sidebar({ activeThreadId, activeProjectId, onNavigate }: PluginThreadLi
         const unread=children.filter(t=>t.isUnread).length;
         const waiting=children.filter(t=>t.hasPendingInteraction||t.planAttention==='needs_input').length;
         const errors=children.filter(t=>t.planAttention==='error').length;
-        const summary=children.length?`Субтреды ${children.length}${running?` · в работе ${running}`:''}${unread?` · новые ${unread}`:''}${waiting?` · ждут ответа ${waiting}`:''}${errors?` · ошибки ${errors}`:''}`:undefined;
+        const summary=children.length ? [
+            {label:'Субтреды', icon:'GitBranch', count:children.length},
+            {label:'В работе', icon:'Play', count:running},
+            {label:'Новые', icon:'Mail', count:unread},
+            {label:'Ждут ответа', icon:'CircleQuestion', count:waiting},
+            {label:'Ошибки', icon:'AlertCircle', count:errors},
+        ].filter(counter=>counter.count>0) : undefined;
         const parent=thread.parentThreadId?byId.get(thread.parentThreadId):null;
         const context=depth===0?projects.find(p=>p.id===thread.projectId)?.name:!node&&parent?.parentThreadId?parent.displayTitle:undefined;
         return <ThreadRow thread={thread} depth={depth} context={context} summary={summary} reason={waitingReason(children)} attentionThreadId={attentionThreads(children).find(t=>t.planAttention==='error'||t.status==='error')?.id??attentionThreads(children)[0]?.id} descendants={children.map(t=>({id:t.id,parentThreadId:t.parentThreadId,title:byId.get(t.id)?.displayTitle??t.title??t.id}))} active={activeThreadId === thread.id} muted={muted} onNavigate={onNavigate} toggleControl={toggleControl}/>;
@@ -170,7 +176,7 @@ function Sidebar({ activeThreadId, activeProjectId, onNavigate }: PluginThreadLi
 function ThreadRow({ thread, depth, active, muted, onNavigate, toggleControl,context,summary,descendants=[],reason,attentionThreadId }: {
     reason?:string;attentionThreadId?:string;
     descendants?:{id:string;parentThreadId:string|null;title:string}[];
-    context?:string;summary?:string;
+    context?:string;summary?:ReadonlyArray<{label:string;icon:string;count:number}>;
     toggleControl: React.ReactNode;
     thread: PluginSidebarThread;
     depth: number;
@@ -200,13 +206,17 @@ function ThreadRow({ thread, depth, active, muted, onNavigate, toggleControl,con
     const indent=26+Math.min(depth,3)*14;
     const headerBadge = badge && (attentionState || !showTrack);
     const statusText = attentionState ? `${badge} ↗` : badge;
-    const glyph = badgeState === 'error' ? 'CircleAlert' : badgeState === 'needs_input' ? 'CircleHelp' : running ? 'Clock' : 'Mail';
+    const glyph = badgeState === 'error' ? 'AlertCircle' : badgeState === 'needs_input' ? 'CircleQuestion' : running ? 'Clock' : 'Mail';
     const badgeContent = <><Icon name={glyph} aria-hidden="true"/><span className="thread-status-label"><span>{statusText}</span></span></>;
     return <ThreadMenu thread={target}><div className={'thread-item' + (active ? ' active' : '') + (muted ? ' user-hidden' : '')} style={{'--thread-indent':`${indent}px`} as React.CSSProperties}><div className="tree-row thread-row thread-card" style={{paddingLeft:indent}}>
  {toggleControl}
  {context || summary || headerBadge ? <div className="thread-meta">
-   {context ? <span className="thread-context">{context}</span> : null}
-   {summary ? <span className="subthread-summary-inline">{summary}</span> : null}
+   {context ? <span className="thread-context" title={context}>{context}</span> : null}
+   {summary ? <span className="subthread-summary-inline">{summary.map(({label,icon,count}) => (
+     <span key={label} className="subthread-count" role="img" aria-label={`${label} ${count}`} title={`${label} ${count}`}>
+       <Icon name={icon} aria-hidden="true"/>{count}
+     </span>
+   ))}</span> : null}
    {headerBadge && (attentionState
      ? <button type="button" className={`thread-status state-badge plan-${badgeState}`} aria-label={statusText ?? undefined} onClick={openAttention}>{badgeContent}</button>
      : <span className={`thread-status state-badge plan-${badgeState}`} tabIndex={0}>{badgeContent}</span>)}
