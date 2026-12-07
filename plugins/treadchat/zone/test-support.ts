@@ -1,6 +1,5 @@
-// Fixtures for the zone UI tests: a thread composer that keeps its draft as
+// Fixtures for the zone UI tests and the browser harness (scripts/zone-harness), so no test runner import: a thread composer that keeps its draft as
 // text, and stored views built through the real schema. Test-only.
-import { vi } from "vitest";
 import type { ComposerDraftReplacement, ComposerDraftSnapshot, PluginComposerApi } from "@get-bb/plugin-sdk/app";
 import { parseView } from "./schema";
 import type { ItemState, StoredView } from "./store";
@@ -29,8 +28,8 @@ export function fakeComposer(threadId: string): FakeComposer {
     },
     onSubmitted: () => () => undefined,
     isSubmitting: false,
-    focus: vi.fn(),
-    submit: vi.fn(),
+    focus: () => undefined,
+    submit: async () => undefined,
   };
   return { composer: handle as unknown as PluginComposerApi, text: () => draft.text };
 }

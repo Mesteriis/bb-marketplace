@@ -1,0 +1,64 @@
+/*
+ * Stand-ins for the theme variables BB provides. These are NOT BB's real
+ * tokens: they are a neutral light/dark palette picked so the plugin's
+ * utilities (bg-card, text-muted-foreground, border-border, ...) resolve.
+ */
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+  --card: #ffffff;
+  --muted: #f4f4f5;
+  --muted-foreground: #5f6368;
+  --subtle-foreground: #8a8f98;
+  --border: #e4e4e7;
+  --input: #d4d4d8;
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #171717;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --success: #15803d;
+  --warning: #b45309;
+  --ring: #6b7280;
+  --radius: 0.5rem;
+  --surface-recessed: #f4f4f5;
+  --surface-scrim: rgb(0 0 0 / 0.4);
+  --state-hover: #f1f1f3;
+  --state-active: #e9e9ec;
+  color-scheme: light;
+}
+.dark {
+  --background: #0f0f10;
+  --foreground: #ededed;
+  --card: #18181a;
+  --muted: #232326;
+  --muted-foreground: #a1a1aa;
+  --subtle-foreground: #71717a;
+  --border: #2e2e33;
+  --input: #3f3f46;
+  --primary: #ededed;
+  --primary-foreground: #18181a;
+  --secondary: #232326;
+  --secondary-foreground: #ededed;
+  --destructive: #f87171;
+  --destructive-foreground: #18181a;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --ring: #a1a1aa;
+  --surface-recessed: #1f1f22;
+  --surface-scrim: rgb(0 0 0 / 0.6);
+  --state-hover: #232326;
+  --state-active: #2c2c30;
+  color-scheme: dark;
+}
+html, body { margin: 0; background: var(--background); color: var(--foreground); font: 14px/1.4 -apple-system, "Segoe UI", sans-serif; }
+@layer base {
+*, ::before, ::after { box-sizing: border-box; border-color: var(--border); }
+button { font: inherit; color: inherit; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+h1, h2, h3, p, fieldset { margin: 0; }
+button { background: transparent; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+input, textarea, select { font: inherit; color: inherit; margin: 0; }
+a { color: inherit; }
+}
