@@ -61,13 +61,17 @@ test("K2a, проверка 1: книги не импортируют функц
     "src/adapters/bb/invoices/catalog.ts#readInvoiceCatalog", "src/adapters/bb/invoices/parties.ts#partySnapshots",
     "src/adapters/bb/registry/migration.ts#registryTransaction",
     "src/adapters/bb/settlements/register.ts#invoicesOutOfDebt", "src/adapters/bb/settlements/register.ts#settlementDocuments",
+    // FX income, slice 3: the register's record of a receipt in EUR of an invoice in another currency and the split of the
+    // bank's euros over what it paid — the register's own data, no sum of 303, 349, 130 or 100.
+    "src/adapters/bb/settlements/schema.ts#settlementPaymentsTable",
     "src/adapters/bb/spain-tax/placed-sales.ts#filings", "src/adapters/bb/spain-tax/placed-sales.ts#placePurchase",
     "src/adapters/bb/spain-tax/placed-sales.ts#placePurchase349", "src/adapters/bb/spain-tax/placed-sales.ts#placeSales",
-    // FX income, slice 3: the owner's rate of an invoice in another currency — his word, read by both, counted by neither.
+    // FX income, slice 3: the owner's rate of an invoice in another currency — the owner's word, read by both, counted by neither.
     "src/adapters/bb/spain-tax/sale-rates.ts#readSaleRates",
     "src/adapters/bb/spain-tax/schema.ts#spainJournalTable",
     "src/core/irpf/groups.ts#assetGroups", "src/core/irpf/low-value.ts#lawRules",
     // K2b: the register's payments as it derives them from its documents, posted or not (the same moves it posts).
+    "src/core/settlements/contract.ts#settlementPayment", "src/core/settlements/payment.ts#euroShares",
     "src/core/settlements/posting.ts#movesOf",
     "src/core/spain-tax/invoices.ts#invoiceId", "src/core/spain-tax/places.ts#isEuCountry", "src/core/spain-tax/purchases.ts#matchDebits",
     "src/core/spain-tax/scope.ts#outsideExpenseKinds", "src/core/spain-tax/suppliers.ts#supplierKey", "src/core/spain-tax/suppliers.ts#supplierTitle",

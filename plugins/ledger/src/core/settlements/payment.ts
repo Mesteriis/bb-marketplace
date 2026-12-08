@@ -93,3 +93,23 @@ export function bankRate(bank: BankSide, coveredMinor: string) {
   const digits = scaled.toString().padStart(5, "0");
   return `${digits.slice(0, -4)}.${digits.slice(-4)}`;
 }
+
+/**
+ * The bank's euros of a converted receipt split over what it covered (fx income, slice 3): each part — an invoice's share
+ * or the advance, in the contract's currency — takes its proportion of the euros received and of the fee, half a cent up;
+ * the last part takes what is left, so the parts add up to the bank's figures exactly.
+ */
+export function euroShares(bank: BankSide, coveredMinor: string, parts: readonly string[]) {
+  const covered = BigInt(coveredMinor);
+  const split = (total: bigint) => {
+    let left = total;
+    return parts.map((part, index) => {
+      const share = index === parts.length - 1 ? left : (total * BigInt(part) * 2n + covered) / (2n * covered);
+      left -= share;
+      return share.toString();
+    });
+  };
+  const net = split(BigInt(bank.netMinor));
+  const fee = split(BigInt(bank.feeMinor));
+  return parts.map((_, index) => ({ netMinor: net[index], feeMinor: fee[index] }));
+}

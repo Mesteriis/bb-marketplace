@@ -23,6 +23,9 @@ import { readSaleRates } from "../spain-tax/sale-rates.ts";
 import type { IrpfStore } from "../irpf/store.ts";
 import { invoicesOutOfDebt, settlementDocuments } from "../settlements/register.ts";
 import { movesOf } from "../../../core/settlements/posting.ts";
+import { euroShares } from "../../../core/settlements/payment.ts";
+import { settlementPayment } from "../../../core/settlements/contract.ts";
+import { settlementPaymentsTable } from "../settlements/schema.ts";
 import { placePurchase, placePurchase349, placeSales, type Held, type Lists } from "../spain-tax/placed-sales.ts";
 
 /** What «Налоги Испании» holds as documents (spainTax.bookContext): no sums of its own. */
@@ -235,15 +238,29 @@ export function readBookSources(db: ImportDatabase, store: IrpfStore, context: B
     payments.set(key, entry);
   }
 
+  // A receipt in EUR of an invoice in another currency (fx income, slice 3): the bank's euros and fee, split over the
+  // invoices it paid and its advance in the proportion of what each took in the contract's currency.
+  const converted = new Map<string, { netMinor: string; feeMinor: string }>();
+  if (tableExists(db, settlementPaymentsTable)) {
+    for (const row of db.prepare(`SELECT body FROM ${settlementPaymentsTable} WHERE json_extract(body, '$.bank') IS NOT NULL`).all()) {
+      const payment = settlementPayment.parse(JSON.parse(String(row.body)));
+      if (!payment.bank) continue;
+      const parts = [...payment.allocations.map(item => ({ key: `${payment.id}|${item.invoiceId}`, minor: item.minor })),
+        ...payment.advanceMinor !== "0" ? [{ key: `${payment.id}|${payment.contractId}|${payment.currency}`, minor: payment.advanceMinor }] : []];
+      euroShares(payment.bank, payment.netMinor, parts.map(part => part.minor)).forEach((share, index) => converted.set(parts[index].key, share));
+    }
+  }
+
   const rules = [...lawRules, ...store.rules.all()].map(rule => ({ id: rule.id, from: rule.appliedFrom ?? rule.from, until: rule.until,
     unitLimitMinor: rule.unitLimitMinor, annualCapMinor: rule.annualCapMinor, priority: rule.priority, groups: rule.sphere.groups,
     condition: rule.sphere.condition }));
   return {
     today, activityFrom: context.activityFrom,
     sales, suplidos: own.suplidos, purchases, costs,
-    payments: [...payments.values()].map(row => ({ ...row, netMinor: row.netMinor.toString(), feeMinor: row.feeMinor.toString() })),
+    payments: [...payments.values()].map(row => ({ ...row, netMinor: row.netMinor.toString(), feeMinor: row.feeMinor.toString(),
+      ...converted.has(row.key) ? { euro: converted.get(row.key)! } : {} })),
     advances: [...advances.values()].filter(row => row.minor !== 0n || row.feeMinor !== 0n)
-      .map(row => ({ ...row, minor: row.minor.toString(), feeMinor: row.feeMinor.toString() })),
+      .map(row => ({ ...row, minor: row.minor.toString(), feeMinor: row.feeMinor.toString(), ...converted.has(row.key) ? { euro: converted.get(row.key)! } : {} })),
     assets: storedAssets.map(asset => ({ id: asset.id, title: asset.title, inServiceOn: asset.inServiceOn, costMinor: asset.costMinor, isNew: asset.isNew,
       intangible: Boolean(asset.intangible), group: asset.group, ratePercent: assetGroups[asset.group].ratePercent, writeOff: asset.writeOff?.method ?? null,
       addedAt: asset.addedAt ?? null })),

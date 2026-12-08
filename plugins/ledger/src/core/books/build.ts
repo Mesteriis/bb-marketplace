@@ -5,7 +5,7 @@
 import { inEuro, purchaseAmounts, purchaseEuro, saleAmounts } from "./amounts.ts";
 import { periodOfDay, quarterQuotas, type QuarterQuota } from "./depreciation.ts";
 import type { BookSources, Placed, PurchaseDocument, SaleDocument } from "./documents.ts";
-import { collections, invoiceTotals } from "./income.ts";
+import { collections, invoiceTotals, type Collection } from "./income.ts";
 import type { BookLine, BookPeriod, VatPart } from "./model.ts";
 
 const neg = (value: string) => value === "0" ? "0" : value.startsWith("-") ? value.slice(1) : `-${value}`;
@@ -84,6 +84,46 @@ const quotaLine = (quota: QuarterQuota): BookLine => ({ book: "assets", document
   number: null, title: quota.asset.title, counterparty: null, operationOn: quota.asset.inServiceOn, period: quota.period, currency: "EUR", vat: null,
   irpf: { minor: quota.minor, date: `${quota.period.year}-${String(quota.period.quarter * 3).padStart(2, "0")}-${quota.period.quarter === 1 || quota.period.quarter === 4 ? "31" : "30"}` } });
 
+const bankRateSource = "курс банка";
+/** EUR for one unit, four places, half up: `euro` paid for `minor` of the other currency. */
+function rateOf(euro: string, minor: string) {
+  const scaled = (BigInt(euro) * 100_000n / BigInt(minor) + 5n) / 10n;
+  const digits = scaled.toString().padStart(5, "0");
+  return `${digits.slice(0, -4)}.${digits.slice(-4)}`;
+}
+
+/**
+ * A payment in EUR of an invoice in another currency (fx income, slice 3; the owner's decisions of 08.12.2026, the
+ * accountant not asked yet — PBA 76–78). The bank's fee is a cost of its day, whole. By cash the income is the euros the
+ * client's money came to — received plus the fee — in the share of the invoice's base. By devengo the income was the
+ * invoice in EUR at its rate; the payment adds the difference of its euros against them, «Курсовая разница» of its day
+ * (an income above, a cost below; none without the invoice's rate — the sale is outside then too).
+ */
+function convertedCollection(row: Collection, euro: { netMinor: string; feeMinor: string }, head: Omit<BookLine, "currency" | "irpf">,
+  rate: { rate: string; on: string; source: string } | null, criterion: string): BookLine[] {
+  const { payment, invoice } = row;
+  const paid = BigInt(payment.netMinor) + BigInt(payment.feeMinor);
+  const gross = BigInt(euro.netMinor) + BigInt(euro.feeMinor);
+  const fx = { currency: payment.currency, minor: paid.toString(), rate: rateOf(gross.toString(), paid.toString()), on: payment.date, source: bankRateSource };
+  const result: BookLine[] = [];
+  if (euro.feeMinor !== "0") result.push({ book: "received", document: `fee:${payment.key}`, number: invoice.number, title: `Комиссия банка: ${invoice.number}`,
+    counterparty: null, operationOn: payment.date, period: periodOfDay(payment.date), currency: "EUR", vat: null, irpf: { minor: euro.feeMinor, date: payment.date } });
+  if (criterion === "cash") {
+    const income = paid === 0n ? 0n : (gross * BigInt(row.incomeMinor) * 2n + paid) / (2n * paid);
+    result.push({ ...head, currency: "EUR", amountMinor: gross.toString(), irpf: { minor: income.toString(), date: payment.date }, fx });
+    return result;
+  }
+  if (!rate) return result;
+  const difference = gross - BigInt(inEuro(paid.toString(), rate.rate));
+  if (difference !== 0n) {
+    const income = difference > 0n;
+    result.push({ book: income ? "issued" : "received", document: `fxdiff:${payment.key}`, number: invoice.number, title: `Курсовая разница: ${invoice.number}`,
+      counterparty: head.counterparty, operationOn: payment.date, period: periodOfDay(payment.date), currency: "EUR", vat: null,
+      irpf: { minor: (income ? difference : -difference).toString(), date: payment.date }, invoice: invoice.number, fx });
+  }
+  return result;
+}
+
 export function buildBooks(sources: BookSources) {
   const criterion = (date: string) => sources.criteria.get(Number(date.slice(0, 4))) ?? "cash";
   const lines: BookLine[] = [];
@@ -102,12 +142,17 @@ export function buildBooks(sources: BookSources) {
   // Collections: the IRPF income of a year counted by cobros, with the retention's share.
   const totals = invoiceTotals(sources.sales, sources.suplidos);
   const parties = new Map(sources.sales.map(sale => [sale.invoice, sale.client]));
+  const rates = new Map(sources.sales.flatMap(sale => sale.fx ? [[sale.invoice, sale.fx] as const] : []));
   for (const row of collections(sources.payments, totals)) {
     const { payment, invoice } = row;
     const client = parties.get(invoice.invoice) ?? null;
     const head = { book: "issued" as const, document: `income:${payment.key}`, number: invoice.number, title: `Cobro · ${client?.name ?? invoice.number}`,
       counterparty: client ? { name: client.name, taxId: client.taxId } : null, operationOn: payment.date, period: periodOfDay(payment.date), vat: null,
       invoice: invoice.number };
+    if (payment.euro && payment.currency === invoice.currency && payment.currency !== "EUR") {
+      lines.push(...convertedCollection(row, payment.euro, head, rates.get(invoice.invoice) ?? null, criterion(payment.date)));
+      continue;
+    }
     if (payment.currency !== "EUR" || invoice.currency !== "EUR") {
       lines.push({ ...head, currency: payment.currency, irpf: null, outside: "no_rate", foreign: { currency: payment.currency, minor: payment.netMinor } });
       continue;
@@ -130,6 +175,15 @@ export function buildBooks(sources: BookSources) {
     const head = { book: "issued" as const, document: `advance:${advance.key}`, number: advance.receipt?.number ?? null,
       title: advance.receipt ? `Поступление · ${advance.receipt.description}` : `Аванс клиента · ${client?.name ?? advance.clientId}`,
       counterparty: client ? { name: client.name, taxId: client.taxId } : null, operationOn: advance.date, period: periodOfDay(advance.date), vat: null };
+    if (advance.currency !== "EUR" && advance.euro) {
+      // The advance of a receipt in EUR against another currency: income of its day in the bank's euros (fx income, slice 3).
+      const gross = (BigInt(advance.euro.netMinor) + BigInt(advance.euro.feeMinor)).toString();
+      const fx = { currency: advance.currency, minor: advance.minor, rate: rateOf(gross, advance.minor), on: advance.date, source: bankRateSource };
+      lines.push({ ...head, currency: "EUR", amountMinor: gross, irpf: { minor: gross, date: advance.date }, fx });
+      if (advance.euro.feeMinor !== "0") lines.push({ book: "received", document: `fee:advance:${advance.key}`, number: null, title: `Комиссия банка: аванс клиента`,
+        counterparty: null, operationOn: advance.date, period: periodOfDay(advance.date), currency: "EUR", vat: null, irpf: { minor: advance.euro.feeMinor, date: advance.date } });
+      continue;
+    }
     if (advance.currency !== "EUR") {
       lines.push({ ...head, currency: advance.currency, irpf: null, outside: "no_rate", foreign: { currency: advance.currency, minor: advance.minor } });
       continue;
