@@ -285,7 +285,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   assert.doesNotMatch(await details.innerText(), /Не выбран/);
   assert.ok((await page.locator("#body main").boundingBox()).width >= 760, "Рабочая область уже 760px");
 
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const section of sections) {
       if (width === 390) await page.getByRole("button", { name: "Панель разделов BB" }).click();

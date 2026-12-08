@@ -14,7 +14,7 @@ const nodePaths = (process.env.LEDGER_TEST_MODULES ?? process.env.UI_NODE_MODULE
 const { build } = require(resolve(process.env.ESBUILD ?? resolve(nodePaths[0], "esbuild")));
 const { chromium } = require(resolve(process.env.PLAYWRIGHT_CORE ?? resolve(nodePaths[0], "playwright-core")));
 const credential = "A".repeat(43);
-const sizes = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
+const sizes = [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }];
 
 /** Twenty November expenses in the general ledger and two clients for the unsaved-form dialog. */
 async function seed(rpc, token) {
@@ -201,6 +201,18 @@ test("раздел в рамке BB без навигации BB прокруч�
     }
   }
   await page.emulateMedia({ colorScheme: "light" });
+  // BB's own title bar takes the top of the window, so the pane is lower than the window: the pinned navigation fits
+  // the pane (900 − 60 = 840), not the window, and stays at the pane's top to the last row.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const titleBar = await page.addStyleTag({ content: ".bb-pane { margin-top: 60px; }" });
+  await scroller(page).evaluate(node => { node.scrollTop = 0; });
+  const paneSidebar = page.locator(".ledger-sidebar");
+  const paneBefore = await paneSidebar.boundingBox();
+  assert.deepEqual([paneBefore.y, paneBefore.height], [60, 840], "Область ниже окна: навигация не по области");
+  await scrollsToLastRow(page, "Ledger · область 840");
+  const paneAfter = await paneSidebar.boundingBox();
+  assert.deepEqual([paneAfter.y, paneAfter.height], [60, 840], "Область ниже окна: навигация уехала");
+  await titleBar.evaluate(node => node.remove());
   // A low window: the pinned navigation is taller than the pane and scrolls by itself to its last section.
   await page.setViewportSize({ width: 1440, height: 300 });
   await scroller(page).evaluate(node => { node.scrollTop = 0; });

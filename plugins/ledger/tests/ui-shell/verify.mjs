@@ -24,7 +24,7 @@ assert.ok(css && js, "В тестовый стенд должны попасть
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 try {
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 1280, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.setDefaultTimeout(2500);
     const errors = [];
