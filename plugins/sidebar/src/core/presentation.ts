@@ -4,6 +4,11 @@ export function isRunning(thread: {status?:string;descendantRunning?:boolean;act
   return !!thread.descendantRunning || ['starting','active','stopping'].includes(thread.status ?? '') ||
     Object.values(thread.activity??{}).some(count=>typeof count==='number'&&count>0);
 }
+
+/** What Now and Snoozed show: threads the user hid ("Скрыть", or their project) stay out unless still running. */
+export function withoutUserHidden<T extends {id:string;projectId:string} & Parameters<typeof isRunning>[0]>(threads:readonly T[],hidden:Hidden):T[] {
+  return threads.filter(thread=>!(hidden.threads.includes(thread.id)||hidden.projects.includes(thread.projectId))||isRunning(thread));
+}
 /** Derive branch activity without changing the host's execution status. */
 export function withBranchActivity<T extends {id:string;parentThreadId:string|null;isArchived:boolean;isHidden:boolean;status?:string;activity?:{workflows?:number;backgroundAgents?:number;backgroundCommands?:number;planMode?:number}}>(threads:readonly T[]):(T&{descendantRunning:boolean})[] {
  const byId=new Map(threads.filter(t=>!t.isArchived&&!t.isHidden).map(t=>[t.id,t]));

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.7 - 2026-12-08
+
+- Now and Snoozed leave out threads the user hid with "Скрыть" (or whose project
+  is hidden) instead of only dimming them; a hidden thread that is still running
+  stays, as in the project catalog. The Now tab had ignored the hidden list since
+  the flat catalog replaced the project trees (2026-11-23).
+
 ## 0.4.6 - 2026-12-08
 
 - Draw no horizontal rule between thread groups in the list; spacing alone
