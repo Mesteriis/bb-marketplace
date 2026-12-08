@@ -163,7 +163,7 @@
     color: var(--muted-foreground);
   }
   /* Icon-only buttons get their label from aria-label (or title), shown after the icon. */
-  & [data-plugin-composer-action-overflow] [data-plugin-composer-action] button[aria-label]:not(:has(> span:not([class~="absolute"]):not(:has(svg))))::after {
+  & [data-plugin-composer-action-overflow] [data-plugin-composer-action] button[aria-label]:not(:has(> span:not([class~="absolute"])))::after {
     content: attr(aria-label);
     order: 2;
     flex: 1 1 auto;
@@ -171,7 +171,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  & [data-plugin-composer-action-overflow] [data-plugin-composer-action] button:not([aria-label])[title]:not(:has(> span:not([class~="absolute"]):not(:has(svg))))::after {
+  & [data-plugin-composer-action-overflow] [data-plugin-composer-action] button:not([aria-label])[title]:not(:has(> span:not([class~="absolute"])))::after {
     content: attr(title);
     order: 2;
     flex: 1 1 auto;
@@ -187,7 +187,7 @@
     transform: none !important;
   }
   /* Text the plugin draws itself (a value, a hint) stays, pushed right after the label. */
-  & [data-plugin-composer-action-overflow] [data-plugin-composer-action] button > span:not([class~="absolute"]):not(:has(svg)) {
+  & [data-plugin-composer-action-overflow] [data-plugin-composer-action] button > span:not([class~="absolute"]) {
     order: 2;
     flex: 1 1 auto;
     overflow: hidden;
@@ -236,7 +236,13 @@
   }
   & [data-follow-up-composer-footer] button svg,
   & [data-app-composer]:not(:has([data-follow-up-composer])) > div:has(> div [data-promptbox-project-control]) button svg {
+    flex: none;
     width: 13px;
     height: 13px;
+  }
+  /* A long branch name gives way before the icons and the right-hand controls do. */
+  & [data-follow-up-composer-footer] button,
+  & [data-app-composer]:not(:has([data-follow-up-composer])) > div:has(> div [data-promptbox-project-control]) button {
+    min-width: 0;
   }
 }
