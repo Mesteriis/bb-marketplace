@@ -51,6 +51,8 @@ export const cbrHistoryView = z.strictObject({
     left: z.int().min(0), error: z.string().nullable() }).nullable(),
 });
 
+export type CbrHistoryRatesView = z.output<typeof cbrHistoryView>;
+
 export const russiaTaxRpcSchemas = {
   "russiaTax.year": { input: z.strictObject({ year: z.int().min(2000).max(2100) }), output: russiaYearView },
   "russiaTax.rates": { input: z.strictObject({}), output: cbrRatesView },
