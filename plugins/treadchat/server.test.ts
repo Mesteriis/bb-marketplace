@@ -1,4 +1,4 @@
-import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost, makePluginAgentConfigurationContext } from "@get-bb/plugin-sdk/testing";
 import { describe, expect, it } from "vitest";
 import plugin from "./server";
 import { pinSqliteStatements } from "./zone/sqlite-gc-guard";
@@ -133,5 +133,47 @@ describe("the plugin's CLI", () => {
     expect(cli?.name).toBe("treadchat");
     expect(JSON.stringify(cli?.commands)).not.toContain("bb genui");
     expect(JSON.stringify(cli?.commands)).toContain("bb treadchat render");
+  });
+});
+
+describe("who gets the zone's rules and tools", () => {
+  const resolve = async (overrides: Parameters<typeof makePluginAgentConfigurationContext>[0]) => {
+    const host = createFakePluginHost({ pluginId: "makosh-treadchat" });
+    await plugin(host.bb);
+    const context = makePluginAgentConfigurationContext(overrides);
+    const config = await host.harness.behavior.resolveAgentConfiguration(context);
+    const contributed = host.harness.registrations.instructionProvider?.({
+      threadId: context.thread.id,
+      projectId: context.project.id,
+    });
+    return { config, contributed };
+  };
+
+  it("gives a subthread another agent started the tools and the instructions", async () => {
+    const { config, contributed } = await resolve({
+      thread: { id: "thr_child", parentThreadId: "thr_parent" },
+      origin: { pluginId: null },
+    });
+    expect(config.tools.map((tool) => tool.name)).toContain("ask_owner");
+    expect(config.instructions).toContain("ask_owner");
+    expect(contributed).toBeTruthy();
+  });
+
+  it("gives nothing to a thread a plugin runs by itself", async () => {
+    const { config, contributed } = await resolve({
+      thread: { id: "thr_wf", parentThreadId: "thr_parent" },
+      origin: { pluginId: "workflows" },
+    });
+    expect(config.tools).toEqual([]);
+    expect(config.instructions ?? null).toBeNull();
+    expect(contributed ?? null).toBeNull();
+  });
+
+  it("gives a side chat the tools", async () => {
+    const { config } = await resolve({
+      thread: { id: "thr_side", parentThreadId: null },
+      origin: { pluginId: "side-chat" },
+    });
+    expect(config.tools.map((tool) => tool.name)).toContain("ask_owner");
   });
 });

@@ -369,20 +369,20 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  // Threads configure last found to have a person reading their replies. BB
+  // Threads configure last found to have a person reading them. BB
   // resolves configure before it asks instruction contributors, within the
   // same session resolution, so the code-work section below reaches exactly
   // the sessions that get the other three. Bounded; oldest forgotten first.
   const personThreads = new Set<string>();
   bb.agents.configure((context) => {
-    // Only sessions whose replies a person reads in chat: not threads another
-    // agent spawned (their reply goes back to that agent) and not threads a
-    // plugin runs (workflows, automations), except the user's side chats and
-    // the subthreads `bb treadchat ask` opens to try a prompt.
+    // Every thread whose owner may read it, subthreads another agent started
+    // included (the owner reads those too, and they must ask through the zone).
+    // Not threads a plugin runs by itself (workflows, automations), except the
+    // user's side chats and the subthreads `bb treadchat ask` opens.
     const forPerson =
       context.pluginMetadata.audience === "person" ||
-      (context.thread.parentThreadId === null &&
-        (context.origin.pluginId === null || context.origin.pluginId === "side-chat"));
+      context.origin.pluginId === null ||
+      context.origin.pluginId === "side-chat";
     personThreads.delete(context.thread.id);
     if (!forPerson) return { tools: [], skills: [] };
     personThreads.add(context.thread.id);

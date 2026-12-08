@@ -1,5 +1,5 @@
 // An icon with the count of open items in the composer's action row: opens and folds the zone above the composer, the
-// same state the tabs at its top flip. Without open items there is no button.
+// same state the tabs at its top flip. The count badge sits inside the button's box (BB's action row clips what leaves it). Without open items there is no button.
 import { memo } from "react";
 import { useComposer } from "@get-bb/plugin-sdk/app";
 import { Icon } from "@/components/ui/icon";
@@ -36,8 +36,8 @@ const ZoneActionButtonBody = memo(function ZoneActionButtonBody({ threadId }: { 
         expanded ? "text-foreground" : "text-muted-foreground",
       )}
     >
-      <Icon name="CircleQuestion" className="size-4" aria-hidden />
-      <span className="absolute -right-1 -top-1 flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground">
+      <Icon name="CircleQuestion" className="size-4 -translate-x-0.5 translate-y-0.5" aria-hidden />
+      <span data-count-badge className="absolute right-0 top-0 flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-primary px-[3px] text-[10px] font-bold leading-none tabular-nums text-primary-foreground">
         {waiting > 9 ? "9+" : waiting}
       </span>
     </button>

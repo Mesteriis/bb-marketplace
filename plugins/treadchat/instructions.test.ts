@@ -82,6 +82,12 @@ describe("agent instructions", () => {
     );
   });
 
+  it("asks every question through the zone, even yes/no, and never ends a reply on one", () => {
+    expect(AGENT_INSTRUCTIONS).toContain("every question to the owner goes through ask_owner, even a yes/no");
+    expect(AGENT_INSTRUCTIONS).toContain("Never end a reply with a question in text");
+    expect(AGENT_INSTRUCTIONS).not.toMatch(/ask in (the )?(reply|text)|you may ask in text|ask in prose/i);
+  });
+
   it("name Acceptance once in the handoff and never Steps", () => {
     expect(CODE_WORK_INSTRUCTIONS).toContain("Acceptance");
     expect(CODE_WORK_INSTRUCTIONS).not.toContain("Steps(");

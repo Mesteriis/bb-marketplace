@@ -117,6 +117,22 @@ const STATES = {
       });
       return { overlaps: overlaps.length, size: `${Math.round(mine.width)}x${Math.round(mine.height)}`, hosts: [...document.querySelectorAll("[data-host-button]")].map((h) => `${Math.round(box(h).width)}x${Math.round(box(h).height)}`), root: getComputedStyle(document.documentElement).fontSize, above };
     });
+    // BB's action row clips what leaves its box (the harness row has overflow hidden): the count badge must sit inside the button.
+    const badge = await page.evaluate(() => {
+      const button = document.querySelector('[data-testid=action-row] button[aria-label^="Ждут ответа"]');
+      const b = button.getBoundingClientRect();
+      const n = button.querySelector("[data-count-badge]").getBoundingClientRect();
+      const i = button.querySelector("svg").getBoundingClientRect();
+      const overlapW = Math.max(0, Math.min(n.right, i.right) - Math.max(n.left, i.left));
+      const overlapH = Math.max(0, Math.min(n.bottom, i.bottom) - Math.max(n.top, i.top));
+      const r = (x) => [x.left, x.top, x.width, x.height].map((v) => Math.round(v * 10) / 10).join(","); return { rects: [r(b), r(n), r(i)], inside: n.left >= b.left && n.right <= b.right && n.top >= b.top && n.bottom <= b.bottom, iconCovered: (overlapW * overlapH) / (i.width * i.height), size: `${Math.round(n.width)}x${Math.round(n.height)}` };
+    });
+    console.log("badge", JSON.stringify(badge));
+    if (optsDir !== null) {
+      const row = await page.locator("[data-testid=action-row]").boundingBox();
+      await page.screenshot({ path: path.join(optsDir, `badge-${opt("--badge", "after")}.jpg`), type: "jpeg", quality: 92, clip: { x: row.x + row.width - 140, y: row.y - 6, width: 140, height: row.height + 12 } });
+    }
+    if (!badge.inside || badge.iconCovered > 0.25) throw new Error(`badge: ${JSON.stringify(badge)}`);
     if (crowded.overlaps > 0 || crowded.size !== crowded.hosts[0]) throw new Error(`folded button: ${JSON.stringify(crowded)}`);
   },
   // Another row: a task has no fields, so the item opens in the side panel on request.
