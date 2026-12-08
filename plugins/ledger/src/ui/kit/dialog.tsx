@@ -23,6 +23,8 @@ export function ConfirmDialog({ title, children, confirm, busy, danger, canConfi
     const element = dialog.current;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     element?.showModal();
+    // «Отмена» first, whatever comes before it (a scrolling region of the content is focusable too): showModal would take that.
+    element?.querySelector<HTMLButtonElement>(".ledger-dialog-actions button")?.focus();
     return () => {
       element?.close();
       if (previous?.isConnected) previous.focus();

@@ -38,6 +38,17 @@ await stand.call("expenses.create", { clientId: null, expense: { projectId: "_ge
   date: `${year}-05-20`, minor: "24200", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
 await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
   vatNumber: null, reference: "ST-9" });
+// The closing dialog on real-sized data (the coordinator's probe): 32 warnings in the third quarter — 31 invoices of one
+// client on different days with different sums, and a purchase of a supplier with a long name.
+for (let index = 0; index < 31; index++) {
+  const day = new Date(Date.UTC(year, 6, 1 + index * 3)).toISOString().slice(0, 10);
+  await stand.issue(day, [{ description: "Консультации", minor: String(10000 + index * 1234), vat: "domestic" }], {}, false);
+}
+const longSupplier = "SYNTHETIC INTERNATIONAL CONSULTING AND ENGINEERING SERVICES FOR VERY LONG NAMES SOCIEDAD LIMITADA";
+await stand.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "long", supplier: longSupplier, category: "other",
+  date: `${year}-09-20`, minor: "12100", currency: "EUR", basis: "Servicio (sintético)", vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } } });
+await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "long", regime: "es_vat", supplierName: longSupplier, country: "ES",
+  vatNumber: null, reference: "SL-2026-000000000000000000042" });
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const errors = [];
 try {
@@ -88,10 +99,36 @@ try {
   await page.keyboard.press("Enter");
   await dialog.waitFor();
   await page.addStyleTag({ content: ":root { color-scheme: light dark; background: Canvas; } @media (prefers-color-scheme: dark) { :root { --card: #121212; --foreground: #ededed; --background: #101010; } }" });
-  for (const colorScheme of ["light", "dark"]) {
-    await page.emulateMedia({ colorScheme });
-    await page.screenshot({ path: resolve(shots, `periods-close-dialog-1280-${colorScheme}.png`) });
+  // 32 warnings, each told apart (one client's invoices by day and sum); the list scrolls inside the dialog, the title and
+  // the buttons stay in view, nothing scrolls sideways — at 1280 and 390, both schemes.
+  const warnings = dialog.getByLabel("Предупреждения: 32", { exact: true }).getByRole("listitem");
+  assert.equal(await warnings.count(), 32);
+  const texts = await warnings.allTextContents();
+  assert.equal(new Set(texts).size, 32);
+  assert.deepEqual(texts.filter(text => text.includes("· Счёт DEAL/")).length, 31);
+  assert.ok(texts.some(text => text.includes(longSupplier)), texts.join("\n"));
+  const body = dialog.getByRole("region", { name: `Состав закрытия: III квартал ${year}` });
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      const box = await body.evaluate(element => ({ scroll: element.scrollHeight > element.clientHeight, wide: element.scrollWidth - element.clientWidth }));
+      assert.deepEqual(box, { scroll: true, wide: 0 }, `${width}, ${colorScheme}`);
+      for (const control of [dialog.getByRole("heading", { name: `Закрыть III квартал ${year} без подачи` }), dialog.getByRole("button", { name: "Отмена" }),
+        dialog.getByRole("button", { name: "Закрыть квартал" })]) {
+        const rect = await control.boundingBox();
+        assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= height && rect.x >= 0 && rect.x + rect.width <= width, `${width}, ${colorScheme}: ${JSON.stringify(rect)}`);
+      }
+      const page_ = await page.evaluate(() => [document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        document.querySelector("dialog[open]").scrollWidth - document.querySelector("dialog[open]").clientWidth]);
+      assert.deepEqual(page_, [0, 0], `горизонтальная прокрутка на ${width}, ${colorScheme}`);
+      await page.screenshot({ path: resolve(shots, `periods-close-dialog-${width}-${colorScheme}.png`) });
+    }
   }
+  // The end of the list is reachable: scrolled to the bottom, the last warning is in the region's view.
+  await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  assert.ok(await warnings.last().isVisible());
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.keyboard.press("Tab");
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Закрыть квартал");

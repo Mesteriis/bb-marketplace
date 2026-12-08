@@ -81,11 +81,15 @@ function QuarterActions({ year, quarter, name, closed, open, actions }: { year: 
     {failure && <Notice tone="error">{failure}</Notice>}
     {dialog?.kind === "close" && <ConfirmDialog title={dialog.preview.title} confirm="Закрыть квартал" busy={busy}
       onCancel={shut} onConfirm={() => confirm(() => actions.close(year, quarter, dialog.preview.token))}>
-      <p>{dialog.preview.note}</p>
-      {dialog.preview.fixed.length > 0 && <RowList label={`Будет зафиксировано: ${name}`} items={dialog.preview.fixed.map((row, index) => ({ id: String(index), title: row }))} />}
-      {dialog.preview.warnings.length > 0 && <Notice tone="warning" label="Предупреждения">
-        <ul className="ledger-periods-list">{dialog.preview.warnings.map(row => <li key={row}>{row}</li>)}</ul>
-      </Notice>}
+      {/* The composition scrolls inside the dialog (dozens of warnings on real data): the title and the buttons stay in view. */}
+      <div className="ledger-periods-dialog-body" role="region" aria-label={`Состав закрытия: ${name}`} tabIndex={0}>
+        <p>{dialog.preview.note}</p>
+        {dialog.preview.fixed.length > 0 && <RowList label={`Будет зафиксировано: ${name}`} items={dialog.preview.fixed.map((row, index) => ({ id: String(index), title: row }))} />}
+        {dialog.preview.warnings.length > 0 && <Notice tone="warning" label={`Предупреждения: ${dialog.preview.warnings.length}`}>
+          {/* The same text may come twice (one counterparty's documents): keyed by place, never by text. */}
+          <ul className="ledger-periods-list">{dialog.preview.warnings.map((row, index) => <li key={index}>{row}</li>)}</ul>
+        </Notice>}
+      </div>
     </ConfirmDialog>}
     {dialog?.kind === "reopen" && <ConfirmDialog title={`Переоткрыть ${name}`} confirm="Переоткрыть" busy={busy} canConfirm={dialog.reason.trim() !== ""}
       onCancel={shut} onConfirm={() => confirm(() => actions.reopen(year, quarter, dialog.reason, dialog.token))}>

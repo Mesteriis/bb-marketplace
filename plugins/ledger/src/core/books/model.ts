@@ -113,3 +113,21 @@ export function lineOf(entry: BookEntry): BookLine {
   const { seq: _seq, recordedOn: _recordedOn, reverses: _reverses, difference: _difference, ...line } = entry;
   return line;
 }
+
+const documentKinds: Record<string, string> = { sale: "Счёт", purchase: "Покупка", income: "Поступление", expense: "Расход", asset: "Амортизация",
+  cost: "Расход вне IVA", compensation: "Возмещение", suplido: "Суплидо" };
+
+/** A document as the books name it: «Счёт DEAL/2026/1», «Поступление · Synthetic client payment». */
+export function documentName(line: Pick<BookLine, "document" | "number" | "title">) {
+  const kind = documentKinds[line.document.slice(0, line.document.indexOf(":"))] ?? "Документ";
+  return line.number ? `${kind} ${line.number}` : `${kind} · ${line.title}`;
+}
+
+/** A document's sum with its currency: with IVA — base and quota in EUR; another currency — its own; else the IRPF part or a suplido's. */
+export function documentAmount(line: Pick<BookLine, "vat" | "irpf" | "foreign" | "amountMinor">): { minor: string; currency: string } | null {
+  if (line.vat) return { minor: (BigInt(line.vat.baseMinor) + BigInt(line.vat.quotaMinor)).toString(), currency: "EUR" };
+  if (line.foreign) return { minor: line.foreign.minor, currency: line.foreign.currency };
+  if (line.irpf) return { minor: line.irpf.minor, currency: "EUR" };
+  if (line.amountMinor) return { minor: line.amountMinor, currency: "EUR" };
+  return null;
+}

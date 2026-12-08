@@ -31,11 +31,11 @@ async function quarterStand(t: Parameters<typeof settlementStand>[0]) {
 test("«Закрыть квартал без подачи»: preview — что фиксируется и предупреждения списком; запись журнала; квартал «closed»; повтор ничего не меняет", async t => {
   const stand = await quarterStand(t);
   const preview = await stand.call("periods.previewCloseQuarter", { year: 2026, quarter: 4 });
-  assert.deepEqual([preview.title, preview.fixed, preview.warnings], ["Закрыть IV квартал 2026 без подачи", ["Расчёт месяца 2026-11 · deal, версия 1"], [
+  assert.deepEqual([preview.title, preview.fixed, preview.warnings], ["Закрыть IV квартал 2026 без подачи", ["Расчёт месяца: ноябрь 2026 · договор «Договор» (Синтетический клиент), версия 1"], [
     // The coordinator's probe: 05.12 is inside the quarter — said first.
     "IV квартал 2026 ещё не закончился: последний день — 31.12.2026.",
-    "Расчёт не закрыт: договор deal, месяцы 2026-12; счёт за них выйдет в открытом периоде.",
-    "Не проведено в книгах: Синтетический клиент",
+    "Расчёт не закрыт: договор «Договор» (Синтетический клиент), декабрь 2026; счёт за этот месяц выйдет в открытом периоде.",
+    "Не проведено в книгах: 05.12.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €",
   ]]);
   assert.equal(preview.note, "Закрытие фиксирует состояние квартала и показывает «изменено после закрытия»; правки в закрытом квартале пока не запрещены.");
   await assert.rejects(stand.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: "0".repeat(64) }), { code: "conflict" });

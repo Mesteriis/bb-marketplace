@@ -97,6 +97,25 @@ export function periodName(period: string) {
   return quarter ? `${romanQuarter[Number(quarter[2]) - 1]} квартал ${quarter[1]}` : period;
 }
 
+const monthWords = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"];
+const listed = (items: readonly string[]) => items.length > 1 ? `${items.slice(0, -1).join(", ")} и ${items.at(-1)}` : items[0] ?? "";
+
+/** Months in words, as Ledger writes them: «декабрь 2026», «октябрь и ноябрь 2026», «октябрь–декабрь 2026» (three and more in a row); years apart by a comma. */
+export function monthsWords(months: readonly string[]) {
+  const years = new Map<string, number[]>();
+  for (const month of [...new Set(months)].sort()) years.set(month.slice(0, 4), [...years.get(month.slice(0, 4)) ?? [], Number(month.slice(5, 7))]);
+  return [...years].map(([year, numbers]) => {
+    const runs: number[][] = [];
+    for (const number of numbers) {
+      const run = runs.at(-1);
+      if (run && run.at(-1)! + 1 === number) run.push(number);
+      else runs.push([number]);
+    }
+    const words = runs.flatMap(run => run.length >= 3 ? [`${monthWords[run[0] - 1]}–${monthWords[run.at(-1)! - 1]}`] : run.map(number => monthWords[number - 1]));
+    return `${listed(words)} ${year}`;
+  }).join(", ");
+}
+
 /** The journal against the freezes: each disagreement named by its period (a writer that did not follow). */
 export function journalChecks(current: readonly FreezeKey[], journal: readonly JournalEntry[]) {
   const active = activeKeys(journal);

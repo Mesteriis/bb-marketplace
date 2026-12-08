@@ -5,3 +5,8 @@
 :where(.ledger-shell, .ledger-theme) .ledger-periods-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); max-width: 80ch; }
 :where(.ledger-shell, .ledger-theme) .ledger-periods-list { margin: 0; padding-inline-start: 1.2em; }
 :where(.ledger-shell, .ledger-theme) .ledger-periods-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-list li { overflow-wrap: anywhere; }
+/* The closing dialog's composition: its own scroll, the dialog's title and buttons stay visible (1280 and 390). */
+.ledger-periods-dialog-body { display: grid; gap: var(--ledger-gap, 12px); min-inline-size: 0; max-block-size: min(60dvh, calc(100dvh - 200px));
+  overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.ledger-periods-dialog-body:focus-visible { outline: 2px solid var(--ledger-focus, Highlight); outline-offset: 2px; }

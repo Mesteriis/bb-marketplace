@@ -3,7 +3,7 @@
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
 import { periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
-import { activeKeys, journalChecks, journalRepeats, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
+import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { createHash } from "node:crypto";
 import { registryTransaction } from "../registry/migration.ts";
@@ -25,7 +25,9 @@ export type PeriodsDeps = {
   quarter(year: number, quarter: number): Promise<VatQuarterView>;
   deductions(year: number): Promise<{ afterFiling?: readonly { quarter: number; id: string; title: string; differenceMinor: string }[] }>;
   annual(actor: Actor, year: number): Promise<{ notes: readonly string[] }>;
-  pendingDocuments(): Promise<readonly { document: string; title: string; period: { year: number; quarter: number }; on: string }[]>;
+  pendingDocuments(): Promise<readonly { document: string; title: string; period: { year: number; quarter: number }; on: string;
+    /** As the books name it, its counterparty and its sum (K3b: told apart in the closing dialog). */
+    name?: string; counterparty?: string | null; amount?: { minor: string; currency: string } | null }[]>;
   /** K3b: a filed 130 quarter's income now against its snapshot (discrepancy 9). */
   incomeAfterFiling?(year: number): Promise<readonly { quarter: number; differenceMinor: string }[]>;
   /** The work time of the contracts by day, as the month's calculation counts it (time/work.ts). */
@@ -43,6 +45,11 @@ export class PeriodsError extends Error {
   }
 }
 
+const money = (minor: string, currency: string) => currency === "EUR" ? euro(minor) : `${euro(minor).slice(0, -2)} ${currency}`;
+/** «Не проведено в книгах: 05.12.2026 · Счёт DEAL/2026/1 · Клиент · 1 210,00 €». */
+const pendingText = (row: { title: string; on: string; name?: string; counterparty?: string | null; amount?: { minor: string; currency: string } | null }) =>
+  `Не проведено в книгах: ${[row.on.split("-").reverse().join("."), row.name ?? row.title, ...row.name && row.counterparty && !row.name.includes(row.counterparty) ? [row.counterparty] : [],
+    ...row.amount ? [money(row.amount.minor, row.amount.currency)] : []].join(" · ")}`;
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const qTitle = (year: number, quarter: number) => periodName(`${year}-Q${quarter}`);
 
@@ -148,6 +155,15 @@ export function createPeriods(deps: PeriodsDeps) {
     return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers };
   }
 
+  /** «договор «DEAL-1» (Клиент)» as the registry names it; an id the registry does not hold stays as it is. */
+  function contractName(id: string) {
+    if (!tableExists(db, "ledger_registry_records")) return id;
+    const row = db.prepare(`SELECT json_extract(c.body, '$.reference') AS reference, json_extract(k.body, '$.name') AS client FROM ledger_registry_records c
+      LEFT JOIN ledger_registry_records k ON k.kind = 'client' AND k.id = json_extract(c.body, '$.clientId') WHERE c.kind = 'contract' AND c.id = ?`).get(id);
+    if (!row?.reference) return id;
+    return `«${String(row.reference)}»${row.client ? ` (${String(row.client)})` : ""}`;
+  }
+
   /** What «Закрыть квартал без подачи» fixes and warns of; refuses a quarter not to be closed so. */
   async function closePreview(year: number, quarter: number) {
     const all = await sources();
@@ -161,7 +177,7 @@ export function createPeriods(deps: PeriodsDeps) {
     const versions = tableExists(db, "ledger_billing_versions") ? db.prepare(`SELECT contract_id, month, MAX(version) AS version FROM ledger_billing_versions
       WHERE month IN (?, ?, ?) GROUP BY contract_id, month ORDER BY month, contract_id`).all(...months)
       .map(row => ({ contract: String(row.contract_id), month: String(row.month), version: Number(row.version) })) : [];
-    const fixed = versions.map(row => `Расчёт месяца ${row.month} · ${row.contract}, версия ${row.version}`);
+    const fixed = versions.map(row => `Расчёт месяца: ${monthsWords([row.month])} · договор ${contractName(row.contract)}, версия ${row.version}`);
     const refs = versions.map(row => ({ store: "ledger_billing_versions", id: `${row.contract}:${row.month}:${row.version}` }));
     const open = new Map<string, string[]>();
     for (const row of all.work ?? []) {
@@ -171,9 +187,12 @@ export function createPeriods(deps: PeriodsDeps) {
     // The coordinator's probe: a quarter not ended yet closes too, said first — with its last day.
     const lastDay = new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
     const running = all.today <= lastDay ? [`${name} ещё не закончился: последний день — ${lastDay.split("-").reverse().join(".")}.`] : [];
-    const warnings = [...running, ...[...open].sort(([a], [b]) => a.localeCompare(b)).map(([contract, list]) =>
-      `Расчёт не закрыт: договор ${contract}, месяцы ${[...new Set(list)].join(", ")}; счёт за них выйдет в открытом периоде.`),
-      ...(await deps.pendingDocuments()).filter(row => row.period.year === year && row.period.quarter === quarter).map(row => `Не проведено в книгах: ${row.title}`)];
+    // A contract as the owner sees it, its months in words; each document by its day, name, counterparty and sum (the probe on real data).
+    const warnings = [...running, ...[...open].sort(([a], [b]) => a.localeCompare(b)).map(([contract, list]) => {
+      const unique = [...new Set(list)];
+      return `Расчёт не закрыт: договор ${contractName(contract)}, ${monthsWords(unique)}; счёт за ${unique.length > 1 ? "эти месяцы" : "этот месяц"} выйдет в открытом периоде.`;
+    }), ...(await deps.pendingDocuments()).filter(row => row.period.year === year && row.period.quarter === quarter)
+      .sort((a, b) => a.on.localeCompare(b.on)).map(pendingText)];
     const closed = Boolean(all.quarterCloses?.some(row => row.year === year && row.quarter === quarter));
     return { title: `Закрыть ${name} без подачи`, fixed, warnings, refs, closed,
       note: "Закрытие фиксирует состояние квартала и показывает «изменено после закрытия»; правки в закрытом квартале пока не запрещены.",

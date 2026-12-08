@@ -4,7 +4,7 @@
 // posts; the calculations do not read the books in this slice.
 import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
-import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
+import { documentAmount, documentName, keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
 import { booksVerdict, incomeByDocument, irpfOfYear, reconcile349, reconcileIrpfQuarters, reconcileIrpfYears, reconcileVat, type CostMismatches, type Difference, type HeldCosts, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
@@ -77,7 +77,9 @@ export function createBooks(deps: BooksDeps) {
     async pendingDocuments() {
       const { lines } = await count();
       const { entries, lastSeq } = store.read();
-      return postBooks(lines, entries, deps.today(), lastSeq).map(entry => ({ document: entry.document, title: entry.title, period: entry.period, on: entry.operationOn }));
+      return postBooks(lines, entries, deps.today(), lastSeq).map(entry => ({ document: entry.document, title: entry.title, period: entry.period, on: entry.operationOn,
+        // K3b: told apart in the closing dialog — the document as the books name it, its counterparty and sum.
+        name: documentName(entry), counterparty: entry.counterparty?.name ?? null, amount: documentAmount(entry) }));
     },
     async post(actor: Actor) {
       const { lines } = await count();
