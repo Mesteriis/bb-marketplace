@@ -686,6 +686,18 @@
       "upstreamRemote": "upstream-ru"
     },
     {
+      "id": "russian",
+      "prefix": "plugins/russian",
+      "upstream": "https://github.com/g94590/bb-plugin-russian.git",
+      "upstreamSubdir": ".",
+      "upstreamRevision": "ca7f08af5457563211f6957dab65e36d0bf519c0",
+      "fork": "https://github.com/Mesteriis/bb-plugin-russian.git",
+      "branch": "marketplace/russian",
+      "commit": "20bb3e77db6da92598bbaa860acad0c41c1890bf",
+      "remote": "plugin-russian",
+      "upstreamRemote": "upstream-russian"
+    },
+    {
       "id": "scott-secrets",
       "prefix": "plugins/scott-secrets",
       "upstream": "https://github.com/smsunarto/bb-plugins.git",

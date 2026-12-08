@@ -1146,6 +1146,26 @@
       }
     },
     {
+      "id": "russian",
+      "displayName": "Russian",
+      "description": "Автоматически переводит описания, пояснения и подсказки BB на русский, сохраняя названия, команды и код.",
+      "icon": {
+        "url": "./plugins/russian/assets/russian.svg"
+      },
+      "author": {
+        "name": "Vitalli Fotich",
+        "github": "g94590",
+        "url": "https://github.com/g94590"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/russian",
+          "ref": "main"
+        }
+      }
+    },
+    {
       "id": "scott-secrets",
       "displayName": "Secrets",
       "description": "Request credentials into dotenv files, and run approved sudo commands without retyping the password.",

@@ -1235,3 +1235,9 @@ Chris Sells, csells/bb-plugins, open-in-window/v0.1.0. MIT license: [license tex
 
 Agent Plugins integrates the 0.5.0 update from [patleeman/bb-plugins](https://github.com/patleeman/bb-plugins/tree/7c571582d2c94f557a99be391a5946e992ce546a/packages/bb-plugin-agent-plugins).
 Read Aloud local ports the audio chunk validation, download and recovery code and the standalone TypeScript settings from [csells/bb-plugins](https://github.com/csells/bb-plugins/tree/908e99bb89b28ddd075797fdf2ec73a8204ff3a1/plugins/read-aloud). See [the local integration notes](plugins/read-aloud-local/LOCAL_FORK.md) and [the upstream license](licenses/csells--bb-plugins/LICENSE).
+
+## Russian
+
+- Source: <https://github.com/g94590/bb-plugin-russian>, revision `ca7f08af5457563211f6957dab65e36d0bf519c0`.
+- Path: `plugins/russian/`.
+- License: MIT, copyright (c) 2026 Vitalli Fotich. See [the retained license](plugins/russian/LICENSE).

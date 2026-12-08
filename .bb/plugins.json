@@ -244,6 +244,10 @@
       "source": "./plugins/ru"
     },
     {
+      "name": "russian",
+      "source": "./plugins/russian"
+    },
+    {
       "name": "scott-secrets",
       "source": "./plugins/scott-secrets"
     },
