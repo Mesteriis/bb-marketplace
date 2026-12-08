@@ -130,6 +130,8 @@ function paymentOperations(db: ImportDatabase) {
 export function clientExcess(db: ImportDatabase, through?: string, from?: string): ClientExcess[] {
   if (!registerExists(db)) return [];
   const domestic = domesticClients(db);
+  // A contract in another currency whose advance came with a receipt in EUR (fx income, slice 3).
+  const converted = new Set(convertedPayments(db).filter(row => row.advanceMinor !== "0").map(row => `${row.contractId}\u0000${row.currency}`));
   const moves = db.prepare(`SELECT id, client_id, contract_id, currency, date, invoice_id, document, minor, reverses
     FROM ${settlementMovesTable} ORDER BY rowid`).all();
   const documentOf = new Map(moves.map(row => [String(row.id), String(row.document)]));
@@ -176,7 +178,8 @@ export function clientExcess(db: ImportDatabase, through?: string, from?: string
   return [...pools.values()].map(pool => ({ ...pool, minor: from === undefined || pool.came > pool.rest ? pool.rest : pool.came }))
     .filter(pool => pool.minor > 0n)
     .sort((a, b) => a.contractId.localeCompare(b.contractId) || a.currency.localeCompare(b.currency) || a.clientId.localeCompare(b.clientId))
-    .map(pool => ({ contractId: pool.contractId, currency: pool.currency, minor: pool.minor.toString(), domestic: domestic(pool.clientId) }));
+    .map(pool => ({ contractId: pool.contractId, currency: pool.currency, minor: pool.minor.toString(), domestic: domestic(pool.clientId),
+      ...pool.currency !== "EUR" && converted.has(`${pool.contractId}\u0000${pool.currency}`) ? { converted: true as const } : {} }));
 }
 
 /**
