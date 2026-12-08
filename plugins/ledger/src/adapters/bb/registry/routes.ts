@@ -14,7 +14,7 @@ import { createRegistryStore } from "./store.ts";
 import { cardFile } from "./card-export.ts";
 import { cardAccounts } from "./card-accounts.ts";
 import { UnprintableError } from "../billing/pdf.ts";
-import type { CardRecord } from "../../../core/registry/card.ts";
+import { cardRefusal, type CardRecord } from "../../../core/registry/card.ts";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 
 const guardedUpdate = z.strictObject({ record: updateInput, expected: updateInput });
@@ -75,7 +75,16 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
   }
 
   const { available, registryDb } = prepareRegistry();
-  const registry = createRegistryStore(registryDb);
+  /** The card of a record being written (review 2 of the card): its shape, and the business's new links to accounts. */
+  const registry = createRegistryStore(registryDb, (record, before) => {
+    if ((record.kind !== "business" && record.kind !== "client") || !record.card) return;
+    const refusal = cardRefusal(record.kind, record.card);
+    if (refusal) throw new RegistryError("invalid", refusal);
+    if (record.kind !== "business" || !record.card.accounts?.length) return;
+    const linked = before?.kind === "business" ? before.card?.accounts ?? [] : [];
+    const problem = cardAccounts(registryDb).writeRefusal(record.id, record.card.accounts, linked);
+    if (problem) throw new RegistryError("invalid", problem);
+  });
 
   function run<T>(context: ExperimentalPluginRpcHandlerContext, handler: (actor: Actor | null) => T): T {
     try {
@@ -125,7 +134,7 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
       let file: ReturnType<typeof cardFile>;
       try {
         const card = (record as CardRecord).card;
-        const owned = record.kind === "business" && card?.accounts?.length ? cardAccounts(registryDb).banks(card.accounts) : undefined;
+        const owned = record.kind === "business" && card?.accounts?.length ? cardAccounts(registryDb).banks(record.id, card.accounts) : undefined;
         file = cardFile(record as CardRecord, language, format, ledgerDay(new Date()), owned);
       } catch (error) {
         if (error instanceof UnprintableError) throw new RegistryError("invalid", `${error.message} Выгрузите DOCX или поправьте поле карточки.`);

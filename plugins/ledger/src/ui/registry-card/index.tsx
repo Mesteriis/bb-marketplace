@@ -65,6 +65,13 @@ function AddressFields({ prefix, legend, value: current }: { prefix: string; leg
   </FieldGrid></fieldset>;
 }
 
+/** The server's own refusal (a link that does not fit, a sign out of the font) when the client error carries it; else its message. */
+const refusal = (failure: unknown) => failure instanceof Error
+  ? (failure as Error & { reason?: string }).reason ?? failure.message : undefined;
+
+/** A linked account no longer offered: closed, gone or not this business's (the server refuses its export). */
+const unfitLink = (index: number) => `Счёт ${index + 1} карточки больше не подходит (закрыт, удалён или не этого предпринимателя): снимите отметку.`;
+
 /** A business's accounts from «Банковские счета» (the one source of its bank details): which, and the main one. */
 function AccountChoice({ options, links, onChange }: { options: readonly AccountOption[]; links: readonly { id: string; primary: boolean }[];
   onChange(next: { id: string; primary: boolean }[]): void }) {
@@ -78,6 +85,10 @@ function AccountChoice({ options, links, onChange }: { options: readonly Account
       {chosen.has(option.id) && <label className="ledger-card-check"><input type="radio" name="primary-account" checked={primary === option.id}
         onChange={() => set(links.map(link => link.id), option.id)} /> Основной</label>}
     </div>) : <p className="ledger-card-muted">У предпринимателя нет счетов в «Банковских счетах»: добавьте счёт назначения «Предпринимательский».</p>}
+    {/* A link that stopped fitting (closed, gone, another business's): shown so that it can be removed (review 2). */}
+    {links.flatMap((link, index) => options.some(option => option.id === link.id) ? [] : [<div key={link.id} className="ledger-card-actions">
+      <label className="ledger-card-check"><input type="checkbox" checked onChange={() => set(links.map(item => item.id).filter(id => id !== link.id), primary)} />
+        {` ${unfitLink(index)}`}</label></div>])}
     <p className="ledger-card-muted">IBAN, BIC, банк и его адрес правятся в «Банковских счетах»; карточка хранит только ссылку.</p>
   </fieldset>;
 }
@@ -124,7 +135,7 @@ function CardForm<T extends CardRecord>({ record, port, options, onDone, onCance
     if (!next.card) delete (next as { card?: unknown }).card;
     setBusy(true);
     setError(undefined);
-    port.save(next, record).then(onDone, (failure: unknown) => setError(failure instanceof Error ? failure.message : "Карточка не сохранена."))
+    port.save(next, record).then(onDone, (failure: unknown) => setError(refusal(failure) ?? "Карточка не сохранена."))
       .finally(() => setBusy(false));
   }
 
@@ -207,7 +218,7 @@ export function OrganizationCardView<T extends CardRecord & { id: string }>({ re
   const exportAs = (format: "pdf" | "docx") => port.exportCard?.(record.kind, record.id, language, format).then(file => {
     download(file);
     setMessage({ tone: "info", text: `Файл ${file.name} выгружен.` });
-  }, (failure: unknown) => setMessage({ tone: "error", text: failure instanceof Error ? failure.message : "Файл не выгружен." }));
+  }, (failure: unknown) => setMessage({ tone: "error", text: refusal(failure) ?? "Файл не выгружен." }));
   return <section className="ledger-card" aria-label={title}>
     <div className="ledger-card-head"><h4>{title}</h4>
       {canEdit && !editing && <Button rank="secondary" onClick={() => setEditing(true)}>Изменить карточку</Button>}</div>
@@ -219,7 +230,7 @@ export function OrganizationCardView<T extends CardRecord & { id: string }>({ re
         <dl className="ledger-card-lines">{section.rows.map(([label, text], index) => <div key={index}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
       </div>) : <p className="ledger-card-muted">Карточка пуста: заполните реквизиты.</p>}
       {links.length > 0 && <div className="ledger-card-section"><h5>Банковские реквизиты для оплаты</h5>
-        <ul className="ledger-card-accounts">{links.map(link => <li key={link.id}>{options.find(option => option.id === link.id)?.label ?? "Счёт не найден в «Банковских счетах»"}
+        <ul className="ledger-card-accounts">{links.map(link => <li key={link.id}>{options.find(option => option.id === link.id)?.label ?? unfitLink(links.indexOf(link)).replace("снимите отметку", "уберите его в правке карточки")}
           {link.primary ? " · основной" : ""}</li>)}</ul>
         <p className="ledger-card-muted">Полные реквизиты — в «Банковских счетах»; в выгрузку они попадают оттуда.</p></div>}
       {port.exportCard && <div className="ledger-card-actions">

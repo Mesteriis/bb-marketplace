@@ -49,6 +49,23 @@ export const organizationCard = z.strictObject({
 });
 export type OrganizationCard = z.output<typeof organizationCard>;
 
+/**
+ * What a new write of a card may not carry (review 2 of the card), or null: a business keeps no accounts of its own (its
+ * links to «Банковские счета» are the one source of the IBAN), a client links none of the owner's accounts; the links name
+ * each account once and exactly one of them as the main. No value of a requisite is named.
+ */
+export function cardRefusal(kind: "business" | "client", card: OrganizationCard | undefined): string | null {
+  if (!card) return null;
+  if (kind === "client") return card.accounts?.length ? "У клиента нет ссылок на счета владельца: счета клиента вносятся в его карточку." : null;
+  if (card.banks?.length) return "Счета предпринимателя ведутся в «Банковских счетах»: в карточке — только ссылки на них, свои банковские реквизиты не принимаются.";
+  const links = card.accounts ?? [];
+  const twice = links.findIndex((link, index) => links.findIndex(other => other.id === link.id) < index);
+  if (twice >= 0) return `Счёт ${twice + 1} карточки уже привязан выше.`;
+  const main = links.filter(link => link.primary).length;
+  if (links.length && main !== 1) return `Основным должен быть ровно один счёт карточки, отмечено ${main}.`;
+  return null;
+}
+
 /** What the card reads of a record (a business or a client). */
 export type CardRecord = { kind: "business" | "client"; id?: string; businessId?: string; name: string; legalName?: string; taxId?: string; address?: string; country?: string;
   bankName?: string; iban?: string; bic?: string; card?: OrganizationCard };

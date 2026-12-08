@@ -21,14 +21,14 @@ async function seed(rpc, token) {
   await call("registry.add", { kind: "client", id: "client", businessId: "biz", name: "Cliente Sintético", legalName: "Cliente Sintético GmbH",
     country: "DE", taxId: "DE999999999", taxKind: "eu_business", address: "Musterstraße 1, 10115 Berlin" });
   await call("registry.add", { kind: "contract", id: "deal", clientId: "client", reference: "Договор" });
-  await call("accounts.create", { bank: "Banco Sintético", holder: "Juan Sintético Ejemplo", country: "ES", purpose: "business", kind: "current",
-    currencies: ["EUR"], businessId: "biz", requisites: { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX", bankAddress: "Plaza Sintética 2, València" } });
+  return (await call("accounts.create", { bank: "Banco Sintético", holder: "Juan Sintético Ejemplo", country: "ES", purpose: "business", kind: "current",
+    currencies: ["EUR"], businessId: "biz", requisites: { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX", bankAddress: "Plaza Sintética 2, València" } })).id;
 }
 
 test("карточка организации: клиент и предприниматель — просмотр, правка, выгрузка; 1280 и 390, обе темы", { timeout: 300_000 }, async t => {
-  const { post, rpc, unlock } = await setup(t);
+  const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
-  await seed(rpc, token);
+  const linked = await seed(rpc, token);
   await post("/owner/revoke", token);
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-08T10:00:00Z" }, workspacePath);
   if (shots) await mkdir(shots, { recursive: true });
@@ -132,5 +132,11 @@ test("карточка организации: клиент и предприн�
   assert.equal((await docx).suggestedFilename(), "details-en-Juan-Sintético-Ejemplo.docx");
   await card.getByText("Файл details-en-Juan-Sintético-Ejemplo.docx выгружен.", { exact: true }).waitFor();
   await look("выгрузка", card);
-  assert.deepEqual(errors, []);
+  // The linked account closed after the link (review 2): the export refuses and says why.
+  // (closed in the stand's base: a second owner session would end the browser's.)
+  bb.storage.database().prepare("UPDATE ledger_owner_accounts SET body=json_set(body, '$.closedOn', '2026-12-08') WHERE id=?").run(linked);
+  await card.getByRole("button", { name: "Выгрузить PDF", exact: true }).click();
+  await card.getByText("Счёт 1 карточки закрыт 08.12.2026: в выгрузку его реквизиты не попадут. Уберите его из карточки или привяжите открытый счёт.",
+    { exact: true }).waitFor();
+  assert.deepEqual(errors.filter(error => !/registry\.cardExport|закрыт/u.test(String(error))), []);
 });

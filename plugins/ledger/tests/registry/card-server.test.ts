@@ -21,9 +21,10 @@ const card = {
   activities: [{ system: "IAE", code: "763", name: "Programadores y analistas de informática" }],
   regimes: { iva: "Régimen general", irpf: "Estimación directa simplificada", social: "RETA" },
   contacts: { phone: "+34 600 000 000", email: "juan@example.com" },
-  banks: [{ bank: "Banco Sintético", bankAddress: "Plaza Sintética 2, 46001 València", iban: "ES9121000418450200051332", bic: "CAIXESBBXXX",
-    currency: "EUR", primary: true }],
 };
+/** A client's own account (a business links «Банковские счета», review 2 of the card). */
+const clientBank = { bank: "Banco Sintético", bankAddress: "Plaza Sintética 2, 46001 València", iban: "ES9121000418450200051332", bic: "CAIXESBBXXX",
+  currency: "EUR", primary: true };
 
 test("карточка: идемпотентная запись, журнал без значений, снимок выставленного счёта прежний, выгрузка на трёх языках, копии", { timeout: 120_000 }, async t => {
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
@@ -35,7 +36,8 @@ test("карточка: идемпотентная запись, журнал б
   assert.deepEqual(original, { name: "Синтетический предприниматель", taxId: "X1234567L", address: "Calle Sintética 1, 46001 València", country: null });
 
   const business = (await stand.call("registry.list", { kind: "business" })).items[0];
-  const edited = { ...business, address: "Calle Nueva 9, 46002 València", card };
+  const account = String(db.prepare("SELECT id FROM ledger_owner_accounts").get()!.id);
+  const edited = { ...business, address: "Calle Nueva 9, 46002 València", card: { ...card, accounts: [{ id: account, primary: true }] } };
   await stand.call("registry.update", { record: edited, expected: business });
   const journalLength = () => Number(db.prepare("SELECT count(*) AS n FROM ledger_registry_journal").get()!.n);
   const entries = journalLength();
@@ -47,7 +49,7 @@ test("карточка: идемпотентная запись, журнал б
   assert.deepEqual([last.kind, last.action, last.changedPersonal], ["business", "update", ["address", "card"]]);
   assert.equal("card" in last.after, false);
   const raw = db.prepare("SELECT group_concat(coalesce(before_body, '') || after_body, '') AS text FROM ledger_registry_journal").get()!.text as string;
-  for (const value of ["ES9121000418450200051332", "ESX1234567L", "Calle Nueva 9", "juan@example.com", "Banco Sintético"]) assert.equal(raw.includes(value), false, value);
+  for (const value of ["ES7921000813610123456789", "ESX1234567L", "Calle Nueva 9", "juan@example.com", "BBVAESMMXXX"]) assert.equal(raw.includes(value), false, value);
   // The issued invoice keeps its parties.
   assert.deepEqual(snapshotOf(), original);
 
@@ -58,7 +60,7 @@ test("карточка: идемпотентная запись, журнал б
   assert.equal(lines[0], "Datos para contratos y pagos");
   const text = lines.join("\n");
   for (const value of ["NIF X1234567L", "NIF-IVA (VIES) ESX1234567L", "Inscrito", "Firma los contratos Juan Sintético, en nombre propio",
-    "Domicilio fiscal Calle Sintética 1, 46001 València, Valencia, Comunitat", "IBAN ES91 2100 0418 4502 0005 1332", "Domicilio de la entidad Plaza Sintética 2",
+    "Domicilio fiscal Calle Sintética 1, 46001 València, Valencia, Comunitat", "IBAN ES79 2100 0813 6101 2345 6789", "Entidad BBVA",
     "IVA Régimen general", "Datos vigentes a 21/12/2026. 1 / 1"]) assert.ok(text.includes(value), `${value}\n${text}`);
   assert.equal(/Estimación directa|RETA/u.test(text), false);
   // DOCX in English and Russian.
@@ -73,9 +75,10 @@ test("карточка: идемпотентная запись, журнал б
 
   // Long values: a second page; a row's wrapped lines stay on one page.
   const long = "Avenida de las Cortes Valencianas, edificio Sintético, escalera izquierda, planta veintitrés, puerta cuarenta y dos, ".repeat(2).trim();
-  const banks = Array.from({ length: 6 }, (_, index) => ({ ...card.banks[0], bank: `Banco Sintético ${index + 1}`, bankAddress: long, primary: index === 0 }));
-  await stand.call("registry.update", { record: { ...edited, card: { ...card, taxAddress: { ...card.taxAddress, street: long }, banks } }, expected: edited });
-  const twoPages = await pdfLines(Buffer.from((await stand.call("registry.cardExport", { kind: "business", id: "biz", language: "ru", format: "pdf" })).contentBase64, "base64"));
+  const banks = Array.from({ length: 6 }, (_, index) => ({ ...clientBank, bank: `Banco Sintético ${index + 1}`, bankAddress: long, primary: index === 0 }));
+  const client = (await stand.call("registry.list", { kind: "client" })).items[0];
+  await stand.call("registry.update", { record: { ...client, card: { taxAddress: { ...card.taxAddress, street: long }, banks } }, expected: client });
+  const twoPages = await pdfLines(Buffer.from((await stand.call("registry.cardExport", { kind: "client", id: "client", language: "ru", format: "pdf" })).contentBase64, "base64"));
   assert.ok(twoPages.some(line => line.endsWith("1 / 2")) && twoPages.some(line => line.endsWith("2 / 2")), twoPages.join("\n"));
   const pageBreak = twoPages.findIndex(line => line.endsWith("1 / 2"));
   const addressRows = twoPages.flatMap((line, index) => line.startsWith("Адрес банка") ? [index] : []);
@@ -88,7 +91,7 @@ test("карточка: идемпотентная запись, журнал б
   const targetDb = target.bb.storage.database() as unknown as ImportDatabase;
   restore(targetDb, fresh);
   const restored = registryRecord.parse(JSON.parse(String(targetDb.prepare("SELECT body FROM ledger_registry_records WHERE kind='business' AND id='biz'").get()!.body)));
-  assert.deepEqual(restored.kind === "business" && [restored.card?.vatId, restored.card?.banks?.length], ["ESX1234567L", 6]);
+  assert.deepEqual(restored.kind === "business" && [restored.card?.vatId, restored.card?.accounts?.length], ["ESX1234567L", 1]);
   const old = await setup(t);
   const oldDb = old.bb.storage.database() as unknown as ImportDatabase;
   restore(oldDb, decode(readFileSync(new URL("../contract-actions/fixtures/snapshot-0df55908.json", import.meta.url))));
