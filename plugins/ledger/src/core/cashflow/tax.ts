@@ -318,7 +318,8 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const criterion = input.incomeRecognition?.criteria.get(year) ?? null;
   // K2b: by cash, an open year reads the record books — the derivation that posts them; costs of a quarter whose 130 is
   // filed stay as filed (the model's frozen rows).
-  const reading = input.books && criterion !== "accrual" ? input.books : null;
+  // K2b, stage 3: by devengo too — the books hold the sale's income on its day of devengo.
+  const reading = input.books ?? null;
   const books = reading?.covers(year) ? reading : null;
   // A closed year counts by the calculation whole; it holds the same rows apart from the books (named, check 1).
   const { held, mismatches } = reading && model ? heldCosts(reading, model, from, until) : { held: [], mismatches: [] };
@@ -395,7 +396,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   const yearCosts = frozenRows.size || thawed.length ? [...expenses.filter(row => !frozenRows.has(row)), ...thawed] : expenses;
   const accrualNotes = criterion === "accrual" ? (input.incomeRecognition?.notes ?? []).filter(row => row.year === year).map(row => row.text) : [];
-  if (criterion === "accrual" && input.incomeRecognition) {
+  if (criterion === "accrual" && input.incomeRecognition && !books) {
     // Devengo: the invoices of the year by their date; a payment of an invoice is not income a second time.
     income.length = 0;
     for (const row of input.incomeRecognition.accrual) {

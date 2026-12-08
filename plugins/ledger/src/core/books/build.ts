@@ -74,10 +74,13 @@ const quotaLine = (quota: QuarterQuota): BookLine => ({ book: "assets", document
 export function buildBooks(sources: BookSources) {
   const criterion = (date: string) => sources.criteria.get(Number(date.slice(0, 4))) ?? "cash";
   const lines: BookLine[] = [];
-  // Sales: the IVA part; by devengo also the IRPF income on the part's own day, with the invoice's retention.
+  // Sales: the IVA part; by devengo also the IRPF income with the invoice's retention — on the part's own day; a correction
+  // where its 303 row stands (the calculation's rule of devengo, small slice 5 item 4: the year of a correction made a year
+  // later is the accountant's question, counted where 303 places it and said), at its own day while a list holds it (K2b, stage 3).
   for (const sale of sources.sales) {
-    const accrual = sale.currency === "EUR" && criterion(sale.date) === "accrual";
-    lines.push(saleLine(sale, accrual ? { minor: sale.baseMinor, date: sale.date,
+    const day = sale.origin ? sale.placed.date303 ?? sale.date : sale.date;
+    const accrual = sale.currency === "EUR" && criterion(day) === "accrual";
+    lines.push(saleLine(sale, accrual ? { minor: sale.baseMinor, date: day,
       ...sale.retention ? { withheldMinor: sale.retention.minor, retentionRate: sale.retention.rate } : {} } : null));
   }
   // Collections: the IRPF income of a year counted by cobros, with the retention's share.

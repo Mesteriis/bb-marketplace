@@ -7,7 +7,7 @@ import { defaultSettings } from "../../src/core/irpf/settings.ts";
 import { rectify } from "../settlements/filing.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 
-test("K2b: по кассе модель 100 и цель 130 — из книг (source «books»); при начислении — прежний расчёт (source «calculation»)", async t => {
+test("K2b: по кассе и при начислении (этап 3) модель 100 и цель 130 — из книг (source «books»), доход тот же: 6 400,00", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-10", amount: "7744.00" }]);
   const invoice = await stand.issue("2026-12-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
   await stand.pay("r1", [{ invoiceId: invoice.id, minor: "774400" }]);
@@ -17,8 +17,9 @@ test("K2b: по кассе модель 100 и цель 130 — из книг (s
   assert.deepEqual([target.source, target.sourceReason], ["books", null]);
   await stand.call("irpf.saveSettings", { ...defaultSettings(2026), incomeCriterion: "accrual" });
   const accrual = await stand.call("irpf.annual", { year: 2026 });
-  assert.deepEqual([accrual.source, accrual.sourceReason, accrual.incomeMinor], ["calculation", "accrual", "640000"]);
-  assert.deepEqual([(await stand.call("cashflow.view")).taxTarget.sourceReason], ["accrual"]);
+  assert.deepEqual([accrual.source, accrual.sourceReason, accrual.incomeMinor], ["books", null, "640000"]);
+  const accrualTarget = (await stand.call("cashflow.view")).taxTarget;
+  assert.deepEqual([accrualTarget.source, accrualTarget.sourceReason], ["books", null]);
 });
 
 // The client's advance by cash (spec, «Аванс клиента: норма»): a cobro is income of its day (art. 7.2 RIRPF); whether the

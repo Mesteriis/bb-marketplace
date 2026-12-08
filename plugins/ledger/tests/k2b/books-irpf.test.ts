@@ -31,10 +31,10 @@ test("K2b: книги по кассе — доход 6 400,00, расходы 20
   assert.equal(source.foreignIncome("2026-01-01", "2026-12-06"), 1);
 });
 
-test("K2b: начисление, закрытый год — книги год не покрывают (прежний расчёт); поданный 130 III — его расходы остаются поданными", () => {
+test("K2b: закрытый год книги не покрывают (прежний расчёт); год по начислению покрывают (этап 3); поданный 130 III — его расходы остаются поданными", () => {
   const source = booksIrpf({ lines, running, today: "2027-02-01", criteria: new Map([[2025, "cash"], [2026, "accrual"], [2027, "cash"]]),
     closedYears: new Set([2025]), filed130: new Set(["2027:1"]) });
-  assert.deepEqual([source.covers(2025), source.covers(2026), source.covers(2027), source.covers(2028)], [false, false, true, true]);
+  assert.deepEqual([source.covers(2025), source.covers(2026), source.covers(2027), source.covers(2028)], [false, true, true, true]);
   assert.deepEqual([source.frozen("2027-03-31"), source.frozen("2027-04-01")], [true, false]);
 });
 

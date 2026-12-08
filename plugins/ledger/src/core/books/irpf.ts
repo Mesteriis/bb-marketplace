@@ -1,13 +1,13 @@
 // K2b, stage 1: the IRPF of a year by cash, read from the record books' lines — the same derivation that posts them
 // (`buildBooks`), never a second rule. The calculation (`computeYear`) takes income, costs and depreciation from here for
-// the years these books cover: by cash and open. A year by devengo, or closed, keeps the calculation as it was; a quarter
+// the years these books cover: open, by cash (stage 1) or by devengo (stage 3). A closed year keeps the calculation; a quarter
 // whose 130 is filed keeps the cost rows it was filed with (`frozen`). Pure: no host code.
 import type { QuarterQuota } from "./depreciation.ts";
 import type { BookLine } from "./model.ts";
 
 type Row = { account: string; accountTitle: string; id: string; date: string; description: string; minor: string };
 export type BooksIrpf = {
-  /** The years these books count the IRPF of (by cash, not closed); any other keeps the calculation. */
+  /** The years these books count the IRPF of (not closed, by cash or devengo); a closed one keeps the calculation. */
   covers(year: number): boolean;
   /** A day whose costs stay as its filed 130 has them (the quarter is filed). */
   frozen(date: string): boolean;
@@ -33,7 +33,9 @@ const row = (line: BookLine, minor: string, date: string): Row => ({ account: ""
 export function booksIrpf(input: { lines: readonly BookLine[]; running: readonly (Pick<QuarterQuota, "period" | "minor"> & { asset?: { id: string; title: string } })[]; today: string;
   criteria: ReadonlyMap<number, "accrual" | "cash">; closedYears: ReadonlySet<number>; filed130: ReadonlySet<string> }): BooksIrpf {
   const collected = (line: BookLine) => line.document.startsWith("income:") || line.document.startsWith("advance:");
-  const income = input.lines.filter(line => line.book === "issued" && collected(line) && line.irpf)
+  // By cash a collection (and an advance) is income; by devengo the sale itself (K2b, stage 3) — the derivation gives each
+  // its IRPF part only in a year of its criterion.
+  const income = input.lines.filter(line => line.book === "issued" && (collected(line) || line.document.startsWith("sale:")) && line.irpf)
     .map(line => row(line, line.irpf!.minor, line.irpf!.date));
   const foreign = input.lines.filter(line => line.book === "issued" && collected(line) && line.outside);
   const expenses = input.lines.filter(line => line.book === "received" && line.irpf)
@@ -46,7 +48,7 @@ export function booksIrpf(input: { lines: readonly BookLine[]; running: readonly
   const through = (date: string) => [...quotas.filter(quota => quota.date <= date && quota.date.slice(0, 4) === date.slice(0, 4)),
     ...date >= input.today && date.slice(0, 4) === input.today.slice(0, 4) ? input.running.map(quota => ({ minor: BigInt(quota.minor), asset: quota.asset ?? { id: "", title: "" } })) : []];
   return {
-    covers: year => input.criteria.get(year) !== "accrual" && !input.closedYears.has(year),
+    covers: year => !input.closedYears.has(year),
     frozen: date => input.filed130.has(quarterKey(date)),
     income, expenses,
     depreciationThrough: date => through(date).reduce((sum, quota) => sum + quota.minor, 0n),
