@@ -1773,6 +1773,26 @@
       }
     },
     {
+      "id": "makosh-composer",
+      "displayName": "Makosh Composer",
+      "description": "Quiet BB input area: one context shelf, tidy action row, tools menu as a dropdown, quiet bottom line.",
+      "icon": {
+        "url": "./plugins/composer/assets/icon.svg"
+      },
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/composer",
+          "ref": "main"
+        }
+      }
+    },
+    {
       "id": "skill-library",
       "displayName": "Skill Library",
       "description": "Browse, edit, create, and install agent skills from the sidebar.",

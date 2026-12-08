@@ -372,6 +372,10 @@
       "source": "./plugins/treadchat"
     },
     {
+      "name": "composer",
+      "source": "./plugins/composer"
+    },
+    {
       "name": "skill-library",
       "source": "./plugins/skill-library"
     },

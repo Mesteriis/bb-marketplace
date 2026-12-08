@@ -35,6 +35,7 @@ Descriptions come from the published package manifests. Each name links to its s
 | Plugin / ID | Purpose | GitHub |
 | --- | --- | --- |
 | [Makosh AI [Experimental]](plugins/makosh-ai)<br>`makosh-ai` | Streams Claude Messages and Codex Responses to BB plugins through the existing Account Pooler. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/makosh-ai) |
+| [Makosh Composer](plugins/composer)<br>`makosh-composer` | Restyles BB's input area: one shelf for the cards above it, a quiet action row, the “…” menu as a dropdown, a quieter bottom line. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/composer) |
 | [Makosh Mail [Experimental]](plugins/mail)<br>`makosh-mail` | Reads, snoozes, sends and translates iCloud, Gmail and IMAP mail; AI on click; mail to BB threads, tasks and projects; agent access logged. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/mail) |
 | [MCP Каталог](plugins/mcp-catalog)<br>`makosh-mcp-catalog` | MCP-серверы поверх моста Agent Plugins: поиск в реестре, проверка агентом, коллекция в git, установка только принятого. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/mcp-catalog) |
 | [Makosh Navigation](plugins/navigation)<br>`makosh-navigation` | Customizable BB navigation with nested groups, icons, separators and a settings editor with autosave. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/navigation) |
