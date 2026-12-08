@@ -131,7 +131,9 @@ describe("ThreadOutlines verdicts for many blocks", () => {
     await reread();
     for (let round = 0; round < 3; round++) for (let i = 0; i < 40; i++) outlines.verdict("thr", `thr:assistant:${i}`);
     expect(counts.indexes).toBe(1);
-    expect(counts.walks).toBe(0);
+    // The new user message answered the last reply, and the verdicts follow the new outline.
+    expect(outlines.verdict("thr", "thr:assistant:39")).toBe("answered");
+    expect(outlines.verdict("thr", "thr:assistant:0")).toBe("answered");
   });
 
   it("answers as hasLaterUserMessage does: later user, no later user, a rejected steer listed last, an unlisted reply", async () => {

@@ -113,29 +113,84 @@ async function turnStart(list: (page: EventPage) => Promise<unknown[]>, turnId: 
 }
 
 /**
+ * The sequence number of the next top-level turn's start after `start`: a
+ * nested turn (it has a `parentToolCallId`) runs inside its parent and does not
+ * end it. Null when no later turn started, or none within the pages read.
+ */
+async function nextTurnStart(list: (page: EventPage) => Promise<unknown[]>, start: string): Promise<string | null> {
+  let afterSeq = start;
+  for (let page = 0; page < MAX_START_PAGES; page++) {
+    const rows = await list({ types: ["turn/started"], order: "asc", afterSeq });
+    for (const row of rows) {
+      const parent = (row as { data?: { parentToolCallId?: unknown } }).data?.parentToolCallId;
+      if (parent === undefined || parent === null || parent === "") return seqOf(row);
+    }
+    const last = rows.length === 0 ? null : seqOf(rows.at(-1));
+    if (rows.length < PAGE_SIZE || last === null) return null;
+    afterSeq = last;
+  }
+  return null;
+}
+
+/**
  * The turn's `item/completed` events, newest first. The turn is found by its
- * start and read forward from there until the next turn, so a turn of any age
- * is read from its own events and not from everything after it. A turn whose
+ * start and read forward from there up to the next turn's start, so a turn of
+ * any age is read from its own events and not from everything after it. A turn
+ * longer than the pages read forward also has its last events read back from
+ * its end, so its final reply and late changes are not lost. A turn whose
  * start cannot be found is looked for in the newest events instead.
  */
 export async function readTurnRows(list: (page: EventPage) => Promise<unknown[]>, turnId: string): Promise<unknown[]> {
   const start = await turnStart(list, turnId);
   if (start === null) return collectTurnRows(({ beforeSeq }) => list({ types: ["item/completed"], order: "desc", ...(beforeSeq === undefined ? {} : { beforeSeq }) }), turnId);
+  const end = await nextTurnStart(list, start);
+  const before = (seq: string) => end !== null && Number(seq) >= Number(end);
   const rows: unknown[] = [];
   let afterSeq = start;
-  for (let page = 0; page < MAX_PAGES; page++) {
+  let complete = false;
+  for (let page = 0; page < MAX_PAGES && !complete; page++) {
     const rowsOfPage = await list({ types: ["item/completed"], order: "asc", afterSeq });
     for (const row of rowsOfPage) {
-      const turn = turnOf(row);
-      // The next turn's events are not this turn's.
-      if (turn !== null && turn !== turnId) return rows.reverse();
+      const seq = seqOf(row);
+      if (seq !== null && before(seq)) {
+        complete = true;
+        break;
+      }
       rows.push(row);
     }
     const last = rowsOfPage.length === 0 ? null : seqOf(rowsOfPage.at(-1));
-    if (rowsOfPage.length < PAGE_SIZE || last === null) break;
-    afterSeq = last;
+    if (rowsOfPage.length < PAGE_SIZE || last === null) complete = true;
+    else afterSeq = last;
   }
-  return rows.reverse();
+  if (!complete) rows.push(...(await tailRows(list, start, end)));
+  const seen = new Set<string>();
+  return rows
+    .filter((row) => {
+      const seq = seqOf(row);
+      if (seq === null) return true;
+      if (seen.has(seq)) return false;
+      seen.add(seq);
+      return true;
+    })
+    .sort((a, b) => Number(seqOf(b) ?? 0) - Number(seqOf(a) ?? 0));
+}
+
+/** The newest events of a turn that is longer than the pages read forward: back from its end (or the newest event) to its start. */
+async function tailRows(list: (page: EventPage) => Promise<unknown[]>, start: string, end: string | null): Promise<unknown[]> {
+  const rows: unknown[] = [];
+  let beforeSeq = end ?? undefined;
+  for (let page = 0; page < MAX_BACK_PAGES; page++) {
+    const rowsOfPage = await list({ types: ["item/completed"], order: "desc", ...(beforeSeq === undefined ? {} : { beforeSeq }) });
+    for (const row of rowsOfPage) {
+      const seq = seqOf(row);
+      if (seq !== null && Number(seq) <= Number(start)) return rows;
+      rows.push(row);
+    }
+    const last = rowsOfPage.length === 0 ? null : seqOf(rowsOfPage.at(-1));
+    if (rowsOfPage.length < PAGE_SIZE || last === null) return rows;
+    beforeSeq = last;
+  }
+  return rows;
 }
 
 export interface ReviewFile {

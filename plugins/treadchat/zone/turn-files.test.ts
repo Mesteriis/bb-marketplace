@@ -233,7 +233,7 @@ function eventLog(rows: Array<{ seq: number; type: string }>) {
   };
   return { list, calls };
 }
-const started = (turnId: string) => ({ seq: ++seq, scope: { kind: "turn", turnId }, type: "turn/started", data: {} });
+const started = (turnId: string, data: object = {}) => ({ seq: ++seq, scope: { kind: "turn", turnId }, type: "turn/started", data });
 
 describe("the review of a turn far back in the thread", () => {
   it("shows the files of a turn older than 600 events, not 'nothing changed'", async () => {
@@ -249,8 +249,8 @@ describe("the review of a turn far back in the thread", () => {
     expect(review.found).toBe(true);
     expect(review.ask).toBe("Is this the file you wanted?");
     expect(review.files.map((file) => file.name)).toEqual(["old.ts"]);
-    // The turn's start is found among turn starts only (21 rows, one page), then its own events are read: two reads, not the 15 pages back.
-    expect(calls.map((call) => (call.types as string[]).join())).toEqual(["turn/started", "item/completed"]);
+    // The turn's start and the next turn's are found among turn starts only (one small page each), then its own events are read: three reads, not the 15 pages back.
+    expect(calls.map((call) => (call.types as string[]).join())).toEqual(["turn/started", "turn/started", "item/completed"]);
   });
 
   it("reads forward from the turn's start and stops where the next turn begins", async () => {
@@ -260,5 +260,40 @@ describe("the review of a turn far back in the thread", () => {
     const review = await turnReview(d, "a");
     expect(review.ask).toBe("first");
     expect(review.files).toEqual([]);
+  });
+
+  it("a nested turn's events inside the turn do not end it: the parent's final reply is still read", async () => {
+    const log: Array<{ seq: number; type: string }> = [
+      started("parent"),
+      message("parent", "Working on it."),
+      started("child", { parentToolCallId: "call_1" }),
+      message("child", "child says hi"),
+      change("child", { path: "/ws/child.ts", kind: "add" }),
+      message("parent", "All done. Anything else?"),
+      started("next"),
+      message("next", "later"),
+    ];
+    const { list } = eventLog(log);
+    const review = await turnReview({ ...deps([], { "/ws/child.ts": { ok: true, content: "c", encoding: "utf8" } }), list }, "parent");
+    expect(review.ask).toBe("All done. Anything else?");
+    expect(review.files).toEqual([]);
+  });
+
+  it("a turn of more than 3000 events keeps its last reply and its late changes", async () => {
+    const log: Array<{ seq: number; type: string }> = [started("long"), change("long", { path: "/ws/early.ts", kind: "add" })];
+    for (let i = 0; i < 3100; i++) log.push(message("long", `step ${i}`));
+    log.push(change("long", { path: "/ws/early.ts", kind: "delete" }, { path: "/ws/late.ts", kind: "add" }));
+    log.push(message("long", "Finished. Ship it?"));
+    const { list } = eventLog(log);
+    const review = await turnReview({ ...deps([], { "/ws/late.ts": { ok: true, content: "late", encoding: "utf8" } }), list }, "long");
+    expect(review.ask).toBe("Finished. Ship it?");
+    expect(review.files.map((file) => file.name)).toEqual(["late.ts"]);
+  });
+
+  it("a turn start without a turn scope falls back to the newest events", async () => {
+    const log: Array<{ seq: number; type: string }> = [{ seq: ++seq, type: "turn/started", scope: { kind: "thread" }, data: {} } as never, message("t", "Is this fine?")];
+    const { list } = eventLog(log);
+    const review = await turnReview({ ...deps([], {}), list }, "t");
+    expect(review.ask).toBe("Is this fine?");
   });
 });
