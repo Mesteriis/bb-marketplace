@@ -49,7 +49,11 @@
   top: 0;
   align-self: start;
   box-sizing: border-box;
-  max-height: 100dvh;
+  /* The pane BB gives the section (set by the host adapter); in an ordinary document the window is the pane. */
+  max-height: min(var(--ledger-pane-height, 100dvh), 100dvh);
+  /* A navigation as tall as the pane: the shell's height is fractional, so at the end of the scroll its bottom sits a
+     fraction of a pixel above the pane's and would push the pinned navigation up by that fraction. */
+  margin-bottom: -1px;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--ledger-space-4, 16px) var(--ledger-space-2, 8px);
@@ -252,6 +256,7 @@
 
   .ledger-sidebar {
     position: static;
+    margin-bottom: 0;
     padding: 0;
   }
 
