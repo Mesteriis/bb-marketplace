@@ -63,6 +63,8 @@ test("K2a, проверка 1: книги не импортируют функц
     "src/adapters/bb/settlements/register.ts#invoicesOutOfDebt", "src/adapters/bb/settlements/register.ts#settlementDocuments",
     "src/adapters/bb/spain-tax/placed-sales.ts#filings", "src/adapters/bb/spain-tax/placed-sales.ts#placePurchase",
     "src/adapters/bb/spain-tax/placed-sales.ts#placePurchase349", "src/adapters/bb/spain-tax/placed-sales.ts#placeSales",
+    // FX income, slice 3: the owner's rate of an invoice in another currency — his word, read by both, counted by neither.
+    "src/adapters/bb/spain-tax/sale-rates.ts#readSaleRates",
     "src/adapters/bb/spain-tax/schema.ts#spainJournalTable",
     "src/core/irpf/groups.ts#assetGroups", "src/core/irpf/low-value.ts#lawRules",
     // K2b: the register's payments as it derives them from its documents, posted or not (the same moves it posts).

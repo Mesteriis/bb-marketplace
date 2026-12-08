@@ -48,6 +48,8 @@ export type SaleDocument = {
   origin: { date: string } | null;
   /** The client's IRPF retention of the invoice (on its first part only), as the invoice fixes it. */
   retention: { rate: string; minor: string } | null;
+  /** Another currency: the owner's rate at the devengo day (fx income, slice 3); absent — none, the sale stays outside. */
+  fx?: { rate: string; on: string; source: string };
   placed: Placed;
 };
 

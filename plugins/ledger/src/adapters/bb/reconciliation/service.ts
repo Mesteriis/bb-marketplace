@@ -25,6 +25,7 @@ import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { settlementTablesDdl } from "../settlements/schema.ts";
 import { booksDdl } from "../books/store.ts";
 import { contractActionTablesDdl } from "../contract-actions/schema.ts";
+import { saleRatesDdl } from "../spain-tax/sale-rates.ts";
 import { settlementLinked, settlementLinkedSql } from "../settlements/linked.ts";
 import { legacyInvoiceId, legacySplit, legacyStandingSql, legacyUnlinked, registerInvoice, writeLegacyTerms } from "../settlements/legacy.ts";
 import { postSettlements, requireReconciled, storedMoves } from "../settlements/register.ts";
@@ -121,6 +122,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${settlementTablesDdl}
     ${booksDdl}
     ${contractActionTablesDdl}
+    ${saleRatesDdl}
     ${closedYearsDdl}
     ${filedPeriodsDdl}
     ${journalFieldsDdl}

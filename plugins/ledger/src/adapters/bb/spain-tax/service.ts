@@ -23,6 +23,9 @@ import { irpfOutsideVatReason } from "../../../core/irpf/scope.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { readInvoiceCatalog } from "../invoices/catalog.ts";
+import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
+import { saveSaleRate } from "./sale-rates.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
 import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
@@ -831,6 +834,18 @@ export function createSpainTax(deps: SpainTaxDeps) {
         const changed = store.invoices.save(decision);
         if (changed) store.record(actor.id, "classifyInvoice", decision);
         return { decision, changed };
+      });
+    },
+    /** The owner's rate of an invoice in another currency (fx income, slice 3): the latest word kept, journalled. */
+    setSaleRate(actor: Actor, value: SaleRate) {
+      const rate = saleRate.parse(value);
+      const invoice = readInvoiceCatalog(db).invoices.find(row => row.id === rate.invoiceId);
+      if (!invoice) throw new SpainTaxError("not_found", "Счёт не найден.");
+      if (invoice.currency === "EUR") throw new SpainTaxError("invalid", "Курс нужен только счёту не в EUR.");
+      return registryTransaction(db, () => {
+        const changed = saveSaleRate(db, rate);
+        if (changed) store.record(actor.id, "setSaleRate", rate);
+        return { rate, changed };
       });
     },
     recordFiled(actor: Actor, value: FiledInput) {

@@ -19,6 +19,7 @@ import { openExpenseMarks } from "../expenses/marks.ts";
 import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { partySnapshots } from "../invoices/parties.ts";
+import { readSaleRates } from "../spain-tax/sale-rates.ts";
 import type { IrpfStore } from "../irpf/store.ts";
 import { invoicesOutOfDebt, settlementDocuments } from "../settlements/register.ts";
 import { movesOf } from "../../../core/settlements/posting.ts";
@@ -66,6 +67,7 @@ function ledgerInvoices(db: ImportDatabase, outOfDebt: ReadonlySet<string>) {
   const catalog = readInvoiceCatalog(db);
   const fixed = partySnapshots(db);
   const { clientOfContract } = registryClients(db);
+  const rates = readSaleRates(db);
   for (const invoice of catalog.invoices) {
     const stored = catalog.manual.get(invoice.id);
     if (!stored || invoice.state === "draft" || !invoice.contractId || outOfDebt.has(invoice.id)) continue;
@@ -83,7 +85,8 @@ function ledgerInvoices(db: ImportDatabase, outOfDebt: ReadonlySet<string>) {
       const rate = (fixedVat ? fixedVat.rate : line.vat === "domestic" ? line.rate ?? "21" : null) as SaleDocument["rate"];
       const vat = line.vat === "domestic" || line.vat === "eu_b2b" || line.vat === "non_eu" ? line.vat : "client";
       const issuedQuota = fixedVat?.vatMinor ?? null;
-      const part = { invoice: invoice.id, currency: invoice.currency, client, vat, issuedOn: invoice.issuedOn } as const;
+      const fx = invoice.currency !== "EUR" ? rates.get(invoice.id) : undefined;
+      const part = { invoice: invoice.id, currency: invoice.currency, client, vat, issuedOn: invoice.issuedOn, ...fx ? { fx } : {} } as const;
       sales.push({ ...part, key: `sale:${key}`, number, date, baseMinor: line.minor, rate, quotaMinor: fixedVat?.rate ? issuedQuota : null, origin: null, retention });
       retention = null;
       // Corrections of this line, in order: each takes off its part; the quota is the difference of the line's quotas.
@@ -109,7 +112,7 @@ function placeAll(raw: readonly RawSale[], lists: Lists, held: Held): SaleDocume
   const asVat = (sale: RawSale): VatSale => ({ id: sale.key.slice("sale:".length), number: sale.number, date: sale.date,
     client: sale.client ? { id: sale.client.id, name: sale.client.name, ...sale.client.country ? { country: sale.client.country } : {},
       ...sale.client.taxId ? { taxId: sale.client.taxId } : {}, ...sale.client.taxKind ? { taxKind: sale.client.taxKind as VatClient["taxKind"] } : {} } : null,
-    currency: sale.currency, minor: sale.baseMinor, ...sale.vat !== "client" ? { treatment: sale.vat } : {} });
+    currency: sale.currency, minor: sale.baseMinor, ...sale.vat !== "client" ? { treatment: sale.vat } : {}, ...sale.fx ? { fx: sale.fx } : {} });
   const placed = placeSales(raw.map(sale => ({ sale: asVat(sale), ...sale.origin ? { origin: sale.origin } : {} })), lists, held);
   const byId = new Map<string, VatSale[]>();
   for (const row of placed) {

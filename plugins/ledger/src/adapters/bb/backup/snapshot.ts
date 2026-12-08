@@ -32,6 +32,7 @@ import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { settlementTables, verifySettlementRows } from "../settlements/schema.ts";
 import { booksTables, verifyBookRows } from "../books/store.ts";
 import { contractActionTables, verifyContractActionRows } from "../contract-actions/schema.ts";
+import { saleRateTables, verifySaleRateRows } from "../spain-tax/sale-rates.ts";
 import { storedMoves, postSettlements } from "../settlements/register.ts";
 import { randomUUID } from "node:crypto";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
@@ -98,7 +99,9 @@ const beforeBooks = [...beforeContractReview, ...contractReviewTables] as const;
 // «Книги» (K2a): the record books' entries, added after the contract review (7f7443f6); a copy made before restores without them.
 const beforeContractActions = [...beforeBooks, ...booksTables] as const;
 // Quick actions on a contract (packages of documents), added after the books; a copy made before restores without them.
-const tables = [...beforeContractActions, ...contractActionTables] as const;
+const beforeSaleRates = [...beforeContractActions, ...contractActionTables] as const;
+// The owner's rates of invoices in another currency (fx income, slice 3) came after the contract actions.
+const tables = [...beforeSaleRates, ...saleRateTables] as const;
 
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
@@ -232,6 +235,7 @@ function verify(db: ImportDatabase) {
   verifySettlementRows(db);
   verifyBookRows(db);
   verifyContractActionRows(db);
+  verifySaleRateRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -362,6 +366,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           invoiceNumberingTables.some(table => table === row.tbl_name) || invoicePartiesTables.some(table => table === row.tbl_name) ||
           settlementTables.some(table => table === row.tbl_name) || contractReviewTables.some(table => table === row.tbl_name) ||
           booksTables.some(table => table === row.tbl_name) || contractActionTables.some(table => table === row.tbl_name) ||
+          saleRateTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

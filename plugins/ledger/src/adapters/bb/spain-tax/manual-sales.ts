@@ -8,6 +8,7 @@ import type { VatSale } from "../../../core/spain-tax/quarter.ts";
 import type { ImportDatabase } from "../import.ts";
 import { domesticClients, readInvoiceCatalog } from "../invoices/catalog.ts";
 import { partySnapshots } from "../invoices/parties.ts";
+import { readSaleRates } from "./sale-rates.ts";
 
 const quarterOf = (day: string) => ({ year: Number(day.slice(0, 4)), quarter: Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1 });
 
@@ -22,6 +23,7 @@ export function manualTaxRows(db: ImportDatabase, clientOf: (contractId: string)
   const catalog = readInvoiceCatalog(db);
   const domestic = domesticClients(db);
   const fixed = partySnapshots(db);
+  const rates = readSaleRates(db);
   const result: ManualTaxRow[] = [];
   for (const invoice of catalog.invoices) {
     const stored = catalog.manual.get(invoice.id);
@@ -34,7 +36,7 @@ export function manualTaxRows(db: ImportDatabase, clientOf: (contractId: string)
     for (const { index, vat, minor, rate, vatMinor } of vatSalesOf(stored, domestic(invoice.clientId ?? ""))) {
       // The number as the owner reads it: the series number when the contract has one (K1b).
       const base = { number: invoice.reference ?? invoice.number, client, currency: invoice.currency, ...vat === "client" ? {} : { treatment: vat },
-        ...rate ? { quotaMinor: vatMinor, rate } : {} };
+        ...rate ? { quotaMinor: vatMinor, rate } : {}, ...invoice.currency !== "EUR" && rates.has(invoice.id) ? { fx: rates.get(invoice.id)! } : {} };
       result.push({ sale: { ...base, id: `${invoice.id}:${index}`, date: devengo, minor }, document: invoice.id, contractId });
       // Corrections of this line: each rectifying invoice on a part (K1c), then the void of what is left.
       const parts = (invoice.rectifications ?? []).flatMap(row => row.lines.filter(line => line.index === index)

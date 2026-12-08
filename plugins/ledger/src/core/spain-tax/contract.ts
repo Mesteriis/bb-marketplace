@@ -1,5 +1,6 @@
 // Wire contract of «Налоги Испании»: IVA 303 of a quarter from Ledger's data, 349, the owner's classification of
 // suppliers and the reconciliation with what was filed. Every figure is an estimate waiting for the gestoría (PBA).
+import { saleRate } from "./sale-rate.ts";
 import { z } from "zod";
 import { needsReview } from "../cashflow/contract.ts";
 import { invoiceDecision, invoiceRegime } from "./invoices.ts";
@@ -196,6 +197,8 @@ export const spainTaxRpcSchemas = {
   "spainTax.invoices": { input: z.strictObject({ year }), output: z.strictObject({ year, rows: invoiceView.array() }) },
   /** The owner's word on an invoice's IVA regime; a repeat changes nothing. */
   "spainTax.classifyInvoice": { input: invoiceDecision, output: z.strictObject({ decision: invoiceDecision, changed: z.boolean() }) },
+  /** The owner's rate of an invoice in another currency at its devengo day (fx income, slice 3). */
+  "spainTax.setSaleRate": { input: saleRate, output: z.strictObject({ rate: saleRate, changed: z.boolean() }) },
   /** The result of a filed 303 or 130 of the AEAT archive, which keeps only its payments. */
   "spainTax.recordFiled": { input: filedInput, output: z.strictObject({ filed: filedInput, changed: z.boolean() }) },
   "spainTax.reconcile": { input: z.strictObject({ year }), output: reconcileView },

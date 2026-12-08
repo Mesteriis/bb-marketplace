@@ -55,6 +55,8 @@ export const bookLine = z.strictObject({
   /** Another currency without its sum in EUR: out of the Spanish books, with its own amount and sign (never a zero). */
   outside: z.literal("no_rate").optional(),
   foreign: z.strictObject({ currency: z.string().min(3).max(3), minor }).optional(),
+  /** Another currency counted in EUR (fx income): its own amount and the rate that made the euros, with day and source. */
+  fx: z.strictObject({ currency: z.string().min(3).max(3), minor, rate: z.string().max(20), on: day, source: z.string().max(500) }).optional(),
   /** The IVA part waits: a provisional list holds the document until the owner records the filing. */
   held: z.literal(true).optional(),
   /** The document is in the recorded list of its 303 period: a later change is posted by difference, the filed entry stays. */
@@ -88,9 +90,10 @@ function canonical(value: unknown): string {
 
 /** What two lines must agree on to be the same posting: every field of the line. */
 export function fingerprint(line: BookLine) {
-  const { book, document, number, title, counterparty, operationOn, issuedOn, period, currency, vat, irpf, outside, foreign, held, filed, invoice, amountMinor } = line;
+  const { book, document, number, title, counterparty, operationOn, issuedOn, period, currency, vat, irpf, outside, foreign, held, filed, invoice, amountMinor, fx } = line;
+  // `fx` only when the line has it: every line posted before keeps its fingerprint.
   return canonical([book, document, number, title, counterparty, operationOn, issuedOn ?? null, period, currency, vat, irpf, outside ?? null, foreign ?? null,
-    held ?? null, filed ?? null, invoice ?? null, amountMinor ?? null]);
+    held ?? null, filed ?? null, invoice ?? null, amountMinor ?? null, ...fx ? [fx] : []]);
 }
 
 const neg = (value: string) => value === "0" ? "0" : value.startsWith("-") ? value.slice(1) : `-${value}`;
@@ -99,7 +102,8 @@ export function negated(line: BookLine): BookLine {
   return { ...line,
     vat: line.vat && { ...line.vat, baseMinor: neg(line.vat.baseMinor), quotaMinor: neg(line.vat.quotaMinor), deductibleMinor: neg(line.vat.deductibleMinor) },
     irpf: line.irpf && { ...line.irpf, minor: neg(line.irpf.minor), ...line.irpf.withheldMinor ? { withheldMinor: neg(line.irpf.withheldMinor) } : {} },
-    ...line.foreign ? { foreign: { ...line.foreign, minor: neg(line.foreign.minor) } } : {}, ...line.amountMinor ? { amountMinor: neg(line.amountMinor) } : {} };
+    ...line.foreign ? { foreign: { ...line.foreign, minor: neg(line.foreign.minor) } } : {}, ...line.fx ? { fx: { ...line.fx, minor: neg(line.fx.minor) } } : {},
+    ...line.amountMinor ? { amountMinor: neg(line.amountMinor) } : {} };
 }
 
 /** The line of an entry (without its bookkeeping fields). */

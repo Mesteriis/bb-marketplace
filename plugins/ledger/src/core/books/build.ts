@@ -2,7 +2,7 @@
 // of each sale and purchase (amounts.ts), the IRPF part — income by devengo or by collection (income.ts), costs after 303,
 // depreciation of closed quarters (depreciation.ts) — and the suplidos. The period of an IVA part is where placement put
 // the document (shared with 303 and 349, the only shared rule); an IRPF-only line stands in the quarter of its own day.
-import { purchaseAmounts, purchaseEuro, saleAmounts } from "./amounts.ts";
+import { inEuro, purchaseAmounts, purchaseEuro, saleAmounts } from "./amounts.ts";
 import { periodOfDay, quarterQuotas, type QuarterQuota } from "./depreciation.ts";
 import type { BookSources, Placed, PurchaseDocument, SaleDocument } from "./documents.ts";
 import { collections, invoiceTotals } from "./income.ts";
@@ -24,14 +24,26 @@ function where(placed: Placed, own: string, eu: boolean): { period: BookPeriod; 
   return { period: periodOfDay(own), held303: false, held: true };
 }
 
+/**
+ * A sale in another currency the books count in EUR (fx income, slice 3): outside the EU, with the owner's rate at its
+ * devengo day — its base in EUR at that rate. `null` — any other: outside the books, as before.
+ */
+function euroSale(sale: SaleDocument): SaleDocument | null {
+  if (sale.currency === "EUR") return sale;
+  if (!sale.fx) return null;
+  const converted = { ...sale, baseMinor: inEuro(sale.baseMinor, sale.fx.rate), quotaMinor: null };
+  return saleAmounts(converted).treatment === "non_eu" ? converted : null;
+}
+
 function saleLine(sale: SaleDocument, irpf: BookLine["irpf"]): BookLine {
   const party = sale.client ? { name: sale.client.name, taxId: sale.client.taxId } : null;
   const head = { book: "issued" as const, document: sale.key, number: sale.number, title: sale.client?.name ?? `Счёт № ${sale.number}`, counterparty: party,
     operationOn: sale.date, ...sale.issuedOn !== sale.date ? { issuedOn: sale.issuedOn } : {}, currency: sale.currency, invoice: sale.number };
-  if (sale.currency !== "EUR") {
+  const counted = euroSale(sale);
+  if (!counted) {
     return { ...head, period: periodOfDay(sale.date), vat: null, irpf: null, outside: "no_rate", foreign: { currency: sale.currency, minor: sale.baseMinor } };
   }
-  const amounts = saleAmounts(sale);
+  const amounts = saleAmounts(counted);
   const eu = amounts.treatment === "eu_b2b";
   const at = where(sale.placed, sale.date, eu);
   const vat: VatPart | null = at.held ? null : { treatment: amounts.treatment, baseMinor: amounts.baseMinor, rate: amounts.rate, quotaMinor: amounts.quotaMinor,
@@ -39,7 +51,8 @@ function saleLine(sale: SaleDocument, irpf: BookLine["irpf"]): BookLine {
     ...eu ? { form349: form349(sale.placed, "S", sale.client?.country ?? null, sale.client?.taxId ?? null) } : {},
     ...sale.placed.late303 ? { amends: sale.placed.late303 } : {}, ...at.held303 ? { held303: true as const } : {} };
   if (vat && !vat.form349) delete vat.form349;
-  return { ...head, period: at.period, vat, irpf, ...at.held ? { held: true as const } : {}, ...sale.placed.filed303 ? { filed: true as const } : {} };
+  return { ...head, period: at.period, vat, irpf, ...at.held ? { held: true as const } : {}, ...sale.placed.filed303 ? { filed: true as const } : {},
+    ...sale.fx && counted !== sale ? { fx: { currency: sale.currency, minor: sale.baseMinor, ...sale.fx } } : {} };
 }
 
 function purchaseLine(purchase: PurchaseDocument, activityFrom: string | null): BookLine {
@@ -79,8 +92,11 @@ export function buildBooks(sources: BookSources) {
   // later is the accountant's question, counted where 303 places it and said), at its own day while a list holds it (K2b, stage 3).
   for (const sale of sources.sales) {
     const day = sale.origin ? sale.placed.date303 ?? sale.date : sale.date;
-    const accrual = sale.currency === "EUR" && criterion(day) === "accrual";
-    lines.push(saleLine(sale, accrual ? { minor: sale.baseMinor, date: day,
+    // By devengo the income is the sale's base in EUR — at the owner's rate of its day for another currency (fx income,
+    // slice 3, the owner's decision of 08.12.2026); without one it stays outside, as before.
+    const counted = euroSale(sale);
+    const accrual = counted !== null && criterion(day) === "accrual";
+    lines.push(saleLine(sale, accrual ? { minor: counted.baseMinor, date: day,
       ...sale.retention ? { withheldMinor: sale.retention.minor, retentionRate: sale.retention.rate } : {} } : null));
   }
   // Collections: the IRPF income of a year counted by cobros, with the retention's share.
