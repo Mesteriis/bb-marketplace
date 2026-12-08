@@ -5,7 +5,7 @@ CSS layer that redraws BB's input area: a single shelf for the cards above the f
 - `app.css` — all rules, behind `:root[data-mc="on"]`; parts are switched off through `data-mc-off`.
 - `app.tsx` — sets those two attributes from the settings; renders nothing.
 - `src/core/settings.ts` — the settings → attributes mapping (pure, tested).
-- Reference selectors come from BB's own composer markup; `docs` of the layer are in `skills/composer/SKILL.md`.
+- Selectors come from BB's own composer markup; usage notes are in `skills/composer/SKILL.md`. `stand/` holds a static approximation of the input area and `shoot.sh` for headless screenshots.
 
 Check: `npm run check`. Build: `npm run build`.
 
