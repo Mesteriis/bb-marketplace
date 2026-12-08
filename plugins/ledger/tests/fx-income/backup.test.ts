@@ -5,8 +5,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { capture, decode, preview, restore } from "../../src/adapters/bb/backup/snapshot.ts";
+import { capture, decode, initializeBackupProfile, preview, restore } from "../../src/adapters/bb/backup/snapshot.ts";
 import { spainSaleRatesTable } from "../../src/adapters/bb/spain-tax/sale-rates.ts";
 import { setup } from "../server/fixture.ts";
 import { fxStand } from "./fixture.ts";
@@ -42,6 +43,14 @@ test("Новая копия несёт курс счёта и восстанав
   const target = await emptyProfile(t);
   restore(target.db, fresh);
   assert.deepEqual(await target.call("spainTax.saleRates"), [rate]);
+  // A separate profile (the backup host's): its schema made from this one takes the copy with the rate, and the older copy.
+  for (const [copy, rates] of [[fresh, 1], [decode(at1a9eb92d), 0]] as const) {
+    const separate = new DatabaseSync(":memory:");
+    t.after(() => separate.close());
+    initializeBackupProfile(db, separate as never);
+    restore(separate as never, copy);
+    assert.equal(separate.prepare(`SELECT count(*) AS total FROM ${spainSaleRatesTable}`).get()?.total, rates);
+  }
 
   db.prepare(`UPDATE ${spainSaleRatesTable} SET body=json_set(body, '$.invoiceId', 'manual:other')`).run();
   assert.throws(() => capture(db, "2026-12-08T12:00:00.000Z", 10_000_000), /целостность/u);
