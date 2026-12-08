@@ -81,7 +81,7 @@ function type(text: string) {
 }
 
 function serve(views: StoredView[]) {
-  bb.call.mockImplementation(async (method: string) => (method === "zone_list" ? { views } : null));
+  bb.call.mockImplementation(async (method: string) => (method === "zone_list" ? { views } : views[0]));
 }
 
 beforeEach(() => {
