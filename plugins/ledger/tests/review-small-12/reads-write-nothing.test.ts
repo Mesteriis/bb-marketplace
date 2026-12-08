@@ -5,6 +5,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fxStand } from "../fx-income/fixture.ts";
+import { legacyArchive, seedInvoices } from "../settlements/legacy-seed.ts";
+import { settlementStand } from "../settlements/fixture.ts";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { payslipPdf } from "../payroll/payslip-fixture.ts";
 import { setup } from "../server/fixture.ts";
 
@@ -117,17 +120,54 @@ test("касса: подтверждение снятий и внесения с
   const preview = await call<{ token: string }>("accounts.previewImport", { id, format: "csv", content });
   await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
   const batch = await call<{ token: string }>("accounts.previewCashBatch", { region: "ES", from: "2026-10-01", through: "2026-11-30" });
-  await call("accounts.confirmCashBatch", { region: "ES", from: "2026-10-01", through: "2026-11-30", confirmation: batch.token });
+  const { wallet } = await call<{ wallet: string }>("accounts.confirmCashBatch", { region: "ES", from: "2026-10-01", through: "2026-11-30", confirmation: batch.token });
   const db = bb.storage.database() as unknown as Db;
   // Was: the wallet's mirrored operations stayed without a label row until some later pass kept one.
   assert.deepEqual(db.prepare(`SELECT o.account, o.id FROM ledger_bank_operations o
     LEFT JOIN ledger_personal_labels l USING (account, id) WHERE l.id IS NULL`).all(), []);
   const before = snapshot(db);
   for (const [method, value] of [["personal.operations", {}], ["budget.month", { month: "2026-11" }], ["cashflow.view", {}], ["forecast.view", {}],
-    ["accounts.cashSuggestions", {}]] as const) {
+    ["accounts.cashSuggestions", {}], ["accounts.cashCounts", { wallet }], ["accounts.cashCountHistory", { wallet }]] as const) {
     const first = await call(method, value);
     assert.deepEqual(await call(method, value), first, `второй ответ ${method} отличается от первого`);
   }
+  const after = snapshot(db);
+  for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
+});
+
+// Review 1 of small slice 12, finding 4: the reads the reviewer found no input for, on a profile with an archive's
+// invoices, a goal and the tax archive. `backup.list` reads the backup repository only, never the Ledger base.
+test("чтения без входа у проверяющего: баланс и документы счёта, документы расчёта, архив AEAT, история цели, пакет квартала, сравнение — ничего не пишут", { timeout: 120_000 }, async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const { call, bb, account } = stand;
+  await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, importedArchive: legacyArchive });
+  seedInvoices(bb.storage.database() as unknown as ImportDatabase, "deal", account, "mactower", { issued: [],
+    imported: [1, 2].map(number => ({ number, period: `2026-0${number}`, minor: "10000" })), payments: [] });
+  await call("goals.save", { kind: "target", region: "ES", targetMinor: "600000", cushionMonths: null, deadline: "2027-06-30", contributionMinor: null,
+    id: "car", title: "Машина", account });
+  const db = bb.storage.database() as unknown as Db;
+  const before = snapshot(db);
+  const results: [string, string][] = [];
+  for (const [method, value] of [
+    ["bank.balance", { clientId: "client", contractId: "deal", archive: legacyArchive, year: 2026, number: 1 }],
+    ["invoices.documents", { invoiceId: `imported:${legacyArchive}:2026:1` }],
+    ["billing.documents", { contractId: "deal", month: "2026-11", version: 1 }],
+    ["taxArchive.list", { kind: "document" }],
+    ["goals.history", { id: "car" }],
+    ["export.listQuarters", { projectId: "deal", taxpayerId: "test-tax", year: 2026, quarter: 4 }],
+    ["export.quarterReadiness", { projectId: "deal", taxpayerId: "test-tax", year: 2026, quarter: 4 }],
+    ["taxPlanning.compare", { id: "forecast", model: "303", clientId: "client" }],
+  ] as const) {
+    const first = await call(method, value).then(value => ({ value }), (error: Error) => ({ error: error.message }));
+    const second = await call(method, value).then(value => ({ value }), (error: Error) => ({ error: error.message }));
+    assert.deepEqual(second, first, `второй ответ ${method} отличается от первого`);
+    results.push([method, "error" in first ? `отказ: ${first.error}` : "ответ"]);
+  }
+  // Two refuse on this profile (no closed month's version, no saved forecast); by their code both only read
+  // (`billing/store.ts` documents: two SELECTs; `tax-planning/payments.ts` compare: no write).
+  assert.deepEqual(results, [["bank.balance", "ответ"], ["invoices.documents", "ответ"],
+    ["billing.documents", "отказ: Сохранённая версия расчёта не найдена."], ["taxArchive.list", "ответ"], ["goals.history", "ответ"],
+    ["export.listQuarters", "ответ"], ["export.quarterReadiness", "ответ"], ["taxPlanning.compare", "отказ: Версия прогноза не найдена."]]);
   const after = snapshot(db);
   for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
 });
