@@ -17,7 +17,7 @@
 import type { Database, Statement } from "better-sqlite3";
 import type { Feedback } from "./review.js";
 import { itemFingerprint } from "./fingerprint.js";
-import { dismissLabelOf, isQuiet, type Action, type Item, type View } from "./schema.js";
+import { dismissLabelOf, isQuiet, itemThreads, type Action, type Item, type View } from "./schema.js";
 
 /** The zone's statements. They run after the web cache's: see `../storage.ts`. */
 export const ZONE_MIGRATIONS = [
@@ -68,6 +68,19 @@ export const ZONE_MIGRATIONS = [
   // column is free text, so the new states need no table change; this records
   // when the answer was sent.
   `ALTER TABLE item_states ADD COLUMN answered_at TEXT`,
+  // The threads a view's items show in, so `linkedTo` reads by index instead of
+  // scanning every view's body. Filled at publish.
+  `CREATE TABLE view_threads (
+     view_id   INTEGER NOT NULL REFERENCES views(id) ON DELETE CASCADE,
+     thread_id TEXT NOT NULL,
+     PRIMARY KEY (view_id, thread_id)
+   )`,
+  `CREATE INDEX view_threads_by_thread ON view_threads (thread_id)`,
+  // The links of views published before the table existed.
+  `INSERT OR IGNORE INTO view_threads (view_id, thread_id)
+     SELECT v.id, json_extract(i.value, '$.thread')
+       FROM views v, json_each(v.body, '$.sections') s, json_each(s.value, '$.items') i
+      WHERE json_extract(i.value, '$.thread') IS NOT NULL`,
 ];
 
 /**
@@ -174,6 +187,12 @@ export interface Store {
   /** Replaces every image a view holds, as one publish's set. */
   putImages(viewId: number, images: Array<{ itemId: string; index: number } & StoredImage>): void;
   image(viewId: number, itemId: string, index: number): StoredImage | null;
+  /** The distinct threads that published a view. */
+  threadIds(): string[];
+  /** Deletes every view these threads published, with its states, links and images. Returns how many views went. */
+  forgetThreads(threadIds: string[]): number;
+  /** Deletes the images of the oldest views until the stored images total at most `maxBytes`. Returns how many views lost their images. */
+  trimImages(maxBytes: number): number;
 }
 
 /**
@@ -338,6 +357,8 @@ export function createStore(db: Database): Store {
       ).run(threadId, key, JSON.stringify(view), cwd, now);
       const row = prepare("SELECT * FROM views WHERE thread_id = ? AND key = ?")
         .get(threadId, key) as ViewRow;
+      prepare("DELETE FROM view_threads WHERE view_id = ?").run(row.id);
+      for (const linked of itemThreads(view)) prepare("INSERT OR IGNORE INTO view_threads (view_id, thread_id) VALUES (?, ?)").run(row.id, linked);
       // Only this view's rows: another view's states are under its own id.
       for (const state of prepare("SELECT item_id, state FROM item_states WHERE view_id = ?").all(row.id) as Array<{ item_id: string; state: ItemState }>) {
         if (keep.has(state.item_id)) {
@@ -377,6 +398,7 @@ export function createStore(db: Database): Store {
         prepare("DELETE FROM item_states WHERE view_id = ?").run(row.id);
         prepare("DELETE FROM images WHERE view_id = ?").run(row.id);
         prepare("DELETE FROM linked_hidden WHERE view_id = ?").run(row.id);
+        prepare("DELETE FROM view_threads WHERE view_id = ?").run(row.id);
         prepare("DELETE FROM views WHERE id = ?").run(row.id);
       })();
       return { removed: true, stagedItemIds };
@@ -413,9 +435,10 @@ export function createStore(db: Database): Store {
     },
 
     linkedTo(threadId) {
-      // The body is JSON, so a view naming the thread has its id in quotes.
-      const rows = prepare("SELECT * FROM views WHERE thread_id != ? AND instr(body, ?) > 0 ORDER BY published_at DESC, id DESC")
-        .all(threadId, JSON.stringify(threadId)) as ViewRow[];
+      const rows = prepare(
+        `SELECT v.* FROM view_threads l JOIN views v ON v.id = l.view_id
+          WHERE l.thread_id = ? AND v.thread_id != ? ORDER BY v.published_at DESC, v.id DESC`,
+      ).all(threadId, threadId) as ViewRow[];
       const hiddenAt = prepare("SELECT hidden_at FROM linked_hidden WHERE view_id = ? AND thread_id = ?");
       return rows.flatMap((row) => {
         const stored = viewFor(hydrate(row), threadId);
@@ -454,6 +477,43 @@ export function createStore(db: Database): Store {
       const row = prepare("SELECT mime, data FROM images WHERE view_id = ? AND item_id = ? AND idx = ?")
         .get(viewId, itemId, index) as StoredImage | undefined;
       return row ?? null;
+    },
+
+    threadIds() {
+      return (prepare("SELECT DISTINCT thread_id FROM views").all() as Array<{ thread_id: string }>).map((row) => row.thread_id);
+    },
+
+    forgetThreads(threadIds) {
+      let removed = 0;
+      db.transaction(() => {
+        for (const threadId of threadIds) {
+          for (const { id } of prepare("SELECT id FROM views WHERE thread_id = ?").all(threadId) as Array<{ id: number }>) {
+            prepare("DELETE FROM item_states WHERE view_id = ?").run(id);
+            prepare("DELETE FROM images WHERE view_id = ?").run(id);
+            prepare("DELETE FROM linked_hidden WHERE view_id = ?").run(id);
+            prepare("DELETE FROM view_threads WHERE view_id = ?").run(id);
+            prepare("DELETE FROM views WHERE id = ?").run(id);
+            removed += 1;
+          }
+        }
+      })();
+      return removed;
+    },
+
+    trimImages(maxBytes) {
+      const sizes = prepare(
+        `SELECT i.view_id AS id, SUM(length(i.data)) AS bytes FROM images i JOIN views v ON v.id = i.view_id
+          GROUP BY i.view_id ORDER BY v.published_at ASC, v.id ASC`,
+      ).all() as Array<{ id: number; bytes: number }>;
+      let total = sizes.reduce((sum, row) => sum + row.bytes, 0);
+      let trimmed = 0;
+      for (const row of sizes) {
+        if (total <= maxBytes) break;
+        prepare("DELETE FROM images WHERE view_id = ?").run(row.id);
+        total -= row.bytes;
+        trimmed += 1;
+      }
+      return trimmed;
     },
   };
 }

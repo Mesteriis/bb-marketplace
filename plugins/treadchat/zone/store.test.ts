@@ -348,3 +348,85 @@ describe("zone store review fixes", () => {
     expect(db.prepare("SELECT count(*) AS n FROM images").get()).toEqual({ n: 0 });
   });
 });
+
+function linkedView(title: string, id: string, thread: string): View {
+  return parseView({ title, sections: [{ items: [{ id, title: `Item ${id}`, thread }] }] });
+}
+
+describe("zone store: links through view_threads", () => {
+  it("linkedTo reads through the thread index, with no scan of views", () => {
+    const db = new Database(":memory:");
+    for (const statement of MIGRATIONS) db.exec(statement);
+    const prepare = vi.spyOn(db, "prepare");
+    const s = createStore(db);
+    s.publish("t1", "a", linkedView("A", "x", "t2"), null, NOW);
+    prepare.mockClear();
+    expect(s.linkedTo("t2").map((v) => v.key)).toEqual(["a"]);
+    const sql = prepare.mock.calls.map((call) => String(call[0])).find((text) => text.includes("view_threads"));
+    expect(sql).toBeDefined();
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql!.split("?").length - 1).fill("t2")) as Array<{ detail: string }>;
+    const details = plan.map((row) => row.detail);
+    expect(details.some((detail) => detail.startsWith("SCAN views"))).toBe(false);
+    expect(details.some((detail) => /SEARCH \w+ USING (COVERING )?INDEX view_threads_by_thread/.test(detail))).toBe(true);
+  });
+
+  it("republishing with another target moves the link", () => {
+    const s = store();
+    s.publish("t1", "a", linkedView("A", "x", "t2"), null, NOW);
+    s.publish("t1", "a", linkedView("A", "x", "t3"), null, LATER);
+    expect(s.linkedTo("t2")).toEqual([]);
+    expect(s.linkedTo("t3").map((v) => v.key)).toEqual(["a"]);
+  });
+
+  it("withdrawView drops its links", () => {
+    const db = new Database(":memory:");
+    for (const statement of MIGRATIONS) db.exec(statement);
+    const s = createStore(db);
+    s.publish("t1", "a", linkedView("A", "x", "t2"), null, NOW);
+    s.withdrawView("t1", "a");
+    expect(db.prepare("SELECT count(*) AS n FROM view_threads").get()).toEqual({ n: 0 });
+  });
+
+  it("the migration carries over the links of views that already exist", () => {
+    const db = new Database(":memory:");
+    const added = 3;
+    const old = MIGRATIONS.slice(0, MIGRATIONS.length - added);
+    for (const statement of old) db.exec(statement);
+    const body = JSON.stringify(linkedView("A", "x", "t2"));
+    db.prepare("INSERT INTO views (thread_id, key, body, cwd, published_at) VALUES ('t1', 'a', ?, NULL, ?)").run(body, NOW);
+    for (const statement of MIGRATIONS.slice(old.length)) db.exec(statement);
+    expect(createStore(db).linkedTo("t2").map((v) => v.key)).toEqual(["a"]);
+  });
+});
+
+describe("zone store: retention", () => {
+  it("forgetThreads removes the views, states, links and images of those threads only", () => {
+    const db = new Database(":memory:");
+    for (const statement of MIGRATIONS) db.exec(statement);
+    const s = createStore(db);
+    const a = s.publish("t1", "a", linkedView("A", "x", "t9"), null, NOW);
+    const b = s.publish("t2", "b", view("B", ["y"]), null, NOW);
+    s.stage("t1", a.id, "x", result, NOW);
+    s.putImages(a.id, [{ itemId: "x", index: 0, mime: "image/png", data: Buffer.from([1]) }]);
+    s.putImages(b.id, [{ itemId: "y", index: 0, mime: "image/png", data: Buffer.from([2]) }]);
+    expect(s.threadIds().sort()).toEqual(["t1", "t2"]);
+    expect(s.forgetThreads(["t1"])).toBe(1);
+    expect(s.threadIds()).toEqual(["t2"]);
+    expect(s.get(a.id)).toBeNull();
+    expect(db.prepare("SELECT count(*) AS n FROM item_states").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM view_threads").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT count(*) AS n FROM images").get()).toEqual({ n: 1 });
+  });
+
+  it("trimImages drops the images of the oldest views first until the total fits", () => {
+    const s = store();
+    const a = s.publish("t1", "a", view("A", ["x"]), null, NOW);
+    const b = s.publish("t1", "b", view("B", ["y"]), null, LATER);
+    s.putImages(a.id, [{ itemId: "x", index: 0, mime: "image/png", data: Buffer.alloc(100) }]);
+    s.putImages(b.id, [{ itemId: "y", index: 0, mime: "image/png", data: Buffer.alloc(100) }]);
+    expect(s.trimImages(150)).toBe(1);
+    expect(s.image(a.id, "x", 0)).toBeNull();
+    expect(s.image(b.id, "y", 0)).not.toBeNull();
+    expect(s.trimImages(150)).toBe(0);
+  });
+});

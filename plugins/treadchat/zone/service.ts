@@ -21,6 +21,7 @@ import {
   type Item,
   type View,
 } from "./schema.js";
+import { MAX_STORED_IMAGE_BYTES, pruneZone } from "./retention.js";
 import { fetchArgsFor, threadEnvironment } from "./thread-environment.js";
 import {
   createStore,
@@ -76,7 +77,12 @@ export interface Zone {
   runAction(viewId: number, itemId: string, index: number, draft?: string, note?: string): Promise<StoredView>;
   dismiss(viewId: number, itemId: string, dismissed: boolean): StoredView;
   submitReview(viewId: number, itemId: string, feedback: Feedback): Promise<StoredView>;
+  /** Forgets the views of archived and deleted threads and trims stored images to the cap. */
+  prune(): Promise<void>;
 }
+
+/** A publish starts a prune pass at most this often. */
+const PRUNE_EVERY_MS = 60 * 60 * 1000;
 
 export function createZone(bb: BbPluginApi): Zone {
   const settings = bb.settings.define(ZONE_SETTINGS);
@@ -326,11 +332,27 @@ export function createZone(bb: BbPluginApi): Zone {
     return images;
   }
 
+  let lastPrune = 0;
+  async function prune(): Promise<void> {
+    lastPrune = Date.now();
+    try {
+      const result = await pruneZone(store(), async (threadIds) => {
+        const live = (await bb.sdk.threads.list({ threadIds, archived: false, includeHidden: true })) as Array<{ id: string }>;
+        return new Set(live.map((thread) => thread.id));
+      });
+      if (result.forgotten > 0 || result.trimmed > 0) bb.log.info(`zone retention: forgot ${result.forgotten} view(s), trimmed images of ${result.trimmed}`);
+    } catch (error) {
+      bb.log.warn(`zone retention failed: ${String(error)}`);
+    }
+  }
+
   async function publish(threadId: string, key: string, view: View, cwd: string | null): Promise<StoredView> {
     await checkTargets(view);
     const images = await loadImages(view, cwd);
     const stored = store().publish(threadId, key, view, cwd, now());
     store().putImages(stored.id, images);
+    if (images.length > 0) store().trimImages(MAX_STORED_IMAGE_BYTES);
+    if (Date.now() - lastPrune >= PRUNE_EVERY_MS) void prune();
     // A form of this view's earlier version no longer matches what is shown.
     waits.release(threadId, stored.id, null, "replaced");
     for (const shown of new Set([threadId, ...itemThreads(view)])) {
@@ -362,5 +384,5 @@ export function createZone(bb: BbPluginApi): Zone {
     return updated;
   }
 
-  return { store, waits, now, changed, requireView, findItem, checkTargets, publish, runAction, dismiss, submitReview };
+  return { store, waits, now, changed, requireView, findItem, checkTargets, publish, runAction, dismiss, submitReview, prune };
 }

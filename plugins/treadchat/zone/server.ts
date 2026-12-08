@@ -25,6 +25,7 @@ export function registerZone(bb: BbPluginApi): void {
   const zone = zoneOf(bb);
   registerAskOwner(bb, zone, instructionText.read("tools/ask_owner"));
   registerZoneRpc(bb, zone);
+  void zone.prune();
 }
 
 /** The zone's `bb treadchat` subcommands, for the plugin's one CLI registration. */
