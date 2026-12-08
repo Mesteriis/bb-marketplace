@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { setTabOpen } from "./tab-state";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
@@ -384,5 +385,19 @@ describe("an answer that did not go out with the message", () => {
     const row = document.querySelector('li[data-item="1:pub"]') as HTMLElement;
     expect(row.textContent).not.toContain("не попал");
     expect(marker("pub")).toBe("Answer in draft");
+  });
+
+  it("with the zone folded a change note still shows, in a card of its own with no tabs and a single bottom edge", async () => {
+    await mount();
+    await tick("radio", "Safe");
+    setTabOpen(threadId, false);
+    states.mode = "withdrawn";
+    await serverChanged();
+    const note = screen.getByText("Агент отозвал этот вопрос");
+    expect(screen.queryByRole("button", { name: "Сообщение" })).toBeNull();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    const card = note.closest("section");
+    expect(card?.className).toContain("rounded-xl");
+    expect(note.closest("[role=status]")?.className).toContain("last:border-b-0");
   });
 });

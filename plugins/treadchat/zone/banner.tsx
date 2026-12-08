@@ -151,7 +151,7 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer, m
         />
       ) : null}
       {notes.map((note) => (
-        <div key={note.block} role="status" className="flex items-center gap-2 border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground">
+        <div key={note.block} role="status" className="flex items-center gap-2 border-b border-border px-3.5 py-1.5 text-xs last:border-b-0 text-muted-foreground">
           <span className="shrink-0">{note.kind === "changed" ? ZONE_TEXT.noteChanged : ZONE_TEXT.noteWithdrawn}</span>
           <span className="min-w-0 flex-1 truncate">{note.title === "" ? "" : `· ${note.title}`}</span>
           <button

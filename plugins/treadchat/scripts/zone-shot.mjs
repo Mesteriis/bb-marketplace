@@ -101,7 +101,7 @@ const STATES = {
     await page.getByText("Убрано").waitFor();
     await page.waitForTimeout(600);
   },
-  // Folded to the message: one header row, and the button in the action row.
+  // Folded: nothing above the composer, and the button in the action row.
   "tab-folded": async (page) => {
     await page.getByRole("button", { name: "Сообщение" }).click();
     await page.getByRole("button", { name: /^Ждут ответа: \d+$/ }).waitFor();

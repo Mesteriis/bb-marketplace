@@ -85,7 +85,7 @@ export const listedRows = (groups: readonly RowGroup[]): ZoneRow[] => groups.fla
 const RECENT_MS = 24 * 60 * 60 * 1000;
 
 /**
- * What the zone draws: `hidden` takes no room; `header` is the one row of tabs; `expanded` has
+ * What the zone draws: `hidden` and `header` (folded) draw nothing above the composer; `expanded` has
  * the list and the item below it. `open` is the owner's choice (null: none yet): while something
  * waits the zone is open unless they folded it to the message; with nothing waiting it is a
  * header row when something was answered lately, and opens only when they ask.
