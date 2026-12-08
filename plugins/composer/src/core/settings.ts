@@ -4,7 +4,7 @@
 /** Part id → label and description shown in the plugin settings. */
 export const PARTS = {
   shelf: { label: "Context shelf", description: "One shelf for the cards above the input: one frame, rows split by hairlines, same row height, animated expand." },
-  actions: { label: "Action row", description: "Quiet action row: add and model on the left; tools, microphone and send on the right." },
+  actions: { label: "Action row", description: "Quieter action row: even spacing and 8px radii for the controls, hover and open states." },
   menu: { label: "Tools menu", description: "The “…” menu as a regular dropdown: icon, label, hint, groups, 270px wide." },
   footer: { label: "Bottom line", description: "Project, environment, branch, mode and context in a quieter 12.5px line." },
   motion: { label: "Animations", description: "Shelf expand and menu open/close. Reduced-motion users get fades only." },

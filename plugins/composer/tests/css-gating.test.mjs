@@ -40,7 +40,6 @@ test("each part has a switch that turns its rules off", () => {
     assert.ok(css.includes(`[data-mc-off~="${part}"]`), part);
 });
 
-test("no rule hides a node by a bare selector", () => {
-  const hides = [...css.matchAll(/([^{}]+)\{[^{}]*display:\s*none/g)].map((m) => m[1].trim());
-  for (const selector of hides) assert.match(selector, /button\[aria-label="More plugin actions"\]\)/, selector);
+test("no rule hides anything: BB shows only the first three plugin groups inline", () => {
+  assert.doesNotMatch(css, /display:\s*none|visibility:\s*hidden/);
 });

@@ -1241,3 +1241,12 @@ Read Aloud local ports the audio chunk validation, download and recovery code an
 - Source: <https://github.com/g94590/bb-plugin-russian>, revision `ca7f08af5457563211f6957dab65e36d0bf519c0`.
 - Path: `plugins/russian/`.
 - License: MIT, copyright (c) 2026 Vitalli Fotich. See [the retained license](plugins/russian/LICENSE).
+
+## Lucide icons in the Makosh Composer visual stand
+
+- Source: npm `lucide-static` (<https://lucide.dev>), 29 SVG files unchanged,
+  copied from the Composer reference artboard.
+- Path: `plugins/composer/stand/icons/`. Test stand only, not shipped in the
+  plugin build.
+- License: ISC, Copyright (c) 2026 Lucide Icons and Contributors (full text in
+  `plugins/composer/stand/icons/LICENSE-lucide`).

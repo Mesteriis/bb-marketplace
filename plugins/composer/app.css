@@ -7,7 +7,8 @@
      data-mc-off="…"    space-separated parts turned off: shelf actions menu footer motion
 
    Hooks into BB's DOM are stable data attributes and the composer plugin's own markers
-   (data-plugin-composer-action*, from the BB app's composer action overflow). A selector
+   (data-plugin-composer-action*, from the BB app's composer action overflow). The shelf
+   hooks (div.grid > section[aria-label]) are the same ones Beautiful Chat's merged banners use. A selector
    that finds nothing changes nothing: no rule hides a node it cannot name. */
 
 :root[data-mc="on"] {
@@ -59,7 +60,7 @@
   }
 }
 
-/* ── 2. Action row: quiet, with the plugin buttons gathered in "…" ──────────── */
+/* ── 2. Action row: quiet ────────────────────────────────────────────────────── */
 :root[data-mc="on"]:not([data-mc-off~="actions"]) {
   & [data-promptbox-action-row] {
     gap: 6px;
@@ -81,11 +82,6 @@
   }
   & [data-promptbox-submit-group] [data-promptbox-submit-action] {
     border-radius: 9px;
-  }
-  /* When BB shows the "…" button it already holds every plugin action, so the inline
-     copies are redundant. With three plugins or fewer there is no "…" and nothing hides. */
-  & [data-promptbox-action-row]:has(button[aria-label="More plugin actions"]) [data-plugin-composer-action-placement="inline"] {
-    display: none;
   }
 }
 
@@ -220,14 +216,14 @@
   & [data-app-composer]:not(:has([data-follow-up-composer])) > div:has(> div [data-promptbox-project-control]) {
     gap: 14px;
     font-size: 12.5px;
-    color: var(--mc-faint);
+    color: var(--muted-foreground);
   }
   & [data-follow-up-composer-footer] button,
   & [data-app-composer]:not(:has([data-follow-up-composer])) > div:has(> div [data-promptbox-project-control]) button {
     gap: 6px;
     font-size: 12.5px;
     font-weight: 400;
-    color: var(--mc-faint);
+    color: var(--muted-foreground);
     transition: color 150ms ease, background-color 150ms ease;
   }
   & [data-follow-up-composer-footer] button:hover,
