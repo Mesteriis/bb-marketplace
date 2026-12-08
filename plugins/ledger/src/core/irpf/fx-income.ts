@@ -2,7 +2,7 @@
 // not asked yet — PBA 76–78): the invoice is income of its day in EUR at the owner's rate of that day; a payment in EUR of
 // it adds «Курсовая разница» of its day — its euros (received and the bank's fee) against the invoice's EUR for the part it
 // paid. A sale without a rate counts nothing, as before; so does its difference.
-import { inEuro } from "../books/amounts.ts";
+import { saleEuro } from "../spain-tax/sale-rate.ts";
 import { clientTreatment } from "../spain-tax/clients.ts";
 import type { VatSale } from "../spain-tax/quarter.ts";
 import { euroShares, type BankSide } from "../settlements/payment.ts";
@@ -18,19 +18,19 @@ const invoiceOf = (saleId: string) => saleId.split(":").slice(0, 2).join(":");
 export function convertedSale(sale: VatSale): string | null {
   if (sale.currency === "EUR" || !sale.fx) return null;
   const kind = sale.treatment ?? (sale.client ? clientTreatment(sale.client).kind : "unknown");
-  return kind === "non_eu" ? inEuro(sale.minor, sale.fx.rate) : null;
+  return kind === "non_eu" ? saleEuro(sale.minor, sale.fx) : null;
 }
 
 export function exchangeDifferences(sales: readonly VatSale[], payments: readonly ConvertedPayment[]): AccrualEntry[] {
-  const rates = new Map<string, { rate: string; number: string }>();
-  for (const sale of sales) if (convertedSale(sale) !== null) rates.set(invoiceOf(sale.id), { rate: sale.fx!.rate, number: sale.number });
+  const rates = new Map<string, { fx: NonNullable<VatSale["fx"]>; number: string }>();
+  for (const sale of sales) if (convertedSale(sale) !== null) rates.set(invoiceOf(sale.id), { fx: sale.fx!, number: sale.number });
   return payments.flatMap(payment => {
     const parts = [...payment.allocations.map(row => row.minor), ...payment.advanceMinor !== "0" ? [payment.advanceMinor] : []];
     const shares = euroShares(payment.bank, payment.netMinor, parts);
     return payment.allocations.flatMap((row, index) => {
       const invoice = rates.get(row.invoiceId);
       if (!invoice) return [];
-      const difference = BigInt(shares[index].netMinor) + BigInt(shares[index].feeMinor) - BigInt(inEuro(row.minor, invoice.rate));
+      const difference = BigInt(shares[index].netMinor) + BigInt(shares[index].feeMinor) - BigInt(saleEuro(row.minor, invoice.fx));
       return difference === 0n ? [] : [{ id: `fxdiff:${payment.id}|${row.invoiceId}`, date: payment.date, minor: difference.toString(),
         description: `Курсовая разница · счёт № ${invoice.number}` }];
     });

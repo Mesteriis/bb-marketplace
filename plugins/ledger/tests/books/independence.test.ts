@@ -74,6 +74,8 @@ test("K2a, проверка 1: книги не импортируют функц
     "src/core/settlements/contract.ts#settlementPayment", "src/core/settlements/payment.ts#euroShares",
     "src/core/settlements/posting.ts#movesOf",
     "src/core/spain-tax/invoices.ts#invoiceId", "src/core/spain-tax/places.ts#isEuCountry", "src/core/spain-tax/purchases.ts#matchDebits",
+    // ECB rate slice: the owner's rate of a sale turned into EUR — one conversion for 303, the books and IRPF alike.
+    "src/core/spain-tax/sale-rate.ts#saleEuro",
     "src/core/spain-tax/scope.ts#outsideExpenseKinds", "src/core/spain-tax/suppliers.ts#supplierKey", "src/core/spain-tax/suppliers.ts#supplierTitle",
     "src/core/spain-tax/text.ts#euro", "src/core/spain-tax/text.ts#romanQuarter",
   ]);

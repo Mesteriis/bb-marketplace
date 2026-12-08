@@ -2,7 +2,8 @@
 // of each sale and purchase (amounts.ts), the IRPF part — income by devengo or by collection (income.ts), costs after 303,
 // depreciation of closed quarters (depreciation.ts) — and the suplidos. The period of an IVA part is where placement put
 // the document (shared with 303 and 349, the only shared rule); an IRPF-only line stands in the quarter of its own day.
-import { inEuro, purchaseAmounts, purchaseEuro, saleAmounts } from "./amounts.ts";
+import { purchaseAmounts, purchaseEuro, saleAmounts } from "./amounts.ts";
+import { saleEuro, type RateDirection } from "../spain-tax/sale-rate.ts";
 import { periodOfDay, quarterQuotas, type QuarterQuota } from "./depreciation.ts";
 import type { BookSources, Placed, PurchaseDocument, SaleDocument } from "./documents.ts";
 import { collections, invoiceTotals, type Collection } from "./income.ts";
@@ -31,7 +32,7 @@ function where(placed: Placed, own: string, eu: boolean): { period: BookPeriod; 
 function euroSale(sale: SaleDocument): SaleDocument | null {
   if (sale.currency === "EUR") return sale;
   if (!sale.fx) return null;
-  const converted = { ...sale, baseMinor: inEuro(sale.baseMinor, sale.fx.rate), quotaMinor: null };
+  const converted = { ...sale, baseMinor: saleEuro(sale.baseMinor, sale.fx), quotaMinor: null };
   return saleAmounts(converted).treatment === "non_eu" ? converted : null;
 }
 
@@ -100,7 +101,7 @@ function rateOf(euro: string, minor: string) {
  * (an income above, a cost below; none without the invoice's rate — the sale is outside then too).
  */
 function convertedCollection(row: Collection, euro: { netMinor: string; feeMinor: string }, head: Omit<BookLine, "currency" | "irpf">,
-  rate: { rate: string; on: string; source: string } | null, criterion: string): BookLine[] {
+  rate: { rate: string; on: string; source: string; direction?: RateDirection } | null, criterion: string): BookLine[] {
   const { payment, invoice } = row;
   const paid = BigInt(payment.netMinor) + BigInt(payment.feeMinor);
   const gross = BigInt(euro.netMinor) + BigInt(euro.feeMinor);
@@ -114,7 +115,7 @@ function convertedCollection(row: Collection, euro: { netMinor: string; feeMinor
     return result;
   }
   if (!rate) return result;
-  const difference = gross - BigInt(inEuro(paid.toString(), rate.rate));
+  const difference = gross - BigInt(saleEuro(paid.toString(), rate));
   if (difference !== 0n) {
     const income = difference > 0n;
     result.push({ book: income ? "issued" : "received", document: `fxdiff:${payment.key}`, number: invoice.number, title: `Курсовая разница: ${invoice.number}`,
