@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeComposer } from "../zone/test-support";
 import { alreadyAutoOpened, markAutoOpened } from "../zone/auto-open";
 import { focusOf, setFocus } from "../zone/focus";
-import { AnswerSheet, liveSheets, sheetFor, type SheetEntry } from "./answerSheet";
+import { AnswerSheet, isAnswersKey, liveSheets, sheetFor, type SheetEntry } from "./answerSheet";
 import { trackKey } from "./storageLru";
 
 declare const jsdom: { window: Window & typeof globalThis };
@@ -74,6 +74,22 @@ describe("keys kept in localStorage", () => {
     expect(localStorage.getItem("bb.genui.sheet:thr_0")).toBeNull();
     expect(localStorage.getItem("bb.genui.sheet:thr_204")).not.toBeNull();
     expect(liveSheets()).toBeLessThanOrEqual(64);
+  });
+
+  it("dropping idle sheets from memory writes nothing and does not touch their place in storage", () => {
+    sheetFor("thr_quiet").stage(entry("a", "x"));
+    const setItem = vi.spyOn(jsdom.window.Storage.prototype, "setItem");
+    setItem.mockClear();
+    for (let i = 0; i < 100; i++) sheetFor(`thr_churn_${i}`);
+    expect(setItem).not.toHaveBeenCalled();
+    setItem.mockRestore();
+  });
+
+  it("only this plugin's block keys are answers keys", () => {
+    expect(isAnswersKey("bb.genui.state:thr:assistant:1#ui#0:answers")).toBe(true);
+    expect(isAnswersKey("zone:1:pub:answers")).toBe(true);
+    expect(isAnswersKey("somebody-else:answers")).toBe(false);
+    expect(isAnswersKey("bb.genui.state:thr#ui#0")).toBe(false);
   });
 
   it("a sheet with a composer attached is not dropped from memory", () => {

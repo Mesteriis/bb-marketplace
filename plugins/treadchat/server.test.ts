@@ -1,6 +1,10 @@
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { describe, expect, it } from "vitest";
 import plugin from "./server";
+import { pinSqliteStatements } from "./zone/sqlite-gc-guard";
+
+// The SDK fake host opens a database; its Statements must stay reachable (Node 24 aborts when the GC finalizes one).
+pinSqliteStatements();
 
 describe("the plugin's settings", () => {
   it("lists Animations, on by default, beside Web lookups", async () => {

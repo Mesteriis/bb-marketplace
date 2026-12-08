@@ -34,7 +34,8 @@ function remember<T extends { readonly ok: boolean }>(cache: Map<string, Promise
   const pending = fetch().catch(failure);
   setBounded(cache, key, pending, CACHE_LIMIT);
   void pending.then((result) => {
-    if (!result.ok) cache.delete(key);
+    // Only this request's own entry: it may have been evicted and asked for again since.
+    if (!result.ok && cache.get(key) === pending) cache.delete(key);
   });
   return pending;
 }

@@ -20,6 +20,10 @@ import { keepSnapshot, resolveColor, snapshot, useFrameLoop, useGpuSlot } from "
 import { MAX_PITCH, MAX_ZOOM, MIN_ZOOM, type Orbit } from "./sceneMath";
 import type { Hint, LabelSize, SceneWorld } from "./sceneWorld";
 import { loadSceneModule } from "./sceneModule";
+
+/** Tries to fetch the 3D module again after a failure: this many times, each after a longer pause. */
+const LOAD_RETRIES = 3;
+const LOAD_RETRY_MS = 3000;
 import { NO_BB_SWIPE } from "./viewer";
 
 const DEFAULT_HEIGHT = 320;
@@ -69,6 +73,9 @@ export function Scene({ props }: { props: Props }) {
   const [generation, setGeneration] = useState(0);
   const [lost, setLost] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  /** The 3D module could not be fetched (network, server): tried again a few times. */
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [width, setWidth] = useState<number | null>(null);
   const [sceneErrors, setSceneErrors] = useState<readonly string[]>([]);
   const [assetErrors, setAssetErrors] = useState<readonly string[]>([]);
@@ -112,9 +119,16 @@ export function Scene({ props }: { props: Props }) {
     if (!active || canvas === null || overlay === null) return;
     let live = true;
     let created: SceneWorld | null = null;
+    let retry: number | undefined;
     void loadSceneModule(pluginId).then((module) => {
       if (!live) return;
-      if (module === null) return setUnavailable(true);
+      if (module === null) {
+        // Not the browser's fault: try again shortly, a few times.
+        setLoadFailed(true);
+        if (attempt < LOAD_RETRIES) retry = window.setTimeout(() => setAttempt((value) => value + 1), LOAD_RETRY_MS * (attempt + 1));
+        return;
+      }
+      setLoadFailed(false);
       try {
         const made: SceneWorld = new module.SceneWorld({
           canvas,
@@ -140,6 +154,7 @@ export function Scene({ props }: { props: Props }) {
     });
     return () => {
       live = false;
+      window.clearTimeout(retry);
       if (created === null) return;
       current.current = null;
       setWorld(null);
@@ -151,7 +166,7 @@ export function Scene({ props }: { props: Props }) {
       }
       created.dispose();
     };
-  }, [active, generation, loadAsset, snapshotKey, pluginId]);
+  }, [active, generation, loadAsset, snapshotKey, pluginId, attempt]);
 
   useEffect(() => () => cancelAnimationFrame(pending.current), []);
 
@@ -277,6 +292,7 @@ export function Scene({ props }: { props: Props }) {
   const mask = `linear-gradient(to right, transparent, #000 ${fade}, #000 calc(100% - ${fade}), transparent), linear-gradient(to bottom, transparent, #000 ${fade}, #000 calc(100% - ${fade}), transparent)`;
   const errors = [
     ...(unavailable ? ["3D needs WebGL, which this browser has turned off"] : []),
+    ...(loadFailed ? ["The 3D view could not be loaded"] : []),
     ...sceneErrors,
     ...assetErrors,
   ].slice(0, MAX_ERRORS);

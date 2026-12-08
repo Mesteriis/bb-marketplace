@@ -160,7 +160,7 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId }: { threadId: st
           role="region"
           aria-label="Waiting for you items"
           tabIndex={0}
-          className="max-h-72 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring min-[1100px]:max-h-[26rem]"
+          className="relative max-h-72 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring min-[1100px]:max-h-[26rem]"
         >
           <ul>
             {rows.map((row) => (

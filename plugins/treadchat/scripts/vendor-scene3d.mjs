@@ -22,7 +22,8 @@ const output = await build({
     write: false,
     minify: true,
     target: "es2022",
-    lib: { entry: resolve(root, INPUTS[0]), formats: ["es"], fileName: "scene3d" },
+    // Not `lib` mode: that keeps whitespace in the output. One entry, its exports kept, one chunk.
+    rollupOptions: { input: resolve(root, INPUTS[0]), preserveEntrySignatures: "strict", output: { format: "es", codeSplitting: false } },
   },
 });
 const chunks = (Array.isArray(output) ? output : [output]).flatMap((result) => result.output).filter((item) => item.type === "chunk");

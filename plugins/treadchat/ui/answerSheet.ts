@@ -452,7 +452,7 @@ export class AnswerSheet {
     this.sent.set(block, next);
     if (this.storageKey !== null) {
       writeItem(`${block}:answers`, next);
-      trackKey("answers", `${block}:answers`, ANSWERS_KEPT, (key) => key.endsWith(":answers"));
+      trackKey("answers", `${block}:answers`, ANSWERS_KEPT, isAnswersKey);
     }
   }
 
@@ -506,15 +506,19 @@ export class AnswerSheet {
   /** Writes the sheet to storage: at once, or (`deferred`) within `PERSIST_MS`, with every change in between in the one write. */
   private persist(deferred = false): void {
     if (this.storageKey === null) return;
-    if (!deferred) return this.flush();
+    if (!deferred) return this.write();
     flushOnLeaving();
     this.dirty = true;
     DIRTY.add(this);
     this.timer ??= window.setTimeout(() => this.flush(), PERSIST_MS);
   }
 
-  /** Writes what a deferred write still holds. */
+  /** Writes what a deferred write still holds; nothing, when none does. */
   flush(): void {
+    if (this.dirty) this.write();
+  }
+
+  private write(): void {
     window.clearTimeout(this.timer);
     this.timer = undefined;
     this.dirty = false;
@@ -529,6 +533,11 @@ export class AnswerSheet {
   idle(): boolean {
     return this.listeners.size === 0 && this.settledListeners.size === 0 && this.attached.length === 0;
   }
+}
+
+/** The keys under which a block's sent answers are kept (`<block>:answers`), among everything else in storage. */
+export function isAnswersKey(key: string): boolean {
+  return key.endsWith(":answers") && (key.startsWith("bb.genui.state:") || key.startsWith("zone:"));
 }
 
 /** A burst of the owner's typing writes the sheet once per this long. */
