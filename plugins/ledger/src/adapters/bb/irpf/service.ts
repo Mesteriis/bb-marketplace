@@ -231,7 +231,10 @@ export function createIrpf(deps: IrpfDeps) {
     const titles = views[1].titles;
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     const titleOf = (account: string | null) => account ? titles.get(account) ?? account : "Счёт поставщика";
-    return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
+    // RIRPF 110.1.a: an open quarter's 130 counts the filed quarters' costs as they are now; a closed year keeps its own.
+    const filed130 = new Set(filedPeriods.all("130").filter(row => !frozenOf(row.year)).map(row => `${row.year}:${row.quarter}`));
+    const filed = (date: string) => filed130.has(`${Number(date.slice(0, 4))}:${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1}`);
+    return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews, filed),
       annualDeductions: taxDeductions(liveViews, assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
       advanceRates: rates, incomeRecognition: await recognitionOf(cash), books: await booksOf(cash.today),
       // Model 130 casillas 06 and 13 as the owner entered them.

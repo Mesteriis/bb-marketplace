@@ -205,15 +205,19 @@ export function bookDocumentOf(row: Pick<DeductionRow, "id" | "expense" | "accou
 }
 
 export function taxDeductions(views: readonly DeductionsView[], assets: readonly FixedAsset[], accountTitle: (account: string | null) => string,
-  activityFrom: string | null = null, rules: readonly LowValueRule[] = lawRules, liveViews: readonly DeductionsView[] = []): TaxDeductions {
+  activityFrom: string | null = null, rules: readonly LowValueRule[] = lawRules, liveViews: readonly DeductionsView[] = [],
+  /** A day of a filed 130 quarter of an open year: the cumulative 130 of a later quarter counts its live rows. */
+  filed?: (date: string) => boolean): TaxDeductions {
+  const rowsOf = (list: readonly DeductionsView[]) => list.flatMap(view => view.rows.filter(row => row.irpfMinor !== null && row.assetId === null).map(row => ({
+    date: row.date, minor: row.irpfMinor!, account: row.account ?? "", accountTitle: accountTitle(row.account), id: row.expense ? row.expense.expenseId : row.id,
+    description: row.title, reason: row.reason,
+  })));
   return {
+    ...filed && liveViews.length ? { whole: { rows: rowsOf(liveViews), frozen: filed } } : {},
     live: liveViews.flatMap(view => view.rows.filter(row => row.irpfMinor !== null && row.assetId === null).map(row => ({
       document: bookDocumentOf(row), date: row.date, minor: row.irpfMinor!, title: row.title,
       hintVatMinor: row.basis === "invoice_hint" ? row.vatDeductedMinor : null }))),
-    rows: views.flatMap(view => view.rows.filter(row => row.irpfMinor !== null && row.assetId === null).map(row => ({
-      date: row.date, minor: row.irpfMinor!, account: row.account ?? "", accountTitle: accountTitle(row.account), id: row.expense ? row.expense.expenseId : row.id,
-      description: row.title, reason: row.reason,
-    }))),
+    rows: rowsOf(views),
     issuesFor(year) {
       return views.find(view => view.year === year)?.issues.filter(issue => issue.startsWith("Конфликт версий порога")) ?? [];
     },

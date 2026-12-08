@@ -114,6 +114,9 @@ export type TaxDeductions = {
   live?: readonly { document: string; date: string; minor: string; title: string; hintVatMinor: string | null }[];
   /** What makes the year's deductions incomplete (a conflict of escaso valor versions): shown with the target. */
   issuesFor?(year: number): readonly string[];
+  /** The rows as they are now, before a filed 130 froze its quarter, and the days so frozen (an open year only): the
+   *  cumulative 130 of an open quarter counts them (RIRPF 110.1.a). Absent — the rows above for every quarter. */
+  whole?: { rows: TaxDeductions["rows"]; frozen(date: string): boolean };
 };
 
 type TargetInput = {
@@ -319,7 +322,14 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const books = reading?.covers(year) ? reading : null;
   // A closed year counts by the calculation whole; it holds the same rows apart from the books (named, check 1).
   const { held, mismatches } = reading && model ? heldCosts(reading, model, from, until) : { held: [], mismatches: [] };
-  if (model) for (const row of model.rows) if (row.date >= from && row.date <= until && (!books || books.frozen(row.date))) expenses.push({ ...row });
+  // A day whose 130 is filed: its quarter keeps the filed rows; an open quarter counts them as they are now.
+  const frozenAt = (date: string) => books ? books.frozen(date) : model?.whole?.frozen(date) ?? false;
+  const frozenRows = new Set<object>();
+  if (model) for (const row of model.rows) if (row.date >= from && row.date <= until && (!books || books.frozen(row.date))) {
+    const own = { ...row };
+    if (frozenAt(row.date)) frozenRows.add(own);
+    expenses.push(own);
+  }
   if (books) {
     for (const row of books.income) if (row.date >= from && row.date <= until) income.push({ ...row });
     // A bank fee is no deduction row of «IRPF» (the calculation took it from the receipt): a filed quarter never froze it.
@@ -368,6 +378,22 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     if (reason) expenses.push({ ...source, reason });
   }
   if (books) foreignIncome = books.foreignIncome(from, until);
+  // RIRPF 110.1.a: casilla 04 of a quarter is the net «desde el primer día del año hasta el último día del trimestre» — the
+  // costs of the filed quarters as they are now (a purchase entered after a filing too); the filed quarters keep their sums
+  // and rows, the payments made are deducted as made (review of small slice 7, finding 2).
+  const thawed: typeof expenses = [];
+  if (books) {
+    const wholeById = new Map((model?.whole?.rows ?? model?.rows ?? []).map(row => [row.id, row]));
+    for (const row of books.expenses) {
+      if (row.date < from || row.date > until || row.reason === "bank_fee" || !books.frozen(row.date)) continue;
+      const { unconfirmed, ...own } = row;
+      const calculated = unconfirmed ? wholeById.get(row.id.replace(/^purchase:/u, "")) : undefined;
+      thawed.push(calculated ? { ...calculated } : own);
+    }
+  } else if (model?.whole) {
+    for (const row of model.whole.rows) if (row.date >= from && row.date <= until && model.whole.frozen(row.date)) thawed.push({ ...row });
+  }
+  const yearCosts = frozenRows.size || thawed.length ? [...expenses.filter(row => !frozenRows.has(row)), ...thawed] : expenses;
   const accrualNotes = criterion === "accrual" ? (input.incomeRecognition?.notes ?? []).filter(row => row.year === year).map(row => row.text) : [];
   if (criterion === "accrual" && input.incomeRecognition) {
     // Devengo: the invoices of the year by their date; a payment of an invoice is not income a second time.
@@ -381,8 +407,8 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   // Depreciation of the year to a day (the activity's days only): the model gives it; the old way has none.
   const depreciation = (date: string) => books ? (date >= from ? books.depreciationThrough(date) : 0n)
     : model && date >= from ? model.depreciationThrough(date).minor : 0n;
-  const netThrough = (date: string) => total(income.filter(row => row.date <= date)) - total(expenses.filter(row => row.date <= date))
-    - depreciation(date);
+  const netThrough = (date: string, costs: readonly { date: string; minor: string }[] = expenses) => total(income.filter(row => row.date <= date))
+    - total(costs.filter(row => row.date <= date)) - depreciation(date);
 
   // A filed 130 outranks the estimate: the quarter's advance is what its payments carry (a negative or zero result has
   // none). Later quarters take the filed sums as the earlier advances.
@@ -444,7 +470,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     const result = forecastTax({
       rule: "irpf-direct", basis: scenario, territory: "common", date: on, method: regime.method, activity: regime.activity,
       ...ownerRate ? { ownerRatePercent: ownerRate } : {},
-      withholdingShareBps: 0, netBeforeAllowanceMinor: netThrough(on).toString(), withholdingYtdMinor: "0",
+      withholdingShareBps: 0, netBeforeAllowanceMinor: netThrough(on, frozenAt(period.through) ? expenses : yearCosts).toString(), withholdingYtdMinor: "0",
       ...regime.method === "simplified" ? { excludeSimplifiedAllowance: false } : {},
       priorAdvanceBeforeReductionMinor: "0", previousNetIncomeMinor: previousAboveReduction,
     });
