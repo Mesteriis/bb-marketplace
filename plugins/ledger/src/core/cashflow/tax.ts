@@ -324,7 +324,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const { held, mismatches } = reading && model ? heldCosts(reading, model, from, until) : { held: [], mismatches: [] };
   // A day whose 130 is filed: its quarter keeps the filed rows; an open quarter counts them as they are now.
   const frozenAt = (date: string) => books ? books.frozen(date) : model?.whole?.frozen(date) ?? false;
-  const frozenRows = new Set<object>();
+  const frozenRows = new Set<{ date: string; minor: string }>();
   if (model) for (const row of model.rows) if (row.date >= from && row.date <= until && (!books || books.frozen(row.date))) {
     const own = { ...row };
     if (frozenAt(row.date)) frozenRows.add(own);
@@ -605,6 +605,15 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const next = quarters.find(row => row.state === "due") ?? quarters.find(row => row.state === "accruing")
     ?? quarters.find(row => row.state === "upcoming");
   const nextFull = next && quarterOf(year, next.quarter);
+  // What the open quarter counts beyond the filed composition, per filed quarter (said beside the list of sources).
+  const quarterOfDate = (date: string) => Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1;
+  const shifted = new Map<number, bigint>();
+  if (!frozenAt(quarterOf(year, currentQuarter).through)) {
+    for (const row of thawed) shifted.set(quarterOfDate(row.date), (shifted.get(quarterOfDate(row.date)) ?? 0n) + BigInt(row.minor));
+    for (const row of frozenRows) shifted.set(quarterOfDate(row.date), (shifted.get(quarterOfDate(row.date)) ?? 0n) - BigInt(row.minor));
+  }
+  const afterFiling = [...shifted].filter(([quarter, minor]) => minor !== 0n && quarter < currentQuarter).sort(([a], [b]) => a - b)
+    .map(([quarter, minor]) => ({ quarter, minor: minor.toString() }));
   return { held, mismatches, target: {
     review: "needs_review", year, status, source: books ? "books" as const : "calculation" as const,
     sourceReason: books ? null : criterion === "accrual" ? "accrual" as const : reading ? "closed" as const : "outside" as const,
@@ -618,6 +627,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     quarter: next && nextFull ? { form: "130", quarter: next.quarter, year, from: next.from, through: next.through, dueOn: next.dueOn,
       certainty: nextFull.certainty } : null,
     quarters, carryover: [], assumptions: assumptionsFor(regime, year, Boolean(model), input.advanceRates?.get(year) ?? null), notes,
+    ...afterFiling.length ? { afterFiling } : {},
     sources: { income: latest(income), expenses: latest(expenses), payments: latest(payments) },
   } };
 }

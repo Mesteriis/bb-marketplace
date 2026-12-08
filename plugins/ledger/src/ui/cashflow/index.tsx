@@ -8,7 +8,7 @@ import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import { RowList } from "../kit/row-list.tsx";
-import { balanceStatus, coverage, figure, overdueText, quarterRows, quarterText, setAsideText, sourceDay, targetActions, taxMetrics } from "./model.ts";
+import { afterFilingText, balanceStatus, coverage, figure, overdueText, quarterRows, quarterText, setAsideText, sourceDay, targetActions, taxMetrics } from "./model.ts";
 import "./cashflow.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -104,6 +104,7 @@ function TaxGoal({ view, navigate }: { view: CashflowView; navigate: CashflowPro
     {target.otherPaidMinor !== "0" && <p className="ledger-overview-muted">
       Другие налоговые платежи, не отнесены к 130: {amount(target.otherPaidMinor, "EUR")}
     </p>}
+    {afterFilingText(target).map(line => <p key={line} className="ledger-overview-muted" data-after-filing>{line}</p>)}
     {target.notes.map(note => <Notice key={note} tone="warning">{note}</Notice>)}
     <Disclosure label="Кварталы модели 130">
       <RowList label="Кварталы модели 130" items={quarterRows(target.year, target.quarters).map(row => ({

@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultSettings } from "../../src/core/irpf/settings.ts";
+import { afterFilingText } from "../../src/ui/cashflow/model.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 
 async function stand(t: Parameters<typeof settlementStand>[0], more: { id: string; date: string; amount: string }[] = []) {
@@ -49,6 +50,18 @@ test("покупка III, внесённая после подачи 130 III: о
   assert.deepEqual(await quarters(s), [[3, "121600", "121600"], [4, null, "8000"]]);
   assert.deepEqual((await s.call("irpf.deductions", { year: 2026 })).afterFiling.map((row: any) => [row.quarter, row.differenceMinor]), [[3, "20000"]]);
   assert.deepEqual([(await s.call("irpf.annual", { year: 2026 })).expensesMinor], ["20000"]);
+  // The target says it once, beside its list of the filed composition (review of small slice 7, the owner's request).
+  const target = (await s.call("cashflow.view")).taxTarget;
+  assert.deepEqual([target.afterFiling, afterFilingText(target)], [[{ quarter: 3, minor: "20000" }],
+    ["Оценка учитывает расходы, внесённые после подачи 130 за III квартал: 200,00\u00a0€"]]);
+});
+
+test("без поздних расходов в поданном квартале подписи нет", async t => {
+  const { s } = await stand(t);
+  await s.travel("2026-10-15");
+  await fileThird(s);
+  const target = (await s.call("cashflow.view")).taxTarget;
+  assert.deepEqual([target.afterFiling ?? null, afterFilingText(target)], [null, []]);
 });
 
 test("доход III, полученный и привязанный после подачи 130 III: уже входит в накопительную IV (как было) — +18,00", async t => {

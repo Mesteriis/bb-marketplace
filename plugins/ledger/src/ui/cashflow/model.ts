@@ -82,3 +82,10 @@ export function quarterRows(year: number, quarters: readonly TaxTarget["quarters
       detail: `${stateText[row.state]}${filed}`, value: row.state === "before_start" || row.accruedMinor === null ? "—" : amount(row.accruedMinor, "EUR") };
   });
 }
+
+const romans = ["I", "II", "III", "IV"] as const;
+/** One quiet line per filed quarter whose costs changed after its filing: the open quarter's estimate counts them. */
+export function afterFilingText(target: Pick<TaxTarget, "afterFiling">) {
+  return (target.afterFiling ?? []).map(row =>
+    `Оценка учитывает расходы, внесённые после подачи 130 за ${romans[row.quarter - 1]} квартал: ${amount(row.minor, "EUR")}`);
+}

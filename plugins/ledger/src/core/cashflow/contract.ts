@@ -112,6 +112,9 @@ export const taxTarget = z.strictObject({
     /** «Требует сверки» rather than a debt said for sure. */
     review: z.literal(true).optional() }).array(),
   assumptions: z.string().array(), notes: z.string().array(),
+  /** Costs of a filed 130 quarter entered, changed or removed after its filing (live minus filed): the estimate of a later
+   *  open quarter counts them (RIRPF 110.1.a), the list of sources keeps the filed composition. Absent — none. */
+  afterFiling: z.strictObject({ quarter: z.int().min(1).max(4), minor: signedMinor }).array().optional(),
   sources: z.strictObject({
     // A correction counted by devengo is a negative row of income (small slice 6).
     income: sourceList(sourceRow.extend({ minor: signedMinor })),
