@@ -235,8 +235,11 @@ export function yearTaxTarget(input: TargetInput): TaxTarget {
 export type HeldRow = { reason: "filed130"; year: number; quarter: number; deltaMinor: string } | { reason: "unconfirmed"; deltaMinor: string };
 
 export function yearTotals(input: TargetInput, year: number) {
-  const { target, held, mismatches } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
-  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor, held, mismatches };
+  const { target, held, mismatches, income } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
+  // `income` — every income row of the year (by devengo an invoice's, `id` its sale): the books' reconciliation names a
+  // document by it (K2b, stage 3).
+  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor, held, mismatches,
+    income: income.map(row => ({ id: row.id, date: row.date, minor: row.minor, description: row.description })) };
 }
 
 /** A book line of a filed 130 quarter or of an unconfirmed purchase that differs from the calculation's live row of its
@@ -300,7 +303,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   return countYear(input, year).target;
 }
 
-function countYear(input: TargetInput, year: number): { target: TaxTarget; held: HeldRow[]; mismatches: CostMismatch[] } {
+function countYear(input: TargetInput, year: number): { target: TaxTarget; held: HeldRow[]; mismatches: CostMismatch[];
+  income: readonly { id: string; date: string; minor: string; description: string }[] } {
   const { today, regime } = input;
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -318,7 +322,8 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const criterion = input.incomeRecognition?.criteria.get(year) ?? null;
   // K2b: by cash, an open year reads the record books — the derivation that posts them; costs of a quarter whose 130 is
   // filed stay as filed (the model's frozen rows).
-  const reading = input.books && criterion !== "accrual" ? input.books : null;
+  // K2b, stage 3: by devengo too — the books hold the sale's income on its day of devengo.
+  const reading = input.books ?? null;
   const books = reading?.covers(year) ? reading : null;
   // A closed year counts by the calculation whole; it holds the same rows apart from the books (named, check 1).
   const { held, mismatches } = reading && model ? heldCosts(reading, model, from, until) : { held: [], mismatches: [] };
@@ -395,7 +400,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   const yearCosts = frozenRows.size || thawed.length ? [...expenses.filter(row => !frozenRows.has(row)), ...thawed] : expenses;
   const accrualNotes = criterion === "accrual" ? (input.incomeRecognition?.notes ?? []).filter(row => row.year === year).map(row => row.text) : [];
-  if (criterion === "accrual" && input.incomeRecognition) {
+  if (criterion === "accrual" && input.incomeRecognition && !books) {
     // Devengo: the invoices of the year by their date; a payment of an invoice is not income a second time.
     income.length = 0;
     for (const row of input.incomeRecognition.accrual) {
@@ -587,6 +592,8 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
   notes.push(...accrualNotes);
+  // Art. 7.4 RIRPF: an invoice the change of criterion leaves uncounted or counts twice — said, not changed (K2b, stage 3).
+  if (reading) notes.push(...reading.criterionNotes(year));
   if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));
   notes.push(criterion === "accrual"
     ? `Критерий ${year}: начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта, расходы по дате счёта.`
@@ -614,7 +621,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   const afterFiling = [...shifted].filter(([quarter, minor]) => minor !== 0n && quarter < currentQuarter).sort(([a], [b]) => a - b)
     .map(([quarter, minor]) => ({ quarter, minor: minor.toString() }));
-  return { held, mismatches, target: {
+  return { held, mismatches, income, target: {
     review: "needs_review", year, status, source: books ? "books" as const : "calculation" as const,
     sourceReason: books ? null : criterion === "accrual" ? "accrual" as const : reading ? "closed" as const : "outside" as const,
     regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },

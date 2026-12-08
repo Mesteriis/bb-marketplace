@@ -2,9 +2,9 @@
 // books already agree with the calculations (they count the documents) and the guard says what waits; «Провести», the tabs
 // and the period, the running quarter's depreciation as an estimate, the way to a document's section, one book in the
 // columns of the AEAT format with what it lacks; a correction after the payment — the client's advance, income of the
-// receipt's day in the books as in the calculation (K2b), the two agree; then the same screen at 390 px. Review 3: the
-// year switched to devengo — IRPF not reconciled (its own state with the reason, never «Сходятся»), the issued book's
-// income not summed, the same note — at 1280 and 390 px.
+// receipt's day in the books as in the calculation (K2b), the two agree; then the same screen at 390 px. K2b, stage 3: the
+// year switched to devengo — reconciled again («Сходятся»), the issued book's IRPF income summed by the day of devengo —
+// at 1280 and 390 px.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -126,26 +126,26 @@ try {
   assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px`);
   await page.screenshot({ path: resolve(shots, "books-mobile.png"), fullPage: true });
 
-  // Devengo (review 3 of K2a, 1–2): the year's IRPF is not reconciled — «IRPF не сверяется» with the reason, not «Сходятся»;
-  // the issued book shows no IRPF income, the same note instead.
+  // Devengo (K2b, stage 3): the year's IRPF is reconciled again — the books date the sale's income by devengo as the
+  // calculation does: «Сходятся»; the issued book sums the IRPF income of the year by its day of devengo, no note.
   await stand.call("irpf.saveSettings", { ...defaultSettings(year), incomeCriterion: "accrual" });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.evaluate(() => document.getElementById("root")?.remove());
   await page.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div id="root"></div>'));
   await mount();
-  await metrics.getByText("IRPF не сверяется", { exact: true }).waitFor();
-  await metrics.getByText(`начисление: ${year}`, { exact: true }).waitFor();
-  assert.equal(await metrics.getByText("Сходятся", { exact: true }).count(), 0);
-  const note = "Сверка при начислении пока не выполняется: книга относит доход к дате операции, а расчёт — к периоду IVA, куда документ поставило размещение (исправление в следующем году, поздний импорт). Отличить дефект книги от такого сдвига по суммам года нельзя, поэтому IRPF этого года не сравнивается; 303 и 349 сверяются как обычно.";
-  await page.getByRole("region", { name: "Сверка при начислении пока не выполняется" }).or(page.getByLabel("Сверка при начислении пока не выполняется")).first().waitFor();
-  await page.getByText(`Годы по начислению: ${year}.`, { exact: true }).waitFor();
+  await metrics.getByText("Сходятся", { exact: true }).waitFor();
+  assert.equal(await metrics.getByText("IRPF не сверяется", { exact: true }).count(), 0);
+  assert.equal(await page.getByText(/Сверка при начислении пока не выполняется/u).count(), 0);
   await page.getByRole("tab", { name: "Счета выставленные и доходы", exact: true }).click();
   const issuedTotals = page.getByRole("table", { name: `Итоги: Счета выставленные и доходы, ${year}` });
+  // Before «Провести» the screen holds the entries posted by cash (the collection and the advance: 6 409,52); posted again,
+  // by devengo — the sale and its correction: 6 400,00 − 45,32 = 6 354,68, the advance no income (art. 11.1 LIS).
+  assert.equal((await texts(issuedTotals)).find(row => row[0] === `${year} год`)[3], "6 409,52 €");
+  await page.getByRole("button", { name: /^Провести: записей \d+$/u }).click();
+  await page.getByText(/^Проведено записей: \d+\./u).waitFor();
   const yearRow = (await texts(issuedTotals)).find(row => row[0] === `${year} год`);
-  assert.equal(yearRow[3], "—", `доход IRPF при начислении: ${yearRow}`);
-  // The reconciliation's note once; under the totals — what «—» means, without repeating it.
-  assert.equal(await page.getByText(note, { exact: true }).count(), 1);
-  await page.getByText("Доход IRPF при начислении не показан: итоги книги идут по периоду IVA, а доход при начислении относится к дате операции — сумма по периоду ввела бы в заблуждение. Почему IRPF не сверяется — в блоке сверки выше.", { exact: true }).waitFor();
+  assert.equal(yearRow[3], "6 354,68 €", `доход IRPF при начислении: ${yearRow}`);
+  assert.equal(await page.getByText(/Доход IRPF при начислении не показан/u).count(), 0);
   await page.screenshot({ path: resolve(shots, "books-accrual-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await issuedTotals.waitFor();

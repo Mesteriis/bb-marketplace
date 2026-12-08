@@ -1,6 +1,7 @@
 // «IRPF» over the plugin's stores: the deductions of a year from the purchases «Налоги Испании» reads, the fixed assets,
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
+import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
 import { clientExcess } from "../settlements/receivables.ts";
 import { retentionLineNote } from "../settlements/unaccounted.ts";
@@ -218,7 +219,7 @@ export function createIrpf(deps: IrpfDeps) {
     const sources = readBookSources(db, store, await deps.spainTax.bookContext(), today);
     const { lines, running } = buildBooks(sources);
     const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
-    return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears,
+    return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears, criterionNotes: criterionChangeNotes(sources),
       filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) });
   }
 
@@ -392,8 +393,10 @@ export function createIrpf(deps: IrpfDeps) {
       ? [`По действующему правилу было бы ${euro(today_.resultMinor)} (совместная база с убытком деятельности, ст. 48 и 84.5 LIRPF): год закрыт прежней версией Ledger и не пересчитывается — ждёт бухгалтера.`] : [];
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
     // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
-    const criterion = own ? target.notes.filter(note => note.startsWith("Критерий") || note.startsWith("Исправление счёта")
-      || note.startsWith("Доход деятельности за")) : [];
+    const criterion = [...own ? target.notes.filter(note => note.startsWith("Критерий") || note.startsWith("Исправление счёта")
+      || note.startsWith("Доход деятельности за")) : [],
+      // Art. 7.4 RIRPF: said with model 100 of each of the two years, whether the target counts this year or not.
+      ...extras.books?.criterionNotes(year) ?? []];
     // The client's unallocated money that came in within the year, at its end or today (small slice 6): it is in this year's
     // income — said with model 100 of this year, also after the year is over.
     const overpaid = excessIncomeNotes(clientExcess(db, today, `${year}-01-01`), cash.today < yearEnd ? todayLabel : yearEndLabel(year),
