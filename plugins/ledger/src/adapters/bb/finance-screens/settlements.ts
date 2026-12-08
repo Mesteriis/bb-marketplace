@@ -101,7 +101,8 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
         ...coveredMinor ? { coveredMinor } : {}, allocations }, schemas["settlements.previewPayment"].output);
       // A receipt in EUR against another currency: the fee entered is the bank's, kept for the link as the owner typed it.
       return { allocations: preview.allocations, advanceMinor: preview.advanceMinor, token: preview.token, feeMinor: preview.bank?.feeMinor ?? preview.feeMinor,
-        ...preview.bank ? { coveredMinor, bank: preview.bank, rate: preview.rate } : {} };
+        // What the owner should know before confirming (a receipt dated before an invoice it pays: a prepayment).
+        warnings: preview.warnings, ...preview.bank ? { coveredMinor, bank: preview.bank, rate: preview.rate } : {} };
     },
     async onApplyPayment(receipt, preview, allocations) {
       await rpc("settlements.applyPayment", { requestId: uuid(), operation: { account: receipt.account, id: receipt.id }, ...scope,

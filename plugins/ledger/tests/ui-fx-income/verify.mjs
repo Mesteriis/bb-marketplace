@@ -20,8 +20,10 @@ const bundle = await build({
 });
 const cleanup = [];
 const t = { mock: { timers: { enable() {} } }, after: fn => cleanup.push(fn) };
-const stand = await fxStand(t, [{ id: "r1", date: "2026-11-20", amount: "3300.00" }]);
+const stand = await fxStand(t, [{ id: "r1", date: "2026-11-20", amount: "3300.00" }], "2026-11-25T10:00:00Z");
 await stand.issue("2026-11-03", [{ description: "Backend development, October 2026", minor: "360000" }], "2026-10");
+// Issued after the receipt: its share is a prepayment, and the preview says so.
+await stand.issue("2026-11-24", [{ description: "Support, November 2026", minor: "50000" }]);
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const errors = [];
 try {
@@ -42,15 +44,19 @@ try {
   const form = page.getByRole("form", { name: "Привязка поступления к счетам" });
   await form.getByLabel("Покрыто в USD", { exact: true }).fill("3 600,00");
   await form.getByLabel("Комиссия банка, EUR", { exact: true }).fill("15,24");
-  await form.getByLabel(/^Счёт № DEV\/2026\/1 от 03\.11\.2026 · остаток 3\s600,00\s\$/u).fill("3600");
+  await form.getByLabel(/^Счёт № DEV\/2026\/1 от 03\.11\.2026 · остаток 3\s600,00\s\$/u).fill("3100");
+  await form.getByLabel(/^Счёт № DEV\/2026\/2 от 24\.11\.2026 · остаток 500,00\s\$/u).fill("500");
   await button("Показать распределение").click();
   const preview = page.getByRole("status", { name: "Предпросмотр распределения" });
-  await preview.getByText(/^Счёт № DEV\/2026\/1: 3\s600,00\s\$, останется 0,00\s\$$/u).waitFor();
+  await preview.getByText(/^Счёт № DEV\/2026\/1: 3\s100,00\s\$, останется 500,00\s\$$/u).waitFor();
+  await preview.getByText(/^Счёт № DEV\/2026\/2: 500,00\s\$, останется 0,00\s\$$/u).waitFor();
+  await preview.getByRole("note").getByText("Поступление 20.11.2026 раньше счёта DEV/2026/2 от 24.11.2026: это предоплата — квитанция будет датирована днём поступления.",
+    { exact: true }).waitFor();
   await preview.getByText(/^Банк зачислил 3\s300,00\s€, комиссия 15,24\s€ · курс банка 0,9209 EUR за 1 USD$/u).waitFor();
   await page.screenshot({ path: resolve(shots, "fx-income-desktop.png"), fullPage: true });
   await button("Связать поступление").click();
   await page.getByText("Поступление связано со счетами.", { exact: true }).waitFor();
-  assert.deepEqual(await stand.call("settlements.openInvoices", stand.scope), []);
+  assert.deepEqual((await stand.call("settlements.openInvoices", stand.scope)).map(row => row.restMinor), ["50000"]);
 
   // Narrow pane: the form with the covered amount fits.
   await page.setViewportSize({ width: 390, height: 844 });
