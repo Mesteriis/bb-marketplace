@@ -24,11 +24,11 @@ bb plugin install 'git:github.com/gpambrozio/bb-plugins@>=0.3.0' --plugin skills
 
 ## Use
 
-- **The Skills button** in a thread's composer shows how many entries the thread has. Press it to
+- **Skills in the + menu** of a thread's composer. Choose it to
   list them above the message box, in the same pop-up bb uses for its `/` menu (a sheet in a narrow
   window): search, pick one to read it, and press **Add to chat**. **Open in panel** opens the full tab —
   on the skill you were reading, if one was open.
-- **In the new-thread message box** the same button lists what a thread started from it would get: the
+- **In the new-thread message box** the same item lists what a thread started from it would get: the
   skills of the project, agent and machine picked there, following each change of pick. There is no
   thread panel yet, so it has no **Open in panel**.
 - **A keyboard shortcut**: *Skills: browse this thread's skills* opens and closes the same list from

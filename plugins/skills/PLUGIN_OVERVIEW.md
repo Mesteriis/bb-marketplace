@@ -10,9 +10,9 @@ conversation.
 - Each skill's `SKILL.md`, rendered, with its path on disk and a button to copy it.
 - **Add to chat**: puts the skill at the start of the thread's message box as the same pill bb's own
   `/` menu inserts, with the cursor after it for any arguments. Nothing is sent until you send it.
-- A **Skills** button in the composer with a live count, opening the same list in bb's own pop-up
+- A **Skills** item in the composer's **+** menu, opening the same list in bb's own pop-up
   above the message box (a sheet on a narrow window), and a command palette entry for the tab.
-- The same button in the new-thread message box, listing the skills of the project, agent and machine
+- The same item in the new-thread message box, listing the skills of the project, agent and machine
   picked there, and following each change of pick.
 - A command to open that list from the keyboard, in whichever message box has the cursor. Give it a
   key in bb's keyboard settings.

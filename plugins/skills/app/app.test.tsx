@@ -111,10 +111,12 @@ describe("registrations", () => {
       expect.objectContaining({
         id: "skills",
         scopes: ["thread", "new-thread"],
-        actions: [expect.objectContaining({ id: "skills" })],
+        plusMenu: [expect.objectContaining({ id: "skills", label: "Skills", icon: SKILLS_ICON })],
         experimental_popups: [expect.objectContaining({ id: "skills", label: "Skills" })],
       }),
     ]);
+    // The owner moved Skills out of the composer's action row (2026-12-08): it opens from the + menu.
+    expect(app.composerCustomizations[0]).not.toHaveProperty("actions");
     // The harness captures slots but not commands; the setup runs again
     // against a builder that keeps only those.
     const commands: PluginCommandRegistration[] = [];

@@ -1,14 +1,14 @@
 // skills — the app entry.
 //
-// A Skills tab in each thread's side panel, a Skills button with a live count
-// in the thread composer and the new-thread composer that opens the same
+// A Skills tab in each thread's side panel, a Skills item in the + menu of the
+// thread composer and the new-thread composer that opens the same
 // browser in bb's composer popup, a
 // composer command (bindable to a key) that opens that popup, and a
 // command-palette entry that opens the tab. See AGENTS.md.
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
 
-import { SkillsComposerButton } from "./app/composer-button";
 import { SKILLS_POPUP_ID, SkillsPopup, toggleSkillsPopup } from "./app/composer-popup";
+import { SKILLS_ICON } from "./app/icons";
 import { PANEL_ACTION_ID, registerSkillsTab } from "./app/panel";
 
 export default definePluginApp((app) => {
@@ -17,7 +17,8 @@ export default definePluginApp((app) => {
   app.composer.customize({
     id: "skills",
     scopes: ["thread", "new-thread"],
-    actions: [{ id: "skills", component: SkillsComposerButton }],
+    // Not in the action row (the owner's decision of 2026-12-08): it opens from the + menu.
+    plusMenu: [{ id: "skills", label: "Skills", icon: SKILLS_ICON, run: ({ composer }) => toggleSkillsPopup(composer) }],
     experimental_popups: [{ id: SKILLS_POPUP_ID, label: "Skills", component: SkillsPopup }],
   });
 
