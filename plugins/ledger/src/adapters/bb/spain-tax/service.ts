@@ -23,6 +23,9 @@ import { irpfOutsideVatReason } from "../../../core/irpf/scope.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { readInvoiceCatalog } from "../invoices/catalog.ts";
+import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
+import { readSaleRates, saveSaleRate } from "./sale-rates.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
 import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
@@ -630,7 +633,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const ctx = cash ? fresh(cash.today) ?? remember(cash.today, context(cash)) : await current();
       // `natural` — every sale once, at its own date (and a correction with the date of the invoice it corrects): IRPF by devengo.
       return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, sales: ctx.sales,
-        natural: ctx.natural as readonly { sale: { id: string; number: string; date: string; currency: string; minor: string; client: { name: string } | null }; origin?: { date: string } }[],
+        natural: ctx.natural as readonly { sale: VatSale; origin?: { date: string } }[],
         activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
     },
     async quarter(year: number, quarter: number) {
@@ -831,6 +834,20 @@ export function createSpainTax(deps: SpainTaxDeps) {
         const changed = store.invoices.save(decision);
         if (changed) store.record(actor.id, "classifyInvoice", decision);
         return { decision, changed };
+      });
+    },
+    /** The owner's rates of invoices in another currency, by invoice. */
+    saleRates: () => [...readSaleRates(db)].map(([invoiceId, rate]) => ({ invoiceId, ...rate })).sort((a, b) => a.invoiceId.localeCompare(b.invoiceId)),
+    /** The owner's rate of an invoice in another currency (fx income, slice 3): the latest word kept, journalled. */
+    setSaleRate(actor: Actor, value: SaleRate) {
+      const rate = saleRate.parse(value);
+      const invoice = readInvoiceCatalog(db).invoices.find(row => row.id === rate.invoiceId);
+      if (!invoice) throw new SpainTaxError("not_found", "Счёт не найден.");
+      if (invoice.currency === "EUR") throw new SpainTaxError("invalid", "Курс нужен только счёту не в EUR.");
+      return registryTransaction(db, () => {
+        const changed = saveSaleRate(db, rate);
+        if (changed) store.record(actor.id, "setSaleRate", rate);
+        return { rate, changed };
       });
     },
     recordFiled(actor: Actor, value: FiledInput) {

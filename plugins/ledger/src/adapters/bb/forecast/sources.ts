@@ -7,6 +7,10 @@ import { payslipParser } from "../payroll/payslips.ts";
 import { labelledOpenInvoices } from "../settlements/receivables.ts";
 import { storedMoves } from "../settlements/register.ts";
 import { advanceOf } from "../../../core/settlements/balance.ts";
+import { estimateInEuro, type KnownRate } from "../../../core/forecast/foreign.ts";
+import { bankRate } from "../../../core/settlements/payment.ts";
+import { settlementPayment } from "../../../core/settlements/contract.ts";
+import { paymentUnlinksTable, settlementPaymentsTable } from "../settlements/schema.ts";
 
 const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
@@ -49,6 +53,28 @@ export function expectedInvoices(db: ImportDatabase, today: string, currency = "
     return { date: due, minor: row.restMinor,
       label: `Счёт № ${number} ${when}${row.afterAdvance ? " (после аванса)" : row.restMinor !== row.totalMinor ? " (остаток)" : ""}, ${expected}` };
   }).sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
+}
+
+/**
+ * Ledger's last known rate of a currency: the bank's rate of the latest receipt in EUR that paid it (still linked).
+ * `null` — no such receipt yet.
+ */
+export function lastBankRate(db: ImportDatabase, currency: string): KnownRate | null {
+  if (!tableExists(db, settlementPaymentsTable)) return null;
+  const unlinked = tableExists(db, paymentUnlinksTable) ? `AND NOT EXISTS (SELECT 1 FROM ${paymentUnlinksTable} u WHERE u.payment_id=p.id)` : "";
+  let last: KnownRate | null = null;
+  for (const row of db.prepare(`SELECT p.body FROM ${settlementPaymentsTable} p WHERE json_extract(p.body, '$.bank') IS NOT NULL
+    AND json_extract(p.body, '$.currency')=? ${unlinked}`).all(currency)) {
+    const payment = settlementPayment.parse(JSON.parse(String(row.body)));
+    if (payment.bank && (!last || payment.date > last.on)) last = { rate: bankRate(payment.bank, payment.netMinor), on: payment.date };
+  }
+  return last;
+}
+
+/** Open invoices in currencies other than EUR, in EUR at the last known rate (an estimate); none without a rate. */
+export function foreignExpectedInvoices(db: ImportDatabase, today: string): ExpectedReceipt[] {
+  const currencies = [...new Set(labelledOpenInvoices(db).map(row => row.currency).filter(currency => currency !== "EUR"))].sort();
+  return currencies.flatMap(currency => estimateInEuro(expectedInvoices(db, today, currency), currency, lastBankRate(db, currency)));
 }
 
 /** The parsed payslips: «к выплате» by month (the larger of two files of one month). */

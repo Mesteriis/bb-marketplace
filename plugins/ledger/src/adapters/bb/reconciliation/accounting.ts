@@ -17,8 +17,15 @@ export function accountingContext(db: ImportDatabase, registry: ReturnType<typeo
     return registry.settlementForContract(actor, scope);
   }
 
+  /** The one contract the account settles, or null; an account the autónomo's several contracts share has none (onAccount). */
   function byAccount(accountId: string) {
-    return registry.settlementByAccount(actor, { accountId });
+    const bound = onAccount(accountId);
+    return bound.length === 1 ? bound[0] : null;
+  }
+
+  /** Every contract the account settles: several only for the autónomo's (slice 2b of fx income). */
+  function onAccount(accountId: string) {
+    return registry.settlementsByAccount(actor, { accountId });
   }
 
   /** An account the owner added (not one carried over from settlement keys). */
@@ -29,13 +36,13 @@ export function accountingContext(db: ImportDatabase, registry: ReturnType<typeo
 
   // Released accounts with history must never enter the legacy pool, nor accounts the owner added.
   function legacy(accountId: string) {
-    return !byAccount(accountId) && !ownerAdded(accountId) && !db.prepare(`SELECT 1 FROM ledger_registry_journal
+    return !onAccount(accountId).length && !ownerAdded(accountId) && !db.prepare(`SELECT 1 FROM ledger_registry_journal
       WHERE kind='settlement' AND json_extract(after_body, '$.accountId')=? LIMIT 1`).get(accountId);
   }
 
   /** An owner-added account that settles no contract: a client may pay into it, e.g. a personal account. */
   function ownAccount(accountId: string) {
-    return ownerAdded(accountId) && !byAccount(accountId);
+    return ownerAdded(accountId) && !onAccount(accountId).length;
   }
 
   function invoiceArchive(scope: AccountingSelection) {
@@ -58,8 +65,16 @@ export function accountingContext(db: ImportDatabase, registry: ReturnType<typeo
       .map(row => registryRecord.parse(JSON.parse(String(row.body))))
       .filter(row => row.kind === "settlement");
     if (configured.length) {
-      // Archive periods are taxpayer-wide. Only a sole autonomous settlement can own them.
+      // Archive periods are taxpayer-wide. Only a sole autonomous settlement can own them — or several on one account
+      // (slice 2b of fx income; any number, any currency — review 1, finding 3): the account is the taxpayer's, and one of
+      // its contracts speaks for it — the first in EUR by contract, otherwise the first by contract. Only the account counts.
       const eligible = configured.filter(row => row.contour === "autonomo");
+      if (eligible.length > 1 && new Set(eligible.map(row => row.accountId)).size === 1) {
+        const ordered = [...eligible].sort((a, b) => a.contractId.localeCompare(b.contractId));
+        const chosen = ordered.find(row => row.currency === "EUR") ?? ordered[0];
+        const speaker = current(chosen);
+        return speaker && (clientId === undefined || eligible.some(row => row.clientId === clientId)) ? speaker : undefined;
+      }
       const only = eligible[0] && current(eligible[0]);
       return eligible.length === 1 && only?.currency === "EUR" &&
         (clientId === undefined || clientId === only.clientId) ? only : undefined;
@@ -72,7 +87,7 @@ export function accountingContext(db: ImportDatabase, registry: ReturnType<typeo
     return clients.length === 1 && clients[0]?.id === clientId ? null : undefined;
   }
 
-  return { contract, current, byAccount, legacy, ownAccount, invoiceArchive, reservedArchives, taxSelection,
+  return { contract, current, byAccount, onAccount, legacy, ownAccount, invoiceArchive, reservedArchives, taxSelection,
     rateOn: (query: Parameters<typeof registry.rateOn>[1]) => registry.rateOn(actor, query) };
 }
 

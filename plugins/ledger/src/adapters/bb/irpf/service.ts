@@ -3,7 +3,8 @@
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
-import { clientExcess } from "../settlements/receivables.ts";
+import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
+import { convertedSale, exchangeDifferences, fxIncomeNote, fxIncomeRuleOn, missingRateNotes } from "../../../core/irpf/fx-income.ts";
 import { retentionLineNote } from "../settlements/unaccounted.ts";
 import { dataVersion } from "../data-version.ts";
 import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
@@ -191,7 +192,19 @@ export function createIrpf(deps: IrpfDeps) {
   /** The years' criteria of imputation and, for devengo, the invoices to clients in EUR by the date of the operation (their base). */
   async function recognitionOf(cash: CashflowInput): Promise<IncomeRecognition> {
     const criteria = new Map(store.years.all().flatMap(row => row.incomeCriterion ? [[row.year, row.incomeCriterion] as const] : []));
-    if (![...criteria.values()].includes("accrual")) return { criteria, accrual: [] };
+    // The rule of income in another currency, said in each year that has some: its payments, and by devengo its invoices.
+    const payments = convertedPayments(db);
+    const fxNotesOf = (days: readonly string[]) => {
+      const sorted = [...days].sort();
+      return [...new Set(sorted.map(day => Number(day.slice(0, 4))))].flatMap(year => {
+        const rule = fxIncomeRuleOn(sorted.find(day => Number(day.slice(0, 4)) === year)!);
+        return rule ? [{ year, text: fxIncomeNote(rule, criteria.get(year) ?? "cash") }] : [];
+      });
+    };
+    if (![...criteria.values()].includes("accrual")) {
+      const fxNotes = fxNotesOf(payments.map(row => row.date));
+      return { criteria, accrual: [], ...fxNotes.length ? { fxNotes } : {} };
+    }
     const { sales, natural } = await deps.spainTax.purchases(cash);
     // Small slice 5, item 4: by devengo a sale is income of the year of the operation and of no other (art. 14.1.b LIRPF →
     // art. 11.1 LIS) — its own date, every document once, never the period 303 places a late one in (a December invoice
@@ -201,14 +214,22 @@ export function createIrpf(deps: IrpfDeps) {
     const accrual: IncomeRecognition["accrual"][number][] = [];
     const notes: { year: number; text: string }[] = [];
     for (const { sale, origin } of natural) {
-      if (sale.currency !== "EUR") continue;
+      // Another currency: outside the EU at the owner's rate of its day (fx income, slice 3), otherwise not counted.
+      const euro = sale.currency === "EUR" ? sale.minor : convertedSale(sale);
+      if (euro === null) continue;
       // A correction where its 303 row stands (one row: 349's apart never counts again); one a provisional 303 holds — placed
       // nowhere yet — at its own date, never lost.
       const row = origin ? placed.get(sale.id) ?? sale : sale;
-      accrual.push({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` });
+      accrual.push({ id: row.id, date: row.date, minor: sale.currency === "EUR" ? row.minor : euro, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` });
       if (origin && origin.date.slice(0, 4) !== sale.date.slice(0, 4)) notes.push({ year: Number(row.date.slice(0, 4)), text: correctionYearNote(sale, origin.date, row.date) });
     }
-    return { criteria, accrual, notes };
+    // «Курсовая разница»: above zero income, below zero a cost — as the books post it (review 1, finding 1).
+    const differences = exchangeDifferences(natural.map(row => row.sale), payments);
+    accrual.push(...differences.filter(row => !row.minor.startsWith("-")));
+    const costs = differences.filter(row => row.minor.startsWith("-")).map(row => ({ ...row, minor: row.minor.slice(1) }));
+    const fxNotes = fxNotesOf([...payments.map(row => row.date), ...natural.flatMap(row => convertedSale(row.sale) !== null ? [row.sale.date] : [])]);
+    fxNotes.push(...missingRateNotes(natural, year => criteria.get(year) === "accrual"));
+    return { criteria, accrual, notes, ...costs.length ? { costs } : {}, ...fxNotes.length ? { fxNotes } : {} };
   }
 
   /**
@@ -394,7 +415,7 @@ export function createIrpf(deps: IrpfDeps) {
     const partial = cash.today < yearEnd ? [`Данные года по ${today.split("-").reverse().join(".")}: год ещё идёт.`] : [];
     // The criterion of imputation, as the tax target says it (devengo, cobros y pagos or not set).
     const criterion = [...own ? target.notes.filter(note => note.startsWith("Критерий") || note.startsWith("Исправление счёта")
-      || note.startsWith("Доход деятельности за")) : [],
+      || note.startsWith("Доход деятельности за") || note.startsWith("Доход в валюте")) : [],
       // Art. 7.4 RIRPF: said with model 100 of each of the two years, whether the target counts this year or not.
       ...extras.books?.criterionNotes(year) ?? []];
     // The client's unallocated money that came in within the year, at its end or today (small slice 6): it is in this year's

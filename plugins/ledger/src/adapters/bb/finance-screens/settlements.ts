@@ -4,6 +4,7 @@ import { createElement as h } from "react";
 import { z } from "zod";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { settlementSchemas as schemas } from "../../../core/settlements/contract.ts";
+import { spainTaxRpcSchemas } from "../../../core/spain-tax/contract.ts";
 import { SettlementsScreen, type SettlementsData } from "../../../ui/settlements/index.tsx";
 import { bankRpcContract } from "../composition/bank-contract.ts";
 import { downloadFinanceFile, FinanceBoundary, useFinanceData } from "./resource.ts";
@@ -57,8 +58,11 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
     }
     const months = await rpc("invoices.monthsToInvoice", { contractId: contract.id }, schemas["invoices.monthsToInvoice"].output);
     const expenses = await rpc("invoices.dueExpenses", { clientId: contract.clientId, currency }, schemas["invoices.dueExpenses"].output);
+    // A contract in another currency: the owner's rates of its invoices (fx income); none asked for a contract in EUR.
+    const saleRates = currency === "EUR" ? undefined : Object.fromEntries((await rpc("spainTax.saleRates", {}, spainTaxRpcSchemas["spainTax.saleRates"].output))
+      .filter(row => invoices.some(invoice => invoice.id === row.invoiceId)).map(({ invoiceId, ...rate }) => [invoiceId, rate]));
     return { invoices, rests, moves, check, open, currency, series, documents, months, expenses,
-      balances: balances.filter(row => row.contractId === contract.id), receipts };
+      balances: balances.filter(row => row.contractId === contract.id), receipts, ...saleRates ? { saleRates } : {} };
   });
   return h(SettlementsScreen, {
     access: "allowed", clientId: contract.clientId, contractId: contract.id, data,
@@ -91,18 +95,27 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       await rpc("invoices.void", { requestId: uuid(), id: manualId(id), on, reason, confirmation }, schemas["invoices.void"].output);
       await refresh();
     },
-    async onPropose(receipt, feeMinor) {
-      return (await rpc("settlements.proposeAllocation", { operation: { account: receipt.account, id: receipt.id }, ...scope, feeMinor },
+    async onSetSaleRate(invoiceId, rate) {
+      await rpc("spainTax.setSaleRate", { invoiceId, ...rate }, spainTaxRpcSchemas["spainTax.setSaleRate"].output);
+      await refresh();
+    },
+    async onPropose(receipt, feeMinor, coveredMinor) {
+      return (await rpc("settlements.proposeAllocation", { operation: { account: receipt.account, id: receipt.id }, ...scope, feeMinor,
+        ...coveredMinor ? { coveredMinor } : {} },
         schemas["settlements.proposeAllocation"].output)).allocations;
     },
-    async onPreviewPayment(receipt, feeMinor, allocations) {
-      const preview = await rpc("settlements.previewPayment", { operation: { account: receipt.account, id: receipt.id }, ...scope, feeMinor, allocations },
-        schemas["settlements.previewPayment"].output);
-      return { allocations: preview.allocations, advanceMinor: preview.advanceMinor, token: preview.token, feeMinor: preview.feeMinor };
+    async onPreviewPayment(receipt, feeMinor, allocations, coveredMinor) {
+      const preview = await rpc("settlements.previewPayment", { operation: { account: receipt.account, id: receipt.id }, ...scope, feeMinor,
+        ...coveredMinor ? { coveredMinor } : {}, allocations }, schemas["settlements.previewPayment"].output);
+      // A receipt in EUR against another currency: the fee entered is the bank's, kept for the link as the owner typed it.
+      return { allocations: preview.allocations, advanceMinor: preview.advanceMinor, token: preview.token, feeMinor: preview.bank?.feeMinor ?? preview.feeMinor,
+        // What the owner should know before confirming (a receipt dated before an invoice it pays: a prepayment).
+        warnings: preview.warnings, ...preview.bank ? { coveredMinor, bank: preview.bank, rate: preview.rate } : {} };
     },
     async onApplyPayment(receipt, preview, allocations) {
       await rpc("settlements.applyPayment", { requestId: uuid(), operation: { account: receipt.account, id: receipt.id }, ...scope,
-        feeMinor: preview.feeMinor, allocations, confirmation: preview.token }, schemas["settlements.applyPayment"].output);
+        feeMinor: preview.feeMinor, ...preview.coveredMinor ? { coveredMinor: preview.coveredMinor } : {}, allocations, confirmation: preview.token },
+        schemas["settlements.applyPayment"].output);
       await refresh();
     },
     async onPreviewOffset(invoiceId, minor, on) {

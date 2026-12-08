@@ -1,6 +1,6 @@
 // What «Кешфлоу» reads from the plugin's own stores: accounts and their balances, labelled operations, subscriptions,
 // compensations due, AEAT archive payments and confirmed IVA quotas. Read only.
-import { clientExcess, ivaIncome, receiptFees, receivablesOf } from "../settlements/receivables.ts";
+import { clientExcess, convertedReceipts, ivaIncome, receiptFees, receivablesOf } from "../settlements/receivables.ts";
 import { settlementWarning } from "../settlements/pending.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import type { TaxStateDeps } from "./tax-state.ts";
@@ -120,14 +120,18 @@ export async function cashflowInput(deps: CashflowSourceDeps): Promise<CashflowI
   const income = ivaIncome(deps.db, rows.filter(row => row.invoice !== null && !row.minor.startsWith("-")));
   // The bank fee a receipt left with the bank: an expense of its own (small slice 5).
   const fees = receiptFees(deps.db);
+  // A receipt in EUR of invoices in another currency: its income and fee from the bank's figures (fx income, slice 3).
+  const converted = convertedReceipts(deps.db);
   return {
     today,
     accounts: views.map(view => ({ id: view.id, title: accountTitle(view), country: view.country, kind: view.kind, purpose: view.purpose,
       currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })),
     balances: deps.accounts.balances(),
     operations: rows.map(row => {
-      const incomeMinor = income.get(`${row.account}\u0000${row.id}`);
-      const feeMinor = row.invoice !== null && !row.minor.startsWith("-") ? fees.get(`${row.account}\u0000${row.id}`) : undefined;
+      const fx = row.invoice !== null && !row.minor.startsWith("-") ? converted.get(`${row.account}\u0000${row.id}`) : undefined;
+      const incomeMinor = fx ? fx.incomeMinor : income.get(`${row.account}\u0000${row.id}`);
+      const feeMinor = fx ? (fx.feeMinor === "0" ? undefined : fx.feeMinor)
+        : row.invoice !== null && !row.minor.startsWith("-") ? fees.get(`${row.account}\u0000${row.id}`) : undefined;
       return { ...row, subscription: index.get(JSON.stringify([row.account, row.id])) ?? null, ...incomeMinor === undefined ? {} : { incomeMinor },
         ...feeMinor === undefined ? {} : { feeMinor } };
     }),

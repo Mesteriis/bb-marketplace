@@ -24,6 +24,8 @@ export function registerSpainTax(bb: BbPluginApi, spainTax: SpainTax, resolveAct
     "spainTax.classify": input => run(actor => spainTax.classify(actor, input)),
     "spainTax.invoices": ({ year }) => run(async () => ({ year, rows: await spainTax.invoices(year) })),
     "spainTax.classifyInvoice": input => run(actor => spainTax.classifyInvoice(actor, input)),
+    "spainTax.setSaleRate": input => run(actor => spainTax.setSaleRate(actor, input)),
+    "spainTax.saleRates": () => run(() => spainTax.saleRates()),
     // The result of a filed form: the figures only — the quarter's composition is its recorded filing (review 3 of the K1 audit).
     "spainTax.recordFiled": input => run(actor => spainTax.recordFiled(actor, input)),
     "spainTax.reconcile": ({ year }) => run(() => spainTax.reconcile(year)),

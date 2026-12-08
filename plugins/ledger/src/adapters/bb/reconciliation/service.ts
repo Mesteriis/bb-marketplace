@@ -25,6 +25,7 @@ import { invoiceTablesDdl } from "../invoices/schema.ts";
 import { settlementTablesDdl } from "../settlements/schema.ts";
 import { booksDdl } from "../books/store.ts";
 import { contractActionTablesDdl } from "../contract-actions/schema.ts";
+import { saleRatesDdl } from "../spain-tax/sale-rates.ts";
 import { settlementLinked, settlementLinkedSql } from "../settlements/linked.ts";
 import { legacyInvoiceId, legacySplit, legacyStandingSql, legacyUnlinked, registerInvoice, writeLegacyTerms } from "../settlements/legacy.ts";
 import { postSettlements, requireReconciled, storedMoves } from "../settlements/register.ts";
@@ -61,6 +62,14 @@ const comparable = (description: string) => maskCards(description).replace(/\s+/
  * The same bank operation: the named fields equal — the amount as a number, the description once normalized. Field by
  * field, not as JSON: a parser that builds the object in another order (Revolut) is the same operation.
  */
+/**
+ * An operation the contract's account takes: in the contract's currency, or — `converted`, an autónomo's contract settled
+ * in another currency — in EUR: the bank credits euros, which pay the contract by the amount they covered (spec
+ * 2026-12-08-fx-income-design.md §3.2). Other contours (a salary in RUB) keep their one currency.
+ */
+const payable = (operation: string, contract: string, converted: boolean) =>
+  operation === contract || (converted && contract !== "EUR" && operation === "EUR");
+
 function sameOperation(stored: BankOperation, incoming: BankOperation) {
   return stored.account === incoming.account && stored.id === incoming.id && stored.date === incoming.date
     && stored.currency === incoming.currency && BigInt(stored.minor) === BigInt(incoming.minor)
@@ -113,6 +122,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${settlementTablesDdl}
     ${booksDdl}
     ${contractActionTablesDdl}
+    ${saleRatesDdl}
     ${closedYearsDdl}
     ${filedPeriodsDdl}
     ${journalFieldsDdl}
@@ -166,15 +176,24 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     return context.currency;
   }
 
-  function checkCurrency(operations: BankOperation[], currency?: string) {
-    if (currency && operations.some(operation => operation.currency !== currency)) {
+  /** The contract of `scope` is an autónomo's: its account may take EUR for another currency (payable). */
+  const converted = (scope?: AccountingSelection) => Boolean(scope && accounting?.current(scope)?.contour === "autonomo");
+
+  function checkCurrency(operations: BankOperation[], currency?: string, fx = false) {
+    if (currency && operations.some(operation => !payable(operation.currency, currency, fx))) {
       throw new ReconciliationError("Валюта операции не соответствует расчётному счёту.");
     }
   }
 
   function planImport(account: string, operations: BankOperation[], scope?: AccountingSelection) {
-    const currency = accountCurrency(account, scope);
-    checkCurrency(operations, currency);
+    // An account the autónomo's several contracts share: the statement belongs to none of them yet — each operation has to
+    // be payable by at least one; the owner picks the contract when linking a receipt (slice 2b of fx income).
+    const shared = !scope && accounting ? accounting.onAccount(account) : [];
+    const currency = shared.length > 1 ? undefined : accountCurrency(account, scope);
+    if (shared.length > 1 && operations.some(operation => !shared.some(bound => payable(operation.currency, bound.currency, bound.contour === "autonomo")))) {
+      throw new ReconciliationError("Валюта операции не соответствует расчётному счёту.");
+    }
+    checkCurrency(operations, currency, converted(scope));
     const inserted = new Map<string, BankOperation>();
     const counts: { insert: number; same: number; conflict: number; pending?: number } = { insert: 0, same: 0, conflict: 0 };
     const conflicts: string[] = [];
@@ -357,7 +376,8 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     unmatched(account: string, scope?: AccountingSelection) {
       validateBankKey(account);
       const currency = accountCurrency(account, scope);
-      return listUnmatched.all(account).map(bankOperation).filter(row => !currency || row.currency === currency);
+      const fx = converted(scope);
+      return listUnmatched.all(account).map(bankOperation).filter(row => !currency || payable(row.currency, currency, fx));
     },
     accountNonInvoice(key: OperationKey, reason: string, author: string, scope?: AccountingSelection) {
       return inTransaction("BEGIN IMMEDIATE", () => {
@@ -368,7 +388,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
         if (!saved || BigInt(String(saved.minor)) <= 0n) {
           throw new ReconciliationError("Учесть без счёта можно только банковское поступление.");
         }
-        checkCurrency([bankOperation(saved)], currency);
+        checkCurrency([bankOperation(saved)], currency, converted(scope));
         if (findPayment.get(key.account, key.id) || settlementLinked(db, key.account, key.id)) {
           throw new ReconciliationError("Операция уже сопоставлена со счётом.");
         }

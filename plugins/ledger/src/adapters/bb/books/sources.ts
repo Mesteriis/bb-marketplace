@@ -19,9 +19,13 @@ import { openExpenseMarks } from "../expenses/marks.ts";
 import type { ImportDatabase } from "../import.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { partySnapshots } from "../invoices/parties.ts";
+import { readSaleRates } from "../spain-tax/sale-rates.ts";
 import type { IrpfStore } from "../irpf/store.ts";
 import { invoicesOutOfDebt, settlementDocuments } from "../settlements/register.ts";
 import { movesOf } from "../../../core/settlements/posting.ts";
+import { euroShares } from "../../../core/settlements/payment.ts";
+import { settlementPayment } from "../../../core/settlements/contract.ts";
+import { settlementPaymentsTable } from "../settlements/schema.ts";
 import { placePurchase, placePurchase349, placeSales, type Held, type Lists } from "../spain-tax/placed-sales.ts";
 
 /** What «Налоги Испании» holds as documents (spainTax.bookContext): no sums of its own. */
@@ -66,6 +70,7 @@ function ledgerInvoices(db: ImportDatabase, outOfDebt: ReadonlySet<string>) {
   const catalog = readInvoiceCatalog(db);
   const fixed = partySnapshots(db);
   const { clientOfContract } = registryClients(db);
+  const rates = readSaleRates(db);
   for (const invoice of catalog.invoices) {
     const stored = catalog.manual.get(invoice.id);
     if (!stored || invoice.state === "draft" || !invoice.contractId || outOfDebt.has(invoice.id)) continue;
@@ -83,7 +88,8 @@ function ledgerInvoices(db: ImportDatabase, outOfDebt: ReadonlySet<string>) {
       const rate = (fixedVat ? fixedVat.rate : line.vat === "domestic" ? line.rate ?? "21" : null) as SaleDocument["rate"];
       const vat = line.vat === "domestic" || line.vat === "eu_b2b" || line.vat === "non_eu" ? line.vat : "client";
       const issuedQuota = fixedVat?.vatMinor ?? null;
-      const part = { invoice: invoice.id, currency: invoice.currency, client, vat, issuedOn: invoice.issuedOn } as const;
+      const fx = invoice.currency !== "EUR" ? rates.get(invoice.id) : undefined;
+      const part = { invoice: invoice.id, currency: invoice.currency, client, vat, issuedOn: invoice.issuedOn, ...fx ? { fx } : {} } as const;
       sales.push({ ...part, key: `sale:${key}`, number, date, baseMinor: line.minor, rate, quotaMinor: fixedVat?.rate ? issuedQuota : null, origin: null, retention });
       retention = null;
       // Corrections of this line, in order: each takes off its part; the quota is the difference of the line's quotas.
@@ -109,7 +115,7 @@ function placeAll(raw: readonly RawSale[], lists: Lists, held: Held): SaleDocume
   const asVat = (sale: RawSale): VatSale => ({ id: sale.key.slice("sale:".length), number: sale.number, date: sale.date,
     client: sale.client ? { id: sale.client.id, name: sale.client.name, ...sale.client.country ? { country: sale.client.country } : {},
       ...sale.client.taxId ? { taxId: sale.client.taxId } : {}, ...sale.client.taxKind ? { taxKind: sale.client.taxKind as VatClient["taxKind"] } : {} } : null,
-    currency: sale.currency, minor: sale.baseMinor, ...sale.vat !== "client" ? { treatment: sale.vat } : {} });
+    currency: sale.currency, minor: sale.baseMinor, ...sale.vat !== "client" ? { treatment: sale.vat } : {}, ...sale.fx ? { fx: sale.fx } : {} });
   const placed = placeSales(raw.map(sale => ({ sale: asVat(sale), ...sale.origin ? { origin: sale.origin } : {} })), lists, held);
   const byId = new Map<string, VatSale[]>();
   for (const row of placed) {
@@ -235,15 +241,29 @@ export function readBookSources(db: ImportDatabase, store: IrpfStore, context: B
     payments.set(key, entry);
   }
 
+  // A receipt in EUR of an invoice in another currency (fx income, slice 3): the bank's euros and fee, split over the
+  // invoices it paid and its advance in the proportion of what each took in the contract's currency.
+  const converted = new Map<string, { netMinor: string; feeMinor: string }>();
+  if (tableExists(db, settlementPaymentsTable)) {
+    for (const row of db.prepare(`SELECT body FROM ${settlementPaymentsTable} WHERE json_extract(body, '$.bank') IS NOT NULL`).all()) {
+      const payment = settlementPayment.parse(JSON.parse(String(row.body)));
+      if (!payment.bank) continue;
+      const parts = [...payment.allocations.map(item => ({ key: `${payment.id}|${item.invoiceId}`, minor: item.minor })),
+        ...payment.advanceMinor !== "0" ? [{ key: `${payment.id}|${payment.contractId}|${payment.currency}`, minor: payment.advanceMinor }] : []];
+      euroShares(payment.bank, payment.netMinor, parts.map(part => part.minor)).forEach((share, index) => converted.set(parts[index].key, share));
+    }
+  }
+
   const rules = [...lawRules, ...store.rules.all()].map(rule => ({ id: rule.id, from: rule.appliedFrom ?? rule.from, until: rule.until,
     unitLimitMinor: rule.unitLimitMinor, annualCapMinor: rule.annualCapMinor, priority: rule.priority, groups: rule.sphere.groups,
     condition: rule.sphere.condition }));
   return {
     today, activityFrom: context.activityFrom,
     sales, suplidos: own.suplidos, purchases, costs,
-    payments: [...payments.values()].map(row => ({ ...row, netMinor: row.netMinor.toString(), feeMinor: row.feeMinor.toString() })),
+    payments: [...payments.values()].map(row => ({ ...row, netMinor: row.netMinor.toString(), feeMinor: row.feeMinor.toString(),
+      ...converted.has(row.key) ? { euro: converted.get(row.key)! } : {} })),
     advances: [...advances.values()].filter(row => row.minor !== 0n || row.feeMinor !== 0n)
-      .map(row => ({ ...row, minor: row.minor.toString(), feeMinor: row.feeMinor.toString() })),
+      .map(row => ({ ...row, minor: row.minor.toString(), feeMinor: row.feeMinor.toString(), ...converted.has(row.key) ? { euro: converted.get(row.key)! } : {} })),
     offsets,
     assets: storedAssets.map(asset => ({ id: asset.id, title: asset.title, inServiceOn: asset.inServiceOn, costMinor: asset.costMinor, isNew: asset.isNew,
       intangible: Boolean(asset.intangible), group: asset.group, ratePercent: assetGroups[asset.group].ratePercent, writeOff: asset.writeOff?.method ?? null,

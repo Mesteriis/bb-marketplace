@@ -38,7 +38,9 @@ export function booksIrpf(input: { lines: readonly BookLine[]; running: readonly
   const collected = (line: BookLine) => line.document.startsWith("income:") || line.document.startsWith("advance:");
   // By cash a collection (and an advance) is income; by devengo the sale itself (K2b, stage 3) — the derivation gives each
   // its IRPF part only in a year of its criterion.
-  const income = input.lines.filter(line => line.book === "issued" && (collected(line) || line.document.startsWith("sale:")) && line.irpf)
+  // FX income, slice 3: «Курсовая разница» of a payment in EUR of an invoice in another currency (by devengo) is income too
+  // — above zero; below, a cost in the received book.
+  const income = input.lines.filter(line => line.book === "issued" && (collected(line) || line.document.startsWith("sale:") || line.document.startsWith("fxdiff:")) && line.irpf)
     .map(line => row(line, line.irpf!.minor, line.irpf!.date));
   const foreign = input.lines.filter(line => line.book === "issued" && collected(line) && line.outside);
   const expenses = input.lines.filter(line => line.book === "received" && line.irpf)

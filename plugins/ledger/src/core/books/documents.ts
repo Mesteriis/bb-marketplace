@@ -48,6 +48,8 @@ export type SaleDocument = {
   origin: { date: string } | null;
   /** The client's IRPF retention of the invoice (on its first part only), as the invoice fixes it. */
   retention: { rate: string; minor: string } | null;
+  /** Another currency: the owner's rate at the devengo day (fx income, slice 3); absent — none, the sale stays outside. */
+  fx?: { rate: string; on: string; source: string };
   placed: Placed;
 };
 
@@ -84,12 +86,16 @@ export type PurchaseDocument = {
 export type CostDocument = { key: string; title: string; date: string; minor: string; currency: string };
 
 /** A payment of an invoice in the register of settlements: what came in for it (net of the bank fee) and the fee. */
-export type PaymentDocument = { key: string; invoice: string; date: string; netMinor: string; feeMinor: string; currency: string };
+export type PaymentDocument = { key: string; invoice: string; date: string; netMinor: string; feeMinor: string; currency: string;
+  /** A receipt in EUR of an invoice in another currency (fx income): this share's euros received and fee, as the bank's. */
+  euro?: { netMinor: string; feeMinor: string } };
 /**
  * A client's money the register holds above the invoices (an advance or an overpayment), on the receipt's day. By cash it
  * is income of that day, whole (K2b, spec «Аванс клиента: норма»: the calculation's behaviour, the accountant's question).
  */
 export type AdvanceDocument = { key: string; clientId: string; date: string; minor: string; feeMinor: string; currency: string;
+  /** The advance of a receipt in EUR against another currency (fx income): its share of the bank's euros and fee. */
+  euro?: { netMinor: string; feeMinor: string };
   /** A receipt the earlier reconciliation matched to an invoice Ledger does not hold (its archive not loaded): the bank's
    *  description and the archive invoice's number (year/number) the owner finds it by. No client. */
   receipt?: { description: string; number: string } };
