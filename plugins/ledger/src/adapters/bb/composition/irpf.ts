@@ -30,7 +30,7 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
     residenceJournal: () => store.journal("irpf.saveResidence") });
   // The step that fills them: the payslips' days of this year and the two before that the store lacks. The global fetch is
   // read at call time: tests replace it.
-  const refresher = cbrEurRefresher({ store: rates, read: date => readCbrEurRate(() => fetch, date), now: () => new Date(),
+  const refresher = cbrEurRefresher({ store: rates, read: date => readCbrEurRate(() => fetch, date), today: deps.today, now: () => new Date(),
     pause: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), newId: () => crypto.randomUUID(),
     days: () => {
       const year = Number(deps.today().slice(0, 4));

@@ -4,11 +4,11 @@
 // the switch «Учитывать в расчётах» on «Россия и резидентство», НДФЛ and ЭКОС by synthetic payslips, the text scale and no horizontal scroll at 1440, 1163 and 390 px in both themes.
 // LEDGER_IRPF_SHOTS saves the screenshots.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
 import { payslipPdf } from "../payroll/payslip-fixture.ts";
+import { cbrXml } from "../russia-tax/cbr-bank.ts";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_IRPF_SHOTS;
@@ -256,7 +256,6 @@ test("IRPF: порог escaso valor — закон, закрытый перио�
 });
 
 // The Bank of Russia's daily rates of 30.10.2026 (synthetic copy of billing-fx): EUR 89,8167 ₽, served for every day.
-const cbr = readFileSync(new URL("../billing-fx/cbr-2026-10-30.xml", import.meta.url));
 const monthNames = ["ЯНВАРЬ", "ФЕВРАЛЬ", "МАРТ", "АПРЕЛЬ", "МАЙ", "ИЮНЬ", "ИЮЛЬ", "АВГУСТ", "СЕНТЯБРЬ", "ОКТЯБРЬ", "НОЯБРЬ", "ДЕКАБРЬ"];
 const monthShort = ["янв.", "февр.", "март", "апр.", "май", "июнь", "июль", "авг.", "сент.", "окт.", "нояб.", "дек."];
 /** A synthetic 1C payslip of 2026: 300 000 ₽ accrued, НДФЛ 41 000 ₽ (29 000 ₽ in November), paid on the 5th of the next month. */
@@ -272,8 +271,9 @@ const payslip = month => {
 test("IRPF: Россия и резидентство — НДФЛ по листкам с недоудержанием, ЭКОС в рублях и евро по курсу ЦБ, ширины", { timeout: 300_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
   const original = globalThis.fetch;
+  // The bank answers a day with that day's rates, never a later date (review 1 of small slice 10).
   t.mock.method(globalThis, "fetch", async (url, init) => String(url).startsWith("https://www.cbr.ru/")
-    ? new Response(cbr, { status: 200 }) : original(url, init));
+    ? new Response(cbrXml(/date_req=(\d{2})\/(\d{2})\/(\d{4})/u.exec(String(url)).slice(1).join(".")), { status: 200 }) : original(url, init));
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   const call = (method, input = {}) => rpc(method, { token, ...input });
@@ -309,15 +309,18 @@ test("IRPF: Россия и резидентство — НДФЛ по лист�
   const cbrRates = screen.getByRole("region", { name: "Курсы ЦБ РФ" });
   await cbrRates.getByText("Курсы евро ЦБ РФ в Ledger: пока нет. Их запрашивает фоновый шаг при старте и раз в час.", { exact: true }).waitFor();
   await cbrRates.getByRole("button", { name: "Обновить курсы ЦБ", exact: true }).click();
-  await cbrRates.getByText("Курсы евро ЦБ РФ в Ledger: 11 дн. Последний запуск 04.12.2026: получено 11, осталось 0.", { exact: true }).waitFor();
+  // November's salary is paid on 05.12.2026, after today (04.12): its day is not asked yet (review 1 of small slice 10) —
+  // ten days, and the year incomplete until the 5th.
+  await cbrRates.getByText("Курсы евро ЦБ РФ в Ledger: 10 дн. Последний запуск 04.12.2026: получено 10, осталось 0.", { exact: true }).waitFor();
   const spain = screen.getByRole("region", { name: "Доход из России в модели 100" });
   await spain.getByText("Справочно: если бы доход из России учитывался", { exact: true }).click();
   const rates = spain.getByRole("table", { name: "Пересчёт в евро по месяцам" });
-  await rates.getByText("ЦБ РФ на 30.10.2026", { exact: true }).first().waitFor();
+  await rates.getByText("ЦБ РФ на 05.02.2026", { exact: true }).first().waitFor();
   // 300 000 ₽ / 89,8167 = 3 340,14 €: rubles and euros in separate columns, never one sum.
   await rates.getByText(`3${nb}340,14${nb}€`, { exact: true }).first().waitFor();
   const income = await metrics(spain);
-  assert.deepEqual(income.slice(0, 2), [["Доход, ₽", `3${nb}300${nb}000,00${nb}₽`], ["Доход, €", `36${nb}741,54${nb}€`]]);
+  // Ten months in euros: 10 × 3 340,14 = 33 401,40 € (November's day has not come).
+  assert.deepEqual(income.slice(0, 2), [["Доход, ₽", `3${nb}300${nb}000,00${nb}₽`], ["Доход, €", `33${nb}401,40${nb}€`]]);
   await widths(page, screen, "russia-payslips");
   assert.deepEqual(errors, []);
 });

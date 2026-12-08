@@ -27,6 +27,9 @@ export async function readCbrEurRate(fetcher: () => typeof fetch, date: string):
     const xml = new TextDecoder("windows-1251", { fatal: true }).decode(bytes);
     const stated = /<ValCurs\s+Date="(\d{2}\.\d{2}\.\d{4})"/u.exec(xml)?.[1];
     if (!stated) return null;
+    // The rate in force on a day is set on it or before (a weekend, a holiday); an answer dated after the day asked is not
+    // that day's rate — refused, nothing kept (review 1 of small slice 10, finding 1).
+    if (isoOf(stated) > date) return null;
     const snapshot = parseDailyXml(xml, stated);
     if (snapshot.status !== "official") return null;
     return { date: stated, value: snapshot.EUR.value, nominal: snapshot.EUR.nominal, source };
@@ -36,8 +39,11 @@ export async function readCbrEurRate(fetcher: () => typeof fetch, date: string):
 }
 
 const dayText = (date: string) => date.split("-").reverse().join(".");
+const isoOf = (stated: string) => stated.split(".").reverse().join("-");
 
 export function cbrEurRefresher(deps: { store: CbrEurStore; read(date: string): Promise<RateQuote | null>; days(): Promise<string[]>;
+  /** Ledger's day (its time zone): no later day is asked or kept. */
+  today(): string;
   now(): Date; pause(ms: number): Promise<void>; newId(): string }) {
   let running: Promise<CbrEurRun> | null = null;
   async function perform(): Promise<CbrEurRun> {
@@ -46,10 +52,20 @@ export function cbrEurRefresher(deps: { store: CbrEurStore; read(date: string): 
     let received = 0;
     let missing: string[] = [];
     try {
-      missing = deps.store.missing(await deps.days());
+      // A day not come yet is never asked: the bank answers it with the latest rate it has published, which by its date
+      // cannot be told from a weekend's (the real bank, 08.12.2026: 20.12 → 09.12). It is asked once it has come.
+      const today = deps.today();
+      missing = deps.store.missing(await deps.days()).filter(date => date <= today);
       let refused = 0;
       for (const date of missing) {
         const quote = await deps.read(date);
+        // Today's rate was set yesterday and is final — unless the bank answers an earlier day on a working day (not
+        // published yet); a weekend gives an earlier day too. Either way today is kept only under today's date; tomorrow
+        // the day is asked again and an earlier date is then a weekend's.
+        if (quote && date === today && isoOf(quote.date) !== today) {
+          refused = 0;
+          continue;
+        }
         if (quote) {
           deps.store.keep({ day: date, ...quote, receivedAt: deps.now().toISOString() });
           received++;

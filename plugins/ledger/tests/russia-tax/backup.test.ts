@@ -9,17 +9,17 @@ import { capture, decode, preview, restore } from "../../src/adapters/bb/backup/
 import { cbrEurRatesTable } from "../../src/adapters/bb/russia-tax/cbr-store.ts";
 import type { RussiaYearView } from "../../src/core/russia-tax/contract.ts";
 import { setup } from "../server/fixture.ts";
+import { cbrXml } from "./cbr-bank.ts";
 
 const atc1b6a129 = readFileSync(new URL("./fixtures/snapshot-c1b6a129.json", import.meta.url));
-const cbr = readFileSync(new URL("../billing-fx/cbr-2026-10-30.xml", import.meta.url));
 
 /** The clock and the stand-in bank, once per test. */
 function world(t: TestContext) {
   const online = { value: true };
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-08T10:00:00Z") });
-  t.mock.method(globalThis, "fetch", async () => {
+  t.mock.method(globalThis, "fetch", async (url: string) => {
     if (!online.value) throw new TypeError("network down");
-    return new Response(cbr, { status: 200 });
+    return new Response(cbrXml(/date_req=(\d{2})\/(\d{2})\/(\d{4})/u.exec(String(url))!.slice(1).join(".")), { status: 200 });
   });
   return online;
 }

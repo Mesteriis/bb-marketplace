@@ -14,7 +14,7 @@ const cbr = readFileSync(new URL("../billing-fx/cbr-2026-10-30.xml", import.meta
 function refresher(db: DatabaseSync, days: string[], answer: (url: string) => Response | null, asked: string[] = []) {
   const store = openCbrEurStore(db as never);
   let clock = Date.parse("2026-12-08T10:00:00Z");
-  const run = cbrEurRefresher({ store, days: async () => days, now: () => new Date(clock += 1000), pause: async () => undefined, newId: () => `run-${clock}`,
+  const run = cbrEurRefresher({ store, days: async () => days, today: () => "2026-12-08", now: () => new Date(clock += 1000), pause: async () => undefined, newId: () => `run-${clock}`,
     read: date => readCbrEurRate(() => (async (url: string) => {
       asked.push(String(url));
       const response = answer(String(url));
@@ -66,4 +66,54 @@ test("курс дня не меняется: повторное сохранен
   store.keep(rate);
   store.keep({ ...rate, value: "99.0000", receivedAt: "2026-12-09T10:00:00.000Z" });
   assert.equal(store.rate("2026-10-30")?.value, "89.8167");
+});
+
+// Review 1 of small slice 10, finding 1, and the real bank's answers (08.12.2026): a day after today is never asked nor
+// kept (by the answer's date it cannot be told from a weekend); today's rate is kept only under today's date; an answer
+// dated after the day asked is refused.
+import { cbrBank, cbrXml } from "./cbr-bank.ts";
+
+function day(db: DatabaseSync, days: string[], today: string, answer: (url: string) => Response | null, asked: string[] = []) {
+  const store = openCbrEurStore(db as never);
+  let clock = Date.parse(`${today}T10:00:00Z`);
+  const run = cbrEurRefresher({ store, days: async () => days, today: () => today, now: () => new Date(clock += 1000), pause: async () => undefined,
+    newId: () => `run-${clock}`, read: date => readCbrEurRate(() => (async (url: string) => {
+      asked.push(String(url));
+      const response = answer(String(url));
+      if (!response) throw new TypeError("network down");
+      return response;
+    }) as unknown as typeof fetch, date) });
+  return { store, run, asked };
+}
+const bank = cbrBank(["05.12.2026", "08.12.2026", "09.12.2026"]);
+
+test("настоящий ЦБ 08.12.2026: 20.12 (будущий) не запрашивается и не хранится; 08.12 — курс 08.12; 06.12 (воскресенье) — курс 05.12", async () => {
+  const db = new DatabaseSync(":memory:");
+  const own = day(db, ["2026-12-06", "2026-12-08", "2026-12-20"], "2026-12-08", bank);
+  const run = await own.run.run();
+  // Was: 20.12 asked and the answer of 09.12 kept as its rate for good.
+  assert.deepEqual(own.asked, ["https://www.cbr.ru/scripts/XML_daily.asp?date_req=06/12/2026", "https://www.cbr.ru/scripts/XML_daily.asp?date_req=08/12/2026"]);
+  assert.deepEqual([run.received, run.left, run.error], [2, 0, null]);
+  assert.deepEqual([own.store.rate("2026-12-06")?.date, own.store.rate("2026-12-08")?.date, own.store.rate("2026-12-20")], ["05.12.2026", "08.12.2026", null]);
+  // 21.12: the day has come — asked and kept with its own date.
+  const later = day(db, ["2026-12-20"], "2026-12-21", cbrBank(["18.12.2026", "19.12.2026", "21.12.2026"]));
+  await later.run.run();
+  assert.equal(later.store.rate("2026-12-20")?.date, "19.12.2026");
+});
+
+test("ответ с датой позже запрошенного дня — отказ, ничего не записано", async () => {
+  const db = new DatabaseSync(":memory:");
+  const own = day(db, ["2026-03-05"], "2026-12-08", () => new Response(cbrXml("09.12.2026"), { status: 200 }));
+  const run = await own.run.run();
+  assert.deepEqual([run.received, run.left, run.error, own.store.rate("2026-03-05")], [0, 1, "ЦБ РФ не дал официальный курс евро на 05.03.2026.", null]);
+});
+
+test("сегодня ЦБ отвечает вчерашним курсом не в выходной (не опубликован) — день не хранится до завтра, без ошибки", async () => {
+  const db = new DatabaseSync(":memory:");
+  const own = day(db, ["2026-12-08"], "2026-12-08", () => new Response(cbrXml("07.12.2026"), { status: 200 }));
+  const run = await own.run.run();
+  assert.deepEqual([run.received, run.left, run.error, own.store.rate("2026-12-08")], [0, 1, null, null]);
+  const next = day(db, ["2026-12-08"], "2026-12-09", bank);
+  await next.run.run();
+  assert.equal(next.store.rate("2026-12-08")?.date, "08.12.2026");
 });

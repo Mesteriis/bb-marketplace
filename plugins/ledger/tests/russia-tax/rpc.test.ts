@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import type { CashflowView } from "../../src/core/cashflow/contract.ts";
 import type { AnnualView } from "../../src/core/irpf/contract.ts";
 import type { RussiaYearView } from "../../src/core/russia-tax/contract.ts";
 import { payslipPdf } from "../payroll/payslip-fixture.ts";
+import { cbrXml } from "./cbr-bank.ts";
 import { setup } from "../server/fixture.ts";
 
-// The Bank of Russia's daily rates of 30.10.2026 (synthetic copy of billing-fx): EUR 89,8167 ₽. Served for every day.
-const cbr = readFileSync(new URL("../billing-fx/cbr-2026-10-30.xml", import.meta.url));
+// The Bank of Russia's daily rates (synthetic copy of billing-fx, EUR 89,8167 ₽), served under the day asked (cbr-bank.ts).
 const names = ["ЯНВАРЬ", "ФЕВРАЛЬ", "МАРТ", "АПРЕЛЬ", "МАЙ", "ИЮНЬ", "ИЮЛЬ", "АВГУСТ", "СЕНТЯБРЬ", "ОКТЯБРЬ", "НОЯБРЬ", "ДЕКАБРЬ"];
 const short = ["янв.", "февр.", "март", "апр.", "май", "июнь", "июль", "авг.", "сент.", "окт.", "нояб.", "дек."];
 const nb = " ";
@@ -23,9 +22,11 @@ const payslip = (month: number, ndfl = `41${nb}000,00`) => {
 async function profile(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-15T10:00:00Z") });
   const urls: string[] = [];
+  // The bank answers each day with that day's rates (a working day: the rate set the day before, final) — never a date
+  // later than the day asked (review 1 of small slice 10).
   t.mock.method(globalThis, "fetch", async (url: string) => {
     urls.push(String(url));
-    return new Response(cbr, { status: 200 });
+    return new Response(cbrXml(/date_req=(\d{2})\/(\d{2})\/(\d{4})/u.exec(String(url))!.slice(1).join(".")), { status: 200 });
   });
   const { rpc, unlock } = await setup(t);
   const token = await unlock();
@@ -53,7 +54,8 @@ test("НДФЛ 2026 из листков: 3 600 000 ₽ нерезидента-д
   assert.deepEqual([view.residence.es.status, view.residence.ru.status, view.residence.stored], ["resident", "nonresident", false]);
   // 300 000 ₽ / 89,8167 = 3 340,14 €; НДФЛ 41 000 ₽ / 89,8167 = 456,49 €. Rubles and euros stay apart.
   assert.deepEqual(view.spain.months[0], { month: "2026-01", rubMinor: "30000000", ndflRubMinor: "4100000", rateDate: "2026-02-05",
-    rate: { date: "30.10.2026", value: "89.8167", nominal: 1, source: "https://www.cbr.ru/scripts/XML_daily.asp?date_req=05/02/2026" },
+    // Was: the rate «на 30.10.2026» kept for 05.02.2026 — an answer dated after the day asked (review 1 of small slice 10).
+    rate: { date: "05.02.2026", value: "89.8167", nominal: 1, source: "https://www.cbr.ru/scripts/XML_daily.asp?date_req=05/02/2026" },
     eurMinor: "334014", ndflEurMinor: "45649" });
   assert.deepEqual([view.spain.rubMinor, view.spain.eurMinor, view.spain.taxEurMinor, view.spain.complete], ["360000000", "4008168", "547788", true]);
   assert.ok(urls.every(url => url.startsWith("https://www.cbr.ru/scripts/XML_daily.asp?date_req=")));
