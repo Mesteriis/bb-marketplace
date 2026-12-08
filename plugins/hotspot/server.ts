@@ -41,7 +41,7 @@ import {
   readKillRows,
 } from "./lib/kill";
 import { registerCleanupChat } from "./lib/cleanup-chat";
-import { readPepel } from "./lib/pepel";
+import { readPepel, releasePepel } from "./lib/pepel";
 import { type MonitorRunner, findMonitor, openMonitor, systemMonitorRunner } from "./lib/monitor";
 import { displayCommand } from "./lib/proc-name";
 import { systemProcessSource } from "./lib/procs";
@@ -162,6 +162,7 @@ export interface HotspotDeps {
   /** How the OS process monitor is found and opened. */
   monitor?: MonitorRunner;
   readPepel?: typeof readPepel;
+  releasePepel?: typeof releasePepel;
 }
 
 /** A process and its ancestors in `rows`: the chain that is running Hotspot. */
@@ -505,9 +506,15 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   const monitorRunner = deps.monitor ?? systemMonitorRunner;
   const monitor = findMonitor(monitorRunner).catch(() => null);
 
-  registerCleanupChat(bb, async () => (await settings.get()).cleanupChat, deps.readPepel ?? readPepel);
+  const applyRuntimeRelease = registerCleanupChat(
+    bb,
+    async () => (await settings.get()).cleanupChat,
+    deps.readPepel ?? readPepel,
+    deps.releasePepel ?? releasePepel,
+  );
 
   bb.rpc.register(rpcContract, {
+    applyRuntimeRelease: ({ planId }) => applyRuntimeRelease(planId),
     async cleanupChatEnabled() {
       return (await settings.get()).cleanupChat;
     },

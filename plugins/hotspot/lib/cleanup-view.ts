@@ -1,4 +1,5 @@
 export const CLEANUP_RENDERER = "cleanup-panel";
+export const RUNTIME_RELEASE_RENDERER = "cleanup-runtime";
 
 type Panel = { getTabs(): { open: boolean }; close(): boolean };
 

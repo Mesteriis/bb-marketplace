@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { z } from "zod";
+import { runtimeReleaseOutcome } from "./contract";
 
 const bytes = z.number().int().nonnegative();
 const snapshot = z.object({
@@ -50,7 +51,30 @@ export function pepelPreview(input: unknown, cleanupThread: string) {
     if (runtime.isMaintenance || runtime.bytes === 0 || runtime.threadIDs.length !== 1) return [];
     const thread = byId.get(runtime.threadIDs[0]!);
     if (!thread?.environmentID || !thread.environmentHasRuntime || occupied.has(thread.environmentID)) return [];
-    return [{ threadId: thread.id, title: thread.title.slice(0, 160), estimatedBytes: runtime.bytes }];
+    return [{ threadId: thread.id, environmentId: thread.environmentID, title: thread.title.slice(0, 160), estimatedBytes: runtime.bytes }];
   });
   return { appBytes, runtimeBytes, candidates: candidates.sort((a, b) => b.estimatedBytes - a.estimatedBytes).slice(0, 8) };
+}
+
+
+export interface ReleaseTarget {
+  threadId: string;
+  environmentId: string;
+  expiresAt: number;
+}
+
+export function releasePepel(target: ReleaseTarget, signal: AbortSignal): Promise<z.infer<typeof runtimeReleaseOutcome>> {
+  return new Promise((resolve) => {
+    execFile("pepel", ["bb", "release-in-chat", target.threadId, target.environmentId, String(target.expiresAt), "--json"], {
+      signal, timeout: 125_000, maxBuffer: 16_384,
+    }, (error, stdout) => {
+      if (error !== null) return resolve("unavailable");
+      try {
+        const parsed = z.object({ outcome: runtimeReleaseOutcome }).safeParse(JSON.parse(stdout));
+        resolve(parsed.success ? parsed.data.outcome : "unavailable");
+      } catch {
+        resolve("unavailable");
+      }
+    });
+  });
 }

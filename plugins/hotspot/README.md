@@ -148,10 +148,16 @@ show **Review load in chat** in the footer popover. It opens a draft. The agent
 starts when you send it. This adds no background polling.
 
 The chat can preview PEPEL's BB resource reading when PEPEL is on the BB
-server's PATH and reports the same BB instance. It cannot release runtimes,
-stop processes or remove files. Ask it to collapse this chat's side panel to
-review the action in BB. The button keeps the tabs and requires a host with
-the side panel controller. Dismissing the review leaves the panel open.
+server's PATH and reports the same BB instance. Choose an idle thread and
+review its runtime in the chat. The confirmation button opens macOS owner
+authentication via PEPEL. After authentication, BB's idle-only operation
+serializes the eligibility check and release with turn submission. It keeps
+busy or non-restorable runtimes and never falls back to stopping a turn.
+An older PEPEL or BB cannot apply the release.
+
+Ask the chat to collapse its side panel to review the action in BB. The
+button keeps the tabs and requires a host with the side panel controller.
+Dismissing a review leaves the panel or runtime in place.
 
 ## Install
 

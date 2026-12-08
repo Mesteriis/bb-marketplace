@@ -57,6 +57,10 @@ export const killResultSchema = z.object({
   ),
 });
 
+export const runtimeReleaseOutcome = z.enum([
+  "released", "retained", "not-loaded", "unsupported", "cancelled", "expired", "unavailable",
+]);
+
 export const rpcContract = defineRpcContract({
   status: {
     input: z.null(),
@@ -83,6 +87,10 @@ export const rpcContract = defineRpcContract({
     }),
   },
   cleanupChatEnabled: { input: z.null(), output: z.boolean() },
+  applyRuntimeRelease: {
+    input: z.object({ planId: z.uuid() }).strict(),
+    output: z.object({ outcome: runtimeReleaseOutcome }),
+  },
   /**
    * A visible window's heartbeat. Live readings run while any window has
    * called this within the lease, and stop when every lease lapses.
