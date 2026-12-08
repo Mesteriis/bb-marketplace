@@ -95,6 +95,8 @@ export function BusinessForm({ showTimeZone, ...props }: FormProps<"business"> &
         // IBAN and BIC moved to the owner's accounts: the stored values stay as they were.
     bankName: optional(data, "bankName", value?.bankName), iban: value?.iban, bic: value?.bic,
     timeZone: showTimeZone ? optional(data, "timeZone", value?.timeZone) : value?.timeZone,
+    // The organisation card is edited in its own form: kept as it is.
+    card: value?.card,
   })}>
     <TextField label="Название" name="name" defaultValue={value?.name} required maxLength={500} wide />
     <TextField label="Налоговый номер" name="taxId" defaultValue={value?.taxId} maxLength={32} />
@@ -128,6 +130,7 @@ export function ClientForm({ businesses = [], ...props }: FormProps<"client"> & 
     businessId: value?.businessId ?? fieldValue(data, "businessId"),
     name: readText(data, "name", value?.name), legalName: optional(data, "legalName", value?.legalName), address: optional(data, "address", value?.address),
     country: optional(data, "country"), taxId: optional(data, "taxId", value?.taxId), taxKind: optional(data, "taxKind"),
+    card: value?.card,
   })}>
     {!value && <label>Предприниматель
       <select name="businessId" required defaultValue={businesses.length === 1 ? businesses[0]?.id : ""}>

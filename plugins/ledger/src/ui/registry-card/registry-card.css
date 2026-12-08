@@ -1,0 +1,20 @@
+/* «Реквизиты для договора и оплаты»: sections read top to bottom, label beside value; on a narrow pane label above value. */
+.ledger-card { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
+.ledger-card h3, .ledger-card h4 { margin: 0; font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-card .ledger-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-card .ledger-card-section {
+  display: grid; gap: var(--ledger-space-1, 4px); min-width: 0;
+  padding-block-start: var(--ledger-space-2, 8px); border-block-start: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-card .ledger-card-lines { margin: 0; display: grid; gap: var(--ledger-space-1, 4px); }
+.ledger-card .ledger-card-lines > div { display: grid; grid-template-columns: minmax(8rem, 16rem) minmax(0, 1fr); gap: var(--ledger-space-2, 8px); }
+.ledger-card .ledger-card-lines dt { color: var(--ledger-muted, inherit); overflow-wrap: anywhere; }
+.ledger-card .ledger-card-lines dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 520px) { .ledger-card .ledger-card-lines > div { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.ledger-card .ledger-card-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ledger-space-2, 8px); }
+.ledger-card .ledger-card-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); overflow-wrap: anywhere; }
+.ledger-card .ledger-card-form { display: grid; gap: var(--ledger-space-3, 12px); min-width: 0; }
+.ledger-card .ledger-card-fieldset { margin: 0; padding: var(--ledger-space-2, 8px); border: 1px solid var(--ledger-line, GrayText); border-radius: 6px; min-width: 0; }
+.ledger-card .ledger-card-fieldset legend { font-size: var(--ledger-text-secondary, 12px); color: var(--ledger-muted, inherit); padding-inline: 4px; }
+.ledger-card label.ledger-card-check.ledger-card-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--ledger-text, 13px); font-weight: 400; overflow-wrap: anywhere; }
+.ledger-card textarea { width: 100%; box-sizing: border-box; font: inherit; }

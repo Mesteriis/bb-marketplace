@@ -6,6 +6,7 @@ import { DataTable } from "../kit/data-table.tsx";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Notice } from "../kit/notice.tsx";
+import { OrganizationCardView } from "../registry-card/index.tsx";
 import { BusinessForm } from "../work/registry-forms/index.tsx";
 import type { RegistryOperations } from "../work/types.ts";
 import "../work/work.css";
@@ -103,7 +104,7 @@ export function JiraSummary({ groups, fallbacks, openClient }: {
 /** Every business with its requisites form; the time zone only for the autónomo one. */
 export function BusinessSettings({ records, operations, onDone }: {
   records: readonly RegistryRecord[];
-  operations: Pick<RegistryOperations, "add" | "update">;
+  operations: Pick<RegistryOperations, "add" | "update" | "exportCard">;
   onDone(): void;
 }) {
   const headingPrefix = useId();
@@ -118,6 +119,11 @@ export function BusinessSettings({ records, operations, onDone }: {
       return <section className="lw-card ledger-settings-business" key={business.id} aria-labelledby={headingId}>
         <h3 id={headingId}>{business.name} · {labels.join(", ") || "Контур договоров не задан"}</h3>
         <BusinessForm value={business} rank="secondary" showTimeZone={businessUsesTimeZone(records, business.id)} operations={operations} onDone={onDone} />
+        <Disclosure label="Карточка организации">
+          <OrganizationCardView record={business} title={`Реквизиты для договора и оплаты · ${business.name}`} canEdit={Boolean(operations.update)} onSaved={onDone}
+            port={{ save: (next, expected) => operations.update!(next as typeof business, expected as typeof business),
+              ...operations.exportCard ? { exportCard: (kind, id, language, format) => operations.exportCard!({ kind, id, language, format }) } : {} }} />
+        </Disclosure>
       </section>;
     })}
   </Section>;
