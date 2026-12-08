@@ -38,12 +38,14 @@ export interface AnswerQuestionProps {
   state: ItemState;
   /** The server's view after staging or unstaging, so the zone shows the new state at once. */
   onUpdated?: (stored: StoredView) => void;
+  /** Leave out the line saying the answer is in the draft: the surface says it itself. */
+  hideDraftNote?: boolean;
 }
 
 /** How long typing pauses before a text, number, date or list answer is staged. */
 export const SETTLE_MS = 400;
 
-export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: AnswerQuestionProps) {
+export function AnswerQuestion({ threadId, stored, item, state, onUpdated, hideDraftNote = false }: AnswerQuestionProps) {
   const rpc = useRpc<typeof rpcContract>();
   const fields = item.question?.fields ?? [];
   const block = zoneBlock(stored.id, item.id);
@@ -122,7 +124,7 @@ export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: Ans
         <p role="status" className="text-xs text-muted-foreground">
           Open the thread to answer
         </p>
-      ) : state === "staged" || entry !== undefined ? (
+      ) : hideDraftNote ? null : state === "staged" || entry !== undefined ? (
         <p role="status" className="text-xs text-muted-foreground">
           Answer in draft. Send your message to answer.
         </p>

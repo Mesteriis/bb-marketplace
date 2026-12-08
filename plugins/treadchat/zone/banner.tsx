@@ -1,80 +1,38 @@
 // Ported from Impromptu UI (MIT, Daniel Bachhuber): plugins/impromptu-ui/view/banner.tsx
-// "Waiting for you": everything the agent put in the zone for this thread, in
-// a compact list right above the composer. Open items come first, newest view
-// first; answered and dismissed ones sink. A short question (one or two single
-// or multi fields) is answered in the row; anything longer opens in the side
-// panel. Dismiss is on every row. Answers are staged into the draft, never sent.
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+// "Ждут ответа": everything the agent put in the zone for this thread, in one block above
+// the composer, drawn as a tab of its own beside "Сообщение". Open: the list in groups at
+// the left, the selected item with its fields at the right, and a bottom line saying how many
+// answers go with the message. A short question is answered in place; anything longer opens
+// in the side panel. Answers are staged into the draft, never sent: the owner sends with
+// BB's own button. "Убрать" takes an item out for good, with a toast to take it back.
+import { memo, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { experimental_useAppPanel, useBbNavigate, useComposer, useRpc } from "@get-bb/plugin-sdk/app";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { cn } from "@/lib/utils";
+import { sheetFor } from "../ui/answerSheet";
 import { ComposerBridge } from "../ui/ComposerBridge";
-import { AnswerQuestion } from "./answer-question";
-import { useZoneLifecycle } from "./lifecycle";
-import { firstLine, isActive, zoneRows, type ZoneRow } from "./banner-logic";
+import { answersLine, groupRows, isActive, listedRows, neighborKey, restoreStateOf, rowKey, tabMode, zoneRows, type ZoneRow } from "./banner-logic";
 import type { rpcContract } from "./contract";
 import { setFocus } from "./focus";
+import { useZoneLifecycle } from "./lifecycle";
 import { ZONE_TAB, ZONE_TITLE } from "./panel-tab";
-import { answersInPlace } from "./question-logic";
-import { threadElsewhere } from "./schema";
-import type { StoredView } from "./store";
+import { ZONE_TEXT } from "./strings";
+import { selectRow, setTabOpen, useTabState } from "./tab-state";
 import { reportFailure, useZoneViews } from "./use-zone";
-import { TONE_CLASS } from "./view-panel";
+import { ZoneDetail } from "./zone-detail";
+import { ZoneList } from "./zone-list";
+import { ZoneTabs } from "./zone-tabs";
 
-/** The marker at a row's start: where the item stands. */
-function marker(row: ZoneRow): { text: string; className: string; label: string } {
-  switch (row.state) {
-    case "done":
-      return { text: "✓", className: "text-success", label: "Answered" };
-    case "dismissed":
-      return { text: "–", className: "text-muted-foreground", label: "Dismissed" };
-    case "staged":
-      return { text: "●", className: "text-foreground", label: "Answer in draft" };
-    default:
-      return { text: "○", className: "text-muted-foreground", label: "Open" };
-  }
-}
+/** How long "Убрано · Вернуть" stays on screen. */
+export const UNDO_MS = 5000;
 
-/** Rows beyond this many may be out of sight; where nothing can be measured, the cue assumes this many fit. */
-export const ROWS_IN_VIEW = 5;
+const noSubscription = () => () => undefined;
 
-/**
- * How many rows lie below the visible part of the scrolling list. Measured
- * where the list has a size; where it has none (no layout), the rows past
- * ROWS_IN_VIEW count as hidden.
- */
-function useRowsBelow(list: React.RefObject<HTMLDivElement | null>, rowCount: number): number {
-  const [measured, setMeasured] = useState<number | null>(null);
-  useEffect(() => {
-    const element = list.current;
-    if (element === null) return;
-    const measure = () => {
-      if (element.clientHeight === 0) return setMeasured(null);
-      const bottom = element.scrollTop + element.clientHeight;
-      const rows = Array.from(element.querySelectorAll<HTMLElement>("li[data-item]"));
-      setMeasured(rows.filter((row) => row.offsetTop + row.offsetHeight > bottom + 1).length);
-    };
-    measure();
-    // Layout is read once per frame, however many scroll or resize events came in it.
-    let frame: number | null = null;
-    const schedule = () => {
-      if (frame !== null) return;
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        measure();
-      });
-    };
-    element.addEventListener("scroll", schedule, { passive: true });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    observer?.observe(element);
-    return () => {
-      element.removeEventListener("scroll", schedule);
-      observer?.disconnect();
-      if (frame !== null) cancelAnimationFrame(frame);
-    };
-  }, [list, rowCount]);
-  return measured ?? Math.max(0, rowCount - ROWS_IN_VIEW);
+/** How many of the zone's answers sit in the thread's draft right now. */
+function useStagedCount(threadId: string | null): number {
+  const sheet = threadId === null ? null : sheetFor(threadId);
+  return useSyncExternalStore(sheet === null ? noSubscription : sheet.subscribe, () => (sheet === null ? 0 : sheet.entriesOf("zone:").length));
 }
 
 /**
@@ -85,27 +43,35 @@ function useRowsBelow(list: React.RefObject<HTMLDivElement | null>, rowCount: nu
 export function ZoneBanner() {
   const composer = useComposer();
   const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
+  const latest = useRef(composer);
+  latest.current = composer;
+  const focusComposer = useCallback(() => latest.current.focus(), []);
   return (
     <>
       <ComposerBridge />
-      <ZoneBannerBody threadId={threadId} />
+      <ZoneBannerBody threadId={threadId} focusComposer={focusComposer} />
     </>
   );
 }
 
-const ZoneBannerBody = memo(function ZoneBannerBody({ threadId }: { threadId: string | null }) {
+const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }: { threadId: string | null; focusComposer: () => void }) {
   const rpc = useRpc<typeof rpcContract>();
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
   const { views, loaded, replace } = useZoneViews(threadId);
   const { notes, dismissNote } = useZoneLifecycle(threadId, views, loaded, replace);
-  const [collapsed, setCollapsed] = useState(false);
-  const listId = useId();
-  const list = useRef<HTMLDivElement>(null);
+  const tab = useTabState(threadId);
+  const staged = useStagedCount(threadId);
   const rows = useMemo(() => (threadId === null ? [] : zoneRows(views, threadId)), [views, threadId]);
-  const below = useRowsBelow(list, collapsed ? 0 : rows.length);
+  const groups = useMemo(() => groupRows(rows), [rows]);
+  const listed = useMemo(() => listedRows(groups), [groups]);
+  const listedRef = useRef(listed);
+  listedRef.current = listed;
+  const mode = tabMode(rows, tab.open, Date.now());
+  const selected = listed.find((row) => rowKey(row) === tab.selected) ?? listed[0] ?? null;
+  const selectedKey = selected === null ? null : rowKey(selected);
 
-  // The callbacks stay the same between renders, so a memoized row only draws again when its own row changed.
+  // The callbacks stay the same between renders, so the list only draws again when its rows changed.
   const openPanel = useCallback(
     (row: ZoneRow) => {
       if (threadId === null) return;
@@ -115,153 +81,87 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId }: { threadId: st
     },
     [threadId, panel],
   );
-  const dismiss = useCallback(
-    (row: ZoneRow, dismissed: boolean) => {
-      rpc.call("zone_dismiss", { viewId: row.view.id, itemId: row.item.id, dismissed }).then(replace, reportFailure);
+  const select = useCallback((key: string) => threadId !== null && selectRow(threadId, key), [threadId]);
+  const remove = useCallback(
+    (row: ZoneRow) => {
+      if (threadId === null) return;
+      const ref = { viewId: row.view.id, itemId: row.item.id };
+      selectRow(threadId, neighborKey(listedRef.current, rowKey(row)));
+      rpc.call("zone_remove", ref).then(replace, reportFailure);
+      toast(ZONE_TEXT.removed, {
+        duration: UNDO_MS,
+        action: { label: ZONE_TEXT.undo, onClick: () => rpc.call("zone_restore", { ...ref, state: restoreStateOf(row.state) }).then(replace, reportFailure) },
+      });
     },
-    [rpc, replace],
+    [threadId, rpc, replace],
   );
   const goToThread = useCallback((id: string) => navigate.toThread(id), [navigate]);
 
+  // The server drops an answer from the draft when its item goes; the selection follows the rows.
+  useEffect(() => {
+    if (threadId !== null && selectedKey !== null && selectedKey !== tab.selected) selectRow(threadId, selectedKey);
+  }, [threadId, selectedKey, tab.selected]);
+
   // Rendering nothing lets the host's card hide itself.
-  if (threadId === null || (rows.length === 0 && notes.length === 0)) return null;
+  if (threadId === null || (mode === "hidden" && notes.length === 0)) return null;
+  const expanded = mode === "expanded";
   const waiting = rows.filter((row) => isActive(row.state)).length;
-  const finished = rows.length - waiting;
+  const fold = () => {
+    setTabOpen(threadId, false);
+    focusComposer();
+  };
 
   return (
-    <section aria-label={ZONE_TITLE}>
-      <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-controls={listId}>
-        <span className="text-xs text-muted-foreground" aria-hidden>
-          {collapsed ? "▸" : "▾"}
-        </span>
-        <span className="text-sm font-medium text-foreground">{ZONE_TITLE}</span>
-        <span className="text-sm text-muted-foreground">{`· ${waiting === 0 ? "nothing left" : `${waiting} open`}${finished === 0 ? "" : ` · ${finished} done`}`}</span>
-      </button>
-      {/* The list scrolls with the keyboard; a fade and a count say when rows lie below. */}
-      <div hidden={collapsed} className="relative border-t border-border">
-        {notes.map((note) => (
-          <div key={note.block} role="status" className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground last:border-0">
-            <span className="shrink-0">{note.kind === "changed" ? "The agent changed this question" : "The agent withdrew this question"}</span>
-            <span className="min-w-0 flex-1 truncate">{note.title === "" ? "" : `· ${note.title}`}</span>
-            <button
-              type="button"
-              aria-label="Dismiss note"
-              title="Dismiss note"
-              onClick={() => dismissNote(note.block)}
-              className="flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              <span aria-hidden>×</span>
-            </button>
-          </div>
-        ))}
-        <div
-          ref={list}
-          id={listId}
-          role="region"
-          aria-label="Waiting for you items"
-          tabIndex={0}
-          className="relative max-h-72 overflow-y-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring min-[1100px]:max-h-[26rem]"
-        >
-          <ul>
-            {rows.map((row) => (
-              <Row
-                key={`${row.view.id}:${row.item.id}`}
-                row={row}
-                threadId={threadId}
-                onOpen={openPanel}
-                onGoToThread={goToThread}
-                onDismiss={dismiss}
-                onUpdated={replace}
-              />
-            ))}
-          </ul>
-        </div>
-        {below > 0 && !collapsed ? (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center bg-gradient-to-t from-card to-transparent pb-1">
-            <span className="rounded-full border border-border bg-card px-2 py-px text-[11px] text-muted-foreground">{`${below} more below`}</span>
-          </div>
-        ) : null}
-      </div>
-    </section>
-  );
-});
-
-const Row = memo(function Row({
-  row,
-  threadId,
-  onOpen,
-  onGoToThread,
-  onDismiss,
-  onUpdated,
-}: {
-  row: ZoneRow;
-  threadId: string;
-  onOpen: (row: ZoneRow) => void;
-  onGoToThread: (threadId: string) => void;
-  onDismiss: (row: ZoneRow, dismissed: boolean) => void;
-  onUpdated: (stored: StoredView) => void;
-}) {
-  const { item, state, view } = row;
-  const mark = marker(row);
-  const elsewhere = threadElsewhere(item, threadId);
-  const inPlace = state !== "done" && state !== "dismissed" && answersInPlace(item);
-  const summary = firstLine(item.summary);
-  const result = view.items[item.id]?.result;
-  return (
-    <li data-item={`${view.id}:${item.id}`} className={cn("border-b border-border px-3 py-1.5 last:border-0", state === "dismissed" && "opacity-50")}>
-      <div className="flex items-center gap-2">
-        <span className={cn("w-3 shrink-0 text-center text-xs", mark.className)} role="img" aria-label={mark.label}>
-          {mark.text}
-        </span>
-        <div className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-baseline gap-2">
-            <span className="truncate text-sm text-foreground">{item.title}</span>
-            {item.badges.slice(0, 2).map((badge) => (
-              <span key={badge.label} className={cn("shrink-0 rounded border px-1 text-[10px]", TONE_CLASS[badge.tone])}>
-                {badge.label}
-              </span>
-            ))}
-          </span>
-          {inPlace || (summary === "" && state !== "done") ? null : (
-            <span className="block truncate text-xs text-muted-foreground">{state === "done" && result !== null && result !== undefined ? result.label : summary}</span>
-          )}
-        </div>
-        {elsewhere !== null ? (
-          <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs" onClick={() => onGoToThread(elsewhere)}>
-            Open thread
-          </Button>
-        ) : inPlace || state === "done" ? null : state === "dismissed" ? (
-          <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs" onClick={() => onDismiss(row, false)}>
-            Restore
-          </Button>
-        ) : (
+    <section
+      aria-label={ZONE_TEXT.waiting}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !expanded) return;
+        event.preventDefault();
+        event.stopPropagation();
+        fold();
+      }}
+      className="overflow-hidden rounded-t-xl border border-b-0 border-border bg-card text-sm text-foreground"
+    >
+      {mode === "hidden" ? null : (
+        <ZoneTabs
+          expanded={expanded}
+          waiting={waiting}
+          onMessage={fold}
+          onWaiting={() => setTabOpen(threadId, true)}
+          onOpenPanel={expanded && selected !== null ? () => openPanel(selected) : null}
+        />
+      )}
+      {notes.map((note) => (
+        <div key={note.block} role="status" className="flex items-center gap-2 border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground">
+          <span className="shrink-0">{note.kind === "changed" ? "Агент изменил этот вопрос" : "Агент отозвал этот вопрос"}</span>
+          <span className="min-w-0 flex-1 truncate">{note.title === "" ? "" : `· ${note.title}`}</span>
           <button
             type="button"
-            aria-label={`Review ${item.title}`}
-            title="Open in the side panel"
-            onClick={() => onOpen(row)}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            aria-label="Скрыть заметку"
+            title="Скрыть заметку"
+            onClick={() => dismissNote(note.block)}
+            className="flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            <Icon name="ChevronRight" className="size-4" aria-hidden />
+            <Icon name="X" className="size-4" aria-hidden />
           </button>
-        )}
-        {isActive(state) ? (
-          <button
-            type="button"
-            aria-label={`Dismiss ${item.title}`}
-            title="Dismiss"
-            onClick={() => onDismiss(row, true)}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            <Icon name="Archive" className="size-4" aria-hidden />
-          </button>
-        ) : null}
-      </div>
-      {inPlace ? (
-        <div className="pb-1 pl-5 pt-1">
-          <AnswerQuestion threadId={threadId} stored={view} item={item} state={state} onUpdated={onUpdated} />
         </div>
+      ))}
+      {expanded && selected !== null ? (
+        <>
+          <div className="grid h-[330px] max-h-[45vh] grid-cols-[minmax(9rem,15.5rem)_minmax(0,1fr)]">
+            <ZoneList groups={groups} selected={selectedKey} onSelect={select} onRemove={remove} />
+            <ZoneDetail row={selected} threadId={threadId} onOpenPanel={openPanel} onGoToThread={goToThread} onUpdated={replace} />
+          </div>
+          <div className="flex items-center gap-2.5 border-t border-border px-3.5 py-2.5 text-[13px] text-muted-foreground">
+            <span>{answersLine(staged)}</span>
+            <span className="flex-1" />
+            <Button size="sm" variant="ghost" onClick={() => remove(selected)}>
+              <Icon name="Trash2" aria-hidden />
+              {ZONE_TEXT.remove}
+            </Button>
+          </div>
+        </>
       ) : null}
-    </li>
+    </section>
   );
 });

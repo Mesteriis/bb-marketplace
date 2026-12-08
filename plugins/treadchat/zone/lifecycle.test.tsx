@@ -5,6 +5,7 @@ import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
 import { sheetFor } from "../ui/answerSheet";
 import { AnswerQuestion } from "./answer-question";
 import { ZoneBanner } from "./banner";
+import { resetTabState } from "./tab-state";
 import { fakeComposer, storedView, type FakeComposer } from "./test-support";
 import type { ItemState, StoredView } from "./store";
 
@@ -59,6 +60,7 @@ beforeEach(() => {
   composer = fakeComposer(threadId);
   bb.composers = [composer.composer];
   bb.realtime = [];
+  resetTabState();
   json = PUBLISH;
   states = {};
   bb.call.mockReset();
@@ -84,6 +86,8 @@ async function mount() {
 }
 /** The owner ticks: the answer is staged and the server's reply lands. */
 async function tick(role: "checkbox" | "radio", name: string) {
+  // The zone shows one item's fields at a time: select the row the control belongs to.
+  fireEvent.click(screen.getByRole("button", { name: role === "radio" ? /^Pick a mode/ : /^Publish it/ }));
   fireEvent.click(screen.getByRole(role, { name }));
   await act(async () => undefined);
   // Staging replaced the draft: BB re-renders what follows the composer (the ComposerBridge reads the new draft).
@@ -100,7 +104,12 @@ async function serverChanged() {
   await act(async () => handler?.({ threadId, viewId: 1 }));
 }
 const calls = (method: string) => bb.call.mock.calls.filter(([name]) => name === method).map(([, input]) => input);
-const marker = (itemId: string) => within(document.querySelector(`li[data-item="1:${itemId}"]`) as HTMLElement).getByRole("img").getAttribute("aria-label");
+/** Where a row stands: in the answered group, with its answer in the draft, or open. */
+const marker = (itemId: string) => {
+  const row = document.querySelector(`li[data-item="1:${itemId}"]`) as HTMLElement;
+  if (row.closest('[role="group"]')?.getAttribute("aria-label") === "Отвечено") return "Answered";
+  return row.textContent?.includes("Ответ в сообщении") ? "Answer in draft" : "Open";
+};
 
 describe("answered when sent", () => {
   it("sending the draft with the block calls zone_answered and the item shows done", async () => {
@@ -195,7 +204,7 @@ describe("withdraw removes a staged answer", () => {
     states.pub = "withdrawn";
     await serverChanged();
     expect(composer.text()).toBe("Pick a mode\n- Mode: Safe");
-    expect(screen.getAllByText("The agent withdrew this question").length).toBe(1);
+    expect(screen.getAllByText("Агент отозвал этот вопрос").length).toBe(1);
     expect(sheetFor(threadId).snapshot("zone:1:pub").staged.size).toBe(0);
     expect(calls("zone_unstage")).toEqual([]);
   });
@@ -209,7 +218,7 @@ describe("withdraw removes a staged answer", () => {
     delete states.mode;
     await serverChanged();
     expect(composer.text()).toBe("Please.");
-    expect(screen.getByText("The agent withdrew this question")).toBeTruthy();
+    expect(screen.getByText("Агент отозвал этот вопрос")).toBeTruthy();
     expect(sheetFor(threadId).entriesOf("zone:").length).toBe(0);
   });
 
@@ -222,8 +231,8 @@ describe("withdraw removes a staged answer", () => {
     states.pub = "open";
     await serverChanged();
     expect(composer.text()).toBe("Pick a mode\n- Mode: Safe");
-    expect(screen.getAllByText("The agent changed this question").length).toBe(1);
-    expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+    expect(screen.getAllByText("Агент изменил этот вопрос").length).toBe(1);
+    expect(screen.queryByText("Агент отозвал этот вопрос")).toBeNull();
     expect(sheetFor(threadId).snapshot("zone:1:pub").staged.size).toBe(0);
     expect(calls("zone_unstage")).toEqual([]);
   });
@@ -234,7 +243,7 @@ describe("withdraw removes a staged answer", () => {
     json = { ...PUBLISH, title: "Ship it, round 2" };
     await serverChanged();
     expect(composer.text()).toBe("Publish it\n- Steps: Commit");
-    expect(screen.queryByText("The agent changed this question")).toBeNull();
+    expect(screen.queryByText("Агент изменил этот вопрос")).toBeNull();
     expect(marker("pub")).toBe("Answer in draft");
   });
 
@@ -245,7 +254,7 @@ describe("withdraw removes a staged answer", () => {
     bb.call.mockImplementation(async (method: string) => (method === "zone_list" ? { views: [] } : null));
     await serverChanged();
     expect(composer.text()).toBe("");
-    expect(screen.getByText("The agent withdrew this question")).toBeTruthy();
+    expect(screen.getByText("Агент отозвал этот вопрос")).toBeTruthy();
   });
 
   it("a withdrawal after the owner edited the block still takes the item's lines out", async () => {
@@ -266,7 +275,7 @@ describe("withdraw removes a staged answer", () => {
     states.mode = "dismissed";
     await serverChanged();
     expect(composer.text()).toBe("");
-    expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+    expect(screen.queryByText("Агент отозвал этот вопрос")).toBeNull();
     expect(sheetFor(threadId).entriesOf("zone:").length).toBe(0);
   });
 
@@ -276,7 +285,7 @@ describe("withdraw removes a staged answer", () => {
     states.mode = "removed";
     await serverChanged();
     expect(composer.text()).toBe("");
-    expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+    expect(screen.queryByText("Агент отозвал этот вопрос")).toBeNull();
     expect(sheetFor(threadId).entriesOf("zone:").length).toBe(0);
   });
 
@@ -285,8 +294,8 @@ describe("withdraw removes a staged answer", () => {
     await tick("radio", "Safe");
     states.mode = "withdrawn";
     await serverChanged();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss note" }));
-    expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Скрыть заметку" }));
+    expect(screen.queryByText("Агент отозвал этот вопрос")).toBeNull();
   });
 });
 
@@ -306,12 +315,12 @@ describe("switching threads", () => {
     rendered.rerender(<ZoneBanner />);
     await act(async () => undefined);
     expect(otherComposer.text()).toBe("Publish it\n- Steps: Commit");
-    expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+    expect(screen.queryByText("Агент отозвал этот вопрос")).toBeNull();
     expect(sheet.entriesOf("zone:").length).toBe(1);
     // The list arrives and B's item is gone: now it is withdrawn.
     await act(async () => release({ views: [] }));
     expect(sheet.entriesOf("zone:").length).toBe(0);
-    expect(screen.getByText("The agent withdrew this question")).toBeTruthy();
+    expect(screen.getByText("Агент отозвал этот вопрос")).toBeTruthy();
   });
 });
 

@@ -3,7 +3,9 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
 import { sheetFor } from "../ui/answerSheet";
+import { ZoneActionButton } from "./action-button";
 import { ZoneBanner } from "./banner";
+import { resetTabState } from "./tab-state";
 import { ZonePanel } from "./panel";
 import { fakeComposer, storedView, type FakeComposer } from "./test-support";
 import type { StoredView } from "./store";
@@ -16,7 +18,10 @@ const bb = vi.hoisted(() => ({
   // One object for good, as the real hook returns: effects depend on it.
   rpc: { call: (...args: unknown[]) => (bb.call as (...a: unknown[]) => unknown)(...args) },
   realtime: [] as Array<{ channel: string; handler: (payload: unknown) => void }>,
+  toast: vi.fn(),
 }));
+
+vi.mock("sonner", () => ({ toast: Object.assign((...args: unknown[]) => (bb.toast as (...a: unknown[]) => unknown)(...args), { error: vi.fn() }) }));
 
 vi.mock("@get-bb/plugin-sdk/app", async (importOriginal) => ({
   ...(await importOriginal<typeof PluginSdkApp>()),
@@ -56,6 +61,8 @@ beforeEach(() => {
   bb.composers = [composer.composer];
   bb.call.mockReset();
   bb.openTab.mockClear();
+  bb.toast.mockClear();
+  resetTabState();
   bb.realtime = [];
 });
 afterEach(() => {
@@ -77,31 +84,117 @@ async function mountBanner() {
   await act(async () => undefined);
 }
 
-const rowTitles = () => within(screen.getByRole("list")).getAllByRole("listitem").map((row) => row.getAttribute("data-item"));
+const items = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}`, title: `${prefix} item ${i}`, actions: [{ type: "message", label: "Go", text: "go" }] }));
+const rowKeys = () => screen.queryAllByRole("listitem").map((row) => row.getAttribute("data-item"));
+const tab = (name: RegExp | string) => screen.getByRole("tab", { name });
 
 describe("ZoneBanner", () => {
-  it("is titled Waiting for you and lists open items, newest view first", async () => {
-    const older = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "Older", sections: [{ items: [{ id: "a", title: "Old question", actions: [{ type: "message", label: "Go", text: "go" }] }] }] });
-    const newer = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "Newer", sections: [{ items: [{ id: "b", title: "New question", actions: [{ type: "message", label: "Go", text: "go" }] }] }] });
-    serve([older, newer]);
+  it("has the tabs Сообщение and Ждут ответа with the count of what waits, and the open one selected", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
     await mountBanner();
-    expect(screen.getByText("Waiting for you")).toBeTruthy();
-    expect(rowTitles()).toEqual(["2:b", "1:a"]);
+    expect(tab("Сообщение").getAttribute("aria-selected")).toBe("false");
+    const waiting = tab(/Ждут ответа/);
+    expect(waiting.getAttribute("aria-selected")).toBe("true");
+    expect(within(waiting).getByText("2")).toBeTruthy();
   });
 
-  it("done items sink below the open ones", async () => {
-    const newer = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "Newer", sections: [{ items: [{ id: "b", title: "Finished one", actions: [{ type: "message", label: "Go", text: "go" }] }] }] }, { b: "done" });
-    const older = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "Older", sections: [{ items: [{ id: "a", title: "Open one", actions: [{ type: "message", label: "Go", text: "go" }] }] }] });
-    serve([newer, older]);
+  it("groups the rows: questions, tasks, design, then the answered ones, each under its label", async () => {
+    const v = storedView(
+      1,
+      threadId,
+      "2026-12-07T09:00:00Z",
+      {
+        title: "Mixed",
+        sections: [
+          {
+            items: [
+              { id: "t", title: "A task", actions: [{ type: "message", label: "Go", text: "go" }] },
+              { id: "q", title: "A question", question: { fields: [{ id: "f", label: "F", type: "single", options: ["x", "y"] }] } },
+              { id: "d", title: "A design", variations: [{ label: "One", image: "one.png" }, { label: "Two", image: "two.png" }] },
+              { id: "old", title: "Settled", actions: [{ type: "message", label: "Go", text: "go" }] },
+            ],
+          },
+        ],
+      },
+      { old: "done" },
+    );
+    serve([v]);
     await mountBanner();
-    expect(rowTitles()).toEqual(["1:a", "2:b"]);
+    const nav = screen.getByRole("navigation", { name: "Ждут ответа" });
+    expect(within(nav).getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["Вопросы", "Задачи", "Дизайн", "Отвечено"]);
+    expect(rowKeys()).toEqual(["1:q", "1:t", "1:d", "1:old"]);
   });
 
-  it("renders nothing when nothing waits", async () => {
+  it("shows the selected row's fields at the right, the first row at first, another after a click", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    expect(screen.getByRole("heading", { name: "Publish it" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Commit" })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "Safe" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pick a mode" }));
+    expect(screen.getByRole("heading", { name: "Pick a mode" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Safe" })).toBeTruthy();
+  });
+
+  it("renders nothing when nothing waits and nothing was answered lately", async () => {
     serve([]);
     const { container } = render(<ZoneBanner />);
     await act(async () => undefined);
     expect(container.textContent).toBe("");
+    serve([storedView(1, threadId, "2026-12-01T09:00:00Z", PUBLISH, { pub: "done", mode: "done" })]);
+    bb.realtime.filter((entry) => entry.channel === "treadchat-zone-changed").forEach((entry) => act(() => entry.handler({ threadId })));
+    await act(async () => undefined);
+    expect(container.textContent).toBe("");
+  });
+
+  it("with nothing waiting but something answered lately it is the header row alone, and opens on request", async () => {
+    serve([storedView(1, threadId, new Date().toISOString(), PUBLISH, { pub: "done", mode: "done" })]);
+    await mountBanner();
+    expect(tab("Сообщение").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("navigation")).toBeNull();
+    fireEvent.click(tab(/Ждут ответа/));
+    expect(rowKeys()).toEqual(["1:pub", "1:mode"]);
+    expect(within(screen.getByRole("navigation")).getByRole("group").getAttribute("aria-label")).toBe("Отвечено");
+  });
+
+  it("an item the owner removed is not shown, and an old dismissed one sits among the answered", async () => {
+    const v = storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH, { pub: "removed", mode: "dismissed" });
+    serve([v, storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "Other", sections: [{ items: [{ id: "x", title: "Other one", actions: [{ type: "message", label: "Go", text: "go" }] }] }] })]);
+    await mountBanner();
+    expect(rowKeys()).toEqual(["2:x", "1:mode"]);
+  });
+
+  it("the Сообщение tab folds the zone to its header row, Ждут ответа opens it again, and Esc folds it", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    fireEvent.click(tab("Сообщение"));
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(tab("Сообщение").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(tab(/Ждут ответа/));
+    expect(screen.getByRole("navigation")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("checkbox", { name: "Commit" }), { key: "Escape" });
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(composer.focused()).toBe(true);
+  });
+
+  it("the button in the composer's action row flips the same state, and is absent with nothing open", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    render(<><ZoneBanner /><ZoneActionButton /></>);
+    await act(async () => undefined);
+    const button = screen.getByRole("button", { name: "Ждут ответа · 2" });
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(button);
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(button);
+    expect(screen.getByRole("navigation")).toBeTruthy();
+    cleanup();
+    await act(async () => undefined);
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH, { pub: "done", mode: "done" })]);
+    render(<ZoneActionButton />);
+    await act(async () => undefined);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("a short question answers in place: ticking stages the answer into the draft and calls zone_stage", async () => {
@@ -114,9 +207,10 @@ describe("ZoneBanner", () => {
     expect(sheetFor(threadId).snapshot("zone:1:pub").staged.get("pub")?.text).toBe("Publish it\n- Steps: Commit, Push");
   });
 
-  it("a single-choice question answers in place with a radio", async () => {
+  it("a single-choice question answers in place", async () => {
     serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
     await mountBanner();
+    fireEvent.click(screen.getByRole("button", { name: "Pick a mode" }));
     fireEvent.click(screen.getByRole("radio", { name: "Safe" }));
     expect(composer.text()).toBe("Pick a mode\n- Mode: Safe");
   });
@@ -130,7 +224,19 @@ describe("ZoneBanner", () => {
     expect(bb.call).toHaveBeenLastCalledWith("zone_unstage", { viewId: 1, itemId: "pub" });
   });
 
-  it("a long question (3 fields) is a row that opens the panel", async () => {
+  it("the bottom line counts the answers in the draft", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    expect(screen.getByText("Ответы уйдут вместе с сообщением")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Commit" }));
+    expect(screen.getByText("1 ответ уйдёт вместе с сообщением")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pick a mode" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Safe" }));
+    expect(screen.getByText("2 ответа уйдут вместе с сообщением")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Отправить/ })).toBeNull();
+  });
+
+  it("a long question (3 fields) shows a button that opens it in the side panel", async () => {
     const long = storedView(7, threadId, "2026-12-07T09:00:00Z", {
       title: "Plan setup",
       sections: [{ items: [{ id: "setup", title: "Set it up", question: { fields: [
@@ -142,7 +248,7 @@ describe("ZoneBanner", () => {
     serve([long]);
     await mountBanner();
     expect(screen.queryByRole("radio")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Review Set it up" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Открыть в правой панели" })[0]!);
     expect(bb.openTab).toHaveBeenCalledWith({
       tab: { id: "zone", context: { kind: "thread" }, availability: "action" },
       params: { viewId: 7 },
@@ -151,31 +257,126 @@ describe("ZoneBanner", () => {
   });
 
   it("a question with a text field also opens the panel", async () => {
-    const mixed = storedView(8, threadId, "2026-12-07T09:00:00Z", {
+    serve([storedView(8, threadId, "2026-12-07T09:00:00Z", {
       title: "Mixed",
       sections: [{ items: [{ id: "m", title: "Mixed question", question: { fields: [{ id: "t", label: "Why", type: "text" }] } }] }],
-    });
-    serve([mixed]);
+    })]);
     await mountBanner();
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.getByRole("button", { name: "Review Mixed question" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Открыть в правой панели" }).length).toBeGreaterThan(0);
   });
 
   it("a required field is respected: nothing is staged until it is answered", async () => {
-    const required = storedView(9, threadId, "2026-12-07T09:00:00Z", {
+    serve([storedView(9, threadId, "2026-12-07T09:00:00Z", {
       title: "Req",
       sections: [{ items: [{ id: "r", title: "Required one", question: { fields: [
         { id: "mode", label: "Mode", type: "single", options: ["Fast", "Safe"], required: true },
         { id: "steps", label: "Steps", type: "multi", options: ["Tests"] },
       ] } }] }],
-    });
-    serve([required]);
+    })]);
     await mountBanner();
     fireEvent.click(screen.getByRole("checkbox", { name: "Tests" }));
     expect(composer.text()).toBe("");
     expect(bb.call).not.toHaveBeenCalledWith("zone_stage", expect.anything());
     fireEvent.click(screen.getByRole("radio", { name: "Fast" }));
     expect(composer.text()).toBe("Required one\n- Mode: Fast\n- Steps: Tests");
+  });
+});
+
+describe("removing a question", () => {
+  it("Убрать вопрос removes the selected row for good, selects the next one and offers Вернуть for 5 s", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    bb.call.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Убрать вопрос" }));
+    expect(bb.call).toHaveBeenCalledWith("zone_remove", { viewId: 1, itemId: "pub" });
+    expect(screen.getByRole("heading", { name: "Pick a mode" })).toBeTruthy();
+    expect(bb.toast).toHaveBeenCalledWith("Убрано", expect.objectContaining({ duration: 5000, action: expect.objectContaining({ label: "Вернуть" }) }));
+    bb.call.mockClear();
+    (bb.toast.mock.calls[0]![1] as { action: { onClick: () => void } }).action.onClick();
+    expect(bb.call).toHaveBeenCalledWith("zone_restore", { viewId: 1, itemId: "pub", state: "open" });
+  });
+
+  it("the cross on a row removes that row, and an answered row goes back as answered", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH, { mode: "done" })]);
+    await mountBanner();
+    bb.call.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Убрать: Pick a mode" }));
+    expect(bb.call).toHaveBeenCalledWith("zone_remove", { viewId: 1, itemId: "mode" });
+    (bb.toast.mock.calls[0]![1] as { action: { onClick: () => void } }).action.onClick();
+    expect(bb.call).toHaveBeenCalledWith("zone_restore", { viewId: 1, itemId: "mode", state: "done" });
+  });
+
+  it("Delete and Backspace on a row remove it, and focus lands on the next row", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    bb.call.mockClear();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Publish it" }), { key: "Delete" });
+    expect(bb.call).toHaveBeenCalledWith("zone_remove", { viewId: 1, itemId: "pub" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pick a mode" }));
+    bb.call.mockClear();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Pick a mode" }), { key: "Backspace" });
+    expect(bb.call).toHaveBeenCalledWith("zone_remove", { viewId: 1, itemId: "mode" });
+  });
+
+  it("Backspace in a field does not remove anything", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    bb.call.mockClear();
+    fireEvent.keyDown(screen.getByRole("checkbox", { name: "Commit" }), { key: "Backspace" });
+    expect(bb.call).not.toHaveBeenCalledWith("zone_remove", expect.anything());
+  });
+
+  it("the arrow keys walk down and up the list, selecting as they go", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    const first = screen.getByRole("button", { name: "Publish it" });
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    const second = screen.getByRole("button", { name: "Pick a mode" });
+    expect(document.activeElement).toBe(second);
+    expect(screen.getByRole("heading", { name: "Pick a mode" })).toBeTruthy();
+    fireEvent.keyDown(second, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(first);
+    expect(screen.getByRole("heading", { name: "Publish it" })).toBeTruthy();
+  });
+
+  it("the old Dismiss and Restore are gone from the zone", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH, { mode: "dismissed" })]);
+    await mountBanner();
+    expect(screen.queryByText(/Dismiss|Restore/)).toBeNull();
+    expect(bb.call).not.toHaveBeenCalledWith("zone_dismiss", expect.anything());
+  });
+});
+
+describe("many open items", () => {
+  it("a zone_list response that may predate a change is read again before it is shown", async () => {
+    const old = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "Old", sections: [{ items: items("old", 1) }] });
+    const fresh = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "Fresh", sections: [{ items: items("new", 1) }] });
+    const resolvers: Array<(value: unknown) => void> = [];
+    bb.call.mockImplementation((method: string) => (method === "zone_list" ? new Promise((resolve) => resolvers.push(resolve)) : Promise.resolve(null)));
+    render(<ZoneBanner />);
+    await act(async () => undefined);
+    act(() => bb.realtime.filter((entry) => entry.channel === "treadchat-zone-changed").forEach((entry) => entry.handler({ threadId })));
+    expect(resolvers).toHaveLength(1);
+    await act(async () => resolvers[0]!({ views: [old] }));
+    expect(resolvers).toHaveLength(2);
+    expect(screen.queryByRole("navigation")).toBeNull();
+    await act(async () => resolvers[1]!({ views: [fresh] }));
+    expect(rowKeys()).toEqual(["2:new0"]);
+  });
+
+  it("20 open items across 3 views are all listed, newest view first", async () => {
+    const a = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 8) }] });
+    const b = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "B", sections: [{ items: items("b", 7) }] });
+    const c = storedView(3, threadId, "2026-12-07T11:00:00Z", { title: "C", sections: [{ items: items("c", 5) }] });
+    serve([a, b, c]);
+    await mountBanner();
+    const keys = rowKeys();
+    expect(keys).toHaveLength(20);
+    expect(keys.slice(0, 2)).toEqual(["3:c0", "3:c1"]);
+    expect(keys.at(-1)).toBe("1:a7");
+    expect(within(tab(/Ждут ответа/)).getByText("20")).toBeTruthy();
   });
 });
 
@@ -201,64 +402,6 @@ describe("ZonePanel without a composer", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Push" }));
     expect(composer.text()).toBe("Publish it\n- Steps: Push");
     expect(screen.queryByText("Open the thread to answer")).toBeNull();
-  });
-});
-
-const items = (prefix: string, count: number) =>
-  Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}`, title: `${prefix} item ${i}`, actions: [{ type: "message", label: "Go", text: "go" }] }));
-
-describe("many open items (review focus 1)", () => {
-  it("20 open items across 3 views are all rendered, newest view first, with a cue that more are below", async () => {
-    const a = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 8) }] });
-    const b = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "B", sections: [{ items: items("b", 7) }] });
-    const c = storedView(3, threadId, "2026-12-07T11:00:00Z", { title: "C", sections: [{ items: items("c", 5) }] });
-    serve([a, b, c]);
-    await mountBanner();
-    const titles = rowTitles();
-    expect(titles).toHaveLength(20);
-    expect(titles.slice(0, 5)).toEqual(["3:c0", "3:c1", "3:c2", "3:c3", "3:c4"]);
-    expect(titles.slice(5, 7)).toEqual(["2:b0", "2:b1"]);
-    expect(titles.at(-1)).toBe("1:a7");
-    expect(screen.getByText("· 20 open")).toBeTruthy();
-    expect(screen.getByText("15 more below")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Waiting for you items" }).getAttribute("tabindex")).toBe("0");
-  });
-
-  it("a short list has no cue", async () => {
-    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 3) }] })]);
-    await mountBanner();
-    expect(screen.queryByText(/more below/)).toBeNull();
-  });
-
-  it("the header counts open and done rows alike", async () => {
-    const v = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 3) }] }, { a2: "done" });
-    serve([v]);
-    await mountBanner();
-    expect(screen.getByText("· 2 open · 1 done")).toBeTruthy();
-  });
-
-  it("the collapse button controls the list", async () => {
-    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "A", sections: [{ items: items("a", 2) }] })]);
-    await mountBanner();
-    const toggle = screen.getByRole("button", { name: /Waiting for you/ });
-    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBe(screen.getByRole("region", { name: "Waiting for you items" }));
-  });
-
-  it("a zone_list response that may predate a change is read again before it is shown", async () => {
-    const old = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "Old", sections: [{ items: items("old", 1) }] });
-    const fresh = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "Fresh", sections: [{ items: items("new", 1) }] });
-    const resolvers: Array<(value: unknown) => void> = [];
-    bb.call.mockImplementation((method: string) => (method === "zone_list" ? new Promise((resolve) => resolvers.push(resolve)) : Promise.resolve(null)));
-    render(<ZoneBanner />);
-    await act(async () => undefined);
-    // A change event lands while the first read is still out: that list may predate it, so it is read again.
-    act(() => bb.realtime.filter((entry) => entry.channel === "treadchat-zone-changed").forEach((entry) => entry.handler({ threadId })));
-    expect(resolvers).toHaveLength(1);
-    await act(async () => resolvers[0]!({ views: [old] }));
-    expect(resolvers).toHaveLength(2);
-    expect(screen.queryByRole("list")).toBeNull();
-    await act(async () => resolvers[1]!({ views: [fresh] }));
-    expect(rowTitles()).toEqual(["2:new0"]);
   });
 });
 

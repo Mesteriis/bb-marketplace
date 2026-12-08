@@ -11,12 +11,15 @@ export interface FakeComposer {
   readonly type: (text: string) => void;
   /** BB sends the draft: it is emptied and the submitted listeners hear it. */
   readonly send: () => void;
+  /** Whether the owner's focus was last sent to the composer. */
+  readonly focused: () => boolean;
 }
 
 /** A thread composer with `draft`, `replace` and `onSubmitted`, as BB's has. */
 export function fakeComposer(threadId: string): FakeComposer {
   let draft: ComposerDraftSnapshot = { text: "", mentions: [], attachments: [] };
   const submitted = new Set<() => void>();
+  let focused = false;
   const handle = {
     scope: { kind: "thread", threadId },
     key: `thread:${threadId}`,
@@ -36,7 +39,9 @@ export function fakeComposer(threadId: string): FakeComposer {
       return () => submitted.delete(listener);
     },
     isSubmitting: false,
-    focus: () => undefined,
+    focus: () => {
+      focused = true;
+    },
     submit: async () => undefined,
   };
   return {
@@ -45,6 +50,7 @@ export function fakeComposer(threadId: string): FakeComposer {
     type: (text) => {
       draft = { text, mentions: [], attachments: draft.attachments };
     },
+    focused: () => focused,
     send: () => {
       draft = { text: "", mentions: [], attachments: draft.attachments };
       for (const listener of [...submitted]) listener();
