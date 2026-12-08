@@ -26,7 +26,7 @@ test("последний запуск — по дню Ledger: 08.12.2026 23:30 U
 test("блок курсов: идёт, ошибка вызова, не прочитано, готово", () => {
   const ready = { status: "ready" as const, value: { stored: 1, last: run } };
   assert.deepEqual(cbrRatesBlock(ready, { busy: true, failure: null }), { line: "Курсы евро ЦБ РФ в Ledger: 1 дн. Последний запуск 09.12.2026: получено 1, осталось 0.",
-    progress: "Идёт обновление курсов ЦБ: дни запрашиваются по одному, без сети — до минуты.", error: null, button: "Обновление…", disabled: true });
+    progress: "Идёт обновление курсов ЦБ: дни запрашиваются по одному; после отказа банка — с паузой.", error: null, button: "Обновление…", disabled: true });
   assert.deepEqual(cbrRatesBlock(ready, { busy: false, failure: "Сеанс владельца не найден." }), { line: "Курсы евро ЦБ РФ в Ledger: 1 дн. Последний запуск 09.12.2026: получено 1, осталось 0.",
     progress: null, error: "Курсы ЦБ не обновлены: Сеанс владельца не найден.", button: "Обновить курсы ЦБ", disabled: false });
   assert.deepEqual(cbrRatesBlock({ status: "error", message: "Сбой чтения." }, { busy: false, failure: null }), { line: null,

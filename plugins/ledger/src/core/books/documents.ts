@@ -3,6 +3,7 @@
 // turn them into entries. What the books share with the calculations is only this: the documents themselves, which of them
 // are one document (duplicates of the register, a debit paying an invoice) and the period each is placed in (placement.ts,
 // the filings' lists).
+import type { RateDirection } from "../spain-tax/sale-rate.ts";
 import type { BookPeriod } from "./model.ts";
 
 export type BookClient = { id: string; name: string; country: string | null; taxId: string | null;
@@ -49,7 +50,7 @@ export type SaleDocument = {
   /** The client's IRPF retention of the invoice (on its first part only), as the invoice fixes it. */
   retention: { rate: string; minor: string } | null;
   /** Another currency: the owner's rate at the devengo day (fx income, slice 3); absent — none, the sale stays outside. */
-  fx?: { rate: string; on: string; source: string };
+  fx?: { rate: string; on: string; source: string; direction?: RateDirection };
   placed: Placed;
 };
 

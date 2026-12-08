@@ -37,6 +37,7 @@ import { booksTables, verifyBookRows } from "../books/store.ts";
 import { contractActionTables, verifyContractActionRows } from "../contract-actions/schema.ts";
 import { saleRateTables, verifySaleRateRows } from "../spain-tax/sale-rates.ts";
 import { cbrEurTables, verifyCbrEurRows } from "../russia-tax/cbr-store.ts";
+import { ecbRateTables, verifyEcbRateRows } from "../spain-tax/ecb-rates.ts";
 import { storedMoves, postSettlements } from "../settlements/register.ts";
 import { randomUUID } from "node:crypto";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
@@ -108,7 +109,9 @@ const beforeSaleRates = [...beforeContractActions, ...contractActionTables] as c
 const beforeCbrRates = [...beforeSaleRates, ...saleRateTables] as const;
 // The Bank of Russia's euro rates Ledger stores and the runs of the step that fills them (small slice 10) came after the
 // owner's rates of invoices; a copy made before restores without them (the next run fills them again).
-const tables = [...beforeCbrRates, ...cbrEurTables] as const;
+const beforeEcbRates = [...beforeCbrRates, ...cbrEurTables] as const;
+// The ECB's reference quotes the owner asked for (ECB rate slice) came after the Bank of Russia's rates.
+const tables = [...beforeEcbRates, ...ecbRateTables] as const;
 
 /**
  * The snapshot's tables as groups in the order they shipped: each prefix of the groups is the layout of an earlier release,
@@ -120,10 +123,10 @@ export const snapshotGroups: readonly (readonly string[])[] = [previousTables, [
   [...cashTables, ...budgetTables, ...exchangeTables], [...goalTables, ...familyTables], radarWatchTables, radarOpportunityTables,
   [...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables], taxLinksTables,
   [...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables], contractReviewTables, booksTables, contractActionTables,
-  saleRateTables, cbrEurTables];
+  saleRateTables, cbrEurTables, ecbRateTables];
 export const snapshotTables: readonly string[] = tables;
 /** Every layout a copy may come in: this release's and each earlier one's (the longest first). */
-const acceptedLayouts = [tables, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
+const acceptedLayouts = [tables, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
   beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney,
   beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables] as const;
 export const snapshotAcceptedLayouts: readonly (readonly string[])[] = acceptedLayouts;
@@ -262,6 +265,7 @@ function verify(db: ImportDatabase) {
   verifyContractActionRows(db);
   verifySaleRateRows(db);
   verifyCbrEurRows(db);
+  verifyEcbRateRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -398,6 +402,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           settlementTables.some(table => table === row.tbl_name) || contractReviewTables.some(table => table === row.tbl_name) ||
           booksTables.some(table => table === row.tbl_name) || contractActionTables.some(table => table === row.tbl_name) ||
           saleRateTables.some(table => table === row.tbl_name) || cbrEurTables.some(table => table === row.tbl_name) ||
+          ecbRateTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }
