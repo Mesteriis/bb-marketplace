@@ -4,7 +4,9 @@
 // what is true: the IVA question for a Spanish client, the income of 130 / 100 by cobros in EUR. The figures stay as they are.
 
 /** A contract's unallocated money at a date (`minor` > 0); `domestic` — a Spanish client; `accrual` — the year counts income by devengo. */
-export type ClientExcess = { contractId: string; currency: string; minor: string; domestic: boolean; accrual?: boolean };
+export type ClientExcess = { contractId: string; currency: string; minor: string; domestic: boolean; accrual?: boolean;
+  /** Another currency the client paid in EUR (fx income, slice 3): by cash its income was the bank's euros of the receipt. */
+  converted?: true };
 
 const romanQuarter = ["I", "II", "III", "IV"];
 const amount = (minor: bigint) => {
@@ -25,7 +27,8 @@ export function excessNote(row: ClientExcess, when?: string) {
   const said = [
     row.domestic ? "IVA с этой суммы не начислен" : null,
     // By devengo the income is the invoices: nothing is claimed of it. 130 / 100 count no currency but EUR.
-    row.accrual ? null : row.currency === "EUR" ? "в доходе 130/100 она учтена" : "в 130/100 она не учтена: оплаты не в EUR в расчёт не входят",
+    row.accrual ? null : row.currency === "EUR" ? "в доходе 130/100 она учтена" : row.converted ? "в доходе 130/100 она учтена в EUR по поступлению"
+      : "в 130/100 она не учтена: оплаты не в EUR в расчёт не входят",
   ].filter(Boolean);
   const question = row.domestic ? "Аванс это (нужен счёт на аванс) или возврат клиенту — вопрос бухгалтеру." : "Аванс это или возврат клиенту — вопрос бухгалтеру.";
   const text = `${head}${said.length ? `: ${said.join(", ")}.` : "."} ${question}`;
@@ -38,5 +41,5 @@ export function excessNote(row: ClientExcess, when?: string) {
  */
 export function excessIncomeNotes(rows: readonly ClientExcess[] | undefined, when: string, criterion: string | null) {
   if (criterion === "accrual") return [];
-  return (rows ?? []).filter(row => row.currency === "EUR").map(row => excessNote({ ...row, accrual: false }, when));
+  return (rows ?? []).filter(row => row.currency === "EUR" || row.converted).map(row => excessNote({ ...row, accrual: false }, when));
 }

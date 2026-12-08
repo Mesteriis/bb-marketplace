@@ -160,7 +160,11 @@ export function smallIncomeReduction(previous: AdvanceFacts["previousNet"]): big
 export type IncomeRecognition = { criteria: ReadonlyMap<number, "accrual" | "cash">;
   accrual: readonly { id: string; date: string; minor: string; description: string }[];
   /** What devengo leaves to the accountant, by the year it is counted in (small slice 5: a correction made a year later). */
-  notes?: readonly { year: number; text: string }[] };
+  notes?: readonly { year: number; text: string }[];
+  /** By devengo, costs of the year that are no expense rows (fx income: «Курсовая разница» below zero), positive. */
+  costs?: readonly { id: string; date: string; minor: string; description: string }[];
+  /** The rule of income in another currency a year counted (fx income), by year — whichever its criterion. */
+  fxNotes?: readonly { year: number; text: string }[] };
 
 
 
@@ -398,6 +402,13 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   } else if (model?.whole) {
     for (const row of model.whole.rows) if (row.date >= from && row.date <= until && model.whole.frozen(row.date)) thawed.push({ ...row });
   }
+  // Devengo (fx income): «Курсовая разница» below zero is a cost of the payment's day, as the books post it (review 1).
+  if (criterion === "accrual" && input.incomeRecognition && !books) {
+    for (const row of input.incomeRecognition.costs ?? []) {
+      if (row.date >= from && row.date <= until) expenses.push({ account: "", accountTitle: "Курсовая разница", id: row.id, date: row.date,
+        description: row.description, minor: row.minor, reason: "expense" });
+    }
+  }
   const yearCosts = frozenRows.size || thawed.length ? [...expenses.filter(row => !frozenRows.has(row)), ...thawed] : expenses;
   const accrualNotes = criterion === "accrual" ? (input.incomeRecognition?.notes ?? []).filter(row => row.year === year).map(row => row.text) : [];
   if (criterion === "accrual" && input.incomeRecognition && !books) {
@@ -596,6 +607,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
   notes.push(...accrualNotes);
+  notes.push(...(input.incomeRecognition?.fxNotes ?? []).filter(row => row.year === year).map(row => row.text));
   // Art. 7.4 RIRPF: an invoice the change of criterion leaves uncounted or counts twice — said, not changed (K2b, stage 3).
   if (reading) notes.push(...reading.criterionNotes(year));
   if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));

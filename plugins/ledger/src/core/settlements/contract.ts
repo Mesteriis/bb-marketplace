@@ -18,6 +18,9 @@ export const allocation = z.strictObject({ invoiceId, minor: positive });
 export const settlementPayment = z.strictObject({
   id: z.uuid(), account: bankKey, operationId: bankKey, clientId: id, contractId: id, currency: z.string().regex(/^[A-Z]{3}$/),
   date: z.iso.date(), netMinor: positive, feeMinor: whole, allocations: z.array(allocation).max(500), advanceMinor: whole,
+  /** A receipt in EUR against a contract in another currency: `netMinor` is what it covered in the contract's currency, the
+   * register's fee 0; here — the euros the bank credited and the fee it kept (spec 2026-12-08-fx-income-design.md §3.2). */
+  bank: z.strictObject({ currency: z.literal("EUR"), netMinor: positive, feeMinor: whole }).optional(),
   token: z.hash("sha256"), recordedAt: z.iso.datetime(), recordedBy: id,
 });
 export type SettlementPayment = z.output<typeof settlementPayment>;
@@ -74,6 +77,8 @@ const paymentPreview = z.strictObject({
   operation: z.strictObject({ account: z.string(), id: z.string(), date: z.iso.date(), minor: z.string(), currency: z.string() }),
   clientId: z.string(), contractId: z.string(), currency: z.string(), feeMinor: z.string(),
   allocations: z.array(allocation.extend({ restAfterMinor: z.string() })), advanceMinor: z.string(), token: confirmation,
+  /** A receipt in EUR against a contract in another currency: the bank's euros and fee, and its rate (EUR for one unit). */
+  bank: z.strictObject({ currency: z.literal("EUR"), netMinor: z.string(), feeMinor: z.string() }).optional(), rate: z.string().optional(),
   /** What the owner should know before confirming, e.g. a receipt dated before an invoice it pays (a prepayment). */
   warnings: z.array(z.string()),
 });
@@ -148,15 +153,16 @@ export const settlementSchemas = {
   },
   "settlements.openInvoices": { input: z.strictObject({ clientId: id, contractId: id }), output: z.array(openInvoice) },
   "settlements.proposeAllocation": {
-    input: z.strictObject({ operation, clientId: id, contractId: id, feeMinor: whole }),
+    input: z.strictObject({ operation, clientId: id, contractId: id, feeMinor: whole, coveredMinor: positive.optional() }),
     output: z.strictObject({ allocations: z.array(allocation), advanceMinor: z.string() }),
   },
   "settlements.previewPayment": {
-    input: z.strictObject({ operation, clientId: id, contractId: id, feeMinor: whole, allocations: z.array(allocation).max(500) }),
+    input: z.strictObject({ operation, clientId: id, contractId: id, feeMinor: whole, coveredMinor: positive.optional(), allocations: z.array(allocation).max(500) }),
     output: paymentPreview,
   },
   "settlements.applyPayment": {
-    input: z.strictObject({ requestId, operation, clientId: id, contractId: id, feeMinor: whole, allocations: z.array(allocation).max(500), confirmation }),
+    input: z.strictObject({ requestId, operation, clientId: id, contractId: id, feeMinor: whole, coveredMinor: positive.optional(),
+      allocations: z.array(allocation).max(500), confirmation }),
     output: settlementPayment,
   },
   "settlements.previewUnlink": {
