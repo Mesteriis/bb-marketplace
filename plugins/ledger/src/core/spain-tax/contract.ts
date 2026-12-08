@@ -200,6 +200,11 @@ export const spainTaxRpcSchemas = {
   /** The owner's rate of an invoice in another currency at its devengo day (fx income, slice 3). */
   "spainTax.setSaleRate": { input: saleRate, output: z.strictObject({ rate: saleRate, changed: z.boolean() }) },
   "spainTax.saleRates": { input: z.strictObject({}), output: saleRate.array() },
+  /** The ECB's reference rate offered for the invoice's operation day (the owner's «Предложить курс ЕЦБ»): asks the network
+   *  only when the day's quote is not kept yet; fills the form, writes nothing into the invoice. `euroMinor` — its sum in EUR. */
+  "spainTax.proposeSaleRate": { input: z.strictObject({ invoiceId: z.string().min(1).max(600) }),
+    output: z.strictObject({ rate: z.string(), direction: z.literal("units_per_eur"), on: z.iso.date(), source: z.string(), note: z.string(),
+      euroMinor: z.string() }) },
   /** The result of a filed 303 or 130 of the AEAT archive, which keeps only its payments. */
   "spainTax.recordFiled": { input: filedInput, output: z.strictObject({ filed: filedInput, changed: z.boolean() }) },
   "spainTax.reconcile": { input: z.strictObject({ year }), output: reconcileView },
