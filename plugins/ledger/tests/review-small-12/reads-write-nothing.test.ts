@@ -94,10 +94,40 @@ test("курсы продаж в валюте: spainTax.saleRates и кварт�
   const quarter = await stand.call("spainTax.quarter", { year: 2026, quarter: 4 });
   // Both invoices are in the quarter: the one with the owner's rate in euros, the other still asks for its sum in EUR.
   assert.deepEqual(quarter.rows.filter((row: { kind: string }) => row.kind === "sale")
-    .map((row: { reference: string; treatment: string; baseMinor: string; note: string }) => [row.reference, row.treatment, row.baseMinor, row.note.slice(0, 40)]),
-    [["DEV/2026/2", "foreign_currency", "120000", "Счёт в USD: нужна сумма в EUR."], ["DEV/2026/1", "non_eu", "322234", "No sujeta: ст. 69 LIVA. Курс 1,1172 USD "]]);
+    .map((row: { reference: string; treatment: string; baseMinor: string; note: string }) => [row.reference, row.treatment, row.baseMinor, row.note.slice(0, 40)]).sort((a: string[], b: string[]) => a[0]!.localeCompare(b[0]!)),
+    [["DEV/2026/1", "non_eu", "322234", "No sujeta: ст. 69 LIVA. Курс 1,1172 USD "], ["DEV/2026/2", "foreign_currency", "120000", "Счёт в USD: нужна сумма в EUR."]]);
   const after = snapshot(db);
   assert.deepEqual(Object.keys(after), Object.keys(before), "чтение создало или удалило таблицы");
   for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
   assert.equal(asked.length, fetched, "чтение ходило в сеть");
+});
+
+// Cash (`accounts/cash.ts`): a write of the wallet's operations keeps their first labels itself, as an import does; the
+// reads after it write nothing. Synthetic descriptions.
+test("касса: подтверждение снятий и внесения само сохраняет разметку своих операций; чтения после него ничего не пишут", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { bb, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call = <T = any>(method: string, value: object = {}) => rpc(method, { ...value, token }) as Promise<T>;
+  const { id } = await call<{ id: string }>("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "personal",
+    kind: "current", currencies: ["EUR"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  const content = ["id,date,amount,currency,description",
+    "w1,2026-10-02,-50.00,EUR,Ret. efectivo a debito con tarj. en cajero. aut. · Tarjeta •• 1111",
+    "d1,2026-11-05,200.00,EUR,Ingreso en efectivo · Bbva oficina 0182-0001"].join("\n") + "\n";
+  const preview = await call<{ token: string }>("accounts.previewImport", { id, format: "csv", content });
+  await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
+  const batch = await call<{ token: string }>("accounts.previewCashBatch", { region: "ES", from: "2026-10-01", through: "2026-11-30" });
+  await call("accounts.confirmCashBatch", { region: "ES", from: "2026-10-01", through: "2026-11-30", confirmation: batch.token });
+  const db = bb.storage.database() as unknown as Db;
+  // Was: the wallet's mirrored operations stayed without a label row until some later pass kept one.
+  assert.deepEqual(db.prepare(`SELECT o.account, o.id FROM ledger_bank_operations o
+    LEFT JOIN ledger_personal_labels l USING (account, id) WHERE l.id IS NULL`).all(), []);
+  const before = snapshot(db);
+  for (const [method, value] of [["personal.operations", {}], ["budget.month", { month: "2026-11" }], ["cashflow.view", {}], ["forecast.view", {}],
+    ["accounts.cashSuggestions", {}]] as const) {
+    const first = await call(method, value);
+    assert.deepEqual(await call(method, value), first, `второй ответ ${method} отличается от первого`);
+  }
+  const after = snapshot(db);
+  for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
 });
