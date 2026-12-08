@@ -61,6 +61,12 @@ const comparable = (description: string) => maskCards(description).replace(/\s+/
  * The same bank operation: the named fields equal — the amount as a number, the description once normalized. Field by
  * field, not as JSON: a parser that builds the object in another order (Revolut) is the same operation.
  */
+/**
+ * An operation the contract's account takes: in the contract's currency, or in EUR for a contract settled in another — the
+ * bank credits euros, which pay the contract by the amount they covered (spec 2026-12-08-fx-income-design.md §3.2).
+ */
+const payable = (operation: string, contract: string) => operation === contract || (contract !== "EUR" && operation === "EUR");
+
 function sameOperation(stored: BankOperation, incoming: BankOperation) {
   return stored.account === incoming.account && stored.id === incoming.id && stored.date === incoming.date
     && stored.currency === incoming.currency && BigInt(stored.minor) === BigInt(incoming.minor)
@@ -167,9 +173,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
   }
 
   function checkCurrency(operations: BankOperation[], currency?: string) {
-    // A contract settled in another currency on an EUR account: the bank credits euros, which pay the contract by the
-    // amount they covered (spec 2026-12-08-fx-income-design.md §3.2).
-    if (currency && operations.some(operation => operation.currency !== currency && !(currency !== "EUR" && operation.currency === "EUR"))) {
+    if (currency && operations.some(operation => !payable(operation.currency, currency))) {
       throw new ReconciliationError("Валюта операции не соответствует расчётному счёту.");
     }
   }
@@ -359,7 +363,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     unmatched(account: string, scope?: AccountingSelection) {
       validateBankKey(account);
       const currency = accountCurrency(account, scope);
-      return listUnmatched.all(account).map(bankOperation).filter(row => !currency || row.currency === currency);
+      return listUnmatched.all(account).map(bankOperation).filter(row => !currency || payable(row.currency, currency));
     },
     accountNonInvoice(key: OperationKey, reason: string, author: string, scope?: AccountingSelection) {
       return inTransaction("BEGIN IMMEDIATE", () => {

@@ -91,18 +91,22 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       await rpc("invoices.void", { requestId: uuid(), id: manualId(id), on, reason, confirmation }, schemas["invoices.void"].output);
       await refresh();
     },
-    async onPropose(receipt, feeMinor) {
-      return (await rpc("settlements.proposeAllocation", { operation: { account: receipt.account, id: receipt.id }, ...scope, feeMinor },
+    async onPropose(receipt, feeMinor, coveredMinor) {
+      return (await rpc("settlements.proposeAllocation", { operation: { account: receipt.account, id: receipt.id }, ...scope, feeMinor,
+        ...coveredMinor ? { coveredMinor } : {} },
         schemas["settlements.proposeAllocation"].output)).allocations;
     },
-    async onPreviewPayment(receipt, feeMinor, allocations) {
-      const preview = await rpc("settlements.previewPayment", { operation: { account: receipt.account, id: receipt.id }, ...scope, feeMinor, allocations },
-        schemas["settlements.previewPayment"].output);
-      return { allocations: preview.allocations, advanceMinor: preview.advanceMinor, token: preview.token, feeMinor: preview.feeMinor };
+    async onPreviewPayment(receipt, feeMinor, allocations, coveredMinor) {
+      const preview = await rpc("settlements.previewPayment", { operation: { account: receipt.account, id: receipt.id }, ...scope, feeMinor,
+        ...coveredMinor ? { coveredMinor } : {}, allocations }, schemas["settlements.previewPayment"].output);
+      // A receipt in EUR against another currency: the fee entered is the bank's, kept for the link as the owner typed it.
+      return { allocations: preview.allocations, advanceMinor: preview.advanceMinor, token: preview.token, feeMinor: preview.bank?.feeMinor ?? preview.feeMinor,
+        ...preview.bank ? { coveredMinor, bank: preview.bank, rate: preview.rate } : {} };
     },
     async onApplyPayment(receipt, preview, allocations) {
       await rpc("settlements.applyPayment", { requestId: uuid(), operation: { account: receipt.account, id: receipt.id }, ...scope,
-        feeMinor: preview.feeMinor, allocations, confirmation: preview.token }, schemas["settlements.applyPayment"].output);
+        feeMinor: preview.feeMinor, ...preview.coveredMinor ? { coveredMinor: preview.coveredMinor } : {}, allocations, confirmation: preview.token },
+        schemas["settlements.applyPayment"].output);
       await refresh();
     },
     async onPreviewOffset(invoiceId, minor, on) {

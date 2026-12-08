@@ -66,8 +66,8 @@ export interface SettlementsProps {
   onIssue(id: string, token: string, acceptSpanishVat: boolean): Promise<void>;
   onPreviewVoid(id: string, on: string, reason: string): Promise<string>;
   onVoid(id: string, on: string, reason: string, token: string): Promise<void>;
-  onPropose(receipt: Receipt, feeMinor: string): Promise<Allocation[]>;
-  onPreviewPayment(receipt: Receipt, feeMinor: string, allocations: Allocation[]): Promise<PaymentPreview>;
+  onPropose(receipt: Receipt, feeMinor: string, coveredMinor?: string): Promise<Allocation[]>;
+  onPreviewPayment(receipt: Receipt, feeMinor: string, allocations: Allocation[], coveredMinor?: string): Promise<PaymentPreview>;
   onApplyPayment(receipt: Receipt, preview: PaymentPreview, allocations: Allocation[]): Promise<void>;
   onPreviewOffset(invoiceId: string, minor: string, on: string): Promise<{ advanceMinor: string; token: string }>;
   onOffset(invoiceId: string, minor: string, on: string, token: string): Promise<void>;
@@ -290,7 +290,7 @@ export function SettlementsScreen(props: SettlementsProps) {
         setForm(undefined);
         return "Черновик счёта сохранён: проверьте его и выпустите.";
       })} />}
-    {form === "payment" && <PaymentForm receipts={value.receipts} open={value.open} busy={action.busy} onCancel={() => setForm(undefined)}
+    {form === "payment" && <PaymentForm receipts={value.receipts} open={value.open} currency={value.currency} busy={action.busy} onCancel={() => setForm(undefined)}
       onPropose={props.onPropose} onPreview={props.onPreviewPayment}
       onApply={(receipt, preview, allocations) => action.run(async () => {
         await props.onApplyPayment(receipt, preview, allocations);
