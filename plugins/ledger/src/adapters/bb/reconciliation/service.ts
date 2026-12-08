@@ -184,7 +184,13 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
   }
 
   function planImport(account: string, operations: BankOperation[], scope?: AccountingSelection) {
-    const currency = accountCurrency(account, scope);
+    // An account the autónomo's several contracts share: the statement belongs to none of them yet — each operation has to
+    // be payable by at least one; the owner picks the contract when linking a receipt (slice 2b of fx income).
+    const shared = !scope && accounting ? accounting.onAccount(account) : [];
+    const currency = shared.length > 1 ? undefined : accountCurrency(account, scope);
+    if (shared.length > 1 && operations.some(operation => !shared.some(bound => payable(operation.currency, bound.currency, bound.contour === "autonomo")))) {
+      throw new ReconciliationError("Валюта операции не соответствует расчётному счёту.");
+    }
     checkCurrency(operations, currency, converted(scope));
     const inserted = new Map<string, BankOperation>();
     const counts: { insert: number; same: number; conflict: number; pending?: number } = { insert: 0, same: 0, conflict: 0 };

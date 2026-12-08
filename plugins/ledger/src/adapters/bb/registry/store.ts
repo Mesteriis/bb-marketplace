@@ -50,14 +50,20 @@ export function createRegistryStore(db: ImportDatabase) {
     return record as Extract<RegistryRecord, { kind: K }>;
   }
 
+  /** Every contract an account settles: one, or several of the autónomo's (slice 2b of fx income), in the order bound. */
+  function settlementsOnAccount(accountId: string): SettlementRecord[] {
+    return db.prepare(`SELECT body FROM ledger_registry_records WHERE kind='settlement'
+      AND json_extract(body, '$.accountId')=? ORDER BY sequence`).all(accountId).map(row => {
+      const record = decode(row.body);
+      if (record.kind !== "settlement") throw new Error("Повреждён тип расчётной настройки.");
+      return record;
+    });
+  }
+
   function findSettlementByAccount(accountId: string): SettlementRecord | null {
-    const rows = db.prepare(`SELECT body FROM ledger_registry_records WHERE kind='settlement'
-      AND json_extract(body, '$.accountId')=? LIMIT 2`).all(accountId);
-    if (rows.length > 1) throw new RegistryError("conflict", "Расчётный счёт связан с несколькими договорами.");
-    if (!rows.length) return null;
-    const record = decode(rows[0].body);
-    if (record.kind !== "settlement") throw new Error("Повреждён тип расчётной настройки.");
-    return record;
+    const rows = settlementsOnAccount(accountId);
+    if (rows.length > 1) throw new RegistryError("conflict", "Расчётный счёт обслуживает несколько договоров: договор выбирают при привязке поступления.");
+    return rows[0] ?? null;
   }
 
   function settlementValue({ clientId, contractId, contour, currency, accountId }: SettlementRecord): Settlement {
@@ -314,8 +320,11 @@ export function createRegistryStore(db: ImportDatabase) {
           throw new RegistryError("invalid", "Договор относится к другому клиенту.");
         }
         validateConversion(contract, value);
-        const account = findSettlementByAccount(value.accountId);
-        if (account && account.id !== contract.id) {
+        // One account settles one contract — or several of the autónomo's: the owner's one business account (slice 2b).
+        const bound = settlementsOnAccount(value.accountId);
+        const account = bound.find(row => row.id === contract.id) ?? null;
+        const others = bound.filter(row => row.id !== contract.id);
+        if (others.length && (value.contour !== "autonomo" || others.some(row => row.contour !== "autonomo"))) {
           throw new RegistryError("conflict", "Расчётный счёт уже связан с другим договором.");
         }
         const before = find("settlement", contract.id);
@@ -323,7 +332,9 @@ export function createRegistryStore(db: ImportDatabase) {
         if (before?.kind === "settlement" && before.clientId === value.clientId &&
           before.contractId === value.contractId && before.contour === value.contour &&
           before.currency === value.currency && before.accountId === value.accountId) return value;
-        protectBankHistory(value, account);
+        // Joining an account the autónomo's other contracts already settle moves none of its history: their receipts stay
+        // theirs to link. The history guard is for an account passing from one contract to another.
+        if (!others.length || account) protectBankHistory(value, account);
         // Keep these records in the existing snapshot layout. BEGIN IMMEDIATE serializes the account check and write.
         db.prepare(`INSERT INTO ledger_registry_records (kind, id, body) VALUES ('settlement', ?, ?)
           ON CONFLICT(kind, id) DO UPDATE SET body=excluded.body`).run(contract.id, JSON.stringify(after));
@@ -335,6 +346,11 @@ export function createRegistryStore(db: ImportDatabase) {
       requireAccess(actor, "settlement");
       const record = find("settlement", contractId);
       return record?.kind === "settlement" && record.clientId === clientId ? settlementValue(record) : null;
+    },
+    /** Every contract the account settles (several only for the autónomo's contracts); none — an empty list. */
+    settlementsByAccount(actor: Actor | null, { accountId }: Pick<Settlement, "accountId">): Settlement[] {
+      requireAccess(actor, "settlement");
+      return settlementsOnAccount(accountId).map(settlementValue);
     },
     settlementByAccount(actor: Actor | null, { accountId }: Pick<Settlement, "accountId">): Settlement | null {
       requireAccess(actor, "settlement");

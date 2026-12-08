@@ -40,3 +40,46 @@ export async function fxStand(t: TestContext, receipts: { id: string; date: stri
   }
   return { ...host, call, account, scope, issue };
 }
+
+/**
+ * Slice 2b: one EUR account at BBVA settles two contracts of the autónomo — a client paying in EUR (contract `acme`,
+ * bound first, with bank history imported) and the client outside the EU invoiced in USD (contract `devco`, bound to
+ * the same account afterwards). Synthetic.
+ */
+export async function sharedStand(t: TestContext, receipts: { id: string; date: string; amount: string }[], now = "2026-11-25T10:00:00Z") {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
+  const host = await setup(t);
+  const token = await host.unlock();
+  const call: Call = (method, input = {}) => host.rpc(method, { token, ...input }) as never;
+  const { id: account } = await call<{ id: string }>("accounts.create", business);
+  for (const row of [
+    { kind: "business", id: "biz", name: "Synthetic Autónomo", taxId: "X1234567L", address: "Calle Sintética 1, 46001 València" },
+    { kind: "client", id: "acme", businessId: "biz", name: "Synthetic Corp", country: "US", taxId: "US000000000", taxKind: "non_eu_business",
+      address: "1 Synthetic Street, Austin TX" },
+    { kind: "contract", id: "acme", clientId: "acme", reference: "Services 2025", conversion: { kind: "none" } },
+    { kind: "client", id: "devco", businessId: "biz", name: "Synthetic Devices LLC", country: "GE", taxId: "GE000000000", taxKind: "non_eu_business",
+      address: "1 Synthetic Avenue, 0100 Tbilisi" },
+    { kind: "contract", id: "devco", clientId: "devco", reference: "MSA 2026-01/SY", conversion: { kind: "none" } },
+  ]) await call("registry.add", row);
+  await call("registry.setSettlement", { clientId: "acme", contractId: "acme", contour: "autonomo", currency: "EUR", accountId: account });
+  for (const [contractId, code] of [["acme", "ACME"], ["devco", "DEV"]]) {
+    const series = { contractId, code, lastBefore: { year: 2026, n: 0 } };
+    await call("invoices.setSeries", { ...series, confirmation: (await call<{ token: string }>("invoices.previewSeries", series)).token });
+  }
+  async function importReceipts(rows: { id: string; date: string; amount: string }[]) {
+    const content = ["id,date,amount,currency,description", ...rows.map(row => `${row.id},${row.date},${row.amount},EUR,Synthetic payment`)].join("\n") + "\n";
+    const preview = await call<{ token: string; counts: object }>("accounts.previewImport", { id: account, format: "csv", content });
+    await call("accounts.applyImport", { id: account, format: "csv", content, confirmation: preview.token });
+    return preview;
+  }
+  if (receipts.length) await importReceipts(receipts);
+  const bindDevco = () => call("registry.setSettlement", { clientId: "devco", contractId: "devco", contour: "autonomo", currency: "USD", accountId: account });
+  async function issue(contractId: "acme" | "devco", issuedOn: string, minor: string) {
+    const draft = await call("invoices.createDraft", { requestId: randomUUID(), fields: { clientId: contractId, contractId, issuedOn, period: null,
+      currency: contractId === "acme" ? "EUR" : "USD", note: "", lines: [{ vat: "client", description: "Development", minor }] } });
+    const id = draft.id.slice("manual:".length);
+    const { token: confirmation } = await call("invoices.previewIssue", { id });
+    return call("invoices.issue", { id, confirmation });
+  }
+  return { ...host, call, account, importReceipts, bindDevco, issue };
+}

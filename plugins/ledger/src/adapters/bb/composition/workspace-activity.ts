@@ -114,7 +114,11 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
           ? db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC LIMIT 100`).all()
           : db.prepare(`SELECT * FROM (${sql}) ORDER BY at DESC, id DESC`).all().filter(row => {
             const account = String(row.account);
-            const binding = accounting.byAccount(account);
+            const bound = accounting.onAccount(account);
+            // An account the autónomo's several contracts share: its operation is theirs when one of them takes its currency.
+            if (bound.length > 1) return bound.some(binding => binding.contour === "autonomo" && (binding.currency === row.currency
+              || (binding.currency !== "EUR" && row.currency === "EUR")));
+            const binding = bound[0];
             return binding ? binding.contour === "autonomo" && binding.currency === row.currency
               : accounting.legacy(account) || accounting.ownAccount(account);
           }).slice(0, 100);
