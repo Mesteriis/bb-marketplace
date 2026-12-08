@@ -9,6 +9,17 @@ import { SettlementsScreen, type SettlementsData } from "../../../ui/settlements
 import { bankRpcContract } from "../composition/bank-contract.ts";
 import { downloadFinanceFile, FinanceBoundary, useFinanceData } from "./resource.ts";
 import { requireSelection, type FinanceClient, type FinanceRpc } from "./rpc.ts";
+import { LedgerClientError } from "../client/index.ts";
+
+/** A draft refused by a rule of its lines (a quantity × price that is not the sum…): the server's own words, not «Данные не прошли проверку». */
+async function drafted<T>(request: Promise<T>) {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof LedgerClientError && error.code === "invalid" && error.reason) throw new Error(error.reason);
+    throw error;
+  }
+}
 
 type Contract = { id: string; clientId: string };
 type PanelProps = { client: FinanceClient; contract: Contract; account: string | null; currency: string };
@@ -67,7 +78,7 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
   return h(SettlementsScreen, {
     access: "allowed", clientId: contract.clientId, contractId: contract.id, data,
     async onCreate(fields) {
-      await rpc("invoices.createDraft", { requestId: uuid(), fields }, schemas["invoices.createDraft"].output);
+      await drafted(rpc("invoices.createDraft", { requestId: uuid(), fields }, schemas["invoices.createDraft"].output));
       await refresh();
     },
     async onDraftFromMonth(month) {
@@ -76,7 +87,7 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       return draft.id;
     },
     async onUpdate(id, revision, fields) {
-      await rpc("invoices.updateDraft", { id: manualId(id), expectedRevision: revision, fields }, schemas["invoices.updateDraft"].output);
+      await drafted(rpc("invoices.updateDraft", { id: manualId(id), expectedRevision: revision, fields }, schemas["invoices.updateDraft"].output));
       await refresh();
     },
     async onPreviewIssue(id) {

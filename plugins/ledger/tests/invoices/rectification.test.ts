@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { inOrder } from "./print-order.ts";
 import { extractText, getDocumentProxy } from "unpdf";
 import { settlementStand } from "../settlements/fixture.ts";
 
@@ -102,11 +103,8 @@ test("налоговый аудит 21 и K2: счёт выпускается в
   const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(printed.contentBase64, "base64"))), { mergePages: true });
   const lines = String(pages).split("\n").map(line => line.trim());
   // A client from the EU: an English document, the requisites in Spanish beside (small slice 2).
-  {
-    // The lines of the document, each once and in its order.
-    const wanted = ["Type / Tipo R1 · by differences / rectificación por diferencias", "Legal ground / Motivo legal art. 80.Dos Ley 37/1992"];
-    assert.deepEqual(lines.filter(line => wanted.includes(line)), wanted);
-  }
+  // Form 2: the type's value may wrap under its label; the text reads in order.
+  inOrder(lines, ["Type / Tipo R1 · by differences / rectificación por diferencias", "Legal ground / Motivo legal art. 80.Dos Ley 37/1992"]);
   // Without a ground: the method only; the type waits for the owner's word.
   const second = await s.issue("2026-12-02", [{ description: "Работы", minor: "10000", vat: "eu_b2b" }]);
   const plain = { id: second.id.slice("manual:".length), on: "2026-12-21", reason: "Скидка", lines: [{ index: 0, minor: "-1000" }] };

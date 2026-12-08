@@ -1,4 +1,4 @@
-// Small slice 2, item 3: the laid-out invoice PDF. The language is the contract's (en / es), by default Spanish for a
+// Small slice 2, item 3: the laid-out invoice PDF (form 2 since 08.12.2026: the same texts, placed as the owner's mockup). The language is the contract's (en / es), by default Spanish for a
 // Spanish client and English for any other; what RD 1619/2012 art. 6 asks for and the tax mentions are in Spanish — on
 // an English document with the English beside. The payment block names the contract's settlement account (its IBAN is in
 // the PDF, never in a journal). A long invoice runs over pages with the table's header again and every amount whole. A
@@ -28,13 +28,15 @@ test("испанский клиент: счёт на испанском — ре
   const invoice = await stand.issue("2026-12-10", [{ description: "Honorarios de consultoría", minor: "100000", vat: "domestic", rate: "21" }],
     { operationOn: "2026-11-30", period: "2026-11" });
   const { text } = await read(await call("invoices.print", { id: invoice.id }));
-  inOrder(text, ["FACTURA", "Número de factura DEAL/2026/1", "Fecha de expedición 10/12/2026", "Fecha de operación 30/11/2026", "Periodo 2026-11",
-    "EMISOR Синтетический предприниматель NIF/VAT: X1234567L Calle Sintética 1, 46001 València",
+  // Form 2 (08.12.2026): the same requisites of art. 6 and mentions, placed as the mockup — labels of the head in capitals.
+  inOrder(text, ["EMISOR Синтетический предприниматель NIF/VAT: X1234567L Calle Sintética 1, 46001 València", "FACTURA DEAL/2026/1 NÚMERO DE FACTURA",
+    "TOTAL A PAGAR 1.060,00 EUR VENCIMIENTO 09/01/2027 FORMA DE PAGO Transferencia bancaria REFERENCIA DE PAGO Factura DEAL/2026/1",
     "DESTINATARIO Cliente Sintético S.L. NIF/VAT: B99999999 (ES) Calle Real 1, 46001 València",
-    "Concepto Cant. Precio unitario Base imponible Tipo IVA Cuota IVA", "Honorarios de consultoría 1 1.000,00 EUR 1.000,00 EUR 21 % 210,00 EUR",
+    "FECHAS Fecha de expedición 10/12/2026 Fecha de operación 30/11/2026 Periodo 2026-11",
+    "CONCEPTO CANT. PRECIO UNITARIO BASE IMPONIBLE TIPO IVA CUOTA IVA", "Honorarios de consultoría 1 1.000,00 EUR 1.000,00 EUR 21 % 210,00 EUR",
     "Base imponible total 1.000,00 EUR", "Cuota IVA total 210,00 EUR", "Total factura 1.210,00 EUR", "Retención IRPF 15 % -150,00 EUR", "Total a pagar 1.060,00 EUR",
-    "PAGO Forma de pago transferencia bancaria Beneficiario Синтетический предприниматель", `IBAN ${iban}`, "BIC BBVAESMMXXX", "Vencimiento 09/01/2027",
-    "Concepto de la transferencia Factura DEAL/2026/1", "DEAL/2026/1 · Página 1 de 1"]);
+    "DATOS BANCARIOS IBAN ES79 2100 0813 6101 2345 6789 SWIFT/BIC BBVAESMMXXX DIVISA DEL PAGO EUR BENEFICIARIO Синтетический предприниматель BANCO DEL BENEFICIARIO BBVA",
+    "FIRMA Синтетический предприниматель", "Синтетический предприниматель · NIF X1234567L DEAL/2026/1 · Página 1 de 1"]);
   assert.equal(/INVOICE|Taxable base/u.test(text), false);
 });
 
@@ -43,18 +45,19 @@ test("клиент из ЕС: по умолчанию английский, ре
   const { call } = stand;
   const first = await stand.issue("2026-12-01", [{ description: "Consulting services", minor: "250000", vat: "eu_b2b" }]);
   const { text } = await read(await call("invoices.print", { id: first.id }));
-  inOrder(text, ["INVOICE / FACTURA", "Invoice number / Número de factura DEAL/2026/1", "Issue date / Fecha de expedición 01/12/2026",
-    "ISSUER / EMISOR", "RECIPIENT / DESTINATARIO", "NIF/VAT: DE999999999 (DE)",
-    "Description / Concepto Qty Unit price / Precio unitario Taxable base / Base imponible VAT rate / Tipo IVA VAT amount / Cuota IVA",
+  inOrder(text, ["ISSUER / EMISOR", "INVOICE / FACTURA DEAL/2026/1 INVOICE NUMBER / NÚMERO DE FACTURA",
+    "INVOICE TOTAL / TOTAL FACTURA 2,500.00 EUR METHOD Bank transfer REFERENCE Invoice DEAL/2026/1", "RECIPIENT / DESTINATARIO", "NIF/VAT: DE999999999 (DE)",
+    "DATES / FECHAS Issue date / Fecha de expedición 01/12/2026",
+    "DESCRIPTION / CONCEPTO QTY UNIT PRICE / PRECIO UNITARIO TAXABLE BASE / BASE IMPONIBLE VAT RATE / TIPO IVA VAT AMOUNT / CUOTA IVA",
     "Consulting services 1 2,500.00 EUR 2,500.00 EUR — ¹ —",
-    "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE (Reverse charge: the recipient accounts for the VAT)",
+    "¹ Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE (Reverse charge: the recipient accounts for the VAT)",
     "Total taxable base / Base imponible total 2,500.00 EUR", "Invoice total / Total factura 2,500.00 EUR",
-    "Payment reference Invoice DEAL/2026/1", "DEAL/2026/1 · Page 1 of 1"]);
+    "BANK DETAILS / DATOS BANCARIOS IBAN ES79 2100 0813 6101 2345 6789", "DEAL/2026/1 · Page 1 of 1"]);
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, documentLanguage: "es" });
   const second = await stand.issue("2026-12-02", [{ description: "Consulting services", minor: "250000", vat: "eu_b2b" }]);
   const spanish = (await read(await call("invoices.print", { id: second.id }))).text;
-  inOrder(spanish, ["FACTURA", "Número de factura DEAL/2026/2", "Consulting services 1 2.500,00 EUR 2.500,00 EUR — ¹ —",
-    "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE", "Concepto de la transferencia Factura DEAL/2026/2"]);
+  inOrder(spanish, ["FACTURA DEAL/2026/2 NÚMERO DE FACTURA", "REFERENCIA DE PAGO Factura DEAL/2026/2", "Consulting services 1 2.500,00 EUR 2.500,00 EUR — ¹ —",
+    "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE"]);
   assert.equal(spanish.includes("Reverse charge"), false);
   // The first invoice's print was kept at its issue: the contract's later language does not reprint it.
   assert.equal((await read(await call("invoices.print", { id: first.id }))).text, text);
@@ -67,8 +70,9 @@ test("длинный счёт: 40 строк на нескольких стра�
   const invoice = await stand.issue("2026-12-01", lines);
   const { pages, text } = await read(await stand.call("invoices.print", { id: invoice.id }));
   assert.ok(pages >= 2, String(pages));
-  const header = "Description / Concepto Qty Unit price / Precio unitario Taxable base / Base imponible VAT rate / Tipo IVA VAT amount / Cuota IVA";
-  assert.equal(text.split(header).length - 1, pages);
+  const header = "DESCRIPTION / CONCEPTO QTY UNIT PRICE / PRECIO UNITARIO TAXABLE BASE / BASE IMPONIBLE VAT RATE / TIPO IVA VAT AMOUNT / CUOTA IVA";
+  // Form 2: the table runs over three pages, each with its header; the fourth holds the totals, the bank and the signature.
+  assert.deepEqual([pages, text.split(header).length - 1], [4, 3]);
   // Every row whole and in the invoice's order; the pages numbered in theirs.
   inOrder(text, Array.from({ length: 40 }, (_, index) => {
     const amount = `${(1234.56 + index * 10).toLocaleString("en-US", { minimumFractionDigits: 2 })} EUR`;
@@ -84,7 +88,8 @@ test("IBAN — только в PDF: ни в одном журнале его н�
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
   await stand.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, paymentTermDays: 30 });
   const invoice = await stand.issue("2026-12-01", [{ description: "Consulting", minor: "10000", vat: "eu_b2b" }]);
-  assert.ok((await read(await stand.call("invoices.print", { id: invoice.id }))).text.includes(`IBAN ${iban}`));
+  // Form 2 prints the IBAN in groups of four.
+  assert.ok((await read(await stand.call("invoices.print", { id: invoice.id }))).text.includes("IBAN ES79 2100 0813 6101 2345 6789"));
   const db = stand.bb.storage.database() as unknown as ImportDatabase;
   const journals = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE '%journal%'").all().map(row => String(row.name));
   assert.ok(journals.length > 0);

@@ -14,6 +14,8 @@
 .ledger-settlement-line { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ledger-space-2, 8px); }
 .ledger-settlement-line > .ledger-field { flex: 1 1 140px; min-width: 0; }
 .ledger-settlement-line > .ledger-field:first-child { flex: 3 1 220px; }
+/* The description (after the kind) takes the most room; quantity and price stand in the line as the other fields. */
+.ledger-settlement-line > .ledger-field:nth-child(2) { flex: 5 1 260px; }
 .ledger-settlement-preview { padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); border-radius: var(--ledger-radius, 10px);
   background: var(--ledger-surface-muted, color-mix(in srgb, CanvasText 5%, Canvas)); }
 .ledger-settlement-preview ul { margin: 0; padding-inline-start: var(--ledger-gap, 12px); }

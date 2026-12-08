@@ -5,6 +5,7 @@ import { z } from "zod";
 import { expense } from "../expenses/contracts.ts";
 import { id } from "../registry/model.ts";
 import { formatInvoiceNumber, seriesCode } from "./numbering.ts";
+import { lineQuantity, unitPrice } from "./line-quantity.ts";
 
 export const invoiceCurrencies = ["EUR", "RUB", "USD", "GBP", "CHF"] as const;
 /**
@@ -56,6 +57,9 @@ export const invoiceLine = z.strictObject({
    * (LIVA art. 78.Tres.3.º); `rebilled` — the owner's cost billed on, in the base by the line's regime. Absent — not set.
    */
   compensationKind: z.enum(["suplido", "rebilled"]).optional(),
+  /** Quantity and unit price without tax (form 2, line-quantity.ts): optional, together; quantity × price = `minor`. */
+  quantity: lineQuantity.optional(),
+  unitPrice: unitPrice.optional(),
 });
 export type InvoiceLine = z.output<typeof invoiceLine>;
 
@@ -110,7 +114,11 @@ export const invoiceParties = z.strictObject({
   client: z.strictObject({ id: z.string(), name: z.string(), country: z.string().optional(), taxId: z.string().optional(),
     taxKind: z.enum(["es_business", "es_individual", "eu_business", "eu_individual", "non_eu_business"]).optional() }),
   /** How the client pays (K1 audit): the settlement account's IBAN and BIC and the due date by the contract's term. */
-  payment: z.strictObject({ iban: z.string().optional(), bic: z.string().optional(), dueOn: z.iso.date().optional() }).optional(),
+  payment: z.strictObject({ iban: z.string().optional(), bic: z.string().optional(), dueOn: z.iso.date().optional(),
+    /** The bank of the settlement account, as «Банковские счета» names it (form 2 prints it); absent before. */
+    bank: z.string().optional() }).optional(),
+  /** The name under form 2's signature line: the signatory of the business's card at issue (absent — the business's name). */
+  signer: z.string().optional(),
 });
 export type InvoiceParties = z.output<typeof invoiceParties>;
 
@@ -169,6 +177,8 @@ export const manualInvoice = z.strictObject({
   retention: invoiceRetention.optional(),
   /** The invoice's type for the books and VeriFactu (K2): a full invoice, F1; fixed at issue. */
   type: z.literal("F1").optional(),
+  /** The printed form fixed at issue (2 — the form of 08.12.2026); absent — the earlier form, printed as before. */
+  printForm: z.literal(2).optional(),
 }).refine(value => value.state === "draft" || value.vat?.length === value.fields.lines.length, { message: "У выпущенного счёта нет IVA строк." });
 export type ManualInvoice = z.output<typeof manualInvoice>;
 
@@ -177,6 +187,8 @@ export const invoiceVoid = z.strictObject({
   id: z.uuid(), invoiceId: z.uuid(), on: z.iso.date(), reason: text, recordedAt: z.iso.datetime(), recordedBy: id,
   /** The rectifying invoice's number in the contract's R series (K1b) and its signed sum: the whole total back. */
   number: seriesNumber.optional(), amountMinor: z.string().regex(/^-[1-9][0-9]{0,10}$/).optional(),
+  /** The printed form fixed at issue (2 — the form of 08.12.2026); absent — the earlier form, printed as before. */
+  printForm: z.literal(2).optional(),
 });
 export type InvoiceVoid = z.output<typeof invoiceVoid>;
 
@@ -193,6 +205,8 @@ export const invoiceRectification = z.strictObject({
   ground: rectificationGround.optional(), type: z.enum(["R1", "R2", "R3", "R4"]).optional(),
   /** Ledger rectifies by differences: the record states the change, not the replacing amounts (K2 books). */
   method: z.literal("differences").optional(),
+  /** The printed form fixed at issue (2 — the form of 08.12.2026); absent — the earlier form, printed as before. */
+  printForm: z.literal(2).optional(),
 });
 export type InvoiceRectification = z.output<typeof invoiceRectification>;
 
@@ -254,7 +268,9 @@ export const invoiceView = z.strictObject({
     /** A compensation's kind (tax audit 23): a suplido out of the base, or a rebilled cost. */
     compensationKind: z.enum(["suplido", "rebilled"]).optional(),
     /** Spanish IVA of the line: the rate and the sum (fixed at issue; estimated on a draft). */
-    rate: vatRate.nullable().optional(), vatMinor: z.string().optional() })), note: z.string().nullable(),
+    rate: vatRate.nullable().optional(), vatMinor: z.string().optional(),
+    /** Quantity and unit price without tax, when the line has them (line-quantity.ts). */
+    quantity: lineQuantity.optional(), unitPrice: z.string().optional() })), note: z.string().nullable(),
   /** The base before IVA when the total holds Spanish IVA or a retention. */
   baseMinor: z.string().optional(),
   /** The client's IRPF retention (tax audit 24): `totalMinor` is what the client pays — base + IVA − retention. */
@@ -328,6 +344,7 @@ export function manualView(invoice: ManualInvoice, voided: InvoiceVoid | null, f
       ...line.calculation ? { calculation: line.calculation } : {},
       ...line.compensation ? { compensation: line.compensation } : {},
       ...line.compensationKind ? { compensationKind: line.compensationKind } : {},
+      ...line.quantity ? { quantity: line.quantity } : {}, ...line.unitPrice !== undefined ? { unitPrice: line.unitPrice } : {},
       ...vat[index].rate ? { rate: vat[index].rate, vatMinor: vat[index].vatMinor } : {} })),
     note: fields.note || null, files, revision: invoice.revision, ...iva || invoice.retention ? { baseMinor: base.toString() } : {},
     ...invoice.retention ? { retention: invoice.retention } : {},

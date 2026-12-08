@@ -23,6 +23,7 @@ import { openInvoicePrints } from "./prints.ts";
 import { invoiceFilesTable, invoiceRectificationsTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
+import { quantityRefusal } from "../../../core/invoices/line-quantity.ts";
 
 const dayText = (day: string) => day.split("-").reverse().join(".");
 /** The last day of a quarter. */
@@ -35,6 +36,10 @@ const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_40
 
 type Actor = { id: string };
 const maxFileBytes = 10 * 1024 * 1024;
+
+/** The printed form a document issued now carries (core/invoices/model.ts `printForm`): form 2 since 08.12.2026. */
+const currentPrintForm = 2 as 2 | undefined;
+const formMark = () => currentPrintForm ? { printForm: currentPrintForm } : {};
 
 export function openInvoiceStore(db: ImportDatabase, now: () => string) {
   openSettlementTables(db);
@@ -169,6 +174,10 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       WHERE kind='settlement' AND json_extract(body, '$.contractId')=? AND json_extract(body, '$.clientId')=?`).get(fields.contractId, fields.clientId);
     if (settlement && settlement.currency !== fields.currency) throw new SettlementError("invalid", "Валюта счёта отличается от валюты расчётов договора.");
     for (const line of fields.lines) if (line.calculation) requireCalculation(fields, line, self);
+    fields.lines.forEach((line, index) => {
+      const refusal = quantityRefusal(line, index, fields.currency);
+      if (refusal) throw new SettlementError("invalid", refusal);
+    });
     for (const line of fields.lines) {
       if (!line.compensation) continue;
       const found = db.prepare("SELECT details FROM ledger_expenses WHERE project_id=? AND id=?").get(line.compensation.projectId, line.compensation.expenseId);
@@ -333,7 +342,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         // The IVA of each line is fixed now: a later change of the client's type does not touch an issued invoice.
         // The parties are fixed now too (K1 audit): the forms and the IVA quarters read them, never the registry later.
         const rate = contractRetention(invoice.fields.contractId);
-        const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id, number, type: "F1",
+        const issued = manualInvoice.parse({ ...invoice, state: "issued", issuedAt: now(), issuedBy: actor.id, number, type: "F1", ...formMark(),
           vat: lineVatOf(invoice, domesticClients(db)(invoice.fields.clientId)), parties: prints.snapshot(view(invoice)),
           ...rate ? { retention: { rate, minor: retentionOf((BigInt(invoiceTotal(invoice.fields.lines)) - suplidosOf(invoice.fields.lines)).toString(), rate) } } : {} });
         rewrite.run(issued.state, JSON.stringify(issued), id);
@@ -362,7 +371,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         planVoid(invoice, on);
         // The void is a rectifying invoice of the contract's R series: the whole total back, pointing at the invoice.
         const number = series.read(invoice.fields.contractId) ? series.takeRectification(invoice.fields.contractId, Number(on.slice(0, 4))) : undefined;
-        const record = invoiceVoid.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), recordedAt: now(), recordedBy: actor.id,
+        const record = invoiceVoid.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), recordedAt: now(), recordedBy: actor.id, ...formMark(),
           ...number ? { number, amountMinor: minorText(-(BigInt(view(invoice).totalMinor) + rectificationsOf(invoice.id)
             .reduce((sum, row) => sum + BigInt(row.amountMinor), 0n))) } : {} });
         insertVoid.run(record.id, record.invoiceId, JSON.stringify(record));
@@ -394,7 +403,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр исправления устарел: посмотрите его снова.");
         const number = series.takeRectification(invoice.fields.contractId, Number(on.slice(0, 4)));
         const record = invoiceRectification.parse({ id: requestId, invoiceId: id, on, reason: reason.trim(), number, lines,
-          amountMinor: plan.amountMinor, recordedAt: now(), recordedBy: actor.id, method: "differences",
+          amountMinor: plan.amountMinor, recordedAt: now(), recordedBy: actor.id, method: "differences", ...formMark(),
           ...ground ? { ground, type: rectificationTypes[ground] } : {} });
         db.prepare(`INSERT INTO ${invoiceRectificationsTable} (id, invoice_id, body) VALUES (?, ?, ?)`).run(record.id, id, JSON.stringify(record));
         postSettlements(db, now());
