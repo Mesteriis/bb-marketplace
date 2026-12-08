@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import { MIGRATIONS } from "../storage";
 import { MAX_STORED_IMAGE_BYTES, pruneZone } from "./retention.js";
 import { parseView } from "./schema.js";
+import { pinSqliteStatements } from "./sqlite-gc-guard.js";
 import { createStore } from "./store.js";
+
+// Many throwaway databases: keep their Statements reachable, see the guard.
+pinSqliteStatements();
 
 const NOW = "2026-12-07T10:00:00Z";
 const view = (id: string) => parseView({ title: "V", sections: [{ items: [{ id, title: id }] }] });
@@ -46,5 +50,34 @@ describe("pruneZone", () => {
     const result = await pruneZone(s, async (ids) => new Set(ids), 5);
     expect(result.trimmed).toBe(1);
     expect(s.image(a.id, "x", 0)).toBeNull();
+  });
+
+  it("reports a failed lookup and keeps the batches already handled", async () => {
+    const s = store();
+    for (let i = 0; i < 250; i++) s.publish(`t${i}`, "a", view("x"), null, NOW);
+    let calls = 0;
+    const result = await pruneZone(s, async (ids) => {
+      if (++calls === 2) throw new Error("host down");
+      return new Set<string>();
+    });
+    expect(result.forgotten).toBe(200);
+    expect(result.error).toBe("Error: host down");
+    expect(s.threadIds()).toHaveLength(50);
+  });
+
+  it("leaves a view published after the pass began, as when a thread was unarchived meanwhile", async () => {
+    const s = store();
+    s.publish("t1", "old", view("x"), null, "2026-12-07T10:00:00.000Z");
+    const result = await pruneZone(
+      s,
+      async () => {
+        s.publish("t1", "fresh", view("y"), null, "2026-12-08T10:00:00.000Z");
+        return new Set<string>();
+      },
+      MAX_STORED_IMAGE_BYTES,
+      "2026-12-08T09:00:00.000Z",
+    );
+    expect(result.forgotten).toBe(1);
+    expect(s.forThread("t1").map((v) => v.key)).toEqual(["fresh"]);
   });
 });

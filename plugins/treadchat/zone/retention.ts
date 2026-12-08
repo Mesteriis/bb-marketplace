@@ -17,17 +17,20 @@ export async function pruneZone(
   store: Store,
   liveOf: (threadIds: string[]) => Promise<Set<string>>,
   maxImageBytes = MAX_STORED_IMAGE_BYTES,
-): Promise<{ forgotten: number; trimmed: number }> {
+  /** Views published at or after this time are kept: their thread may have come back since the lookup. */
+  startedAt = new Date().toISOString(),
+): Promise<{ forgotten: number; trimmed: number; error?: string }> {
   let forgotten = 0;
   const ids = store.threadIds();
   try {
     for (let from = 0; from < ids.length; from += BATCH) {
       const batch = ids.slice(from, from + BATCH);
       const live = await liveOf(batch);
-      forgotten += store.forgetThreads(batch.filter((id) => !live.has(id)));
+      forgotten += store.forgetThreads(batch.filter((id) => !live.has(id)), startedAt);
     }
-  } catch {
+  } catch (error) {
     // Keep what is left; the next pass tries again.
+    return { forgotten, trimmed: store.trimImages(maxImageBytes), error: String(error) };
   }
   return { forgotten, trimmed: store.trimImages(maxImageBytes) };
 }

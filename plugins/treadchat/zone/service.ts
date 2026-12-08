@@ -340,6 +340,7 @@ export function createZone(bb: BbPluginApi): Zone {
         const live = (await bb.sdk.threads.list({ threadIds, archived: false, includeHidden: true })) as Array<{ id: string }>;
         return new Set(live.map((thread) => thread.id));
       });
+      if (result.error !== undefined) bb.log.warn(`zone retention could not list threads: ${result.error}`);
       if (result.forgotten > 0 || result.trimmed > 0) bb.log.info(`zone retention: forgot ${result.forgotten} view(s), trimmed images of ${result.trimmed}`);
     } catch (error) {
       bb.log.warn(`zone retention failed: ${String(error)}`);

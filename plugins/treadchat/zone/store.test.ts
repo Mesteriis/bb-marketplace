@@ -410,7 +410,7 @@ describe("zone store: retention", () => {
     s.putImages(a.id, [{ itemId: "x", index: 0, mime: "image/png", data: Buffer.from([1]) }]);
     s.putImages(b.id, [{ itemId: "y", index: 0, mime: "image/png", data: Buffer.from([2]) }]);
     expect(s.threadIds().sort()).toEqual(["t1", "t2"]);
-    expect(s.forgetThreads(["t1"])).toBe(1);
+    expect(s.forgetThreads(["t1"], "9999")).toBe(1);
     expect(s.threadIds()).toEqual(["t2"]);
     expect(s.get(a.id)).toBeNull();
     expect(db.prepare("SELECT count(*) AS n FROM item_states").get()).toEqual({ n: 0 });

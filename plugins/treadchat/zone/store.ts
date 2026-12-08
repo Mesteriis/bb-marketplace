@@ -189,8 +189,8 @@ export interface Store {
   image(viewId: number, itemId: string, index: number): StoredImage | null;
   /** The distinct threads that published a view. */
   threadIds(): string[];
-  /** Deletes every view these threads published, with its states, links and images. Returns how many views went. */
-  forgetThreads(threadIds: string[]): number;
+  /** Deletes the views these threads published before `publishedBefore`, with their states, links and images. Returns how many views went. */
+  forgetThreads(threadIds: string[], publishedBefore: string): number;
   /** Deletes the images of the oldest views until the stored images total at most `maxBytes`. Returns how many views lost their images. */
   trimImages(maxBytes: number): number;
 }
@@ -483,11 +483,11 @@ export function createStore(db: Database): Store {
       return (prepare("SELECT DISTINCT thread_id FROM views").all() as Array<{ thread_id: string }>).map((row) => row.thread_id);
     },
 
-    forgetThreads(threadIds) {
+    forgetThreads(threadIds, publishedBefore) {
       let removed = 0;
       db.transaction(() => {
         for (const threadId of threadIds) {
-          for (const { id } of prepare("SELECT id FROM views WHERE thread_id = ?").all(threadId) as Array<{ id: number }>) {
+          for (const { id } of prepare("SELECT id FROM views WHERE thread_id = ? AND published_at < ?").all(threadId, publishedBefore) as Array<{ id: number }>) {
             prepare("DELETE FROM item_states WHERE view_id = ?").run(id);
             prepare("DELETE FROM images WHERE view_id = ?").run(id);
             prepare("DELETE FROM linked_hidden WHERE view_id = ?").run(id);
