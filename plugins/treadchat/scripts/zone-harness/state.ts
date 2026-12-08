@@ -18,7 +18,48 @@ function svg(label: string, color: string): string {
   return `data:image/svg+xml;base64,${btoa(body)}`;
 }
 
+/** The scenario of the reference mock (design/treadchat-zone/tab.html): one question, one task, one design, one answered. */
+function tabFixtures(): StoredView[] {
+  const release = storedView(1, THREAD, "2026-12-08T09:00:00Z", {
+    title: "Публикация",
+    sections: [
+      {
+        items: [
+          {
+            id: "release",
+            title: "Публикация 0.6.2",
+            summary: "Можно выбрать несколько шагов.",
+            question: {
+              fields: [
+                { id: "steps", label: "Что сделать", type: "multi", options: ["Закоммитить", "Запушить в main", "Обновить плагин в BB"] },
+                { id: "when", label: "Когда", type: "single", options: ["Сейчас", "Вечером"] },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const review = storedView(2, THREAD, "2026-12-08T09:10:00Z", {
+    title: "Ревью",
+    sections: [{ items: [{ id: "review", title: "Ревью: 4 замечания", summary: "Каждое замечание можно принять или отклонить.", badges: [{ label: "2", tone: "warning" }], actions: [{ type: "message", label: "Принять все", text: "Принять все замечания" }] }] }],
+  });
+  const gallery = storedView(3, THREAD, "2026-12-08T09:20:00Z", {
+    title: "Дизайн",
+    sections: [{ items: [{ id: "gallery", title: "Шапка галереи: 3 варианта", summary: "Оригинал и два варианта.", variations: [{ label: "Оригинал", image: "a.png" }, { label: "Компактная", image: "b.png" }, { label: "Крупная", image: "c.png" }] }] }],
+  });
+  const earlier = storedView(
+    4,
+    THREAD,
+    new Date().toISOString(),
+    { title: "Раньше", sections: [{ items: [{ id: "seen", title: "Что видно над полем ввода?", question: { fields: [{ id: "x", label: "X", type: "single", options: ["a", "b"] }] } }] }] },
+    { seen: "done" },
+  );
+  return [release, review, gallery, earlier];
+}
+
 function fixtures(): StoredView[] {
+  if (params.get("state")?.startsWith("tab")) return tabFixtures();
   const ship = storedView(1, THREAD, "2026-12-07T09:00:00Z", {
     title: "Ship it",
     sections: [
@@ -248,6 +289,10 @@ export const harness = {
         for (const { viewId, itemId } of input.items) setState(viewId, itemId, "done", "Answered");
         return { views: structuredClone(views.filter((view) => input.items.some((ref: { viewId: number }) => ref.viewId === view.id))) };
       }
+      case "zone_remove":
+        return setState(input.viewId, input.itemId, "removed", "Removed");
+      case "zone_restore":
+        return setState(input.viewId, input.itemId, input.state, "Restored");
       case "zone_dismiss":
         return setState(input.viewId, input.itemId, input.dismissed ? "dismissed" : "open", "Dismissed");
       case "zone_action": {

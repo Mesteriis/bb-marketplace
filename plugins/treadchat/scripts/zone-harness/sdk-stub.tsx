@@ -32,8 +32,23 @@ export const experimental_saveFile = async () => ({ saved: false });
 export const experimental_Diff = () => null;
 export const experimental_ProviderIcon = () => null;
 
+// The stand draws the lucide glyphs BB's icon set is made of (lucide-static, ISC: icons/LICENSE-lucide); BB's own Icon draws them in the real app.
+import messageSquare from "./icons/message-square.svg?raw";
+import circleHelp from "./icons/circle-help.svg?raw";
+import panelRight from "./icons/panel-right.svg?raw";
+import trash2 from "./icons/trash-2.svg?raw";
+import xIcon from "./icons/x.svg?raw";
+import check from "./icons/check.svg?raw";
+import circleCheck from "./icons/circle-check.svg?raw";
+import listTodo from "./icons/list-todo.svg?raw";
+import palette from "./icons/palette.svg?raw";
+const SVGS: Record<string, string> = { MessageSquare: messageSquare, CircleQuestion: circleHelp, PanelRight: panelRight, Trash2: trash2, X: xIcon, Check: check, CircleCheck: circleCheck, ListTodo: listTodo, Palette: palette };
+const fitted = (svg: string) => svg.replace(/width="24"\s+height="24"/, 'width="100%" height="100%"').replace(/<!--.*?-->/s, "");
+
 const GLYPHS: Record<string, string> = { ChevronRight: "›", Archive: "▤", ArchiveRestore: "↺", ExternalLink: "↗", SideChat: "◫", CornerDownRight: "↳", MessageSquarePlus: "✎", ListTodo: "☑" };
 export function experimental_Icon({ name, className }: { name: string; className?: string }) {
+  const svg = SVGS[name];
+  if (svg !== undefined) return <span aria-hidden className={className} style={{ display: "inline-flex", ...(className?.includes("size-") ? {} : { width: "1em", height: "1em" }) }} dangerouslySetInnerHTML={{ __html: fitted(svg) }} />;
   return (
     <span aria-hidden className={className} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", lineHeight: 1 }}>
       {GLYPHS[name] ?? "•"}

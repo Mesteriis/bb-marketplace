@@ -62,9 +62,9 @@ function Segments({ field, label, value, onChange }: { field: Field; label: stri
     onChange(options[to] ?? "");
   };
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-field={field.id}>
+    <div className="flex min-w-0 flex-col gap-[8px]" data-field={field.id}>
       <span className={LABEL}>{label}</span>
-      <div role="radiogroup" aria-label={label} onKeyDown={move} className="flex min-w-0 flex-wrap gap-2">
+      <div role="radiogroup" aria-label={label} onKeyDown={move} className="flex min-w-0 flex-wrap gap-[8px]">
         {options.map((option, index) => (
           <button
             key={index}
@@ -74,7 +74,7 @@ function Segments({ field, label, value, onChange }: { field: Field; label: stri
             tabIndex={index === Math.max(0, picked) ? 0 : -1}
             onClick={() => onChange(option)}
             className={cn(
-              "flex min-w-0 max-w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-1.5 text-left text-sm leading-5 text-foreground transition-colors hover:bg-state-hover",
+              "flex min-w-0 max-w-full cursor-pointer items-center gap-[10px] rounded-lg border px-[12px] py-[6px] text-left text-sm leading-5 text-foreground transition-colors hover:bg-state-hover",
               index === picked ? "border-primary bg-primary/10" : "border-border",
               FOCUS,
             )}
@@ -95,9 +95,9 @@ function Boxes({ field, label, value, onChange }: { field: Field; label: string;
   const options = field.options ?? [];
   const toggle = (option: string) => onChange(value.includes(option) ? value.filter((picked) => picked !== option) : options.filter((candidate) => candidate === option || value.includes(candidate)));
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-field={field.id}>
+    <div className="flex min-w-0 flex-col gap-[8px]" data-field={field.id}>
       <span className={LABEL}>{label}</span>
-      <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-1.5">
+      <div role="group" aria-label={label} className="flex min-w-0 flex-col gap-[6px]">
         {options.map((option, index) => {
           const checked = value.includes(option);
           return (
@@ -107,7 +107,7 @@ function Boxes({ field, label, value, onChange }: { field: Field; label: string;
               role="checkbox"
               aria-checked={checked}
               onClick={() => toggle(option)}
-              className={cn("flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-sm leading-5 text-foreground transition-colors hover:bg-state-hover", FOCUS)}
+              className={cn("flex w-full min-w-0 cursor-pointer items-center gap-[10px] rounded-lg px-[10px] py-[7px] text-left text-sm leading-5 text-foreground transition-colors hover:bg-state-hover", FOCUS)}
             >
               <span aria-hidden className={cn("flex size-4 shrink-0 items-center justify-center rounded border-[1.5px]", checked ? "border-primary bg-primary text-primary-foreground" : "border-subtle-foreground")}>
                 {checked ? <Icon name="Check" className="size-3" aria-hidden /> : null}

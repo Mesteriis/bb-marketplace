@@ -51,7 +51,7 @@ export const ZoneList = memo(function ZoneList({ groups, selected, onSelect, onR
   };
 
   return (
-    <nav ref={nav} aria-label={ZONE_TEXT.waiting} className="min-h-0 overflow-y-auto border-r border-border p-2">
+    <nav ref={nav} aria-label={ZONE_TEXT.waiting} className="max-h-[min(34rem,60vh)] min-h-0 overflow-y-auto border-r border-border p-2">
       {groups.map((group) => (
         <div key={group.kind} role="group" aria-label={ZONE_TEXT.groups[group.kind]}>
           <div aria-hidden className="px-2 pb-1 pt-2.5 text-[11px] uppercase tracking-[0.06em] text-subtle-foreground">
@@ -82,7 +82,12 @@ export const ZoneList = memo(function ZoneList({ groups, selected, onSelect, onR
                     aria-label={`${ZONE_TEXT.removeItem}: ${row.item.title}`}
                     title={ZONE_TEXT.removeItem}
                     onClick={() => onRemove(row)}
-                    className={cn("flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-state-active hover:text-foreground", on ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100", FOCUS)}
+                    className={cn(
+                      "flex h-7 shrink-0 items-center justify-center overflow-hidden rounded-md text-muted-foreground hover:bg-state-active hover:text-foreground",
+                      // Room for the cross only where it shows, so the titles of the other rows keep it.
+                      on ? "w-7 opacity-100" : "w-0 opacity-0 group-hover:w-7 group-hover:opacity-100 focus-visible:w-7 focus-visible:opacity-100",
+                      FOCUS,
+                    )}
                   >
                     <Icon name="X" className="size-4" aria-hidden />
                   </button>

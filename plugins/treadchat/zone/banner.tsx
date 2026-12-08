@@ -148,7 +148,7 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }:
       ))}
       {expanded && selected !== null ? (
         <>
-          <div className="grid h-[330px] max-h-[45vh] grid-cols-[minmax(9rem,15.5rem)_minmax(0,1fr)]">
+          <div className="grid min-h-[min(330px,45vh)] grid-cols-[minmax(9rem,15.5rem)_minmax(0,1fr)]">
             <ZoneList groups={groups} selected={selectedKey} onSelect={select} onRemove={remove} />
             <ZoneDetail row={selected} threadId={threadId} onOpenPanel={openPanel} onGoToThread={goToThread} onUpdated={replace} />
           </div>

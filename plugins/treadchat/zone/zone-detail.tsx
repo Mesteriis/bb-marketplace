@@ -27,7 +27,7 @@ export function ZoneDetail({ row, threadId, onOpenPanel, onGoToThread, onUpdated
   const result = view.items[item.id]?.result;
   const inPlace = !finished && elsewhere === null && answersInPlace(item);
   return (
-    <div className="min-h-0 min-w-0 overflow-y-auto px-5 py-4">
+    <div className="max-h-[min(34rem,60vh)] min-h-0 min-w-0 overflow-y-auto px-5 py-4">
       <h3 className="text-[15px] font-semibold leading-snug text-foreground">{item.title}</h3>
       {summary === "" ? null : <p className="mt-1 text-[13px] leading-5 text-muted-foreground">{summary}</p>}
       {item.badges.length === 0 ? null : (
