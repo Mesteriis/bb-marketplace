@@ -15,9 +15,22 @@ export const MAX_FILES = 10;
  * a few reads per card keeps one huge file from being read for every listed file.
  */
 export const MAX_READS = 3;
-/** Events asked for at a time, and pages read at most (a long turn has many tool events). */
+/** Events asked for at a time. */
 export const PAGE_SIZE = 100;
-const MAX_PAGES = 6;
+/** Pages of a turn's own events read at most (a long turn has many tool events). */
+const MAX_PAGES = 30;
+/** Pages of turn starts read looking for the turn, a row per turn. */
+const MAX_START_PAGES = 20;
+/** Pages read from the newest event back, when the turn's start cannot be found. */
+const MAX_BACK_PAGES = 6;
+
+/** One page of a thread's events: filtered by type, in the order asked, `PAGE_SIZE` at most. */
+export interface EventPage {
+  types: string[];
+  order: "asc" | "desc";
+  afterSeq?: string;
+  beforeSeq?: string;
+}
 
 export interface TurnContent {
   /** The turn's last agent message. */
@@ -66,7 +79,7 @@ export async function collectTurnRows(
   const rows: unknown[] = [];
   let beforeSeq: string | undefined;
   let seen = false;
-  for (let page = 0; page < MAX_PAGES; page++) {
+  for (let page = 0; page < MAX_BACK_PAGES; page++) {
     const rowsOfPage = await list(beforeSeq === undefined ? {} : { beforeSeq });
     rows.push(...rowsOfPage);
     for (const row of rowsOfPage) {
@@ -79,6 +92,50 @@ export async function collectTurnRows(
     beforeSeq = String(last.seq);
   }
   return rows;
+}
+
+const seqOf = (row: unknown): string | null => {
+  const seq = (row as { seq?: unknown } | null)?.seq;
+  return typeof seq === "number" || typeof seq === "string" ? String(seq) : null;
+};
+
+/** The sequence number of the event that started `turnId`, found among turn starts only (one small row per turn), newest first. */
+async function turnStart(list: (page: EventPage) => Promise<unknown[]>, turnId: string): Promise<string | null> {
+  let beforeSeq: string | undefined;
+  for (let page = 0; page < MAX_START_PAGES; page++) {
+    const rows = await list({ types: ["turn/started"], order: "desc", ...(beforeSeq === undefined ? {} : { beforeSeq }) });
+    for (const row of rows) if ((row as { type?: unknown }).type === "turn/started" && turnOf(row) === turnId) return seqOf(row);
+    const last = rows.length === 0 ? null : seqOf(rows.at(-1));
+    if (rows.length < PAGE_SIZE || last === null) return null;
+    beforeSeq = last;
+  }
+  return null;
+}
+
+/**
+ * The turn's `item/completed` events, newest first. The turn is found by its
+ * start and read forward from there until the next turn, so a turn of any age
+ * is read from its own events and not from everything after it. A turn whose
+ * start cannot be found is looked for in the newest events instead.
+ */
+export async function readTurnRows(list: (page: EventPage) => Promise<unknown[]>, turnId: string): Promise<unknown[]> {
+  const start = await turnStart(list, turnId);
+  if (start === null) return collectTurnRows(({ beforeSeq }) => list({ types: ["item/completed"], order: "desc", ...(beforeSeq === undefined ? {} : { beforeSeq }) }), turnId);
+  const rows: unknown[] = [];
+  let afterSeq = start;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rowsOfPage = await list({ types: ["item/completed"], order: "asc", afterSeq });
+    for (const row of rowsOfPage) {
+      const turn = turnOf(row);
+      // The next turn's events are not this turn's.
+      if (turn !== null && turn !== turnId) return rows.reverse();
+      rows.push(row);
+    }
+    const last = rowsOfPage.length === 0 ? null : seqOf(rowsOfPage.at(-1));
+    if (rowsOfPage.length < PAGE_SIZE || last === null) break;
+    afterSeq = last;
+  }
+  return rows.reverse();
 }
 
 export interface ReviewFile {
@@ -106,15 +163,15 @@ export interface TurnReview {
 }
 
 export interface ReviewDeps {
-  /** One page of the thread's `item/completed` events, newest first. */
-  list(args: { beforeSeq?: string }): Promise<unknown[]>;
+  /** One page of the thread's events (`PAGE_SIZE` at most), filtered and ordered as asked. */
+  list(page: EventPage): Promise<unknown[]>;
   roots(): Promise<{ workspace: Root | null; storage: Root | null }>;
   /** Reads a file inside the root it is given, as a value. */
   read(attempt: Attempt, maxBytes: number): Promise<FileContent>;
 }
 
 export async function turnReview(deps: ReviewDeps, turnId: string): Promise<TurnReview> {
-  const [rows, roots] = await Promise.all([collectTurnRows(deps.list, turnId), deps.roots()]);
+  const [rows, roots] = await Promise.all([readTurnRows(deps.list, turnId), deps.roots()]);
   const content = turnContent(rows, turnId);
   const hostId = roots.workspace?.hostId ?? roots.storage?.hostId ?? null;
   const files: ReviewFile[] = [];

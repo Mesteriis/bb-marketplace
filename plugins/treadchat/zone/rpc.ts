@@ -69,12 +69,13 @@ export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
     zone_turn_review: ({ threadId, turnId }) =>
       turnReview(
         {
-          list: ({ beforeSeq }) =>
+          list: ({ types, order, afterSeq, beforeSeq }) =>
             bb.sdk.threads.events.list({
               threadId,
-              types: ["item/completed"],
-              order: "desc",
+              types: types as never,
+              order,
               limit: String(PAGE_SIZE),
+              ...(afterSeq === undefined ? {} : { afterSeq }),
               ...(beforeSeq === undefined ? {} : { beforeSeq }),
             }) as Promise<unknown[]>,
           // A thread whose workspace cannot be found shows the changed files by name only.

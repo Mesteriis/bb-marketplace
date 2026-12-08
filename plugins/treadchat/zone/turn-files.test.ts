@@ -22,7 +22,7 @@ function deps(rows: unknown[], files: Record<string, FileContent>): ReviewDeps &
   const reads: string[] = [];
   return {
     reads,
-    list: async ({ beforeSeq }) => (beforeSeq === undefined ? rows : []),
+    list: async ({ beforeSeq, types }) => (beforeSeq === undefined && types.includes("item/completed") ? rows : []),
     roots: async () => ({ workspace: { path: "/ws", hostId: "host1" }, storage: { path: "/store", hostId: "host1" } }),
     read: async ({ target }) => {
       reads.push(target);
@@ -217,5 +217,48 @@ describe("the review", () => {
     const review = await turnReview(d, "t");
     expect(review.hostId).toBeNull();
     expect(review.files).toEqual([{ path: "/ws/a.ts", name: "/ws/a.ts", openable: false, preview: { kind: "none", note: "Outside this thread's workspace; not shown." } }]);
+  });
+});
+
+/** A thread's event log as the server serves it: `types`, `afterSeq`, `beforeSeq`, `order` and `limit` all apply. */
+function eventLog(rows: Array<{ seq: number; type: string }>) {
+  const calls: Array<Record<string, unknown>> = [];
+  const list: ReviewDeps["list"] = async (args) => {
+    calls.push({ ...args });
+    let found = rows.filter((row) => args.types.includes(row.type));
+    if (args.afterSeq !== undefined) found = found.filter((row) => row.seq > Number(args.afterSeq));
+    if (args.beforeSeq !== undefined) found = found.filter((row) => row.seq < Number(args.beforeSeq));
+    found = [...found].sort((a, b) => (args.order === "asc" ? a.seq - b.seq : b.seq - a.seq));
+    return found.slice(0, 100);
+  };
+  return { list, calls };
+}
+const started = (turnId: string) => ({ seq: ++seq, scope: { kind: "turn", turnId }, type: "turn/started", data: {} });
+
+describe("the review of a turn far back in the thread", () => {
+  it("shows the files of a turn older than 600 events, not 'nothing changed'", async () => {
+    // t-old: started, a reply and a changed file; then 20 turns of 70 item events each (1400 events).
+    const log: Array<{ seq: number; type: string }> = [started("t-old"), message("t-old", "Is this the file you wanted?"), change("t-old", { path: "/ws/old.ts", kind: "add" })];
+    for (let turn = 0; turn < 20; turn++) {
+      log.push(started(`t${turn}`));
+      for (let i = 0; i < 70; i++) log.push(message(`t${turn}`, `step ${i}`));
+    }
+    const { list, calls } = eventLog(log);
+    const d = { ...deps([], { "/ws/old.ts": { ok: true, content: "old", encoding: "utf8" } }), list };
+    const review = await turnReview(d, "t-old");
+    expect(review.found).toBe(true);
+    expect(review.ask).toBe("Is this the file you wanted?");
+    expect(review.files.map((file) => file.name)).toEqual(["old.ts"]);
+    // The turn's start is found among turn starts only (21 rows, one page), then its own events are read: two reads, not the 15 pages back.
+    expect(calls.map((call) => (call.types as string[]).join())).toEqual(["turn/started", "item/completed"]);
+  });
+
+  it("reads forward from the turn's start and stops where the next turn begins", async () => {
+    const log: Array<{ seq: number; type: string }> = [started("a"), message("a", "first"), started("b"), message("b", "second"), change("b", { path: "/ws/b.ts", kind: "add" })];
+    const { list } = eventLog(log);
+    const d = { ...deps([], { "/ws/b.ts": { ok: true, content: "b", encoding: "utf8" } }), list };
+    const review = await turnReview(d, "a");
+    expect(review.ask).toBe("first");
+    expect(review.files).toEqual([]);
   });
 });
