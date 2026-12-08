@@ -160,6 +160,16 @@ export function mountRussian(doc: Document, dictionary: Dictionary, signal?: Abo
     }
     attributeChanges.delete(node);
   }
+  function restoreRemoved(root: Node) {
+    // A node moved within the document keeps its translation. Detached
+    // subtrees may still contain tracked labels, even under excluded elements.
+    if (root.isConnected) return;
+    const walker = doc.createTreeWalker(root, win.NodeFilter.SHOW_ELEMENT | win.NodeFilter.SHOW_TEXT);
+    for (let node: Node | null = root; node !== null; node = walker.nextNode()) {
+      if (node.nodeType === 3 && textChanges.has(node as Text)) restoreText(node as Text);
+      if (node.nodeType === 1 && attributeChanges.has(node as Element)) restoreAttributes(node as Element);
+    }
+  }
   const observer = new win.MutationObserver(records => {
     if (disposed) return;
     observer.disconnect();
@@ -169,8 +179,9 @@ export function mountRussian(doc: Document, dictionary: Dictionary, signal?: Abo
         else if (record.type === 'attributes') element(record.target as Element);
         else for (const added of record.addedNodes) scan(added);
       }
-      for (const node of textChanges.keys()) if (!node.isConnected) restoreText(node);
-      for (const node of attributeChanges.keys()) if (!node.isConnected) restoreAttributes(node);
+      for (const record of records) {
+        for (const removed of record.removedNodes) restoreRemoved(removed);
+      }
     } finally { observe(); }
   });
   function observe() {
