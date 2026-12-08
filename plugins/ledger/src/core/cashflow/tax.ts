@@ -160,7 +160,9 @@ export function smallIncomeReduction(previous: AdvanceFacts["previousNet"]): big
 export type IncomeRecognition = { criteria: ReadonlyMap<number, "accrual" | "cash">;
   accrual: readonly { id: string; date: string; minor: string; description: string }[];
   /** What devengo leaves to the accountant, by the year it is counted in (small slice 5: a correction made a year later). */
-  notes?: readonly { year: number; text: string }[] };
+  notes?: readonly { year: number; text: string }[];
+  /** The rule of income in another currency a year counted (fx income), by year — whichever its criterion. */
+  fxNotes?: readonly { year: number; text: string }[] };
 
 
 
@@ -592,6 +594,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
   notes.push(...accrualNotes);
+  notes.push(...(input.incomeRecognition?.fxNotes ?? []).filter(row => row.year === year).map(row => row.text));
   // Art. 7.4 RIRPF: an invoice the change of criterion leaves uncounted or counts twice — said, not changed (K2b, stage 3).
   if (reading) notes.push(...reading.criterionNotes(year));
   if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));

@@ -26,6 +26,7 @@ async function paid(t: Parameters<typeof fxStand>[0], criterion: "cash" | "accru
     .map((row: any) => ({ document: row.document.replace(payment.id, "P").replace(invoice.id, "I"), title: row.title, irpf: row.irpf?.minor ?? null,
       outside: row.outside ?? null, fx: row.fx ?? null }));
   return { stand, lines, income: async () => (await stand.call("irpf.annual", { year: 2026 })).incomeMinor,
+    ruleNotes: async () => ((await stand.call("irpf.annual", { year: 2026 })).notes as string[]).filter(note => note.startsWith("Доход в валюте")),
     reconcile: async () => { const { ok, differences } = await stand.call("books.reconcile"); return { ok, differences }; } };
 }
 
@@ -56,3 +57,15 @@ for (const criterion of ["cash", "accrual"] as const) {
     assert.deepEqual(await reconcile(), { ok: true, differences: [] });
   });
 }
+
+test("Правило дохода в валюте названо у IRPF года с источником: решение владельца 08.12.2026, ждёт PBA", async t => {
+  const cash = await paid(t, "cash");
+  assert.deepEqual(await cash.ruleNotes(), ["Доход в валюте по кассе: полученные EUR плюс комиссия банка, комиссия — расход дня оплаты. "
+    + "Правило fx-income-1 с 01.01.2026 — решение владельца 08.12.2026, ждёт PBA (вопросы 76–78)."]);
+});
+
+test("При начислении — своё правило той же версии", async t => {
+  const accrual = await paid(t, "accrual");
+  assert.deepEqual(await accrual.ruleNotes(), ["Доход в валюте при начислении: счёт по курсу владельца на день операции, «Курсовая разница» — в день оплаты. "
+    + "Правило fx-income-1 с 01.01.2026 — решение владельца 08.12.2026, ждёт PBA (вопросы 76–78)."]);
+});

@@ -36,3 +36,25 @@ export function exchangeDifferences(sales: readonly VatSale[], payments: readonl
     });
   });
 }
+
+/**
+ * The rule of income in another currency, as versions in time (the owner's decisions of 08.12.2026; the accountant not
+ * asked yet — PBA 76–78). A document or a payment takes the version in force on its own day: a later version starts on its
+ * own day and leaves every day before it — and the filed and closed periods, which keep what they were filed and closed
+ * with — as they are.
+ */
+export type FxIncomeRule = { id: string; from: string; source: string };
+export const fxIncomeRules: readonly FxIncomeRule[] = [
+  { id: "fx-income-1", from: "2026-01-01", source: "решение владельца 08.12.2026, ждёт PBA (вопросы 76–78)" },
+];
+/** The version in force on a day; `null` — before the first. */
+export const fxIncomeRuleOn = (day: string, rules: readonly FxIncomeRule[] = fxIncomeRules) => [...rules].reverse().find(rule => rule.from <= day) ?? null;
+
+const dayText = (date: string) => date.split("-").reverse().join(".");
+/** What a year's IRPF says of its income in another currency: the rule by criterion, its version and source. */
+export function fxIncomeNote(rule: FxIncomeRule, criterion: "cash" | "accrual") {
+  const what = criterion === "cash"
+    ? "Доход в валюте по кассе: полученные EUR плюс комиссия банка, комиссия — расход дня оплаты."
+    : "Доход в валюте при начислении: счёт по курсу владельца на день операции, «Курсовая разница» — в день оплаты.";
+  return `${what} Правило ${rule.id} с ${dayText(rule.from)} — ${rule.source}.`;
+}
