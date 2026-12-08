@@ -369,7 +369,7 @@
       "upstreamRevision": "fc12842e87495f2a6370dbc0d21893e49b27a258",
       "fork": "https://github.com/Mesteriis/smsunarto-bb-plugins.git",
       "branch": "marketplace/treadchat",
-      "commit": "cc9bce16cc8a8da3468e20cc35ed1aba1f1a2d1f",
+      "commit": "13571961180bd82d5fcf6219421ed84cf9775d3b",
       "remote": "plugin-treadchat",
       "upstreamRemote": "upstream-treadchat"
     },
