@@ -9,11 +9,14 @@ import { test } from "node:test";
 import { ecbHistoryRefresher, ecbPublished, historyCurrencies, type EcbAnswer } from "../../src/adapters/bb/spain-tax/ecb-history.ts";
 import { ecbRatesDdl, ecbRunsDdl, openEcbRuns, readEcbAnswer } from "../../src/adapters/bb/spain-tax/ecb-rates.ts";
 
-const head = "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE";
-const holidays = new Set(["2026-12-25", "2026-12-26", "2027-01-01"]);
+// The real header (coordinator's request of 08.12.2026).
+const head = "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS,OBS_CONF,OBS_PRE_BREAK,OBS_COM,TIME_FORMAT,BREAKS,COLLECTION,COMPILING_ORG";
+// TARGET closing days: 2025 — 1.1, Good Friday 18.04, Easter Monday 21.04, 1.5, 25–26.12.
+const holidays = new Set(["2025-01-01", "2025-04-18", "2025-04-21", "2025-05-01", "2025-12-25", "2025-12-26", "2026-12-25", "2026-12-26", "2027-01-01"]);
 const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 /** The stand-in's quote: 1.<month><day> — 07.12 is 1.1207. */
-const value = (day: string) => `1.${day.slice(5, 7)}${day.slice(8, 10)}`;
+const real: Record<string, string> = { "2025-01-02": "1.0321", "2025-12-31": "1.175" };
+const value = (day: string) => real[day] ?? `1.${day.slice(5, 7)}${day.slice(8, 10)}`;
 
 /** The ECB stand-in: `published` is the last day out; `fail` answers the next requests instead (503, a dead network). */
 function ecb(published: () => string) {
@@ -33,10 +36,10 @@ function ecb(published: () => string) {
     for (let day = from; day <= until && day <= published(); day = shift(day, 1)) {
       const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
       if (weekday === 0 || weekday === 6 || holidays.has(day)) continue;
-      rows.push(`EXR.D.${currency}.EUR.SP00.A,D,${currency},EUR,SP00,A,${day},${value(day)}`);
+      rows.push(`EXR.D.${currency}.EUR.SP00.A,D,${currency},EUR,SP00,A,${day},${value(day)},A,F,,,P1D,,A,`);
     }
-    // The real service answers a range without observations with 404 «No results found.».
-    return rows.length ? new Response([head, ...rows].join("\r\n") + "\r\n", { status: 200 }) : new Response("No results found.", { status: 404 });
+    // The real service answers a range without working days (07–08.11.2026) with HTTP 200, text/csv and 0 bytes.
+    return new Response(rows.length ? [head, ...rows].join("\r\n") + "\r\n" : "", { status: 200, headers: { "content-type": "text/csv" } });
   }) as unknown as typeof fetch, { url });
   return { asked, fail, read };
 }
@@ -215,4 +218,30 @@ test("валюты истории: из счетов, остатков, выпи
   db.prepare("INSERT INTO ledger_expenses VALUES (?), (?)").run(JSON.stringify({ currency: "GEL" }), JSON.stringify({ currency: "usdt" }));
   assert.deepEqual(historyCurrencies(db as never), ["CHF", "GBP", "GEL", "PLN", "USD"]);
   assert.deepEqual(historyCurrencies(new DatabaseSync(":memory:") as never), []);
+});
+
+test("год 2025 одним запросом, как у настоящего ЕЦБ: 255 рабочих дней, 02.01 — 1.0321, 31.12 — 1.175", async () => {
+  const db = new DatabaseSync(":memory:");
+  loadedThrough(db, "2024-12-31", "2021-01-01");
+  const service = ecb(() => "2025-12-31");
+  const run = await stand(db, { today: "2026-01-01", clock: "2026-01-01T09:00:00Z" }, service).refresher.run();
+  assert.deepEqual(service.asked, [url("2025-01-01", "2025-12-31")]);
+  assert.deepEqual([run?.received, run?.error, run?.coverage.USD], [255, null, { from: "2021-01-01", through: "2025-12-31" }]);
+  const all = days(db);
+  assert.deepEqual([all.length, all[0], all.at(-1)], [255, "2025-01-02 1.0321", "2025-12-31 1.175"]);
+});
+
+test("выходные 07–08.11.2026: ответ 200 с пустым телом — «курсов нет», день загружен; в понедельник догон не застревает", async () => {
+  const db = new DatabaseSync(":memory:");
+  loadedThrough(db, "2026-11-06", "2021-11-08");
+  const at = { today: "2026-11-08", clock: "2026-11-08T17:20:00Z" };
+  const service = ecb(() => "2026-11-09");
+  const { refresher } = stand(db, at, service);
+  const sunday = await refresher.run();
+  assert.deepEqual([sunday?.received, sunday?.error, sunday?.coverage.USD.through], [0, null, "2026-11-07"]);
+  assert.equal(await refresher.run(), null);
+  Object.assign(at, { today: "2026-11-09", clock: "2026-11-09T17:20:00Z" });
+  const monday = await refresher.run();
+  assert.deepEqual(service.asked, [url("2026-11-07", "2026-11-08"), url("2026-11-08", "2026-11-09")]);
+  assert.deepEqual([monday?.received, monday?.coverage.USD.through, days(db)], [1, "2026-11-09", ["2026-11-09 1.1109"]]);
 });

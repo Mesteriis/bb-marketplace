@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { fxStand } from "../fx-income/fixture.ts";
 
-const head = "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE";
+// The real header (coordinator's request of 08.12.2026).
+const head = "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS,OBS_CONF,OBS_PRE_BREAK,OBS_COM,TIME_FORMAT,BREAKS,COLLECTION,COMPILING_ORG";
 const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /** The ECB stand-in: working days of the range up to `published`, 1.1172 for 30.10.2026 and 1.1000 otherwise. */
@@ -17,9 +18,9 @@ function ecb(t: TestContext, published: string) {
     const rows: string[] = [];
     for (let day = url.searchParams.get("startPeriod") ?? ""; day <= (url.searchParams.get("endPeriod") ?? "") && day <= published; day = shift(day, 1)) {
       const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
-      if (weekday !== 0 && weekday !== 6) rows.push(`EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,${day},${day === "2026-10-30" ? "1.1172" : "1.1000"}`);
+      if (weekday !== 0 && weekday !== 6) rows.push(`EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,${day},${day === "2026-10-30" ? "1.1172" : "1.1000"},A,F,,,P1D,,A,`);
     }
-    return rows.length ? new Response([head, ...rows].join("\n")) : new Response("No results found.", { status: 404 });
+    return new Response(rows.length ? [head, ...rows].join("\n") : "", { status: 200, headers: { "content-type": "text/csv" } });
   });
   return asked;
 }
