@@ -62,11 +62,13 @@ export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBl
     ...qr ? { qr } : {},
     plate: { label: strong.label, total: strong.value, cells: [
       ...due ? [{ label: said(language, "Vencimiento", "Due date"), value: due }] : [],
-      ...method ? [{ label: said(language, "Forma de pago", "Method"), value: method }] : [],
+      ...method ? [{ label: said(language, "Forma de pago", "Method"), value: method.charAt(0).toLocaleUpperCase(language) + method.slice(1) }] : [],
       ...reference ? [{ label: said(language, "Concepto", "Reference"), value: reference }] : [],
     ] },
     datesTitle: required(language, "Fechas", "Dates"), dates,
-    table: { columns: table.columns, rows: table.rows, notes: table.notes ?? [] },
+    // The description takes about 40 % of the table, as the mockup (the earlier form gives it 36 %).
+    table: { columns: table.columns.length === 6 ? table.columns.map((column, index) => ({ ...column, width: [0.4, 0.07, 0.15, 0.15, 0.1, 0.13][index]! }))
+      : table.columns, rows: table.rows, notes: table.notes ?? [] },
     totals,
     bank: iban ? { title: required(language, "Datos bancarios", "Bank details"), cells: [
       { label: "IBAN", value: ibanGroups(iban), large: true },

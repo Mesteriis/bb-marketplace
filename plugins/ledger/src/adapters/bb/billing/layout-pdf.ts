@@ -8,41 +8,41 @@ import { deflateSync } from "node:zlib";
 import type { DocumentBlock, PrintDocument, TableColumn } from "../../../core/invoices/print-document.ts";
 import { documentText } from "../../../core/invoices/print-document.ts";
 import { assemblePdf, font, requirePrintable, stream } from "./pdf.ts";
+import type { TrueTypeFont } from "./truetype.ts";
 
 export const page = { width: 595, height: 842 };
 export const margin = { left: 44, right: 44, top: 48, bottom: 56 };
 const contentWidth = page.width - margin.left - margin.right;
 const ink = { text: 0, muted: 0.38, rule: 0.72, fill: 0.94 };
 
-/** A drawing operation. `bold` — the glyphs filled and stroked (form 2's semibold); `spacing` — extra points between
- * characters; `box` — a stroked rectangle. The earlier forms use none of them: their bytes stay as they were. */
-export type Op = { kind: "text"; x: number; y: number; size: number; gray: number; text: string; bold?: boolean; spacing?: number }
+/** A drawing operation. `face` — the index of the embedded face (form 2: 0 Inter Regular, 1 Inter SemiBold); `spacing` —
+ * extra points between characters; `box` — a stroked rectangle. The earlier forms use none of them: their bytes stay. */
+export type Op = { kind: "text"; x: number; y: number; size: number; gray: number; text: string; face?: number; spacing?: number }
   | { kind: "rule"; x1: number; y1: number; x2: number; y2: number; gray: number; width: number }
   | { kind: "fill"; x: number; y: number; w: number; h: number; gray: number }
   | { kind: "box"; x: number; y: number; w: number; h: number; gray: number; width: number };
 
-/** The width of a text at a size, in points. */
-export function textWidth(text: string, size: number) {
-  const face = font();
+/** The width of a text at a size, in points (DejaVu Sans unless another face is named). */
+export function textWidth(text: string, size: number, face: TrueTypeFont = font()) {
   return [...text].reduce((sum, char) => sum + face.advance(face.glyphOf(char.codePointAt(0)!)), 0) * size / face.unitsPerEm;
 }
 
 /** Splits a text at spaces into lines no wider than `width`; a word wider than that is split by characters. */
-export function wrap(text: string, size: number, width: number): string[] {
+export function wrap(text: string, size: number, width: number, face?: TrueTypeFont): string[] {
   const rows: string[] = [];
   // A line break starts a new line, a tab is four spaces (a multi-line field, review 33).
   for (const paragraph of text.replace(/\t/gu, "    ").split(/\r\n|\r|\n/u)) {
     let current = "";
     for (const word of paragraph.split(/ +/u)) {
       const next = current ? `${current} ${word}` : word;
-      if (textWidth(next, size) <= width) {
+      if (textWidth(next, size, face) <= width) {
         current = next;
         continue;
       }
       if (current) rows.push(current);
       current = "";
       for (const char of word) {
-        if (textWidth(current + char, size) > width && current) {
+        if (textWidth(current + char, size, face) > width && current) {
           rows.push(current);
           current = "";
         }
@@ -246,53 +246,63 @@ export function layoutPdf(document: PrintDocument): Buffer {
   return emitPdf(layout.pages);
 }
 
-/** The PDF of laid-out pages: DejaVu Sans as a subset of the glyphs used, with its ToUnicode map. */
-export function emitPdf(pages: readonly Op[][]): Buffer {
-  const face = font();
-  const layout = { pages };
-  const used = new Map<number, number>();
-  for (const ops of layout.pages) for (const op of ops) if (op.kind === "text") for (const char of op.text) used.set(face.glyphOf(char.codePointAt(0)!), char.codePointAt(0)!);
-  const glyphs = [...used.keys()].sort((a, b) => a - b);
-  const tag = [...createHash("sha256").update(glyphs.join(",")).digest()].slice(0, 6).map(byte => String.fromCharCode(65 + byte % 26)).join("");
-  const name = `/${tag}+DejaVuSans`;
-  const scale = (value: number) => Math.round(value * 1000 / face.unitsPerEm);
+/** An embedded face: the font and its name in the PDF. */
+export type PdfFace = { face: TrueTypeFont; name: string };
+
+/**
+ * The PDF of laid-out pages; each face embedded as a subset of the glyphs used with its ToUnicode map. A text's `face` is
+ * the index in `faces` (DejaVu Sans alone by default — the earlier forms, whose objects and bytes stay as they were).
+ */
+export function emitPdf(pages: readonly Op[][], faces: readonly PdfFace[] = [{ face: font(), name: "DejaVuSans" }]): Buffer {
   const hex = (value: number) => value.toString(16).toUpperCase().padStart(4, "0");
-  const map: string[] = [];
-  for (let start = 0; start < glyphs.length; start += 100) {
-    const chunk = glyphs.slice(start, start + 100);
-    map.push(`${chunk.length} beginbfchar\n${chunk.map(glyph => `<${hex(glyph)}> <${hex(used.get(glyph)!)}>`).join("\n")}\nendbfchar`);
-  }
-  const cmap = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+  const objects: (string | Buffer)[] = ["<< /Type /Catalog /Pages 2 0 R >>", ""];
+  // Each face: Type0, CIDFont, descriptor, program, ToUnicode — objects 3–7 for the first, 8–12 for the second.
+  faces.forEach(({ face, name: base }, index) => {
+    const used = new Map<number, number>();
+    for (const ops of pages) for (const op of ops) if (op.kind === "text" && (op.face ?? 0) === index) for (const char of op.text) used.set(face.glyphOf(char.codePointAt(0)!), char.codePointAt(0)!);
+    const glyphs = [...used.keys()].sort((a, b) => a - b);
+    const tag = [...createHash("sha256").update(glyphs.join(",")).digest()].slice(0, 6).map(byte => String.fromCharCode(65 + byte % 26)).join("");
+    const name = `/${tag}+${base}`;
+    const scale = (value: number) => Math.round(value * 1000 / face.unitsPerEm);
+    const map: string[] = [];
+    for (let start = 0; start < glyphs.length; start += 100) {
+      const chunk = glyphs.slice(start, start + 100);
+      map.push(`${chunk.length} beginbfchar\n${chunk.map(glyph => `<${hex(glyph)}> <${hex(used.get(glyph)!)}>`).join("\n")}\nendbfchar`);
+    }
+    const cmap = `/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
 /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n${map.join("\n")}
 endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n`;
-  const program = face.subset(glyphs);
-  const objects: (string | Buffer)[] = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "",
-    `<< /Type /Font /Subtype /Type0 /BaseFont ${name} /Encoding /Identity-H /DescendantFonts [4 0 R] /ToUnicode 7 0 R >>`,
-    `<< /Type /Font /Subtype /CIDFontType2 /BaseFont ${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>`
-      + ` /FontDescriptor 5 0 R /CIDToGIDMap /Identity /DW 1000 /W [${glyphs.map(glyph => `${glyph} [${scale(face.advance(glyph))}]`).join(" ")}] >>`,
-    `<< /Type /FontDescriptor /FontName ${name} /Flags 32 /FontBBox [${face.bbox.map(scale).join(" ")}] /ItalicAngle 0`
-      + ` /Ascent ${scale(face.ascent)} /Descent ${scale(face.descent)} /CapHeight ${scale(face.capHeight)} /StemV 80 /FontFile2 6 0 R >>`,
-    stream(`/Filter /FlateDecode /Length1 ${program.length}`, deflateSync(program, { level: 9 })),
-    stream("", Buffer.from(cmap, "latin1")),
-  ];
+    const program = face.subset(glyphs);
+    const at = 3 + index * 5;
+    objects.push(
+      `<< /Type /Font /Subtype /Type0 /BaseFont ${name} /Encoding /Identity-H /DescendantFonts [${at + 1} 0 R] /ToUnicode ${at + 4} 0 R >>`,
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont ${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>`
+        + ` /FontDescriptor ${at + 2} 0 R /CIDToGIDMap /Identity /DW 1000 /W [${glyphs.map(glyph => `${glyph} [${scale(face.advance(glyph))}]`).join(" ")}] >>`,
+      `<< /Type /FontDescriptor /FontName ${name} /Flags 32 /FontBBox [${face.bbox.map(scale).join(" ")}] /ItalicAngle 0`
+        + ` /Ascent ${scale(face.ascent)} /Descent ${scale(face.descent)} /CapHeight ${scale(face.capHeight)} /StemV 80 /FontFile2 ${at + 3} 0 R >>`,
+      stream(`/Filter /FlateDecode /Length1 ${program.length}`, deflateSync(program, { level: 9 })),
+      stream("", Buffer.from(cmap, "latin1")),
+    );
+  });
+  const resources = faces.map((_, index) => `/F${index + 1} ${3 + index * 5} 0 R`).join(" ");
   const n = (value: number) => (Math.round(value * 100) / 100).toString();
   const kids: number[] = [];
-  for (const ops of layout.pages) {
+  for (const ops of pages) {
     const at = objects.length + 1;
     kids.push(at);
-    const glyphsOf = (text: string) => `<${[...text].map(char => hex(face.glyphOf(char.codePointAt(0)!))).join("")}>`;
-    const content = ops.map(op => op.kind === "text"
-      ? op.bold || op.spacing
-        // Semibold of form 2: the glyph filled and stroked with a thin line of its own grey; spacing set and reset.
-        ? `${n(op.gray)} g ${op.bold ? `${n(op.gray)} G ${n(op.size * 0.05)} w ` : ""}BT ${op.bold ? "2 Tr " : ""}${op.spacing ? `${n(op.spacing)} Tc ` : ""}`
-          + `/F1 ${n(op.size)} Tf ${n(op.x)} ${n(op.y)} Td ${glyphsOf(op.text)} Tj${op.bold ? " 0 Tr" : ""}${op.spacing ? " 0 Tc" : ""} ET`
-        : `${n(op.gray)} g BT /F1 ${n(op.size)} Tf ${n(op.x)} ${n(op.y)} Td ${glyphsOf(op.text)} Tj ET`
-      : op.kind === "rule" ? `${n(op.gray)} G ${n(op.width)} w ${n(op.x1)} ${n(op.y1)} m ${n(op.x2)} ${n(op.y2)} l S`
+    const glyphsOf = (text: string, index: number) => `<${[...text].map(char => hex(faces[index]!.face.glyphOf(char.codePointAt(0)!))).join("")}>`;
+    const content = ops.map(op => {
+      if (op.kind === "text") {
+        const index = op.face ?? 0;
+        const run = `/F${index + 1} ${n(op.size)} Tf ${n(op.x)} ${n(op.y)} Td ${glyphsOf(op.text, index)} Tj`;
+        // Spacing between characters (form 2's small capitals): set and reset inside the text object.
+        return op.spacing ? `${n(op.gray)} g BT ${n(op.spacing)} Tc ${run} 0 Tc ET` : `${n(op.gray)} g BT ${run} ET`;
+      }
+      return op.kind === "rule" ? `${n(op.gray)} G ${n(op.width)} w ${n(op.x1)} ${n(op.y1)} m ${n(op.x2)} ${n(op.y2)} l S`
         : op.kind === "box" ? `${n(op.gray)} G ${n(op.width)} w ${n(op.x)} ${n(op.y)} ${n(op.w)} ${n(op.h)} re S`
-          : `${n(op.gray)} g ${n(op.x)} ${n(op.y)} ${n(op.w)} ${n(op.h)} re f`).join("\n");
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${at + 1} 0 R >>`,
+          : `${n(op.gray)} g ${n(op.x)} ${n(op.y)} ${n(op.w)} ${n(op.h)} re f`;
+    }).join("\n");
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Resources << /Font << ${resources} >> >> /Contents ${at + 1} 0 R >>`,
       stream("/Filter /FlateDecode", deflateSync(Buffer.from(content, "latin1"), { level: 9 })));
   }
   objects[1] = `<< /Type /Pages /Count ${kids.length} /Kids [${kids.map(kid => `${kid} 0 R`).join(" ")}] >>`;
