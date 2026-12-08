@@ -9,17 +9,23 @@ export type PeriodState = z.output<typeof periodState>;
 
 /** One freeze holding the period: what, from which store, since when; `provisional` — a list the owner did not confirm. */
 export const freeze = z.strictObject({
-  kind: z.enum(["month_close", "filing", "archive", "closed_year"]),
+  kind: z.enum(["month_close", "filing", "archive", "closed_year", "quarter_close"]),
   label: z.string(), on: day.nullable(), provisional: z.literal(true).optional(),
 });
 /** What changed after the freeze: «после подачи», «по действующему правилу было бы», a document the books have not posted. */
 export const change = z.strictObject({
-  kind: z.enum(["after_filing", "rule", "books_pending"]), text: z.string(),
+  kind: z.enum(["after_filing", "rule", "books_pending", "after_close", "reopen"]), text: z.string(),
   /** The document the owner opens (`sale:…`, `purchase:…`), when the change names one. */
   document: z.string().nullable(),
 });
-const node = { state: periodState, frozen: freeze.array(), changed: change.array() };
-export const monthView = z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/u), ...node });
+/** An entry of the period journal as the screen shows it (K3b): what, who, when, why. */
+export const journalLine = z.strictObject({ action: z.enum(["closed", "filed", "closed_year", "reopened", "superseded"]), label: z.string(), actor: z.string(),
+  at: z.iso.datetime(), reason: z.string().nullable() });
+const node = { state: periodState, frozen: freeze.array(), changed: change.array(), journal: journalLine.array() };
+export const monthView = z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/u), ...node,
+  /** Contracts with work in the month (time, meetings, a calculation version) and how many closed theirs (K3b, decision 1);
+   *  `null` — no work. */
+  contracts: z.strictObject({ closed: z.int().min(0), total: z.int().min(1) }).nullable() });
 export const quarterView = z.strictObject({ quarter: z.int().min(1).max(4), ...node, months: monthView.array() });
 export const yearView = z.strictObject({ year: z.int(), ...node, quarters: quarterView.array() });
 export const periodsView = z.strictObject({ today: day, years: yearView.array() });
@@ -32,7 +38,15 @@ export const finding = z.strictObject({ period: z.string(), text: z.string() });
 export const periodsCheck = z.strictObject({ ok: z.boolean(), findings: finding.array() });
 export type PeriodsCheck = z.output<typeof periodsCheck>;
 
+const quarterInput = z.strictObject({ year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4) });
 export const periodsRpcSchemas = {
   "periods.view": { input: z.strictObject({}), output: periodsView },
   "periods.check": { input: z.strictObject({}), output: periodsCheck },
+  /** «Закрыть квартал без подачи» (K3b, decision 2): what will be fixed and the warnings (consequence A) — never a refusal. */
+  "periods.previewCloseQuarter": { input: quarterInput, output: z.strictObject({ title: z.string(), fixed: z.string().array(), warnings: z.string().array(),
+    note: z.string(), token: z.hash("sha256") }) },
+  "periods.closeQuarter": { input: quarterInput.extend({ confirmation: z.hash("sha256") }), output: z.strictObject({ changed: z.boolean() }) },
+  /** «Переоткрыть» a quarter closed without filing; a filed one is refused with its way out (rectificativa). */
+  "periods.previewReopenQuarter": { input: quarterInput, output: z.strictObject({ text: z.string(), token: z.hash("sha256") }) },
+  "periods.reopenQuarter": { input: quarterInput.extend({ reason: z.string().max(500), confirmation: z.hash("sha256") }), output: z.strictObject({ changed: z.boolean() }) },
 } as const;

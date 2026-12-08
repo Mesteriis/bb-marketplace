@@ -2,6 +2,10 @@
 // state is the highest of its own freezes and of the level above: open < closed (by the owner) < filed < closed_year.
 import { dayText, romanQuarter } from "../spain-tax/text.ts";
 import type { Change, Freeze, PeriodsCheck, PeriodsView, PeriodState } from "./contract.ts";
+import type { journalLine } from "./contract.ts";
+import type { z } from "zod";
+
+type JournalLine = z.output<typeof journalLine>;
 
 type Model = "130" | "303" | "349";
 export type PeriodSources = {
@@ -17,6 +21,14 @@ export type PeriodSources = {
   /** What changed after a freeze, by its period (a quarter's «после подачи», a year's «по действующему правилу было бы»,
    *  a document the books have not posted — by the month of its day). */
   changed: readonly (Change & { year: number; quarter: number | null; month: string | null })[];
+  /** K3b: contracts with work in a month (time, meetings, a calculation version). */
+  work?: readonly { month: string; contract: string }[];
+  /** K3b: quarters closed without filing by the owner (the journal's active closes), with the day. */
+  quarterCloses?: readonly { year: number; quarter: number; on: string }[];
+  /** K3b: the period journal's entries by period (`2026`, `2026-Q4`, `2026-11`). */
+  journal?: readonly (JournalLine & { period: string })[];
+  /** K3b: reopened years whose freezes stay (discrepancy 6): the filed 130's quarters and the frozen write-offs. */
+  leftovers?: readonly { year: number; quarters: readonly number[]; writeOffs: number }[];
 };
 
 const order: readonly PeriodState[] = ["open", "closed", "filed", "closed_year"];
@@ -24,6 +36,24 @@ const highest = (...states: PeriodState[]) => states.reduce((a, b) => order.inde
 const quarterOf = (month: string) => Math.floor((Number(month.slice(5, 7)) - 1) / 3) + 1;
 const qName = (year: number, quarter: number) => `${romanQuarter[quarter - 1]} квартал ${year}`;
 const models: Record<Model, string> = { "130": "Модель 130", "303": "Модель 303", "349": "Модель 349" };
+
+/** Discrepancy 6 (K3a review, finding 1): a reopened year whose freezes stay — said on the screen and by the guard. */
+export function leftoverText(row: { year: number; quarters: readonly number[]; writeOffs: number }) {
+  const parts = [...row.quarters.length ? [`строки поданного 130 (${row.quarters.map(quarter => romanQuarter[quarter - 1]).join(", ")} квартал)`] : [],
+    ...row.writeOffs ? [`списание средств (${row.writeOffs})`] : []];
+  return `Год ${row.year} переоткрыт, а остаются ${parts.join(" и ")}: их снимет переход читателей на журнал (K3d).`;
+}
+
+const lines = (sources: PeriodSources, period: string): JournalLine[] =>
+  (sources.journal ?? []).filter(row => row.period === period).map(({ action, label, actor, at, reason }) => ({ action, label, actor, at, reason }));
+
+/** A closed month's calculation after the quarter was closed without filing (consequence A). */
+function afterClose(sources: PeriodSources, year: number, quarter: number) {
+  const close = sources.quarterCloses?.find(row => row.year === year && row.quarter === quarter);
+  if (!close) return [];
+  return sources.months.filter(row => Number(row.month.slice(0, 4)) === year && quarterOf(row.month) === quarter && row.closedOn && row.closedOn > close.on)
+    .map(row => ({ month: row.month, text: `Расчёт месяца ${row.month} (${row.contract}) закрыт ${dayText(row.closedOn!)} — после закрытия ${qName(year, quarter)} ${dayText(close.on)}.` }));
+}
 
 export function periodStates(sources: PeriodSources): PeriodsView {
   const today = sources.today;
@@ -39,6 +69,7 @@ export function periodStates(sources: PeriodSources): PeriodsView {
         : closed.reason === "migration" ? "Год закрыт (зафиксирован при обновлении Ledger)" : "Год закрыт владельцем", on: closed.on }] : [],
       ...sources.archive.some(row => row.model === "100" && row.year === year) ? [{ kind: "archive" as const, label: "Модель 100 в архиве AEAT", on: null }] : [],
     ];
+    const leftover = sources.leftovers?.find(row => row.year === year);
     const yearState = closed ? "closed_year" : yearFrozen.length ? "filed" : "open";
     const quarters: PeriodsView["years"][number]["quarters"] = [];
     for (let quarter = 4; quarter >= 1; quarter--) {
@@ -48,7 +79,10 @@ export function periodStates(sources: PeriodSources): PeriodsView {
           on: row.on, ...row.provisional ? { provisional: true as const } : {} })),
         ...sources.archive.filter(row => row.year === year && row.quarter === quarter).map(row => ({ kind: "archive" as const, label: `${models[row.model as Model] ?? row.model} в архиве AEAT`, on: null })),
       ];
-      const quarterState = highest(yearState, own.some(row => row.model !== "349") ? "filed" : "open");
+      const close = sources.quarterCloses?.find(row => row.year === year && row.quarter === quarter);
+      if (close) quarterFrozen.push({ kind: "quarter_close", label: "Квартал закрыт без подачи", on: close.on });
+      const quarterState = highest(yearState, own.some(row => row.model !== "349") ? "filed" : "open", close ? "closed" : "open");
+      const late = afterClose(sources, year, quarter);
       const months: PeriodsView["years"][number]["quarters"][number]["months"] = [];
       for (let index = 2; index >= 0; index--) {
         const month = `${year}-${String(quarter * 3 - index).padStart(2, "0")}`;
@@ -56,15 +90,23 @@ export function periodStates(sources: PeriodSources): PeriodsView {
         const rows = sources.months.filter(row => row.month === month);
         const frozen: Freeze[] = rows.map(row => ({ kind: "month_close" as const,
           label: `Расчёт месяца закрыт · ${row.contract}${row.state === "issued" ? " · счёт выставлен" : row.state === "draft" ? " · черновик счёта" : ""}`, on: row.closedOn }));
-        months.push({ month, state: highest(quarterState, rows.length ? "closed" : "open"), frozen,
-          changed: sources.changed.filter(row => row.month === month).map(strip) });
+        // Decision 1: a month is closed when every contract with work in it closed its calculation.
+        const closedContracts = new Set(rows.map(row => row.contract));
+        const worked = new Set([...closedContracts, ...(sources.work ?? []).filter(row => row.month === month).map(row => row.contract)]);
+        const all = worked.size > 0 && [...worked].every(contract => closedContracts.has(contract));
+        months.push({ month, state: highest(quarterState, all ? "closed" : "open"), frozen,
+          changed: [...sources.changed.filter(row => row.month === month).map(strip),
+            ...late.filter(row => row.month === month).map(row => ({ kind: "after_close" as const, text: row.text, document: null }))],
+          journal: lines(sources, month), contracts: worked.size ? { closed: closedContracts.size, total: worked.size } : null });
       }
       if (!months.length) continue;
       quarters.push({ quarter, state: quarterState, frozen: quarterFrozen,
-        changed: sources.changed.filter(row => row.year === year && row.quarter === quarter && row.month === null).map(strip), months });
+        changed: sources.changed.filter(row => row.year === year && row.quarter === quarter && row.month === null).map(strip),
+        journal: lines(sources, `${year}-Q${quarter}`), months });
     }
-    result.push({ year, state: yearState, frozen: yearFrozen, changed: sources.changed.filter(row => row.year === year && row.quarter === null && row.month === null).map(strip),
-      quarters: quarters.reverse() });
+    result.push({ year, state: yearState, frozen: yearFrozen, changed: [...sources.changed.filter(row => row.year === year && row.quarter === null && row.month === null).map(strip),
+      ...leftover ? [{ kind: "reopen" as const, text: leftoverText(leftover), document: null }] : []],
+      journal: lines(sources, String(year)), quarters: quarters.reverse() });
   }
   return { today, years: result };
 }
@@ -103,6 +145,13 @@ export function periodChecks(sources: PeriodSources): PeriodsCheck {
       text: `Месяц ${row.month} (${row.contract}): расчёт закрыт, счёт — черновик, а ${yearClosed ? `год ${year} закрыт` : `${qName(year, quarter)} подан`}: счёт за закрытый период не выпущен.` });
     if (filing?.on && row.closedOn && row.closedOn > filing.on) findings.push({ period: row.month,
       text: `Месяц ${row.month} (${row.contract}) закрыт ${dayText(row.closedOn)} — после подачи ${qName(year, quarter)} ${dayText(filing.on)}: расчёт месяца изменён после подачи.` });
+  }
+  for (const row of sources.leftovers ?? []) findings.push({ period: String(row.year), text: leftoverText(row) });
+  for (const close of sources.quarterCloses ?? []) {
+    for (const row of afterClose(sources, close.year, close.quarter)) findings.push({ period: row.month, text: row.text });
+    for (const row of sources.months.filter(item => item.state === "draft" && Number(item.month.slice(0, 4)) === close.year && quarterOf(item.month) === close.quarter)) {
+      findings.push({ period: row.month, text: `Месяц ${row.month} (${row.contract}): расчёт закрыт, счёт — черновик, а ${qName(close.year, close.quarter)} закрыт без подачи.` });
+    }
   }
   return { ok: findings.length === 0, findings };
 }

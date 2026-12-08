@@ -23,6 +23,8 @@ export const journalEntry = z.strictObject({
   /** The snapshot holding the figures: its table and key. */
   ref: z.strictObject({ store: z.string().min(1).max(100), id: z.string().min(1).max(300) }),
   label: z.string().max(300),
+  /** What a closing fixed, by reference (a quarter closed without filing: its months' calculation versions). */
+  fixed: z.strictObject({ store: z.string().min(1).max(100), id: z.string().min(1).max(300) }).array().max(500).optional(),
 });
 export type JournalEntry = z.output<typeof journalEntry>;
 
@@ -30,6 +32,8 @@ export type JournalEntry = z.output<typeof journalEntry>;
 export type FreezeKey = Pick<JournalEntry, "key" | "level" | "period" | "ref" | "label"> & { action: "closed" | "filed" | "closed_year"; on: string };
 
 const releasing = new Set<JournalEntry["action"]>(["reopened", "superseded"]);
+/** Keys the journal itself holds (a quarter closed without filing): no other store has them, a follow never releases them. */
+export const nativeKey = (key: string) => key.startsWith("close:");
 
 /** The keys whose last entry freezes. */
 export function activeKeys(journal: readonly JournalEntry[]) {
@@ -56,7 +60,7 @@ export function journalFollow(current: readonly FreezeKey[], journal: readonly J
       at: context.reason === "migration" ? `${on}T00:00:00.000Z` : context.at, reason: context.reason });
   }
   for (const key of active) {
-    if (keys.has(key)) continue;
+    if (keys.has(key) || nativeKey(key)) continue;
     const was = last.get(key)!;
     result.push({ id: context.newId(), key, level: was.level, period: was.period, action: was.action === "closed_year" ? "reopened" : "superseded",
       actor: context.actor, at: context.at, reason: context.reason, ref: was.ref, label: was.label });
@@ -79,7 +83,7 @@ export function journalChecks(current: readonly FreezeKey[], journal: readonly J
   return [
     ...current.filter(item => !active.has(item.key)).map(item => ({ period: periodName(item.period),
       text: `Заморозка «${item.label}» (${dayText(item.on)}) не записана в журнал периода.` })),
-    ...[...active].filter(key => !keys.has(key)).map(key => {
+    ...[...active].filter(key => !keys.has(key) && !nativeKey(key)).map(key => {
       const was = last.get(key)!;
       return { period: periodName(was.period), text: `В журнале периода «${was.label}» (${dayText(was.at.slice(0, 10))}) действует, а заморозки в Ledger больше нет.` };
     }),

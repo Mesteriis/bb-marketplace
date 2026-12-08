@@ -3,8 +3,10 @@
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
 import { periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
-import { journalChecks } from "../../../core/periods/journal.ts";
-import { currentFreezes, openPeriodJournal } from "./journal.ts";
+import { activeKeys, journalChecks, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
+import { createHash } from "node:crypto";
+import { registryTransaction } from "../registry/migration.ts";
+import { currentFreezes, openPeriodJournal, periodJournalDdl } from "./journal.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import { euro, romanQuarter } from "../../../core/spain-tax/text.ts";
 import { monthStates } from "../billing/month-state.ts";
@@ -21,7 +23,21 @@ export type PeriodsDeps = {
   deductions(year: number): Promise<{ afterFiling?: readonly { quarter: number; id: string; title: string; differenceMinor: string }[] }>;
   annual(actor: Actor, year: number): Promise<{ notes: readonly string[] }>;
   pendingDocuments(): Promise<readonly { document: string; title: string; period: { year: number; quarter: number }; on: string }[]>;
+  /** The start's move into the journal: `null` when done, otherwise why not. A read waits for it, never writes itself. */
+  moved?(): Promise<string | null>;
 };
+
+/** A refused action of «Периоды», said to the owner. */
+export class PeriodsError extends Error {
+  readonly code: "invalid" | "conflict";
+  constructor(code: "invalid" | "conflict", message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const qTitle = (year: number, quarter: number) => periodName(`${year}-Q${quarter}`);
 
 const tableExists = (db: ImportDatabase, name: string) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
 const dayOf = (iso: string) => iso.slice(0, 10);
@@ -81,17 +97,113 @@ export function createPeriods(deps: PeriodsDeps) {
       changed.push({ kind: "books_pending", year: row.period.year, quarter: row.period.quarter, month: row.on.slice(0, 7), document: row.document,
         text: `Не проведено в книгах: ${row.title}` });
     }
-    return { today, months, closedYears, filings: filed, archive, changed };
+    // K3b: the work of each month, the quarters closed without filing, the journal by period, a reopened year's leftovers.
+    const work: { month: string; contract: string }[] = [];
+    if (tableExists(db, "ledger_time_entries")) {
+      for (const row of db.prepare(`SELECT DISTINCT substr(json_extract(payload, '$.startedAt'), 1, 7) AS month, json_extract(payload, '$.target.contractId') AS contract
+        FROM ledger_time_entries WHERE json_extract(payload, '$.target.contractId') IS NOT NULL`).all()) work.push({ month: String(row.month), contract: String(row.contract) });
+    }
+    const entries = openPeriodJournal(db).all();
+    const active = activeKeys(entries);
+    const last = new Map<string, JournalEntry>();
+    for (const entry of entries) last.set(entry.key, entry);
+    const quarterCloses = [...active].filter(nativeKey).map(key => {
+      const [, year, quarter] = key.split(":");
+      return { year: Number(year), quarter: Number(quarter), on: last.get(key)!.at.slice(0, 10) };
+    });
+    const leftovers: { year: number; quarters: number[]; writeOffs: number }[] = [];
+    for (const [key, entry] of last) {
+      if (!key.startsWith("closed_year:") || entry.action !== "reopened") continue;
+      const year = Number(entry.period);
+      if (closedYears.some(item => item.year === year)) continue;
+      const quarters = [...active].filter(item => item.startsWith(`filed:130:${year}:`)).map(item => Number(item.split(":")[3])).sort();
+      const writeOffs = [...active].filter(item => item.startsWith("write_off:") && last.get(item)!.period === String(year)).length;
+      if (quarters.length || writeOffs) leftovers.push({ year, quarters, writeOffs });
+    }
+    const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
+    return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers };
+  }
+
+  /** What «Закрыть квартал без подачи» fixes and warns of; refuses a quarter not to be closed so. */
+  async function closePreview(year: number, quarter: number) {
+    const all = await sources();
+    const name = qTitle(year, quarter);
+    if (all.closedYears.some(row => row.year === year)) throw new PeriodsError("invalid", `Год ${year} закрыт: ${name} уже закрыт годом.`);
+    const filing = all.filings.find(row => row.year === year && row.quarter === quarter && row.model !== "349");
+    if (filing) throw new PeriodsError("invalid", `${name} подан (модель ${filing.model}): закрывать без подачи нечего.`);
+    const first = `${year}-${String(quarter * 3 - 2).padStart(2, "0")}`;
+    if (first > all.today.slice(0, 7)) throw new PeriodsError("invalid", `${name} ещё не начался: закрывать нечего.`);
+    const months = [0, 1, 2].map(index => `${year}-${String(quarter * 3 - 2 + index).padStart(2, "0")}`);
+    const versions = tableExists(db, "ledger_billing_versions") ? db.prepare(`SELECT contract_id, month, MAX(version) AS version FROM ledger_billing_versions
+      WHERE month IN (?, ?, ?) GROUP BY contract_id, month ORDER BY month, contract_id`).all(...months)
+      .map(row => ({ contract: String(row.contract_id), month: String(row.month), version: Number(row.version) })) : [];
+    const fixed = versions.map(row => `Расчёт месяца ${row.month} · ${row.contract}, версия ${row.version}`);
+    const refs = versions.map(row => ({ store: "ledger_billing_versions", id: `${row.contract}:${row.month}:${row.version}` }));
+    const open = new Map<string, string[]>();
+    for (const row of all.work ?? []) {
+      if (!months.includes(row.month) || versions.some(item => item.contract === row.contract && item.month === row.month)) continue;
+      open.set(row.contract, [...open.get(row.contract) ?? [], row.month].sort());
+    }
+    const warnings = [...[...open].sort(([a], [b]) => a.localeCompare(b)).map(([contract, list]) =>
+      `Расчёт не закрыт: договор ${contract}, месяцы ${[...new Set(list)].join(", ")}; счёт за них выйдет в открытом периоде.`),
+      ...(await deps.pendingDocuments()).filter(row => row.period.year === year && row.period.quarter === quarter).map(row => `Не проведено в книгах: ${row.title}`)];
+    const closed = Boolean(all.quarterCloses?.some(row => row.year === year && row.quarter === quarter));
+    return { title: `Закрыть ${name} без подачи`, fixed, warnings, refs, closed,
+      note: "Закрытие фиксирует состояние квартала и показывает «изменено после закрытия»; правки в закрытом квартале пока не запрещены.",
+      token: sha256(["close-quarter-v1", year, quarter, fixed, warnings, closed]) };
+  }
+
+  /** «Переоткрыть»: only a quarter closed without filing; a filed one has its own way — the rectificativa. */
+  async function reopenPreview(year: number, quarter: number) {
+    const all = await sources();
+    const name = qTitle(year, quarter);
+    const filing = all.filings.find(row => row.year === year && row.quarter === quarter && row.model !== "349");
+    if (filing) throw new PeriodsError("invalid", `${name} подан (модель ${filing.model}): поданный период не переоткрывается — исправление подаётся rectificativa (303) или complementaria (349) за этот квартал.`);
+    if (!all.quarterCloses?.some(row => row.year === year && row.quarter === quarter)) throw new PeriodsError("invalid", `${name} не закрыт без подачи: переоткрывать нечего.`);
+    const entry = openPeriodJournal(db).all().filter(row => row.key === `close:${year}:${quarter}`).at(-1)!;
+    return { text: `${name} снова откроется: закрытие без подачи снимается, запись остаётся в журнале периода.`, token: sha256(["reopen-quarter-v1", year, quarter, entry.id]) };
   }
   return {
     async view() {
+      await deps.moved?.();
       return periodStates(await sources());
     },
     async check() {
+      // The start's move first (a read waits for it; it never writes): no false «not in the journal» in the start's window.
+      const failed = await deps.moved?.() ?? null;
       // K3b: until the calculations read the journal (K3d), it and today's freezes must agree; a disagreement is a finding.
       const found = periodChecks(await sources());
       const journal = journalChecks(currentFreezes(db), openPeriodJournal(db).all());
-      return { ok: found.ok && journal.length === 0, findings: [...found.findings, ...journal] };
+      const move = failed ? [{ period: "Журнал периода",
+        text: "Перенос заморозок в журнал периода при запуске не выполнен: заморозки сверяются с неполным журналом. Перезапустите плагин; если повторится — сообщите." }] : [];
+      return { ok: found.ok && journal.length === 0 && !move.length, findings: [...move, ...found.findings, ...journal] };
+    },
+    async previewCloseQuarter(year: number, quarter: number) {
+      const { refs: _refs, closed: _closed, ...preview } = await closePreview(year, quarter);
+      return preview;
+    },
+    async closeQuarter(actor: Actor, year: number, quarter: number, confirmation: string) {
+      const preview = await closePreview(year, quarter);
+      if (preview.token !== confirmation) throw new PeriodsError("conflict", "Предпросмотр закрытия устарел: посмотрите его снова.");
+      if (preview.closed) return { changed: false };
+      registryTransaction(db, () => {
+        db.exec(periodJournalDdl);
+        openPeriodJournal(db).append([{ id: crypto.randomUUID(), key: `close:${year}:${quarter}`, level: "quarter", period: `${year}-Q${quarter}`, action: "closed",
+          actor: actor.id, at: new Date().toISOString(), reason: null, ref: { store: "ledger_period_journal", id: `close:${year}:${quarter}` },
+          label: "Квартал закрыт без подачи", fixed: preview.refs }]);
+      });
+      return { changed: true };
+    },
+    previewReopenQuarter: reopenPreview,
+    async reopenQuarter(actor: Actor, year: number, quarter: number, reason: string, confirmation: string) {
+      const why = reason.trim();
+      if (!why) throw new PeriodsError("invalid", "Укажите причину переоткрытия.");
+      const preview = await reopenPreview(year, quarter);
+      if (preview.token !== confirmation) throw new PeriodsError("conflict", "Предпросмотр переоткрытия устарел: посмотрите его снова.");
+      registryTransaction(db, () => openPeriodJournal(db).append([{ id: crypto.randomUUID(), key: `close:${year}:${quarter}`, level: "quarter",
+        period: `${year}-Q${quarter}`, action: "reopened", actor: actor.id, at: new Date().toISOString(), reason: why,
+        ref: { store: "ledger_period_journal", id: `close:${year}:${quarter}` }, label: "Квартал закрыт без подачи" }]));
+      return { changed: true };
     },
   };
 }
