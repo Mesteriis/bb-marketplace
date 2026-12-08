@@ -1,0 +1,38 @@
+// K3a: the one state of the periods (year → quarters → months) gathered from the freezes Ledger keeps today — the month's
+// calculation closed, a filed 130/303/349, the AEAT archive, a closed IRPF year — with what changed after each freeze. The
+// owner's view and guard; nothing here closes or reopens (K3b). Spec: docs/specs/2026-12-08-period-close-design.md.
+import { z } from "zod";
+
+const day = z.iso.date();
+export const periodState = z.enum(["open", "closed", "filed", "closed_year"]);
+export type PeriodState = z.output<typeof periodState>;
+
+/** One freeze holding the period: what, from which store, since when; `provisional` — a list the owner did not confirm. */
+export const freeze = z.strictObject({
+  kind: z.enum(["month_close", "filing", "archive", "closed_year"]),
+  label: z.string(), on: day.nullable(), provisional: z.literal(true).optional(),
+});
+/** What changed after the freeze: «после подачи», «по действующему правилу было бы», a document the books have not posted. */
+export const change = z.strictObject({
+  kind: z.enum(["after_filing", "rule", "books_pending"]), text: z.string(),
+  /** The document the owner opens (`sale:…`, `purchase:…`), when the change names one. */
+  document: z.string().nullable(),
+});
+const node = { state: periodState, frozen: freeze.array(), changed: change.array() };
+export const monthView = z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/u), ...node });
+export const quarterView = z.strictObject({ quarter: z.int().min(1).max(4), ...node, months: monthView.array() });
+export const yearView = z.strictObject({ year: z.int(), ...node, quarters: quarterView.array() });
+export const periodsView = z.strictObject({ today: day, years: yearView.array() });
+export type PeriodsView = z.output<typeof periodsView>;
+export type Freeze = z.output<typeof freeze>;
+export type Change = z.output<typeof change>;
+
+/** A disagreement between the freezes: named by its period, never an error of a calculation. */
+export const finding = z.strictObject({ period: z.string(), text: z.string() });
+export const periodsCheck = z.strictObject({ ok: z.boolean(), findings: finding.array() });
+export type PeriodsCheck = z.output<typeof periodsCheck>;
+
+export const periodsRpcSchemas = {
+  "periods.view": { input: z.strictObject({}), output: periodsView },
+  "periods.check": { input: z.strictObject({}), output: periodsCheck },
+} as const;

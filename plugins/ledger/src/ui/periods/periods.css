@@ -1,0 +1,6 @@
+:where(.ledger-shell, .ledger-theme) .ledger-periods { display: grid; gap: var(--ledger-space-4, 16px); min-width: 0; }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-year { display: grid; gap: var(--ledger-space-3, 12px); min-width: 0; }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-year h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ledger-space-2, 8px); margin: 0; }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-state { font-size: var(--ledger-text-secondary, 12px); font-weight: 500; color: var(--ledger-muted, inherit); }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); max-width: 80ch; }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-list { margin: 0; padding-inline-start: 1.2em; }

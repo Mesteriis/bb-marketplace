@@ -73,6 +73,12 @@ export function createBooks(deps: BooksDeps) {
     async entries() {
       return store.read().entries;
     },
+    /** K3a: the documents waiting for «Провести», with their period and day — the periods' «изменено после заморозки». */
+    async pendingDocuments() {
+      const { lines } = await count();
+      const { entries, lastSeq } = store.read();
+      return postBooks(lines, entries, deps.today(), lastSeq).map(entry => ({ document: entry.document, title: entry.title, period: entry.period, on: entry.operationOn }));
+    },
     async post(actor: Actor) {
       const { lines } = await count();
       return registryTransaction(deps.db, () => {

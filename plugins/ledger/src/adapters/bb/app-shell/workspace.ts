@@ -48,6 +48,16 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   useLayoutEffect(() => {
     root.current?.querySelector("main")?.focus();
   }, [section]);
+  // Ledger's pinned navigation fits the pane it scrolls in, not the window: BB's own bars take part of the window.
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const measure = () => node.style.setProperty("--ledger-pane-height", `${node.clientHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   const sessionIsCurrent = useCallback(() => client.getSession() === session, [client, session]);
   const call: LedgerScreenProps["call"] = useCallback(async (method, input) => {

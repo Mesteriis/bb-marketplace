@@ -34,6 +34,8 @@ import { registerBudgetRpc } from "./src/adapters/bb/composition/budget.ts";
 import { openSpainTaxRpc } from "./src/adapters/bb/composition/spain-tax.ts";
 import { openIrpfRpc } from "./src/adapters/bb/composition/irpf.ts";
 import { openBooksRpc } from "./src/adapters/bb/composition/books.ts";
+import { registerPeriods } from "./src/adapters/bb/periods/rpc.ts";
+import { createPeriods } from "./src/adapters/bb/periods/service.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
@@ -329,8 +331,12 @@ export default function plugin(bb: BbPluginApi) {
     tax: config.tax, spainTax, payroll }, requireArchive);
   // «Книги» (K2a): the record books posted by the owner from the documents 303, 349 and the IRPF of the year count now,
   // reconciled with those calculations; the calculations do not read them yet.
-  openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
+  const books = openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, irpf, actor }, requireArchive);
+  // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
+  registerPeriods(owner.scoped("archive"), createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor,
+    quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
+    pendingDocuments: () => books.pendingDocuments() }), requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
     previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),

@@ -22,6 +22,7 @@ export const ledgerSectionIcons = {
   radar: "ChartColumn",
   irpf: "ChartColumn",
   books: "FileText",
+  periods: "Lock",
   quarter: "PackageReceive",
   archive: "Archive",
   backup: "ArchiveRestore",
