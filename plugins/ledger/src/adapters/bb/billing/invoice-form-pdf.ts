@@ -191,17 +191,24 @@ function table(pages: Pages, form: InvoiceForm) {
 function totals(pages: Pages, form: InvoiceForm) {
   const notes = form.table.notes.flatMap(note => wrap(note, 7.5, width * 0.42));
   const rows = form.totals;
-  const height = Math.max(notes.length * 10, rows.length * 18 + 16);
+  const x = left + width * 0.46;
+  const styleOf = (row: InvoiceForm["totals"][number]): Text => row.strong ? { size: 12, bold: true } : {};
+  // A bilingual label that does not fit beside its value (a rectification's) puts its Spanish on a line of its own.
+  const split = (row: InvoiceForm["totals"][number]) => row.label.includes(" / ")
+    && pages.width(row.label, styleOf(row)) + pages.width(row.value, styleOf(row)) + 12 > right - x;
+  const height = Math.max(notes.length * 10, rows.reduce((sum, row) => sum + 18 + (split(row) ? 12 : 0), 16));
   pages.need(height + 6);
   const top = pages.y;
   notes.forEach((line, n) => pages.text(left, top - 9 - n * 10, line, { size: 7.5, gray: ink.muted }));
-  const x = left + width * 0.46;
   let y = top;
   for (const row of rows) {
     if (row.strong) { y -= 8; pages.rule(y, ink.band, 0.6, x, right); y -= 18; } else y -= 16;
-    const style = row.strong ? { size: 12, bold: true } : {};
-    pages.pair(x, y, row.label, style);
+    const style = styleOf(row);
+    const at = split(row) ? row.label.indexOf(" / ") : -1;
+    if (at >= 0) pages.text(x, y, `${row.label.slice(0, at)} /`, style);
+    else pages.pair(x, y, row.label, style);
     pages.right(right, y, row.value, style);
+    if (at >= 0) { y -= 12; pages.text(x, y, row.label.slice(at + 3), { gray: ink.muted }); }
   }
   pages.y = Math.min(top - notes.length * 10, y) - 16;
 }

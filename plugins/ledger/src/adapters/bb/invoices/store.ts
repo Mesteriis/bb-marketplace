@@ -36,9 +36,8 @@ const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_40
 type Actor = { id: string };
 const maxFileBytes = 10 * 1024 * 1024;
 
-/** The printed form a document issued now carries (core/invoices/model.ts `printForm`). Off in this intermediate step:
- * form 2 is in place and printed by the mark, the issue sets it once the print checks follow form 2. */
-const currentPrintForm = undefined as 2 | undefined;
+/** The printed form a document issued now carries (core/invoices/model.ts `printForm`): form 2 since 08.12.2026. */
+const currentPrintForm = 2 as 2 | undefined;
 const formMark = () => currentPrintForm ? { printForm: currentPrintForm } : {};
 
 export function openInvoiceStore(db: ImportDatabase, now: () => string) {

@@ -5,6 +5,7 @@ import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { createTimeStore } from "../../src/adapters/bb/time/store.ts";
 import { extractText, getDocumentProxy } from "unpdf";
 import { settlementStand } from "./fixture.ts";
+import { inOrder } from "../invoices/print-order.ts";
 import { legacyArchive, seedLegacy } from "./legacy-seed.ts";
 
 const spanish = { kind: "client", id: "client", businessId: "biz", name: "Cliente sintético", country: "ES", taxId: "B99999999", taxKind: "es_business",
@@ -189,12 +190,9 @@ test("налоговый аудит 23: компенсация 100 € — supli
   const printed = await call("invoices.print", { id: suplido.id });
   const { text: pages } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(printed.contentBase64, "base64"))), { mergePages: true });
   const lines = String(pages).split("\n").map(line => line.trim());
-  {
-    // The lines of the document, each once and in its order.
-    const wanted = ["¹ Suplido: art. 78.Tres.3.º Ley 37/1992, fuera de la base imponible", "Base imponible total 1.000,00 EUR", "Cuota IVA total 210,00 EUR",
-    "Suplidos 100,00 EUR", "Total factura 1.310,00 EUR", "Retención IRPF 15 % -150,00 EUR", "Total a pagar 1.160,00 EUR"];
-    assert.deepEqual(lines.filter(line => wanted.includes(line)), wanted);
-  }
+  // Form 2: the footnote beside the totals (it wraps); the text reads in order.
+  inOrder(lines, ["¹ Suplido: art. 78.Tres.3.º Ley 37/1992, fuera de la base imponible", "Base imponible total 1.000,00 EUR", "Cuota IVA total 210,00 EUR",
+    "Suplidos 100,00 EUR", "Total factura 1.310,00 EUR", "Retención IRPF 15 % -150,00 EUR", "Total a pagar 1.160,00 EUR"]);
   // A rebilled cost: its IVA by the client (Spanish — 21 %), in the base.
   const rebilled = await issue("2026-12-02", [compensation("r-1", "rebilled")]);
   assert.deepEqual([rebilled.baseMinor, rebilled.totalMinor], ["10000", "10600"]);

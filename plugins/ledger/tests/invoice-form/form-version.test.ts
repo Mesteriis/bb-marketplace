@@ -42,12 +42,12 @@ test("выпущенные до среза: без метки формы — п�
   assert.equal(sha(await print("22222222-2222-4222-8222-222222222222")), before.act);
 });
 
-test("метка printForm 2 в записи — новая форма счёта и исправительного; акт — прежний", { timeout: 120_000 }, async t => {
+test("выпущенные теперь: метка printForm 2 в записи — новая форма счёта и исправительного; акт — прежний", { timeout: 120_000 }, async t => {
   const { db, id, invoiceId, print } = await issuedSet(t);
-  // Intermediate step: the issue does not set the mark yet; the record says form 2 as an issue of form 2 will.
-  db.prepare("UPDATE ledger_invoices SET body=json_set(body, '$.printForm', 2) WHERE id=?").run(id);
-  db.exec("UPDATE ledger_invoice_rectifications SET body=json_set(body, '$.printForm', 2)");
-  db.exec("DELETE FROM ledger_invoice_prints");
+  // The issue and the rectification set the mark of form 2.
+  const mark = (table: string, key: string) => db.prepare(`SELECT json_extract(body, '$.printForm') AS form FROM ${table} WHERE id=?`).get(key)!.form;
+  assert.equal(mark("ledger_invoices", id), 2);
+  assert.equal(mark("ledger_invoice_rectifications", "11111111-1111-4111-8111-111111111111"), 2);
   const invoice = await print(invoiceId);
   assert.notEqual(sha(invoice), before.invoice);
   const lines = await pdfLines(invoice);

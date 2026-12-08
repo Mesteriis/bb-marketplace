@@ -11,6 +11,7 @@ import { SettlementError } from "../../../core/settlements/payment.ts";
 import { requirePrintable, UnprintableError } from "../billing/pdf.ts";
 import { layoutPdf } from "../billing/layout-pdf.ts";
 import { invoiceFormPdf } from "../billing/invoice-form-pdf.ts";
+import { requireInter } from "../billing/inter-fonts.ts";
 import { formText, invoiceForm } from "../../../core/invoices/print-form.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
@@ -37,15 +38,16 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     // The settlement account's requisites and the contract's term: printed on the invoice to the client only.
     const settlement = invoice.contractId ? db.prepare(`SELECT json_extract(body, '$.accountId') AS account FROM ledger_registry_records
       WHERE kind='settlement' AND json_extract(body, '$.contractId')=? AND json_extract(body, '$.clientId')=?`).get(invoice.contractId, invoice.clientId ?? "") : undefined;
-    const requisites = typeof settlement?.account === "string" && db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_owner_accounts'").get()
-      ? db.prepare("SELECT requisites FROM ledger_owner_accounts WHERE id=?").get(settlement.account)?.requisites : undefined;
+    const owned = typeof settlement?.account === "string" && db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_owner_accounts'").get()
+      ? db.prepare("SELECT requisites, json_extract(body, '$.bank') AS bank FROM ledger_owner_accounts WHERE id=?").get(settlement.account) : undefined;
+    const requisites = owned?.requisites;
     const stored = typeof requisites === "string" ? JSON.parse(requisites) as { requisites?: { iban?: unknown; bic?: unknown } } : {};
     const bank = stored.requisites ?? {};
     const term = invoice.contractId ? db.prepare(`SELECT json_extract(body, '$.paymentTermDays') AS days FROM ledger_registry_records
       WHERE kind='contract' AND id=?`).get(invoice.contractId)?.days : undefined;
     const dueOn = typeof term === "number" ? new Date(Date.parse(`${invoice.issuedOn}T00:00:00Z`) + term * 86_400_000).toISOString().slice(0, 10) : undefined;
     const payment = { ...optional(bank.iban) ? { iban: optional(bank.iban) } : {}, ...optional(bank.bic) ? { bic: optional(bank.bic) } : {},
-      ...dueOn ? { dueOn } : {} };
+      ...dueOn ? { dueOn } : {}, ...optional(bank.iban) && optional(owned?.bank) ? { bank: optional(owned?.bank) } : {} };
     return { issuer: party(business), recipient: party(client), ...Object.keys(payment).length ? { payment } : {}, client: { id: invoice.clientId ?? "", name: text(client?.legalName) ?? text(client?.name) ?? "",
       ...optional(client?.country) ? { country: optional(client?.country) } : {}, ...optional(client?.taxId) ? { taxId: optional(client?.taxId) } : {},
       ...optional(client?.taxKind) ? { taxKind: optional(client?.taxKind) as VatClient["taxKind"] } : {} } };
@@ -105,7 +107,7 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
       const document = invoicePrint(invoice, forms);
       // The draft is issued with the form in force (form 2): its texts are what must print.
       requirePrintable(documentText(document));
-      requirePrintable(formText(invoiceForm(document, invoice.currency)));
+      requireInter(formText(invoiceForm(document, invoice.currency, undefined, { bank: forms.payment?.bank })));
     } catch (error) {
       if (error instanceof UnprintableError) throw new SettlementError("invalid", error.message);
       throw error;
@@ -114,7 +116,7 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
 
   /** The lines of the record's form and the file's name; null when the id names no printable record. */
   /** `form` — the printed form fixed at issue (2), or the earlier one; `currency` — the invoice's, for form 2. */
-  function form(id: string): { document: PrintDocument; name: string; form?: 2; currency?: string } | null {
+  function form(id: string): { document: PrintDocument; name: string; form?: 2; currency?: string; bank?: string } | null {
     const catalog = readInvoiceCatalog(db);
     const invoiceOf = (invoiceId: string) => {
       const found = catalog.invoices.find(row => row.id === invoiceId);
@@ -126,7 +128,9 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     if (invoice) {
       if (invoice.state === "draft" || !invoice.reference) throw new SettlementError("invalid", "Печатается только выпущенный счёт с номером серии.");
       const mark = db.prepare("SELECT json_extract(body, '$.printForm') AS form FROM ledger_invoices WHERE id=?").get(invoice.id.slice("manual:".length))?.form;
-      return { document: invoicePrint(invoice, parties(invoice)), name: file(invoice.reference), currency: invoice.currency, ...mark === 2 ? { form: 2 as const } : {} };
+      const forms = parties(invoice);
+      return { document: invoicePrint(invoice, forms), name: file(invoice.reference), currency: invoice.currency, ...forms.payment?.bank ? { bank: forms.payment.bank } : {},
+        ...mark === 2 ? { form: 2 as const } : {} };
     }
     const rectification = tableExists(db, invoiceRectificationsTable) ? db.prepare(`SELECT body FROM ${invoiceRectificationsTable} WHERE id=?`).get(id) : undefined;
     if (rectification) {
@@ -180,7 +184,7 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     if (!made) throw new SettlementError("not_found", "Документ для печати не найден.");
     let bytes: Buffer;
     try {
-      bytes = made.form === 2 ? invoiceFormPdf(invoiceForm(made.document, made.currency!)) : layoutPdf(made.document);
+      bytes = made.form === 2 ? invoiceFormPdf(invoiceForm(made.document, made.currency!, undefined, { bank: made.bank })) : layoutPdf(made.document);
     } catch (error) {
       if (error instanceof UnprintableError) throw new SettlementError("invalid", error.message);
       throw error;

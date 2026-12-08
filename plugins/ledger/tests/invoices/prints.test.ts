@@ -25,20 +25,25 @@ test("печать: счёт DEAL/2026/1 с реквизитами, исправ
   const first = await call("invoices.print", { id: invoice.id });
   const pdf = await text(first);
   assert.ok(Buffer.from(first.contentBase64, "base64").toString("latin1").startsWith("%PDF-1.4"));
-  inOrder(pdf, ["FACTURA", "Número de factura DEAL/2026/1", "Fecha de expedición 01/12/2026", "EMISOR Synthetic Autónomo NIF/VAT: X1234567L",
-    "Calle Falsa 1, Valencia", "DESTINATARIO Синтетический клиент NIF/VAT: DE999999999 (DE) Musterstraße 1, 10115 Berlin",
-    "Concepto Cant. Precio unitario Base imponible Tipo IVA Cuota IVA",
+  // Form 2 (08.12.2026): the issuer, the title and the number, the plate, the recipient and the dates, the lines.
+  inOrder(pdf, ["EMISOR Synthetic Autónomo NIF/VAT: X1234567L Calle Falsa 1, Valencia", "FACTURA DEAL/2026/1 NÚMERO DE FACTURA",
+    "TOTAL FACTURA 7.977,00 EUR FORMA DE PAGO Transferencia bancaria CONCEPTO Factura DEAL/2026/1",
+    "DESTINATARIO Синтетический клиент NIF/VAT: DE999999999 (DE) Musterstraße 1, 10115 Berlin", "FECHAS Fecha de expedición 01/12/2026",
+    "CONCEPTO CANT. PRECIO UNITARIO BASE IMPONIBLE TIPO IVA CUOTA IVA",
     "Consultoría diciembre 1 7.856,00 EUR 7.856,00 EUR — ¹ —", "Soporte local 1 100,00 EUR 100,00 EUR 21 % 21,00 EUR",
     // The mention is the footnote under the table, its marker in the rate column.
     "¹ Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE",
-    "Base imponible total 7.956,00 EUR", "Cuota IVA total 21,00 EUR", "Total factura 7.977,00 EUR"]);
+    "Base imponible total 7.956,00 EUR", "Cuota IVA total 21,00 EUR", "Total factura 7.977,00 EUR",
+    "DATOS BANCARIOS IBAN ES79 2100 0813 6101 2345 6789 SWIFT/BIC BBVAESMMXXX DIVISA DEL PAGO EUR BENEFICIARIO Synthetic Autónomo BANCO DEL BENEFICIARIO BBVA",
+    "FIRMA Synthetic Autónomo", "Synthetic Autónomo · NIF X1234567L DEAL/2026/1 · Página 1 de 1"]);
   assert.equal(first.name, "DEAL-2026-1.pdf");
   assert.deepEqual(await call("invoices.print", { id: invoice.id }), first);
 
   const input = { id: invoice.id.slice("manual:".length), on: "2026-12-21", reason: "Descuento acordado", lines: [{ index: 0, minor: "-100000" }] };
   const corrected = await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
   const rectifying = await text(await call("invoices.print", { id: corrected.rectifications[0].id }));
-  inOrder(rectifying, ["FACTURA RECTIFICATIVA", "Número de factura DEAL/2026/R/1", "Factura rectificada DEAL/2026/1 de 01/12/2026", "Motivo Descuento acordado",
+  inOrder(rectifying, ["FACTURA RECTIFICATIVA DEAL/2026/R/1 NÚMERO DE FACTURA", "IMPORTE DE LA RECTIFICACIÓN -1.000,00 EUR",
+    "FECHAS Fecha de expedición 21/12/2026 Factura rectificada DEAL/2026/1 de 01/12/2026 Tipo rectificación por diferencias Motivo Descuento acordado",
     "Importe de la rectificación -1.000,00 EUR"]);
 
   const act = await call("invoices.previewDocument", { invoiceId: invoice.id, kind: "act", on: "2026-12-21" });
@@ -135,14 +140,15 @@ test("исправительный счёт печатает по строкам
   const card = await call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await call("invoices.previewRectify", input)).token });
   const corrected = await pdfOf(call, card.rectifications[0].id);
   inOrder(corrected, ["Soporte local 1 -100.00 EUR -100.00 EUR 21 % -21.00 EUR", "Consultoría 1 -50.00 EUR -50.00 EUR — ¹ —",
-    "Taxable base of the correction / Base imponible de la rectificación -150.00 EUR", "VAT of the correction / Cuota IVA de la rectificación -21.00 EUR",
-    "Amount of the correction / Importe de la rectificación -171.00 EUR"]);
+    // The labels too long to stand beside the amount put their Spanish on the next line.
+    "Taxable base of the correction / -150.00 EUR", "Base imponible de la rectificación", "VAT of the correction / -21.00 EUR",
+    "Cuota IVA de la rectificación", "Amount of the correction / -171.00 EUR", "Importe de la rectificación"]);
   const voiding = { id, on: "2026-12-21", reason: "Anulación" };
   const voided = await call("invoices.void", { requestId: randomUUID(), ...voiding, confirmation: (await call("invoices.previewVoid", voiding)).token });
   const whole = await pdfOf(call, voided.voided.id);
   inOrder(whole, ["Whole invoice cancelled / Anulación total de la factura rectificada", "Soporte local 1 -400.00 EUR -400.00 EUR 21 % -84.00 EUR",
-    "Consultoría 1 -250.00 EUR -250.00 EUR — ¹ —", "Base imponible de la rectificación -650.00 EUR",
-    "Cuota IVA de la rectificación -84.00 EUR", "Importe de la rectificación -734.00 EUR"]);
+    "Consultoría 1 -250.00 EUR -250.00 EUR — ¹ —", "Taxable base of the correction / -650.00 EUR Base imponible de la rectificación",
+    "VAT of the correction / -84.00 EUR Cuota IVA de la rectificación", "Amount of the correction / -734.00 EUR Importe de la rectificación"]);
 });
 
 test("аудит K1-тех-10: печать берёт снимок реквизитов на выпуске — позже изменённый клиент на счёте не появляется", async t => {
@@ -162,7 +168,7 @@ test("ревью 33: примечание в две строки не мешае
   const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
   const invoice = await stand.issue("2026-12-01", [{ description: "Consultoría", minor: "10000" }], { note: "Pago a 15 días\nGracias" });
   const lines = await pdfOf(stand.call, invoice.id);
-  assert.ok(shown(lines, "NOTE Pago a 15 días Gracias"));
+  assert.ok(shown(lines, "NOTE / NOTA Pago a 15 días Gracias"));
   assert.ok(lines.includes("Pago a 15 días") && lines.includes("Gracias"), "две строки примечания");
 });
 
@@ -188,8 +194,9 @@ test("аудит K1-13: на счёте клиенту — блок оплаты
   await stand.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, paymentTermDays: 15 });
   const invoice = await stand.issue("2026-12-01", [{ description: "Consultoría", minor: "10000" }]);
   const lines = await pdfOf(stand.call, invoice.id);
-  assert.deepEqual(lines.slice(lines.indexOf("PAYMENT"), lines.indexOf("PAYMENT") + 7), ["PAYMENT", "Payment method bank transfer",
-    "Beneficiary Синтетический предприниматель", "IBAN ES7921000813610123456789", "BIC BBVAESMMXXX", "Due date 16/12/2026", "Payment reference Invoice DEAL/2026/1"]);
+  // Form 2: the due date, the method and the reference on the plate; the IBAN in groups of four in the bank details.
+  inOrder(lines, ["INVOICE TOTAL / TOTAL FACTURA 100.00 EUR DUE DATE 16/12/2026 METHOD Bank transfer REFERENCE Invoice DEAL/2026/1",
+    "BANK DETAILS / DATOS BANCARIOS IBAN ES79 2100 0813 6101 2345 6789 SWIFT/BIC BBVAESMMXXX PAYMENT CURRENCY EUR BENEFICIARY Синтетический предприниматель BENEFICIARY BANK BBVA"]);
 });
 
 test("налоговый аудит 20: услуга 30.09, период 09.2026, выпуск 20.10 — дата операции печатается, 303/349 III квартала, предупреждение о сроке до 15.10", async t => {

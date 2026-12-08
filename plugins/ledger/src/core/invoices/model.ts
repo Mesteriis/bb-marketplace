@@ -110,7 +110,9 @@ export const invoiceParties = z.strictObject({
   client: z.strictObject({ id: z.string(), name: z.string(), country: z.string().optional(), taxId: z.string().optional(),
     taxKind: z.enum(["es_business", "es_individual", "eu_business", "eu_individual", "non_eu_business"]).optional() }),
   /** How the client pays (K1 audit): the settlement account's IBAN and BIC and the due date by the contract's term. */
-  payment: z.strictObject({ iban: z.string().optional(), bic: z.string().optional(), dueOn: z.iso.date().optional() }).optional(),
+  payment: z.strictObject({ iban: z.string().optional(), bic: z.string().optional(), dueOn: z.iso.date().optional(),
+    /** The bank of the settlement account, as «Банковские счета» names it (form 2 prints it); absent before. */
+    bank: z.string().optional() }).optional(),
 });
 export type InvoiceParties = z.output<typeof invoiceParties>;
 

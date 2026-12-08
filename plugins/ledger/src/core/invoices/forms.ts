@@ -12,7 +12,7 @@ export type Party = { name: string; taxId: string | null; address: string | null
  */
 export type FormParties = { issuer: Party; recipient: Party; treatment: "domestic" | "eu_b2b" | "non_eu" | "unknown";
   /** The payment block of an invoice to the client: IBAN, BIC, due date (absent on an invoice issued before). */
-  payment?: { iban?: string; bic?: string; dueOn?: string } };
+  payment?: { iban?: string; bic?: string; dueOn?: string; bank?: string } };
 
 /** Why a line carries no Spanish IVA, as the invoice must say (RD 1619/2012 art. 6.1.m; art. 69 Ley 37/1992). */
 export const noVatReason = {

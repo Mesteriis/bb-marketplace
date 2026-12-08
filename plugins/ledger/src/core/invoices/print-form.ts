@@ -35,7 +35,7 @@ export const ibanGroups = (value: string) => value.replace(/\s+/gu, "").toUpperC
  * Form 2 of an invoice or a rectifying invoice from its document (the earlier form's blocks): the same texts, placed as
  * the mockup does. `currency` — the invoice's, for the payment currency; `qr` — the VERI*FACTU block when there is one.
  */
-export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBlock): InvoiceForm {
+export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBlock, extra: { bank?: string } = {}): InvoiceForm {
   const { language } = document;
   const block = <K extends PrintDocument["blocks"][number]["kind"]>(kind: K) =>
     document.blocks.filter((item): item is Extract<PrintDocument["blocks"][number], { kind: K }> => item.kind === kind);
@@ -75,6 +75,7 @@ export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBl
       ...bic ? [{ label: "SWIFT/BIC", value: bic }] : [],
       { label: said(language, "Divisa del pago", "Payment currency"), value: currency },
       { label: said(language, "Beneficiario", "Beneficiary"), value: row(said(language, "Beneficiario", "Beneficiary")) ?? issuerParty.name },
+      ...extra.bank ? [{ label: said(language, "Banco del beneficiario", "Beneficiary bank"), value: extra.bank }] : [],
     ] } : null,
     note: note ? { title: required(language, "Nota", "Note"), lines: note.rows.map(item => item.value) } : null,
     signature: { title: required(language, "Firma", "Signature"), name: issuerParty.name },
