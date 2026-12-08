@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { definePluginApp, useComposer, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, experimental_Icon as Icon, useComposers, useSdk, useSettings, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
 import { SPEED_EVENT_TYPES, SpeedMeter, speedLabel, type Speed, type SpeedEvent } from "../../../core/planning/speed";
 
 const RATIOS_KEY = "plan-progress:tokens-per-char";
@@ -92,37 +92,40 @@ function useSpeed(threadId: string | null, enabled: boolean): Speed | null {
 }
 
 /**
- * "⚡ ≈ 42 tok/s" before the voice and send buttons, always there as in the
- * original: bright while the model writes, dimmed with the last figure while a
- * tool runs and between turns, "–" before a second of writing.
+ * "⚡ ≈ 42 tok/s" in the row under the composer: bright while the model
+ * writes, dimmed with the last figure while a tool runs and between turns.
+ * Nothing is drawn before there is a figure.
  */
-function SpeedFigure() {
-  const composer = useComposer();
-  const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
+function SpeedFigure({ threadId }: ExperimentalThreadContextSegmentProps) {
+  const composers = useComposers();
+  const isRunning = composers.some((c) => c.scope.kind === "thread" && c.scope.threadId === threadId && c.isRunning);
   const { values } = useSettings();
   const enabled = values?.speed !== false;
   const speed = useSpeed(threadId, enabled) ?? NO_SPEED;
-  if (!enabled || threadId === null) return null;
-  const isBright = composer.isRunning && speed.live;
+  if (!enabled || speed.rate === null) return null;
+  const isBright = isRunning && speed.live;
   return (
     <span
-      className={`self-center whitespace-nowrap px-1 text-xs tabular-nums transition-opacity ${isBright ? "text-foreground" : "text-muted-foreground opacity-70"}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap text-[12.5px] tabular-nums transition-opacity ${isBright ? "text-foreground" : "text-muted-foreground opacity-70"}`}
       title={
         speed.exact
           ? "Answer speed: the turn's exact output tokens over the time the model spent writing, the latest minute"
           : "Answer speed, estimated: the characters the agent wrote at the tokens per character its exact counts showed, over the latest minute of writing"
       }
-      aria-label={speedLabel(speed).replace("⚡ ", "Answer speed ")}
+      aria-label={`Answer speed ${speedLabel(speed).replace("⚡ ", "")}`}
     >
-      {speedLabel(speed)}
+      <Icon name="Zap" aria-hidden="true" />
+      {speedLabel(speed).replace("⚡ ", "")}
     </span>
   );
 }
 
 export function registerPlanningApp(app: Parameters<Parameters<typeof definePluginApp>[0]>[0]) {
-  app.composer.customize({
-    id: "plan-progress",
-    scopes: ["thread"],
-    actions: [{ id: "speed", component: SpeedFigure }],
+  app.slots.experimental_threadContextSegment({
+    id: "speed",
+    title: "Answer speed",
+    // after bb's own groups (parent thread, changed files)
+    group: "4_speed",
+    summary: SpeedFigure,
   });
 }
