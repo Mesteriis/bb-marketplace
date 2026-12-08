@@ -102,9 +102,17 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
     return block(ctx, key, stored.id, waiting);
   }
 
+  /** Tells the surfaces to look at the view again: whether a question is waited on is part of what they draw. */
+  function announce(viewId: number): void {
+    const stored = zone.store().get(viewId);
+    if (stored !== null) zone.changed(stored);
+  }
+
   /** Detaches the call (the agent is told it waits) and returns what the owner answers. */
   async function block(ctx: PluginAgentToolContext, key: string, viewId: number, item: Item): Promise<PluginAgentToolResult> {
     const controller = zone.waits.begin(ctx.threadId, viewId, item.id);
+    // The surfaces drop the question from the zone while the card holds it.
+    announce(viewId);
     let outcome;
     try {
       outcome = await bb.ui.requestInput(
@@ -119,6 +127,7 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
       );
     } catch (error) {
       zone.waits.end(ctx.threadId, viewId, item.id, controller);
+      announce(viewId);
       // A call that was released or aborted is not a refusal to show the form, and the view under its key may
       // be a newer publish's now: leave it alone.
       if (controller.signal.aborted) return reply({ answered: false, reason: String(controller.signal.reason) }, false);
@@ -130,6 +139,8 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
       return failure(`the question was not shown: ${error instanceof Error ? error.message : String(error)}`);
     }
     zone.waits.end(ctx.threadId, viewId, item.id, controller);
+    // A wait that ended with the item still open (timeout, restart) puts it back in the zone.
+    announce(viewId);
     // The plugin released the form because the zone changed; the zone path owns what happened to the item.
     if (controller.signal.aborted) return reply({ answered: false, reason: String(controller.signal.reason) }, false);
     if (outcome.outcome === "submitted") {

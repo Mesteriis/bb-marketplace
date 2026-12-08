@@ -13,7 +13,7 @@ import { Icon } from "@/components/ui/icon";
 import { sheetFor } from "../ui/answerSheet";
 import { ComposerBridge } from "../ui/ComposerBridge";
 import { parseZoneBlock } from "../core/zone-answers";
-import { answersLine, groupRows, isActive, listedRows, neighborKey, restoreStateOf, rowKey, tabMode, zoneRows, type ZoneRow } from "./banner-logic";
+import { answersInZone, answersLine, groupRows, isActive, listedRows, neighborKey, restoreStateOf, rowKey, tabMode, zoneRows, type ZoneRow } from "./banner-logic";
 import type { rpcContract } from "./contract";
 import { setFocus } from "./focus";
 import { useZoneLifecycle } from "./lifecycle";
@@ -148,7 +148,7 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer, m
           waiting={waiting}
           onMessage={fold}
           onWaiting={() => setTabOpen(threadId, true)}
-          onOpenPanel={selected !== null ? () => openPanel(selected) : null}
+          onOpenPanel={selected !== null && !answersInZone(selected, threadId) ? () => openPanel(selected) : null}
         />
       ) : null}
       {notes.map((note) => (

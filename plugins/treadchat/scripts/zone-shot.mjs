@@ -161,9 +161,19 @@ const STATES = {
     await page.getByRole("heading", { name: "header.tsx" }).waitFor();
     await page.getByText("Open the thread to answer").scrollIntoViewIfNeeded();
   },
+  // No composer: the panel's feed has no forms, so there is nothing to stage and nothing to say about the thread.
   nocomposer: async (page) => {
-    await page.getByRole("checkbox", { name: "Commit", exact: true }).click();
-    await page.getByText("Open the thread to answer").waitFor();
+    await page.getByRole("heading", { name: "Ждут ответа" }).waitFor();
+    if ((await page.getByRole("checkbox").count()) > 0) throw new Error("the feed holds an answer form");
+  },
+  // One place for a question: the blocking one ("Release gate") is only in BB's card, so the zone has no row for it,
+  // while the panel's feed lists the unanswered ones and labels it. A click on an ordinary question opens it in the zone.
+  feed: async (page) => {
+    await page.getByRole("heading", { name: "Ждут ответа" }).waitFor();
+    await page.getByText("ответ в карточке в чате").waitFor();
+    const zoneHasGate = await page.locator("[data-testid=composer-card] section").getByText("Open the release gate?").count();
+    if (zoneHasGate > 0) throw new Error("the zone draws the blocking question");
+    if ((await page.locator("[data-testid=panel]").getByRole("checkbox").count()) > 0) throw new Error("the feed holds an answer form");
   },
 };
 

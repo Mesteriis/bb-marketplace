@@ -306,6 +306,27 @@ describe("blocking questions", () => {
   });
 });
 
+describe("a blocking question is marked waiting for the surfaces", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("zone_list marks it while the wait is active and announces it; after a timeout the mark is gone and the item is open", async () => {
+    const { host, ask, rpc } = await start();
+    const pending = ask({ op: "publish", view: view([question()]), wait: true });
+    await vi.waitFor(() => expect(host.harness.inspection.pendingInteractions).toHaveLength(1));
+    const [during] = (await rpc("zone_list", { threadId: thread })).views;
+    expect(during.items.do).toMatchObject({ state: "open", waiting: true });
+    const announced = host.harness.realtimeSignals.filter((signal) => signal.channel === "treadchat-zone-changed");
+    expect(JSON.stringify(announced.at(-1))).toContain('"waiting":true');
+    await vi.advanceTimersByTimeAsync(7 * 24 * 60 * 60 * 1000);
+    expect((await pending).data).toEqual({ answered: false, reason: "timeout" });
+    const [after] = (await rpc("zone_list", { threadId: thread })).views;
+    expect(after.items.do?.waiting).toBeUndefined();
+    expect(after.items.do?.state ?? "open").toBe("open");
+    expect(JSON.stringify(host.harness.realtimeSignals.filter((signal) => signal.channel === "treadchat-zone-changed").at(-1))).not.toContain('"waiting":true');
+  });
+});
+
 describe("blocking questions release cleanly", () => {
   const pendingCount = (host: Awaited<ReturnType<typeof start>>["host"]) => host.harness.inspection.pendingInteractions.length;
   const waitFor = async (host: Awaited<ReturnType<typeof start>>["host"], count: number) =>

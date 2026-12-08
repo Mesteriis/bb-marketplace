@@ -73,7 +73,8 @@ function Composer({ joined }: { joined: boolean }) {
 function Thread() {
   const panelOpen = harness.usePanel();
   const wanted = PANELS[state];
-  const panel = panelOpen ?? (wanted === undefined ? (state.startsWith("review") ? { turnId: "turn_1" } : null) : { viewId: wanted.viewId });
+  // "feed": the panel's default view, the feed of what is unanswered (no item picked).
+  const panel = panelOpen ?? (wanted === undefined ? (state.startsWith("review") ? { turnId: "turn_1" } : state.startsWith("feed") ? { viewId: 1 } : null) : { viewId: wanted.viewId });
   useEffect(() => {
     if (wanted !== undefined) setFocus(THREAD, { viewId: wanted.viewId, itemId: wanted.itemId });
   }, [wanted]);

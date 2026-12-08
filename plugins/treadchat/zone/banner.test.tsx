@@ -5,8 +5,9 @@ import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
 import { sheetFor } from "../ui/answerSheet";
 import { ZoneActionButton } from "./action-button";
 import { ZoneBanner } from "./banner";
-import { resetTabState } from "./tab-state";
+import { resetTabState, tabStateOf } from "./tab-state";
 import { ZonePanel } from "./panel";
+import { setFocus } from "./focus";
 import { fakeComposer, storedView, type FakeComposer } from "./test-support";
 import type { StoredView } from "./store";
 
@@ -450,27 +451,13 @@ describe("many open items", () => {
 });
 
 describe("ZonePanel without a composer", () => {
-  it("no composer, no staging: ticking says to open the thread and calls nothing", async () => {
+  it("the panel holds no answer form, so there is nothing to stage and nothing is called", async () => {
     bb.composers = [];
-    const stored = storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH);
-    serve([stored]);
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
     render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
     await act(async () => undefined);
-    bb.call.mockClear();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Commit" }));
-    expect(screen.getByText("Open the thread to answer")).toBeTruthy();
-    expect(bb.call).not.toHaveBeenCalled();
+    expect(screen.queryByRole("checkbox")).toBeNull();
     expect(sheetFor(threadId).snapshot("zone:1:pub").staged.size).toBe(0);
-  });
-
-  it("with a composer the panel stages the same way as the banner", async () => {
-    const stored = storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH);
-    serve([stored]);
-    render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
-    await act(async () => undefined);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Push" }));
-    expect(composer.text()).toBe("Publish it\n- Steps: Push");
-    expect(screen.queryByText("Open the thread to answer")).toBeNull();
   });
 });
 
@@ -483,8 +470,10 @@ describe("staging settles", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  // A text question is not answered in the zone: its form opens from the panel feed.
   async function mountPanel(stored: StoredView) {
     serve([stored]);
+    setFocus(threadId, { viewId: stored.id, itemId: "why" });
     render(<ZonePanel threadId={threadId} params={{ viewId: stored.id }} />);
     await act(async () => undefined);
     bb.call.mockClear();
@@ -516,7 +505,9 @@ describe("staging settles", () => {
   });
 
   it("a choice stages at once, with no wait", async () => {
-    await mountPanel(storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH));
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    bb.call.mockClear();
     fireEvent.click(screen.getByRole("checkbox", { name: "Push" }));
     expect(bb.call).toHaveBeenCalledWith("zone_stage", { viewId: 1, itemId: "pub", draft: "Publish it\n- Steps: Push" });
   });
@@ -532,8 +523,7 @@ describe("server state after a reload", () => {
       ] } }] }],
     };
     serve([storedView(1, threadId, "2026-12-07T09:00:00Z", required, { r: "staged" })]);
-    render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
-    await act(async () => undefined);
+    await mountBanner();
     bb.call.mockClear();
     fireEvent.click(screen.getByRole("checkbox", { name: "Tests" }));
     expect(bb.call).toHaveBeenCalledWith("zone_unstage", { viewId: 1, itemId: "r" });
@@ -549,10 +539,95 @@ describe("start a thread from a row", () => {
       sections: [{ items: [{ id: "t", title: "Fix the flaky test", actions: [{ type: "thread", label: "Start thread", project: "personal", title: "Fix it", prompt: "Fix the flaky test." }] }] }],
     });
     serve([start]);
+    setFocus(threadId, { viewId: 1, itemId: "t" });
     render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
     await act(async () => undefined);
     bb.call.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Start thread" }));
     expect(bb.call).toHaveBeenCalledWith("zone_action", { viewId: 1, itemId: "t", index: 0 });
+  });
+});
+
+
+const BLOCKED = {
+  title: "Blocked",
+  sections: [{ items: [{ id: "b", title: "Which database", question: { fields: [{ id: "db", label: "Database", type: "single", options: ["pg", "sqlite"] }] } }] }],
+};
+const withWaiting = (stored: StoredView, id: string): StoredView => ({ ...stored, items: { ...stored.items, [id]: { state: "open", result: null, waiting: true } } });
+
+describe("a blocking question in the zone", () => {
+  it("is not drawn while it is waited on: no row, no count, no button", async () => {
+    serve([withWaiting(storedView(1, threadId, "2026-12-07T09:00:00Z", BLOCKED), "b")]);
+    render(
+      <>
+        <ZoneBanner />
+        <ZoneActionButton />
+      </>,
+    );
+    await act(async () => undefined);
+    expect(screen.queryByText("Which database")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ждут ответа/ })).toBeNull();
+  });
+
+  it("returns as an ordinary question once the wait is over", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", BLOCKED)]);
+    await mountBanner();
+    expect(within(tab(/Ждут ответа/)).getByText("1")).toBeTruthy();
+    expect(screen.getAllByText("Which database").length).toBeGreaterThan(0);
+  });
+});
+
+describe("the side panel as a feed of unanswered questions", () => {
+  const MIXED = {
+    title: "Mixed",
+    sections: [
+      {
+        items: [
+          { id: "blocked", title: "Which database", question: { fields: [{ id: "db", label: "Database", type: "single", options: ["pg", "sqlite"] }] } },
+          { id: "plain", title: "Pick a mode", question: { fields: [{ id: "mode", label: "Mode", type: "single", options: ["Fast", "Safe"] }] } },
+          { id: "task", title: "Run the audit", actions: [{ type: "message", label: "Start audit", text: "go" }] },
+          { id: "old", title: "Settled one", question: { fields: [{ id: "f", label: "F", type: "single", options: ["x", "y"] }] } },
+        ],
+      },
+    ],
+  };
+  const mixed = () => withWaiting(storedView(1, threadId, "2026-12-07T09:00:00Z", MIXED, { old: "done" }), "blocked");
+
+  it("lists the unanswered titles only, with no answer fields", async () => {
+    serve([mixed()]);
+    render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
+    await act(async () => undefined);
+    for (const title of ["Which database", "Pick a mode", "Run the audit"]) expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.queryByText("Settled one")).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("a blocking question says the answer is in the chat card, and a click does nothing else", async () => {
+    serve([mixed()]);
+    render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
+    await act(async () => undefined);
+    expect(screen.getByText(/ответ в карточке в чате/)).toBeTruthy();
+    bb.call.mockClear();
+    fireEvent.click(screen.getByText("Which database"));
+    expect(bb.call).not.toHaveBeenCalled();
+    expect(tabStateOf(threadId).open).toBeNull();
+  });
+
+  it("a click on an ordinary question opens and selects it in the zone above the composer", async () => {
+    serve([mixed()]);
+    render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByText("Pick a mode"));
+    expect(tabStateOf(threadId)).toEqual({ open: true, selected: "1:plain" });
+  });
+
+  it("a click on a task opens its full view in the panel, with its button", async () => {
+    serve([mixed()]);
+    render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
+    await act(async () => undefined);
+    fireEvent.click(screen.getByText("Run the audit"));
+    expect(screen.getByRole("button", { name: "Start audit" })).toBeTruthy();
   });
 });

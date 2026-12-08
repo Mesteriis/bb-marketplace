@@ -16,5 +16,9 @@ export const ZONE_TEXT = {
   noteWithdrawn: "Агент отозвал этот вопрос",
   noteChanged: "Агент изменил этот вопрос",
   hideNote: "Скрыть заметку",
+  feedEmpty: "Нет неотвеченных вопросов.",
+  feedTitle: "Ждут ответа",
+  answerInChat: "ответ в карточке в чате",
+  backToFeed: "К ленте",
   groups: { question: "Вопросы", task: "Задачи", design: "Дизайн", answered: "Отвечено" },
 } as const;

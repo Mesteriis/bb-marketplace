@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answersLine, groupRows, neighborKey, rowKey, restoreStateOf, tabMode, withoutRemoved, zoneRows } from "./banner-logic";
+import { answersLine, feedRows, groupRows, neighborKey, rowKey, restoreStateOf, tabMode, withoutRemoved, zoneRows } from "./banner-logic";
 import type { Item } from "./schema";
 import type { ItemState, StoredView } from "./store";
 
@@ -129,5 +129,33 @@ describe("neighborKey and restoreStateOf", () => {
     expect(restoreStateOf("staged")).toBe("open");
     expect(restoreStateOf("done")).toBe("done");
     expect(restoreStateOf("dismissed")).toBe("dismissed");
+  });
+});
+
+describe("a blocking question that is still waited on", () => {
+  const waiting = (id: string, extra: Partial<StoredView["items"][string]> = {}) => ({ [id]: { state: "open" as ItemState, result: null, waiting: true, ...extra } });
+
+  it("is left out of the zone's rows, the others stay", () => {
+    const v = view(1, "2026-12-07T10:00:00Z", [item("blocked", { question }), item("plain", { question })]);
+    v.items = { ...waiting("blocked") };
+    expect(ids(zoneRows([v], "thr_a"))).toEqual(["1:plain"]);
+  });
+
+  it("comes back as an ordinary question once the wait is over (no mark)", () => {
+    const v = view(1, "2026-12-07T10:00:00Z", [item("blocked", { question })], { blocked: "open" });
+    expect(ids(zoneRows([v], "thr_a"))).toEqual(["1:blocked"]);
+  });
+});
+
+describe("feedRows", () => {
+  it("lists every unanswered item, the blocking one flagged, and nothing answered", () => {
+    const v = view(1, "2026-12-07T10:00:00Z", [item("blocked", { question }), item("plain", { question }), item("task"), item("old", { question }), item("gone", { question })], { old: "done", gone: "removed" });
+    v.items = { ...v.items, blocked: { state: "open", result: null, waiting: true } };
+    expect(feedRows([v], "thr_a").map((row) => `${row.item.id}:${row.waiting}`)).toEqual(["blocked:true", "plain:false", "task:false"]);
+  });
+
+  it("a staged answer is still unanswered", () => {
+    const v = view(1, "2026-12-07T10:00:00Z", [item("s", { question })], { s: "staged" });
+    expect(feedRows([v], "thr_a").map((row) => row.item.id)).toEqual(["s"]);
   });
 });

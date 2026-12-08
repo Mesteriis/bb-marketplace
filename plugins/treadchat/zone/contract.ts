@@ -31,6 +31,7 @@ const storedViewSchema = z.object({
       state: z.enum(["open", "staged", "done", "dismissed", "withdrawn", "removed"]),
       result: resultSchema.nullable(),
       related: z.record(z.string(), resultSchema).optional(),
+      waiting: z.boolean().optional(),
     }),
   ),
 });

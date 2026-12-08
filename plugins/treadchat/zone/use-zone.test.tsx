@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
 import { ZonePanel } from "./panel";
+import { setFocus } from "./focus";
 import { fakeComposer, storedView } from "./test-support";
 import type { StoredView } from "./store";
 import { useZoneViews } from "./use-zone";
@@ -167,6 +168,8 @@ describe("typing an answer into a question's field", () => {
       }
       throw new Error(`unexpected ${method} ${input.draft ?? ""}`);
     });
+    // The text question has no place in the zone above the composer: its form opens from the panel feed.
+    setFocus(threadId, { viewId: 1, itemId: "why" });
     render(<ZonePanel threadId={threadId} params={{ viewId: 1 }} />);
     await act(async () => undefined);
     expect(calls("zone_list")).toHaveLength(1);
