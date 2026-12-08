@@ -14,15 +14,15 @@ export const freeTextFields = {
 
 /** Per kind of record: its personal fields (and the free text above, kept out of journals the same way). */
 export const personalFields = {
-  /** The owner's business: its name, NIF and bank details, the address. */
-  business: ["name", "taxId", "address", "bankName", "iban", "bic"],
+  /** The owner's business: its name, NIF and bank details, the address, the organisation card. */
+  business: ["name", "taxId", "address", "bankName", "iban", "bic", "card"],
   project: freeTextFields.project, contract: freeTextFields.contract, contractVersion: freeTextFields.contractVersion,
   rate: freeTextFields.rate, personalIncome: freeTextFields.personalIncome, signedFile: freeTextFields.signedFile,
   employmentDocument: freeTextFields.employmentDocument,
   /** A client known to be a company (es_business, eu_business, non_eu_business). */
-  client: ["legalName", "address", "taxId"],
+  client: ["legalName", "address", "taxId", "card"],
   /** A client who is a person (es_individual, eu_individual) or of no type yet: the name too (the owner's word, 06.12.2026). */
-  personClient: ["name", "legalName", "address", "taxId"],
+  personClient: ["name", "legalName", "address", "taxId", "card"],
   /** The owner's account: its holder, as the bank writes it (the owner's word, 06.12.2026). */
   account: ["holder"],
   /** The Atlassian account's e-mail. */

@@ -14,7 +14,7 @@ export type WorkScreenRights = Readonly<{
 }>;
 
 type RegistryMethod = "registry.list" | "registry.add" | "registry.update" | "registry.closeRate" | "registry.file" | "registry.rateOn"
-  | "registry.settlementForContract" | "registry.setSettlement";
+  | "registry.settlementForContract" | "registry.setSettlement" | "registry.cardExport";
 type Method = RegistryMethod | keyof typeof timeSchemas | keyof typeof meetingSchemas | keyof typeof jiraConnectionSchemas
   | keyof typeof jiraProjectSchemas;
 
@@ -63,6 +63,9 @@ export function createWorkScreenOperations(
       }
       onRegistryChange?.();
       return result;
+    },
+    async exportCard(input) {
+      return invoke("registry.cardExport", input, z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.base64() }), rights.registry);
     },
     async closeRate(input) {
       const result = await invoke("registry.closeRate", input, rate, rights.registry && rights.registryEdit);

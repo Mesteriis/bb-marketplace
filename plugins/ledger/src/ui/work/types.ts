@@ -27,6 +27,11 @@ export type RegistryOperations = {
   settlementForContract?: (input: typeof settlementForContract["_output"]) => Promise<Settlement | null>;
   setSettlement?: (input: Settlement) => Promise<Settlement>;
   file: (input: { id: string }) => Promise<{ contentBase64: string }>;
+  /** «Реквизиты для договора и оплаты» of a business or a client as a file. */
+  exportCard?: (input: { kind: "business" | "client"; id: string; language: "ru" | "en" | "es"; format: "pdf" | "docx" }) =>
+    Promise<{ name: string; contentType: string; contentBase64: string }>;
+  /** A business's accounts in «Банковские счета» to link to its card (masked). */
+  cardAccounts?: (input: { businessId: string }) => Promise<{ items: { id: string; label: string; currency: string }[] }>;
 };
 
 export type JiraConnectionStatus = { state: string; label: string };
