@@ -12,11 +12,15 @@ type InlineRun = { node: Text; original: string; expected: string; fixed: boolea
 type InlineSnapshot = { runs: InlineRun[]; markers: string[] };
 type Target = { node: Text | Element; attribute?: string; source: string; key: string; inline?: InlineSnapshot };
 const ATTRS = ['title', 'aria-label', 'placeholder', 'data-placeholder', 'aria-description'];
+const CHAT_CONTENT = '[data-message-column],[data-timeline-items]';
 // Verified on BB 0.50 / SDK 0.6.157. New editors can opt out with translate="no".
-const EXCLUDED = 'script,style,noscript,code,pre,samp,kbd,textarea,svg,canvas,iframe,webview,[contenteditable]:not([contenteditable="false"]),[role="textbox"],.monaco-editor,.xterm,.cm-editor,[data-message-column],[data-timeline-items],[data-markdown-preview],[data-source-code],[data-diff],[translate="no"],[data-bb-russian-skip]';
+const EXCLUDED = `script,style,noscript,code,pre,samp,kbd,textarea,svg,canvas,iframe,webview,[contenteditable]:not([contenteditable="false"]),[role="textbox"],.monaco-editor,.xterm,.cm-editor,${CHAT_CONTENT},[data-markdown-preview],[data-source-code],[data-diff],[translate="no"],[data-bb-russian-skip]`;
 const NAMES = '[data-sidebar-thread-id],[data-sidebar-section-id],[data-thread-title],a[href*="/threads/"],a[href*="/projects/"],a[href*="?author="],[data-provider-id],[data-model-id],h1';
 const PROSE_STYLE = 'p,small,label,[role="tooltip"],[role="alert"],[role="status"],[aria-describedby],.text-muted-foreground,.text-subtle-foreground';
 const INLINE_BLOCK = 'p,small,label,[role="tooltip"],.text-muted-foreground';
+const REFRESH_INTERVAL_MS = 60_000;
+// Let the refresh timer serve as an idle heartbeat within the server's 120s window.
+const REPORT_INTERVAL_MS = 45_000;
 
 export class RussianDOM {
   private textRecords = new Map<Text, RecordState>();
@@ -40,13 +44,19 @@ export class RussianDOM {
   private inlineSeen = new Set<Element>();
   private listeners = new Set<() => void>();
   private stats: LocalStats = { translated: 0, pending: 0, missing: 0, active: false };
+  private lastReport: { transport: Transport; stats: LocalStats; at: number } | null = null;
   constructor(private doc: Document) {}
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getStats = () => this.stats;
   async connect(transport: Transport) {
     this.transport = transport;
     await this.configure();
-    if (!this.disposed && !this.refreshTimer) this.refreshTimer = setInterval(() => { void this.configure(); }, 60000);
+    if (!this.disposed && !this.refreshTimer) {
+      this.refreshTimer = setInterval(() => {
+        if (this.active) this.reportStats();
+        void this.configure();
+      }, REFRESH_INTERVAL_MS);
+    }
   }
   async configure() {
     const version = ++this.bootstrapVersion;
@@ -72,11 +82,18 @@ export class RussianDOM {
     this.active = true; this.revision++;
     const Mutation = this.doc.defaultView!.MutationObserver;
     this.observer = new Mutation(records => {
+      let needsScan = false;
       for (const record of records) {
+        // Keep attribute changes on the chat boundary itself, where an
+        // editable root may still have translatable explanatory attributes.
+        const scope = record.type === 'attributes' || record.target.nodeType !== 1
+          ? record.target.parentElement : record.target as Element;
+        if (scope?.closest(CHAT_CONTENT)) continue;
         if (record.type === 'childList') for (const node of record.addedNodes) this.roots.add(node);
         else this.roots.add(record.target);
+        needsScan = true;
       }
-      this.schedule();
+      if (needsScan) this.schedule();
     });
     this.observer.observe(this.doc.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [...ATTRS, 'translate', 'data-bb-russian-skip'] });
     this.schedule(this.doc.body);
@@ -259,9 +276,23 @@ export class RussianDOM {
     }
   }
   private publish() {
-    this.stats = { translated: this.textRecords.size + [...this.attrRecords.values()].reduce((n, attrs) => n + attrs.size, 0), pending: this.pending.size, missing: this.retry.size, active: this.active };
-    for (const listener of this.listeners) listener();
-    void this.transport?.report(this.stats).catch(() => {});
+    const translated = this.textRecords.size + [...this.attrRecords.values()].reduce((n, attrs) => n + attrs.size, 0);
+    const pending = this.pending.size, missing = this.retry.size;
+    if (translated !== this.stats.translated || pending !== this.stats.pending ||
+        missing !== this.stats.missing || this.active !== this.stats.active) {
+      this.stats = { translated, pending, missing, active: this.active };
+      for (const listener of this.listeners) listener();
+    }
+    this.reportStats();
+  }
+  private reportStats() {
+    const transport = this.transport;
+    if (!transport) return;
+    const now = Date.now();
+    const previous = this.lastReport;
+    if (previous?.transport === transport && previous.stats === this.stats && now - previous.at < REPORT_INTERVAL_MS) return;
+    this.lastReport = { transport, stats: this.stats, at: now };
+    void transport.report(this.stats).catch(() => {});
   }
   private stop() {
     this.active = false; this.revision++;
@@ -276,6 +307,6 @@ export class RussianDOM {
     if (this.disposed) return;
     this.disposed = true; this.bootstrapVersion++; this.stop();
     if (this.refreshTimer) clearInterval(this.refreshTimer);
-    this.refreshTimer = null; this.transport = null; this.listeners.clear();
+    this.refreshTimer = null; this.transport = null; this.lastReport = null; this.listeners.clear();
   }
 }

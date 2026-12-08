@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { RussianDOM, type Transport } from '../dom';
+import { RussianDOM, type LocalStats, type Transport } from '../dom';
 import { DICTIONARY } from '../dictionary';
 const wait = (ms = 350) => new Promise(resolve => setTimeout(resolve, ms));
 function fixture(html: string, overrides: Partial<Transport> = {}) {
@@ -103,6 +103,72 @@ test('R1: an opt-out added while translation is pending rejects the late result'
 test('does not translate or send messages, code, field values, names or terminals', async () => {
   const f = fixture('<div data-timeline-items><p>Private English conversation content.</p><button>Save</button></div><pre>Save</pre><div class="monaco-editor">Save</div><div class="xterm">Save</div><input value="Private English input value"><div contenteditable="true">Save</div><a href="/projects/p/threads/t">Save</a><span translate="no">Save</span>');
   try { await f.controller.connect(f.transport); await wait(); assert.equal(f.calls.length, 0); assert.equal(f.doc.querySelector('pre')!.textContent, 'Save'); assert.equal(f.doc.querySelector('a')!.textContent, 'Save'); assert.equal(f.doc.querySelector('input')!.value, 'Private English input value'); } finally { f.close(); }
+});
+test('chat mutations do not schedule scans, while mixed batches still translate interface controls', async () => {
+  const f = fixture('<aside></aside><div data-message-column><div data-timeline-items><p>Save</p></div></div>');
+  const engine = f.controller as unknown as { scan(): void };
+  const scan = engine.scan.bind(engine);
+  let scans = 0;
+  engine.scan = () => { scans++; scan(); };
+  try {
+    await f.controller.connect(f.transport);
+    await wait();
+    scans = 0;
+    const message = f.doc.querySelector('p')!;
+    message.firstChild!.nodeValue = 'Cancel';
+    message.setAttribute('title', 'Save');
+    message.append(f.doc.createElement('span'));
+    await wait();
+    assert.equal(scans, 0);
+    assert.equal(message.textContent, 'Cancel');
+    assert.equal(message.title, 'Save');
+    assert.deepEqual(f.calls, []);
+
+    message.replaceChildren(f.doc.createTextNode('Save'));
+    const controls = f.doc.querySelector('aside')!;
+    controls.innerHTML = '<button>Cancel</button><input placeholder="Search...">';
+    await wait();
+    assert.equal(controls.querySelector('button')!.textContent, 'Отмена');
+    assert.equal(controls.querySelector('input')!.placeholder, 'Поиск…');
+    assert.equal(message.textContent, 'Save');
+  } finally { f.close(); }
+});
+test('reports changed statistics and keeps an idle window visible with a rare heartbeat', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 10_000 });
+  const reports: LocalStats[] = [];
+  const notifications: LocalStats[] = [];
+  const f = fixture('<button>Save</button>', { report: async stats => { reports.push(stats); } });
+  f.controller.subscribe(() => notifications.push(f.controller.getStats()));
+  const initial = { translated: 1, pending: 0, missing: 0, active: true };
+  const changed = { translated: 2, pending: 0, missing: 0, active: true };
+  try {
+    await f.controller.connect(f.transport);
+    await wait();
+    assert.deepEqual(reports, [initial]);
+
+    f.doc.body.append(f.doc.createElement('div'));
+    await wait();
+    assert.deepEqual(reports, [initial]);
+    const button = f.doc.createElement('button');
+    button.textContent = 'Cancel';
+    f.doc.body.append(button);
+    await wait();
+    assert.deepEqual(reports, [initial, changed]);
+
+    t.mock.timers.tick(30_000);
+    await wait();
+    assert.deepEqual(reports, [initial, changed]);
+    t.mock.timers.tick(30_000);
+    await wait();
+    assert.deepEqual(reports, [initial, changed, changed]);
+    assert.deepEqual(notifications, [initial, changed]);
+
+    f.controller.dispose();
+    assert.deepEqual(reports.at(-1), { translated: 0, pending: 0, missing: 0, active: false });
+    t.mock.timers.tick(120_000);
+    await wait();
+    assert.equal(reports.length, 4);
+  } finally { f.close(); }
 });
 test('an existing text node changing after an update is translated again; click handlers survive', async () => {
   const f = fixture('<button>Save</button>');
