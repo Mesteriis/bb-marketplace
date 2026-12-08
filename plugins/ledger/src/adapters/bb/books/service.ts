@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { booksVerdict, incomeByDocument, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type CostMismatches, type Difference, type HeldCosts, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { booksVerdict, incomeByDocument, irpfOfYear, reconcile349, reconcileIrpfQuarters, reconcileIrpfYears, reconcileVat, type CostMismatches, type Difference, type HeldCosts, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -32,9 +32,9 @@ export type BooksDeps = {
   /** K2b, stage 2: the quarter as the calculation counts it without the books — the transition's former selection. */
   formerQuarter?(year: number, quarter: number): Promise<VatQuarterView>;
   /** The year's IRPF collection the target of model 130 counts (income, costs with depreciation), to today. */
-  yearTotals(year: number): Promise<TargetYear>;
+  yearTotals(year: number, until?: string): Promise<TargetYear>;
   /** K2b, the transition: the year's IRPF as the calculation's own selection counted it before it read the books. */
-  formerYearTotals?(year: number): Promise<YearFigures & { income?: readonly { id: string; minor: string; description: string }[] }>;
+  formerYearTotals?(year: number, until?: string): Promise<YearFigures & { income?: readonly { id: string; date: string; minor: string; description: string }[] }>;
   /** Model 100 of the year as «IRPF» shows it; `comparable` — it counts this year (in January it may still count the last
    *  one); `closedOn` — closed, the figures are those it was closed with. */
   annual(year: number): Promise<YearFigures & { comparable: boolean; closedOn: string | null }>;
@@ -218,6 +218,22 @@ export function createBooks(deps: BooksDeps) {
         for (const row of former) {
           if (criteria.get(row.year) !== "accrual" || row.calc.incomeMinor === row.book.incomeMinor) continue;
           transition.push(...incomeByDocument(lines, row.calc.income ?? [], row.year, today));
+        }
+        // Model 130 is cumulative by quarter: each quarter closed before the year's cut is compared from 1 January to its end
+        // too — an income the books put in another quarter of the same year changes that quarter's 130 (small slice 8, item 1).
+        for (const row of former) {
+          const cut = today < `${row.year}-12-31` ? today : `${row.year}-12-31`;
+          const quarters = [];
+          for (let quarter = 1; quarter <= 3; quarter++) {
+            const end = `${row.year}-${String(quarter * 3).padStart(2, "0")}-${quarter === 1 ? "31" : "30"}`;
+            if (end >= cut) break;
+            const live = await deps.yearTotals(row.year, end);
+            quarters.push({ quarter, held: live.held ?? [], calc: await deps.formerYearTotals(row.year, end),
+              book: irpfOfYear(lines, row.year, running.filter(item => item.period.year === row.year && item.period.quarter <= quarter)
+                .map(item => ({ year: item.period.year, minor: item.minor })), end) });
+          }
+          if (quarters.length) transition.push(...reconcileIrpfQuarters({ year: row.year, source: "прежний расчёт 130", lines, today: cut,
+            calcIncome: row.calc.income ?? [], quarters }).filter(item => item.explained === null));
         }
       }
       // In an open quarter the target reads the books themselves: there the former selection is the only independent count
