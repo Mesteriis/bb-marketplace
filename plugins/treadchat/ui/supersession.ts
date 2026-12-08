@@ -23,18 +23,61 @@ function userSeq(id: string): number | null {
  * reply: BB's outline can list a rejected steer, sent long before, at its end.
  */
 export function hasLaterUserMessage(items: readonly OutlineItem[] | null, anchorId: string): boolean | null {
-  if (items === null) return null;
-  const anchor = items.findIndex((item) => item.id === anchorId);
-  if (anchor === -1) return null;
-  let highest = -1;
-  for (const [index, item] of items.entries()) {
-    if (item.role !== "user") continue;
-    const seq = userSeq(item.id);
-    if (seq !== null && seq < highest) continue;
-    if (index > anchor) return true;
-    if (seq !== null) highest = seq;
+  return items === null ? null : new OutlineIndex(items).hasLaterUser(anchorId);
+}
+
+/**
+ * An outline read once for every question put to it. `hasLaterUserMessage`
+ * walks the whole outline per reply; a thread with many blocks asks about each
+ * on every outline change, so the answers are tabulated here in one pass and
+ * each question is a lookup.
+ */
+export class OutlineIndex {
+  private readonly position = new Map<string, number>();
+  /** The highest sequence among the user rows at or before each index; -1 when none. */
+  private readonly seen: number[];
+  /** Whether a user row with no sequence lies after each index. */
+  private readonly laterUnnumbered: boolean[];
+  /** The highest sequence among the numbered user rows after each index. */
+  private readonly laterHighest: number[];
+
+  constructor(readonly items: readonly OutlineItem[]) {
+    const n = items.length;
+    this.seen = new Array<number>(n);
+    this.laterUnnumbered = new Array<boolean>(n);
+    this.laterHighest = new Array<number>(n);
+    let highest = -1;
+    for (let i = 0; i < n; i++) {
+      const item = items[i]!;
+      if (!this.position.has(item.id)) this.position.set(item.id, i);
+      if (item.role === "user") highest = Math.max(highest, userSeq(item.id) ?? -1);
+      this.seen[i] = highest;
+    }
+    let unnumbered = false;
+    let later = Number.NEGATIVE_INFINITY;
+    for (let i = n - 1; i >= 0; i--) {
+      this.laterUnnumbered[i] = unnumbered;
+      this.laterHighest[i] = later;
+      const item = items[i]!;
+      if (item.role !== "user") continue;
+      const seq = userSeq(item.id);
+      if (seq === null) unnumbered = true;
+      else later = Math.max(later, seq);
+    }
   }
-  return false;
+
+  /** Where the message sits in the outline, or null when it is not listed. */
+  indexOf(id: string): number | null {
+    return this.position.get(id) ?? null;
+  }
+
+  /** `hasLaterUserMessage` for this outline. */
+  hasLaterUser(anchorId: string): boolean | null {
+    const anchor = this.position.get(anchorId);
+    if (anchor === undefined) return null;
+    // A user row after the anchor counts unless its sequence is below one already seen.
+    return this.laterUnnumbered[anchor]! || this.laterHighest[anchor]! >= this.seen[anchor]!;
+  }
 }
 
 /** The part of BB's `thread:changed` realtime event this module reads. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { affectsConversation, hasLaterUserMessage, sameOutline, type OutlineItem } from "./supersession";
+import { affectsConversation, hasLaterUserMessage, OutlineIndex, sameOutline, type OutlineItem } from "./supersession";
 
 // Ids as BB's conversation outline and timeline rows write them.
 const ASK = "thr_a:assistant:kind:assistant|turn:t12|parent:root|item:i20";
@@ -75,5 +75,40 @@ describe("sameOutline", () => {
     expect(sameOutline(OUTLINE, [OUTLINE[1]!, OUTLINE[0]!, ...OUTLINE.slice(2)])).toBe(false);
     expect(sameOutline([{ id: "a", role: "user" }], [{ id: "a", role: "assistant" }])).toBe(false);
     expect(sameOutline([], [])).toBe(true);
+  });
+});
+
+describe("OutlineIndex agrees with the walk it replaces", () => {
+  /** The walk as it was written before the index: the reference for every question. */
+  function walk(items: readonly OutlineItem[], anchorId: string): boolean | null {
+    const anchor = items.findIndex((item) => item.id === anchorId);
+    if (anchor === -1) return null;
+    let highest = -1;
+    for (const [index, item] of items.entries()) {
+      if (item.role !== "user") continue;
+      const match = /:user-seed:(\d+)$/.exec(item.id);
+      const seq = match === null ? null : Number(match[1]);
+      if (seq !== null && seq < highest) continue;
+      if (index > anchor) return true;
+      if (seq !== null) highest = seq;
+    }
+    return false;
+  }
+
+  it("for 400 outlines of mixed rows, sequences out of order and unnumbered user rows", () => {
+    let state = 12345;
+    const next = (limit: number) => ((state = (state * 1103515245 + 12345) % 2147483648), state % limit);
+    for (let round = 0; round < 400; round++) {
+      const items: OutlineItem[] = Array.from({ length: 1 + next(9) }, (_, i) => {
+        const kind = next(4);
+        if (kind === 0) return { id: `m${i}`, role: "assistant" as const };
+        if (kind === 1) return { id: `m${i}`, role: "user" as const };
+        return { id: `m${i}:user-seed:${next(12)}`, role: "user" as const };
+      }).map((item, i) => (item.role === "assistant" ? { id: `a${i}`, role: item.role } : item));
+      const index = new OutlineIndex(items);
+      for (const item of [...items, { id: "absent", role: "assistant" as const }]) {
+        expect(index.hasLaterUser(item.id), JSON.stringify([items, item.id])).toBe(walk(items, item.id));
+      }
+    }
   });
 });
