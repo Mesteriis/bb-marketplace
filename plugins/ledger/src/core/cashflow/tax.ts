@@ -161,6 +161,8 @@ export type IncomeRecognition = { criteria: ReadonlyMap<number, "accrual" | "cas
   accrual: readonly { id: string; date: string; minor: string; description: string }[];
   /** What devengo leaves to the accountant, by the year it is counted in (small slice 5: a correction made a year later). */
   notes?: readonly { year: number; text: string }[];
+  /** By devengo, costs of the year that are no expense rows (fx income: «Курсовая разница» below zero), positive. */
+  costs?: readonly { id: string; date: string; minor: string; description: string }[];
   /** The rule of income in another currency a year counted (fx income), by year — whichever its criterion. */
   fxNotes?: readonly { year: number; text: string }[] };
 
@@ -399,6 +401,13 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     }
   } else if (model?.whole) {
     for (const row of model.whole.rows) if (row.date >= from && row.date <= until && model.whole.frozen(row.date)) thawed.push({ ...row });
+  }
+  // Devengo (fx income): «Курсовая разница» below zero is a cost of the payment's day, as the books post it (review 1).
+  if (criterion === "accrual" && input.incomeRecognition && !books) {
+    for (const row of input.incomeRecognition.costs ?? []) {
+      if (row.date >= from && row.date <= until) expenses.push({ account: "", accountTitle: "Курсовая разница", id: row.id, date: row.date,
+        description: row.description, minor: row.minor, reason: "expense" });
+    }
   }
   const yearCosts = frozenRows.size || thawed.length ? [...expenses.filter(row => !frozenRows.has(row)), ...thawed] : expenses;
   const accrualNotes = criterion === "accrual" ? (input.incomeRecognition?.notes ?? []).filter(row => row.year === year).map(row => row.text) : [];

@@ -17,7 +17,7 @@ function setup(t: TestContext) {
   migrateRegistry(db);
   const registry = createRegistryStore(db);
   registry.add(owner, { kind: "business", id: "biz", name: "Synthetic Autónomo" });
-  for (const id of ["acme", "devco"]) {
+  for (const id of ["acme", "beta", "devco"]) {
     registry.add(owner, { kind: "client", id, businessId: "biz", name: id });
     registry.add(owner, { kind: "contract", id, clientId: id, reference: id });
   }
@@ -40,4 +40,28 @@ test("Два договора autónomo на разных счетах — ка�
   registry.setSettlement(owner, acme);
   registry.setSettlement(owner, { clientId: "devco", contractId: "devco", contour: "autonomo", currency: "EUR", accountId: "other" });
   assert.equal(accounting.taxSelection("biz"), undefined);
+});
+
+test("Два договора autónomo в EUR на одном счёте — однозначно: счёт общий (находка 3 проверки 1)", t => {
+  const { registry, accounting } = setup(t);
+  registry.setSettlement(owner, acme);
+  registry.setSettlement(owner, { clientId: "beta", contractId: "beta", contour: "autonomo", currency: "EUR", accountId: "bbva" });
+  assert.deepEqual(accounting.taxSelection("biz"), acme);
+  assert.deepEqual(accounting.taxSelection("biz", "beta"), acme);
+});
+
+test("Три договора autónomo (EUR, EUR, USD) на одном счёте — однозначно; чужой клиент — нет", t => {
+  const { registry, accounting } = setup(t);
+  registry.setSettlement(owner, { clientId: "beta", contractId: "beta", contour: "autonomo", currency: "EUR", accountId: "bbva" });
+  registry.setSettlement(owner, acme);
+  registry.setSettlement(owner, { clientId: "devco", contractId: "devco", contour: "autonomo", currency: "USD", accountId: "bbva" });
+  assert.deepEqual(accounting.taxSelection("biz"), acme);
+  assert.equal(accounting.taxSelection("biz", "stranger"), undefined);
+});
+
+test("Только договоры не в EUR на одном счёте — однозначно: первый по договору", t => {
+  const { registry, accounting } = setup(t);
+  registry.setSettlement(owner, { clientId: "devco", contractId: "devco", contour: "autonomo", currency: "USD", accountId: "bbva" });
+  registry.setSettlement(owner, { clientId: "beta", contractId: "beta", contour: "autonomo", currency: "GBP", accountId: "bbva" });
+  assert.deepEqual(accounting.taxSelection("biz")?.contractId, "beta");
 });

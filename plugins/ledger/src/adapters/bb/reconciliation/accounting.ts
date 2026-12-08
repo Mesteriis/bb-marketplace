@@ -66,11 +66,13 @@ export function accountingContext(db: ImportDatabase, registry: ReturnType<typeo
       .filter(row => row.kind === "settlement");
     if (configured.length) {
       // Archive periods are taxpayer-wide. Only a sole autonomous settlement can own them — or several on one account
-      // (slice 2b of fx income): the account is the taxpayer's, and its one EUR contract speaks for it.
+      // (slice 2b of fx income; any number, any currency — review 1, finding 3): the account is the taxpayer's, and one of
+      // its contracts speaks for it — the first in EUR by contract, otherwise the first by contract. Only the account counts.
       const eligible = configured.filter(row => row.contour === "autonomo");
       if (eligible.length > 1 && new Set(eligible.map(row => row.accountId)).size === 1) {
-        const euro = eligible.filter(row => row.currency === "EUR");
-        const speaker = euro.length === 1 ? current(euro[0]) : null;
+        const ordered = [...eligible].sort((a, b) => a.contractId.localeCompare(b.contractId));
+        const chosen = ordered.find(row => row.currency === "EUR") ?? ordered[0];
+        const speaker = current(chosen);
         return speaker && (clientId === undefined || eligible.some(row => row.clientId === clientId)) ? speaker : undefined;
       }
       const only = eligible[0] && current(eligible[0]);

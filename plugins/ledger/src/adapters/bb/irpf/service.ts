@@ -4,7 +4,7 @@
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
 import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
-import { convertedSale, exchangeDifferences, fxIncomeNote, fxIncomeRuleOn } from "../../../core/irpf/fx-income.ts";
+import { convertedSale, exchangeDifferences, fxIncomeNote, fxIncomeRuleOn, missingRateNotes } from "../../../core/irpf/fx-income.ts";
 import { retentionLineNote } from "../settlements/unaccounted.ts";
 import { dataVersion } from "../data-version.ts";
 import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
@@ -223,9 +223,13 @@ export function createIrpf(deps: IrpfDeps) {
       accrual.push({ id: row.id, date: row.date, minor: sale.currency === "EUR" ? row.minor : euro, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` });
       if (origin && origin.date.slice(0, 4) !== sale.date.slice(0, 4)) notes.push({ year: Number(row.date.slice(0, 4)), text: correctionYearNote(sale, origin.date, row.date) });
     }
-    accrual.push(...exchangeDifferences(natural.map(row => row.sale), payments));
+    // «Курсовая разница»: above zero income, below zero a cost — as the books post it (review 1, finding 1).
+    const differences = exchangeDifferences(natural.map(row => row.sale), payments);
+    accrual.push(...differences.filter(row => !row.minor.startsWith("-")));
+    const costs = differences.filter(row => row.minor.startsWith("-")).map(row => ({ ...row, minor: row.minor.slice(1) }));
     const fxNotes = fxNotesOf([...payments.map(row => row.date), ...natural.flatMap(row => convertedSale(row.sale) !== null ? [row.sale.date] : [])]);
-    return { criteria, accrual, notes, ...fxNotes.length ? { fxNotes } : {} };
+    fxNotes.push(...missingRateNotes(natural, year => criteria.get(year) === "accrual"));
+    return { criteria, accrual, notes, ...costs.length ? { costs } : {}, ...fxNotes.length ? { fxNotes } : {} };
   }
 
   /**

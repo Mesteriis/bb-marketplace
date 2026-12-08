@@ -125,7 +125,7 @@ function saleRow(sale: VatSale): VatRow {
   const treatment = sale.treatment ? { kind: sale.treatment, warning: null }
     : sale.client ? clientTreatment(sale.client) : { kind: "unknown" as const, warning: null };
   if (sale.currency !== "EUR") {
-    // Outside the EU with the owner's rate at devengo (art. 79.Once LIVA): the base of box 120 in EUR. Any other case —
+    // Outside the EU with the owner's rate at devengo (art. 79.Once LIVA by analogy, PBA 77): the base of box 120 in EUR. Any other case —
     // or no rate — stays as before: the sum in EUR is wanted.
     if (!sale.fx || treatment.kind !== "non_eu") return { ...base, treatment: "foreign_currency", note: `Счёт в ${sale.currency}: нужна сумма в EUR.` };
     return { ...base, treatment: "non_eu", baseMinor: inEuro(sale.minor, sale.fx.rate), boxes: ["120"],

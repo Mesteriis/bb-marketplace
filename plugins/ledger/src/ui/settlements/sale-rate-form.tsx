@@ -13,7 +13,7 @@ const parseRate = (text: string) => {
 
 /**
  * The owner's rate of an invoice in another currency at its devengo day (fx income, slice 3): EUR for one unit, its day
- * and source (art. 79.Once LIVA: Banco de España, tipo vendedor). It gives box 120 of 303 and the income by devengo in
+ * and source (art. 79.Once LIVA by analogy for a service no sujeta, PBA 77 pending). It gives box 120 of 303 and the income by devengo in
  * EUR; without it the invoice stays «нужна сумма в EUR» — Ledger puts in no rate by itself.
  */
 export function SaleRateForm({ currency, devengo, saved, busy, onSave }: {

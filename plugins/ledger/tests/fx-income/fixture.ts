@@ -11,8 +11,13 @@ const business = { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purp
 export async function fxStand(t: TestContext, receipts: { id: string; date: string; amount: string }[], now = "2026-11-03T10:00:00Z") {
   t.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
   const host = await setup(t);
-  const token = await host.unlock();
+  let token = await host.unlock();
   const call: Call = (method, input = {}) => host.rpc(method, { token, ...input }) as never;
+  /** Moves the stand's clock to `day` (10:00 UTC) and opens a fresh owner session there. */
+  async function travel(day: string) {
+    t.mock.timers.setTime(Date.parse(`${day}T10:00:00Z`));
+    token = await host.unlock();
+  }
   const { id: account } = await call<{ id: string }>("accounts.create", business);
   for (const row of [
     { kind: "business", id: "biz", name: "Synthetic Autónomo", taxId: "X1234567L", address: "Calle Sintética 1, 46001 València" },
@@ -38,7 +43,7 @@ export async function fxStand(t: TestContext, receipts: { id: string; date: stri
     const { token: confirmation } = await call("invoices.previewIssue", { id });
     return call("invoices.issue", { id, confirmation });
   }
-  return { ...host, call, account, scope, issue };
+  return { ...host, call, account, scope, issue, travel };
 }
 
 /**

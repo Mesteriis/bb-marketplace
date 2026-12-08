@@ -34,15 +34,19 @@ export function applyFiledVat(live: VatQuarterView, filed: { at: string; view: V
     .map(row => ({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: row.baseMinor, vatMinor: vatOf(row).toString() }));
   const omitted: typeof rows = (filed.complementary ?? []).filter(of303).filter(row => !now.has(`${row.kind}:${row.id}`) && !before.has(`${row.kind}:${row.id}`))
     .map(row => ({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: row.baseMinor, vatMinor: vatOf(row).toString() }));
+  // A row in another currency without its sum in EUR stood outside the boxes: 0 € of the form, not its foreign amount
+  // (fx income, review 1, finding 4 — a rate entered after the filing changes the base by its whole EUR).
+  const euroBase = (row: VatRow | undefined) => !row || row.treatment === "foreign_currency" ? 0n : BigInt(row.baseMinor);
   for (const [key, row] of now) {
     const was = before.get(key);
-    const base = BigInt(row.baseMinor) - BigInt(was?.baseMinor ?? "0");
+    const base = euroBase(row) - euroBase(was);
     const vat = vatOf(row) - (was ? vatOf(was) : 0n);
     if (base !== 0n || vat !== 0n) rows.push({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: base.toString(), vatMinor: vat.toString() });
   }
   for (const [key, row] of before) {
-    if (now.has(key)) continue;
-    rows.push({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: (-BigInt(row.baseMinor)).toString(), vatMinor: (-vatOf(row)).toString() });
+    // Gone since the filing: a row that stood outside the boxes (another currency without EUR) changed nothing of the form.
+    if (now.has(key) || (row.treatment === "foreign_currency" && vatOf(row) === 0n)) continue;
+    rows.push({ kind: row.kind, id: row.id, date: row.date, title: row.title, baseMinor: (-euroBase(row)).toString(), vatMinor: (-vatOf(row)).toString() });
   }
   const total = (list: typeof rows, field: "baseMinor" | "vatMinor") => list.reduce((sum, row) => sum + BigInt(row[field]), 0n);
   // A recorded filing: what the list does not hold, then what changed in what it holds — each said for what it is.

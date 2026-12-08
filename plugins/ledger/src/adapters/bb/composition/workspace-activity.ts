@@ -62,7 +62,10 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
       'от ' || ${dayOf("json_extract(body, '$.on')")} || ' · ' || json_extract(body, '$.reason') AS detail FROM ledger_invoice_voids` },
     { scope: "archive", kind: "k1-payment", title: "Оплата привязана", table: "ledger_settlement_payments", sql: `SELECT id,
       json_extract(body, '$.recordedAt') AS at, 'поступление от ' || ${dayOf("json_extract(body, '$.date')")} || ' · '
-        || ${moneyOf("json_extract(body, '$.netMinor')", "json_extract(body, '$.currency')")} AS detail FROM ledger_settlement_payments` },
+        -- A receipt in EUR against another currency: what the bank credited, then what it covered (fx income, review 1).
+        || CASE WHEN json_extract(body, '$.bank') IS NULL THEN ${moneyOf("json_extract(body, '$.netMinor')", "json_extract(body, '$.currency')")}
+          ELSE ${moneyOf("json_extract(body, '$.bank.netMinor')", "json_extract(body, '$.bank.currency')")} || ', покрыто '
+            || ${moneyOf("json_extract(body, '$.netMinor')", "json_extract(body, '$.currency')")} END AS detail FROM ledger_settlement_payments` },
     { scope: "archive", kind: "k1-unlink", title: "Оплата отвязана", table: "ledger_settlement_unlinks", sql: `SELECT u.id, json_extract(u.body, '$.recordedAt') AS at,
       'поступление от ' || ${dayOf("json_extract(p.body, '$.date')")} || ' · ' || ${dayOf("json_extract(u.body, '$.on')")} AS detail
       FROM ledger_settlement_unlinks u JOIN ledger_settlement_payments p ON p.id=u.payment_id` },

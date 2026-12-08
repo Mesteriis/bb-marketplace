@@ -1,5 +1,7 @@
 // The owner's rate of an invoice in another currency at its devengo day (spec 2026-12-08-fx-income-design.md §3.1; the
-// owner's decision of 08.12.2026): art. 79.Once LIVA — Banco de España, tipo vendedor, vigente en el devengo. The rate
+// owner's decision of 08.12.2026). Art. 79.Once LIVA — Banco de España, tipo vendedor, vigente en el devengo — sets the
+// rate of a taxable base; for a service no sujeta (box 120) it is applied by analogy, not as its own norm: the accountant
+// has not confirmed it yet (PBA 77). The same rate gives the income by devengo (IRPF names no source of rate). The rate
 // keeps its value, day and source, so an official rate offered later fills the same three fields. None is ever put in
 // silently: an invoice without it stays «нужна сумма в EUR».
 import { z } from "zod";

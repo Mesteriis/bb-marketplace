@@ -51,6 +51,27 @@ export const fxIncomeRules: readonly FxIncomeRule[] = [
 export const fxIncomeRuleOn = (day: string, rules: readonly FxIncomeRule[] = fxIncomeRules) => [...rules].reverse().find(rule => rule.from <= day) ?? null;
 
 const dayText = (date: string) => date.split("-").reverse().join(".");
+const grouped = (minor: bigint) => {
+  const digits = minor.toString().padStart(3, "0");
+  return `${digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/gu, " ")},${digits.slice(-2)}`;
+};
+
+/**
+ * By devengo, the invoices in another currency without the owner's rate: not in the income — said, one note an invoice,
+ * never a silent zero (review 1, finding 2). The invoice's own parts only (a correction goes with its invoice's rate).
+ */
+export function missingRateNotes(sales: readonly { sale: VatSale; origin?: unknown }[], accrual: (year: number) => boolean) {
+  const byInvoice = new Map<string, { year: number; number: string; currency: string; minor: bigint }>();
+  for (const { sale, origin } of sales) {
+    if (origin || sale.currency === "EUR" || convertedSale(sale) !== null || !accrual(Number(sale.date.slice(0, 4)))) continue;
+    const key = invoiceOf(sale.id);
+    const known = byInvoice.get(key) ?? { year: Number(sale.date.slice(0, 4)), number: sale.number, currency: sale.currency, minor: 0n };
+    known.minor += BigInt(sale.minor);
+    byInvoice.set(key, known);
+  }
+  return [...byInvoice.values()].sort((a, b) => a.number.localeCompare(b.number, "ru", { numeric: true })).map(row => ({ year: row.year,
+    text: `Доход в валюте при начислении: нужна сумма в EUR — счёт ${row.number} (${grouped(row.minor)} ${row.currency}) без курса не учтён в доходе; задайте курс в карточке счёта.` }));
+}
 /** What a year's IRPF says of its income in another currency: the rule by criterion, its version and source. */
 export function fxIncomeNote(rule: FxIncomeRule, criterion: "cash" | "accrual") {
   const what = criterion === "cash"
