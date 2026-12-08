@@ -56,7 +56,8 @@ const quarterOfDay = (day: string) => ({ year: Number(day.slice(0, 4)), quarter:
 export function createBooks(deps: BooksDeps) {
   const store = openBooks(deps.db);
   async function count() {
-    return buildBooks(readBookSources(deps.db, deps.irpfStore, await deps.context(), deps.today()));
+    const context = await deps.context();
+    return { ...buildBooks(readBookSources(deps.db, deps.irpfStore, context, deps.today())), context };
   }
   const journal = (actor: string, action: string, detail: unknown) => deps.db.prepare(`INSERT INTO ${spainJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
     .run(actor, new Date().toISOString(), action, JSON.stringify(detail));
@@ -115,7 +116,11 @@ export function createBooks(deps: BooksDeps) {
      * what waits for «Провести» is no difference — the books are counted from the documents, not from the entries.
      */
     async reconcile() {
-      const { lines, running, criteria } = await count();
+      const { lines, running, criteria, context } = await count();
+      // The invoice a hint row was counted from and its share of business use: what the calculation cut (finding 1 of the
+      // review of small slice 7) — the comparison explains exactly that.
+      const sharedExpenses = new Map(context.expenses.flatMap(row => row.vat?.businessPercent !== undefined
+        ? [[`${row.projectId}\u0000${row.expenseId}`, { percent: row.vat.businessPercent, baseMinor: row.vat.baseMinor, vatMinor: row.vat.vatMinor }] as const] : []));
       const guard = await check();
       const today = deps.today();
       const vatLines = lines.filter(line => line.vat);
@@ -141,8 +146,11 @@ export function createBooks(deps: BooksDeps) {
       const vat: VatCalc[] = views.map(({ year, quarter, view }) => ({ period: { year, quarter },
         // Documents in another currency without a rate are out of the Spanish books on both sides: listed, not compared.
         rows: view.rows.filter(row => row.form !== "349" && !row.late303 && row.treatment !== "foreign_currency" && !outsideKeys.has(`${row.kind}:${row.id}`))
-          .map(row => ({ key: `${row.kind}:${row.id}`, title: row.title, hint: row.basis === "invoice_hint", baseMinor: row.baseMinor, vatMinor: row.outputMinor,
-            deductibleMinor: row.deductibleMinor })),
+          .map(row => {
+            const share = row.basis === "invoice_hint" && row.expense ? sharedExpenses.get(`${row.expense.projectId}\u0000${row.expense.expenseId}`) : undefined;
+            return { key: `${row.kind}:${row.id}`, title: row.title, hint: row.basis === "invoice_hint", baseMinor: row.baseMinor, vatMinor: row.outputMinor,
+              deductibleMinor: row.deductibleMinor, ...share ? { share } : {} };
+          }),
         changed: (view.afterFiling?.rows ?? []).map(row => ({ key: `${row.kind}:${row.id}`, baseMinor: row.baseMinor,
           vatMinor: row.kind === "sale" ? row.vatMinor : "0", deductibleMinor: row.kind === "purchase" ? row.vatMinor : "0" })),
         apart: apart.get(`${year}:${quarter}`) ?? [], amendments: amendments.get(`${year}:${quarter}`) ?? [] }));
