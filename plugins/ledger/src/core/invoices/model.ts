@@ -169,6 +169,8 @@ export const manualInvoice = z.strictObject({
   retention: invoiceRetention.optional(),
   /** The invoice's type for the books and VeriFactu (K2): a full invoice, F1; fixed at issue. */
   type: z.literal("F1").optional(),
+  /** The printed form fixed at issue (2 — the form of 08.12.2026); absent — the earlier form, printed as before. */
+  printForm: z.literal(2).optional(),
 }).refine(value => value.state === "draft" || value.vat?.length === value.fields.lines.length, { message: "У выпущенного счёта нет IVA строк." });
 export type ManualInvoice = z.output<typeof manualInvoice>;
 
@@ -177,6 +179,8 @@ export const invoiceVoid = z.strictObject({
   id: z.uuid(), invoiceId: z.uuid(), on: z.iso.date(), reason: text, recordedAt: z.iso.datetime(), recordedBy: id,
   /** The rectifying invoice's number in the contract's R series (K1b) and its signed sum: the whole total back. */
   number: seriesNumber.optional(), amountMinor: z.string().regex(/^-[1-9][0-9]{0,10}$/).optional(),
+  /** The printed form fixed at issue (2 — the form of 08.12.2026); absent — the earlier form, printed as before. */
+  printForm: z.literal(2).optional(),
 });
 export type InvoiceVoid = z.output<typeof invoiceVoid>;
 
@@ -193,6 +197,8 @@ export const invoiceRectification = z.strictObject({
   ground: rectificationGround.optional(), type: z.enum(["R1", "R2", "R3", "R4"]).optional(),
   /** Ledger rectifies by differences: the record states the change, not the replacing amounts (K2 books). */
   method: z.literal("differences").optional(),
+  /** The printed form fixed at issue (2 — the form of 08.12.2026); absent — the earlier form, printed as before. */
+  printForm: z.literal(2).optional(),
 });
 export type InvoiceRectification = z.output<typeof invoiceRectification>;
 

@@ -9,14 +9,17 @@ import type { DocumentBlock, PrintDocument, TableColumn } from "../../../core/in
 import { documentText } from "../../../core/invoices/print-document.ts";
 import { assemblePdf, font, requirePrintable, stream } from "./pdf.ts";
 
-const page = { width: 595, height: 842 };
-const margin = { left: 44, right: 44, top: 48, bottom: 56 };
+export const page = { width: 595, height: 842 };
+export const margin = { left: 44, right: 44, top: 48, bottom: 56 };
 const contentWidth = page.width - margin.left - margin.right;
 const ink = { text: 0, muted: 0.38, rule: 0.72, fill: 0.94 };
 
-type Op = { kind: "text"; x: number; y: number; size: number; gray: number; text: string }
+/** A drawing operation. `bold` — the glyphs filled and stroked (form 2's semibold); `spacing` — extra points between
+ * characters; `box` — a stroked rectangle. The earlier forms use none of them: their bytes stay as they were. */
+export type Op = { kind: "text"; x: number; y: number; size: number; gray: number; text: string; bold?: boolean; spacing?: number }
   | { kind: "rule"; x1: number; y1: number; x2: number; y2: number; gray: number; width: number }
-  | { kind: "fill"; x: number; y: number; w: number; h: number; gray: number };
+  | { kind: "fill"; x: number; y: number; w: number; h: number; gray: number }
+  | { kind: "box"; x: number; y: number; w: number; h: number; gray: number; width: number };
 
 /** The width of a text at a size, in points. */
 export function textWidth(text: string, size: number) {
@@ -25,7 +28,7 @@ export function textWidth(text: string, size: number) {
 }
 
 /** Splits a text at spaces into lines no wider than `width`; a word wider than that is split by characters. */
-function wrap(text: string, size: number, width: number): string[] {
+export function wrap(text: string, size: number, width: number): string[] {
   const rows: string[] = [];
   // A line break starts a new line, a tab is four spaces (a multi-line field, review 33).
   for (const paragraph of text.replace(/\t/gu, "    ").split(/\r\n|\r|\n/u)) {
@@ -240,7 +243,13 @@ export function layoutPdf(document: PrintDocument): Buffer {
     ops.push({ kind: "rule", x1: margin.left, y1: margin.bottom - 18, x2: page.width - margin.right, y2: margin.bottom - 18, gray: ink.rule, width: 0.4 });
     ops.push({ kind: "text", x: page.width - margin.right - textWidth(foot, 7.5), y: margin.bottom - 30, size: 7.5, gray: ink.muted, text: foot });
   });
+  return emitPdf(layout.pages);
+}
 
+/** The PDF of laid-out pages: DejaVu Sans as a subset of the glyphs used, with its ToUnicode map. */
+export function emitPdf(pages: readonly Op[][]): Buffer {
+  const face = font();
+  const layout = { pages };
   const used = new Map<number, number>();
   for (const ops of layout.pages) for (const op of ops) if (op.kind === "text") for (const char of op.text) used.set(face.glyphOf(char.codePointAt(0)!), char.codePointAt(0)!);
   const glyphs = [...used.keys()].sort((a, b) => a - b);
@@ -273,10 +282,16 @@ endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n`;
   for (const ops of layout.pages) {
     const at = objects.length + 1;
     kids.push(at);
+    const glyphsOf = (text: string) => `<${[...text].map(char => hex(face.glyphOf(char.codePointAt(0)!))).join("")}>`;
     const content = ops.map(op => op.kind === "text"
-      ? `${n(op.gray)} g BT /F1 ${n(op.size)} Tf ${n(op.x)} ${n(op.y)} Td <${[...op.text].map(char => hex(face.glyphOf(char.codePointAt(0)!))).join("")}> Tj ET`
+      ? op.bold || op.spacing
+        // Semibold of form 2: the glyph filled and stroked with a thin line of its own grey; spacing set and reset.
+        ? `${n(op.gray)} g ${op.bold ? `${n(op.gray)} G ${n(op.size * 0.05)} w ` : ""}BT ${op.bold ? "2 Tr " : ""}${op.spacing ? `${n(op.spacing)} Tc ` : ""}`
+          + `/F1 ${n(op.size)} Tf ${n(op.x)} ${n(op.y)} Td ${glyphsOf(op.text)} Tj${op.bold ? " 0 Tr" : ""}${op.spacing ? " 0 Tc" : ""} ET`
+        : `${n(op.gray)} g BT /F1 ${n(op.size)} Tf ${n(op.x)} ${n(op.y)} Td ${glyphsOf(op.text)} Tj ET`
       : op.kind === "rule" ? `${n(op.gray)} G ${n(op.width)} w ${n(op.x1)} ${n(op.y1)} m ${n(op.x2)} ${n(op.y2)} l S`
-        : `${n(op.gray)} g ${n(op.x)} ${n(op.y)} ${n(op.w)} ${n(op.h)} re f`).join("\n");
+        : op.kind === "box" ? `${n(op.gray)} G ${n(op.width)} w ${n(op.x)} ${n(op.y)} ${n(op.w)} ${n(op.h)} re S`
+          : `${n(op.gray)} g ${n(op.x)} ${n(op.y)} ${n(op.w)} ${n(op.h)} re f`).join("\n");
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${page.width} ${page.height}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${at + 1} 0 R >>`,
       stream("/Filter /FlateDecode", deflateSync(Buffer.from(content, "latin1"), { level: 9 })));
   }

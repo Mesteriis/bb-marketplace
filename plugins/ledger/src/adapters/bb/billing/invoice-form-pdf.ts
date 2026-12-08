@@ -1,0 +1,257 @@
+// Form 2 of the printed invoice (core/invoices/print-form.ts) laid out on A4 in grey: the dark band, the head (the issuer,
+// the QR block when there is one, the title and the number), the plate with the total, the recipient and the dates on the
+// first page; the table of lines (its header again on every page it runs over, a row never split); the mentions and the
+// totals; the bank details in a frame, the note and the signature at the end; at each foot the issuer and the page.
+// Semibold is DejaVu Sans filled and stroked (layout-pdf.ts `bold`): one embedded face, as the earlier forms.
+import { formText, type InvoiceForm } from "../../../core/invoices/print-form.ts";
+import { emitPdf, margin, page, textWidth, wrap, type Op } from "./layout-pdf.ts";
+import { requirePrintable } from "./pdf.ts";
+
+const width = page.width - margin.left - margin.right;
+const left = margin.left;
+const right = page.width - margin.right;
+const ink = { text: 0.08, muted: 0.42, rule: 0.78, plate: 0.945, band: 0.12, frame: 0.82 };
+/** 1 mm in points. */
+export const mm = 72 / 25.4;
+/** The QR code's side: 32 mm (Orden HAC/1177/2024 art. 21: 30–40 mm), as the mockup. */
+export const qrSide = 32 * mm;
+const label = 7;
+const body = 9.5;
+
+type Text = { size?: number; gray?: number; bold?: boolean; spacing?: number };
+
+class Pages {
+  pages: Op[][] = [[]];
+  y = page.height - margin.top;
+  private repeat: (() => void) | null = null;
+  get ops() { return this.pages[this.pages.length - 1]; }
+  text(x: number, y: number, text: string, style: Text = {}) {
+    if (!text) return;
+    this.ops.push({ kind: "text", x, y, size: style.size ?? body, gray: style.gray ?? ink.text, text,
+      ...style.bold ? { bold: true } : {}, ...style.spacing ? { spacing: style.spacing } : {} });
+  }
+  width(text: string, style: Text = {}) {
+    return textWidth(text, style.size ?? body) + (style.spacing ?? 0) * [...text].length;
+  }
+  right(x: number, y: number, text: string, style: Text = {}) { this.text(x - this.width(text, style), y, text, style); }
+  rule(y: number, gray = ink.rule, lineWidth = 0.6, x1 = left, x2 = right) { this.ops.push({ kind: "rule", x1, y1: y, x2, y2: y, gray, width: lineWidth }); }
+  fill(x: number, y: number, w: number, h: number, gray: number) { this.ops.push({ kind: "fill", x, y, w, h, gray }); }
+  box(x: number, y: number, w: number, h: number) { this.ops.push({ kind: "box", x, y, w, h, gray: ink.frame, width: 0.7 }); }
+  need(height: number) {
+    if (this.y - height >= margin.bottom) return;
+    this.pages.push([]);
+    this.y = page.height - margin.top;
+    this.repeat?.();
+  }
+  repeating(draw: (() => void) | null) { this.repeat = draw; }
+}
+
+/** A small label in capitals with spacing, as the mockup's. */
+const caps = { size: label, gray: ink.muted, spacing: 0.7 };
+const upper = (text: string) => text.toLocaleUpperCase("es");
+
+/** The QR block at the top centre of the head: «QR tributario:», the code, «VERI*FACTU»; its height. */
+function qr(pages: Pages, form: InvoiceForm, top: number) {
+  if (!form.qr) return 0;
+  const centre = page.width / 2;
+  pages.text(centre - pages.width("QR tributario:") / 2, top - body, "QR tributario:");
+  // 3 mm between the captions and the code (at least 2 mm of empty field, §3 of the AEAT's QR document).
+  const codeTop = top - body - 0.25 * body - 3 * mm;
+  const count = form.qr.modules.length;
+  const module = qrSide / count;
+  const x0 = centre - qrSide / 2;
+  form.qr.modules.forEach((row, r) => row.forEach((dark, c) => {
+    if (dark) pages.fill(x0 + c * module, codeTop - (r + 1) * module, module, module, 0);
+  }));
+  const below = codeTop - qrSide - 3 * mm - body;
+  pages.text(centre - pages.width("VERI*FACTU", { bold: true }) / 2, below, "VERI*FACTU", { bold: true });
+  return top - below + 2;
+}
+
+function head(pages: Pages, form: InvoiceForm) {
+  // The dark band along the top edge.
+  pages.fill(0, page.height - 6, page.width, 6, ink.band);
+  const top = pages.y;
+  const qrHeight = qr(pages, form, top);
+  // The issuer on the left (narrower when the QR stands in the middle).
+  const column = form.qr ? page.width / 2 - qrSide / 2 - 6 * mm - left : width * 0.5;
+  let y = top - label;
+  pages.text(left, y, upper(form.issuer.title), caps);
+  for (const line of wrap(form.issuer.name, 13, column)) { y -= 17; pages.text(left, y, line, { size: 13, bold: true }); }
+  y -= 4;
+  for (const line of form.issuer.lines.flatMap(item => wrap(item, body, column))) { y -= 13; pages.text(left, y, line); }
+  // The title, the number and its label on the right.
+  let r = top - 10;
+  pages.right(right, r, upper(form.title), { size: 10, bold: true, spacing: 0.9 });
+  for (const line of wrap(form.number, 20, form.qr ? column : width * 0.45)) { r -= 24; pages.right(right, r, line, { size: 20, bold: true }); }
+  r -= 13;
+  pages.right(right, r, upper(form.numberLabel), caps);
+  pages.y = Math.min(y, r, top - qrHeight) - 16;
+}
+
+function plate(pages: Pages, form: InvoiceForm) {
+  const height = 54;
+  pages.need(height + 10);
+  const top = pages.y;
+  pages.fill(left, top - height, width, height, ink.plate);
+  pages.fill(left, top - height, 3, height, ink.band);
+  pages.text(left + 16, top - 16, upper(form.plate.label), caps);
+  pages.text(left + 16, top - 40, form.plate.total, { size: 18, bold: true });
+  const cells = form.plate.cells;
+  const start = left + width * 0.36;
+  const step = (right - 12 - start) / Math.max(cells.length, 1);
+  cells.forEach((cell, index) => {
+    const x = start + index * step;
+    pages.text(x, top - 20, upper(cell.label), caps);
+    const value = wrap(cell.value, 10, step - 8);
+    value.slice(0, 2).forEach((line, n) => pages.text(x, top - 37 - n * 12, line, { size: 10 }));
+  });
+  pages.y = top - height - 16;
+}
+
+function parties(pages: Pages, form: InvoiceForm) {
+  const top = pages.y;
+  const column = width * 0.46;
+  let y = top - label;
+  pages.text(left, y, upper(form.recipient.title), caps);
+  for (const line of wrap(form.recipient.name, 11.5, column)) { y -= 16; pages.text(left, y, line, { size: 11.5, bold: true }); }
+  y -= 3;
+  for (const line of form.recipient.lines.flatMap(item => wrap(item, body, column))) { y -= 13; pages.text(left, y, line); }
+  const x = left + width * 0.52;
+  let d = top - label;
+  pages.text(x, d, upper(form.datesTitle), caps);
+  d -= 6;
+  const labelWidth = (right - x) * 0.72;
+  for (const row of form.dates) {
+    const labels = wrap(row.label, body, labelWidth - 6);
+    const values = wrap(row.value, body, right - x - labelWidth);
+    const lines = Math.max(labels.length, values.length);
+    for (let i = 0; i < lines; i++) {
+      d -= 13;
+      if (labels[i]) pages.text(x, d, labels[i], { gray: ink.muted });
+      if (values[i]) pages.right(right, d, values[i]);
+    }
+    d -= 3;
+  }
+  pages.y = Math.min(y, d) - 14;
+}
+
+function table(pages: Pages, form: InvoiceForm) {
+  const columns = form.table.columns;
+  const xs: number[] = [];
+  let at = left;
+  for (const column of columns) { xs.push(at); at += column.width * width; }
+  const header = () => {
+    const titles = columns.map(column => wrap(upper(column.title), 6.8, column.width * width - 6));
+    const rows = Math.max(...titles.map(item => item.length));
+    pages.need(rows * 9 + 30);
+    const top = pages.y;
+    titles.forEach((lines, index) => {
+      const column = columns[index]!;
+      lines.forEach((line, n) => {
+        const y = top - 8 - (n + rows - lines.length) * 9;
+        if (column.align === "end") pages.right(xs[index]! + column.width * width, y, line, { size: 6.8, bold: true, spacing: 0.3 });
+        else pages.text(xs[index]!, y, line, { size: 6.8, bold: true, spacing: 0.3 });
+      });
+    });
+    pages.y = top - rows * 9 - 6;
+    pages.rule(pages.y, ink.band, 1.1);
+    pages.y -= 4;
+  };
+  header();
+  pages.repeating(header);
+  for (const row of form.table.rows) {
+    const cells = row.cells.map((cell, index) => columns[index]!.align === "start" ? wrap(cell, body, columns[index]!.width * width - 10) : [cell]);
+    const lines = Math.max(...cells.map(item => item.length));
+    pages.need(lines * 12.5 + 10);
+    const top = pages.y;
+    cells.forEach((rowLines, index) => rowLines.forEach((line, n) => {
+      const y = top - 12 - n * 12.5;
+      if (columns[index]!.align === "end") pages.right(xs[index]! + columns[index]!.width * width, y, line);
+      else pages.text(xs[index]!, y, line);
+    }));
+    pages.y = top - lines * 12.5 - 7;
+    pages.rule(pages.y, ink.rule, 0.4);
+  }
+  pages.repeating(null);
+  pages.y -= 10;
+}
+
+function totals(pages: Pages, form: InvoiceForm) {
+  const notes = form.table.notes.flatMap(note => wrap(note, 7.5, width * 0.46));
+  const rows = form.totals;
+  const height = Math.max(notes.length * 10, rows.length * 18 + 16);
+  pages.need(height + 6);
+  const top = pages.y;
+  notes.forEach((line, n) => pages.text(left, top - 9 - n * 10, line, { size: 7.5, gray: ink.muted }));
+  const x = left + width * 0.48;
+  let y = top;
+  for (const row of rows) {
+    if (row.strong) { y -= 8; pages.rule(y, ink.band, 0.6, x, right); y -= 18; } else y -= 16;
+    const style = row.strong ? { size: 12, bold: true } : {};
+    const labels = wrap(row.label, row.strong ? 12 : body, width * 0.36);
+    labels.forEach((line, n) => pages.text(x, y - n * 13, line, row.strong ? style : { gray: ink.muted }));
+    pages.right(right, y, row.value, style);
+    y -= (labels.length - 1) * 13;
+  }
+  pages.y = Math.min(top - notes.length * 10, y) - 16;
+}
+
+function bank(pages: Pages, form: InvoiceForm) {
+  if (!form.bank) return;
+  const height = 84;
+  pages.need(height + 12);
+  const top = pages.y;
+  pages.box(left, top - height, width, height);
+  pages.text(left + 14, top - 18, upper(form.bank.title), { ...caps, gray: ink.text, bold: true });
+  const columnsX = [left + 14, left + width * 0.5, left + width * 0.75];
+  form.bank.cells.forEach((cell, index) => {
+    const x = columnsX[index % 3]!;
+    const y = top - 34 - Math.floor(index / 3) * 28;
+    pages.text(x, y, upper(cell.label), caps);
+    pages.text(x, y - 14, cell.value, cell.large ? { size: 11, bold: true, spacing: 0.2 } : { size: 10 });
+  });
+  pages.y = top - height - 16;
+}
+
+function closing(pages: Pages, form: InvoiceForm) {
+  const noteWidth = width * 0.62;
+  const lines = form.note ? form.note.lines.flatMap(line => wrap(line, 8.5, noteWidth)) : [];
+  pages.need(Math.max(lines.length * 11 + 16, 70));
+  const top = pages.y;
+  if (form.note) {
+    pages.text(left, top - label, upper(form.note.title), caps);
+    lines.forEach((line, n) => pages.text(left, top - 22 - n * 11, line, { size: 8.5 }));
+  }
+  const x = left + width * 0.7;
+  pages.text(x, top - label, upper(form.signature.title), caps);
+  pages.rule(top - 48, ink.band, 0.6, x, right);
+  pages.text(x, top - 62, form.signature.name);
+  pages.y = Math.min(top - 22 - lines.length * 11, top - 70);
+}
+
+/** The pages' operations (exported for the checks of the QR's place and of the page breaks). */
+export function invoiceFormPages(form: InvoiceForm): Op[][] {
+  const pages = new Pages();
+  head(pages, form);
+  plate(pages, form);
+  parties(pages, form);
+  table(pages, form);
+  totals(pages, form);
+  bank(pages, form);
+  closing(pages, form);
+  const count = pages.pages.length;
+  pages.pages.forEach((ops, index) => {
+    const foot = form.footer.right.replace("{page}", String(index + 1)).replace("{pages}", String(count));
+    ops.push({ kind: "rule", x1: left, y1: margin.bottom - 18, x2: right, y2: margin.bottom - 18, gray: ink.rule, width: 0.4 });
+    ops.push({ kind: "text", x: left, y: margin.bottom - 30, size: 7.5, gray: ink.muted, text: form.footer.left });
+    ops.push({ kind: "text", x: right - textWidth(foot, 7.5), y: margin.bottom - 30, size: 7.5, gray: ink.muted, text: foot });
+  });
+  return pages.pages;
+}
+
+/** Form 2 as a PDF; a character the font has not is refused by name before anything is laid out. */
+export function invoiceFormPdf(form: InvoiceForm): Buffer {
+  requirePrintable(formText(form));
+  return emitPdf(invoiceFormPages(form));
+}
