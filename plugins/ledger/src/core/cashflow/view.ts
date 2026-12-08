@@ -47,6 +47,8 @@ export type CashflowInput = {
   advanceFacts?: ReadonlyMap<number, AdvanceFacts>;
   /** K2b: the record books' IRPF by cash (absent — the calculation's own selection). */
   books?: BooksIrpf;
+  /** K3b: the income each filed 130 quarter was filed with (discrepancy 9). */
+  filedIncome?: Parameters<typeof yearTaxTarget>[0]["filedIncome"];
 };
 
 export function cashflowView(input: CashflowInput): CashflowView {
@@ -57,7 +59,8 @@ export function cashflowView(input: CashflowInput): CashflowView {
     archiveDeclarations: input.archiveDeclarations, regime: input.regime, deductions: input.deductions, advanceRates: input.advanceRates,
     ...input.taxSettlement ? { settlement: input.taxSettlement } : {},
     ...input.incomeRecognition ? { incomeRecognition: input.incomeRecognition } : {},
-    ...input.advanceFacts ? { advanceFacts: input.advanceFacts } : {}, ...input.books ? { books: input.books } : {} });
+    ...input.advanceFacts ? { advanceFacts: input.advanceFacts } : {}, ...input.books ? { books: input.books } : {},
+    ...input.filedIncome ? { filedIncome: input.filedIncome } : {} });
   // Small slices 4 and 6: the client's unallocated money that came in within the target's year — beside the income it is in.
   const excess = excessIncomeNotes(input.clientExcess?.find(row => row.year === target.year)?.rows,
     target.year === Number(today.slice(0, 4)) ? todayLabel : yearEndLabel(target.year), input.incomeRecognition?.criteria.get(target.year) ?? null);

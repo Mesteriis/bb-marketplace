@@ -23,6 +23,8 @@ export type PeriodsDeps = {
   deductions(year: number): Promise<{ afterFiling?: readonly { quarter: number; id: string; title: string; differenceMinor: string }[] }>;
   annual(actor: Actor, year: number): Promise<{ notes: readonly string[] }>;
   pendingDocuments(): Promise<readonly { document: string; title: string; period: { year: number; quarter: number }; on: string }[]>;
+  /** K3b: a filed 130 quarter's income now against its snapshot (discrepancy 9). */
+  incomeAfterFiling?(year: number): Promise<readonly { quarter: number; differenceMinor: string }[]>;
   /** The start's move into the journal: `null` when done, otherwise why not. A read waits for it, never writes itself. */
   moved?(): Promise<string | null>;
 };
@@ -84,6 +86,13 @@ export function createPeriods(deps: PeriodsDeps) {
     for (const year of [...new Set(filed.filter(item => item.model === "130").map(item => item.year))]) {
       for (const item of (await deps.deductions(year)).afterFiling ?? []) changed.push({ kind: "after_filing", year, quarter: item.quarter, month: null, document: item.id,
         text: `После подачи 130 за ${romanQuarter[item.quarter - 1]} квартал ${year}: ${item.title} — ${euro(item.differenceMinor)}` });
+    }
+    for (const year of [...new Set(filed.filter(item => item.model === "130").map(item => item.year))]) {
+      for (const item of await deps.incomeAfterFiling?.(year) ?? []) {
+        const value = BigInt(item.differenceMinor);
+        changed.push({ kind: "after_filing", year, quarter: item.quarter, month: null, document: null,
+          text: `После подачи 130 за ${romanQuarter[item.quarter - 1]} квартал ${year}: доход ${value < 0n ? "−" : "+"}${euro((value < 0n ? -value : value).toString())}` });
+      }
     }
     // A closed year whose snapshot holds its view: what today's rules would give (reading it writes nothing).
     for (const year of withView) {

@@ -7,7 +7,7 @@ import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
 import { convertedSale, exchangeDifferences, fxIncomeNote, fxIncomeRuleOn, missingRateNotes } from "../../../core/irpf/fx-income.ts";
 import { retentionLineNote } from "../settlements/unaccounted.ts";
 import { dataVersion } from "../data-version.ts";
-import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
+import { yearTaxTarget, yearTotals, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { annualEstimate } from "../../../core/irpf/annual.ts";
 import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
@@ -169,6 +169,7 @@ export function createIrpf(deps: IrpfDeps) {
   }
 
   type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20>; incomeRecognition: IncomeRecognition;
+    filedIncome: NonNullable<Parameters<typeof yearTaxTarget>[0]["filedIncome"]>;
     advanceFacts: ReadonlyMap<number, AdvanceFacts>; books: BooksIrpf;
     /** The year's deductions as they are now, no filed 130 quarter frozen: what model 100 counts (small slice 7, item 3). */
     annualDeductions: TaxDeductions };
@@ -252,6 +253,19 @@ export function createIrpf(deps: IrpfDeps) {
       filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) });
   }
 
+  /** K3b: a quarter's income as the target counts it today — every row of the quarter's days, with its document. */
+  async function incomeOf(year: number, quarter: number) {
+    const cash = await input();
+    const yearEnd = `${year}-12-31`;
+    const today = cash.today < yearEnd ? cash.today : yearEnd;
+    const extras = await targetExtras({ ...cash, today });
+    const from = `${year}-${String(quarter * 3 - 2).padStart(2, "0")}-01`;
+    const through = `${year}-${String(quarter * 3).padStart(2, "0")}-31`;
+    return yearTotals({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
+      archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras }, year).income
+      .filter(row => row.date >= from && row.date <= through);
+  }
+
   async function countExtras(cash: CashflowInput): Promise<Extras> {
     const year = Number(cash.today.slice(0, 4));
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
@@ -267,6 +281,9 @@ export function createIrpf(deps: IrpfDeps) {
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews, filed),
       annualDeductions: taxDeductions(liveViews, assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
       advanceRates: rates, incomeRecognition: await recognitionOf(cash), books: await booksOf(cash.today),
+      // K3b: the filed 130 quarters' income as filed (a closed year counts from its own snapshot).
+      filedIncome: new Map(filedPeriods.all("130").filter(row => row.income && !frozenOf(row.year)).map(row => [`${row.year}:${row.quarter}`,
+        { rows: row.income!, reason: row.incomeReason ?? "declaration", at: row.incomeAt ?? row.at }] as const)),
       // Model 130 casillas 06 and 13 as the owner entered them.
       advanceFacts: new Map(store.years.all().map(row => [row.year, {
         ...row.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},
@@ -670,8 +687,35 @@ export function createIrpf(deps: IrpfDeps) {
       const at = new Date().toISOString();
       const views = new Map<number, DeductionsView>();
       for (const year of new Set(filed.map(row => row.year))) views.set(year, (await liveDeductionsOf(year)).view);
+      // K3b, discrepancy 9: the quarter's income fixed with its rows, as the target counts it now.
+      const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
+      for (const row of filed) incomes.set(`${row.year}:${row.quarter}`, await incomeOf(row.year, row.quarter!));
       return journalled("ledger", () => filed.filter(row => filedPeriods.add({ model: "130", year: row.year, quarter: row.quarter!, at, reason,
-        value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter) })).length, reason === "migration" ? "migration" : null);
+        value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter), income: incomes.get(`${row.year}:${row.quarter}`)!,
+        incomeReason: reason === "migration" ? "migration" : "declaration", incomeAt: at })).length, reason === "migration" ? "migration" : null);
+    },
+    /**
+     * K3b, the move: a 130 filed before this version has its deduction rows but no income — fixed once, as Ledger counts the
+     * income today (`migration`, said beside the target). How many were fixed.
+     */
+    /** K3b: each filed 130 quarter of a year whose income now differs from its snapshot — the difference (reading only). */
+    async incomeAfterFiling(year: number) {
+      const result: { quarter: number; differenceMinor: string }[] = [];
+      for (const row of filedPeriods.all("130").filter(item => item.year === year && item.income && !frozenOf(year))) {
+        const sum = (rows: readonly { minor: string }[]) => rows.reduce((total, item) => total + BigInt(item.minor), 0n);
+        const difference = sum(await incomeOf(year, row.quarter)) - sum(row.income!);
+        if (difference !== 0n) result.push({ quarter: row.quarter, differenceMinor: difference.toString() });
+      }
+      return result;
+    },
+    async fixFiledIncome() {
+      const missing = filedPeriods.all("130").filter(row => !row.income);
+      if (!missing.length) return 0;
+      const at = new Date().toISOString();
+      const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
+      for (const row of missing) incomes.set(`${row.year}:${row.quarter}`, await incomeOf(row.year, row.quarter));
+      return registryTransaction(db, () => missing.filter(row => filedPeriods.fixIncome(row.year, row.quarter, incomes.get(`${row.year}:${row.quarter}`)!,
+        "migration", at)).length);
     },
     /** Migration: every closed year without a record gets its inputs fixed (no estimate: it is counted from them). */
     fixClosedInputs() {

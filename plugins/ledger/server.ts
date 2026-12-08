@@ -366,7 +366,7 @@ export default function plugin(bb: BbPluginApi) {
   // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
   registerPeriods(owner.scoped("archive"), createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor,
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
-    pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved }), requireArchive);
+    pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved, incomeAfterFiling: year => irpf.incomeAfterFiling(year) }), requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
     previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),
@@ -396,6 +396,8 @@ export default function plugin(bb: BbPluginApi) {
   // Quarters and years filed before this version: fixed with what the data says at this start, before any new filing.
   const filedMigration = (async () => {
     await irpf.freezeFiled("migration");
+    // K3b: a 130 filed before the income snapshot gets it once, as Ledger counts the income at this start.
+    await irpf.fixFiledIncome();
     // 303 and 349: a quarter is filed by the filing the owner records (review 3 of the K1 audit); quarters fixed before
     // keep their record. A declaration in the archive without either gets its provisional list (review 4).
     await spainTax.provisionalFilings("migration");

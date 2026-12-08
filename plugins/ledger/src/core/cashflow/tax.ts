@@ -123,6 +123,8 @@ type TargetInput = {
   today: string; operations: readonly CashOperation[]; subscriptions: ReadonlyMap<string, SubscriptionFact>;
   archivePayments: readonly ArchivePayment[]; archiveDeclarations?: readonly ArchiveDeclaration[]; regime: TaxRegime;
   deductions?: TaxDeductions;
+  /** K3b, discrepancy 9: the income each filed 130 quarter was filed with (`year:quarter`), with why it was fixed then. */
+  filedIncome?: ReadonlyMap<string, { rows: readonly { id: string; date: string; minor: string; description: string }[]; reason: "declaration" | "migration"; at: string }>;
   /** The owner's advance rate of a year that depends on an earlier one's turnover (2027), waiting for PBA. */
   advanceRates?: ReadonlyMap<number, 19 | 20>;
   /** What paid the taxes: the one distribution over every obligation (`settleTaxObligations`); absent — over model 130 alone. */
@@ -425,8 +427,13 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   // Depreciation of the year to a day (the activity's days only): the model gives it; the old way has none.
   const depreciation = (date: string) => books ? (date >= from ? books.depreciationThrough(date) : 0n)
     : model && date >= from ? model.depreciationThrough(date).minor : 0n;
-  const netThrough = (date: string, costs: readonly { date: string; minor: string }[] = expenses) => total(income.filter(row => row.date <= date))
-    - total(costs.filter(row => row.date <= date)) - depreciation(date);
+  const netThrough = (date: string, costs: readonly { date: string; minor: string }[] = expenses, gains: readonly { date: string; minor: string }[] = income) =>
+    total(gains.filter(row => row.date <= date)) - total(costs.filter(row => row.date <= date)) - depreciation(date);
+  // K3b, discrepancy 9: a filed quarter's estimate counts the income its filing was fixed with, as its costs; the open
+  // quarter's cumulative 130 counts the income as it is now (art. 110.1.a RIRPF), as before.
+  const quarterKeyOf = (date: string) => `${date.slice(0, 4)}:${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1}`;
+  const snapshots = new Map([...input.filedIncome ?? []].filter(([key]) => key.startsWith(`${year}:`)));
+  const filedGains = snapshots.size ? [...income.filter(row => !snapshots.has(quarterKeyOf(row.date))), ...[...snapshots.values()].flatMap(row => row.rows)] : income;
 
   // A filed 130 outranks the estimate: the quarter's advance is what its payments carry (a negative or zero result has
   // none). Later quarters take the filed sums as the earlier advances.
@@ -488,7 +495,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     const result = forecastTax({
       rule: "irpf-direct", basis: scenario, territory: "common", date: on, method: regime.method, activity: regime.activity,
       ...ownerRate ? { ownerRatePercent: ownerRate } : {},
-      withholdingShareBps: 0, netBeforeAllowanceMinor: netThrough(on, frozenAt(period.through) ? expenses : yearCosts).toString(), withholdingYtdMinor: "0",
+      withholdingShareBps: 0, netBeforeAllowanceMinor: (frozenAt(period.through) ? netThrough(on, expenses, filedGains) : netThrough(on, yearCosts)).toString(), withholdingYtdMinor: "0",
       ...regime.method === "simplified" ? { excludeSimplifiedAllowance: false } : {},
       priorAdvanceBeforeReductionMinor: "0", previousNetIncomeMinor: previousAboveReduction,
     });
@@ -637,8 +644,15 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     for (const row of thawed) shifted.set(quarterOfDate(row.date), (shifted.get(quarterOfDate(row.date)) ?? 0n) + BigInt(row.minor));
     for (const row of frozenRows) shifted.set(quarterOfDate(row.date), (shifted.get(quarterOfDate(row.date)) ?? 0n) - BigInt(row.minor));
   }
-  const afterFiling = [...shifted].filter(([quarter, minor]) => minor !== 0n && quarter < currentQuarter).sort(([a], [b]) => a - b)
-    .map(([quarter, minor]) => ({ quarter, minor: minor.toString() }));
+  const afterFiling: { quarter: number; minor: string; kind?: "income" }[] = [...shifted].filter(([quarter, minor]) => minor !== 0n && quarter < currentQuarter)
+    .sort(([a], [b]) => a - b).map(([quarter, minor]) => ({ quarter, minor: minor.toString() }));
+  // K3b: the income of a filed quarter now against its snapshot, both ways — a line «доход» (the filed sum never changes).
+  for (const [key, snapshot] of [...snapshots].sort(([a], [b]) => a.localeCompare(b))) {
+    const quarter = Number(key.split(":")[1]);
+    const difference = total(income.filter(row => quarterKeyOf(row.date) === key)) - total(snapshot.rows);
+    if (difference !== 0n) afterFiling.push({ quarter, minor: difference.toString(), kind: "income" });
+    if (snapshot.reason === "migration") notes.push(`Доход 130 за ${romanQuarter[quarter - 1]} квартал зафиксирован при обновлении Ledger ${snapshot.at.slice(0, 10).split("-").reverse().join(".")} по данным на ту дату, а не на дату подачи — сверьте с поданной формой.`);
+  }
   // What the books' reconciliation reads (small slice 8, review 1): the calculation's own sum, every row it counts — its
   // explanation «поданная 130…» is counted from the same rows; the screen shows a moved document once (`shown`).
   return { held, mismatches, income, expensesMinor: total(expenses).toString(), target: {

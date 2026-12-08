@@ -31,6 +31,15 @@ export const filedPeriod = z.strictObject({
    * a recorded list does; the owner's record replaces it once (`confirm`), and nothing else ever changes it.
    */
   provisional: z.literal(true).optional(),
+  /**
+   * 130 (K3b, discrepancy 9): the quarter's income as the target counted it when the filing was fixed — the books' lines
+   * `income:`/`advance:` by cash, `sale:` by devengo — with the sum and the document; `migration` — fixed at the update for a
+   * filing made before (as Ledger counted it that day). Written once.
+   */
+  income: z.array(z.strictObject({ id: z.string().min(1).max(500), date: z.iso.date(), minor: z.string().regex(/^-?\d{1,30}$/u),
+    description: z.string().max(500) })).max(20_000).optional(),
+  incomeReason: z.enum(["declaration", "migration"]).optional(),
+  incomeAt: z.iso.datetime().optional(),
 });
 export type FiledPeriod = z.output<typeof filedPeriod>;
 const keyOf = (model: string, year: number, quarter: number) => `${model}:${year}:${quarter}`;
@@ -108,6 +117,14 @@ export function openFiledPeriods(db: ImportDatabase) {
       const row = filedAmendment.parse({ ...was, filedOn: value.filedOn, resultMinor: value.resultMinor, corrected: at });
       db.prepare(`UPDATE ${filedPeriodsTable} SET body=? WHERE id=?`).run(JSON.stringify(row), amendmentKey(row));
       return { before: was, after: row };
+    },
+    /** K3b: a filed 130 without its income snapshot (one filed before) gets it once; `false` — it has one, nothing written. */
+    fixIncome(year: number, quarter: number, income: NonNullable<FiledPeriod["income"]>, reason: "declaration" | "migration", at: string) {
+      const was = this.get("130", year, quarter);
+      if (!was || was.income) return false;
+      db.prepare(`UPDATE ${filedPeriodsTable} SET body=? WHERE id=?`).run(JSON.stringify(filedPeriod.parse({ ...was, income, incomeReason: reason, incomeAt: at })),
+        keyOf("130", year, quarter));
+      return true;
     },
     /** Written once: a period filed keeps its first record. */
     add(value: FiledPeriod) {
