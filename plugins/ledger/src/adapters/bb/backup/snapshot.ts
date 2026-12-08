@@ -39,6 +39,7 @@ import { saleRateTables, verifySaleRateRows } from "../spain-tax/sale-rates.ts";
 import { cbrEurTables, verifyCbrEurRows } from "../russia-tax/cbr-store.ts";
 import { ecbRateTables, ecbRunTables, verifyEcbRateRows, verifyEcbRunRows } from "../spain-tax/ecb-rates.ts";
 import { cbrHistoryTables, verifyCbrHistoryRows } from "../russia-tax/cbr-history.ts";
+import { followJournal, periodJournalTables, verifyPeriodJournalRows } from "../periods/journal.ts";
 import { storedMoves, postSettlements } from "../settlements/register.ts";
 import { randomUUID } from "node:crypto";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
@@ -117,7 +118,10 @@ const beforeEcbRuns = [...beforeEcbRates, ...ecbRateTables] as const;
 // without them, and the next run takes the history on from the quotes it brings.
 const beforeCbrHistory = [...beforeEcbRuns, ...ecbRunTables] as const;
 // The Bank of Russia's history (the days of setting and its runs) came after the ECB's runs, in the same slice.
-const tables = [...beforeCbrHistory, ...cbrHistoryTables] as const;
+const beforePeriodJournal = [...beforeCbrHistory, ...cbrHistoryTables] as const;
+// The period journal (K3b) came after the rates history; a copy made before restores without it, and the move after the
+// restore writes it from the copy's freezes once.
+const tables = [...beforePeriodJournal, ...periodJournalTables] as const;
 
 /**
  * The snapshot's tables as groups in the order they shipped: each prefix of the groups is the layout of an earlier release,
@@ -129,10 +133,10 @@ export const snapshotGroups: readonly (readonly string[])[] = [previousTables, [
   [...cashTables, ...budgetTables, ...exchangeTables], [...goalTables, ...familyTables], radarWatchTables, radarOpportunityTables,
   [...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables], taxLinksTables,
   [...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables], contractReviewTables, booksTables, contractActionTables,
-  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables];
+  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables, periodJournalTables];
 export const snapshotTables: readonly string[] = tables;
 /** Every layout a copy may come in: this release's and each earlier one's (the longest first). */
-const acceptedLayouts = [tables, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
+const acceptedLayouts = [tables, beforePeriodJournal, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
   beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney,
   beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables] as const;
 export const snapshotAcceptedLayouts: readonly (readonly string[])[] = acceptedLayouts;
@@ -274,6 +278,7 @@ function verify(db: ImportDatabase) {
   verifyEcbRateRows(db);
   verifyEcbRunRows(db);
   verifyCbrHistoryRows(db);
+  verifyPeriodJournalRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -375,6 +380,9 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
   openAccountStore(db).sync();
   const personal = openPersonalStore(db);
   registryTransaction(db, () => keepFirstLabels(personal));
+  // K3b: the restored freezes enter the period journal once — the move, as at a start (a copy carrying its journal adds
+  // nothing).
+  registryTransaction(db, () => followJournal(db, { actor: "ledger", at: new Date().toISOString(), reason: "migration" }));
 }
 
 export function initializeBackupProfile(source: ImportDatabase, target: ImportDatabase) {
@@ -411,7 +419,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           booksTables.some(table => table === row.tbl_name) || contractActionTables.some(table => table === row.tbl_name) ||
           saleRateTables.some(table => table === row.tbl_name) || cbrEurTables.some(table => table === row.tbl_name) ||
           ecbRateTables.some(table => table === row.tbl_name) || ecbRunTables.some(table => table === row.tbl_name) ||
-          cbrHistoryTables.some(table => table === row.tbl_name) ||
+          cbrHistoryTables.some(table => table === row.tbl_name) || periodJournalTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

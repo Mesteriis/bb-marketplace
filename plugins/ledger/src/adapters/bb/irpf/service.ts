@@ -7,7 +7,7 @@ import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
 import { convertedSale, exchangeDifferences, fxIncomeNote, fxIncomeRuleOn, missingRateNotes } from "../../../core/irpf/fx-income.ts";
 import { retentionLineNote } from "../settlements/unaccounted.ts";
 import { dataVersion } from "../data-version.ts";
-import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
+import { yearTaxTarget, yearTotals, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
 import type { CashflowInput } from "../../../core/cashflow/view.ts";
 import { annualEstimate } from "../../../core/irpf/annual.ts";
 import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
@@ -25,6 +25,7 @@ import { invoiceId } from "../../../core/spain-tax/invoices.ts";
 import { archiveDeclarations, cashflowInput, taxRegime, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { CompensationMark } from "../../../core/expenses/compensation.ts";
 import type { ImportDatabase } from "../import.ts";
+import { journalWrite } from "../periods/journal.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
@@ -84,6 +85,10 @@ export function createIrpf(deps: IrpfDeps) {
 
   /** The assets as reads count them: those of closed periods by their frozen decision (in memory — reads write nothing). */
   const assetsForReading = () => freezeClosed(store.assets.all(), rules(), closed(), deps.today());
+
+  /** A writer's transaction that also enters its freezes in the period journal (K3b): the same transaction, the actor, now. */
+  const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(db,
+    () => journalWrite(db, { actor, at: new Date().toISOString(), reason }, run));
 
   /** Writes the frozen decision into the assets of the closed periods; inside the caller's transaction. */
   function freezeNow(actor: string): string[] {
@@ -161,6 +166,7 @@ export function createIrpf(deps: IrpfDeps) {
   }
 
   type Extras = { deductions: TaxDeductions; advanceRates: ReadonlyMap<number, 19 | 20>; incomeRecognition: IncomeRecognition;
+    filedIncome: NonNullable<Parameters<typeof yearTaxTarget>[0]["filedIncome"]>;
     advanceFacts: ReadonlyMap<number, AdvanceFacts>; books: BooksIrpf;
     /** The year's deductions as they are now, no filed 130 quarter frozen: what model 100 counts (small slice 7, item 3). */
     annualDeductions: TaxDeductions };
@@ -244,6 +250,19 @@ export function createIrpf(deps: IrpfDeps) {
       filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) });
   }
 
+  /** K3b: a quarter's income as the target counts it today — every row of the quarter's days, with its document. */
+  async function incomeOf(year: number, quarter: number) {
+    const cash = await input();
+    const yearEnd = `${year}-12-31`;
+    const today = cash.today < yearEnd ? cash.today : yearEnd;
+    const extras = await targetExtras({ ...cash, today });
+    const from = `${year}-${String(quarter * 3 - 2).padStart(2, "0")}-01`;
+    const through = `${year}-${String(quarter * 3).padStart(2, "0")}-31`;
+    return yearTotals({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
+      archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras }, year).income
+      .filter(row => row.date >= from && row.date <= through);
+  }
+
   async function countExtras(cash: CashflowInput): Promise<Extras> {
     const year = Number(cash.today.slice(0, 4));
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
@@ -259,6 +278,9 @@ export function createIrpf(deps: IrpfDeps) {
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews, filed),
       annualDeductions: taxDeductions(liveViews, assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
       advanceRates: rates, incomeRecognition: await recognitionOf(cash), books: await booksOf(cash.today),
+      // K3b: the filed 130 quarters' income as filed (a closed year counts from its own snapshot).
+      filedIncome: new Map(filedPeriods.all("130").filter(row => row.income && !frozenOf(row.year)).map(row => [`${row.year}:${row.quarter}`,
+        { rows: row.income!, reason: row.incomeReason ?? "declaration", at: row.incomeAt ?? row.at }] as const)),
       // Model 130 casillas 06 and 13 as the owner entered them.
       advanceFacts: new Map(store.years.all().map(row => [row.year, {
         ...row.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},
@@ -400,10 +422,11 @@ export function createIrpf(deps: IrpfDeps) {
     const settings = fixed?.inputs.settings ?? settingsFor(store.years.all(), year);
     const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
     const foreignWork = await deps.foreignWork?.(actor, year) ?? null;
+    const declared130 = new Set(archiveDeclarations(db).flatMap(row => row.model === "130" && row.year === year && row.quarter ? [row.quarter] : []));
     const estimate = (earlierRules: boolean) => annualEstimate({ year, residence, settings, activityStart: cash.regime.startsOn, earlierRules,
       method: cash.regime.method, incomeMinor: own ? whole.incomeMinor : "0", expensesMinor: own ? whole.expensesMinor : "0",
       quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state,
-        unpaidMinor: row.unpaidMinor })) : [],
+        unpaidMinor: row.unpaidMinor, declared: declared130.has(row.quarter) })) : [],
       issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork,
       ...deps.family ? { filing: { family: fixed ? fixed.inputs.family : deps.family.familyStatus(), selected: settings.filing ?? null } } : {} });
     // Closed with an earlier version: its own rules; what today's would give is said, never applied.
@@ -462,7 +485,7 @@ export function createIrpf(deps: IrpfDeps) {
       const stored = store.assets.all().find(row => row.id === built.id);
       // The expense an asset comes from leaves the deductions of its own day: that day must be open too.
       const expenseDays = await expenseDates([built.source, stored?.source]);
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         freezeNow(actor.id);
         const previous = store.assets.all().find(row => row.id === built.id);
         refuseClosed(built.inServiceOn);
@@ -478,7 +501,7 @@ export function createIrpf(deps: IrpfDeps) {
     async removeAsset(actor: Actor, id: string) {
       // Removed, the asset gives its expense back to the expense's own day.
       const expenseDays = await expenseDates([store.assets.all().find(row => row.id === id)?.source]);
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         freezeNow(actor.id);
         const previous = store.assets.all().find(row => row.id === id);
         if (previous) refuseClosed(previous.inServiceOn);
@@ -535,7 +558,7 @@ export function createIrpf(deps: IrpfDeps) {
     async reopenYear(actor: Actor, year: number, confirmation: string) {
       const preview = await this.previewReopen(actor, year);
       if (preview.token !== confirmation) throw new IrpfError("conflict", "Предпросмотр открытия года устарел: посмотрите его снова.");
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         refuseReopen(year);
         const { stored: _, ...own } = settingsFor(store.years.all(), year);
         store.years.save({ ...own, closed: false });
@@ -576,7 +599,7 @@ export function createIrpf(deps: IrpfDeps) {
      * transaction (the radar links the version to its finding there). */
     saveRule(actor: Actor, value: LowValueRuleInput, within?: (result: { rule: LowValueRule; changed: boolean }) => void) {
       const input = ownerRule(value);
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         freezeNow(actor.id);
         const check = checkRule(input, closed(), floor());
         if (!check.ok) throw new IrpfError("invalid", check.reason!);
@@ -618,7 +641,7 @@ export function createIrpf(deps: IrpfDeps) {
     },
     /** Ends owner versions on `until` (the only change a stored version takes); `within` runs in the same transaction. */
     endRules(actor: Actor, ids: readonly string[], until: string, within?: () => void) {
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         freezeNow(actor.id);
         const owned = store.rules.all();
         const through = closed();
@@ -662,8 +685,36 @@ export function createIrpf(deps: IrpfDeps) {
       const at = new Date().toISOString();
       const views = new Map<number, DeductionsView>();
       for (const year of new Set(filed.map(row => row.year))) views.set(year, (await liveDeductionsOf(year)).view);
-      return registryTransaction(db, () => filed.filter(row => filedPeriods.add({ model: "130", year: row.year, quarter: row.quarter!, at, reason,
-        value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter) })).length);
+      // K3b, discrepancy 9: the quarter's income fixed with its rows, as the target counts it now.
+      const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
+      for (const row of filed) incomes.set(`${row.year}:${row.quarter}`, await incomeOf(row.year, row.quarter!));
+      return journalled("ledger", () => filed.filter(row => filedPeriods.add({ model: "130", year: row.year, quarter: row.quarter!, at, reason,
+        value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter), income: incomes.get(`${row.year}:${row.quarter}`)!,
+        incomeReason: reason === "migration" ? "migration" : "declaration", incomeAt: at })).length, reason === "migration" ? "migration" : null);
+    },
+    /**
+     * K3b, the move: a 130 filed before this version has its deduction rows but no income — fixed once, as Ledger counts the
+     * income today (`migration`, said beside the target). How many were fixed.
+     */
+    /** K3b: each filed 130 quarter of a year whose income now differs from its snapshot — the difference (reading only). */
+    async incomeAfterFiling(year: number) {
+      const result: { quarter: number; differenceMinor: string }[] = [];
+      for (const row of filedPeriods.all("130").filter(item => item.year === year && item.income && !frozenOf(year))) {
+        const sum = (rows: readonly { minor: string }[]) => rows.reduce((total, item) => total + BigInt(item.minor), 0n);
+        const difference = sum(await incomeOf(year, row.quarter)) - sum(row.income!);
+        if (difference !== 0n) result.push({ quarter: row.quarter, differenceMinor: difference.toString() });
+      }
+      return result;
+    },
+    async fixFiledIncome() {
+      // Review 1, item 8: a closed year keeps its filings as they were — the move, like the reading, leaves them alone.
+      const missing = filedPeriods.all("130").filter(row => !row.income && !frozenOf(row.year));
+      if (!missing.length) return 0;
+      const at = new Date().toISOString();
+      const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
+      for (const row of missing) incomes.set(`${row.year}:${row.quarter}`, await incomeOf(row.year, row.quarter));
+      return registryTransaction(db, () => missing.filter(row => filedPeriods.fixIncome(row.year, row.quarter, incomes.get(`${row.year}:${row.quarter}`)!,
+        "migration", at)).length);
     },
     /** Migration: every closed year without a record gets its inputs fixed (no estimate: it is counted from them). */
     fixClosedInputs() {
@@ -716,7 +767,7 @@ export function createIrpf(deps: IrpfDeps) {
       // The filing has its own call: settings saved without it keep the stored one.
       const stored = store.years.all().find(row => row.year === value.year);
       const settings = irpfYearSettings.parse(value.filing === undefined && stored?.filing ? { ...value, filing: stored.filing } : value);
-      const result = registryTransaction(db, () => {
+      const result = journalled(actor.id, () => {
         // A closed year takes no change of its decisions (the same ones again are no change); «открыть год заново» opens it.
         if (locked(settings.year)) {
           const { stored: _, ...own } = settingsFor(store.years.all(), settings.year);

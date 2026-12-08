@@ -123,6 +123,8 @@ test("бюджет: регионы, обязательные, предложен
   // Review 3: «Перенести все в кошелёк» shows the spending by month before and after; a withdrawal stays spent until a count.
   await spain.getByRole("button", { name: "Перенести все в кошелёк" }).click();
   dialog = page.locator("dialog[open]");
+  // Review of 917a694a: a dialog with a field opens on its first field, as on 5d1ee926 — not on «Отмена».
+  assert.equal(await dialog.getByLabel("С даты", { exact: true }).evaluate(element => element === document.activeElement), true);
   await dialog.getByRole("button", { name: "Посчитать" }).click();
   const byMonth = dialog.getByRole("definition").filter({ hasText: "→" });
   await byMonth.first().waitFor();
