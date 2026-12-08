@@ -67,3 +67,19 @@ test("старт на профиле, где счета уже заведены:
   const third = await again.harness.lifecycle.reload(next => plugin(next));
   assert.deepEqual(accounts(third.bb.storage.database() as unknown as Db), employmentAccount);
 });
+
+test("замена ключа расчёта: нетронутый счёт прежнего ключа — в архив с днём замены; счёт, который владелец правил, остаётся открытым", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-08T10:00:00Z") });
+  const { db, call } = await profile(t);
+  await rouble(call);
+  const archived = () => db.prepare("SELECT id, json_extract(body, '$.archived') AS archived, json_extract(body, '$.closedOn') AS closedOn FROM ledger_owner_accounts ORDER BY id").all()
+    .map(row => ({ ...row as object }));
+  // Was: «employment-account» stayed open (made at the first write, never archived by the second).
+  await call("registry.setSettlement", { clientId: "client", contractId: "employment", contour: "employment", currency: "RUB", accountId: "second-account" });
+  assert.deepEqual(archived(), [{ id: "employment-account", archived: 1, closedOn: "2026-12-08" }, { id: "second-account", archived: null, closedOn: null }]);
+  await call("accounts.update", { id: "second-account", bank: "Учебный банк", country: "RU", purpose: "employment", businessId: "business",
+    kind: "current", currencies: ["RUB"] });
+  await call("registry.setSettlement", { clientId: "client", contractId: "employment", contour: "employment", currency: "RUB", accountId: "third-account" });
+  assert.deepEqual(archived().map(row => [(row as { id: string }).id, (row as { archived: unknown }).archived]),
+    [["employment-account", 1], ["second-account", null], ["third-account", null]]);
+});

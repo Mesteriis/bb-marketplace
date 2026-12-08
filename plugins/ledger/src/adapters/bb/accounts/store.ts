@@ -141,13 +141,25 @@ export function openAccountStore(db: ImportDatabase) {
    * The registry's settlements, statements and businesses' IBANs become accounts. Run where the cause is — a write of the
    * registry, a statement's import, a restored copy, the plugin's start (small slice 12) — never in a read.
    */
-  function sync() {
-    problems = follow();
+  function sync(options: { replaced?: boolean } = {}) {
+    problems = follow(options.replaced === true);
     return problems;
   }
 
-  function follow() {
+  /**
+   * After a registry write: an account made from a settlement key the write has just replaced, untouched by the owner (no
+   * requisites, operations or journal entry), goes to the archive as it would have been made after the change. The start
+   * leaves accounts as they are.
+   */
+  function retired(found: Map<string, Candidate>) {
+    return db.prepare(`SELECT * FROM ${ownerAccountsTable} a WHERE a.origin='migrated' AND a.requisites IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ${ownerAccountJournalTable} j WHERE j.account=a.id)`).all().map(decode)
+      .filter(({ account }) => !account.archived && found.has(account.id) && !found.get(account.id)!.current);
+  }
+
+  function follow(replaced: boolean) {
     const found = candidates();
+    const retire = replaced ? retired(found) : [];
     const missing = [...found].filter(([id]) => !find(id));
     // An archived account used again (bound or with operations) opens again.
     const revived = [...found].filter(([id, candidate]) => candidate.current && find(id)?.account.archived);
@@ -155,8 +167,9 @@ export function openAccountStore(db: ImportDatabase) {
       AND json_type(body, '$.iban')='text' AND NOT EXISTS (SELECT 1 FROM ${ownerAccountsTable} a
         WHERE replace(upper(json_extract(a.requisites, '$.requisites.iban')), ' ', '')=replace(upper(json_extract(b.body, '$.iban')), ' ', ''))
       LIMIT 1`).get() : undefined;
-    if (!missing.length && !revived.length && !ibans) return [];
+    if (!missing.length && !revived.length && !ibans && !retire.length) return [];
     return registryTransaction(db, () => {
+      for (const { account } of retire) write(ownerAccount.parse({ ...account, archived: true, closedOn: replacedOn(account.id) }), "migrated");
       for (const [id] of revived) {
         const stored = find(id);
         if (!stored) continue;
