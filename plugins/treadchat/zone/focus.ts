@@ -7,17 +7,20 @@
  * shows instead of opening another tab per item.
  */
 import { useSyncExternalStore } from "react";
+import { setBounded } from "../ui/bounded";
 
 export interface Focus {
   viewId: number;
   itemId: string | null;
 }
 
+/** Threads whose focus is remembered; the least recently set go first. */
+const FOCUS_LIMIT = 50;
 const focusByThread = new Map<string, Focus>();
 const listeners = new Set<() => void>();
 
 export function setFocus(threadId: string, focus: Focus): void {
-  focusByThread.set(threadId, focus);
+  setBounded(focusByThread, threadId, focus, FOCUS_LIMIT);
   for (const listener of listeners) listener();
 }
 

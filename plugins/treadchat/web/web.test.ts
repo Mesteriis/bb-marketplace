@@ -5,6 +5,11 @@ import { findWikiPhoto, pickImage } from "./commons";
 import { pickLocation } from "./geocode";
 import { declaresImage, sniffImage } from "./image";
 
+import { pinSqliteStatements } from "../zone/sqlite-gc-guard";
+
+// Many throwaway databases: keep their Statements reachable (Node 24 aborts when the GC finalizes one).
+pinSqliteStatements();
+
 const bytes = (...values: number[]) => Uint8Array.from(values);
 const text = (value: string) => new TextEncoder().encode(value);
 

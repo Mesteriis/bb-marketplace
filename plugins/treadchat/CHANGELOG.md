@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The banner and the side panel share one copy of a thread's views, read once. The server's events now carry the view they announce (as that thread lists it, or `null` when it is gone), so the zone no longer lists the views again after its own change; typing in a question's field no longer causes any `zone_list` call. `zone_list` leaves out views the agent hid, unless an answer for one sits in the draft.
 - Review card: a turn's events are found by the turn's start and read forward from there, instead of paging back from the newest event; a turn older than about 600 events shows its files rather than "Nothing changed in this turn".
 - Replies answered or not: a thread's conversation outline is tabulated once per change, so each block's check is a lookup instead of a walk of the whole outline.
+- Browser storage and memory stay bounded: the answer sheet is written to localStorage at most once per 300 ms while you type (and at once when the page is hidden); the keys of the last 200 threads' sheets, 2000 blocks' sent answers and 200 threads' auto-open marks are kept, the least recently used are removed; the sheets and panel focus held in memory, and the page's search, photo, wiki and place caches, are capped.
 
 ## [0.6.0] - 2026-12-07
 

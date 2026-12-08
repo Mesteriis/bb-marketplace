@@ -7,7 +7,11 @@
  * once it has opened, closing it keeps it closed until the view is published
  * again. Kept in localStorage so a reload does not count as a new visit.
  */
+import { trackKey } from "../ui/storageLru";
+
 const PREFIX = "makosh-treadchat:auto-opened:";
+/** Threads whose mark is kept. */
+const MARKS_LIMIT = 200;
 
 export function publishStamp(viewId: number, publishedAt: string): string {
   return `${viewId}@${publishedAt}`;
@@ -27,4 +31,5 @@ export function alreadyAutoOpened(threadId: string, stamp: string): boolean {
 
 export function markAutoOpened(threadId: string, stamp: string): void {
   storage()?.setItem(PREFIX + threadId, stamp);
+  trackKey("auto-opened", PREFIX + threadId, MARKS_LIMIT, (key) => key.startsWith(PREFIX));
 }

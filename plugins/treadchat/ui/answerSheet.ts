@@ -6,6 +6,7 @@
 // is a module-level store per thread that each block subscribes to. The
 // pure rules (order, writing the block, following it through the user's
 // edits) are in core/answers.ts.
+import { trackKey } from "./storageLru";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PluginComposerApi } from "@get-bb/plugin-sdk/app";
 import { answersText, trackBlock, writeBlock, type StagedEntry, type WrittenBlock } from "../core/answers";
@@ -172,6 +173,9 @@ export class AnswerSheet {
   private lastDraft: unknown = null;
   /** The draft text a write replaced, until the write shows: a draft still reading so is stale, not an edit. */
   private pendingBefore: string | null = null;
+  /** A deferred write is waiting. */
+  private dirty = false;
+  private timer: number | undefined;
 
   /**
    * `storageKey` null keeps the sheet in memory only (the gallery). The
@@ -320,7 +324,8 @@ export class AnswerSheet {
     if (tracked.kind === "present") {
       this.written = { text: this.written.text, from: tracked.from, to: tracked.to };
       this.base = draft.text;
-      this.persist();
+      // Every keystroke of the owner's own text moves the block: written out in bursts, not each time.
+      this.persist(true);
       return;
     }
     this.written = null;
@@ -445,7 +450,10 @@ export class AnswerSheet {
     const kept = (previous ?? []).filter((item) => !answers.some((answer) => answer.question !== null && answer.question === item.question));
     const next = [...kept, ...answers];
     this.sent.set(block, next);
-    if (this.storageKey !== null) writeItem(`${block}:answers`, next);
+    if (this.storageKey !== null) {
+      writeItem(`${block}:answers`, next);
+      trackKey("answers", `${block}:answers`, ANSWERS_KEPT, (key) => key.endsWith(":answers"));
+    }
   }
 
   /** Writes the answers block, persists, and tells the blocks; `blocks` null: every block changed. */
@@ -495,23 +503,83 @@ export class AnswerSheet {
     }
   }
 
-  private persist(): void {
+  /** Writes the sheet to storage: at once, or (`deferred`) within `PERSIST_MS`, with every change in between in the one write. */
+  private persist(deferred = false): void {
+    if (this.storageKey === null) return;
+    if (!deferred) return this.flush();
+    flushOnLeaving();
+    this.dirty = true;
+    DIRTY.add(this);
+    this.timer ??= window.setTimeout(() => this.flush(), PERSIST_MS);
+  }
+
+  /** Writes what a deferred write still holds. */
+  flush(): void {
+    window.clearTimeout(this.timer);
+    this.timer = undefined;
+    this.dirty = false;
+    DIRTY.delete(this);
     if (this.storageKey === null) return;
     const saved: Saved = { entries: this.entries, written: this.written, base: this.base, sending: this.sending };
     writeItem(this.storageKey, saved);
+    trackKey("sheets", this.storageKey, SHEETS_KEPT, (key) => key.startsWith(SHEET_PREFIX));
+  }
+
+  /** Nobody is looking at the sheet: no block, no composer, no listener. It can leave memory; storage keeps it. */
+  idle(): boolean {
+    return this.listeners.size === 0 && this.settledListeners.size === 0 && this.attached.length === 0;
   }
 }
 
+/** A burst of the owner's typing writes the sheet once per this long. */
+const PERSIST_MS = 300;
+/** Blocks whose sent answers stay in localStorage. */
+const ANSWERS_KEPT = 2000;
+/** Threads whose sheet stays in localStorage, and in memory. */
+const SHEETS_KEPT = 200;
+const SHEETS_IN_MEMORY = 64;
+const SHEET_PREFIX = "bb.genui.sheet:";
+const DIRTY = new Set<AnswerSheet>();
+let listening = false;
+
+/** A page that is going away writes every sheet that is still waiting for its pause. */
+function flushDirty(): void {
+  for (const sheet of [...DIRTY]) sheet.flush();
+}
+
+function flushOnLeaving(): void {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  window.addEventListener("pagehide", flushDirty);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushDirty();
+  });
+}
+
+/** Least recently used last; a sheet someone is looking at is never dropped. */
 const SHEETS = new Map<string, AnswerSheet>();
 
 /** The sheet of thread `threadId`, kept in localStorage. */
 export function sheetFor(threadId: string): AnswerSheet {
   let sheet = SHEETS.get(threadId);
   if (sheet === undefined) {
-    sheet = new AnswerSheet(`bb.genui.sheet:${threadId}`);
-    SHEETS.set(threadId, sheet);
+    sheet = new AnswerSheet(`${SHEET_PREFIX}${threadId}`);
+    for (const [id, other] of SHEETS) {
+      if (SHEETS.size < SHEETS_IN_MEMORY) break;
+      if (!other.idle()) continue;
+      other.flush();
+      SHEETS.delete(id);
+    }
+  } else {
+    SHEETS.delete(threadId);
   }
+  SHEETS.set(threadId, sheet);
   return sheet;
+}
+
+/** How many threads' sheets are held in memory. */
+export function liveSheets(): number {
+  return SHEETS.size;
 }
 
 /** The gallery's sheet: nothing persists and no composer takes it; each example shows what it would stage. */

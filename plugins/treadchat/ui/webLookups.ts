@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRpc, type PluginRpcClient } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
 import type { FoundImage, WikiPhoto } from "../web/commons";
+import { setBounded } from "./bounded";
 
 export type { FoundImage, WikiPhoto } from "../web/commons";
 
@@ -19,12 +20,19 @@ function failure(cause: unknown): Failure {
   return { ok: false, error: cause instanceof Error ? cause.message : String(cause) };
 }
 
-/** Remembers successes for the page's lifetime; failures are dropped so a later render retries. */
+/** Entries each lookup cache keeps; the oldest go first. */
+const CACHE_LIMIT = 500;
+
+/** Remembers successes while they are among the last `CACHE_LIMIT`; failures are dropped so a later render retries. */
 function remember<T extends { readonly ok: boolean }>(cache: Map<string, Promise<T | Failure>>, key: string, fetch: () => Promise<T>) {
   const known = cache.get(key);
-  if (known !== undefined) return known;
+  if (known !== undefined) {
+    // In use again: it is the newest.
+    setBounded(cache, key, known, CACHE_LIMIT);
+    return known;
+  }
   const pending = fetch().catch(failure);
-  cache.set(key, pending);
+  setBounded(cache, key, pending, CACHE_LIMIT);
   void pending.then((result) => {
     if (!result.ok) cache.delete(key);
   });
@@ -48,7 +56,7 @@ export function useImageSearch(query: string): SearchResult | null {
     if (key === "") return;
     let live = true;
     void remember(searches, key, () => rpc.call("web_search", { query: key })).then((answer) => {
-      if (answer.ok) found.set(key, answer.image);
+      if (answer.ok) setBounded(found, key, answer.image, CACHE_LIMIT);
       if (live) setResult({ key, result: answer });
     });
     return () => {
@@ -85,7 +93,7 @@ export function useWikiPhoto(title: string | null): PhotoResult | null {
     if (key === "") return;
     let live = true;
     void remember(wikiRequests, key, () => rpc.call("web_photo", { title: key })).then((answer) => {
-      if (answer.ok) wikiFound.set(key, answer.photo);
+      if (answer.ok) setBounded(wikiFound, key, answer.photo, CACHE_LIMIT);
       if (live) setResult({ key, result: answer });
     });
     return () => {

@@ -6,6 +6,11 @@ import { MIGRATIONS } from "../storage";
 import { createStore, describeItems, openItems, type ItemState } from "./store.js";
 import { parseView, type View } from "./schema.js";
 
+import { pinSqliteStatements } from "./sqlite-gc-guard.js";
+
+// Many throwaway databases: keep their Statements reachable (Node 24 aborts when the GC finalizes one).
+pinSqliteStatements();
+
 function store() {
   const db = new Database(":memory:");
   for (const statement of MIGRATIONS) db.exec(statement);
