@@ -53,3 +53,13 @@ test("месяцы словами: подряд три и больше — ди�
   assert.equal(monthsWords(["2026-12", "2026-10"]), "октябрь и декабрь 2026");
   assert.equal(monthsWords(["2026-11", "2026-12", "2027-01"]), "ноябрь и декабрь 2026, январь 2027");
 });
+
+test("экран «Периоды»: «изменено после заморозки» называет непроведённый документ тем же правилом — день · документ · контрагент · сумма", async t => {
+  const stand = await settlementStand(t, [], "2026-12-05T10:00:00Z");
+  await closedMonth(stand);
+  await stand.issue("2026-11-25", [{ description: "Работы (синтетика)", minor: "100000", vat: "domestic" }]);
+  const q4 = (await stand.call("periods.view")).years.find((row: any) => row.year === 2026).quarters.find((row: any) => row.quarter === 4);
+  const november = q4.months.find((row: any) => row.month === "2026-11");
+  assert.deepEqual(november.changed.filter((row: any) => row.kind === "books_pending").map((row: any) => row.text),
+    ["Не проведено в книгах: 25.11.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €"]);
+});

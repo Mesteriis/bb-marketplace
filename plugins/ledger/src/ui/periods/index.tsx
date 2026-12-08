@@ -82,7 +82,7 @@ function QuarterActions({ year, quarter, name, closed, open, actions }: { year: 
     {dialog?.kind === "close" && <ConfirmDialog title={dialog.preview.title} confirm="Закрыть квартал" busy={busy}
       onCancel={shut} onConfirm={() => confirm(() => actions.close(year, quarter, dialog.preview.token))}>
       {/* The composition scrolls inside the dialog (dozens of warnings on real data): the title and the buttons stay in view. */}
-      <div className="ledger-periods-dialog-body" role="region" aria-label={`Состав закрытия: ${name}`} tabIndex={0}>
+      <div className="ledger-periods-dialog-body" role="region" aria-label={`Состав закрытия: ${name}`} tabIndex={0} data-dialog-scroll>
         <p>{dialog.preview.note}</p>
         {dialog.preview.fixed.length > 0 && <RowList label={`Будет зафиксировано: ${name}`} items={dialog.preview.fixed.map((row, index) => ({ id: String(index), title: row }))} />}
         {dialog.preview.warnings.length > 0 && <Notice tone="warning" label={`Предупреждения: ${dialog.preview.warnings.length}`}>
@@ -105,7 +105,8 @@ const freezeText = (row: Freeze) => `${row.label}${row.on ? ` · ${formatDay(row
 
 function Changes({ label, rows, open }: { label: string; rows: readonly Change[]; open(section: string): void }) {
   if (!rows.length) return null;
-  return <RowList label={label} items={rows.map((row, index) => ({ id: `${index}:${row.text}`, title: row.text,
+  // Keyed by place: the same text may come twice (one counterparty's documents).
+  return <RowList label={label} items={rows.map((row, index) => ({ id: String(index), title: row.text,
     ...row.document ? { action: { label: "Открыть раздел", accessibleName: `Открыть раздел документа ${row.document}`, onClick: () => open(documentSection(row.document!)) } } : {} }))} />;
 }
 
@@ -118,7 +119,7 @@ export function PeriodsScreen({ view, check, open, actions }: PeriodsScreenProps
     {check.status === "ready" && (check.value.ok
       ? <Notice tone="info" label="Заморозки согласованы">Заморозки согласованы между собой.</Notice>
       : <Notice tone="warning" label="Заморозки расходятся">
-        <ul className="ledger-periods-list">{check.value.findings.map(row => <li key={`${row.period}:${row.text}`}><strong>{row.period}.</strong> {row.text}</li>)}</ul>
+        <ul className="ledger-periods-list">{check.value.findings.map((row, index) => <li key={index}><strong>{row.period}.</strong> {row.text}</li>)}</ul>
       </Notice>)}
     {view.status === "loading" && <p role="status">Загрузка периодов…</p>}
     {view.status === "error" && <Notice tone="error">{view.message}</Notice>}

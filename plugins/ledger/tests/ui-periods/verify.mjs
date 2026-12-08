@@ -147,6 +147,8 @@ try {
   // Review 1, item 6: Escape returns the focus to the button that opened the dialog — for this dialog too.
   await closedThird.getByRole("button", { name: "Переоткрыть" }).click();
   await reopen.waitFor();
+  // Initial focus (review of 917a694a): a dialog with a field — its first field; the closing dialog without one — «Отмена» (above).
+  assert.equal(await reopen.getByLabel("Причина переоткрытия").evaluate(element => element === document.activeElement), true);
   await page.keyboard.press("Escape");
   await reopen.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Переоткрыть");

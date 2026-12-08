@@ -112,11 +112,12 @@ export function createPeriods(deps: PeriodsDeps) {
         if (note.startsWith("По действующему правилу было бы")) changed.push({ kind: "rule", year, quarter: null, month: null, document: null, text: note });
       }
     }
-    for (const row of await deps.pendingDocuments()) {
+    // Each document told apart by the rule of the closing dialog (day · document · counterparty · sum), in the order of the days.
+    for (const row of [...await deps.pendingDocuments()].sort((a, b) => a.on.localeCompare(b.on))) {
       if (!closedYears.some(item => item.year === row.period.year) && !filed.some(item => item.model !== "349" && item.year === row.period.year && item.quarter === row.period.quarter)
         && !months.some(item => item.month === row.on.slice(0, 7))) continue;
       changed.push({ kind: "books_pending", year: row.period.year, quarter: row.period.quarter, month: row.on.slice(0, 7), document: row.document,
-        text: `Не проведено в книгах: ${row.title}` });
+        text: pendingText(row) });
     }
     // K3b: the work of each month, the quarters closed without filing, the journal by period, a reopened year's leftovers.
     // The work of a month (consequence A): the work time the month's calculation of the contract counts — imported Jira
