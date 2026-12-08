@@ -1,11 +1,12 @@
 // Thread Images: finds the images an agent opened, whatever its provider, and serves them to the app.
 import { access } from "node:fs/promises";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { rpcContract, threadTag, type AgentMessage, type ReadImage } from "./contract";
-import { imageReadOf } from "./image-reads";
+import { rpcContract, threadTag, type AgentMessage, type ReadImage } from "./contract.ts";
+import { imageReadOf } from "./image-reads.ts";
 
 // The most events bb returns in one page.
 const PAGE = 100;
+const SCANNED_EVENT_TYPES = ["item/started", "item/completed"] as const;
 const PREVIEW_TTL_MS = 60 * 60 * 1000;
 const PREVIEW_RENEW_MS = 5 * 60 * 1000;
 
@@ -51,12 +52,24 @@ function turnOf(row: { scope?: unknown }): string | null {
 export default async function plugin(bb: BbPluginApi) {
   const scans = new Map<string, Scan>();
   const previews = new Map<string, Preview>();
-  const scanning = new Map<string, Promise<boolean>>();
+  const scanning = new Map<string, {
+    work: Promise<void>;
+    request: { again: boolean; notify: boolean };
+  }>();
+  let disposed = false;
 
-  /** Reads the thread's events since the last scan; true when what the app shows changed. */
-  async function scanThread(threadId: string): Promise<boolean> {
+  /** Reads new starts/completions, and broadcasts any gallery change from a notification. */
+  async function scanThread(threadId: string, fromNotification = false): Promise<void> {
     const running = scanning.get(threadId);
-    if (running) return running;
+    if (running) {
+      if (fromNotification) {
+        running.request.again = true;
+        running.request.notify = true;
+      }
+      return running.work;
+    }
+
+    const request = { again: false, notify: fromNotification };
     const work = (async () => {
       const scan = scans.get(threadId) ?? emptyScan();
       scans.set(threadId, scan);
@@ -64,7 +77,7 @@ export default async function plugin(bb: BbPluginApi) {
       for (;;) {
         const rows = await bb.sdk.threads.events.list({
           threadId,
-          types: ["item/started", "item/completed"],
+          types: [...SCANNED_EVENT_TYPES],
           order: "asc",
           afterSeq: String(scan.lastSeq),
           limit: String(PAGE),
@@ -91,12 +104,16 @@ export default async function plugin(bb: BbPluginApi) {
             changed = true;
           }
         }
-        if (rows.length < PAGE) return changed;
+        // A notification can arrive after this read took its snapshot.
+        if (rows.length < PAGE && !request.again) break;
+        request.again = false;
       }
+
+      if (changed && request.notify && !disposed) bb.rpc.experimental_invalidate([threadTag(threadId)]);
     })();
-    scanning.set(threadId, work);
+    scanning.set(threadId, { work, request });
     try {
-      return await work;
+      await work;
     } finally {
       scanning.delete(threadId);
     }
@@ -136,13 +153,46 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  // Only threads someone has looked at are followed, so an unopened thread costs nothing.
-  bb.events.on("experimental_thread.events", async ({ thread }) => {
-    if (!scans.has(thread.id)) return;
-    if (await scanThread(thread.id)) bb.rpc.experimental_invalidate([threadTag(thread.id)]);
+  async function refreshThread(threadId: string): Promise<void> {
+    try {
+      await scanThread(threadId, true);
+    } catch (error) {
+      if (!disposed) bb.log.warn(`cannot refresh the thread image gallery: ${String(error)}`);
+    }
+  }
+
+  bb.background.service("watch-images", {
+    async start(signal) {
+      if (signal.aborted) return;
+      const unsubscribe = bb.sdk.subscribe({
+        event: "thread:changed",
+        callback: ({ id, changes, metadata }) => {
+          if (!id || !scans.has(id) || !changes.includes("events-appended")) return;
+          const eventTypes = metadata?.eventTypes;
+          if (eventTypes?.length && !SCANNED_EVENT_TYPES.some((type) => eventTypes.includes(type))) return;
+          return refreshThread(id);
+        },
+      });
+      const unsubscribeConnection = bb.sdk.subscribe({
+        event: "realtime:connection",
+        async callback({ state }) {
+          if (state !== "connected") return;
+          for (const id of scans.keys()) {
+            if (signal.aborted) break;
+            await refreshThread(id);
+          }
+        },
+      });
+      await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      unsubscribeConnection();
+      unsubscribe();
+    },
   });
 
   bb.onDispose(() => {
+    disposed = true;
     scans.clear();
     previews.clear();
   });
