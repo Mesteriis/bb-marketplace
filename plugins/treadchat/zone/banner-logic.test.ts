@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { zoneRows } from "./banner-logic";
+import { withoutRemoved, zoneRows } from "./banner-logic";
 import type { Item } from "./schema";
 import type { ItemState, StoredView } from "./store";
 
@@ -36,6 +36,11 @@ describe("zoneRows", () => {
     expect(ids(zoneRows([newer, older], "thr_a"))).toEqual(["1:a", "1:b", "2:c", "2:d"]);
   });
 
+  it("a removed item is gone from the rows, done or not", () => {
+    const v = view(2, "2026-12-07T10:00:00Z", [item("a"), item("b"), item("c")], { b: "removed", c: "done" });
+    expect(ids(zoneRows([v], "thr_a"))).toEqual(["2:a", "2:c"]);
+  });
+
   it("skips a hidden view", () => {
     const hidden = view(3, "2026-12-07T11:00:00Z", [item("h")], {}, { hiddenAt: "2026-12-07T11:30:00Z" });
     expect(ids(zoneRows([hidden], "thr_a"))).toEqual([]);
@@ -49,5 +54,16 @@ describe("zoneRows", () => {
   it("the closing step is the last open row of its view", () => {
     const v = view(5, "2026-12-07T12:00:00Z", [item("then", { closing: true }), item("a"), item("b")]);
     expect(ids(zoneRows([v], "thr_a"))).toEqual(["5:a", "5:b", "5:then"]);
+  });
+});
+
+describe("withoutRemoved", () => {
+  it("drops the removed items from the view's sections and keeps the rest", () => {
+    const v = view(7, "2026-12-07T10:00:00Z", [item("a"), item("b"), item("c")], { b: "removed", c: "done" });
+    expect(withoutRemoved(v).view.sections.flatMap((section) => section.items.map((i) => i.id))).toEqual(["a", "c"]);
+  });
+  it("returns the same object when nothing was removed", () => {
+    const v = view(8, "2026-12-07T10:00:00Z", [item("a")], {});
+    expect(withoutRemoved(v)).toBe(v);
   });
 });

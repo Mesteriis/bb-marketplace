@@ -270,6 +270,16 @@ describe("withdraw removes a staged answer", () => {
     expect(sheetFor(threadId).entriesOf("zone:").length).toBe(0);
   });
 
+  it("an item removed on the server leaves the draft quietly", async () => {
+    await mount();
+    await tick("radio", "Safe");
+    states.mode = "removed";
+    await serverChanged();
+    expect(composer.text()).toBe("");
+    expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+    expect(sheetFor(threadId).entriesOf("zone:").length).toBe(0);
+  });
+
   it("the note can be dismissed", async () => {
     await mount();
     await tick("radio", "Safe");

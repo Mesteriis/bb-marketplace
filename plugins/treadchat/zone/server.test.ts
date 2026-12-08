@@ -372,6 +372,27 @@ describe("blocking questions release cleanly", () => {
     expect(pendingCount(host)).toBe(0);
   });
 
+  it("removing through the zone releases the form with the reason dismissed and the agent reads removed", async () => {
+    const { host, ask, rpc } = await start();
+    const pending = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
+    expect((await rpc("zone_remove", { viewId: stored.id, itemId: "do" })).items.do.state).toBe("removed");
+    expect((await pending).data).toEqual({ answered: false, reason: "dismissed" });
+    expect(pendingCount(host)).toBe(0);
+    const [view1] = (await ask({ op: "state" })).data.views;
+    expect(view1.items[0].state).toBe("removed");
+  });
+
+  it("zone_restore undoes a removal", async () => {
+    const { ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question()]) });
+    const ref = { viewId: data.viewId, itemId: "do" };
+    await rpc("zone_stage", { ...ref, draft: "Commit" });
+    await rpc("zone_remove", ref);
+    expect((await rpc("zone_restore", { ...ref, state: "open" })).items.do.state).toBe("open");
+  });
+
   it("a different question under an answered id waits and is answered, not reported as answered in the zone", async () => {
     const { host, ask, rpc } = await start();
     await ask({ op: "publish", key: "wait-do", view: view([question({ title: "Old question" })]) });

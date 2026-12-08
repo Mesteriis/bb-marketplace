@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useBbNavigate, useRpc, type ExperimentalThreadActionTabProps } from "@get-bb/plugin-sdk/app";
 import { ComposerBridge } from "../ui/ComposerBridge";
 import { AnswerQuestion } from "./answer-question";
-import { zoneRows } from "./banner-logic";
+import { withoutRemoved, zoneRows } from "./banner-logic";
 import type { rpcContract } from "./contract";
 import { setFocus, useFocus } from "./focus";
 import { ListPanel } from "./list-panel";
@@ -60,7 +60,7 @@ function ZonePanelBody({ threadId, params }: Pick<ExperimentalThreadActionTabPro
   const rows = zoneRows(views, threadId);
   // The view the tab was opened with, else the one holding the newest waiting row.
   const original = views.find((view) => view.id === wanted) ?? views.find((view) => view.id === rows[0]?.view.id);
-  const stored = original === undefined ? undefined : viewFor(original, threadId);
+  const stored = original === undefined ? undefined : withoutRemoved(viewFor(original, threadId));
   const focusHere = stored && focus?.viewId === stored.id ? focus : undefined;
   const shownItem = focusHere?.itemId ?? (stored ? (firstOpenItem(stored, threadId)?.id ?? null) : null);
   const imageUrl = useReviewImages(stored, shownItem);
@@ -84,10 +84,10 @@ function ZonePanelBody({ threadId, params }: Pick<ExperimentalThreadActionTabPro
     return <div className="px-4 py-6 text-sm text-muted-foreground">Nothing is waiting for you in this thread.</div>;
   }
 
-  const dismiss = (item: Item, dismissed: boolean) =>
-    act(item, rpc.call("zone_dismiss", { viewId: stored.id, itemId: item.id, dismissed })).then((updated) => {
-      // Dismissing moves on to the next open item; undoing stays put.
-      const next = dismissed && updated ? nextOpenItem(viewFor(updated, threadId), item.id, threadId) : null;
+  const remove = (item: Item) =>
+    act(item, rpc.call("zone_remove", { viewId: stored.id, itemId: item.id })).then((updated) => {
+      // Removing moves on to the next open item.
+      const next = updated ? nextOpenItem(viewFor(updated, threadId), item.id, threadId) : null;
       if (next) setFocus(threadId, { viewId: stored.id, itemId: next.id });
     });
 
@@ -97,7 +97,7 @@ function ZonePanelBody({ threadId, params }: Pick<ExperimentalThreadActionTabPro
         stored={stored}
         busyItem={busyItem}
         onRun={(item, index, draft) => void act(item, rpc.call("zone_action", { viewId: stored.id, itemId: item.id, index, ...(draft === undefined ? {} : { draft }) }))}
-        onDismiss={(item, dismissed) => void dismiss(item, dismissed)}
+        onRemove={(item) => void remove(item)}
       />
     );
   }
@@ -123,7 +123,7 @@ function ZonePanelBody({ threadId, params }: Pick<ExperimentalThreadActionTabPro
           }),
         )
       }
-      onDismiss={(item, dismissed) => void dismiss(item, dismissed)}
+      onRemove={(item) => void remove(item)}
       onOpenItem={(item) => setFocus(threadId, { viewId: stored.id, itemId: item.id })}
       renderQuestion={(item) => (
         <AnswerQuestion threadId={threadId} stored={stored} item={item} state={stored.items[item.id]?.state ?? "open"} onUpdated={replace} />

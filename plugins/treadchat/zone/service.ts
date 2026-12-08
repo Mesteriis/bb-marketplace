@@ -77,6 +77,10 @@ export interface Zone {
   publish(threadId: string, key: string, view: View, cwd: string | null): Promise<StoredView>;
   runAction(viewId: number, itemId: string, index: number, draft?: string, note?: string): Promise<StoredView>;
   dismiss(viewId: number, itemId: string, dismissed: boolean): StoredView;
+  /** Takes the item out of the zone for good; a form waiting on it is released as `dismissed`. */
+  remove(viewId: number, itemId: string): StoredView;
+  /** Undoes a removal; the form that was released is not brought back. */
+  restore(viewId: number, itemId: string, state: "open" | "done" | "dismissed"): StoredView;
   submitReview(viewId: number, itemId: string, feedback: Feedback): Promise<StoredView>;
   /** Forgets the views of deleted threads (archived ones keep theirs) and trims stored images to the cap. */
   prune(): Promise<void>;
@@ -322,6 +326,23 @@ export function createZone(bb: BbPluginApi): Zone {
     return updated;
   }
 
+  function remove(viewId: number, itemId: string): StoredView {
+    const stored = requireView(viewId);
+    findItem(stored, itemId);
+    waits.release(stored.threadId, viewId, itemId, "dismissed");
+    const moved = store().removeItem(stored.threadId, viewId, itemId, now());
+    changed(stored);
+    return moved.stored ?? stored;
+  }
+
+  function restore(viewId: number, itemId: string, state: "open" | "done" | "dismissed"): StoredView {
+    const stored = requireView(viewId);
+    findItem(stored, itemId);
+    const moved = store().restoreItem(stored.threadId, viewId, itemId, state, now());
+    changed(stored);
+    return moved.stored ?? stored;
+  }
+
   /** Reads every visual review image a view names, so a bad path fails the publish. */
   async function loadImages(view: View, cwd: string | null) {
     const images: Array<{ itemId: string; index: number } & StoredImage> = [];
@@ -399,5 +420,5 @@ export function createZone(bb: BbPluginApi): Zone {
     return updated;
   }
 
-  return { store, waits, now, changed, requireView, findItem, checkTargets, publish, runAction, dismiss, submitReview, prune };
+  return { store, waits, now, changed, requireView, findItem, checkTargets, publish, runAction, dismiss, remove, restore, submitReview, prune };
 }

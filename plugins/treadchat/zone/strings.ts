@@ -1,0 +1,11 @@
+// The words the zone shows above the composer, in one place. The owner reads Russian.
+export const ZONE_TEXT = {
+  message: "Сообщение",
+  waiting: "Ждут ответа",
+  remove: "Убрать вопрос",
+  removeItem: "Убрать",
+  removed: "Убрано",
+  undo: "Вернуть",
+  openPanel: "Открыть в правой панели",
+  groups: { question: "Вопросы", task: "Задачи", design: "Дизайн", answered: "Отвечено" },
+} as const;

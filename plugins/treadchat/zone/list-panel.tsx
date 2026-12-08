@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { firstLine } from "./banner-logic.js";
-import { dismissLabelOf, isQuiet, usesDraft, type Item } from "./schema.js";
+import { ZONE_TEXT } from "./strings";
+import { isQuiet, usesDraft, type Item } from "./schema.js";
 import type { ItemRecord, StoredView } from "./store.js";
 import { TONE_CLASS } from "./view-panel.js";
 
@@ -22,7 +23,7 @@ export interface ListPanelProps {
   busyItem: string | null;
   /** `draft` is the item's draft as the user edited it; absent when unchanged. */
   onRun: (item: Item, index: number, draft?: string) => void;
-  onDismiss: (item: Item, dismissed: boolean) => void;
+  onRemove: (item: Item) => void;
 }
 
 /** What a failed action left, in one line, or null when it did not fail. */
@@ -79,17 +80,15 @@ function Badges({ item }: { item: Item }) {
 function DecidingRow({
   item,
   record,
-  dismissLabel,
   busy,
   onRun,
-  onDismiss,
+  onRemove,
 }: {
   item: Item;
   record: ItemRecord | undefined;
-  dismissLabel: string;
   busy: boolean;
   onRun: (index: number, draft?: string) => void;
-  onDismiss: (dismissed: boolean) => void;
+  onRemove: () => void;
 }) {
   // Starts from the last edit sent, so a failed Add keeps what the user typed.
   const [draft, setDraft] = useState(record?.result?.draft ?? item.draft);
@@ -148,10 +147,6 @@ function DecidingRow({
         </span>
         {busy ? (
           <span className="shrink-0 text-xs text-muted-foreground">Working…</span>
-        ) : dismissed ? (
-          <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => onDismiss(false)}>
-            Undo
-          </Button>
         ) : (
           <span className="flex shrink-0 items-center gap-1">
             {item.actions.map((action, index) =>
@@ -172,8 +167,8 @@ function DecidingRow({
                 </Button>
               ),
             )}
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onDismiss(true)}>
-              {dismissLabel}
+            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onRemove}>
+              {ZONE_TEXT.removeItem}
             </Button>
           </span>
         )}
@@ -182,7 +177,7 @@ function DecidingRow({
   );
 }
 
-export function ListPanel({ stored, busyItem, onRun, onDismiss }: ListPanelProps) {
+export function ListPanel({ stored, busyItem, onRun, onRemove }: ListPanelProps) {
   const { deciding, listed } = listRows(stored);
   return (
     <div className="h-full min-h-0 overflow-y-auto">
@@ -201,10 +196,9 @@ export function ListPanel({ stored, busyItem, onRun, onDismiss }: ListPanelProps
               key={item.id}
               item={item}
               record={stored.items[item.id]}
-              dismissLabel={dismissLabelOf(stored.view, item)}
               busy={busyItem === item.id}
               onRun={(index, draft) => onRun(item, index, draft)}
-              onDismiss={(dismissed) => onDismiss(item, dismissed)}
+              onRemove={() => onRemove(item)}
             />
           ))}
         </ul>

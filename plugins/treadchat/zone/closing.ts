@@ -11,7 +11,7 @@ import type { Item, View } from "./schema.js";
  */
 export interface ClosingSource {
   view: View;
-  items: Record<string, { state: "open" | "staged" | "done" | "dismissed" | "withdrawn"; result: { label: string } | null }>;
+  items: Record<string, { state: "open" | "staged" | "done" | "dismissed" | "withdrawn" | "removed"; result: { label: string } | null }>;
 }
 
 export function closingItem(stored: ClosingSource): Item | undefined {

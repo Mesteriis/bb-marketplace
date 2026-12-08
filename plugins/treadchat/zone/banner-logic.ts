@@ -20,7 +20,7 @@ export function isActive(state: ItemState): boolean {
 /**
  * The rows for thread `threadId`: views newest first, each view's items in the
  * order published with its closing step last; then every done or dismissed row
- * below the active ones. A hidden view, a withdrawn item and a list view's plain
+ * below the active ones. A hidden view, a withdrawn or removed item and a list view's plain
  * row are left out.
  */
 export function zoneRows(views: readonly StoredView[], threadId: string): ZoneRow[] {
@@ -32,7 +32,7 @@ export function zoneRows(views: readonly StoredView[], threadId: string): ZoneRo
     return ordered
       .filter((item) => !isQuiet(stored.view, item))
       .map((item): ZoneRow => ({ view: stored, item, state: stored.items[item.id]?.state ?? "open" }))
-      .filter((row) => row.state !== "withdrawn");
+      .filter((row) => row.state !== "withdrawn" && row.state !== "removed");
   });
   return [...rows.filter((row) => isActive(row.state)), ...rows.filter((row) => !isActive(row.state))];
 }
@@ -45,4 +45,11 @@ export function firstLine(markdown: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[*_`]/g, "")
     .trim();
+}
+
+/** The view without the items the owner removed, for the surfaces that list a view's items. */
+export function withoutRemoved(stored: StoredView): StoredView {
+  const removed = (item: Item) => stored.items[item.id]?.state === "removed";
+  if (!stored.view.sections.some((section) => section.items.some(removed))) return stored;
+  return { ...stored, view: { ...stored.view, sections: stored.view.sections.map((section) => ({ ...section, items: section.items.filter((item) => !removed(item)) })) } };
 }
