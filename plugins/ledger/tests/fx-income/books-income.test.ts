@@ -25,7 +25,8 @@ async function paid(t: Parameters<typeof fxStand>[0], criterion: "cash" | "accru
   const lines = async (book: "issued" | "received"): Promise<Line[]> => (await stand.call("books.view", { book, year: 2026, quarter: null })).entries
     .map((row: any) => ({ document: row.document.replace(payment.id, "P").replace(invoice.id, "I"), title: row.title, irpf: row.irpf?.minor ?? null,
       outside: row.outside ?? null, fx: row.fx ?? null }));
-  return { stand, lines, income: async () => (await stand.call("irpf.annual", { year: 2026 })).incomeMinor };
+  return { stand, lines, income: async () => (await stand.call("irpf.annual", { year: 2026 })).incomeMinor,
+    reconcile: async () => { const { ok, differences } = await stand.call("books.reconcile"); return { ok, differences }; } };
 }
 
 test("По кассе: оплата 3 600,00 USD — доход 3 315,24 € (3 300,00 € + комиссия 15,24 €) дня оплаты, комиссия — расход", async t => {
@@ -48,3 +49,10 @@ test("При начислении: доход 3 258,00 € по курсу 0,905
   assert.deepEqual((await lines("received")).filter(row => row.document.startsWith("fee:")).map(row => row.irpf), ["1524"]);
   assert.equal(await income(), "331524");
 });
+
+for (const criterion of ["cash", "accrual"] as const) {
+  test(`Сверка книг с прежним расчётом (${criterion === "cash" ? "по кассе" : "при начислении"}): доход, комиссия и разница совпадают`, async t => {
+    const { reconcile } = await paid(t, criterion);
+    assert.deepEqual(await reconcile(), { ok: true, differences: [] });
+  });
+}

@@ -633,7 +633,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const ctx = cash ? fresh(cash.today) ?? remember(cash.today, context(cash)) : await current();
       // `natural` — every sale once, at its own date (and a correction with the date of the invoice it corrects): IRPF by devengo.
       return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, sales: ctx.sales,
-        natural: ctx.natural as readonly { sale: { id: string; number: string; date: string; currency: string; minor: string; client: { name: string } | null }; origin?: { date: string } }[],
+        natural: ctx.natural as readonly { sale: VatSale; origin?: { date: string } }[],
         activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
     },
     async quarter(year: number, quarter: number) {

@@ -3,7 +3,8 @@
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
-import { clientExcess } from "../settlements/receivables.ts";
+import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
+import { convertedSale, exchangeDifferences } from "../../../core/irpf/fx-income.ts";
 import { retentionLineNote } from "../settlements/unaccounted.ts";
 import { dataVersion } from "../data-version.ts";
 import { yearTaxTarget, type AdvanceFacts, type IncomeRecognition, type TaxDeductions } from "../../../core/cashflow/tax.ts";
@@ -201,13 +202,16 @@ export function createIrpf(deps: IrpfDeps) {
     const accrual: IncomeRecognition["accrual"][number][] = [];
     const notes: { year: number; text: string }[] = [];
     for (const { sale, origin } of natural) {
-      if (sale.currency !== "EUR") continue;
+      // Another currency: outside the EU at the owner's rate of its day (fx income, slice 3), otherwise not counted.
+      const euro = sale.currency === "EUR" ? sale.minor : convertedSale(sale);
+      if (euro === null) continue;
       // A correction where its 303 row stands (one row: 349's apart never counts again); one a provisional 303 holds — placed
       // nowhere yet — at its own date, never lost.
       const row = origin ? placed.get(sale.id) ?? sale : sale;
-      accrual.push({ id: row.id, date: row.date, minor: row.minor, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` });
+      accrual.push({ id: row.id, date: row.date, minor: sale.currency === "EUR" ? row.minor : euro, description: `Счёт № ${row.number}${row.client ? ` · ${row.client.name}` : ""}` });
       if (origin && origin.date.slice(0, 4) !== sale.date.slice(0, 4)) notes.push({ year: Number(row.date.slice(0, 4)), text: correctionYearNote(sale, origin.date, row.date) });
     }
+    accrual.push(...exchangeDifferences(natural.map(row => row.sale), convertedPayments(db)));
     return { criteria, accrual, notes };
   }
 

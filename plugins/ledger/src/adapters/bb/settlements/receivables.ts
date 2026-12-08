@@ -3,7 +3,8 @@
 import type { ImportDatabase } from "../import.ts";
 import { annulledInvoices } from "../invoices/annulled.ts";
 import { domesticClients, readInvoiceCatalog, type InvoiceCatalog } from "../invoices/catalog.ts";
-import { settlementMovesTable } from "./schema.ts";
+import { paymentUnlinksTable, settlementMovesTable, settlementPaymentsTable } from "./schema.ts";
+import { settlementPayment } from "../../../core/settlements/contract.ts";
 import { incomeShares } from "../../../core/settlements/income.ts";
 import type { ClientExcess } from "../../../core/settlements/excess.ts";
 
@@ -194,6 +195,33 @@ export function receiptFees(db: ImportDatabase) {
     if (operation) result.set(operation, (BigInt(result.get(operation) ?? "0") - BigInt(String(row.minor))).toString());
   }
   for (const [key, minor] of result) if (BigInt(minor) <= 0n) result.delete(key);
+  return result;
+}
+
+/** The linked payments in EUR of invoices in another currency (fx income, slice 3): their records as stored. */
+export function convertedPayments(db: ImportDatabase) {
+  if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(settlementPaymentsTable)) return [];
+  const unlinked = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(paymentUnlinksTable)
+    ? `AND NOT EXISTS (SELECT 1 FROM ${paymentUnlinksTable} u WHERE u.payment_id=p.id)` : "";
+  return db.prepare(`SELECT p.body FROM ${settlementPaymentsTable} p WHERE json_extract(p.body, '$.bank') IS NOT NULL ${unlinked} ORDER BY p.id`).all()
+    .flatMap(row => {
+      const payment = settlementPayment.parse(JSON.parse(String(row.body)));
+      return payment.bank ? [{ ...payment, bank: payment.bank }] : [];
+    });
+}
+
+/**
+ * A receipt in EUR of invoices in another currency (fx income, slice 3; the owner's decision of 08.12.2026), by bank
+ * operation: by cash its income is the euros the client's money came to — received plus the bank's fee — and the fee a
+ * cost of its own. Its invoices are outside the EU (no IVA), and what it paid above them is the client's advance — income
+ * of its day by cash as any advance. Unlinked: none.
+ */
+export function convertedReceipts(db: ImportDatabase) {
+  const result = new Map<string, { incomeMinor: string; feeMinor: string }>();
+  for (const payment of convertedPayments(db)) {
+    result.set(`${payment.account}\u0000${payment.operationId}`, { incomeMinor: (BigInt(payment.bank.netMinor) + BigInt(payment.bank.feeMinor)).toString(),
+      feeMinor: payment.bank.feeMinor });
+  }
   return result;
 }
 
