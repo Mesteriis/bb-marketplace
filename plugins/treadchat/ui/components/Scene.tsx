@@ -6,6 +6,7 @@
 // (near the viewport, within the page's budget); otherwise the last frame
 // stands in as an image of the same size. When `objects` is a function it is
 // re-read every frame (core/scene.ts readScene), and only while on screen.
+import { experimental_usePluginId } from "@get-bb/plugin-sdk/app";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
 import { cn } from "@/lib/utils";
 import { readCamera, readScene, type SceneObject } from "../../core/scene";
@@ -17,7 +18,8 @@ import { TOOLTIP } from "./chartKit";
 import { ErrorLine } from "./display";
 import { keepSnapshot, resolveColor, snapshot, useFrameLoop, useGpuSlot } from "./gpu";
 import { MAX_PITCH, MAX_ZOOM, MIN_ZOOM, type Orbit } from "./sceneMath";
-import { SceneWorld, type Hint, type LabelSize } from "./sceneWorld";
+import type { Hint, LabelSize, SceneWorld } from "./sceneWorld";
+import { loadSceneModule } from "./sceneModule";
 import { NO_BB_SWIPE } from "./viewer";
 
 const DEFAULT_HEIGHT = 320;
@@ -54,6 +56,7 @@ export function Scene({ props }: { props: Props }) {
   // A still scene is read once per evaluation; an animated one every frame.
   const still = useMemo(() => (animated ? null : readScene(objects, 0)), [objects, animated]);
 
+  const pluginId = experimental_usePluginId();
   const container = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -102,34 +105,42 @@ export function Scene({ props }: { props: Props }) {
   }, []);
 
   // The world lives while the slot is granted; dropping it keeps the last frame as an image first.
+  // Its code is loaded on the first Scene (a separate module), so the effect waits for it.
   useEffect(() => {
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
     if (!active || canvas === null || overlay === null) return;
-    let created: SceneWorld;
-    try {
-      created = new SceneWorld({
-        canvas,
-        overlay,
-        labelClass: LABEL_CLASS,
-        loadAsset,
-        onChange: () => created.render(orbit.current),
-        onAssetErrors: (errors) => setAssetErrors(errors),
-        onContextLost: () => setLost(true),
-        onContextRestored: () => {
-          setLost(false);
-          setGeneration((value) => value + 1);
-        },
-      });
-    } catch {
-      setUnavailable(true);
-      return;
-    }
-    setUnavailable(false);
-    setAssetErrors([]);
-    setWorld(created);
-    current.current = created;
+    let live = true;
+    let created: SceneWorld | null = null;
+    void loadSceneModule(pluginId).then((module) => {
+      if (!live) return;
+      if (module === null) return setUnavailable(true);
+      try {
+        const made: SceneWorld = new module.SceneWorld({
+          canvas,
+          overlay,
+          labelClass: LABEL_CLASS,
+          loadAsset,
+          onChange: () => made.render(orbit.current),
+          onAssetErrors: (errors) => setAssetErrors(errors),
+          onContextLost: () => setLost(true),
+          onContextRestored: () => {
+            setLost(false);
+            setGeneration((value) => value + 1);
+          },
+        });
+        created = made;
+      } catch {
+        return setUnavailable(true);
+      }
+      setUnavailable(false);
+      setAssetErrors([]);
+      setWorld(created);
+      current.current = created;
+    });
     return () => {
+      live = false;
+      if (created === null) return;
       current.current = null;
       setWorld(null);
       setHint(null);
@@ -140,7 +151,7 @@ export function Scene({ props }: { props: Props }) {
       }
       created.dispose();
     };
-  }, [active, generation, loadAsset, snapshotKey]);
+  }, [active, generation, loadAsset, snapshotKey, pluginId]);
 
   useEffect(() => () => cancelAnimationFrame(pending.current), []);
 

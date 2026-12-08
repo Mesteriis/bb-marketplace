@@ -76,6 +76,24 @@ async function start() {
   return { host, ask, rpc };
 }
 
+describe("the 3D module route", () => {
+  const call = async (headers: Record<string, string> = {}) => {
+    const route = shared.harness.registrations.httpRoutes.find((candidate) => candidate.path === "/scene3d.js");
+    expect(route).toBeDefined();
+    return (await route!.handler({ req: { header: (name: string) => headers[name.toLowerCase()] } } as never)) as Response;
+  };
+
+  it("serves the module as JavaScript with an ETag, and 304 for the same ETag", async () => {
+    const first = await call();
+    expect(first.status).toBe(200);
+    expect(first.headers.get("content-type")).toContain("text/javascript");
+    const etag = first.headers.get("etag")!;
+    expect(etag).toMatch(/^"[0-9a-f]{16}"$/);
+    expect((await first.text()).length).toBeGreaterThan(100_000);
+    expect((await call({ "if-none-match": etag })).status).toBe(304);
+  });
+});
+
 describe("ask_owner tool", () => {
   it("ask_owner is offered with the instructions", async () => {
     const { host } = await start();

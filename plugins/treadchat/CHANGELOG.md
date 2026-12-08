@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Replies answered or not: a thread's conversation outline is tabulated once per change, so each block's check is a lookup instead of a walk of the whole outline.
 - Browser storage and memory stay bounded: the answer sheet is written to localStorage at most once per 300 ms while you type (and at once when the page is hidden); the keys of the last 200 threads' sheets, 2000 blocks' sent answers and 200 threads' auto-open marks are kept, the least recently used are removed; the sheets and panel focus held in memory, and the page's search, photo, wiki and place caches, are capped.
 - The banner's "N more below" cue measures layout at most once per frame while the list scrolls or resizes, instead of on every scroll event.
+- Client size: three.js and the 3D scene renderer are no longer in the app bundle. They are one separate module, served at `/scene3d.js` (built by `npm run vendor:scene3d`, like the video player) and loaded when a Scene first shows. `app.js` goes from 2,024,744 to 1,329,042 bytes (gzip 585,942 to 407,005); the server bundle grows by the module (a one-time cost in the server process, not on the wire).
 
 ## [0.6.0] - 2026-12-07
 

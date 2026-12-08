@@ -1,4 +1,5 @@
 import videoPlayerSource, { VIDEO_PLAYER_ETAG } from "@bb-plugins/video-player";
+import scene3dSource, { SCENE3D_ETAG } from "./generated/scene3d";
 import { previewThreadVideo, checkThreadVideo } from "./video-source";
 // Local fork: tool descriptions are loaded from instructions/tools/.
 import { instructionFiles } from "@bb-plugins/instructions";
@@ -402,6 +403,17 @@ export default async function plugin(bb: BbPluginApi) {
     if (context.req.header("if-none-match") === VIDEO_PLAYER_ETAG)
       return new Response(null, { status: 304, headers });
     return new Response(videoPlayerSource, {
+      headers: { ...headers, "content-type": "text/javascript; charset=utf-8" },
+    });
+  });
+
+  // three.js and the scene code, kept out of the app bundle (BB does not split imports): the app loads
+  // this on the first Scene. Built by `npm run vendor:scene3d`.
+  bb.http.route("GET", "/scene3d.js", (context) => {
+    const headers = { etag: SCENE3D_ETAG, "cache-control": "no-cache" };
+    if (context.req.header("if-none-match") === SCENE3D_ETAG)
+      return new Response(null, { status: 304, headers });
+    return new Response(scene3dSource, {
       headers: { ...headers, "content-type": "text/javascript; charset=utf-8" },
     });
   });

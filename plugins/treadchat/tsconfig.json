@@ -37,6 +37,7 @@
     "hooks",
     "web",
     "project",
-    "zone"
+    "zone",
+    "generated"
   ]
 }

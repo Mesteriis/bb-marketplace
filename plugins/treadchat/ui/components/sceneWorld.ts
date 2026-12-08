@@ -65,7 +65,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import type { Material, SceneObject, Vec3 } from "../../core/scene";
 import { ACCENT } from "../values";
 import type { AssetBytes } from "../runtime";
-import { COLOR_TOKENS } from "./gpu";
+import { COLOR_TOKENS } from "./colorTokens";
 import { decodeEnvironment, decodeModel, decodeTexture } from "./sceneAssets";
 import {
   beforeAcesFilmic,

@@ -8,7 +8,9 @@
 // image, at the same size, so the conversation never moves.
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { ACCENT } from "../values";
-import { PALETTE } from "./chartKit";
+import { COLOR_TOKENS } from "./colorTokens";
+
+export { COLOR_TOKENS };
 import { reducedMotion, useAnimationsOff } from "./motion";
 
 /** GPU components holding a context at once. */
@@ -118,28 +120,6 @@ export function useFrameLoop(running: boolean, frame: (t: number, dt: number) =>
     return () => cancelAnimationFrame(handle);
   }, [running, animationsOff]);
 }
-
-/**
- * Theme tokens a scene or shader may name, as CSS colours. The chart series
- * are the Chart component's palette, so a 3D view and a chart beside it agree.
- */
-export const COLOR_TOKENS: Readonly<Record<string, string>> = {
-  accent: ACCENT,
-  text: "var(--foreground)",
-  muted: "var(--muted-foreground)",
-  faint: "color-mix(in oklch, var(--muted-foreground) 50%, var(--background))",
-  border: "var(--border)",
-  good: "var(--success)",
-  warn: "var(--warning)",
-  bad: "var(--destructive)",
-  info: ACCENT,
-  chart1: PALETTE[0],
-  chart2: PALETTE[1],
-  chart3: PALETTE[2],
-  chart4: PALETTE[3],
-  chart5: PALETTE[4],
-  chart6: PALETTE[5],
-};
 
 let probe: HTMLSpanElement | null = null;
 let pixel: CanvasRenderingContext2D | null = null;

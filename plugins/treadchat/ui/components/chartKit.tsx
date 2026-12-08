@@ -17,15 +17,9 @@ import { ACCENT, finiteNumber, formatNumber, isObject, tone, type Tone } from ".
 import type { Value } from "../../core/types";
 import { CHART_DRAW_MS, EASE_OUT_EXPO, FADE, useEntrance, type Entrance } from "./motion";
 
-/** Series colors in order: the accent, its quiet counterpart, then the tones. */
-export const PALETTE = [
-  ACCENT,
-  "color-mix(in oklch, var(--muted-foreground) 55%, var(--background))",
-  "var(--success)",
-  "var(--warning)",
-  "var(--destructive)",
-  "var(--attention)",
-] as const;
+import { PALETTE } from "./colorTokens";
+
+export { PALETTE };
 
 /** The palette, then softened palette colors past its end so neighbors never repeat. */
 export function sliceColor(position: number): string {

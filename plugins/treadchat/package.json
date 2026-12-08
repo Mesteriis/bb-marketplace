@@ -27,7 +27,8 @@
     "build": "bb plugin build .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config vitest.config.ts && npm run test:vendor",
-    "test:vendor": "node --test vendor/instructions/src/*.test.ts"
+    "test:vendor": "node --test vendor/instructions/src/*.test.ts",
+    "vendor:scene3d": "node scripts/vendor-scene3d.mjs"
   },
   "engines": {
     "bb": ">=0.49.0 <1.0.0",
