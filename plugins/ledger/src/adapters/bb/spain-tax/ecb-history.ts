@@ -5,9 +5,10 @@
 // network again that day (a restart included). A failed run is not a load: the next start and the hourly schedule try again.
 // Each run takes every missing day from the last loaded one through today (a first run — five years), in one request a year.
 import { coverAfter, planEcbHistory, type Coverage, type HistoryRequest } from "../../../core/spain-tax/ecb-history.ts";
-import { parseEcbCsv } from "../../../core/spain-tax/ecb-rate.ts";
+import type { EcbRatesView } from "../../../core/spain-tax/contract.ts";
+import { ecbRateSource, parseEcbCsv } from "../../../core/spain-tax/ecb-rate.ts";
 import type { ImportDatabase } from "../import.ts";
-import { openEcbRates, openEcbRuns, type EcbRun } from "./ecb-rates.ts";
+import { ecbStored, openEcbRates, openEcbRuns, type EcbRun } from "./ecb-rates.ts";
 
 /** Every hour at :20 (no other Ledger schedule takes it); a day already loaded makes the run a no-op without network. */
 export const ecbHistorySchedule = "20 * * * *";
@@ -55,6 +56,9 @@ export function historyCurrencies(db: ImportDatabase): string[] {
   return [...found].filter(code => /^[A-Z]{3}$/u.test(code) && code !== "EUR" && code !== "RUB").sort();
 }
 
+/** Today is loaded: a run of today asked through today and ended without an error. */
+export const loadedOn = (db: ImportDatabase, today: string) => openEcbRuns(db).all().some(run => run.day === today && run.until === today && run.error === null);
+
 export type EcbAnswer = { text: string } | { error: string; transient?: true; status?: number };
 
 export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): string[]; read(url: string): Promise<EcbAnswer>;
@@ -64,8 +68,7 @@ export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): st
   const runs = openEcbRuns(deps.db);
   let running: Promise<EcbRun | null> | null = null;
 
-  /** Today is loaded: a run of today asked through today and ended without an error. */
-  const loaded = (today: string) => runs.all().some(run => run.day === today && run.until === today && run.error === null);
+  const loaded = (today: string) => loadedOn(deps.db, today);
 
   async function ask(request: HistoryRequest): Promise<{ quotes: { day: string; value: string }[] } | { error: string }> {
     for (let attempt = 1; ; attempt++) {
@@ -118,5 +121,26 @@ export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): st
       running ??= perform(trigger).finally(() => { running = null; });
       return running;
     },
+  };
+}
+
+/**
+ * What the screen shows: every currency of the data and every one with kept quotes — the span asked (from the journal) and
+ * the quotes kept, first to last; the latest run. A read: no network, no write.
+ */
+export function ecbHistoryView(db: ImportDatabase, currencies: readonly string[], today: string): EcbRatesView {
+  const runs = openEcbRuns(db);
+  const last = runs.last();
+  const stored = new Map(ecbStored(db).map(row => [row.currency, row]));
+  const all = [...new Set([...currencies, ...stored.keys()])].sort();
+  return {
+    source: ecbRateSource,
+    loadedToday: loadedOn(db, today),
+    currencies: all.map(currency => {
+      const covered = last?.coverage[currency];
+      const kept = stored.get(currency);
+      return { currency, from: covered?.from ?? null, through: covered?.through ?? null, days: kept?.days ?? 0, first: kept?.first ?? null, last: kept?.last ?? null };
+    }),
+    last: last && { trigger: last.trigger, startedAt: last.startedAt, finishedAt: last.finishedAt, received: last.received, left: last.left, error: last.error },
   };
 }

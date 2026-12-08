@@ -189,6 +189,16 @@ const amendmentValues = z.strictObject({ filedOn: z.iso.date(), resultMinor: sig
 const amendmentFixInput = amendmentPeriod.extend({ n: z.int().min(1).max(99), filedOn: z.iso.date(), resultMinor: signedMinor.nullable() });
 const filingInput = z.strictObject({ model: filingModel, year: z.int().min(2000).max(2100), quarter: z.int().min(1).max(4), filedOn: z.iso.date().nullable() });
 
+/** The ECB's official reference rates kept as history: each currency of the data — the span asked, the quotes kept. */
+export const ecbRatesView = z.strictObject({
+  source: z.string(), loadedToday: z.boolean(),
+  currencies: z.strictObject({ currency: z.string(), from: z.iso.date().nullable(), through: z.iso.date().nullable(), days: z.int().min(0),
+    first: z.iso.date().nullable(), last: z.iso.date().nullable() }).array(),
+  last: z.strictObject({ trigger: z.enum(["auto", "button"]), startedAt: z.iso.datetime(), finishedAt: z.iso.datetime(), received: z.int().min(0),
+    left: z.int().min(0), error: z.string().nullable() }).nullable(),
+});
+export type EcbRatesView = z.output<typeof ecbRatesView>;
+
 export const spainTaxRpcSchemas = {
   "spainTax.quarter": { input: z.strictObject({ year, quarter }), output: vatQuarterView },
   "spainTax.suppliers": { input: z.strictObject({ year }), output: z.strictObject({ year, rows: supplierView.array() }) },
@@ -205,6 +215,10 @@ export const spainTaxRpcSchemas = {
   "spainTax.proposeSaleRate": { input: z.strictObject({ invoiceId: z.string().min(1).max(600) }),
     output: z.strictObject({ rate: z.string(), direction: z.literal("units_per_eur"), on: z.iso.date(), source: z.string(), note: z.string(),
       euroMinor: z.string() }) },
+  /** The ECB's official history Ledger keeps (rates history slice): by currency, and the latest run of the step. */
+  "spainTax.ecbRates": { input: z.strictObject({}), output: ecbRatesView },
+  /** The owner's «Обновить»: the same step as the start's and the schedule's, now, even when the day is loaded. */
+  "spainTax.refreshEcbRates": { input: z.strictObject({}), output: ecbRatesView },
   /** The result of a filed 303 or 130 of the AEAT archive, which keeps only its payments. */
   "spainTax.recordFiled": { input: filedInput, output: z.strictObject({ filed: filedInput, changed: z.boolean() }) },
   "spainTax.reconcile": { input: z.strictObject({ year }), output: reconcileView },

@@ -7,7 +7,8 @@
 
 /** Days before the operation's day the request covers: a weekend and a run of ECB holidays fit in it. */
 export const ecbWindowDays = 14;
-export const ecbRateSource = "ЕЦБ, справочный курс (cambio oficial, ст. 36 Ley 46/1998)";
+// Named «official» on the owner's word (08.12.2026): only the official reference series, never a market or commercial rate.
+export const ecbRateSource = "ЕЦБ, официальный справочный курс (cambio oficial, ст. 36 Ley 46/1998)";
 const endpoint = "https://data-api.ecb.europa.eu/service/data/EXR";
 
 export type EcbQuote = { day: string; value: string };
@@ -94,7 +95,7 @@ export function proposeEcbRate(currency: string, devengo: string, today: string,
   const before = [...quotes].filter(row => row.day < devengo && row.day >= from).sort((a, b) => b.day.localeCompare(a.day))[0];
   const chosen = own ?? before;
   if (!chosen) return { error: `ЕЦБ не дал курс ${currency} на ${dayText(devengo)} и за ${ecbWindowDays} дней до него.` };
-  const note = own ? `ЕЦБ, справочный курс на ${dayText(devengo)}.`
+  const note = own ? `ЕЦБ, официальный справочный курс на ${dayText(devengo)}.`
     : devengo === today
       ? `На день операции ${dayText(devengo)} курса ЕЦБ пока нет (публикуется около 16:00 CET); предложен последний опубликованный — от ${dayText(chosen.day)}.`
       : `ЕЦБ, ${dayText(chosen.day)} — на ${dayText(devengo)} курса нет.`;

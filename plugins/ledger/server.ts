@@ -326,6 +326,7 @@ export default function plugin(bb: BbPluginApi) {
   recentSubscriptionIndex = subscriptions.recentIndex;
   registerSubscriptionsRpc(owner.scoped("archive"), subscriptions, requireArchive);
   const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
+    schedule: (name, cron, run) => bb.background.schedule(name, cron, run),
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
   const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, payroll, actor, schedule: (name, cron, run) => bb.background.schedule(name, cron, run) }, requireArchive);

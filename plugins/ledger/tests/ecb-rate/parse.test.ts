@@ -38,11 +38,11 @@ test("Запрос: валюта и диапазон дат — 14 дней до
 });
 
 const quotes = parseEcbCsv(answer, range);
-const source = "ЕЦБ, справочный курс (cambio oficial, ст. 36 Ley 46/1998)";
+const source = "ЕЦБ, официальный справочный курс (cambio oficial, ст. 36 Ley 46/1998)";
 
 test("Предложение: курс дня операции", () => {
   assert.deepEqual(proposeEcbRate("USD", "2026-10-30", "2026-12-08", "quotes" in quotes ? quotes.quotes : []),
-    { rate: "1.1172", direction: "units_per_eur", on: "2026-10-30", source, note: "ЕЦБ, справочный курс на 30.10.2026." });
+    { rate: "1.1172", direction: "units_per_eur", on: "2026-10-30", source, note: "ЕЦБ, официальный справочный курс на 30.10.2026." });
 });
 
 test("Предложение: выходной — последний рабочий день до него, сказано прямо", () => {

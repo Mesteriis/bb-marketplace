@@ -2,14 +2,31 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { CashflowSourceDeps } from "../cashflow/source.ts";
+import { registryTransaction } from "../registry/migration.ts";
+import { ecbHistoryRefresher, ecbHistorySchedule, ecbHistoryView, historyCurrencies } from "../spain-tax/ecb-history.ts";
+import { readEcbAnswer } from "../spain-tax/ecb-rates.ts";
 import { registerSpainTax } from "../spain-tax/rpc.ts";
 import { createSpainTax, type SpainTaxDeps } from "../spain-tax/service.ts";
 import { openSpainTaxStore } from "../spain-tax/store.ts";
 
-export function openSpainTaxRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & Pick<SpainTaxDeps, "expenses" | "billing">,
+export function openSpainTaxRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & Pick<SpainTaxDeps, "expenses" | "billing">
+  & { schedule(name: string, cron: string, run: () => Promise<void>): void },
   resolveActor: () => Actor) {
   const spainTax = createSpainTax({ db: deps.db, store: openSpainTaxStore(deps.db), today: deps.today,
     cashflow: { ...deps, compensations: () => [] }, expenses: deps.expenses, billing: deps.billing });
-  registerSpainTax(bb, spainTax, resolveActor);
+  // Rates history slice: the ECB's official history of the data's currencies. The global fetch is read at call time: tests
+  // replace it.
+  const refresher = ecbHistoryRefresher({ db: deps.db, currencies: () => historyCurrencies(deps.db), read: url => readEcbAnswer(() => fetch, { url }),
+    today: deps.today, now: () => new Date(), pause: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), newId: () => crypto.randomUUID(),
+    transaction: run => registryTransaction(deps.db, run) });
+  registerSpainTax(bb, spainTax, resolveActor, { status: () => ecbHistoryView(deps.db, historyCurrencies(deps.db), deps.today()),
+    refresh: () => refresher.run("button") });
+  // Hourly; a day already loaded asks nothing — one load a day.
+  deps.schedule("ecb-rates", ecbHistorySchedule, async () => {
+    const run = await refresher.run();
+    if (run?.error) throw new Error(`Курсы ЕЦБ: ${run.error}`);
+  });
+  // The start never waits for the history nor fails for it.
+  void refresher.run().catch(() => undefined);
   return spainTax;
 }
