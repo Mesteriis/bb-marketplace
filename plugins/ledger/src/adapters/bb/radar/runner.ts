@@ -39,7 +39,8 @@ export function createRadarRunner(deps: RunnerDeps) {
   async function verify(run: RadarRun): Promise<RadarRun> {
     const waiting = store.proposals(run.id).filter(row => row.state === "proposed");
     if (!waiting.length) return finish(run, "done");
-    return core.toVerifier(run, requestId => verifierTask({ requestId, today: madridDay(deps.now()), domains: domains(), proposals: waiting }));
+    return core.toVerifier(run, requestId => verifierTask({ requestId, today: madridDay(deps.now()), domains: domains(),
+      proposals: store.proposals(run.id).filter(row => row.state === "proposed") }));
   }
 
   async function submitFindings(context: ToolContext, input: unknown): Promise<ToolAnswer> {

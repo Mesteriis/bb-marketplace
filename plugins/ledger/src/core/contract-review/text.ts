@@ -73,6 +73,10 @@ const annexHeading = /^\s*(anexo|annex|appendix|schedule|exhibit|приложе�
 const sentenceEnded = (previous: string | undefined) => previous === undefined || !previous.trim()
   || (/[.;:!?»"”)]\s*$/u.test(previous) && !abbreviationEnd.test(previous));
 const abbreviationEnd = /(?:^|[\s(])(?:п|пп|подп|ст|ч|абз|art|arts|núm|n|no|nº|cl|sec|para)\.\s*$/iu;
+/** The previous line goes on into this one (review of small slice 7, finding 3): it ends with a comma, a dash or an open
+ * bracket, or with a preposition, an article or a conjunction («…within⏎2 Business Days», «…un plazo de⏎2 Días»). */
+const continuation = /(?:[,(\-–—]|(?:^|[\s(])(?:within|in|of|on|at|to|for|by|with|from|into|than|per|under|after|before|the|a|an|and|or|nor|en|de|del|la|el|los|las|un|una|unos|unas|y|e|o|u|a|al|por|para|con|sin|desde|hasta|dentro|según|в|во|на|по|с|со|к|ко|о|об|от|до|за|из|и|или|течение))\s*$/iu;
+const continues = (previous: string | undefined) => previous !== undefined && continuation.test(previous);
 
 type Section = { id: string; line: number; title: string };
 /** The clauses of a text by its numbering at the start of a line: «2.2 …», «Cláusula 3», «CLÁUSULA QUINTA. …», «QUINTA.-»,
@@ -89,7 +93,8 @@ export function clauseSections(text: string) {
     const rest = line.replace(headingPrefix, "");
     // A short heading line («1. Предмет», «Статья 5. Ответственность») ends its «sentence» too.
     const previous = lines[index - 1];
-    const ended = sentenceEnded(previous) || (sections.at(-1)?.line === index - 1 && previous.length <= 60 && !abbreviationEnd.test(previous));
+    const ended = sentenceEnded(previous) || (sections.at(-1)?.line === index - 1 && previous.length <= 60 && !abbreviationEnd.test(previous)
+      && !continues(previous));
     const number = numberHeading.exec(rest);
     if (number) {
       const bare = !number[1].includes(".") && !/^\s*\d{1,3}[.:\-–—]/u.test(rest);
@@ -97,7 +102,11 @@ export function clauseSections(text: string) {
       // A number at a line's start opens a clause after a finished sentence, or with a capital word after it; a wrapped
       // line («в п.⏎5.1. настоящего», «within⏎2 Business Days») does neither (review 4).
       const capital = /^\s*\d{1,3}(?:\.\d{1,3})*\.?\s+[\p{Lu}"«“[(]/u.test(rest);
-      if ((prefixed || ended || (capital && !bare)) && (!bare || prefixed || top === lastTop + 1)) {
+      // A bare number with a capital word is a heading of its own line when it goes on with the numbering and the line is
+      // short and ends no sentence («1 Objeto del contrato», «2 PRECIO»); a wrap («2 Business Days of … in writing.») is a
+      // sentence (small slice 7, item 9).
+      const bareHeading = bare && capital && line.trim().length <= 60 && !/[.;:!?,]\s*$/u.test(line) && !continues(previous);
+      if ((prefixed || ended || (capital && !bare) || bareHeading) && (!bare || prefixed || top === lastTop + 1)) {
         if (!number[1].includes(".")) lastTop = top;
         parent = number[1];
         return sections.push({ id: number[1], line: index, title: line });

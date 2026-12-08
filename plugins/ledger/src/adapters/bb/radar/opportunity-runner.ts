@@ -65,7 +65,8 @@ export function createOpportunityRunner(deps: OpportunityRunnerDeps) {
   async function verify(run: RadarRun): Promise<RadarRun> {
     const batch = opportunities.proposals(run.id).filter(row => row.state === "proposed");
     if (!batch.length) return finish(run, "done");
-    return core.toVerifier(run, requestId => opportunityVerifierTask({ requestId, today: today(), domains: domains(), proposals: batch }));
+    return core.toVerifier(run, requestId => opportunityVerifierTask({ requestId, today: today(), domains: domains(),
+      proposals: opportunities.proposals(run.id).filter(row => row.state === "proposed") }));
   }
 
   async function submitOpportunities(context: ToolContext, input: unknown): Promise<ToolAnswer> {

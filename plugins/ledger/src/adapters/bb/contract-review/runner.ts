@@ -18,6 +18,9 @@ import { registryTransaction } from "../registry/migration.ts";
 import { activeStatuses, type ContractReviewStore } from "./store.ts";
 import type { FileLines } from "./text-source.ts";
 
+/** The reviewer is not started without BB's personal project: the run ends with the assessment, the review missing. */
+const noReviewProject = `${noPersonalProject} Проверка не состоялась.`;
+
 export class ReviewError extends Error {
   readonly code: "invalid" | "conflict" | "not_found" | "forbidden";
   constructor(code: ReviewError["code"], message: string) {
@@ -257,14 +260,19 @@ export function createReviewRunner(deps: RunnerDeps) {
       const stored: StoredAssessment = { id: crypto.randomUUID(), contractId: found.contractId, runId: found.id, fileId: found.fileId, sha256: found.sha256,
         version: store.nextVersion(found.contractId), createdAt: iso(), model: found.assessor!.model, reviewModel: null, body: assessment, ...extra };
       store.putAssessment(stored);
-      const next: ReviewRun = { ...found, status: "reviewing", assessmentId: stored.id, rejected: rejected.slice(0, 200), assessor: close(found.assessor),
-        reviewer: request(store.settings().reviewModel, reviewProject ?? found.assessor!.projectId) };
-      store.putRun(next);
       store.record("contract-review", "contractReview.assessment", { run: found.id, contract: found.contractId, version: stored.version,
         terms: assessment.terms.length, risks: assessment.risks.length, items: assessment.disagreements.length, rejected: rejected.length });
+      // No personal project named: the reviewer is not tried anywhere else (small slice 7, item 13); the assessment stays.
+      if (!reviewProject) {
+        finish({ ...found, assessmentId: stored.id, rejected: rejected.slice(0, 200) }, "done", [noReviewProject], { reviewMissing: true });
+        return null;
+      }
+      const next: ReviewRun = { ...found, status: "reviewing", assessmentId: stored.id, rejected: rejected.slice(0, 200), assessor: close(found.assessor),
+        reviewer: request(store.settings().reviewModel, reviewProject) };
+      store.putRun(next);
       return { next, stored };
     });
-    void startReview(result.next, result.stored, text.masked);
+    if (result) void startReview(result.next, result.stored, text.masked);
     const refusedText = rejected.length ? ` Отклонено ${rejected.length}: ${rejected.map(row => `${row.kind}[${row.index}] — ${row.reason}`).join("; ")}.` : "";
     return { ok: true, text: `Принято: условий ${assessment.terms.length}, рисков ${assessment.risks.length}, пунктов протокола ${assessment.disagreements.length}.${refusedText}` };
   }
@@ -339,7 +347,12 @@ export function createReviewRunner(deps: RunnerDeps) {
           finish(run, "failed", ["Перезапуск плагина прервал передачу оценки проверяющему: повторите оценку."]);
           continue;
         }
-        const next: ReviewRun = { ...run, reviewer: request(store.settings().reviewModel, await deps.agentProject().catch(() => null) ?? run.assessor.projectId) };
+        const reviewProject = await deps.agentProject().catch(() => null);
+        if (!reviewProject) {
+          finish(run, "done", [noReviewProject], { reviewMissing: true });
+          continue;
+        }
+        const next: ReviewRun = { ...run, reviewer: request(store.settings().reviewModel, reviewProject) };
         store.putRun(next);
         store.record("contract-review", "contractReview.resume", { run: run.id, contract: run.contractId, step: "reviewing" });
         await startReview(next, stored, text.masked);

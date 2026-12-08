@@ -133,3 +133,32 @@ test("кешфлоу: регионы порознь, конверты, нало�
   await body.getByRole("heading", { name: "Подписки", level: 1, exact: true }).waitFor();
   assert.deepEqual(errors, []);
 });
+
+// Review of small slice 7, the owner's request: the open quarter's 130 counts a cost of the filed III quarter entered after
+// its filing, the list of sources keeps the filed composition — one quiet line says the difference, nothing else.
+test("цель: расход III, внесённый после подачи 130 III, — одна тихая строка у цели", { timeout: 180_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call = (method, input = {}) => rpc(method, { token, ...input });
+  for (const record of [
+    { kind: "period", id: "p3", taxpayerId: "biz", year: 2026, code: "3T" },
+    { kind: "document", id: "f3", periodId: "p3", name: "130-3T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: "2026-10-15" },
+    { kind: "declaration", id: "d3", periodId: "p3", model: "130", formVersion: "2026", documentId: "f3", filingYear: 2026, filingDueOn: null,
+      directDebitDueOn: null, deadlineSource: null },
+  ]) await call("taxArchive.add", record);
+  await call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "late", supplier: "SYNTHTOOLS SL", category: "other",
+    date: "2026-09-15", minor: "24200", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
+  await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
+    vatNumber: null, reference: "ST-9" });
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const goal = page.locator("#body").getByRole("region", { name: "Налоговая цель года" });
+  const line = goal.getByText(`Оценка учитывает расходы, внесённые после подачи 130 за III квартал: 200,00${nb}€`, { exact: true });
+  await line.waitFor();
+  assert.deepEqual(await line.evaluate(node => [node.tagName, node.className]), ["P", "ledger-overview-muted"]);
+  assert.equal(await goal.locator("[data-after-filing]").count(), 1);
+  assert.deepEqual(errors, []);
+});

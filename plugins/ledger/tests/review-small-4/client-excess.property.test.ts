@@ -4,7 +4,8 @@
 // - the figures of every calculation equal those of 83a13513 (the golden was captured with its code:
 //   LEDGER_BASE=<copy of 83a13513>/plugins/ledger LEDGER_GOLDEN_WRITE=1 node --test this file).
 // Figures are compared as a multiset of «path with indices dropped = value»: rows of corrections made on one day come in an
-// order of their random ids (a known behaviour, review of small slice 3), their cells are the same. HISTORIES (default 10).
+// order of their random ids (a known behaviour, review of small slice 3), their cells are the same. HISTORIES (default 10);
+// the golden holds 10, more histories are compared with it as far as it goes.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -120,9 +121,12 @@ test(`заметка III квартала не меняется от событ�
   }
   const want = Object.fromEntries(Object.entries(JSON.parse(readFileSync(golden, "utf8")) as typeof got)
     .map(([key, rows]) => [key, rows.filter(row => !row.includes("/taxTarget/sources/"))])) as typeof got;
-  assert.deepEqual(Object.keys(got), Object.keys(want));
-  for (const key of Object.keys(want)) assert.deepEqual(got[key], want[key], key);
-  console.log(`историй ${histories}, с заметкой III квартала ${said}, поздних событий ${later}`);
+  // The golden holds the first histories of 83a13513 (small slice 7, item 6): those run are compared with it, whatever
+  // HISTORIES is; histories beyond it check the note of the third quarter only.
+  const compared = Object.keys(got).filter(key => key in want);
+  assert.equal(compared.length, Math.min(histories, Object.keys(want).length));
+  for (const key of compared) assert.deepEqual(got[key], want[key], key);
+  console.log(`историй ${histories}, с эталоном сверено ${compared.length}, с заметкой III квартала ${said}, поздних событий ${later}`);
   // The histories do reach later events, and some have a note of the third quarter to keep.
   assert.ok(later > histories);
   assert.ok(said >= 2, String(said));

@@ -12,7 +12,10 @@ export type VatCalc = {
   period: BookPeriod;
   /** The documents 303 counts in the period as `spainTax.quarter` shows them (a filed quarter: as filed); `hint` — the
    *  calculation took the regime from its own hint, the owner did not decide it. */
-  rows: readonly ({ key: string; title: string; hint: boolean } & Amounts)[];
+  rows: readonly ({ key: string; title: string; hint: boolean;
+    /** The invoice a hint row was counted from and its share of business use (art. 95 LIVA): the calculation took
+     *  `percent` of its base and IVA. Absent without a share. */
+    share?: { percent: number; baseMinor: string; vatMinor: string } } & Amounts)[];
   /** What changed after the filing, listed apart by the calculation (base and quota of the change). */
   changed: readonly ({ key: string } & Amounts)[];
   /** Sales of the period its filed 303 did not hold: a rectificativa of the period, shown in a later quarter. */
@@ -75,14 +78,33 @@ export function reconcileVat(lines: readonly BookLine[], calcs: readonly VatCalc
       const explained = amendment >= 0 && amendedQuota[amendment] ? "rectificativa подана — документ в её составе, квота совпадает с записанной"
         : !counted && calc?.apart.some(row => row.key === document && same(row, bookAmounts)) ? "не вошло в поданную 303 — autoliquidación rectificativa за этот период"
         : calc?.changed.some(row => row.key === document && same(row, delta)) ? "изменилось после подачи — поданная форма держит прежние цифры, изменение показано в «После подачи»"
-        : counted?.hint && own?.unclassified && own.amounts.vatMinor === "0" && own.amounts.deductibleMinor === "0"
-          ? "режим счёта не подтверждён владельцем: расчёт берёт его по подсказке, книга IVA не считает — укажите режим в «Налогах Испании»"
+        : counted?.hint && own?.unclassified && own.amounts.vatMinor === "0" && own.amounts.deductibleMinor === "0" ? hintExplained(own.amounts, counted)
         : null;
       result.push({ area: "303", period: periodText({ year, quarter }), document, title: own?.title ?? counted?.title ?? document,
         book: amountsText(own?.amounts ?? null), calc: amountsText(counted ?? null), explained });
     }
   }
   return result;
+}
+
+/** Half a cent away from zero: the share the calculation cuts (spain-tax/quarter.ts). */
+const shareOf = (minor: bigint, percent: number): bigint => minor < 0n ? -shareOf(-minor, percent) : (minor * BigInt(percent) + 50n) / 100n;
+
+/**
+ * An unconfirmed regime explains exactly what the calculation names (small slice 7 and its review, finding 1): the books
+ * keep the whole sum as the base without IVA, the calculation its base and the IVA it deducts by the hint — of the invoice
+ * whole, or of its share of business use. Any other difference stays red.
+ */
+function hintExplained(book: Amounts, row: VatCalc["rows"][number]): string | null {
+  if (row.deductibleMinor === "0") return null;
+  const whole = BigInt(book.baseMinor);
+  if (!row.share) return whole === BigInt(row.baseMinor) + BigInt(row.deductibleMinor)
+    ? "режим счёта не подтверждён владельцем: расчёт берёт его по подсказке, книга IVA не считает — укажите режим в «Налогах Испании»" : null;
+  const { percent, baseMinor, vatMinor } = row.share;
+  const exact = whole === BigInt(baseMinor) + BigInt(vatMinor) && BigInt(row.baseMinor) === shareOf(BigInt(baseMinor), percent)
+    && BigInt(row.deductibleMinor) === shareOf(BigInt(vatMinor), percent);
+  return exact ? `режим счёта не подтверждён владельцем: расчёт берёт его по подсказке и долю делового использования ${percent} % (ст. 95 LIVA), `
+    + "книга — всю сумму без IVA — укажите режим в «Налогах Испании»" : null;
 }
 
 /** Model 349 of a period as `spainTax.quarter` shows it: lines, rectifications of filed periods, complementarias apart. */
