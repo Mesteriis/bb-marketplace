@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { MIGRATIONS } from "../storage";
-import { MAX_STORED_IMAGE_BYTES, pruneZone } from "./retention.js";
+import { MAX_STORED_IMAGE_BYTES, existingThreads, pruneZone } from "./retention.js";
 import { parseView } from "./schema.js";
 import { pinSqliteStatements } from "./sqlite-gc-guard.js";
 import { createStore } from "./store.js";
@@ -79,5 +79,19 @@ describe("pruneZone", () => {
     );
     expect(result.forgotten).toBe(1);
     expect(s.forThread("t1").map((v) => v.key)).toEqual(["fresh"]);
+  });
+});
+
+describe("which threads keep their zone data", () => {
+  it("an archived thread keeps its views: only a deleted thread loses them", async () => {
+    const calls: unknown[] = [];
+    // BB leaves deleted ids out; an archived thread is still listed when no archived filter is set.
+    const list = async (args: { threadIds: readonly string[] } & Record<string, unknown>) => {
+      calls.push(args);
+      return [{ id: "thr_live" }, { id: "thr_archived" }];
+    };
+    const live = await existingThreads(list)(["thr_live", "thr_archived", "thr_deleted"]);
+    expect([...live].sort()).toEqual(["thr_archived", "thr_live"]);
+    expect(calls).toEqual([{ threadIds: ["thr_live", "thr_archived", "thr_deleted"], includeHidden: true, limit: 3 }]);
   });
 });

@@ -21,7 +21,7 @@ import {
   type Item,
   type View,
 } from "./schema.js";
-import { MAX_STORED_IMAGE_BYTES, pruneZone } from "./retention.js";
+import { MAX_STORED_IMAGE_BYTES, existingThreads, pruneZone } from "./retention.js";
 import { isListed } from "./listing.js";
 import { fetchArgsFor, threadEnvironment } from "./thread-environment.js";
 import {
@@ -78,7 +78,7 @@ export interface Zone {
   runAction(viewId: number, itemId: string, index: number, draft?: string, note?: string): Promise<StoredView>;
   dismiss(viewId: number, itemId: string, dismissed: boolean): StoredView;
   submitReview(viewId: number, itemId: string, feedback: Feedback): Promise<StoredView>;
-  /** Forgets the views of archived and deleted threads and trims stored images to the cap. */
+  /** Forgets the views of deleted threads (archived ones keep theirs) and trims stored images to the cap. */
   prune(): Promise<void>;
 }
 
@@ -350,10 +350,10 @@ export function createZone(bb: BbPluginApi): Zone {
   async function prune(): Promise<void> {
     lastPrune = Date.now();
     try {
-      const result = await pruneZone(store(), async (threadIds) => {
-        const live = (await bb.sdk.threads.list({ threadIds, archived: false, includeHidden: true, limit: threadIds.length })) as Array<{ id: string }>;
-        return new Set(live.map((thread) => thread.id));
-      });
+      const result = await pruneZone(
+        store(),
+        existingThreads(async (args) => (await bb.sdk.threads.list(args)) as Array<{ id: string }>),
+      );
       if (result.error !== undefined) bb.log.warn(`zone retention could not list threads: ${result.error}`);
       if (result.forgotten > 0 || result.trimmed > 0) bb.log.info(`zone retention: forgot ${result.forgotten} view(s), trimmed images of ${result.trimmed}`);
     } catch (error) {
