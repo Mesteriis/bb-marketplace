@@ -56,12 +56,22 @@ function useRowsBelow(list: React.RefObject<HTMLDivElement | null>, rowCount: nu
       setMeasured(rows.filter((row) => row.offsetTop + row.offsetHeight > bottom + 1).length);
     };
     measure();
-    element.addEventListener("scroll", measure, { passive: true });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    // Layout is read once per frame, however many scroll or resize events came in it.
+    let frame: number | null = null;
+    const schedule = () => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        measure();
+      });
+    };
+    element.addEventListener("scroll", schedule, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
     observer?.observe(element);
     return () => {
-      element.removeEventListener("scroll", measure);
+      element.removeEventListener("scroll", schedule);
       observer?.disconnect();
+      if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [list, rowCount]);
   return measured ?? Math.max(0, rowCount - ROWS_IN_VIEW);
