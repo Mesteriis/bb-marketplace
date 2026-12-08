@@ -70,7 +70,9 @@ function advanceNotes(sources: Pick<BookSources, "sales" | "suplidos" | "advance
       lot.left -= taken;
       rest -= taken;
       const received = Number(lot.date.slice(0, 4));
-      const counted = criterion(Number(on.slice(0, 4))) === "accrual" ? Number(on.slice(0, 4)) : Number(offset.date.slice(0, 4));
+      // The year the set-off counts in is the invoice's (review of small slice 8, finding 2): by devengo its own year; by
+      // cash the set-off is no receipt, so it counts in no year — the invoice's year names where it would have.
+      const counted = Number(on.slice(0, 4));
       if (received === counted || criterion(received) === criterion(counted)) continue;
       const income = euro((taken * invoice.baseMinor / invoice.totalMinor).toString());
       const head = `При смене критерия аванс клиента от ${dayText(lot.date)} (${euro(lot.minor.toString())}), зачтённый ${dayText(offset.date)} в счёт № ${invoice.number} (доход ${income}), `;

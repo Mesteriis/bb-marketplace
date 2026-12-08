@@ -54,3 +54,32 @@ test("начисление → касса: доход 239,67 счёта C не �
 test("один критерий в обоих годах — заметки об авансе нет", async t => {
   assert.deepEqual((await history(t, "cash", "cash")).result, { 2026: ["129000", []], 2027: ["0", []] });
 });
+
+// Review of small slice 8, finding 2: invoice C of the cash year (20.12.2026) set off by the advance on 15.01.2027, cash
+// 2026 → devengo 2027. Devengo 2027 counts only the invoices of 2027, so the advance is counted once (2026): no note.
+test("касса 2026 → начисление 2027, счёт C от 20.12.2026 зачтён 15.01.2027: аванс учтён один раз — заметки нет", async t => {
+  const stand = await settlementStand(t, [], "2026-12-01T10:00:00Z");
+  const { call } = stand;
+  await call("irpf.saveSettings", { ...defaultSettings(2026), incomeCriterion: "cash" });
+  await call("irpf.saveSettings", { ...defaultSettings(2027), incomeCriterion: "accrual" });
+  await call("registry.update", spanish);
+  const a = await stand.issue("2026-12-01", [{ description: "Работы A", minor: "100000", vat: "domestic" }]);
+  await stand.travel("2026-12-13");
+  const content = "id,date,amount,currency,description\nw1,2026-12-13,1500.00,EUR,Synthetic client payment\n";
+  const preview = await call("accounts.previewImport", { id: stand.account, format: "csv", content });
+  await call("accounts.applyImport", { id: stand.account, format: "csv", content, confirmation: preview.token });
+  await stand.pay("w1", [{ invoiceId: a.id, minor: a.totalMinor }]);
+  await stand.travel("2026-12-20");
+  const c = await stand.issue("2026-12-20", [{ description: "Работы C", minor: "23967", vat: "domestic" }]);
+  await stand.travel("2027-01-15");
+  const input = { clientId: "client", contractId: "deal", invoiceId: c.id, minor: c.totalMinor, on: "2027-01-15" };
+  await call("settlements.offset", { requestId: randomUUID(), ...input, confirmation: (await call("settlements.previewOffset", input)).token });
+  await stand.travel("2027-02-10");
+  const result: Record<number, [string, string[]]> = {};
+  for (const year of [2026, 2027]) {
+    const annual = await call("irpf.annual", { year });
+    result[year] = [annual.incomeMinor, annual.notes.filter((note: string) => note.startsWith("При смене критерия"))];
+  }
+  // Was: «…учтён в обоих годах: в 2026 по кассе — при получении, в 2027 по начислению — по счёту…» in both years.
+  assert.deepEqual(result, { 2026: ["129000", []], 2027: ["0", []] });
+});
