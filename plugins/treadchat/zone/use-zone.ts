@@ -77,11 +77,8 @@ export class ZoneViews {
     const event = payload as { threadId?: string; viewId?: number; view?: StoredView | null } | null;
     if (event === null || typeof event !== "object" || event.threadId !== this.threadId) return;
     // Before the first list arrives the list is what counts; it reads again if this overtook it.
-    if (!this.current.loaded) {
-      this.stale = true;
-      return;
-    }
-    if (event.view === undefined) {
+    // Before the first list arrives (or after a read that failed) the list is what counts.
+    if (!this.current.loaded || event.view === undefined) {
       // The banner and the panel both hear the event: one read serves them.
       this.stale = true;
       if (!this.scheduled) {
@@ -102,7 +99,11 @@ export class ZoneViews {
   replace(view: StoredView): void {
     const existing = this.current.views.find((candidate) => candidate.id === view.id);
     if (existing === undefined) return;
-    this.upsert(view.threadId === this.threadId ? view : { ...viewFor(view, this.threadId), hiddenAt: existing.hiddenAt });
+    if (view.threadId === this.threadId) return this.upsert(view);
+    const narrowed = viewFor(view, this.threadId);
+    // Nothing of it is this thread's any more.
+    if (narrowed.view.sections.length === 0) return this.remove(view.id);
+    this.upsert({ ...narrowed, hiddenAt: existing.hiddenAt });
   }
 
   private upsert(view: StoredView): void {

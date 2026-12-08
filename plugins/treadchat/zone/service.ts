@@ -22,6 +22,7 @@ import {
   type View,
 } from "./schema.js";
 import { MAX_STORED_IMAGE_BYTES, pruneZone } from "./retention.js";
+import { isListed } from "./listing.js";
 import { fetchArgsFor, threadEnvironment } from "./thread-environment.js";
 import {
   createStore,
@@ -181,12 +182,12 @@ export function createZone(bb: BbPluginApi): Zone {
    * when the view is gone, hidden there or shows nothing there. `stored` may be
    * a copy from before the change; the view is read again.
    */
-  function announce(channel: string, stored: StoredView) {
+  function announce(channel: string, stored: StoredView, earlier: readonly string[] = []) {
     const fresh = store().get(stored.id);
-    const threads = new Set([stored.threadId, ...itemThreads(stored.view), ...(fresh === null ? [] : itemThreads(fresh.view))]);
+    const threads = new Set([stored.threadId, ...earlier, ...itemThreads(stored.view), ...(fresh === null ? [] : itemThreads(fresh.view))]);
     for (const threadId of threads) {
       const shown = fresh === null ? null : store().viewForThread(fresh.id, threadId);
-      bb.realtime.publish(channel, { threadId, viewId: stored.id, view: shown === null || shown.hiddenAt !== null ? null : shown });
+      bb.realtime.publish(channel, { threadId, viewId: stored.id, view: shown === null || !isListed(shown) ? null : shown });
     }
   }
 
@@ -363,13 +364,15 @@ export function createZone(bb: BbPluginApi): Zone {
   async function publish(threadId: string, key: string, view: View, cwd: string | null): Promise<StoredView> {
     await checkTargets(view);
     const images = await loadImages(view, cwd);
+    // Threads the earlier version's items showed in must hear that they no longer do.
+    const earlier = store().forThread(threadId).find((candidate) => candidate.key === key);
     const stored = store().publish(threadId, key, view, cwd, now());
     store().putImages(stored.id, images);
     if (images.length > 0) store().trimImages(MAX_STORED_IMAGE_BYTES);
     if (Date.now() - lastPrune >= PRUNE_EVERY_MS) void prune();
     // A form of this view's earlier version no longer matches what is shown.
     waits.release(threadId, stored.id, null, "replaced");
-    announce(PUBLISHED, stored);
+    announce(PUBLISHED, stored, earlier === undefined ? [] : itemThreads(earlier.view));
     return stored;
   }
 

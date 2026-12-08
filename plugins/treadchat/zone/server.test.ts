@@ -113,6 +113,25 @@ describe("ask_owner tool", () => {
     expect(changes().at(-1)).toMatchObject({ threadId: thread, view: null });
   });
 
+  it("zone_list keeps a hidden view that holds a staged answer, so the owner's draft is not taken for withdrawn", async () => {
+    const { host, ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question()]) });
+    await rpc("zone_stage", { viewId: data.viewId, itemId: "do", draft: "Commit" });
+    host.bb.storage.database().prepare("UPDATE views SET hidden_at = ? WHERE id = ?").run("2026-12-07T12:00:00Z", data.viewId);
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
+    expect(stored.hiddenAt).not.toBeNull();
+    expect(stored.items.do.state).toBe("staged");
+  });
+
+  it("a republish that drops an item from another thread tells that thread its view is gone", async () => {
+    const { host, ask } = await start();
+    const other = `${thread}_other`;
+    await ask({ op: "publish", view: view([question({ id: "x", thread: other })]) });
+    await ask({ op: "publish", view: view([question({ id: "y" })]) });
+    const toOther = host.harness.realtimeSignals.filter((entry) => entry.channel === "treadchat-zone-published" && (entry.payload as { threadId: string }).threadId === other);
+    expect(toOther.map((entry) => (entry.payload as { view: unknown }).view === null)).toEqual([false, true]);
+  });
+
   it("zone_list leaves out a view the agent hid", async () => {
     const { host, ask, rpc } = await start();
     const { data } = await ask({ op: "publish", view: view([question()]) });

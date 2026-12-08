@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The thread's views are read once for every surface that shows them, and the server's events carry the view
 // they announce, so the zone does not ask for the list again after its own change.
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
 import { ZonePanel } from "./panel";
@@ -77,6 +77,10 @@ async function mountConsumers(views: StoredView[]) {
   await act(async () => undefined);
 }
 
+async function mountConsumersWith(views: StoredView[]) {
+  await mountConsumers(views);
+}
+
 describe("the thread's views", () => {
   it("are read once for the banner and the panel together", async () => {
     await mountConsumers([storedView(1, threadId, "2026-12-07T09:00:00Z", TWO)]);
@@ -114,6 +118,32 @@ describe("the thread's views", () => {
     await mountConsumers([storedView(1, threadId, "2026-12-07T09:00:00Z", TWO)]);
     await announce("treadchat-zone-changed", { threadId, viewId: 1 });
     expect(calls("zone_list")).toHaveLength(2);
+  });
+
+  it("read the list again on the next event when the first read failed", async () => {
+    let fail = true;
+    bb.call.mockImplementation(async (method: string) => {
+      if (method !== "zone_list") return null;
+      if (fail) throw new Error("offline");
+      return { views: [storedView(1, threadId, "2026-12-07T09:00:00Z", TWO)] };
+    });
+    render(<Consumer id="one" />);
+    await act(async () => undefined);
+    expect(screen.getByTestId("one").textContent).toBe("loading");
+    fail = false;
+    await announce("treadchat-zone-changed", { threadId, viewId: 1, view: null });
+    await act(async () => undefined);
+    expect(screen.getByTestId("one").textContent).toBe("1::2");
+  });
+
+  it("drop a linked view a call's answer left with no items for this thread", async () => {
+    const linked = { ...storedView(5, "publisher", "2026-12-07T09:00:00Z", { title: "L", sections: [{ items: [{ id: "a", title: "A", thread: threadId, actions: [{ type: "message", label: "Go", text: "go" }] }] }] }) };
+    await mountConsumersWith([linked]);
+    expect(screen.getByTestId("one").textContent).toContain("5:");
+    const moved = storedView(5, "publisher", "2026-12-07T09:00:00Z", { title: "L", sections: [{ items: [{ id: "a", title: "A", thread: "someone-else", actions: [{ type: "message", label: "Go", text: "go" }] }] }] });
+    const { result } = renderHook(() => useZoneViews(threadId));
+    act(() => result.current.replace(moved));
+    expect(result.current.views).toEqual([]);
   });
 
   it("ignore an event for another thread", async () => {

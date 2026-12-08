@@ -7,6 +7,7 @@ import { readInRoot, threadRoots } from "../data-source";
 import { rpcContract } from "./contract.js";
 import { APPROVE_TEXT, changesText, ownAnswerText } from "./review-rules.js";
 import { PAGE_SIZE, turnReview } from "./turn-files.js";
+import { isListed } from "./listing.js";
 import type { Zone } from "./service.js";
 import type { StoredView } from "./store.js";
 
@@ -40,8 +41,8 @@ export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
 
   bb.rpc.register(rpcContract, {
     // A thread's own views first, then the ones whose items show in it.
-    // Hidden views are left out here: a client has nothing to do with them.
-    zone_list: ({ threadId }) => ({ views: [...store().forThread(threadId), ...store().linkedTo(threadId)].filter((stored) => stored.hiddenAt === null) }),
+    // A hidden view is left out unless an answer for it sits in the owner's draft: the client reads that as "still there".
+    zone_list: ({ threadId }) => ({ views: [...store().forThread(threadId), ...store().linkedTo(threadId)].filter(isListed) }),
     zone_get: ({ viewId }) => store().get(viewId),
     zone_action: ({ viewId, itemId, index, draft, note }) => zone.runAction(viewId, itemId, index, draft, note),
     zone_dismiss: ({ viewId, itemId, dismissed }) => zone.dismiss(viewId, itemId, dismissed),
