@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.8 - 2026-12-08
+
+- Align the plan arrow and the actions button of a thread card to its right edge:
+  their glyphs now end where the counters and the status badge above them end.
+
 ## 0.4.7 - 2026-12-08
 
 - Now and Snoozed leave out threads the user hid with "Скрыть" (or whose project

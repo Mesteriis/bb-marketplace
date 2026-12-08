@@ -104,3 +104,5 @@
 @media (prefers-reduced-motion:reduce) {
   .makosh-sidebar .thread-status-label {transition:none}
 }
+.makosh-sidebar .thread-card>.plan-history-toggle {display:inline-flex; align-items:center; justify-content:flex-end}
+.makosh-sidebar .thread-card>.thread-card-menu .thread-menu {padding:3px 0 3px 5px}
