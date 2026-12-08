@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CACHE_MIGRATIONS, WebCache } from "./cache";
 import { findWikiPhoto, pickImage } from "./commons";
 import { pickLocation } from "./geocode";
@@ -266,5 +266,73 @@ describe("WebCache", () => {
     expect(cache.get("a")).not.toBeNull();
     expect(cache.get("d")).not.toBeNull();
     expect(cache.size()).toBeLessThanOrEqual(4_000 * 0.8);
+  });
+});
+
+describe("WebCache statements and size", () => {
+  function counted() {
+    const db = new Database(":memory:");
+    for (const statement of CACHE_MIGRATIONS) db.exec(statement);
+    const clock = { now: 0 };
+    const prepared: string[] = [];
+    const sums: string[] = [];
+    const original = db.prepare.bind(db);
+    vi.spyOn(db, "prepare").mockImplementation(((sql: string) => {
+      prepared.push(sql);
+      const statement = original(sql);
+      if (!sql.includes("SUM(")) return statement;
+      const get = statement.get.bind(statement);
+      statement.get = ((...args: unknown[]) => {
+        sums.push(sql);
+        return get(...args);
+      }) as typeof statement.get;
+      return statement;
+    }) as never);
+    return { db, cache: new WebCache(() => db, 1_000_000, () => clock.now), prepared, sums, clock };
+  }
+
+  it("prepares each statement once, however often it runs", () => {
+    const { cache, prepared } = counted();
+    for (let i = 0; i < 3; i++) {
+      cache.put(`k${i}`, Buffer.from("x"), "", 100);
+      cache.get(`k${i}`);
+      cache.renew(`k${i}`, "{}", 100);
+    }
+    const first = prepared.length;
+    for (let i = 0; i < 20; i++) {
+      cache.put(`k${i % 3}`, Buffer.from("x"), "", 100);
+      cache.get(`k${i % 3}`);
+      cache.renew(`k${i % 3}`, "{}", 100);
+      cache.size();
+    }
+    expect(prepared.length).toBe(first);
+  });
+
+  it("reads the total from the table once, not on every put", () => {
+    const { cache, sums } = counted();
+    for (let i = 0; i < 10; i++) cache.put(`k${i}`, Buffer.alloc(10), "", 100);
+    expect(sums.length).toBe(1);
+  });
+
+  it("keeps the total right across replacing, evicting and a reopened table", () => {
+    const { db, cache } = counted();
+    cache.put("a", Buffer.alloc(100), "", 100);
+    cache.put("a", Buffer.alloc(40), "", 100);
+    expect(cache.size()).toBe(40 + 256);
+    cache.put("b", Buffer.alloc(10), "mm", 100);
+    expect(cache.size()).toBe(40 + 256 + 10 + 2 + 256);
+    expect(new WebCache(() => db, 1_000_000).size()).toBe(cache.size());
+  });
+
+  it("keeps the total right after eviction", () => {
+    const db = new Database(":memory:");
+    for (const statement of CACHE_MIGRATIONS) db.exec(statement);
+    let now = 0;
+    const cache = new WebCache(() => db, 4_000, () => ++now);
+    for (const key of ["a", "b", "c", "d", "e"]) cache.put(key, Buffer.alloc(1000), "", 10_000);
+    const total = (db.prepare("SELECT SUM(bytes) AS t FROM web_cache").get() as { t: number }).t;
+    expect(cache.size()).toBe(total);
+    // Four puts pass the cap (5024 > 4000) and evict down to two rows; the fifth fits: 3 x 1256.
+    expect(total).toBe(3_768);
   });
 });

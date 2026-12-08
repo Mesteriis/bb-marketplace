@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Performance
 - Zone storage: the threads a view's items show in are kept in an indexed table (`view_threads`), so listing a thread's linked views no longer scans every stored view; links of existing views are carried over by the migration.
 - Zone retention: the views, item states and images of archived and deleted threads are removed (at start, then at most hourly after a publish), and the images of visual reviews are capped at 200 MB in total, oldest views first.
+- Web lookup cache: statements are prepared once per database handle, and the cache keeps its byte total in memory instead of summing the whole table on every write.
 
 ## [0.6.0] - 2026-12-07
 
