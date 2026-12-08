@@ -155,6 +155,14 @@ function fixtures(): StoredView[] {
     { d1: "done", d2: "dismissed" },
   );
   const all = [ship, setup, tasks, design, done];
+  if (params.get("state") === "feed" || params.get("state") === "feed-nocomposer") {
+    // A blocking question whose wait is active: BB's card holds it, so the zone leaves it out and the feed labels it.
+    const blocked = storedView(6, THREAD, "2026-12-07T13:00:00Z", {
+      title: "Release gate",
+      sections: [{ items: [{ id: "gate", title: "Open the release gate?", question: { fields: [{ id: "go", label: "Go", type: "single", options: ["Yes", "No"] }] } }] }],
+    });
+    all.push({ ...blocked, items: { gate: { state: "open", result: null, waiting: true } } });
+  }
   if (params.get("state") === "many") {
     // Enough open rows that the banner list scrolls, to show its "more below" cue.
     for (let id = 6; id < 9; id++) {

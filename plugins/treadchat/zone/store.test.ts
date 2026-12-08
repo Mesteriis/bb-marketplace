@@ -477,3 +477,27 @@ describe("zone store: retention", () => {
     expect(s.trimImages(150)).toBe(0);
   });
 });
+
+describe("an item whose blocking question is still being waited on", () => {
+  function waitingStore(isWaiting: (threadId: string, viewId: number, itemId: string) => boolean) {
+    const db = new Database(":memory:");
+    for (const statement of MIGRATIONS) db.exec(statement);
+    return createStore(db, { isWaiting });
+  }
+
+  it("is marked waiting while the wait is active, and only that item", () => {
+    const s = waitingStore((_thread, _view, itemId) => itemId === "a");
+    const stored = s.publish("t1", "k", view("V", ["a", "b"]), null, NOW);
+    expect(s.get(stored.id)?.items["a"]).toEqual({ state: "open", result: null, waiting: true });
+    expect(s.get(stored.id)?.items["b"]?.waiting).toBeUndefined();
+  });
+
+  it("loses the mark once the wait is over, the item staying open", () => {
+    let active = true;
+    const s = waitingStore(() => active);
+    const stored = s.publish("t1", "k", view("V", ["a"]), null, NOW);
+    active = false;
+    expect(s.get(stored.id)?.items["a"]?.waiting).toBeUndefined();
+    expect(s.get(stored.id)?.items["a"]?.state ?? "open").toBe("open");
+  });
+});

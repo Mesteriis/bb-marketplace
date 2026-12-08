@@ -4,6 +4,21 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.5] - 2026-12-08
+
+### Changed
+- **A blocking question is answered in one place.** While an `ask_owner` call with `wait: true` is waiting, the question shows only in BB's card in the chat: the zone above the composer draws no row for it and leaves it out of its count and of the button's badge. When the wait ends with the question still open (timeout, server restart, thread stopped), it comes back to the zone as an ordinary question. The server marks the item `waiting` in the views it sends and announces the change at both ends of the wait.
+- **The side panel is a feed of what is unanswered**: titles with the view and the time, no answer forms, nothing answered. A click on a question the zone answers in place opens and selects it in the zone above the composer; a blocking one is only labelled "ответ в карточке в чате". Items the chat cannot answer (design picks, drafts, task lists, evidence, long questions) open their full view in the panel, with "← К ленте" to go back; the zone's "Открыть в правой панели" stays for them and is gone for questions it answers itself.
+
+## [0.6.4] - 2026-12-08
+
+### Changed
+- **Every question goes through `ask_owner`, even a yes/no.** Push, install, "continue?" and a pick from options included. A reply never ends on a question in text; it says the question waits above the input. A provider's own question dialog stays off. `wait: true` only when the agent cannot go on without the answer. The rule is in the inline-UI instructions and the tool description.
+- **Subthreads get the zone's rules and tools too.** Threads another agent started (they have a parent) now receive the instructions, `check_ui`, `ui_examples`, `ask_owner` and the code-work section, since the owner reads them. Threads a plugin runs by itself (workflows, automations) still get nothing; side chats still do.
+
+### Fixed
+- **The count badge of the zone's button is no longer cut off.** BB's action row clips what leaves the button; the badge now sits inside the button's box (top-right corner, 14 px, 10 px digits) and the icon is nudged so the digit covers at most a quarter of it. The browser check (`scripts/zone-shot.mjs`) clips the row like BB does and fails if the badge leaves the button.
+
 ## [0.6.3] - 2026-12-08
 
 ### Changed

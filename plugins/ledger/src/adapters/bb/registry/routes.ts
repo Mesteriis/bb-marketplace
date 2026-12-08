@@ -43,7 +43,8 @@ export const registryRpcContract = defineRpcContract({
   /** The business's accounts in «Банковские счета» to link to its card: masked. */
   "registry.cardAccounts": {
     input: z.strictObject({ businessId: id }),
-    output: z.strictObject({ items: z.strictObject({ id: z.string(), label: z.string(), currency: z.string() }).array() }),
+    output: z.strictObject({ items: z.strictObject({ id: z.string(), label: z.string(), currency: z.string() }).array(),
+      linked: z.strictObject({ id: z.string(), label: z.string() }).array() }),
   },
   "registry.cardExport": {
     input: z.strictObject({ kind: z.enum(["business", "client"]), id, language: z.enum(["ru", "en", "es"]), format: z.enum(["pdf", "docx"]) }),
@@ -126,8 +127,9 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
     "registry.employment.file": (input, context) => runEmployment(context, actor => registry.employmentFile(actor, input)),
     "registry.journal": (input, context) => run(context, actor => registry.journal(actor, input)),
     "registry.cardAccounts": ({ businessId }, context) => run(context, actor => {
-      registry.card(actor, "business", businessId);
-      return { items: cardAccounts(registryDb).options(businessId) };
+      const record = registry.card(actor, "business", businessId);
+      const accounts = cardAccounts(registryDb);
+      return { items: accounts.options(businessId), linked: accounts.linked(record.kind === "business" ? record.card?.accounts ?? [] : []) };
     }),
     "registry.cardExport": ({ kind, id: recordId, language, format }, context) => run(context, actor => {
       const record = registry.card(actor, kind, recordId);

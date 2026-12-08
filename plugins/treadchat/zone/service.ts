@@ -99,7 +99,7 @@ export function createZone(bb: BbPluginApi): Zone {
     if (current === null || db !== migrated) {
       bb.storage.migrate(db, [...MIGRATIONS]);
       migrated = db;
-      current = createStore(db as never);
+      current = createStore(db as never, { isWaiting: (threadId, viewId, itemId) => pending.has(waitKey(threadId, viewId, itemId)) });
     }
     return current;
   };

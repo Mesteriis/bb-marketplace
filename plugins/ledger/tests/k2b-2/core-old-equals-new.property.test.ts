@@ -19,9 +19,19 @@ import { vatQuarter as formerVatQuarter } from "../support/former-vat-quarter.ts
 import { generator } from "../spain-tax/archive-profile.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
+/** Small slice 9, item 6 — the one intended change of text: a sale without its rate is named apart («Продажи в валюте…»);
+ *  the former code said one «Списания не в EUR…» for sales and debits together. Merged back here, nothing else. */
+const formerIssues = (issues: readonly string[]) => {
+  const sales = issues.find(issue => issue.startsWith("Продажи в валюте без суммы в EUR: "));
+  if (!sales) return issues;
+  const count = (issue: string | undefined) => issue ? Number(/: (\d+)/u.exec(issue)![1]) : 0;
+  const debits = issues.find(issue => issue.startsWith("Списания не в EUR без суммы в EUR: "));
+  const merged = `Списания не в EUR без суммы в EUR: ${count(sales) + count(debits)}.`;
+  return issues.flatMap(issue => issue === sales ? [merged] : issue === debits ? [] : [issue]);
+};
 const strip = (view: object) => {
   const { source: _source, sourceReason: _reason, calculationRows: _rows, calculationParts: _parts, ...rest } = view as Record<string, unknown>;
-  return rest;
+  return Array.isArray(rest.issues) ? { ...rest, issues: formerIssues(rest.issues as string[]) } : rest;
 };
 const clients = [
   { id: "es", name: "Cliente ES", country: "ES", taxId: "B00000000", taxKind: "es_business" as const },

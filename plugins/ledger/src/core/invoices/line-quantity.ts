@@ -8,13 +8,15 @@ import type { DocumentLanguage } from "./print-document.ts";
 
 // The schema takes any short text: what a value must be is said by `quantityRefusal`, line by line and by its reason
 // (review 1 of the form: a zero, a minus, a decimal too many, a long unit — not «Данные не прошли проверку»).
+// The limits here only keep the request small; a unit of spaces and a value too long are refused by `quantityRefusal`
+// with their reason (small slice 9, item 2).
 export const lineQuantity = z.strictObject({
-  value: z.string().max(40),
+  value: z.string().max(2000),
   /** As the owner writes it: «h», «días», «ud.» — printed after the number. */
-  unit: z.string().trim().min(1).max(200).optional(),
+  unit: z.string().trim().max(2000).optional(),
 });
 export type LineQuantity = z.output<typeof lineQuantity>;
-export const unitPrice = z.string().max(40);
+export const unitPrice = z.string().max(2000);
 const quantityForm = /^(0|[1-9][0-9]*)(\.[0-9]{1,3})?$/u;
 const priceForm = /^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$/u;
 
@@ -55,6 +57,7 @@ export function quantityRefusal(line: QuantityLine, index: number, currency: str
   if (!quantityForm.test(value)) return `Строка ${number}: количество — положительное число, не больше трёх знаков после запятой (введено «${value}»).`;
   if (!/[1-9]/u.test(value)) return `Строка ${number}: количество больше нуля.`;
   if (value.split(".")[0]!.length > 9) return `Строка ${number}: количество — не больше 999999999,999.`;
+  if (unit !== undefined && !unit) return `Строка ${number}: единица количества пустая — уберите её или впишите («h», «días», «ud.»).`;
   if (unit && [...unit].length > 20) return `Строка ${number}: единица количества — не длиннее 20 знаков (введено ${[...unit].length}).`;
   if (!priceForm.test(line.unitPrice)) return `Строка ${number}: цена за единицу — число не меньше нуля, не больше четырёх знаков после запятой (введено «${line.unitPrice}»).`;
   if (line.unitPrice.split(".")[0]!.length > 12) return `Строка ${number}: цена за единицу — не больше 999999999999,9999.`;

@@ -35,6 +35,16 @@ export function cardAccounts(db: ImportDatabase) {
         && (!view.businessId || view.businessId === businessId))
         .map(view => ({ id: view.id, label: `${view.bank} · ${view.currencies.join(", ")}${view.mask ? ` · ${view.mask}` : ""}`, currency: view.currencies[0] ?? "" }));
     },
+    /** The linked accounts that still exist, by their bank and masked number, whatever their state now (small slice 9,
+     *  item 3): the card names a link that stopped fitting by them. */
+    linked(links: readonly { id: string }[]): { id: string; label: string }[] {
+      if (!exists()) return [];
+      const views = new Map(openAccountStore(db).views().map(view => [view.id, view]));
+      return links.flatMap(link => {
+        const view = views.get(link.id);
+        return view ? [{ id: link.id, label: `${view.bank} · ${view.currencies.join(", ")}${view.mask ? ` · ${view.mask}` : ""}` }] : [];
+      });
+    },
     /**
      * Why the links may not be written (review 2 of the card), or null: each account exists, is an open SEPA account for
      * business, of this business or of none named — what `options` offers. Only the links not in the record before are

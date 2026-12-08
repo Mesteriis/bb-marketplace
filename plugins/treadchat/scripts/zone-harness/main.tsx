@@ -54,7 +54,7 @@ function Composer({ joined }: { joined: boolean }) {
         {harness.composer.draft.text === "" ? <span className="text-muted-foreground">Message the agent…</span> : harness.composer.draft.text}
       </div>
       {joined ? (
-        <div className="mt-2 flex items-center gap-1" data-testid="action-row">
+        <div className="mt-2 flex items-center gap-1 overflow-hidden" data-testid="action-row">
           <HostButton label="Add">+</HostButton>
           <span data-host-button className="flex h-7 shrink-0 items-center rounded-md px-2 text-xs text-muted-foreground">
             Claude Sonnet 5.5 ▾
@@ -73,7 +73,8 @@ function Composer({ joined }: { joined: boolean }) {
 function Thread() {
   const panelOpen = harness.usePanel();
   const wanted = PANELS[state];
-  const panel = panelOpen ?? (wanted === undefined ? (state.startsWith("review") ? { turnId: "turn_1" } : null) : { viewId: wanted.viewId });
+  // "feed": the panel's default view, the feed of what is unanswered (no item picked).
+  const panel = panelOpen ?? (wanted === undefined ? (state.startsWith("review") ? { turnId: "turn_1" } : state.startsWith("feed") ? { viewId: 1 } : null) : { viewId: wanted.viewId });
   useEffect(() => {
     if (wanted !== undefined) setFocus(THREAD, { viewId: wanted.viewId, itemId: wanted.itemId });
   }, [wanted]);

@@ -197,7 +197,7 @@ const mismatchTitle = (row: CostMismatches[number], source: string) => {
  * explained only when it is exactly `held` and no line differs; otherwise it is red, the explained part and each differing
  * document are listed apart (K2b, check 2).
  */
-export function reconcileIrpf(book: { incomeMinor: string; expensesMinor: string }, calc: { incomeMinor: string; expensesMinor: string },
+export function reconcileIrpf(book: { incomeMinor: string; expensesMinor: string }, calc: { incomeMinor: string; expensesMinor: string; shownExpensesMinor?: string },
   year: number, source: string, closed: { on: string; live: { incomeMinor: string; expensesMinor: string } } | null = null,
   held: HeldCosts = [], mismatches: CostMismatches = []): Difference[] {
   const result: Difference[] = [];
@@ -213,7 +213,12 @@ export function reconcileIrpf(book: { incomeMinor: string; expensesMinor: string
     const closing = closed && live !== calc[field]
       ? `год закрыт ${closed.on.split("-").reverse().join(".")}: модель 100 держит цифры закрытия, после закрытия изменилось на ${euro((BigInt(live) - BigInt(calc[field])).toString())}`
       : null;
-    const explained = !exact ? null : [closing, keeps ? heldText(held) : null].filter(Boolean).join("; ") || null;
+    // The calculation's sum keeps the filed rows; «Кешфлоу» shows a document moved after the filing once — both named, so
+    // the two sums do not read as a contradiction (small slice 9, item 4).
+    const shown = costs && calc.shownExpensesMinor !== undefined && calc.shownExpensesMinor !== calc[field]
+      ? `«Расчёт показывает» — сумма расчёта со строками поданных кварталов (${euro(calc[field])}); «Кешфлоу» показывает расходы года с документом, `
+        + `перенесённым после подачи, один раз (${euro(calc.shownExpensesMinor)})` : null;
+    const explained = !exact ? null : [closing, keeps ? heldText(held) : null, shown].filter(Boolean).join("; ") || null;
     result.push({ area: "IRPF", period: String(year), document: null, title: `${title} (${source})`, book: euro(book[field]), calc: euro(calc[field]), explained });
     if (!costs || explained !== null) continue;
     if (held.length) result.push({ area: "IRPF", period: String(year), document: null, title: `расходы: объяснённая часть (${source})`, book: euro(heldMinor.toString()),

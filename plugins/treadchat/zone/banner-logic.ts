@@ -2,7 +2,8 @@
 // Which rows the Waiting-for-you banner shows, and in what order. Pure: the
 // banner draws what this returns.
 import type { Item } from "./schema.js";
-import { isQuiet } from "./schema.js";
+import { answersInPlace } from "./question-logic.js";
+import { isQuiet, threadElsewhere } from "./schema.js";
 import { viewFor, type ItemState, type StoredView } from "./store.js";
 
 /** One row of the banner: an item, its view and its state. */
@@ -10,6 +11,8 @@ export interface ZoneRow {
   view: StoredView;
   item: Item;
   state: ItemState;
+  /** A blocking question whose wait is active: BB's card in the chat takes the answer. */
+  waiting: boolean;
 }
 
 /** An item still asks something of the owner: open, or its answer sits in the draft. */
@@ -20,10 +23,10 @@ export function isActive(state: ItemState): boolean {
 /**
  * The rows for thread `threadId`: views newest first, each view's items in the
  * order published with its closing step last; then every done or dismissed row
- * below the active ones. A hidden view, a withdrawn or removed item and a list view's plain
+ * below the active ones. A blocking question that is waited on is left out unless `withWaiting`. A hidden view, a withdrawn or removed item and a list view's plain
  * row are left out.
  */
-export function zoneRows(views: readonly StoredView[], threadId: string): ZoneRow[] {
+export function zoneRows(views: readonly StoredView[], threadId: string, options: { withWaiting?: boolean } = {}): ZoneRow[] {
   const newestFirst = [...views].filter((stored) => stored.hiddenAt === null).sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || b.id - a.id);
   const rows = newestFirst.flatMap((original) => {
     const stored = viewFor(original, threadId);
@@ -31,10 +34,22 @@ export function zoneRows(views: readonly StoredView[], threadId: string): ZoneRo
     const ordered = [...items.filter((item) => !item.closing), ...items.filter((item) => item.closing)];
     return ordered
       .filter((item) => !isQuiet(stored.view, item))
-      .map((item): ZoneRow => ({ view: stored, item, state: stored.items[item.id]?.state ?? "open" }))
-      .filter((row) => row.state !== "withdrawn" && row.state !== "removed");
+      .map((item): ZoneRow => ({ view: stored, item, state: stored.items[item.id]?.state ?? "open", waiting: stored.items[item.id]?.waiting === true }))
+      .filter((row) => row.state !== "withdrawn" && row.state !== "removed")
+      // The zone leaves out a question BB's card holds; it comes back when the wait ends.
+      .filter((row) => options.withWaiting === true || !row.waiting);
   });
   return [...rows.filter((row) => isActive(row.state)), ...rows.filter((row) => !isActive(row.state))];
+}
+
+/** The row is a short question the zone above the composer answers in place; anything else is worked in the side panel's full view. */
+export function answersInZone(row: ZoneRow, threadId: string): boolean {
+  return row.item.question !== undefined && answersInPlace(row.item) && threadElsewhere(row.item, threadId) === null;
+}
+
+/** The side panel's feed: everything still unanswered, a blocking question included (flagged), nothing answered. */
+export function feedRows(views: readonly StoredView[], threadId: string): ZoneRow[] {
+  return zoneRows(views, threadId, { withWaiting: true }).filter((row) => isActive(row.state));
 }
 
 /** One line of plain text from a markdown summary, for a row. */

@@ -120,6 +120,8 @@ export interface ItemRecord {
   result: ActionResult | null;
   /** What each related entry's button did, by entry id. */
   related?: Record<string, ActionResult>;
+  /** A blocking question's wait is active: the owner answers it in BB's card, so the zone does not draw it. Never stored. */
+  waiting?: boolean;
 }
 
 export interface StoredView {
@@ -271,7 +273,13 @@ export function openItems(views: StoredView[]): Array<{ viewId: number; threadId
   );
 }
 
-export function createStore(db: Database): Store {
+/** What the store reads from outside the database. */
+export interface StoreOptions {
+  /** Whether a blocking `ask_owner` call is waiting on the item right now. */
+  isWaiting?: (threadId: string, viewId: number, itemId: string) => boolean;
+}
+
+export function createStore(db: Database, options: StoreOptions = {}): Store {
   // One prepared statement per SQL text, for the life of the store. A statement
   // prepared per call is garbage the moment it runs, and Node 24's ObjectWrap
   // aborts the process ("Assertion failed: (env) != nullptr") when the GC
@@ -298,6 +306,11 @@ export function createStore(db: Database): Store {
         result: state.result === null ? null : (JSON.parse(state.result) as ActionResult),
         ...(state.related === null ? {} : { related: JSON.parse(state.related) as Record<string, ActionResult> }),
       };
+    }
+    // Only an open item can be waited on; the mark rides on the record, so every surface that gets the view gets it.
+    for (const id of known) {
+      const record = items[id];
+      if ((record?.state ?? "open") === "open" && options.isWaiting?.(row.thread_id, row.id, id) === true) items[id] = { state: "open", result: record?.result ?? null, ...(record?.related === undefined ? {} : { related: record.related }), waiting: true };
     }
     return {
       id: row.id,

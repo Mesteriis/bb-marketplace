@@ -51,6 +51,10 @@ vi.mock("./banner-logic", async (importOriginal) => {
       bb.zoneRowsCalls++;
       return actual.zoneRows(...args);
     },
+    feedRows: (...args: Parameters<typeof actual.feedRows>) => {
+      bb.zoneRowsCalls++;
+      return actual.feedRows(...args);
+    },
   };
 });
 vi.mock("../ui/useSuperseded", () => ({ useSuperseded: () => false, useReplyIndex: () => null }));
