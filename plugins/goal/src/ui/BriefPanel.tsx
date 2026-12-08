@@ -1,3 +1,4 @@
+import { ExecutionStages } from "./ExecutionStages";
 import React, { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { blankBrief, type Brief, type Pin } from "../core/brief";
@@ -27,6 +28,7 @@ type Props = {
   adrs: () => Promise<Pin[]>;
   request: (revision: number) => Promise<unknown>;
   reconcile: (revision: number) => Promise<unknown>;
+  execute: (revision: number) => Promise<unknown>;
   decision: (revision: number) => Promise<unknown>;
   card: (
     revision: number,
@@ -45,6 +47,7 @@ export function BriefPanel({
   request,
   reconcile,
   decision,
+  execute,
   discuss,
   card,
   openReviewer,
@@ -166,7 +169,16 @@ export function BriefPanel({
               {status}
             </p>
           )}
+          {shown && isCurrent && !draft && !state.execution && (
+            <Button disabled={busy} onClick={() => action(() => execute(shown.revision))}>
+              Выполнить бриф v{shown.revision}
+            </Button>
+          )}
+          {state.execution && (
+            <p role="status">{state.execution === "sent" ? "Запрос на выполнение передан в чат" : "Отправка пока не подтверждена. Проверьте очередь треда."}</p>
+          )}
         </header>
+        {!!state.progress?.length && <ExecutionStages stages={state.progress} />}
 
         {draft?.mode === "full" ? (
           <BriefEditor

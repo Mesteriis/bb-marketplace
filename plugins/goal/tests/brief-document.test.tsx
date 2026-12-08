@@ -53,6 +53,7 @@ function mountPanel() {
     request: vi.fn(),
     reconcile: vi.fn(),
     decision: vi.fn(),
+    execute: vi.fn(async () => {}),
     card: vi.fn(),
     openReviewer: vi.fn(),
     discuss: null,
@@ -162,5 +163,13 @@ it("jumps from the document header to the reviewed edition without changing it",
   ).toBe(true);
   expect(save).not.toHaveBeenCalled();
   expect(props.show).not.toHaveBeenCalled();
+  view.unmount();
+});
+
+
+it("dispatches the displayed brief from the panel", async () => {
+  const { view, props } = mountPanel();
+  fireEvent.click(view.getByRole("button", { name: "Выполнить бриф v1" }));
+  await waitFor(() => expect(props.execute).toHaveBeenCalledWith(1));
   view.unmount();
 });

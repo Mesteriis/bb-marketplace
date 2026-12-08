@@ -123,6 +123,10 @@ function ThreadBrief({ threadId }: { threadId: string }) {
             await rpc.call("reconcile", { threadId, revision });
             await refresh();
           }}
+          execute={async (revision) => {
+            try { await rpc.call("execute", { threadId, revision }); }
+            finally { await refresh(); }
+          }}
           decision={async (revision) => {
             await rpc.call("present", { threadId, revision });
             await refresh();

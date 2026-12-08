@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stageProgress } from "./stage-progress";
 import { editionSchema } from "./brief";
 import { reviewSchema } from "./brief-review";
 export const decisionSchema = z.enum([
@@ -13,6 +14,8 @@ export const viewSchema = z.object({
   shown: editionSchema.nullable(),
   previous: editionSchema.nullable(),
   review: reviewSchema.nullable(),
+  progress: z.array(stageProgress).optional(),
+  execution: z.enum(["pending", "sent"]).nullish(),
   decision: decisionSchema.nullable(),
 });
 export type View = z.infer<typeof viewSchema>;
