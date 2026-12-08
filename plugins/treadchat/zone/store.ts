@@ -166,6 +166,8 @@ export interface Store {
   forThread(threadId: string): StoredView[];
   /** Views another thread published with items that show in this one, each narrowed to those items, newest first. */
   linkedTo(threadId: string): StoredView[];
+  /** One view as `threadId` lists it: whole for the thread that published it, narrowed (with that thread's own hide) for a thread its items name. Null when the view is gone or shows nothing there. */
+  viewForThread(viewId: number, threadId: string): StoredView | null;
   /** Sets an item's state and last result, leaving what its related entries' buttons did. */
   setItem(viewId: number, itemId: string, record: ItemRecord, now: string): StoredView | null;
   /** Open -> staged, with the staged answer as `result`. Applies to an open item only. */
@@ -337,6 +339,16 @@ export function createStore(db: Database): Store {
     return { stored: get(viewId), previous, changed: true };
   }
 
+  /** A view another thread published, as `threadId` sees it: only its items, hidden by that thread's own choice. Null when it has none there. */
+  function narrow(stored: StoredView, threadId: string): StoredView | null {
+    const narrowed = viewFor(stored, threadId);
+    if (narrowed.view.sections.length === 0) return null;
+    const row = prepare("SELECT hidden_at FROM linked_hidden WHERE view_id = ? AND thread_id = ?").get(stored.id, threadId) as { hidden_at: string } | undefined;
+    const hidden = row?.hidden_at ?? null;
+    // A publish since it was hidden brings something new to look at.
+    return { ...narrowed, hiddenAt: hidden !== null && hidden >= narrowed.publishedAt ? hidden : null };
+  }
+
   return {
     publish(threadId, key, view, cwd, now) {
       const keep = new Set(view.sections.flatMap((section) => section.items.map((item) => item.id)));
@@ -439,14 +451,16 @@ export function createStore(db: Database): Store {
         `SELECT v.* FROM view_threads l JOIN views v ON v.id = l.view_id
           WHERE l.thread_id = ? AND v.thread_id != ? ORDER BY v.published_at DESC, v.id DESC`,
       ).all(threadId, threadId) as ViewRow[];
-      const hiddenAt = prepare("SELECT hidden_at FROM linked_hidden WHERE view_id = ? AND thread_id = ?");
       return rows.flatMap((row) => {
-        const stored = viewFor(hydrate(row), threadId);
-        if (stored.view.sections.length === 0) return [];
-        const hidden = (hiddenAt.get(row.id, threadId) as { hidden_at: string } | undefined)?.hidden_at ?? null;
-        // A publish since it was hidden brings something new to look at.
-        return [{ ...stored, hiddenAt: hidden !== null && hidden >= stored.publishedAt ? hidden : null }];
+        const narrowed = narrow(hydrate(row), threadId);
+        return narrowed === null ? [] : [narrowed];
       });
+    },
+
+    viewForThread(viewId, threadId) {
+      const stored = get(viewId);
+      if (stored === null) return null;
+      return stored.threadId === threadId ? stored : narrow(stored, threadId);
     },
 
     setLinkedHidden(viewId, threadId, hidden, now) {

@@ -175,10 +175,23 @@ export function createZone(bb: BbPluginApi): Zone {
     if (!fetched.ok) bb.log.warn(`could not fetch ${baseBranch} in ${path}: ${fetched.stderr}`);
   }
 
-  function changed(stored: StoredView) {
-    for (const threadId of new Set([stored.threadId, ...itemThreads(stored.view)])) {
-      bb.realtime.publish(CHANGED, { threadId, viewId: stored.id });
+  /**
+   * Tells every thread that shows the view, with the view as that thread lists
+   * it: a client applies it as it is and does not read the list again. `null`
+   * when the view is gone, hidden there or shows nothing there. `stored` may be
+   * a copy from before the change; the view is read again.
+   */
+  function announce(channel: string, stored: StoredView) {
+    const fresh = store().get(stored.id);
+    const threads = new Set([stored.threadId, ...itemThreads(stored.view), ...(fresh === null ? [] : itemThreads(fresh.view))]);
+    for (const threadId of threads) {
+      const shown = fresh === null ? null : store().viewForThread(fresh.id, threadId);
+      bb.realtime.publish(channel, { threadId, viewId: stored.id, view: shown === null || shown.hiddenAt !== null ? null : shown });
     }
+  }
+
+  function changed(stored: StoredView) {
+    announce(CHANGED, stored);
   }
 
   function requireView(viewId: number): StoredView {
@@ -356,9 +369,7 @@ export function createZone(bb: BbPluginApi): Zone {
     if (Date.now() - lastPrune >= PRUNE_EVERY_MS) void prune();
     // A form of this view's earlier version no longer matches what is shown.
     waits.release(threadId, stored.id, null, "replaced");
-    for (const shown of new Set([threadId, ...itemThreads(view)])) {
-      bb.realtime.publish(PUBLISHED, { threadId: shown, viewId: stored.id });
-    }
+    announce(PUBLISHED, stored);
     return stored;
   }
 

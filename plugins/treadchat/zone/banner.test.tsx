@@ -244,18 +244,20 @@ describe("many open items (review focus 1)", () => {
     expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBe(screen.getByRole("region", { name: "Waiting for you items" }));
   });
 
-  it("an older zone_list response that arrives late does not overwrite a newer one", async () => {
+  it("a zone_list response that may predate a change is read again before it is shown", async () => {
     const old = storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "Old", sections: [{ items: items("old", 1) }] });
     const fresh = storedView(2, threadId, "2026-12-07T10:00:00Z", { title: "Fresh", sections: [{ items: items("new", 1) }] });
     const resolvers: Array<(value: unknown) => void> = [];
     bb.call.mockImplementation((method: string) => (method === "zone_list" ? new Promise((resolve) => resolvers.push(resolve)) : Promise.resolve(null)));
     render(<ZoneBanner />);
     await act(async () => undefined);
-    // A change event starts a second fetch while the first is still out.
+    // A change event lands while the first read is still out: that list may predate it, so it is read again.
     act(() => bb.realtime.filter((entry) => entry.channel === "treadchat-zone-changed").forEach((entry) => entry.handler({ threadId })));
-    expect(resolvers).toHaveLength(2);
-    await act(async () => resolvers[1]!({ views: [fresh] }));
+    expect(resolvers).toHaveLength(1);
     await act(async () => resolvers[0]!({ views: [old] }));
+    expect(resolvers).toHaveLength(2);
+    expect(screen.queryByRole("list")).toBeNull();
+    await act(async () => resolvers[1]!({ views: [fresh] }));
     expect(rowTitles()).toEqual(["2:new0"]);
   });
 });

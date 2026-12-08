@@ -99,10 +99,26 @@ describe("ask_owner tool", () => {
       ["do", "open"],
       ["task", "open"],
     ]);
-    expect(host.harness.realtimeSignals).toContainEqual({
-      channel: "treadchat-zone-published",
-      payload: { threadId: thread, viewId: published.data.viewId },
-    });
+    const signal = host.harness.realtimeSignals.find((entry) => entry.channel === "treadchat-zone-published");
+    expect(signal?.payload).toMatchObject({ threadId: thread, viewId: published.data.viewId, view: { id: published.data.viewId, threadId: thread, key: "default" } });
+  });
+
+  it("every change announces the view as it now stands, and a withdrawn view as null", async () => {
+    const { host, ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question()]) });
+    await rpc("zone_stage", { viewId: data.viewId, itemId: "do", draft: "Commit" });
+    const changes = () => host.harness.realtimeSignals.filter((entry) => entry.channel === "treadchat-zone-changed").map((entry) => entry.payload as { threadId: string; view: { items: Record<string, { state: string }> } | null });
+    expect(changes().at(-1)?.view?.items["do"]?.state).toBe("staged");
+    await ask({ op: "withdraw", key: "default" });
+    expect(changes().at(-1)).toMatchObject({ threadId: thread, view: null });
+  });
+
+  it("zone_list leaves out a view the agent hid", async () => {
+    const { host, ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question()]) });
+    expect((await rpc("zone_list", { threadId: thread })).views).toHaveLength(1);
+    host.bb.storage.database().prepare("UPDATE views SET hidden_at = ? WHERE id = ?").run("2026-12-07T12:00:00Z", data.viewId);
+    expect((await rpc("zone_list", { threadId: thread })).views).toEqual([]);
   });
 
   it("withdraw an item", async () => {
@@ -395,7 +411,9 @@ describe("treadchat CLI zone commands", () => {
     expect(state.stdout).toContain("[open] do");
     expect((await run(["list"])).stdout).toContain("Ship it");
     expect((await run(["hide"])).exitCode).toBe(0);
-    expect((await rpc("zone_list", { threadId: thread })).views[0].hiddenAt).not.toBeNull();
+    // The list leaves a hidden view out; the change is announced as no view for this thread.
+    expect((await rpc("zone_list", { threadId: thread })).views).toEqual([]);
+    expect(host.harness.realtimeSignals.filter((entry) => entry.channel === "treadchat-zone-changed").at(-1)?.payload).toMatchObject({ threadId: thread, view: null });
     const bad = await run(["publish", "--file", join(dir, "missing.json")]);
     expect(bad.exitCode).toBe(1);
   });

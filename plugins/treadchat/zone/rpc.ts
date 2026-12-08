@@ -40,7 +40,8 @@ export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
 
   bb.rpc.register(rpcContract, {
     // A thread's own views first, then the ones whose items show in it.
-    zone_list: ({ threadId }) => ({ views: [...store().forThread(threadId), ...store().linkedTo(threadId)] }),
+    // Hidden views are left out here: a client has nothing to do with them.
+    zone_list: ({ threadId }) => ({ views: [...store().forThread(threadId), ...store().linkedTo(threadId)].filter((stored) => stored.hiddenAt === null) }),
     zone_get: ({ viewId }) => store().get(viewId),
     zone_action: ({ viewId, itemId, index, draft, note }) => zone.runAction(viewId, itemId, index, draft, note),
     zone_dismiss: ({ viewId, itemId, dismissed }) => zone.dismiss(viewId, itemId, dismissed),
