@@ -25,3 +25,8 @@ export function rootState(values: Record<string, unknown>): RootState {
     off: (Object.keys(PARTS) as PartId[]).filter((part) => values[part] === false),
   };
 }
+
+/** The answer speed figure in the bottom line. Not a style part: it works with the layer off. */
+export function speedEnabled(values: Record<string, unknown>): boolean {
+  return values.speed !== false;
+}

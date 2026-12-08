@@ -4,6 +4,7 @@ import "./app.css";
 import { useEffect } from "react";
 import { definePluginApp, useSettings } from "@get-bb/plugin-sdk/app";
 import { rootState } from "./src/core/settings";
+import { SpeedOverlay } from "./src/adapters/bb/speed";
 
 const FLAG = "data-mc";
 const OFF = "data-mc-off";
@@ -26,4 +27,5 @@ function ComposerStyles() {
 
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "makosh-composer-styles", component: ComposerStyles });
+  app.slots.experimental_appOverlay({ id: "makosh-composer-speed", component: SpeedOverlay });
 });

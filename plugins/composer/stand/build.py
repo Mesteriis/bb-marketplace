@@ -50,7 +50,7 @@ html = f'''<!doctype html><html lang="en" data-mc="on" data-mc-off=""><head><met
 </form>
 <div data-follow-up-composer-footer class="foot">
  <div class="fl"><button type="button" data-promptbox-project-control>{svg('folder')}bb-marketplace</button><button type="button">{svg('folder-git')}Worktree</button><button type="button" id="branch">{svg('git-branch')}feature/genui</button></div>
- <div class="fr"><button type="button">Автоматическая проверка{svg('chevron-down')}</button><button type="button">{svg('circle-dashed')}33%</button></div>
+ <div class="fr"><span data-mc-speed style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12.5px;color:var(--muted-foreground);opacity:.7">{svg("zap").replace('width="16" height="16"','width="13" height="13"')}83 tok/s</span><button type="button">Автоматическая проверка{svg('chevron-down')}</button><button type="button">{svg('circle-dashed')}33%</button></div>
 </div></div>
 <div class="popper" id="popper-more" data-radix-popper-content-wrapper><div data-plugin-composer-action-overflow aria-label="More plugin actions" data-state="open" class="pop"><div class="flex-col">{over}</div></div></div>
 <div class="popper" id="popper-plus" data-radix-popper-content-wrapper>{plus_menu}</div>

@@ -1775,7 +1775,7 @@
     {
       "id": "makosh-composer",
       "displayName": "Makosh Composer",
-      "description": "Quiet BB input area: one context shelf, tidy action row, tools menu as a dropdown, quiet bottom line.",
+      "description": "Quiet BB input area: one context shelf, tidy action row, dropdown menus, quiet bottom line with the answer speed.",
       "icon": {
         "url": "./plugins/composer/assets/icon.svg"
       },

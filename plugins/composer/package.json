@@ -2,7 +2,7 @@
   "name": "bb-plugin-makosh-composer",
   "version": "0.1.0",
   "type": "module",
-  "description": "Quiet BB input area: one context shelf, tidy action row, tools menu as a dropdown, quiet bottom line.",
+  "description": "Quiet BB input area: one context shelf, tidy action row, dropdown menus, quiet bottom line with the answer speed.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -15,7 +15,7 @@
   },
   "bb": {
     "name": "Makosh Composer",
-    "description": "Quiet BB input area: one context shelf, tidy action row, tools menu as a dropdown, quiet bottom line.",
+    "description": "Quiet BB input area: one context shelf, tidy action row, dropdown menus, quiet bottom line with the answer speed.",
     "branding": {
       "icon": "./assets/icon.svg"
     },
@@ -33,6 +33,7 @@
     "@get-bb/plugin-sdk": "0.6.157",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
     "typescript": "^5.7.0"
   }
 }

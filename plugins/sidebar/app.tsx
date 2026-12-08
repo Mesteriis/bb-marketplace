@@ -6,7 +6,7 @@ import { experimental_Icon as Icon, definePluginApp, experimental_useSidebarThre
 import { toast } from 'sonner';
 import type { contract } from './server';
 import type { ProjectLocation, ThreadNode } from './src/core/tree';
-import { isRunning,withBranchActivity } from './src/core/presentation';
+import { isRunning,withBranchActivity,withoutUserHidden } from './src/core/presentation';
 import { todayScope, todayThreads } from './src/core/active';
 import { ThreadBranch } from './src/ui/thread-branch';
 import { useHidden, toggle } from './src/adapters/bb/preferences';
@@ -92,8 +92,8 @@ function Sidebar({ activeThreadId, activeProjectId, onNavigate }: PluginThreadLi
     const saved=useSnoozes();
     const deadlines=useMemo(()=>branchDeadlines(threadsWithAttention,saved),[threadsWithAttention,saved]);
     const now=Date.now();
-    const deferred=threadsWithAttention.filter(t=>(deadlines.get(t.id)??0)>now&&!t.isHidden&&!t.isArchived);
-    const available=threadsWithAttention.filter(t=>(deadlines.get(t.id)??0)<=now);
+    const deferred=withoutUserHidden(threadsWithAttention,hidden).filter(t=>(deadlines.get(t.id)??0)>now&&!t.isHidden&&!t.isArchived);
+    const available=withoutUserHidden(threadsWithAttention,hidden).filter(t=>(deadlines.get(t.id)??0)<=now);
     const {recent,withAncestors,nextExpiry:todayExpiry}=todayScope(available,now,deadlines);
     const nextExpiry=deferred.reduce((next,t)=>Math.min(next,deadlines.get(t.id)!),todayExpiry);
     const today = withBranchActivity(withAncestors);

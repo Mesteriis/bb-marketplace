@@ -22,3 +22,18 @@ test("untrusted values: only a literal false switches a part off", () => {
 test("the five parts are fixed", () => {
   assert.deepEqual(Object.keys(PARTS), ["shelf", "actions", "menu", "footer", "motion"]);
 });
+
+test("the answer speed figure is on unless set to a literal false", async () => {
+  const { speedEnabled } = await import("../src/core/settings.ts");
+  assert.equal(speedEnabled({}), true);
+  assert.equal(speedEnabled({ speed: true }), true);
+  assert.equal(speedEnabled({ speed: "false" }), true);
+  assert.equal(speedEnabled({ speed: false }), false);
+});
+
+test("the speed figure is not a style part and is independent of the master switch", async () => {
+  const { speedEnabled } = await import("../src/core/settings.ts");
+  assert.equal(Object.keys(PARTS).includes("speed"), false);
+  assert.deepEqual(rootState({ speed: false }), { enabled: true, off: [] });
+  assert.equal(speedEnabled({ enabled: false }), true);
+});
