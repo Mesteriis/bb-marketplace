@@ -4,6 +4,7 @@
 // earlier version left) stays unfollowed by the reads: following it is the start's and the writes' work. Synthetic data only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fxStand } from "../fx-income/fixture.ts";
 import { payslipPdf } from "../payroll/payslip-fixture.ts";
 import { setup } from "../server/fixture.ts";
 
@@ -62,6 +63,39 @@ test("чтения расчётов ничего не пишут с первог
     const first = await call(method, value);
     assert.deepEqual(await call(method, value), first, `второй ответ ${method} отличается от первого`);
   }
+  const after = snapshot(db);
+  assert.deepEqual(Object.keys(after), Object.keys(before), "чтение создало или удалило таблицы");
+  for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
+  assert.equal(asked.length, fetched, "чтение ходило в сеть");
+});
+
+// Merged with main 0fdf13ba: the sale rates of invoices in another currency (the ECB's quote kept by the owner's
+// «Предложить курс ЕЦБ», an action that writes; the reads below never do). One invoice with its rate, one without.
+test("курсы продаж в валюте: spainTax.saleRates и квартал со счётом с курсом и без ничего не пишут, второй ответ равен первому", { timeout: 120_000 }, async t => {
+  const header = "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS,TITLE";
+  const quotes = [header, ...["2026-10-28", "2026-10-29", "2026-10-30"].map(day => `EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,${day},1.1172,A,"US dollar/Euro"`)].join("\n");
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    asked.push(String(url));
+    return new Response(quotes);
+  });
+  const stand = await fxStand(t, [], "2026-11-25T10:00:00Z");
+  const rated = await stand.issue("2026-10-30", [{ description: "Backend development, October 2026", minor: "360000" }]);
+  await stand.issue("2026-10-30", [{ description: "Backend development, extra", minor: "120000" }]);
+  const { euroMinor: _, note: __, ...proposal } = await stand.call("spainTax.proposeSaleRate", { invoiceId: rated.id });
+  await stand.call("spainTax.setSaleRate", { invoiceId: rated.id, ...proposal });
+  const db = stand.bb.storage.database() as unknown as Db;
+  const before = snapshot(db);
+  const fetched = asked.length;
+  for (const [method, value] of [["spainTax.saleRates", {}], ["spainTax.quarter", { year: 2026, quarter: 4 }]] as const) {
+    const first = await stand.call(method, value);
+    assert.deepEqual(await stand.call(method, value), first, `второй ответ ${method} отличается от первого`);
+  }
+  const quarter = await stand.call("spainTax.quarter", { year: 2026, quarter: 4 });
+  // Both invoices are in the quarter: the one with the owner's rate in euros, the other still asks for its sum in EUR.
+  assert.deepEqual(quarter.rows.filter((row: { kind: string }) => row.kind === "sale")
+    .map((row: { reference: string; treatment: string; baseMinor: string; note: string }) => [row.reference, row.treatment, row.baseMinor, row.note.slice(0, 40)]),
+    [["DEV/2026/2", "foreign_currency", "120000", "Счёт в USD: нужна сумма в EUR."], ["DEV/2026/1", "non_eu", "322234", "No sujeta: ст. 69 LIVA. Курс 1,1172 USD "]]);
   const after = snapshot(db);
   assert.deepEqual(Object.keys(after), Object.keys(before), "чтение создало или удалило таблицы");
   for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
