@@ -17,15 +17,12 @@ import type { rpcContract } from "./contract";
 import { setFocus } from "./focus";
 import { useZoneLifecycle } from "./lifecycle";
 import { ZONE_TAB, ZONE_TITLE } from "./panel-tab";
-import { ZONE_TEXT } from "./strings";
+import { UNDO_MS, ZONE_TEXT } from "./strings";
 import { selectRow, setTabOpen, useTabState } from "./tab-state";
 import { reportFailure, useZoneViews } from "./use-zone";
 import { ZoneDetail } from "./zone-detail";
 import { ZoneList } from "./zone-list";
 import { ZoneTabs } from "./zone-tabs";
-
-/** How long "Убрано · Вернуть" stays on screen. */
-export const UNDO_MS = 5000;
 
 const noSubscription = () => () => undefined;
 
@@ -164,7 +161,7 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }:
       ))}
       {expanded && selected !== null ? (
         <>
-          <div className="grid min-h-[min(330px,45vh)] grid-cols-[minmax(9rem,15.5rem)_minmax(0,1fr)]">
+          <div className="grid min-h-[min(330px,45vh)] grid-cols-[minmax(144px,250px)_minmax(0,1fr)]">
             <ZoneList groups={groups} selected={selectedKey} onSelect={select} onRemove={remove} />
             <ZoneDetail row={selected} threadId={threadId} onOpenPanel={openPanel} onGoToThread={goToThread} onUpdated={replace} />
           </div>

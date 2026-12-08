@@ -283,15 +283,16 @@ describe("blocking questions", () => {
     expect((await ask({ op: "state" })).data.views).toEqual([]);
   });
 
-  it("a dismissed wait reports dismissed", async () => {
+  it("cancelling the form reports dismissed, removes the item, and publishing the same question again does not wait", async () => {
     const { host, ask, rpc } = await start();
     const pending = ask({ op: "publish", view: view([question()]), wait: true });
     await vi.waitFor(() => expect(host.harness.inspection.pendingInteractions).toHaveLength(1));
     host.harness.behavior.cancelInteraction(host.harness.inspection.pendingInteractions[0]!.id);
     expect((await pending).data).toEqual({ answered: false, reason: "dismissed" });
     const [stored] = (await rpc("zone_list", { threadId: thread })).views;
-    expect(stored.items.do.state).toBe("dismissed");
+    expect(stored.items.do.state).toBe("removed");
     expect(host.harness.realtimeSignals.some((signal) => signal.channel === "treadchat-zone-changed")).toBe(true);
+    expect((await ask({ op: "publish", view: view([question()]), wait: true })).data).toEqual({ answered: false, reason: "dismissed" });
   });
 
   it("timeout leaves the item open", async () => {

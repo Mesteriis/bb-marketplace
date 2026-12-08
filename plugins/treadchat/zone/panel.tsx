@@ -7,7 +7,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useBbNavigate, useRpc, type ExperimentalThreadActionTabProps } from "@get-bb/plugin-sdk/app";
 import { ComposerBridge } from "../ui/ComposerBridge";
 import { AnswerQuestion } from "./answer-question";
-import { withoutRemoved, zoneRows } from "./banner-logic";
+import { restoreStateOf, withoutRemoved, zoneRows } from "./banner-logic";
+import { toast } from "sonner";
+import { UNDO_MS, ZONE_TEXT } from "./strings";
 import type { rpcContract } from "./contract";
 import { setFocus, useFocus } from "./focus";
 import { ListPanel } from "./list-panel";
@@ -89,6 +91,13 @@ function ZonePanelBody({ threadId, params }: Pick<ExperimentalThreadActionTabPro
       // Removing moves on to the next open item.
       const next = updated ? nextOpenItem(viewFor(updated, threadId), item.id, threadId) : null;
       if (next) setFocus(threadId, { viewId: stored.id, itemId: next.id });
+      if (updated === undefined) return;
+      const ref = { viewId: stored.id, itemId: item.id };
+      const was = restoreStateOf(stored.items[item.id]?.state ?? "open");
+      toast(ZONE_TEXT.removed, {
+        duration: UNDO_MS,
+        action: { label: ZONE_TEXT.undo, onClick: () => rpc.call("zone_restore", { ...ref, state: was }).then(replace, reportFailure) },
+      });
     });
 
   if (stored.view.layout === "list") {

@@ -1,4 +1,7 @@
 // The words the zone shows above the composer, in one place. The owner reads Russian.
+/** How long "Убрано · Вернуть" stays on screen. */
+export const UNDO_MS = 5000;
+
 export const ZONE_TEXT = {
   message: "Сообщение",
   waiting: "Ждут ответа",

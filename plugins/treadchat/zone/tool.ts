@@ -141,8 +141,9 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
       return reply(submittedAfterChange(answered.previous, outcome.value), false);
     }
     if (outcome.reason === "user") {
-      const dismissed = zone.store().dismissItem(ctx.threadId, viewId, item.id, zone.now());
-      if (dismissed.changed && dismissed.stored !== null) zone.changed(dismissed.stored);
+      // The owner turned the question down: it leaves the zone, as "Убрать" does.
+      const removed = zone.store().removeItem(ctx.threadId, viewId, item.id, zone.now());
+      if (removed.changed && removed.stored !== null) zone.changed(removed.stored);
       return reply({ answered: false, reason: "dismissed" }, false);
     }
     // timeout, thread-stopped, plugin-disposed and server-restarted leave the item open in the zone as an ordinary
