@@ -69,7 +69,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
       throw new SettlementError("invalid", "Расчётный счёт не относится к выбранному договору клиента.");
     }
     // A receipt in EUR may pay a contract in another currency, by the amount it covered (receiptTerms).
-    if (operation.currency !== settlement.currency && operation.currency !== "EUR") {
+    if (operation.currency !== settlement.currency && (operation.currency !== "EUR" || settlement.contour !== "autonomo")) {
       throw new SettlementError("invalid", "Валюта поступления отличается от валюты договора.");
     }
     if (db.prepare("SELECT 1 FROM ledger_bank_payments WHERE account=? AND id=?").get(key.account, key.id) && !legacyUnlinked(db, key.account, key.id)) {
