@@ -2,15 +2,25 @@
 // account a ZenMoney account most likely is.
 import { payeeWords as words } from "../text/payee.ts";
 const dayMs = 86_400_000;
-const daysBetween = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / dayMs;
+/** Days from `from` to `to`: positive when `to` is later. */
+const offset = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / dayMs;
+const daysBetween = (a: string, b: string) => Math.abs(offset(a, b));
 
-export const duplicateWindowDays = 1;
+/**
+ * The statement's day against ZenMoney's (small slice 13): ZenMoney keeps the day of the purchase, the bank posts it up to
+ * a week later; one day earlier is allowed as before.
+ */
+export const statementWindow = { before: 1, after: 7 } as const;
+/** A statement row's day `row` within the window of a ZenMoney day `zenmoney`. */
+export const inWindow = (zenmoney: string, row: string) => {
+  const days = offset(zenmoney, row);
+  return days >= -statementWindow.before && days <= statementWindow.after;
+};
 
-/** Operations of the same account with the same amount and currency, one day apart at most; the nearest first. */
+/** Operations of the same account with the same amount and currency within the window; the nearest first. */
 export function statementCandidates<T extends { id: string; date: string; minor: string; currency: string }>(
   operation: { date: string; minor: string; currency: string }, rows: readonly T[]): T[] {
-  return rows.filter(row => row.minor === operation.minor && row.currency === operation.currency
-    && daysBetween(row.date, operation.date) <= duplicateWindowDays)
+  return rows.filter(row => row.minor === operation.minor && row.currency === operation.currency && inWindow(operation.date, row.date))
     .sort((a, b) => daysBetween(a.date, operation.date) - daysBetween(b.date, operation.date) || a.id.localeCompare(b.id));
 }
 
@@ -65,10 +75,10 @@ export type StatementRow = { id: string; date: string; minor: string; currency: 
 
 /**
  * ZenMoney operations against statement rows of one account, for the whole batch at once. A row is a candidate with the
- * same amount and currency one day apart at most; it is a sure one when the descriptions are alike. Candidates form
- * groups (a run of equal purchases, a metro ride a day): a group with as many rows as operations, sure pair by pair in
- * date order, is paired one to one; otherwise only a sure candidate that is the only one on both sides is paired. Any
- * operation left with candidates is a doubt for the owner.
+ * same amount and currency within the window (a day before to a week after); it is a sure one when the descriptions are
+ * alike. Candidates form groups (a run of equal purchases, a metro ride a day): a group with as many rows as operations,
+ * sure pair by pair in date order, is paired one to one; otherwise only a sure candidate that is the only one on both
+ * sides is paired, the nearest day first. Any operation left with candidates is a doubt for the owner.
  */
 export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly StatementRow[]) {
   const buckets = new Map<string, StatementRow[]>();
@@ -91,7 +101,7 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     parent.set(`z:${side.key}`, `z:${side.key}`);
     const found = [];
     for (const row of buckets.get(`${side.minor}\u0000${side.currency}`) ?? []) {
-      if (daysBetween(row.date, side.date) > duplicateWindowDays) continue;
+      if (!inWindow(side.date, row.date)) continue;
       const strong = similarDescription(side.text, row.description);
       found.push({ row, strong });
       if (!parent.has(`r:${row.id}`)) parent.set(`r:${row.id}`, `r:${row.id}`);
@@ -123,9 +133,10 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
       });
       continue;
     }
-    // Unequal counts: pair what is unambiguous, the same day first, then a day apart — an operation with one sure row
-    // left at that distance, which has no other operation at that distance. Repeated until nothing more pairs.
-    for (const distance of [0, 1]) {
+    // Unequal counts: pair what is unambiguous, the nearest day first — an operation with one sure free row at that
+    // distance, which no other unpaired operation claims at that distance. Repeated until nothing more pairs.
+    const distanceOf = new Map<string, number>();
+    for (let distance = 0; distance <= Math.max(statementWindow.before, statementWindow.after); distance += 1) {
       for (let changed = true; changed;) {
         changed = false;
         const open = (side: ZenmoneySide) => edges.get(side.key)!.filter(item => item.strong && !paired.has(item.row.id)
@@ -138,9 +149,20 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
           if (choice.length !== 1 || claims.get(choice[0].row.id) !== 1) continue;
           pairs.set(side.key, choice[0].row.id);
           paired.add(choice[0].row.id);
+          distanceOf.set(side.key, distance);
           changed = true;
         }
       }
+    }
+    // A pair a day or more apart whose row another operation left unpaired also claims is not sure: one posting for two
+    // purchases is the owner's question for both (small slice 13).
+    const unpaired = ordered.filter(side => !pairs.has(side.key));
+    for (const side of ordered) {
+      const rowId = pairs.get(side.key);
+      if (rowId === undefined || !distanceOf.get(side.key)) continue;
+      if (!unpaired.some(other => edges.get(other.key)!.some(item => item.strong && item.row.id === rowId))) continue;
+      pairs.delete(side.key);
+      paired.delete(rowId);
     }
   }
   const doubts = new Map<string, string[]>();

@@ -100,7 +100,7 @@ test("план: расход, доход, перевод, hold, удаление
     [["-95025", "RUB", "Shop · карта •• 1111 · 10.00 USD"]]);
 });
 
-test("дубли: кандидаты той же суммы и валюты, дата ±1 день, ближайшие первыми", () => {
+test("дубли: кандидаты той же суммы и валюты, от дня раньше до недели позже (срез 13), ближайшие первыми", () => {
   const rows = [
     { id: "s4", date: "2026-11-05", minor: "-1250", currency: "EUR" },
     { id: "s1", date: "2026-11-03", minor: "-1250", currency: "EUR" },
@@ -108,7 +108,8 @@ test("дубли: кандидаты той же суммы и валюты, д�
     { id: "s3", date: "2026-11-03", minor: "-1250", currency: "USD" },
     { id: "s5", date: "2026-11-04", minor: "-1251", currency: "EUR" },
   ];
-  assert.deepEqual(statementCandidates({ date: "2026-11-03", minor: "-1250", currency: "EUR" }, rows).map(row => row.id), ["s1", "s2"]);
+  // Was ["s1", "s2"]: «s4» two days later is a posting within the window now.
+  assert.deepEqual(statementCandidates({ date: "2026-11-03", minor: "-1250", currency: "EUR" }, rows).map(row => row.id), ["s1", "s2", "s4"]);
   assert.deepEqual(statementCandidates({ date: "2026-12-31", minor: "-1250", currency: "EUR" }, rows), []);
 });
 
