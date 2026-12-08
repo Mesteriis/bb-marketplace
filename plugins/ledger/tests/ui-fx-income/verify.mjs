@@ -40,6 +40,20 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   const button = name => page.getByRole("button", { name, exact: true });
 
+  // The owner's rate of the USD invoice at its devengo day: not set yet, then saved from the card.
+  await button("Карточка счёта № DEV/2026/1").click();
+  const rateForm = page.getByRole("form", { name: "Курс счёта" });
+  await rateForm.getByText("Курс не задан: в 303 и книгах счёт — «нужна сумма в EUR». Курс Banco de España (tipo vendedor) на день операции 03.11.2026.",
+    { exact: true }).waitFor();
+  await rateForm.getByLabel("Курс, EUR за 1 USD", { exact: true }).fill("0,9050");
+  await button("Сохранить курс").click();
+  await page.getByText("Курс счёта сохранён: 303 и книги считают счёт в EUR по нему.", { exact: true }).waitFor();
+  await page.getByText("Курс для IVA и начисления: 0,9050 EUR за 1 USD от 03.11.2026 (Banco de España, tipo vendedor).", { exact: true }).waitFor();
+  assert.deepEqual((await stand.call("spainTax.saleRates")).map(row => [row.rate, row.on, row.source]),
+    [["0.9050", "2026-11-03", "Banco de España, tipo vendedor"]]);
+  await page.screenshot({ path: resolve(shots, "fx-income-rate.png"), fullPage: true });
+  await button("Карточка счёта № DEV/2026/1").click();
+
   await button("Привязать поступление").click();
   const form = page.getByRole("form", { name: "Привязка поступления к счетам" });
   await form.getByLabel("Покрыто в USD", { exact: true }).fill("3 600,00");

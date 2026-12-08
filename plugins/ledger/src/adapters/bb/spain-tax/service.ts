@@ -25,7 +25,7 @@ import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
-import { saveSaleRate } from "./sale-rates.ts";
+import { readSaleRates, saveSaleRate } from "./sale-rates.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
 import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
@@ -836,6 +836,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
         return { decision, changed };
       });
     },
+    /** The owner's rates of invoices in another currency, by invoice. */
+    saleRates: () => [...readSaleRates(db)].map(([invoiceId, rate]) => ({ invoiceId, ...rate })).sort((a, b) => a.invoiceId.localeCompare(b.invoiceId)),
     /** The owner's rate of an invoice in another currency (fx income, slice 3): the latest word kept, journalled. */
     setSaleRate(actor: Actor, value: SaleRate) {
       const rate = saleRate.parse(value);

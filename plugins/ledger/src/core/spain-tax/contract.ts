@@ -199,6 +199,7 @@ export const spainTaxRpcSchemas = {
   "spainTax.classifyInvoice": { input: invoiceDecision, output: z.strictObject({ decision: invoiceDecision, changed: z.boolean() }) },
   /** The owner's rate of an invoice in another currency at its devengo day (fx income, slice 3). */
   "spainTax.setSaleRate": { input: saleRate, output: z.strictObject({ rate: saleRate, changed: z.boolean() }) },
+  "spainTax.saleRates": { input: z.strictObject({}), output: saleRate.array() },
   /** The result of a filed 303 or 130 of the AEAT archive, which keeps only its payments. */
   "spainTax.recordFiled": { input: filedInput, output: z.strictObject({ filed: filedInput, changed: z.boolean() }) },
   "spainTax.reconcile": { input: z.strictObject({ year }), output: reconcileView },

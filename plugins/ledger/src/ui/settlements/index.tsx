@@ -19,6 +19,7 @@ import {
   balanceItems, checkText, invoiceNumberText, invoiceState, moveLabel, movesOf, parseAmount, sourceLabel,
   conflictText, type ClientBalance, type NumberConflict, type RegisterCheck, type SettlementMove,
 } from "./model.ts";
+import { SaleRateForm, type SaleRateValue } from "./sale-rate-form.tsx";
 import { PaymentForm, type Allocation, type OpenInvoice, type PaymentPreview, type Receipt } from "./payment-form.tsx";
 import "./settlements.css";
 import { rectificationGrounds, type RectificationGround } from "../../core/invoices/model.ts";
@@ -45,6 +46,8 @@ export interface SettlementsData {
   months: readonly { month: string; version: number }[];
   /** Expenses «к компенсации» of the client in the contract's currency, not billed yet. */
   expenses: readonly DueExpense[];
+  /** A contract in another currency: the owner's rate of each invoice at its devengo day, by invoice id (fx income). */
+  saleRates?: Readonly<Record<string, SaleRateValue>>;
 }
 export type InvoiceDocumentRow = { id: string; number: string; kind: "time_report" | "act" | "compensations" | "receipt"; on: string;
   unlinked?: { on: string }; restChanged?: { nowMinor: string; by?: string } };
@@ -67,6 +70,8 @@ export interface SettlementsProps {
   onPreviewVoid(id: string, on: string, reason: string): Promise<string>;
   onVoid(id: string, on: string, reason: string, token: string): Promise<void>;
   onPropose(receipt: Receipt, feeMinor: string, coveredMinor?: string): Promise<Allocation[]>;
+  /** The owner's rate of an invoice in another currency (fx income); absent — the screen does not offer it. */
+  onSetSaleRate?(invoiceId: string, rate: SaleRateValue): Promise<void>;
   onPreviewPayment(receipt: Receipt, feeMinor: string, allocations: Allocation[], coveredMinor?: string): Promise<PaymentPreview>;
   onApplyPayment(receipt: Receipt, preview: PaymentPreview, allocations: Allocation[]): Promise<void>;
   onPreviewOffset(invoiceId: string, minor: string, on: string): Promise<{ advanceMinor: string; token: string }>;
@@ -159,6 +164,12 @@ export function SettlementsScreen(props: SettlementsProps) {
         {invoice.baseMinor && <li><span>База {money(invoice.baseMinor, invoice.currency)} + IVA</span>
           <strong>{money(invoice.totalMinor, invoice.currency)}</strong></li>}</ul>
       {invoice.note && <p className="ledger-settlement-muted">{invoice.note}</p>}
+      {invoice.state === "issued" && invoice.currency !== "EUR" && props.onSetSaleRate && <SaleRateForm currency={invoice.currency}
+        devengo={invoice.operationOn ?? invoice.issuedOn} saved={value.saleRates?.[invoice.id] ?? null} busy={action.busy}
+        onSave={rate => action.run(async () => {
+          await props.onSetSaleRate!(invoice.id, rate);
+          return "Курс счёта сохранён: 303 и книги считают счёт в EUR по нему.";
+        })} />}
       {invoice.dated === "period_end" && <p className="ledger-settlement-muted">Без даты выпуска: датирован последним днём периода, как в IVA.</p>}
       {invoice.partiesFixed && invoice.partiesFixed.source !== "issue" && <p className="ledger-settlement-muted">
         Реквизиты клиента зафиксированы {invoice.partiesFixed.source === "import" ? "при импорте" : "при обновлении"} {formatDay(invoice.partiesFixed.on)}:

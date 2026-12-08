@@ -4,6 +4,7 @@ import { createElement as h } from "react";
 import { z } from "zod";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { settlementSchemas as schemas } from "../../../core/settlements/contract.ts";
+import { spainTaxRpcSchemas } from "../../../core/spain-tax/contract.ts";
 import { SettlementsScreen, type SettlementsData } from "../../../ui/settlements/index.tsx";
 import { bankRpcContract } from "../composition/bank-contract.ts";
 import { downloadFinanceFile, FinanceBoundary, useFinanceData } from "./resource.ts";
@@ -57,8 +58,11 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
     }
     const months = await rpc("invoices.monthsToInvoice", { contractId: contract.id }, schemas["invoices.monthsToInvoice"].output);
     const expenses = await rpc("invoices.dueExpenses", { clientId: contract.clientId, currency }, schemas["invoices.dueExpenses"].output);
+    // A contract in another currency: the owner's rates of its invoices (fx income); none asked for a contract in EUR.
+    const saleRates = currency === "EUR" ? undefined : Object.fromEntries((await rpc("spainTax.saleRates", {}, spainTaxRpcSchemas["spainTax.saleRates"].output))
+      .filter(row => invoices.some(invoice => invoice.id === row.invoiceId)).map(({ invoiceId, ...rate }) => [invoiceId, rate]));
     return { invoices, rests, moves, check, open, currency, series, documents, months, expenses,
-      balances: balances.filter(row => row.contractId === contract.id), receipts };
+      balances: balances.filter(row => row.contractId === contract.id), receipts, ...saleRates ? { saleRates } : {} };
   });
   return h(SettlementsScreen, {
     access: "allowed", clientId: contract.clientId, contractId: contract.id, data,
@@ -89,6 +93,10 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
     },
     async onVoid(id, on, reason, confirmation) {
       await rpc("invoices.void", { requestId: uuid(), id: manualId(id), on, reason, confirmation }, schemas["invoices.void"].output);
+      await refresh();
+    },
+    async onSetSaleRate(invoiceId, rate) {
+      await rpc("spainTax.setSaleRate", { invoiceId, ...rate }, spainTaxRpcSchemas["spainTax.setSaleRate"].output);
       await refresh();
     },
     async onPropose(receipt, feeMinor, coveredMinor) {
