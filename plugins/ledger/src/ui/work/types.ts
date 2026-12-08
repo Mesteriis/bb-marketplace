@@ -31,7 +31,7 @@ export type RegistryOperations = {
   exportCard?: (input: { kind: "business" | "client"; id: string; language: "ru" | "en" | "es"; format: "pdf" | "docx" }) =>
     Promise<{ name: string; contentType: string; contentBase64: string }>;
   /** A business's accounts in «Банковские счета» to link to its card (masked). */
-  cardAccounts?: (input: { businessId: string }) => Promise<{ items: { id: string; label: string; currency: string }[] }>;
+  cardAccounts?: (input: { businessId: string }) => Promise<{ items: { id: string; label: string; currency: string }[]; linked?: { id: string; label: string }[] }>;
 };
 
 export type JiraConnectionStatus = { state: string; label: string };

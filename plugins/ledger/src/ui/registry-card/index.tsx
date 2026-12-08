@@ -12,6 +12,7 @@ import { Button } from "../kit/button.tsx";
 import { DateField } from "../kit/date-field.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
+import { unfitLink } from "./links.ts";
 import "./registry-card.css";
 
 export type AccountOption = { id: string; label: string; currency: string };
@@ -20,7 +21,7 @@ export type CardPort<T extends CardRecord> = {
   save(next: T, expected: T): Promise<unknown>;
   exportCard?(kind: T["kind"], id: string, language: CardLanguage, format: "pdf" | "docx"): Promise<CardFile>;
   /** A business's accounts in «Банковские счета» to link (masked). */
-  accounts?(businessId: string): Promise<{ items: AccountOption[] }>;
+  accounts?(businessId: string): Promise<{ items: AccountOption[]; linked?: { id: string; label: string }[] }>;
 };
 
 const languages: Record<CardLanguage, string> = { ru: "Русский", en: "English", es: "Español" };
@@ -69,12 +70,10 @@ function AddressFields({ prefix, legend, value: current }: { prefix: string; leg
 const refusal = (failure: unknown) => failure instanceof Error
   ? (failure as Error & { reason?: string }).reason ?? failure.message : undefined;
 
-/** A linked account no longer offered: closed, gone or not this business's (the server refuses its export). */
-const unfitLink = (index: number) => `Счёт ${index + 1} карточки больше не подходит (закрыт, удалён или не этого предпринимателя): снимите отметку.`;
 
 /** A business's accounts from «Банковские счета» (the one source of its bank details): which, and the main one. */
-function AccountChoice({ options, links, onChange }: { options: readonly AccountOption[]; links: readonly { id: string; primary: boolean }[];
-  onChange(next: { id: string; primary: boolean }[]): void }) {
+function AccountChoice({ options, linked = [], links, onChange }: { options: readonly AccountOption[]; linked?: readonly { id: string; label: string }[];
+  links: readonly { id: string; primary: boolean }[]; onChange(next: { id: string; primary: boolean }[]): void }) {
   const chosen = new Set(links.map(link => link.id));
   const primary = links.find(link => link.primary)?.id ?? links[0]?.id;
   const set = (ids: string[], main?: string) => onChange(ids.map(id => ({ id, primary: id === (main && ids.includes(main) ? main : ids[0]) })));
@@ -88,12 +87,13 @@ function AccountChoice({ options, links, onChange }: { options: readonly Account
     {/* A link that stopped fitting (closed, gone, another business's): shown so that it can be removed (review 2). */}
     {links.flatMap((link, index) => options.some(option => option.id === link.id) ? [] : [<div key={link.id} className="ledger-card-actions">
       <label className="ledger-card-check"><input type="checkbox" checked onChange={() => set(links.map(item => item.id).filter(id => id !== link.id), primary)} />
-        {` ${unfitLink(index)}`}</label></div>])}
+        {` ${unfitLink(index, linked.find(item => item.id === link.id)?.label)}`}</label></div>])}
     <p className="ledger-card-muted">IBAN, BIC, банк и его адрес правятся в «Банковских счетах»; карточка хранит только ссылку.</p>
   </fieldset>;
 }
 
-function CardForm<T extends CardRecord>({ record, port, options, onDone, onCancel }: { record: T; port: CardPort<T>; options: readonly AccountOption[];
+function CardForm<T extends CardRecord>({ record, port, options, linked, onDone, onCancel }: { record: T; port: CardPort<T>; options: readonly AccountOption[];
+  linked: readonly { id: string; label: string }[];
   onDone(): void; onCancel(): void }) {
   const card = record.card ?? {};
   const business = record.kind === "business";
@@ -172,7 +172,7 @@ function CardForm<T extends CardRecord>({ record, port, options, onDone, onCance
       <Field label="Электронная почта">{control => <input {...control} name="contacts.email" type="email" defaultValue={card.contacts?.email ?? ""} maxLength={254} />}</Field>
       <Field label="Сайт">{control => <input {...control} name="contacts.web" defaultValue={card.contacts?.web ?? ""} maxLength={300} />}</Field>
     </FieldGrid>
-    {business && <AccountChoice options={options} links={links} onChange={setLinks} />}
+    {business && <AccountChoice options={options} linked={linked} links={links} onChange={setLinks} />}
     {!business && banks.map((bank, index) => <fieldset key={bank.key} className="ledger-card-fieldset"><legend>Банковский счёт {index + 1}</legend><FieldGrid>
       <Field label="IBAN">{control => <input {...control} name={`bank.${index}.iban`} required defaultValue={bank.iban ?? ""} maxLength={42} />}</Field>
       <Field label="BIC / SWIFT">{control => <input {...control} name={`bank.${index}.bic`} defaultValue={bank.bic ?? ""} maxLength={11} />}</Field>
@@ -205,12 +205,15 @@ export function OrganizationCardView<T extends CardRecord & { id: string }>({ re
   const [language, setLanguage] = useState<CardLanguage>("es");
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string }>();
   const [options, setOptions] = useState<AccountOption[]>([]);
+  const [linked, setLinked] = useState<{ id: string; label: string }[]>([]);
+  // Read again when the form opens and after an export the server refused (an account closed while the card is open).
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     if (record.kind !== "business" || !port.accounts) return;
     let live = true;
-    port.accounts(record.id).then(answer => { if (live) setOptions(answer.items); }, () => undefined);
+    port.accounts(record.id).then(answer => { if (live) { setOptions(answer.items); setLinked(answer.linked ?? []); } }, () => undefined);
     return () => { live = false; };
-  }, [record.kind, record.id, port]);
+  }, [record.kind, record.id, port, version]);
   const links = record.kind === "business" ? record.card?.accounts ?? [] : [];
   // Linked accounts are shown masked here; the full requisites go only into the export (read by the server).
   const sections = cardSections(record, "ru", { internal: true, owned: [] });
@@ -218,11 +221,14 @@ export function OrganizationCardView<T extends CardRecord & { id: string }>({ re
   const exportAs = (format: "pdf" | "docx") => port.exportCard?.(record.kind, record.id, language, format).then(file => {
     download(file);
     setMessage({ tone: "info", text: `Файл ${file.name} выгружен.` });
-  }, (failure: unknown) => setMessage({ tone: "error", text: refusal(failure) ?? "Файл не выгружен." }));
+  }, (failure: unknown) => {
+    setMessage({ tone: "error", text: refusal(failure) ?? "Файл не выгружен." });
+    setVersion(value => value + 1);
+  });
   return <section className="ledger-card" aria-label={title}>
     <div className="ledger-card-head"><h4>{title}</h4>
-      {canEdit && !editing && <Button rank="secondary" onClick={() => setEditing(true)}>Изменить карточку</Button>}</div>
-    {editing ? <CardForm record={record} port={port} options={options} onCancel={() => setEditing(false)}
+      {canEdit && !editing && <Button rank="secondary" onClick={() => { setEditing(true); setVersion(value => value + 1); }}>Изменить карточку</Button>}</div>
+    {editing ? <CardForm record={record} port={port} options={options} linked={linked} onCancel={() => setEditing(false)}
       onDone={() => { setEditing(false); setMessage({ tone: "info", text: "Карточка сохранена." }); onSaved(); }} /> : <>
       {warnings.length > 0 && <Notice tone="warning" label="Проверьте реквизиты">{warnings.join(" ")}</Notice>}
       {sections.length ? sections.map(section => <div key={section.title} className="ledger-card-section">
@@ -230,7 +236,7 @@ export function OrganizationCardView<T extends CardRecord & { id: string }>({ re
         <dl className="ledger-card-lines">{section.rows.map(([label, text], index) => <div key={index}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
       </div>) : <p className="ledger-card-muted">Карточка пуста: заполните реквизиты.</p>}
       {links.length > 0 && <div className="ledger-card-section"><h5>Банковские реквизиты для оплаты</h5>
-        <ul className="ledger-card-accounts">{links.map(link => <li key={link.id}>{options.find(option => option.id === link.id)?.label ?? unfitLink(links.indexOf(link)).replace("снимите отметку", "уберите его в правке карточки")}
+        <ul className="ledger-card-accounts">{links.map(link => <li key={link.id}>{options.find(option => option.id === link.id)?.label ?? unfitLink(links.indexOf(link), linked.find(item => item.id === link.id)?.label).replace("снимите отметку", "уберите его в правке карточки")}
           {link.primary ? " · основной" : ""}</li>)}</ul>
         <p className="ledger-card-muted">Полные реквизиты — в «Банковских счетах»; в выгрузку они попадают оттуда.</p></div>}
       {port.exportCard && <div className="ledger-card-actions">

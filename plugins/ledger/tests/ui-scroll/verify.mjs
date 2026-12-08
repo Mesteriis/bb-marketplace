@@ -207,6 +207,12 @@ test("раздел в рамке BB без навигации BB прокруч�
   const titleBar = await page.addStyleTag({ content: ".bb-pane { margin-top: 60px; }" });
   await scroller(page).evaluate(node => { node.scrollTop = 0; });
   const paneSidebar = page.locator(".ledger-sidebar");
+  // The style is applied with the next layout: measured once it is (small slice 9, item 5 — read at once, the box was
+  // sometimes still 900 high). The check below stays exact; a layout that never reaches 60 / 840 still fails it.
+  await page.waitForFunction(() => {
+    const box = document.querySelector(".ledger-sidebar")?.getBoundingClientRect();
+    return Boolean(box && box.y === 60 && box.height === 840);
+  }, null, { timeout: 2000 }).catch(() => undefined);
   const paneBefore = await paneSidebar.boundingBox();
   assert.deepEqual([paneBefore.y, paneBefore.height], [60, 840], "Область ниже окна: навигация не по области");
   await scrollsToLastRow(page, "Ledger · область 840");

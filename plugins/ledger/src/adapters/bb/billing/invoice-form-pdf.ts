@@ -85,8 +85,12 @@ function head(pages: Pages, form: InvoiceForm) {
   pages.fill(0, page.height - 6, page.width, 6, ink.band);
   const top = pages.y;
   const qrHeight = qr(pages, form, top);
-  // The issuer on the left (narrower when the QR stands in the middle).
-  const column = form.qr ? page.width / 2 - qrSide / 2 - 6 * mm - left : width * 0.5;
+  // The issuer on the left (narrower when the QR stands in the middle); without it, up to the right block with 8 mm of
+  // air, as the mockup (small slice 9, item 2), the right block never narrower than before.
+  const numberRoom = width * 0.45;
+  const rightBlock = Math.max(pages.width(upper(form.title), { size: 10, bold: true, spacing: 0.9 }), pages.width(upper(form.numberLabel), caps),
+    ...wrap(form.number, 20, numberRoom, true).map(line => pages.width(line, { size: 20, bold: true })));
+  const column = form.qr ? page.width / 2 - qrSide / 2 - 6 * mm - left : Math.max(width * 0.5, width - rightBlock - 8 * mm);
   let y = top - label;
   pages.text(left, y, upper(form.issuer.title), caps);
   for (const line of wrap(form.issuer.name, 13, column, true)) { y -= 17; pages.text(left, y, line, { size: 13, bold: true }); }
@@ -95,7 +99,7 @@ function head(pages: Pages, form: InvoiceForm) {
   // The title, the number and its label on the right.
   let r = top - 10;
   pages.right(right, r, upper(form.title), { size: 10, bold: true, spacing: 0.9 });
-  for (const line of wrap(form.number, 20, form.qr ? column : width * 0.45, true)) { r -= 24; pages.right(right, r, line, { size: 20, bold: true }); }
+  for (const line of wrap(form.number, 20, form.qr ? column : numberRoom, true)) { r -= 24; pages.right(right, r, line, { size: 20, bold: true }); }
   r -= 13;
   pages.right(right, r, upper(form.numberLabel), caps);
   pages.y = Math.min(y, r, top - qrHeight) - 16;
@@ -216,9 +220,11 @@ function table(pages: Pages, form: InvoiceForm) {
     const lines = Math.max(...cells.map(item => item.length));
     pages.need(lines * 12.5 + 10);
     const top = pages.y;
+    // Every amount of the row in one size — the smallest any of its columns needs (small slice 9, item 2).
+    const amountSize = Math.min(...row.cells.flatMap((cell, index) => index > 0 && amount(cell) ? [sizes[index]!] : [body]));
     cells.forEach((rowLines, index) => rowLines.forEach((line, n) => {
       const y = top - 12 - n * 12.5;
-      const style = { size: sizes[index]! };
+      const style = { size: index > 0 && amount(row.cells[index] ?? "") ? amountSize : sizes[index]! };
       if (columns[index]!.align === "end") pages.right(xs[index]! + columns[index]!.width * width, y, line, style);
       else pages.text(xs[index]!, y, line, style);
     }));
@@ -271,7 +277,10 @@ function bank(pages: Pages, form: InvoiceForm) {
   const ends = [columnsX[1]! - 12, columnsX[2]! - 12, right - 14];
   const laid = form.bank.cells.map((cell, index) => {
     const style: Text = cell.large ? { size: 11, bold: true, spacing: 0.2 } : { size: 10 };
-    const room = ends[index % 3]! - columnsX[index % 3]!;
+    // The last cell of the frame takes the rest of its row (the bank's name across the middle and the right columns,
+    // as the mockup — small slice 9, item 2).
+    const last = index === form.bank!.cells.length - 1;
+    const room = (last ? right - 14 : ends[index % 3]!) - columnsX[index % 3]!;
     // The IBAN is one group of letters and digits apart from its spaces: it wraps between groups when it must.
     return { cell, style, lines: wrap(cell.value, style.size!, room - (style.spacing ?? 0) * cell.value.length, style.bold) };
   });

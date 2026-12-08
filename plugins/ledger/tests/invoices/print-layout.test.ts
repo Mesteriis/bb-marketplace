@@ -32,7 +32,8 @@ test("испанский клиент: счёт на испанском — ре
   inOrder(text, ["EMISOR Синтетический предприниматель NIF/VAT: X1234567L Calle Sintética 1, 46001 València", "FACTURA DEAL/2026/1 NÚMERO DE FACTURA",
     "TOTAL A PAGAR 1.060,00 EUR VENCIMIENTO 09/01/2027 FORMA DE PAGO Transferencia bancaria REFERENCIA DE PAGO Factura DEAL/2026/1",
     "DESTINATARIO Cliente Sintético S.L. NIF/VAT: B99999999 (ES) Calle Real 1, 46001 València",
-    "FECHAS Fecha de expedición 10/12/2026 Fecha de operación 30/11/2026 Periodo 2026-11",
+    // Small slice 9, item 2: the period in words.
+    "FECHAS Fecha de expedición 10/12/2026 Fecha de operación 30/11/2026 Periodo noviembre de 2026",
     "CONCEPTO CANT. PRECIO UNITARIO BASE IMPONIBLE TIPO IVA CUOTA IVA", "Honorarios de consultoría 1 1.000,00 EUR 1.000,00 EUR 21 % 210,00 EUR",
     "Base imponible total 1.000,00 EUR", "Cuota IVA total 210,00 EUR", "Total factura 1.210,00 EUR", "Retención IRPF 15 % -150,00 EUR", "Total a pagar 1.060,00 EUR",
     "DATOS BANCARIOS IBAN ES79 2100 0813 6101 2345 6789 SWIFT/BIC BBVAESMMXXX DIVISA DEL PAGO EUR BENEFICIARIO Синтетический предприниматель BANCO DEL BENEFICIARIO BBVA",

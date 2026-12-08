@@ -242,7 +242,9 @@ export function yearTotals(input: TargetInput, year: number) {
   const { target, held, mismatches, income, expensesMinor } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
   // `income` — every income row of the year (by devengo an invoice's, `id` its sale): the books' reconciliation names a
   // document by it (K2b, stage 3).
-  return { incomeMinor: target.incomeMinor, expensesMinor, held, mismatches,
+  // `shownExpensesMinor` — the target's costs as «Кешфлоу» shows them (a filed document moved to an open quarter once): the
+  // books name it beside the calculation's sum (small slice 9, item 4).
+  return { incomeMinor: target.incomeMinor, expensesMinor, shownExpensesMinor: target.expensesMinor, held, mismatches,
     income: income.map(row => ({ id: row.id, date: row.date, minor: row.minor, description: row.description })) };
 }
 

@@ -381,7 +381,9 @@ export function vatQuarter(input: Input): VatQuarterView {
 
   const unclassified = new Set(rows.filter(row => row.treatment === "unclassified").map(row => row.key ?? `\u0000${row.id}`)).size;
   const unknownClients = rows.filter(row => row.treatment === "unknown_client").length;
-  const foreign = rows.filter(row => row.treatment === "foreign_currency").length;
+  // A sale and a purchase in another currency without EUR are named apart (small slice 9, item 6): a sale is no debit.
+  const foreign = rows.filter(row => row.treatment === "foreign_currency" && row.kind !== "sale").length;
+  const foreignSales = rows.filter(row => row.treatment === "foreign_currency" && row.kind === "sale").length;
   const hinted = rows.filter(row => row.basis === "invoice_hint").length;
   const bySupplier = rows.filter(row => row.basis === "supplier").length;
   const missingVat = rows.filter(row => row.treatment === "missing_vat").length;
@@ -409,6 +411,7 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...unreceived ? [`Дата получения счёта не задана: ${unreceived} — вычет взят по дате счёта; по закону — с квартала получения (ст. 99.Cuatro LIVA). Не задано — ждёт бухгалтера.`] : [],
     ...unshared ? [`Доля делового использования не задана: ${unshared} — вычет полный; при смешанном использовании закон ограничивает вычет долей, для легкового авто презумпция 50 % (ст. 95 LIVA). Не задано — ждёт бухгалтера.`] : [],
     ...unknownClients ? [`Клиенты без режима IVA: ${unknownClients}.`] : [],
+    ...foreignSales ? [`Продажи в валюте без суммы в EUR: ${foreignSales} — нужен курс в карточке счёта.`] : [],
     ...foreign ? [`Списания не в EUR без суммы в EUR: ${foreign}.`] : [],
     ...general === null ? [`Правила IVA ${year} года не заведены: итог не считается.`] : [],
     ...omitted.map(row => `Не вошло в поданную 303 за ${romanQuarter[row.late303!.quarter - 1]} квартал ${row.late303!.year} — «${row.title}», `
@@ -425,7 +428,7 @@ export function vatQuarter(input: Input): VatQuarterView {
   return {
     year, quarter, from: period.from, through: period.through, dueOn, rows, boxes, form349: form349Of(rows.filter(row => row.form !== "303")),
     carry: { inMinor: carry.inMinor.toString(), note: carry.note }, resultMinor: general === null ? null : (general - applied).toString(),
-    complete: !unclassified && !hinted && !bySupplier && !missingVat && !unknownClients && !foreign && !stateless && carry.known && general !== null, unclassified, issues, assumptions: vatAssumptions,
+    complete: !unclassified && !hinted && !bySupplier && !missingVat && !unknownClients && !foreign && !foreignSales && !stateless && carry.known && general !== null, unclassified, issues, assumptions: vatAssumptions,
     review: "needs_review", residence: { country: residence.country, source: residence.source },
     source: books ? "books" as const : "calculation" as const, sourceReason: books ? null : "outside" as const, calculationRows,
     ...omitted.length ? { complementary: omitted.map(row => ({ kind: "sale" as const, id: row.id, date: row.late303!.date, title: row.title,
