@@ -162,6 +162,6 @@ export function cbrRatesBlock(data: CbrRatesData, run: { busy: boolean; failure:
   const line = data.status === "ready" ? cbrRatesText(data.value) : data.status === "loading" ? "Загрузка курсов ЦБ…" : null;
   const error = run.failure !== null ? `Курсы ЦБ не обновлены: ${run.failure}`
     : data.status === "error" ? `Состояние курсов ЦБ не прочитано: ${data.message}` : null;
-  return { line, progress: run.busy ? "Идёт обновление курсов ЦБ: дни запрашиваются по одному, без сети — до минуты." : null, error,
+  return { line, progress: run.busy ? "Идёт обновление курсов ЦБ: дни запрашиваются по одному; после отказа банка — с паузой." : null, error,
     button: run.busy ? "Обновление…" : "Обновить курсы ЦБ", disabled: run.busy || data.status === "loading" };
 }
