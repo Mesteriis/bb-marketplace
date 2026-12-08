@@ -44,17 +44,102 @@ export function parseZoneBlock(block: string): { viewId: number; itemId: string 
 }
 
 /**
- * The zone entries whose answer the owner took out of the draft: none of the
- * entry's lines is a line of `draft` any more. One edited line leaves the
- * entry (its title or another line still reads); entries that are not the
- * zone's are never named.
+ * The zone entries whose answer the owner took out of the draft: the draft
+ * holds no block of it any more (see `readEntries`; `entries` in reply
+ * order). Entries that are not the zone's are never named.
  */
 export function vanishedBlocks(entries: readonly { readonly block: string; readonly text: string }[], draft: string): string[] {
-  const present = new Set(draft.split("\n").map((line) => line.trim()));
-  return entries
-    .filter((entry) => parseZoneBlock(entry.block) !== null)
-    .filter((entry) => !entry.text.split("\n").some((line) => line.trim() !== "" && present.has(line.trim())))
-    .map((entry) => entry.block);
+  const reading = readEntries(entries, draft);
+  return entries.filter((entry) => parseZoneBlock(entry.block) !== null && !reading.has(entry)).map((entry) => entry.block);
+}
+
+/** An entry as the draft must still show it: a title, then one `- label:` line per answered field. */
+type Shape = { readonly title: string; readonly labels: readonly { readonly full: string; readonly prefix: string; readonly rest: number }[] } | { readonly lines: readonly string[] };
+
+function shapeOf(text: string): Shape {
+  const lines = text.trim() === "" ? [] : text.trim().split("\n").map((line) => line.trim());
+  const labels: { full: string; prefix: string; rest: number }[] = [];
+  for (const line of lines.slice(1)) {
+    if (line.startsWith("- ")) {
+      const end = /[:?]/.exec(line);
+      labels.push({ full: line, prefix: end === null ? line : line.slice(0, end.index + 1), rest: 0 });
+    } else if (labels.length > 0) labels[labels.length - 1].rest++;
+  }
+  return lines.length === 0 || lines[0].startsWith("- ") || labels.length === 0 ? { lines: lines.filter((line) => line !== "") } : { title: lines[0], labels };
+}
+
+/**
+ * Which of `entries` still read in `draft`, matched in the order given (the
+ * reply order): an entry reads where the draft holds its block - the title
+ * line, then a `- label:` line for each of its labels in order, blank lines
+ * allowed between them; the owner may have edited each value after its
+ * colon. An entry without labels reads as its whole text, line for line.
+ * A stretch of the draft reads at most one entry: each takes the first free
+ * stretch that fits, so a title or a line shared with another entry (or
+ * typed by the owner) keeps nothing alive. Blocks that stand in the draft
+ * word for word are matched first, then blocks with edited values, then the
+ * entries without labels, so a looser entry never takes a stricter one's lines.
+ */
+export function readEntries<E extends { readonly text: string }>(entries: readonly E[], draft: string): Set<E> {
+  const lines = draft.split("\n").map((line) => line.trim());
+  const taken = lines.map(() => false);
+  const titles = new Set(entries.map((entry) => shapeOf(entry.text)).flatMap((shape) => ("title" in shape ? [shape.title] : [])));
+  /** The index of the next unclaimed non-blank line from `from` (blank lines skipped) when it `fits`, else -1. */
+  const nextLine = (from: number, fits: (line: string) => boolean): number => {
+    let at = from;
+    while (at < lines.length && lines[at] === "") at++;
+    return at < lines.length && !taken[at] && fits(lines[at]) ? at : -1;
+  };
+  const reading = new Set<E>();
+  const shapes = entries.map((entry) => shapeOf(entry.text));
+  for (const pass of ["exact", "edited", "lines"] as const) {
+    entries.forEach((entry, index) => {
+      const shape = shapes[index];
+      if (reading.has(entry) || ("lines" in shape) !== (pass === "lines")) return;
+      for (let start = 0; start < lines.length; start++) {
+        const claimed = "lines" in shape ? matchLines(shape.lines, start) : matchBlock(shape, start, pass === "exact");
+        if (claimed === null) continue;
+        for (const at of claimed) taken[at] = true;
+        reading.add(entry);
+        break;
+      }
+    });
+  }
+  return reading;
+
+  function matchLines(wanted: readonly string[], start: number): number[] | null {
+    if (wanted.length === 0) return null;
+    const claimed: number[] = [];
+    let from = start;
+    for (const line of wanted) {
+      const at = nextLine(from, (candidate) => candidate === line);
+      if (at === -1 || (claimed.length === 0 && at !== start)) return null;
+      claimed.push(at);
+      from = at + 1;
+    }
+    return claimed;
+  }
+
+  function matchBlock(shape: Extract<Shape, { title: string }>, start: number, exact: boolean): number[] | null {
+    const head = matchLines([shape.title], start);
+    if (head === null) return null;
+    const claimed = [...head];
+    let from = start + 1;
+    for (const label of shape.labels) {
+      const at = nextLine(from, (candidate) => (exact ? candidate === label.full : candidate.startsWith(label.prefix)));
+      if (at === -1) return null;
+      claimed.push(at);
+      from = at + 1;
+      // A value of several lines (paragraphs too): its further lines, up to as many as the entry had, are the value's, not the owner's.
+      for (let more = 0; more < label.rest && from < lines.length; more++) {
+        const candidate = lines[from];
+        if (taken[from] || candidate.startsWith("- ") || titles.has(candidate)) break;
+        if (candidate !== "") claimed.push(from);
+        from++;
+      }
+    }
+    return claimed;
+  }
 }
 
 /**

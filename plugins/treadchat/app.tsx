@@ -12,6 +12,7 @@ import { FENCE_LANGUAGES, SlotFence } from "./ui/SlotFence";
 import { GalleryPanel } from "./ui/GalleryPanel";
 import { UiDirective } from "./ui/UiDirective";
 import { AskInteraction, ASK_RENDERER } from "./zone/ask-interaction";
+import { ZoneActionButton } from "./zone/action-button";
 import { ZoneBanner } from "./zone/banner";
 import { REVIEW_TAB, REVIEW_TITLE, ZONE_TAB, ZONE_TITLE } from "./zone/panel-tab";
 import { ZonePanel } from "./zone/panel";
@@ -21,7 +22,13 @@ export default definePluginApp((app) => {
   app.slots.experimental_codeFenceRenderer({ id: "genui", languages: FENCE_LANGUAGES, component: SlotFence });
   app.slots.messageDirective({ id: "ui", component: UiDirective });
   // Everything waiting for the owner, above the composer and in the side panel.
-  app.composer.customize({ id: "zone", scopes: ["thread"], banners: [{ id: "zone", component: ZoneBanner }] });
+  app.composer.customize({
+    id: "zone",
+    scopes: ["thread"],
+    // The banner draws its own frame as the top of the composer block; the button in the action row opens and folds it.
+    banners: [{ id: "zone", chrome: "bare", component: ZoneBanner }],
+    actions: [{ id: "zone-waiting", component: ZoneActionButton }],
+  });
   app.slots.experimental_tab({ ...ZONE_TAB, title: ZONE_TITLE, icon: "makosh-treadchat/plugin", layout: "flush", component: ZonePanel });
   // "Review" under every agent reply opens a card in the side panel: the question, the files the turn changed, and the answer buttons.
   app.slots.experimental_messageMetadata({ id: "review", placement: "actionRow", component: ReviewButton });

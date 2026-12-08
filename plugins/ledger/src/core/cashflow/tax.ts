@@ -237,10 +237,10 @@ export function yearTaxTarget(input: TargetInput): TaxTarget {
 export type HeldRow = { reason: "filed130"; year: number; quarter: number; deltaMinor: string } | { reason: "unconfirmed"; deltaMinor: string };
 
 export function yearTotals(input: TargetInput, year: number) {
-  const { target, held, mismatches, income } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
+  const { target, held, mismatches, income, expensesMinor } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
   // `income` — every income row of the year (by devengo an invoice's, `id` its sale): the books' reconciliation names a
   // document by it (K2b, stage 3).
-  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor, held, mismatches,
+  return { incomeMinor: target.incomeMinor, expensesMinor, held, mismatches,
     income: income.map(row => ({ id: row.id, date: row.date, minor: row.minor, description: row.description })) };
 }
 
@@ -306,7 +306,7 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
 }
 
 function countYear(input: TargetInput, year: number): { target: TaxTarget; held: HeldRow[]; mismatches: CostMismatch[];
-  income: readonly { id: string; date: string; minor: string; description: string }[] } {
+  income: readonly { id: string; date: string; minor: string; description: string }[]; expensesMinor: string } {
   const { today, regime } = input;
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -331,7 +331,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const { held, mismatches } = reading && model ? heldCosts(reading, model, from, until) : { held: [], mismatches: [] };
   // A day whose 130 is filed: its quarter keeps the filed rows; an open quarter counts them as they are now.
   const frozenAt = (date: string) => books ? books.frozen(date) : model?.whole?.frozen(date) ?? false;
-  const frozenRows = new Set<{ date: string; minor: string }>();
+  const frozenRows = new Set<{ id: string; date: string; minor: string }>();
   if (model) for (const row of model.rows) if (row.date >= from && row.date <= until && (!books || books.frozen(row.date))) {
     const own = { ...row };
     if (frozenAt(row.date)) frozenRows.add(own);
@@ -563,8 +563,12 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
         minor: row.minor.toString(), reason: "asset" });
     }
   }
+  // The list shows a filed quarter's composition as filed; a document of it moved to an open quarter is not shown a second
+  // time there (small slice 8, item 6) — the open quarter's estimate counts it once, live (`yearCosts`).
+  const filedIds = new Set([...frozenRows].map(row => row.id.replace(/^purchase:/u, "")));
+  const shown = filedIds.size ? expenses.filter(row => frozenRows.has(row) || !filedIds.has(row.id.replace(/^purchase:/u, ""))) : expenses;
   const incomeTotal = total(income);
-  const expenseTotal = total(expenses);
+  const expenseTotal = total(shown);
   const net = incomeTotal - expenseTotal;
   // Model 130 returns nothing: the year's advances are the quarters' own ones, even when a later quarter turns lower.
   const advance = accrued.some(value => value === null) ? null : accrued.reduce((sum: bigint, value) => sum + value!, 0n);
@@ -624,7 +628,9 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   const afterFiling = [...shifted].filter(([quarter, minor]) => minor !== 0n && quarter < currentQuarter).sort(([a], [b]) => a - b)
     .map(([quarter, minor]) => ({ quarter, minor: minor.toString() }));
-  return { held, mismatches, income, target: {
+  // What the books' reconciliation reads (small slice 8, review 1): the calculation's own sum, every row it counts — its
+  // explanation «поданная 130…» is counted from the same rows; the screen shows a moved document once (`shown`).
+  return { held, mismatches, income, expensesMinor: total(expenses).toString(), target: {
     review: "needs_review", year, status, source: books ? "books" as const : "calculation" as const,
     sourceReason: books ? null : criterion === "accrual" ? "accrual" as const : reading ? "closed" as const : "outside" as const,
     regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },
@@ -638,7 +644,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
       certainty: nextFull.certainty } : null,
     quarters, carryover: [], assumptions: assumptionsFor(regime, year, Boolean(model), input.advanceRates?.get(year) ?? null), notes,
     ...afterFiling.length ? { afterFiling } : {},
-    sources: { income: latest(income), expenses: latest(expenses), payments: latest(payments) },
+    sources: { income: latest(income), expenses: latest(shown), payments: latest(payments) },
   } };
 }
 

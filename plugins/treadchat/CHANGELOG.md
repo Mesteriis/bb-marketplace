@@ -4,6 +4,33 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.3] - 2026-12-08
+
+### Changed
+- Folded by the owner, the zone draws nothing at all: a note that the agent changed or withdrew a question waits until the zone opens. When the agent withdrew everything, so nothing is left to open, the note still shows, since the answer it took out of the draft would otherwise vanish unexplained.
+- **Folded, the zone draws nothing above the composer.** The header row of 0.6.2, whose frame lacked its bottom edge and tore away from BB's own composer, is gone: folded (by "Сообщение", Esc, or the button) or with nothing waiting, nothing is rendered above the field, with no frame and no gap, including when something was only answered in the last day.
+- **The button in the composer's action row is an icon with a count**, no words: a compact 28 px icon button like BB's own, with a badge of the open items (`tabular-nums`, "9+" above nine), `aria-label` and tooltip "Ждут ответа: N", `aria-expanded`. It opens and folds the zone; with no open item there is no button.
+- **The open zone is a finished card**: a full frame and rounded corners on all four sides. Its contents are unchanged ("Сообщение" in the header still folds it).
+
+## [0.6.2] - 2026-12-08
+
+### Changed
+- **The zone above the composer is a tab beside the message.** "Сообщение | Ждут ответа N" is one header row; "Сообщение" folds the zone to it, "Ждут ответа" opens it. Open, the list at the left is grouped (Вопросы, Задачи, Дизайн, Отвечено) and the selected item with its fields is at the right; a line under both says how many answers go with the message (answers are still staged into the draft and sent with BB's own button), next to "Убрать вопрос". With nothing waiting the zone is the header row alone when something was answered in the last day, else it takes no room. A button "Ждут ответа · N" in the composer's action row opens and folds it too.
+- The fields are no longer run together: a label above each, 6 px between the options, 18 px between the fields, rows of 7×10 px with a hover, one choice as boxed segments, several as checkboxes in a column. The side panel and the blocking form share them.
+- Keyboard: Tab through the list and the fields, arrow keys up and down the list, Delete or Backspace on a row removes it, Esc folds the zone to "Сообщение".
+
+### Added
+- **Remove for good.** "Убрать" (the cross on a row, "Убрать вопрос", Delete) takes an item out of the zone for good, whatever its state, with no "Restore": a toast "Убрано · Вернуть" keeps the way back for 5 seconds. A staged answer leaves the draft, a blocking question frees the agent with the reason `dismissed` (cancelling the blocking form removes the item too; taking the removal back leaves an ordinary question, the wait stays over), and `ask_owner` `state` reads the item as `removed` (CLI: `[removed]`). Publishing the same question again leaves it removed; a changed one opens again. New RPCs `zone_remove` and `zone_restore`; the old `dismissed` state of existing records still reads, and a dismissed row is among the answered ones and can be removed.
+- The side panel's Dismiss and Restore are gone too: one action, "Убрать".
+
+### Fixed
+- **An answer is marked sent only if its lines went out in the message.** Sending used to mark every staged answer as answered, so an owner who rewrote the draft (the answers block erased, or edited and then replaced by their own text) sent only their own words, the agent got no answer, and the zone showed the item `done`. Now the sheet remembers the last draft it saw before the send; the answers whose lines are not in it are erased like any removed block (the item is open again, its ticks stay) and are not recorded as sent. Replies' older `ui` blocks follow the same rule.
+- A staged answer that is not in the draft (its block could not be written) shows "Ответ не попал в сообщение — выбрать снова" in its row instead of the hidden "answer in the message".
+- **An answer reads in the draft only by its whole block.** One shared line (a title two items have in common, or a line the owner typed) used to keep an erased answer alive and mark it sent. Now the draft must hold the answer's title and then its `- label:` lines in order (values may be edited, blank lines allowed), and each stretch of the draft counts for one answer only, matched in reply order; this decides sent or erased, the "Ответ не попал в сообщение" row and the removal of an erased block.
+
+### Removed
+- The "N more below" cue and its per-frame measurement: the list scrolls by itself.
+
 ## [0.6.1] - 2026-12-08
 
 ### Performance

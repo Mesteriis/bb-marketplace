@@ -5,6 +5,8 @@
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ASK_RENDERER, AskInteraction } from "../../zone/ask-interaction";
+import { Toaster } from "sonner";
+import { ZoneActionButton } from "../../zone/action-button";
 import { ZoneBanner } from "../../zone/banner";
 import { setFocus } from "../../zone/focus";
 import { ZonePanel } from "../../zone/panel";
@@ -34,13 +36,36 @@ const BLOCKING = {
   },
 };
 
-function Composer() {
+/** A stand-in for one of BB's own icon buttons in the action row: same 28 px box, no label. */
+function HostButton({ label, children }: { label: string; children: string }) {
+  return (
+    <span role="img" aria-label={label} data-host-button className="flex size-7 shrink-0 items-center justify-center rounded-md text-base text-muted-foreground">
+      {children}
+    </span>
+  );
+}
+
+/** The composer under the zone: its draft, and the action row with BB's own buttons and the zone's one. */
+function Composer({ joined }: { joined: boolean }) {
   harness.useVersion();
   return (
-    <div className="px-3 pb-3">
-      <div data-testid="composer-draft" className="min-h-16 whitespace-pre-wrap rounded-lg border border-border bg-background px-3 py-2 text-sm">
+    <div className={joined ? "rounded-xl border border-border bg-card px-3.5 pb-2.5 pt-3" : "px-3 pb-3"}>
+      <div data-testid="composer-draft" className="min-h-10 whitespace-pre-wrap text-sm">
         {harness.composer.draft.text === "" ? <span className="text-muted-foreground">Message the agent…</span> : harness.composer.draft.text}
       </div>
+      {joined ? (
+        <div className="mt-2 flex items-center gap-1" data-testid="action-row">
+          <HostButton label="Add">+</HostButton>
+          <span data-host-button className="flex h-7 shrink-0 items-center rounded-md px-2 text-xs text-muted-foreground">
+            Claude Sonnet 5.5 ▾
+          </span>
+          <HostButton label="Skills">/</HostButton>
+          <span className="flex-1" />
+          <ZoneActionButton />
+          <HostButton label="Microphone">●</HostButton>
+          <span data-host-button className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">↑</span>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -55,7 +80,12 @@ function Thread() {
   return (
     <div className="flex h-screen">
       <div className="flex min-w-0 flex-1 flex-col justify-end">
-        {state.startsWith("review") ? (
+        {state.startsWith("tab") ? (
+          <div className="mx-auto w-full max-w-[720px] flex-1 px-6 py-4 text-sm leading-relaxed text-muted-foreground">
+            <p className="mb-2">Сборка 0.6.2 готова: тесты 1511/1511, typecheck и build проходят. Осталось решить, что публиковать.</p>
+            <p>Выложил вопросы во вкладку «Ждут ответа».</p>
+          </div>
+        ) : state.startsWith("review") ? (
           <div className="flex-1 px-6 py-4 text-sm">
             <p className="max-w-xl rounded-xl bg-muted px-4 py-3 text-foreground">I moved the header into its own component and the tests pass. Should I open the pull request now?</p>
             <div className="mt-1 flex items-center gap-1" data-testid="action-row">
@@ -65,25 +95,22 @@ function Thread() {
         ) : (
           <div className="flex-1 px-6 py-4 text-sm text-muted-foreground">The thread's messages are above.</div>
         )}
-        <div className="mx-3 mb-2 overflow-hidden rounded-xl border border-border bg-card" data-testid="composer-card">
-          {state === "blocking" ? (
+        {state === "blocking" ? (
+          <div className="mx-3 mb-2 overflow-hidden rounded-xl border border-border bg-card" data-testid="composer-card">
             <AskInteraction
               interaction={{ id: "i1", threadId: THREAD, title: BLOCKING.title, payload: BLOCKING as never, createdAt: 0, expiresAt: null }}
               submit={async () => harness.log("submitted")}
               cancel={async () => harness.log("cancelled")}
             />
-          ) : (
-            <>
-              {/* With no composer on screen there is no banner either: only the panel can be open. */}
-              {harness.hasComposer ? (
-                <div className="border-b border-border">
-                  <ZoneBanner />
-                </div>
-              ) : null}
-              <Composer />
-            </>
-          )}
-        </div>
+          </div>
+        ) : (
+          // The banner draws the top of the block and the composer the rest, as BB lays a bare banner over its composer.
+          <div className="mx-auto mb-2 w-full max-w-[880px]" data-testid="composer-card">
+            {/* With no composer on screen there is no banner either: only the panel can be open. */}
+            {harness.hasComposer ? <div className="mb-2 empty:hidden"><ZoneBanner /></div> : null}
+            <Composer joined />
+          </div>
+        )}
       </div>
       {panel === null ? null : (
         <aside className="w-[440px] shrink-0 border-l border-border bg-background" data-testid="panel">
@@ -98,5 +125,6 @@ void ASK_RENDERER;
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Thread />
+    <Toaster position="bottom-right" />
   </StrictMode>,
 );

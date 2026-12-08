@@ -27,9 +27,10 @@ export function autonomoTaxpayer(db: ImportDatabase): Taxpayer | null {
 export function openBooksRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & { spainTax: SpainTax; irpf: Irpf; actor: Actor },
   resolveActor: () => Actor) {
   /** The target's own collection of the year, to today or the year's end; `withBooks: false` — as before K2b. */
-  async function totalsOf(year: number, withBooks: boolean) {
+  async function totalsOf(year: number, withBooks: boolean, until?: string) {
     const read = await cashflowInput({ ...deps, compensations: () => [] });
-    const cash = { ...read, today: read.today < `${year}-12-31` ? read.today : `${year}-12-31` };
+    const end = until && until < `${year}-12-31` ? until : `${year}-12-31`;
+    const cash = { ...read, today: read.today < end ? read.today : end };
     const { books, ...former } = await deps.irpf.targetExtras(cash);
     return yearTotals({ today: cash.today, operations: cash.operations,
       subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])), archivePayments: cash.archivePayments,
@@ -39,9 +40,9 @@ export function openBooksRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "co
     context: () => deps.spainTax.bookContext(),
     quarter: (year, quarter) => deps.spainTax.quarter(year, quarter),
     formerQuarter: (year, quarter) => deps.spainTax.formerQuarter(year, quarter),
-    yearTotals: year => totalsOf(year, true),
+    yearTotals: (year, until) => totalsOf(year, true, until),
     // K2b, the transition: the calculation's former selection (without the books), compared with the books apart.
-    formerYearTotals: year => totalsOf(year, false),
+    formerYearTotals: (year, until) => totalsOf(year, false, until),
     async annual(year) {
       const view = await deps.irpf.annual(deps.actor, year);
       const today = deps.today();

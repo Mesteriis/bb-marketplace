@@ -226,6 +226,9 @@ export function readBookSources(db: ImportDatabase, store: IrpfStore, context: B
     advances.set(key, { key, clientId: "", date: orphan.date, minor: BigInt(orphan.netMinor), feeMinor: BigInt(orphan.feeMinor), currency: orphan.currency,
       receipt: { description: orphan.description, number: orphan.number } });
   }
+  // The advance set off against an invoice: no receipt, said at a change of the criterion (small slice 8, item 3).
+  const offsets = all.filter(move => move.kind === "offset" && move.invoiceId !== null && move.reverses === null && !allReversed.has(move.id))
+    .map(move => ({ key: move.id, invoice: move.invoiceId!, date: move.date, minor: (-BigInt(move.minor)).toString(), pool: `${move.contractId}|${move.currency}` }));
   const moves = all.filter(move => (move.kind === "payment" || move.kind === "fee") && move.invoiceId !== null);
   const reversed = new Set(moves.flatMap(move => move.reverses === null ? [] : [move.reverses]));
   for (const move of moves) {
@@ -261,6 +264,7 @@ export function readBookSources(db: ImportDatabase, store: IrpfStore, context: B
       ...converted.has(row.key) ? { euro: converted.get(row.key)! } : {} })),
     advances: [...advances.values()].filter(row => row.minor !== 0n || row.feeMinor !== 0n)
       .map(row => ({ ...row, minor: row.minor.toString(), feeMinor: row.feeMinor.toString(), ...converted.has(row.key) ? { euro: converted.get(row.key)! } : {} })),
+    offsets,
     assets: storedAssets.map(asset => ({ id: asset.id, title: asset.title, inServiceOn: asset.inServiceOn, costMinor: asset.costMinor, isNew: asset.isNew,
       intangible: Boolean(asset.intangible), group: asset.group, ratePercent: assetGroups[asset.group].ratePercent, writeOff: asset.writeOff?.method ?? null,
       addedAt: asset.addedAt ?? null })),

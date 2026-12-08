@@ -28,7 +28,7 @@ const storedViewSchema = z.object({
   items: z.record(
     z.string(),
     z.object({
-      state: z.enum(["open", "staged", "done", "dismissed", "withdrawn"]),
+      state: z.enum(["open", "staged", "done", "dismissed", "withdrawn", "removed"]),
       result: resultSchema.nullable(),
       related: z.record(z.string(), resultSchema).optional(),
     }),
@@ -63,6 +63,16 @@ export const rpcContract = defineRpcContract({
   },
   zone_dismiss: {
     input: itemRefSchema.extend({ dismissed: z.boolean() }),
+    output: storedViewSchema,
+  },
+  /** Takes an item out of the zone for good; staged answer and a waiting form go with it. */
+  zone_remove: {
+    input: itemRefSchema,
+    output: storedViewSchema,
+  },
+  /** Takes a removal back: the item returns as `state`. */
+  zone_restore: {
+    input: itemRefSchema.extend({ state: z.enum(["open", "done", "dismissed"]) }),
     output: storedViewSchema,
   },
   /** Marks a question's answer as staged in the composer draft; `draft` is the staged text. */

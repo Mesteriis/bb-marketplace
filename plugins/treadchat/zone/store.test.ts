@@ -209,6 +209,48 @@ describe("zone store answer states", () => {
     expect(states(s.get(a.id)!, "dismissed")).toEqual(["q1", "q2"]);
   });
 
+  it("removeItem takes an open, staged, done or dismissed item out for good and keeps what it said", () => {
+    const s = store();
+    const a = s.publish("t1", "k", view("A", ["q1", "q2", "q3", "q4"]), null, NOW);
+    s.stage("t1", a.id, "q2", result, NOW);
+    s.markAnswered("t1", a.id, "q3", NOW);
+    s.dismissItem("t1", a.id, "q4", NOW);
+    expect(s.removeItem("t1", a.id, "q1", LATER)).toMatchObject({ previous: "open", changed: true });
+    expect(s.removeItem("t1", a.id, "q2", LATER)).toMatchObject({ previous: "staged", changed: true });
+    expect(s.removeItem("t1", a.id, "q3", LATER)).toMatchObject({ previous: "done", changed: true });
+    expect(s.removeItem("t1", a.id, "q4", LATER)).toMatchObject({ previous: "dismissed", changed: true });
+    expect(s.removeItem("t1", a.id, "q1", LATER)).toMatchObject({ previous: "removed", changed: false });
+    expect(s.removeItem("t2", a.id, "q1", LATER).stored).toBeNull();
+    expect(states(s.get(a.id)!, "removed")).toEqual(["q1", "q2", "q3", "q4"]);
+    expect(s.get(a.id)!.items["q2"]!.result).toEqual(result);
+  });
+
+  it("restoreItem brings a removed item back as open, done or dismissed and leaves the rest", () => {
+    const s = store();
+    const a = s.publish("t1", "k", view("A", ["q1", "q2", "q3"]), null, NOW);
+    for (const id of ["q1", "q2"]) s.removeItem("t1", a.id, id, NOW);
+    expect(s.restoreItem("t1", a.id, "q1", "open", LATER)).toMatchObject({ previous: "removed", changed: true });
+    expect(s.restoreItem("t1", a.id, "q2", "done", LATER)).toMatchObject({ previous: "removed", changed: true });
+    expect(s.restoreItem("t1", a.id, "q3", "open", LATER)).toMatchObject({ previous: "open", changed: false });
+    expect(s.get(a.id)!.items["q1"]!.state).toBe("open");
+    expect(s.get(a.id)!.items["q2"]!.state).toBe("done");
+  });
+
+  it("a removed item stays removed when the view is published again unchanged, and opens again when its question changed", () => {
+    const s = store();
+    const a = s.publish("t1", "k", questionView("q", "Pick", ["A", "B"]), null, NOW);
+    s.removeItem("t1", a.id, "q", NOW);
+    expect(s.publish("t1", "k", questionView("q", "Pick", ["A", "B"]), null, LATER).items["q"]!.state).toBe("removed");
+    expect(s.publish("t1", "k", questionView("q", "Pick", ["A", "C"]), null, LATER).items["q"]!.state).toBe("open");
+  });
+
+  it("describeItems names a removed item as removed", () => {
+    const s = store();
+    const a = s.publish("t1", "k", view("A", ["q"]), null, NOW);
+    s.removeItem("t1", a.id, "q", NOW);
+    expect(describeItems(s.get(a.id)!)).toEqual(["[removed] q  Item q"]);
+  });
+
   it("reopen leaves an item that is not staged alone, markAnswered leaves a withdrawn one", () => {
     const s = store();
     const a = s.publish("t1", "a", view("A", ["q"]), null, NOW);

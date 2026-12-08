@@ -100,6 +100,10 @@ export type AdvanceDocument = { key: string; clientId: string; date: string; min
    *  description and the archive invoice's number (year/number) the owner finds it by. No client. */
   receipt?: { description: string; number: string } };
 
+/** The client's advance set off against an invoice (a move within the register, no receipt): `pool` — the contract and the
+ *  currency whose advances it draws on, in the order they came in (small slice 8, item 3: art. 7.4 RIRPF). */
+export type OffsetDocument = { key: string; invoice: string; date: string; minor: string; pool: string };
+
 /** A fixed asset as registered in «IRPF». */
 export type AssetDocument = {
   id: string; title: string; inServiceOn: string; costMinor: string; isNew: boolean; intangible: boolean;
@@ -121,6 +125,8 @@ export type BookSources = {
   purchases: readonly PurchaseDocument[]; costs: readonly CostDocument[];
   payments: readonly PaymentDocument[];
   advances: readonly AdvanceDocument[];
+  /** Set-offs of the advances against invoices; absent — none read. */
+  offsets?: readonly OffsetDocument[];
   assets: readonly AssetDocument[]; rules: readonly WriteOffRule[];
   /** The owner's criterion of imputation of each year (art. 7.2.1º RIRPF); absent — collections (cobros). */
   criteria: ReadonlyMap<number, "accrual" | "cash">;
