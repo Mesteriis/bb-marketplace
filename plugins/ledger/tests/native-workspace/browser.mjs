@@ -223,7 +223,9 @@ test("Ledger native routes and settings", { timeout: 30_000 }, async t => {
   await page.getByRole("heading", { name: "Конфигурация Ledger" }).waitFor();
   // The Jira section comes with its loaded connections.
   await page.getByRole("heading", { name: "Подключения Jira", exact: true }).waitFor();
-  assert.deepEqual(await page.locator(".ledger-settings-section > h2").allTextContents(), ["Доступ", "Предприниматели", "Подключения Jira"]);
+  // With the archive open the settings end with both official sources' state (rates history slice).
+  await page.getByRole("heading", { name: "Официальные курсы", exact: true }).waitFor();
+  assert.deepEqual(await page.locator(".ledger-settings-section > h2").allTextContents(), ["Доступ", "Предприниматели", "Подключения Jira", "Официальные курсы"]);
   const business = page.getByRole("region", { name: "Компания проверки · autónomo, Трудовой контур" });
   await business.getByLabel("Часовой пояс учёта времени", { exact: true }).waitFor();
   await business.getByLabel("Банк", { exact: true }).fill("Учебный банк");
