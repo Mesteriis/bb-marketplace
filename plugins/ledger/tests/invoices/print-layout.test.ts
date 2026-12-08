@@ -30,7 +30,7 @@ test("испанский клиент: счёт на испанском — ре
   const { text } = await read(await call("invoices.print", { id: invoice.id }));
   // Form 2 (08.12.2026): the same requisites of art. 6 and mentions, placed as the mockup — labels of the head in capitals.
   inOrder(text, ["EMISOR Синтетический предприниматель NIF/VAT: X1234567L Calle Sintética 1, 46001 València", "FACTURA DEAL/2026/1 NÚMERO DE FACTURA",
-    "TOTAL A PAGAR 1.060,00 EUR VENCIMIENTO 09/01/2027 FORMA DE PAGO Transferencia bancaria CONCEPTO Factura DEAL/2026/1",
+    "TOTAL A PAGAR 1.060,00 EUR VENCIMIENTO 09/01/2027 FORMA DE PAGO Transferencia bancaria REFERENCIA DE PAGO Factura DEAL/2026/1",
     "DESTINATARIO Cliente Sintético S.L. NIF/VAT: B99999999 (ES) Calle Real 1, 46001 València",
     "FECHAS Fecha de expedición 10/12/2026 Fecha de operación 30/11/2026 Periodo 2026-11",
     "CONCEPTO CANT. PRECIO UNITARIO BASE IMPONIBLE TIPO IVA CUOTA IVA", "Honorarios de consultoría 1 1.000,00 EUR 1.000,00 EUR 21 % 210,00 EUR",
@@ -56,7 +56,7 @@ test("клиент из ЕС: по умолчанию английский, ре
   await call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, documentLanguage: "es" });
   const second = await stand.issue("2026-12-02", [{ description: "Consulting services", minor: "250000", vat: "eu_b2b" }]);
   const spanish = (await read(await call("invoices.print", { id: second.id }))).text;
-  inOrder(spanish, ["FACTURA DEAL/2026/2 NÚMERO DE FACTURA", "CONCEPTO Factura DEAL/2026/2", "Consulting services 1 2.500,00 EUR 2.500,00 EUR — ¹ —",
+  inOrder(spanish, ["FACTURA DEAL/2026/2 NÚMERO DE FACTURA", "REFERENCIA DE PAGO Factura DEAL/2026/2", "Consulting services 1 2.500,00 EUR 2.500,00 EUR — ¹ —",
     "Inversión del sujeto pasivo: art. 196 Directiva 2006/112/CE"]);
   assert.equal(spanish.includes("Reverse charge"), false);
   // The first invoice's print was kept at its issue: the contract's later language does not reprint it.

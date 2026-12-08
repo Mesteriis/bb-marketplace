@@ -105,6 +105,7 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
       </FieldGrid>
       <fieldset className="ledger-settlement-lines">
         <legend>Строки счёта</legend>
+        <p className="ledger-settlement-muted">Количество (например, «7,5 h») и цена за единицу без налога необязательны и задаются вместе: количество × цена = сумма строки.</p>
         {lines.map((line, index) => <div key={line.key} className="ledger-settlement-line">
           {line.kind === "calculation" || line.kind === "compensation"
             ? <Field label={`Вид строки ${index + 1}`}>{control => <output {...control}>{line.kind === "calculation"
@@ -117,9 +118,9 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
           <Field label="Сумма">{control => <input {...control} value={line.amount} inputMode="decimal" required placeholder="0,00"
             readOnly={line.kind === "calculation" || line.kind === "compensation"}
             onChange={event => change(line.key, { amount: event.target.value })} />}</Field>
-          {line.kind !== "calculation" && <Field label="Количество" hint="Необязательно, с ценой за единицу: «7,5 h»">{control =>
+          {line.kind !== "calculation" && <Field label="Количество">{control =>
             <input {...control} value={line.quantity ?? ""} maxLength={40} onChange={event => change(line.key, { quantity: event.target.value })} />}</Field>}
-          {line.kind !== "calculation" && <Field label="Цена за единицу без налога" hint="Количество × цена = сумма строки">{control =>
+          {line.kind !== "calculation" && <Field label="Цена за единицу">{control =>
             <input {...control} value={line.unitPrice ?? ""} inputMode="decimal" placeholder="0,00" maxLength={20}
               onChange={event => change(line.key, { unitPrice: event.target.value })} />}</Field>}
           <Field label="IVA">{control => <select {...control} value={line.vat}

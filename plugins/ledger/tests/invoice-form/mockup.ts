@@ -12,7 +12,7 @@ export const mockupInvoice = {
     minor: "360000", vat: "client", rate: null, vatMinor: "0" }],
 } as unknown as InvoiceView;
 export const mockupParties: FormParties = {
-  issuer: { name: "IVAN EJEMPLO SOLER", taxId: "X0000000T", address: "Carrer de l'Exemple, 12, 3º 2ª, 08000\nBarcelona, Spain", country: null },
+  issuer: { name: "IVAN EJEMPLO SOLER", taxId: "X0000000T", address: "Carrer de l'Exemple, 12, 3º 2ª, 08000 Barcelona, Spain", country: null },
   recipient: { name: "NORTHWIND DEVICES LLC", taxId: "400000000", address: "Example st., 2, Central district\nTbilisi, Georgia", country: "GE" },
   treatment: "non_eu", payment: { iban: "ES0000000000000000000000", bic: "EXAMESMMXXX", dueOn: "2026-12-29" },
 };

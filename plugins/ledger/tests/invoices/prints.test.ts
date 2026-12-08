@@ -27,7 +27,7 @@ test("печать: счёт DEAL/2026/1 с реквизитами, исправ
   assert.ok(Buffer.from(first.contentBase64, "base64").toString("latin1").startsWith("%PDF-1.4"));
   // Form 2 (08.12.2026): the issuer, the title and the number, the plate, the recipient and the dates, the lines.
   inOrder(pdf, ["EMISOR Synthetic Autónomo NIF/VAT: X1234567L Calle Falsa 1, Valencia", "FACTURA DEAL/2026/1 NÚMERO DE FACTURA",
-    "TOTAL FACTURA 7.977,00 EUR FORMA DE PAGO Transferencia bancaria CONCEPTO Factura DEAL/2026/1",
+    "TOTAL FACTURA 7.977,00 EUR FORMA DE PAGO Transferencia bancaria REFERENCIA DE PAGO Factura DEAL/2026/1",
     "DESTINATARIO Синтетический клиент NIF/VAT: DE999999999 (DE) Musterstraße 1, 10115 Berlin", "FECHAS Fecha de expedición 01/12/2026",
     "CONCEPTO CANT. PRECIO UNITARIO BASE IMPONIBLE TIPO IVA CUOTA IVA",
     "Consultoría diciembre 1 7.856,00 EUR 7.856,00 EUR — ¹ —", "Soporte local 1 100,00 EUR 100,00 EUR 21 % 21,00 EUR",

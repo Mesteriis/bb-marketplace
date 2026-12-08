@@ -6,13 +6,17 @@
 import { z } from "zod";
 import type { DocumentLanguage } from "./print-document.ts";
 
+// The schema takes any short text: what a value must be is said by `quantityRefusal`, line by line and by its reason
+// (review 1 of the form: a zero, a minus, a decimal too many, a long unit — not «Данные не прошли проверку»).
 export const lineQuantity = z.strictObject({
-  value: z.string().regex(/^(0|[1-9][0-9]{0,8})(\.[0-9]{1,3})?$/u).refine(value => /[1-9]/u.test(value), "Количество больше нуля."),
+  value: z.string().max(40),
   /** As the owner writes it: «h», «días», «ud.» — printed after the number. */
-  unit: z.string().trim().min(1).max(20).optional(),
+  unit: z.string().trim().min(1).max(200).optional(),
 });
 export type LineQuantity = z.output<typeof lineQuantity>;
-export const unitPrice = z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,4})?$/u);
+export const unitPrice = z.string().max(40);
+const quantityForm = /^(0|[1-9][0-9]*)(\.[0-9]{1,3})?$/u;
+const priceForm = /^(0|[1-9][0-9]*)(\.[0-9]{1,4})?$/u;
 
 /** The minor units of a currency (as print-document.ts counts them). */
 const places = (currency: string) => currency === "JPY" ? 0 : 2;
@@ -47,6 +51,13 @@ export function quantityRefusal(line: QuantityLine, index: number, currency: str
   if (!line.quantity && line.unitPrice === undefined) return null;
   if (line.calculation) return `Строка ${number} — расчёт месяца: она печатается как прежде, количество и цену за единицу у неё не указывают.`;
   if (!line.quantity || line.unitPrice === undefined) return `Строка ${number}: укажите и количество, и цену за единицу без налога — или ни того, ни другого.`;
+  const { value, unit } = line.quantity;
+  if (!quantityForm.test(value)) return `Строка ${number}: количество — положительное число, не больше трёх знаков после запятой (введено «${value}»).`;
+  if (!/[1-9]/u.test(value)) return `Строка ${number}: количество больше нуля.`;
+  if (value.split(".")[0]!.length > 9) return `Строка ${number}: количество — не больше 999999999,999.`;
+  if (unit && [...unit].length > 20) return `Строка ${number}: единица количества — не длиннее 20 знаков (введено ${[...unit].length}).`;
+  if (!priceForm.test(line.unitPrice)) return `Строка ${number}: цена за единицу — число не меньше нуля, не больше четырёх знаков после запятой (введено «${line.unitPrice}»).`;
+  if (line.unitPrice.split(".")[0]!.length > 12) return `Строка ${number}: цена за единицу — не больше 999999999999,9999.`;
   const amount = lineAmountMinor(line.quantity.value, line.unitPrice, currency);
   if (amount === BigInt(line.minor)) return null;
   const quantity = `${line.quantity.value.replace(".", ",")}${line.quantity.unit ? ` ${line.quantity.unit}` : ""}`;

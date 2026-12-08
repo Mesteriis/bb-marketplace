@@ -56,3 +56,21 @@ test("количество и цена на сервере: отказ при р
   const card = await stand.call("invoices.rectify", { requestId: randomUUID(), ...input, confirmation: (await stand.call("invoices.previewRectify", input)).token });
   inOrder(await text(card.rectifications[0].id), ["Consultoría 1 -41.25 EUR -41.25 EUR — ¹ —"]);
 });
+
+test("проверка 1, п. 6: ноль, минус, лишние знаки, длинная единица — отказ сервера по причине, а не общий текст", { timeout: 120_000 }, async t => {
+  const { settlementStand } = await import("../settlements/fixture.ts");
+  const { randomUUID } = await import("node:crypto");
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  await stand.startEmptyYear(2026);
+  const draft = (quantity: object, unitPrice: string) => stand.call("invoices.createDraft", { requestId: randomUUID(), fields: { ...stand.scope,
+    issuedOn: "2026-12-01", period: null, currency: "EUR", note: "", lines: [{ description: "Consultoría", minor: "10000", vat: "client", quantity, unitPrice }] } });
+  for (const [quantity, price, message] of [
+    [{ value: "0" }, "100", "Строка 1: количество больше нуля."],
+    [{ value: "-2" }, "50", "Строка 1: количество — положительное число, не больше трёх знаков после запятой (введено «-2»)."],
+    [{ value: "1.2345" }, "100", "Строка 1: количество — положительное число, не больше трёх знаков после запятой (введено «1.2345»)."],
+    [{ value: "1" }, "-100", "Строка 1: цена за единицу — число не меньше нуля, не больше четырёх знаков после запятой (введено «-100»)."],
+    [{ value: "1" }, "100.00001", "Строка 1: цена за единицу — число не меньше нуля, не больше четырёх знаков после запятой (введено «100.00001»)."],
+    [{ value: "1", unit: "horas de consultoría técnica" }, "100", "Строка 1: единица количества — не длиннее 20 знаков (введено 28)."],
+    [{ value: "1000000000" }, "0.0001", "Строка 1: количество — не больше 999999999,999."],
+  ] as const) await assert.rejects(draft(quantity, price), { message }, message);
+});

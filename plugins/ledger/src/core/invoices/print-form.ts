@@ -66,7 +66,7 @@ export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBl
     plate: { label: strong.label, total: strong.value, cells: [
       ...due ? [{ label: said(language, "Vencimiento", "Due date"), value: due }] : [],
       ...method ? [{ label: said(language, "Forma de pago", "Method"), value: method.charAt(0).toLocaleUpperCase(language) + method.slice(1) }] : [],
-      ...reference ? [{ label: said(language, "Concepto", "Reference"), value: reference }] : [],
+      ...reference ? [{ label: said(language, "Referencia de pago", "Reference"), value: reference }] : [],
     ] },
     datesTitle: required(language, "Fechas", "Dates"), dates,
     // The description takes about 40 % of the table, as the mockup (the earlier form gives it 36 %); the quantity, with

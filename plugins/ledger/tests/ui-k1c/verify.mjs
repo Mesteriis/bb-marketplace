@@ -155,11 +155,20 @@ test("K1c на стенде: конфликт и «не сверены», сер
   await settlements.getByLabel("Сумма", { exact: true }).nth(1).fill("2 001,32");
   // Form 2, item 3: quantity and unit price; a product that is not the sum is refused with the server's words.
   await settlements.getByLabel("Количество", { exact: true }).nth(1).fill("16 h");
-  await settlements.getByLabel("Цена за единицу без налога", { exact: true }).nth(1).fill("125");
+  await settlements.getByLabel("Цена за единицу", { exact: true }).nth(1).fill("125");
   await press(button("Сохранить черновик", settlements));
   await settlements.getByText("Строка 2: 16 h × 125,00 EUR = 2000,00 EUR, а сумма строки — 2001,32 EUR. Исправьте количество, цену или сумму.", { exact: true }).waitFor();
-  await settlements.getByLabel("Цена за единицу без налога", { exact: true }).nth(1).fill("125,0825");
+  await settlements.getByLabel("Цена за единицу", { exact: true }).nth(1).fill("125,0825");
   await look("счёт-строки");
+  // At 1440 (review 1 of the form, finding 8): quantity and price in line with the amount, the description not narrowed.
+  const geometry = await settlements.locator(".ledger-settlement-line").nth(1).evaluate(line => {
+    const bottom = label => [...line.querySelectorAll(".ledger-field")].find(field => field.textContent.startsWith(label))
+      .querySelector("input, select, output").getBoundingClientRect();
+    return { amount: bottom("Сумма").bottom, quantity: bottom("Количество").bottom, price: bottom("Цена за единицу").bottom,
+      description: bottom("Описание строки 2").width };
+  });
+  assert.deepEqual([geometry.quantity, geometry.price], [geometry.amount, geometry.amount], JSON.stringify(geometry));
+  assert.ok(geometry.description >= 260, JSON.stringify(geometry));
   await press(button("Сохранить черновик", settlements));
   await settlements.getByText("Черновик счёта сохранён: проверьте его и выпустите.", { exact: true }).waitFor();
   await press(button(`Карточка черновика от ${today}`, settlements));
