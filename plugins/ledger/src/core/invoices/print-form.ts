@@ -28,6 +28,9 @@ export type InvoiceForm = {
 const said = (language: DocumentLanguage, es: string, en: string) => language === "es" ? es : en;
 const required = (language: DocumentLanguage, es: string, en: string) => language === "es" ? es : `${en} / ${es}`;
 
+/** What form 2 prints beyond the earlier form's document: the bank's name, the signer fixed at issue. */
+export type FormExtra = { bank?: string; signer?: string };
+
 /** An IBAN in groups of four. */
 export const ibanGroups = (value: string) => value.replace(/\s+/gu, "").toUpperCase().replace(/(.{4})(?=.)/gu, "$1 ");
 
@@ -35,7 +38,7 @@ export const ibanGroups = (value: string) => value.replace(/\s+/gu, "").toUpperC
  * Form 2 of an invoice or a rectifying invoice from its document (the earlier form's blocks): the same texts, placed as
  * the mockup does. `currency` — the invoice's, for the payment currency; `qr` — the VERI*FACTU block when there is one.
  */
-export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBlock, extra: { bank?: string } = {}): InvoiceForm {
+export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBlock, extra: FormExtra = {}): InvoiceForm {
   const { language } = document;
   const block = <K extends PrintDocument["blocks"][number]["kind"]>(kind: K) =>
     document.blocks.filter((item): item is Extract<PrintDocument["blocks"][number], { kind: K }> => item.kind === kind);
@@ -66,8 +69,9 @@ export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBl
       ...reference ? [{ label: said(language, "Concepto", "Reference"), value: reference }] : [],
     ] },
     datesTitle: required(language, "Fechas", "Dates"), dates,
-    // The description takes about 40 % of the table, as the mockup (the earlier form gives it 36 %).
-    table: { columns: table.columns.length === 6 ? table.columns.map((column, index) => ({ ...column, width: [0.4, 0.07, 0.15, 0.15, 0.1, 0.13][index]! }))
+    // The description takes about 40 % of the table, as the mockup (the earlier form gives it 36 %); the quantity, with
+    // its unit, 9 %.
+    table: { columns: table.columns.length === 6 ? table.columns.map((column, index) => ({ ...column, width: [0.38, 0.09, 0.15, 0.15, 0.1, 0.13][index]! }))
       : table.columns, rows: table.rows, notes: table.notes ?? [] },
     totals,
     bank: iban ? { title: required(language, "Datos bancarios", "Bank details"), cells: [
@@ -78,7 +82,7 @@ export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBl
       ...extra.bank ? [{ label: said(language, "Banco del beneficiario", "Beneficiary bank"), value: extra.bank }] : [],
     ] } : null,
     note: note ? { title: required(language, "Nota", "Note"), lines: note.rows.map(item => item.value) } : null,
-    signature: { title: required(language, "Firma", "Signature"), name: issuerParty.name },
+    signature: { title: required(language, "Firma", "Signature"), name: extra.signer ?? issuerParty.name },
     footer: { left: `${issuerParty.name}${taxLine ? ` · NIF ${taxLine.slice("NIF/VAT: ".length).replace(/ \([A-Z]{2}\)$/u, "")}` : ""}`, right: document.footer },
   };
 }

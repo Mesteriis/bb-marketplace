@@ -6,6 +6,7 @@
 // 390 px in both themes without a horizontal scroll.
 // LEDGER_K1C_SHOTS saves the screenshots.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -152,6 +153,12 @@ test("K1c на стенде: конфликт и «не сверены», сер
   await settlements.getByLabel("Вид строки 2", { exact: true }).selectOption("markup");
   await settlements.getByLabel("Описание строки 2", { exact: true }).fill("Надбавка по согласованию");
   await settlements.getByLabel("Сумма", { exact: true }).nth(1).fill("2 001,32");
+  // Form 2, item 3: quantity and unit price; a product that is not the sum is refused with the server's words.
+  await settlements.getByLabel("Количество", { exact: true }).nth(1).fill("16 h");
+  await settlements.getByLabel("Цена за единицу без налога", { exact: true }).nth(1).fill("125");
+  await press(button("Сохранить черновик", settlements));
+  await settlements.getByText("Строка 2: 16 h × 125,00 EUR = 2000,00 EUR, а сумма строки — 2001,32 EUR. Исправьте количество, цену или сумму.", { exact: true }).waitFor();
+  await settlements.getByLabel("Цена за единицу без налога", { exact: true }).nth(1).fill("125,0825");
   await look("счёт-строки");
   await press(button("Сохранить черновик", settlements));
   await settlements.getByText("Черновик счёта сохранён: проверьте его и выпустите.", { exact: true }).waitFor();
@@ -169,7 +176,11 @@ test("K1c на стенде: конфликт и «не сверены», сер
   await settlements.getByText(`Акт выполненных работ DEAL/${year}/3/1 создан.`, { exact: true }).waitFor();
   const download = page.waitForEvent("download");
   await press(button("Печать счёта", settlements));
-  assert.equal((await download).suggestedFilename(), `DEAL-${year}-3.pdf`);
+  const printed = await download;
+  assert.equal(printed.suggestedFilename(), `DEAL-${year}-3.pdf`);
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  const printedText = String((await extractText(await getDocumentProxy(new Uint8Array(await readFile(await printed.path()))), { mergePages: true })).text).replace(/\s+/gu, " ");
+  assert.ok(/Надбавка по согласованию 16 h 125[.,]0825 EUR 2[.,]001[.,]32 EUR/u.test(printedText), printedText);
   await press(button("Исправить часть", settlements));
   const rectify = page.getByRole("dialog", { name: `Исправительный счёт к № DEAL/${year}/3` });
   await rectify.getByLabel("Уменьшить на", { exact: true }).fill("1 000");

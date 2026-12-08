@@ -23,6 +23,7 @@ import { openInvoicePrints } from "./prints.ts";
 import { invoiceFilesTable, invoiceRectificationsTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
+import { quantityRefusal } from "../../../core/invoices/line-quantity.ts";
 
 const dayText = (day: string) => day.split("-").reverse().join(".");
 /** The last day of a quarter. */
@@ -173,6 +174,10 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       WHERE kind='settlement' AND json_extract(body, '$.contractId')=? AND json_extract(body, '$.clientId')=?`).get(fields.contractId, fields.clientId);
     if (settlement && settlement.currency !== fields.currency) throw new SettlementError("invalid", "Валюта счёта отличается от валюты расчётов договора.");
     for (const line of fields.lines) if (line.calculation) requireCalculation(fields, line, self);
+    fields.lines.forEach((line, index) => {
+      const refusal = quantityRefusal(line, index, fields.currency);
+      if (refusal) throw new SettlementError("invalid", refusal);
+    });
     for (const line of fields.lines) {
       if (!line.compensation) continue;
       const found = db.prepare("SELECT details FROM ledger_expenses WHERE project_id=? AND id=?").get(line.compensation.projectId, line.compensation.expenseId);

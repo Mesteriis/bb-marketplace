@@ -172,7 +172,8 @@ function table(pages: Pages, form: InvoiceForm) {
   header();
   pages.repeating(header);
   for (const row of form.table.rows) {
-    const cells = row.cells.map((cell, index) => columns[index]!.align === "start" ? wrap(cell, body, columns[index]!.width * width - 10) : [cell]);
+    // Every cell wraps within its column (a quantity with its unit, a long amount): nothing runs into its neighbour.
+    const cells = row.cells.map((cell, index) => wrap(cell, body, columns[index]!.width * width - (columns[index]!.align === "start" ? 10 : 4)));
     const lines = Math.max(...cells.map(item => item.length));
     pages.need(lines * 12.5 + 10);
     const top = pages.y;

@@ -11,6 +11,7 @@
 // corrects (art. 15.4) and states the correction itself, whatever its sign (art. 15.5).
 import { lineRegime, noVatReason, type FormParties, type Party } from "./forms.ts";
 import { lineQuota, rectificationLaw, type InvoiceView, type RectificationGround, type VatRate } from "./model.ts";
+import { quantityText, unitPriceText } from "./line-quantity.ts";
 
 export type DocumentLanguage = "en" | "es";
 export const documentLanguages = ["en", "es"] as const;
@@ -85,16 +86,19 @@ function lineColumns(language: DocumentLanguage): TableColumn[] {
 type Line = InvoiceView["lines"][number];
 type DraftRow = { cells: string[]; mention?: string };
 /** A row of the table: a line with Spanish IVA prints its rate and quota; one without, the mention why (as a footnote). */
-function lineRow(line: Pick<Line, "description" | "vat" | "rate" | "compensationKind">, minor: string, quota: string | null, currency: string,
-  parties: FormParties, language: DocumentLanguage): DraftRow {
+function lineRow(line: Pick<Line, "description" | "vat" | "rate" | "compensationKind" | "quantity" | "unitPrice">, minor: string, quota: string | null,
+  currency: string, parties: FormParties, language: DocumentLanguage): DraftRow {
   const money = (value: string | bigint) => amountText(value, currency, language);
+  // A line with its quantity and unit price prints them; one without, 1 × its sum as before.
+  const [count, price] = line.quantity && line.unitPrice !== undefined
+    ? [quantityText(line.quantity, language), unitPriceText(line.unitPrice, currency, language)] : ["1", money(minor)];
   if (line.compensationKind === "suplido") {
-    return { cells: [line.description, "1", money(minor), "—", "—", "—"], mention: mention(language, "suplido", suplidoMention) };
+    return { cells: [line.description, count, price, "—", "—", "—"], mention: mention(language, "suplido", suplidoMention) };
   }
   const regime = lineRegime(line, parties.treatment);
-  if (regime === "domestic") return { cells: [line.description, "1", money(minor), money(minor), `${line.rate} %`, money(quota ?? "0")] };
+  if (regime === "domestic") return { cells: [line.description, count, price, money(minor), `${line.rate} %`, money(quota ?? "0")] };
   if (regime === "unknown") throw new Error("Режим IVA строки не определён: выпуск должен был отказать.");
-  return { cells: [line.description, "1", money(minor), money(minor), "—", "—"], mention: mention(language, regime, noVatReason[regime]) };
+  return { cells: [line.description, count, price, money(minor), "—", "—"], mention: mention(language, regime, noVatReason[regime]) };
 }
 
 const markers = ["¹", "²", "³", "⁴"];
@@ -187,7 +191,9 @@ export function rectificationDocument(invoice: InvoiceView, rectification: { ref
     const quota = source?.rate ? BigInt(lineQuota(source.minor, fixed, before + BigInt(line.minor))) - BigInt(lineQuota(source.minor, fixed, before)) : null;
     if (source?.compensationKind !== "suplido") base += BigInt(line.minor);
     quotas.push({ rate: fixed.rate, quota: quota ?? 0n });
-    return lineRow(source ?? { description: `Línea ${line.index + 1}`, vat: "client" }, line.minor, quota === null ? null : quota.toString(), invoice.currency,
+    // A correction is a sum, not the line's quantity: it prints 1 × the correction, as before.
+    const { quantity: _, unitPrice: __, ...corrected } = source ?? { description: `Línea ${line.index + 1}`, vat: "client" as const };
+    return lineRow(corrected, line.minor, quota === null ? null : quota.toString(), invoice.currency,
       parties, language);
   });
   const quota = quotas.reduce((sum, row) => sum + row.quota, 0n);
