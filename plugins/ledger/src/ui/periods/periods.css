@@ -4,3 +4,4 @@
 :where(.ledger-shell, .ledger-theme) .ledger-periods-state { font-size: var(--ledger-text-secondary, 12px); font-weight: 500; color: var(--ledger-muted, inherit); }
 :where(.ledger-shell, .ledger-theme) .ledger-periods-muted { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); max-width: 80ch; }
 :where(.ledger-shell, .ledger-theme) .ledger-periods-list { margin: 0; padding-inline-start: 1.2em; }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }

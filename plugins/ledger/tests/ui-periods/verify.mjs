@@ -1,7 +1,9 @@
 // «Периоды» (K3a) in a real browser over the plugin's own server (fake BB host, synthetic data): the year with its quarters
 // and months, a quarter filed by 303 recorded without its declaration in the archive (the guard's finding, named by the
-// quarter), a 130 in the archive with a purchase entered after it («изменено после заморозки», the way to its section); no
-// button to close anything; the same screen at 390 px.
+// quarter), a 130 in the archive with a purchase entered after it («изменено после заморозки», the way to its section).
+// K3b: the third quarter closed without filing through its preview dialog (keyboard: focus on «Отмена», Escape closes and
+// gives the focus back), its journal; reopened with a reason the dialog requires; a filed quarter has no such buttons. At
+// 1280 and 390, light and dark.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -64,14 +66,61 @@ try {
   await changes.getByText(`После подачи 130 за II квартал ${year}: Synthtools SL — 200,00 €`, { exact: true }).waitFor();
   await changes.getByRole("button", { name: "Открыть раздел документа late" }).click();
   assert.equal(await page.evaluate(() => window.ledgerNavigated), "irpf");
-  // Nothing closes here.
-  assert.equal(await screen.getByRole("button", { name: /Закрыть|Открыть период|Переоткрыть/u }).count(), 0);
-  await page.screenshot({ path: resolve(shots, "periods-desktop.png"), fullPage: true });
+  // A filed quarter is not closed without filing nor reopened here.
+  const firstSummary = yearBlock.locator("summary", { hasText: new RegExp(`^I квартал ${year} · Подан`, "u") });
+  assert.equal(await firstSummary.locator("xpath=..").getByRole("button", { name: /Закрыть без подачи|Переоткрыть/u }).count(), 0);
+  // K3b: the third quarter, open, closed without filing.
+  const third = yearBlock.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp(`^III квартал ${year} · `, "u") }) });
+  await third.locator("summary").click();
+  const close = third.getByRole("button", { name: "Закрыть без подачи" });
+  await close.click();
+  const dialog = page.getByRole("dialog", { name: `Закрыть III квартал ${year} без подачи` });
+  await dialog.getByText("Закрытие фиксирует состояние квартала и показывает «изменено после закрытия»; правки в закрытом квартале пока не запрещены.").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Отмена");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Закрыть без подачи");
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  await page.addStyleTag({ content: ":root { color-scheme: light dark; background: Canvas; } @media (prefers-color-scheme: dark) { :root { --card: #121212; --foreground: #ededed; --background: #101010; } }" });
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.screenshot({ path: resolve(shots, `periods-close-dialog-1280-${colorScheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Закрыть квартал");
+  await page.keyboard.press("Enter");
+  await dialog.waitFor({ state: "detached" });
+  await yearBlock.locator("summary", { hasText: new RegExp(`^III квартал ${year} · Закрыт владельцем`, "u") }).waitFor();
+  const closedThird = yearBlock.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp(`^III квартал ${year} · Закрыт владельцем`, "u") }) });
+  if (!await closedThird.evaluate(element => element.open)) await closedThird.locator("summary").first().click();
+  await closedThird.locator("summary", { hasText: `Журнал периода: III квартал ${year}: записей 1` }).click();
+  await closedThird.getByText("Закрыто: Квартал закрыт без подачи", { exact: true }).waitFor();
+  // Reopened: the reason is required.
+  await closedThird.getByRole("button", { name: "Переоткрыть" }).click();
+  const reopen = page.getByRole("dialog", { name: `Переоткрыть III квартал ${year}` });
+  assert.equal(await reopen.getByRole("button", { name: "Переоткрыть" }).isDisabled(), true);
+  await reopen.getByLabel("Причина переоткрытия").fill("Пришёл счёт за сентябрь");
   await page.setViewportSize({ width: 390, height: 844 });
-  await yearBlock.waitFor();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px`);
-  await page.screenshot({ path: resolve(shots, "periods-mobile.png"), fullPage: true });
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.screenshot({ path: resolve(shots, `periods-reopen-dialog-390-${colorScheme}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await reopen.getByRole("button", { name: "Переоткрыть" }).click();
+  await reopen.waitFor({ state: "detached" });
+  await yearBlock.locator("summary", { hasText: new RegExp(`^III квартал ${year} · Открыт`, "u") }).waitFor();
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      await yearBlock.waitFor();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px на ${width}, ${colorScheme}`);
+      await page.screenshot({ path: resolve(shots, `periods-${width}-${colorScheme}.png`), fullPage: true });
+    }
+  }
   assert.deepEqual(errors, []);
   console.log("ui-periods: ok");
 } catch (error) {
