@@ -90,3 +90,14 @@ for (const count of [1, 12, 100]) {
     if (count === 100) assert.ok(n >= 5, `страниц ${n}`);
   });
 }
+
+test("плашка и подписи испанского счёта: «Transferencia bancaria» одной строкой, подпись на одном языке — основным тоном", async () => {
+  const { spanishInvoice, spanishParties } = await import("./mockup.ts");
+  const [first] = invoiceFormPages(invoiceForm(invoiceDocument(spanishInvoice, spanishParties, "es"), "EUR"));
+  const ops = texts(first!);
+  assert.deepEqual(ops.filter(op => /Transferencia|bancaria/u.test(op.text)).map(op => op.text), ["Transferencia bancaria"]);
+  assert.deepEqual(["Base imponible total", "Fecha de expedición"].map(label => ops.find(op => op.text === label)?.gray), [0.08, 0.08]);
+  // A bilingual label keeps its Spanish muted.
+  const english = texts(invoiceFormPages(form(mockupInvoice))[0]!);
+  assert.deepEqual([english.find(op => op.text === "Issue date")?.gray, english.find(op => op.text === " / Fecha de expedición")?.gray], [0.08, 0.42]);
+});

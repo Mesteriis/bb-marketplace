@@ -37,10 +37,11 @@ class Pages {
     return textWidth(text, style.size ?? body, faceOf(style)) + (style.spacing ?? 0) * [...text].length;
   }
   right(x: number, y: number, text: string, style: Text = {}) { this.text(x - this.width(text, style), y, text, style); }
-  /** A bilingual label «English / Español»: the English in the main tone, the Spanish muted (the mockup); one language — muted. */
+  /** A bilingual label «English / Español»: the English in the main tone, the Spanish muted (the mockup); one language —
+   * the main tone, as the first part of a pair. */
   pair(x: number, y: number, text: string, style: Text = {}) {
     const at = text.indexOf(" / ");
-    if (at < 0) return this.text(x, y, text, { ...style, gray: style.bold ? style.gray : ink.muted });
+    if (at < 0) return this.text(x, y, text, style);
     const english = text.slice(0, at);
     this.text(x, y, english, style);
     this.text(x + this.width(english, style), y, text.slice(at), { ...style, bold: false, gray: ink.muted });
@@ -113,12 +114,19 @@ function plate(pages: Pages, form: InvoiceForm) {
   pages.text(left + 16, top - 40, form.plate.total, { size, bold: true });
   const cells = form.plate.cells;
   const start = left + width * 0.36;
-  const step = (right - 12 - start) / Math.max(cells.length, 1);
+  // Each cell as wide as its label or value (and the room left shared out), so that a value such as «Transferencia
+  // bancaria» stays on one line; when they do not fit together, equal cells and the value wraps.
+  const room = right - 12 - start;
+  const natural = cells.map(cell => Math.max(pages.width(upper(cell.label), caps), pages.width(cell.value, { size: 10 })) + 14);
+  const total = natural.reduce((sum, item) => sum + item, 0);
+  const widths = total <= room ? natural.map(item => item + (room - total) / cells.length) : cells.map(() => room / Math.max(cells.length, 1));
+  let x = start;
   cells.forEach((cell, index) => {
-    const x = start + index * step;
+    const step = widths[index]!;
     pages.text(x, top - 20, upper(cell.label), caps);
     const value = wrap(cell.value, 10, step - 8);
     value.slice(0, 2).forEach((line, n) => pages.text(x, top - 37 - n * 12, line, { size: 10 }));
+    x += step;
   });
   pages.y = top - height - 16;
 }
