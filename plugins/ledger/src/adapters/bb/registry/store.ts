@@ -263,11 +263,18 @@ export function createRegistryStore(db: ImportDatabase) {
           throw new RegistryError("invalid", "Нельзя менять родительскую запись реестра.");
         }
         validateRecord(input, before);
+        // The same record again changes nothing and writes no journal entry (the card's save is idempotent).
+        if (isDeepStrictEqual(before, input)) return before;
         db.prepare("UPDATE ledger_registry_records SET body=? WHERE kind=? AND id=?")
           .run(JSON.stringify(input), input.kind, input.id);
         journal(author, "update", input, before);
         return input;
       });
+    },
+    /** One business or client, for its organisation card. */
+    card(actor: Actor | null, kind: "business" | "client", id: string) {
+      requireAccess(actor, kind);
+      return requireRecord(kind, id);
     },
     closeRate(actor: Actor | null, input: { id: string; endsBefore: string }) {
       const author = requireAccess(actor, "rate", true);

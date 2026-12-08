@@ -1,0 +1,33 @@
+// «Реквизиты для договора и оплаты» as files for a counterparty: PDF (the invoices' printer, embedded DejaVu Sans, a row
+// never split between pages) and DOCX, in RU / EN / ES. Labels in the language, values as entered; the IRPF method and the
+// social security regime stay out (card.ts). The file name: the language's code and the organisation's name without
+// special characters.
+import { cardFooter, cardSections, cardTitle, type CardLanguage, type CardRecord } from "../../../core/registry/card.ts";
+import { layoutPdf } from "../billing/layout-pdf.ts";
+import { printable } from "../contract-review/export.ts";
+import { writeDocx } from "../export/docx.ts";
+
+const fileTitles: Record<CardLanguage, string> = { ru: "rekvizity", en: "details", es: "datos" };
+
+/** `<details>-<language>-<name>.<ext>`: letters and digits of any script, the rest a dash. */
+export function cardFileName(record: CardRecord, language: CardLanguage, extension: "pdf" | "docx") {
+  const name = (record.legalName ?? record.name).normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/gu, "").slice(0, 80);
+  return `${fileTitles[language]}-${language}-${name || record.id || "card"}.${extension}`;
+}
+
+export function cardFile(record: CardRecord, language: CardLanguage, format: "pdf" | "docx", day: string) {
+  const sections = cardSections(record, language);
+  const title = cardTitle(language);
+  const footer = cardFooter(language, day);
+  if (format === "docx") return { name: cardFileName(record, language, "docx"), contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    bytes: writeDocx([{ style: "title", text: title },
+      ...sections.flatMap(section => [{ style: "heading" as const, text: section.title },
+        ...section.rows.map(([label, value]) => ({ style: "body" as const, text: `${label}: ${value}` }))]),
+      { style: "body", text: footer }]) };
+  return { name: cardFileName(record, language, "pdf"), contentType: "application/pdf",
+    bytes: layoutPdf({ language: language === "es" ? "es" : "en", footer: `${printable(footer)}   {page} / {pages}`, blocks: [
+      { kind: "title", text: printable(title) },
+      ...sections.map(section => ({ kind: "section" as const, title: printable(section.title),
+        rows: section.rows.map(([label, value]) => ({ label: printable(label), value: printable(value) })) })),
+    ] }) };
+}

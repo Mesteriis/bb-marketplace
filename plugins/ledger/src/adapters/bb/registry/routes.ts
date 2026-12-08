@@ -11,6 +11,9 @@ import type { ImportDatabase } from "../import.ts";
 import { migrateRegistry, registryTransaction } from "./migration.ts";
 import { redactJournals } from "./journal-privacy.ts";
 import { createRegistryStore } from "./store.ts";
+import { cardFile } from "./card-export.ts";
+import type { CardRecord } from "../../../core/registry/card.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 
 const guardedUpdate = z.strictObject({ record: updateInput, expected: updateInput });
 const next = z.number().int().positive().nullable();
@@ -34,6 +37,11 @@ export const registryRpcContract = defineRpcContract({
   "registry.employment.list": { input: employmentList, output: employmentPage },
   "registry.employment.file": { input: employmentFile, output: originalResponse },
   "registry.journal": { input: journalPage, output: z.strictObject({ items: z.array(journalEntry), next }) },
+  /** «Реквизиты для договора и оплаты» of a business or a client as a file (PDF or DOCX, RU / EN / ES). */
+  "registry.cardExport": {
+    input: z.strictObject({ kind: z.enum(["business", "client"]), id, language: z.enum(["ru", "en", "es"]), format: z.enum(["pdf", "docx"]) }),
+    output: z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.string() }),
+  },
 });
 
 // Resolve only from trusted host policy. The SDK client caller has no user identity.
@@ -101,6 +109,11 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
     "registry.employment.list": (input, context) => runEmployment(context, actor => registry.listEmployment(actor, input)),
     "registry.employment.file": (input, context) => runEmployment(context, actor => registry.employmentFile(actor, input)),
     "registry.journal": (input, context) => run(context, actor => registry.journal(actor, input)),
+    "registry.cardExport": ({ kind, id: recordId, language, format }, context) => run(context, actor => {
+      const record = registry.card(actor, kind, recordId);
+      const file = cardFile(record as CardRecord, language, format, ledgerDay(new Date()));
+      return { name: file.name, contentType: file.contentType, contentBase64: file.bytes.toString("base64") };
+    }),
   }, { experimental_discoverable: false });
   return { registry, available, registryDb };
 }
