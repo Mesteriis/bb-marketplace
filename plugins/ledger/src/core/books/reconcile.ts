@@ -245,6 +245,46 @@ export function reconcileIrpfYears(rows: readonly { year: number; book: { income
 }
 
 /**
+ * The IRPF of a year by quarter, as model 130 counts it — from 1 January to each quarter's end (small slice 8, item 1;
+ * review of K2b stage 3, finding 1): a year whose sum agrees can still put an income in another quarter, and the 130 of
+ * that quarter changes. Each cumulative quarter is compared as the year is (`reconcileIrpf`); where one differs, the
+ * documents are named with their quarter — a book line and a row of the calculation are the same receipt when the day and
+ * the sum agree. Never explained beyond what `reconcileIrpf` explains.
+ */
+export function reconcileIrpfQuarters(input: { year: number; source: string; lines: readonly BookLine[]; today: string;
+  calcIncome: readonly { id: string; date: string; minor: string; description: string }[];
+  quarters: readonly { quarter: number; book: { incomeMinor: string; expensesMinor: string }; calc: { incomeMinor: string; expensesMinor: string };
+    held?: HeldCosts }[] }): Difference[] {
+  const { year, source, today } = input;
+  const sums = input.quarters.flatMap(row => reconcileIrpf(row.book, row.calc, year, source, null, row.held ?? [], [])
+    .map(own => ({ ...own, period: periodText({ year, quarter: row.quarter }),
+      title: own.title.replace(/ \(/u, ` с 1 января до конца ${romanQuarter[row.quarter - 1]} квартала (`) })));
+  if (!sums.some(row => row.explained === null && row.title.startsWith("доход"))) return sums;
+  const quarterOf = (date: string) => Math.ceil(Number(date.slice(5, 7)) / 3);
+  const documents: Difference[] = [];
+  for (let quarter = 1; quarter <= 4; quarter++) {
+    const inQuarter = (date: string) => date.startsWith(`${year}-`) && date <= today && quarterOf(date) === quarter;
+    const theirs = new Map<string, { id: string; description: string; minor: string }[]>();
+    for (const row of input.calcIncome) if (inQuarter(row.date)) theirs.set(`${row.date}|${row.minor}`, [...theirs.get(`${row.date}|${row.minor}`) ?? [], row]);
+    const where = `${romanQuarter[quarter - 1]} квартале`;
+    for (const line of input.lines) {
+      if (line.book !== "issued" || !line.irpf || line.outside || !inQuarter(line.irpf.date)) continue;
+      const same = theirs.get(`${line.irpf.date}|${line.irpf.minor}`);
+      if (same?.length) {
+        same.shift();
+        continue;
+      }
+      documents.push({ area: "IRPF", period: periodText({ year, quarter }), document: line.document,
+        title: `доход документа «${line.number && !line.title.includes(line.number) ? `${line.title} · счёт № ${line.number}` : line.title}» в ${where} (${source})`,
+        book: euro(line.irpf.minor), calc: euro("0"), explained: null });
+    }
+    for (const rows of theirs.values()) for (const row of rows) documents.push({ area: "IRPF", period: periodText({ year, quarter }), document: row.id,
+      title: `доход документа «${row.description}» в ${where} (${source})`, book: euro("0"), calc: euro(row.minor), explained: null });
+  }
+  return [...sums, ...documents];
+}
+
+/**
  * By devengo, the income of a year by document (K2b, stage 3): each sale's IRPF part in the books against the calculation's
  * own row of the invoice (`sale:<id>`), in the year it counts them — listed where the year differs, so a lost or moved
  * document is named, never only a sum. Never explained.
