@@ -65,12 +65,13 @@ function useFooterSlot(): HTMLLIElement | null {
     // never makes BB's wrapping footer row spill onto a second line.
     item.style.flex = "1 1 0%";
     item.style.minWidth = "0";
-    // Watch only the footer's parent once the item is placed, so streamed
-    // chat output never reaches this observer; watch the whole body only
-    // while the footer is missing. A slow check covers what neither sees:
-    // the sidebar itself replaced, or a drawer footer becoming the visible one.
+    // Watch the footer's subtree and its parent's direct children. In the
+    // list layout the parent also contains the live thread list, whose row
+    // updates don't affect the slot. While the footer is missing, watch the
+    // whole body. A slow check covers sidebar replacement and drawer changes.
     let frame = 0;
     let watched: Node | null = null;
+    let watchedFooter: HTMLElement | null = null;
     const observer = new MutationObserver(() => {
       if (frame === 0) frame = requestAnimationFrame(ensure);
     });
@@ -80,12 +81,14 @@ function useFooterSlot(): HTMLLIElement | null {
         const menu = visibleFooterMenu();
         if (menu !== null && item.parentElement !== menu) menu.appendChild(item);
       }
-      const parent = item.isConnected ? (item.closest('[data-sidebar="footer"]')?.parentElement ?? null) : null;
-      const target = parent ?? document.body;
-      if (target !== watched) {
+      const footer = item.isConnected ? item.closest<HTMLElement>('[data-sidebar="footer"]') : null;
+      const target = footer?.parentElement ?? document.body;
+      if (target !== watched || footer !== watchedFooter) {
         observer.disconnect();
-        observer.observe(target, { childList: true, subtree: true });
+        observer.observe(target, { childList: true, subtree: footer === null });
+        if (footer !== null) observer.observe(footer, { childList: true, subtree: true });
         watched = target;
+        watchedFooter = footer;
       }
     }
     ensure();
