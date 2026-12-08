@@ -156,6 +156,17 @@ describe("only answers whose lines went out are marked sent", () => {
     expect(sheet.snapshot("zone:1:a").sent).toEqual([{ question: "a", text: "Publish\n- Steps: Commit" }]);
   });
 
+  it("an answer staged and sent in the same breath, before the sheet looked at the draft again, is sent", () => {
+    const { sheet, fake, heard } = setup();
+    fake.type("Please hurry.");
+    sheet.observe(fake.composer);
+    sheet.stage(zone);
+    expect(fake.text()).toContain("Publish");
+    fake.send();
+    expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["zone:1:a"]);
+    expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual([]);
+  });
+
   it("two answers, only one of them sent: the other is erased", () => {
     const { sheet, fake, heard } = setup();
     sheet.stage(zone);

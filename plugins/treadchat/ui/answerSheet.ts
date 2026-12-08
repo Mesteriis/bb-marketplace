@@ -400,6 +400,7 @@ export class AnswerSheet {
         }
         if (text === draft.text) return draft;
         this.pendingBefore = draft.text;
+        this.noteWritten(text);
         return { text, mentions: [...mentions] };
       });
     } catch {
@@ -462,6 +463,11 @@ export class AnswerSheet {
         sent.filter((entry) => entry.block === block).map((entry) => ({ question: entry.question, text: entry.text })),
       );
     }
+  }
+
+  /** The sheet wrote `text` into the draft: what goes out if BB sends before the sheet looks at the draft again. */
+  private noteWritten(text: string): void {
+    if (text.trim() !== "") this.lastText = text;
   }
 
   /** The composer the sheet writes to: the first attached. */
@@ -530,6 +536,7 @@ export class AnswerSheet {
         this.written = result.at === null || next === null ? null : { text: next, ...result.at };
         this.base = this.written === null ? null : result.text;
         this.pendingBefore = draft.text;
+        this.noteWritten(result.text);
         return { text: result.text, mentions: result.mentions };
       });
     } catch {
