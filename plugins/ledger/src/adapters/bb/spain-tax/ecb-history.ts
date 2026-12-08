@@ -1,0 +1,122 @@
+// The step that keeps the ECB's official reference rates as history (rates history slice; the owner's word of 08.12.2026).
+// Only the official series is asked — D.<currency>.EUR.SP00.A, the euro foreign exchange reference rate that Banco de
+// España publishes as the cambio oficial (art. 36 Ley 46/1998); never a market, interbank or commercial rate.
+// Once a day per source: a run that asked through today without an error is the day's load, and no automatic run goes to the
+// network again that day (a restart included). A failed run is not a load: the next start and the hourly schedule try again.
+// Each run takes every missing day from the last loaded one through today (a first run — five years), in one request a year.
+import { coverAfter, planEcbHistory, type Coverage, type HistoryRequest } from "../../../core/spain-tax/ecb-history.ts";
+import { parseEcbCsv } from "../../../core/spain-tax/ecb-rate.ts";
+import type { ImportDatabase } from "../import.ts";
+import { openEcbRates, openEcbRuns, type EcbRun } from "./ecb-rates.ts";
+
+/** Every hour at :20 (no other Ledger schedule takes it); a day already loaded makes the run a no-op without network. */
+export const ecbHistorySchedule = "20 * * * *";
+/**
+ * The day's rates count as published from 17:00 in Frankfurt: the ECB publishes them «at around 16:00 CET» on working days;
+ * an hour's margin keeps a late publication from being taken for a holiday.
+ */
+export const ecbPublishedFrom = "17:00";
+export const ecbAttempts = 3;
+export const ecbPauseMs = 5_000;
+
+const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const span = (from: string, until: string) => Math.round((Date.parse(until) - Date.parse(from)) / 86_400_000) + 1;
+const dayText = (date: string) => date.split("-").reverse().join(".");
+
+/** Whether today's rates are out: Frankfurt's clock is past 17:00 on Ledger's today, or already on a later day. */
+export function ecbPublished(now: Date, today: string) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now).map(part => [part.type, part.value]));
+  const day = `${parts.year}-${parts.month}-${parts.day}`;
+  return day > today || (day === today && `${parts.hour}:${parts.minute}` >= ecbPublishedFrom);
+}
+
+const has = (db: ImportDatabase, table: string) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(table));
+
+/**
+ * The currencies whose history is kept: those of the owner's accounts and balances, of bank statements, of the settlements
+ * of contracts, of invoices and of expenses — without EUR (no rate needed) and RUB (the ECB publishes none since
+ * 01.03.2022), and only ISO codes. The ECB's whole list is never loaded.
+ */
+export function historyCurrencies(db: ImportDatabase): string[] {
+  const found = new Set<string>();
+  const read = (table: string, sql: string) => {
+    if (!has(db, table)) return;
+    for (const row of db.prepare(sql).all()) found.add(String(row.currency ?? ""));
+  };
+  read("ledger_owner_accounts", "SELECT DISTINCT value AS currency FROM ledger_owner_accounts, json_each(ledger_owner_accounts.body, '$.currencies')");
+  read("ledger_account_balances", "SELECT DISTINCT currency FROM ledger_account_balances");
+  read("ledger_bank_operations", "SELECT DISTINCT currency FROM ledger_bank_operations");
+  read("ledger_registry_records", "SELECT DISTINCT json_extract(body, '$.currency') AS currency FROM ledger_registry_records WHERE kind='settlement'");
+  read("ledger_settlement_moves", "SELECT DISTINCT currency FROM ledger_settlement_moves");
+  read("ledger_invoices", "SELECT DISTINCT json_extract(body, '$.fields.currency') AS currency FROM ledger_invoices");
+  read("imported_invoices", "SELECT DISTINCT currency FROM imported_invoices");
+  read("ledger_expenses", "SELECT DISTINCT json_extract(details, '$.currency') AS currency FROM ledger_expenses");
+  return [...found].filter(code => /^[A-Z]{3}$/u.test(code) && code !== "EUR" && code !== "RUB").sort();
+}
+
+export type EcbAnswer = { text: string } | { error: string; transient?: true; status?: number };
+
+export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): string[]; read(url: string): Promise<EcbAnswer>;
+  /** Ledger's day (its time zone). */
+  today(): string; now(): Date; pause(ms: number): Promise<void>; newId(): string; transaction<T>(run: () => T): T }) {
+  const rates = openEcbRates(deps.db);
+  const runs = openEcbRuns(deps.db);
+  let running: Promise<EcbRun | null> | null = null;
+
+  /** Today is loaded: a run of today asked through today and ended without an error. */
+  const loaded = (today: string) => runs.all().some(run => run.day === today && run.until === today && run.error === null);
+
+  async function ask(request: HistoryRequest): Promise<{ quotes: { day: string; value: string }[] } | { error: string }> {
+    for (let attempt = 1; ; attempt++) {
+      const answer = await deps.read(request.url);
+      if ("text" in answer) {
+        // No row for days the ECB did not publish (a weekend, a holiday): an empty body or the header alone is «nothing».
+        const lines = answer.text.split(/\r?\n/u).filter(line => line.trim() !== "");
+        if (!lines.length || (lines.length === 1 && lines[0].includes("TIME_PERIOD") && lines[0].includes("OBS_VALUE"))) return { quotes: [] };
+        return parseEcbCsv(answer.text, request);
+      }
+      if (answer.status === 404) return { quotes: [] };
+      if (!answer.transient || attempt >= ecbAttempts) return { error: answer.error };
+      await deps.pause(ecbPauseMs);
+    }
+  }
+
+  async function perform(trigger: "auto" | "button"): Promise<EcbRun | null> {
+    const today = deps.today();
+    if (trigger === "auto" && loaded(today)) return null;
+    const until = ecbPublished(deps.now(), today) ? today : shift(today, -1);
+    const startedAt = deps.now().toISOString();
+    const coverage: Record<string, Coverage> = { ...runs.last()?.coverage };
+    const plan = deps.currencies().flatMap(currency => planEcbHistory(currency, today, coverage[currency] ?? null, until));
+    // Nothing missing: an automatic run asks nothing and writes nothing (a profile without foreign currencies stays as it is).
+    if (!plan.length && trigger === "auto") return null;
+    let received = 0;
+    let error: string | null = null;
+    let done = 0;
+    for (const request of plan) {
+      const answer = await ask(request);
+      if ("error" in answer) {
+        error = `${request.currency} ${dayText(request.from)}–${dayText(request.until)}: ${answer.error}`.slice(0, 300);
+        break;
+      }
+      const gotToday = answer.quotes.some(quote => quote.day === today);
+      received += deps.transaction(() => rates.keep(request.currency, answer.quotes, request.url, deps.now().toISOString()));
+      const after = coverAfter(coverage[request.currency] ?? null, request, today, gotToday);
+      if (after) coverage[request.currency] = after;
+      done++;
+    }
+    const left = plan.slice(done).reduce((sum, request) => sum + span(request.from, request.until), 0);
+    const run: EcbRun = { id: deps.newId(), trigger, day: today, until, startedAt, finishedAt: deps.now().toISOString(), received, left, error, coverage };
+    deps.transaction(() => runs.record(run));
+    return run;
+  }
+  return {
+    loaded,
+    /** One run at a time: a second call while one runs gets its result. `null` — the day is loaded, nothing asked. */
+    run(trigger: "auto" | "button" = "auto") {
+      running ??= perform(trigger).finally(() => { running = null; });
+      return running;
+    },
+  };
+}
