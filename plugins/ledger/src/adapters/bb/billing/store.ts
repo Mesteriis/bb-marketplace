@@ -1,4 +1,4 @@
-import { followJournal } from "../periods/journal.ts";
+import { followJournal, moveJournal } from "../periods/journal.ts";
 import { expenseClaim } from "./compensations.ts";
 import { calculationTotal, issuanceChannel } from "../../../core/billing/calculation.ts";
 import { randomUUID } from "node:crypto";
@@ -127,6 +127,8 @@ export function openBillingStore(db: ImportDatabase) {
         if (previous?.digest === value.digest) return previous;
         if ((previous?.version ?? 0) !== expectedVersion) throw new BillingError("conflict", staleCalculationMessages.version);
         const next = saved.parse({ ...value, version: expectedVersion + 1 });
+        // K3b: the earlier freezes the journal lacks enter it as the move first; then this version in the owner's name.
+        moveJournal(db);
         insert.run(next.contractId, next.month, next.version, JSON.stringify(next));
         // K3b: the month's calculation closed enters the period journal in the same transaction.
         followJournal(db, { actor: next.closedBy, at: next.closedAt, reason: null });

@@ -14,22 +14,27 @@ export const journalLevel = z.enum(["month", "quarter", "year"]);
  *  later record of the same period (a provisional list by the owner's filing). */
 export const journalAction = z.enum(["closed", "filed", "closed_year", "reopened", "superseded"]);
 export const journalEntry = z.strictObject({
-  id: z.string().min(1).max(100), key: z.string().min(1).max(300), level: journalLevel,
+  id: z.string().min(1).max(100), key: z.string().min(1).max(1000), level: journalLevel,
   /** `2026`, `2026-Q3`, `2026-11`. */
   period: z.string().regex(/^\d{4}(-Q[1-4]|-(0[1-9]|1[0-2]))?$/u),
   action: journalAction, actor: z.string().min(1).max(200), at: z.iso.datetime(),
   /** `migration` — written by the move from the freezes kept before K3b; otherwise the owner's reason or `null`. */
   reason: z.string().max(500).nullable(),
   /** The snapshot holding the figures: its table and key. */
-  ref: z.strictObject({ store: z.string().min(1).max(100), id: z.string().min(1).max(300) }),
+  ref: z.strictObject({ store: z.string().min(1).max(100), id: z.string().min(1).max(1000) }),
+  /** A derived text: clipped to its limit (`clipLabel`); the full names stay in the snapshot the reference names. */
   label: z.string().max(300),
   /** What a closing fixed, by reference (a quarter closed without filing: its months' calculation versions). */
-  fixed: z.strictObject({ store: z.string().min(1).max(100), id: z.string().min(1).max(300) }).array().max(500).optional(),
+  fixed: z.strictObject({ store: z.string().min(1).max(100), id: z.string().min(1).max(1000) }).array().max(500).optional(),
 });
 export type JournalEntry = z.output<typeof journalEntry>;
 
 /** A freeze Ledger keeps today, as the journal names it; `on` — the day of its own record. */
 export type FreezeKey = Pick<JournalEntry, "key" | "level" | "period" | "ref" | "label"> & { action: "closed" | "filed" | "closed_year"; on: string };
+
+/** A label to the journal's limit (review 1, finding 1): never a refusal of a freeze for a long name of the owner's. */
+export const labelLimit = 300;
+export const clipLabel = (text: string) => text.length > labelLimit ? `${text.slice(0, labelLimit - 1)}…` : text;
 
 const releasing = new Set<JournalEntry["action"]>(["reopened", "superseded"]);
 /** Keys the journal itself holds (a quarter closed without filing): no other store has them, a follow never releases them. */
@@ -56,7 +61,7 @@ export function journalFollow(current: readonly FreezeKey[], journal: readonly J
   for (const item of current) {
     if (active.has(item.key)) continue;
     const { on, ...rest } = item;
-    result.push({ id: context.newId(), ...rest, actor: context.actor,
+    result.push({ id: context.newId(), ...rest, label: clipLabel(rest.label), actor: context.actor,
       at: context.reason === "migration" ? `${on}T00:00:00.000Z` : context.at, reason: context.reason });
   }
   for (const key of active) {
@@ -66,6 +71,21 @@ export function journalFollow(current: readonly FreezeKey[], journal: readonly J
       actor: context.actor, at: context.at, reason: context.reason, ref: was.ref, label: was.label });
   }
   return result;
+}
+
+const twice: Record<JournalEntry["action"], string> = { closed: "закрыто дважды", filed: "подано дважды", closed_year: "год закрыт дважды",
+  reopened: "переоткрыто дважды", superseded: "заменено дважды" };
+/** Two entries of a key in a row with the same action (review 1, finding 4): a double action already written, named. */
+export function journalRepeats(journal: readonly JournalEntry[]) {
+  const last = new Map<string, JournalEntry>();
+  const found: { period: string; text: string }[] = [];
+  for (const entry of journal) {
+    const was = last.get(entry.key);
+    if (was && was.action === entry.action) found.push({ period: periodName(entry.period),
+      text: `В журнале периода две записи подряд «${entry.label}»: ${twice[entry.action]} — проверьте, не было ли двойного действия.` });
+    last.set(entry.key, entry);
+  }
+  return found;
 }
 
 /** A period's name as the screen says it. */

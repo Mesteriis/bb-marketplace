@@ -116,6 +116,28 @@ export function followJournal(db: ImportDatabase, context: { actor: string; at: 
   return entries.length;
 }
 
+/**
+ * The move alone (review 1, finding 2): the freezes the journal lacks enter it as the move — `migration`, «ledger», the day
+ * of their own records — never as anyone's action of today. A writer calls it first in its own transaction, so that its
+ * entry is the only one in its name; `except` — the writer's own freeze already written (the archive's declaration).
+ */
+export function moveJournal(db: ImportDatabase, except: ReadonlySet<string> = new Set()) {
+  const journal = openPeriodJournal(db);
+  const missing = currentFreezes(db).filter(item => !except.has(item.key));
+  const entries = journalFollow(missing, journal.all(), { actor: "ledger", at: new Date().toISOString(), reason: "migration", newId: () => crypto.randomUUID() })
+    .filter(entry => entry.reason === "migration" && entry.action !== "reopened" && entry.action !== "superseded");
+  journal.append(entries);
+  return entries.length;
+}
+
+/** A writer of a freeze: the move first, then the writer's own change, then its own entries — one transaction (the caller's). */
+export function journalWrite<T>(db: ImportDatabase, context: { actor: string; at: string; reason: string | null }, run: () => T): T {
+  moveJournal(db);
+  const result = run();
+  followJournal(db, context);
+  return result;
+}
+
 /** Backup check: every row reads as an entry under its own id and key. */
 export function verifyPeriodJournalRows(db: ImportDatabase) {
   for (const row of db.prepare(`SELECT id, key, body FROM main.${periodJournalTable}`).all()) {

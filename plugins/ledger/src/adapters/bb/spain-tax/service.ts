@@ -22,7 +22,7 @@ import { periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { irpfOutsideVatReason } from "../../../core/irpf/scope.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
-import { followJournal } from "../periods/journal.ts";
+import { journalWrite } from "../periods/journal.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
@@ -89,11 +89,8 @@ const lastDay = (month: string) => {
 
 export function createSpainTax(deps: SpainTaxDeps) {
   /** A writer's transaction that also enters its freezes in the period journal (K3b): the same transaction, the actor, now. */
-  const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(deps.db, () => {
-    const result = run();
-    followJournal(deps.db, { actor, at: new Date().toISOString(), reason });
-    return result;
-  });
+  const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(deps.db,
+    () => journalWrite(deps.db, { actor, at: new Date().toISOString(), reason }, run));
   const { db, store } = deps;
 
   function registry(kind: string) {

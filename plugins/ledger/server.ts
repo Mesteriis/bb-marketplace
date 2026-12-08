@@ -36,7 +36,7 @@ import { openIrpfRpc } from "./src/adapters/bb/composition/irpf.ts";
 import { openBooksRpc } from "./src/adapters/bb/composition/books.ts";
 import { registerPeriods } from "./src/adapters/bb/periods/rpc.ts";
 import { createPeriods } from "./src/adapters/bb/periods/service.ts";
-import { followJournal } from "./src/adapters/bb/periods/journal.ts";
+import { followJournal, moveJournal } from "./src/adapters/bb/periods/journal.ts";
 import { registryTransaction } from "./src/adapters/bb/registry/migration.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
@@ -364,7 +364,7 @@ export default function plugin(bb: BbPluginApi) {
   const books = openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, irpf, actor }, requireArchive);
   // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
-  registerPeriods(owner.scoped("archive"), createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor,
+  registerPeriods(owner.scoped("archive"), createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
     pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved, incomeAfterFiling: year => irpf.incomeAfterFiling(year) }), requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
@@ -386,6 +386,8 @@ export default function plugin(bb: BbPluginApi) {
     registryAdded = review.added;
   }
   archiveAdded = (record, actorId) => {
+    // The earlier freezes the journal lacks enter it as the move first (the declaration itself is the owner's).
+    if (record.kind === "declaration") moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`]));
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
     // K3b: the declaration (and the year it closes, the write-offs it freezes) enter the period journal in the archive's
     // own transaction.

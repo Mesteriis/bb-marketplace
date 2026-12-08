@@ -25,7 +25,7 @@ import { invoiceId } from "../../../core/spain-tax/invoices.ts";
 import { archiveDeclarations, cashflowInput, taxRegime, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { CompensationMark } from "../../../core/expenses/compensation.ts";
 import type { ImportDatabase } from "../import.ts";
-import { followJournal } from "../periods/journal.ts";
+import { journalWrite } from "../periods/journal.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
@@ -87,11 +87,8 @@ export function createIrpf(deps: IrpfDeps) {
   const assetsForReading = () => freezeClosed(store.assets.all(), rules(), closed(), deps.today());
 
   /** A writer's transaction that also enters its freezes in the period journal (K3b): the same transaction, the actor, now. */
-  const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(db, () => {
-    const result = run();
-    followJournal(db, { actor, at: new Date().toISOString(), reason });
-    return result;
-  });
+  const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(db,
+    () => journalWrite(db, { actor, at: new Date().toISOString(), reason }, run));
 
   /** Writes the frozen decision into the assets of the closed periods; inside the caller's transaction. */
   function freezeNow(actor: string): string[] {

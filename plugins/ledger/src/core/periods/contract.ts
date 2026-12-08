@@ -48,5 +48,6 @@ export const periodsRpcSchemas = {
   "periods.closeQuarter": { input: quarterInput.extend({ confirmation: z.hash("sha256") }), output: z.strictObject({ changed: z.boolean() }) },
   /** «Переоткрыть» a quarter closed without filing; a filed one is refused with its way out (rectificativa). */
   "periods.previewReopenQuarter": { input: quarterInput, output: z.strictObject({ text: z.string(), token: z.hash("sha256") }) },
-  "periods.reopenQuarter": { input: quarterInput.extend({ reason: z.string().max(500), confirmation: z.hash("sha256") }), output: z.strictObject({ changed: z.boolean() }) },
+  /** The reason is checked by the service (500 characters, said with the length), not by the wire schema. */
+  "periods.reopenQuarter": { input: quarterInput.extend({ reason: z.string().max(10_000), confirmation: z.hash("sha256") }), output: z.strictObject({ changed: z.boolean() }) },
 } as const;
