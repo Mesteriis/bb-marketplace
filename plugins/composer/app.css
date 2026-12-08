@@ -80,6 +80,24 @@
     background-color: var(--mc-raised);
     color: var(--foreground);
   }
+  /* Even icon buttons: "+", plugin actions and the microphone share one size. */
+  & [data-promptbox-action-row] [data-promptbox-standard-actions] {
+    gap: 4px;
+  }
+  & [data-promptbox-action-row] [data-plugin-composer-action] {
+    height: 32px;
+    max-height: 32px;
+  }
+  & [data-promptbox-action-row] [data-plugin-composer-action] button,
+  & [data-promptbox-action-row] button[aria-label="Prompt actions"],
+  & [data-promptbox-action-row] button[aria-label="Start voice input"] {
+    min-width: 32px;
+    height: 32px;
+  }
+  & [data-promptbox-action-row] :is([data-plugin-composer-action] button, button[aria-label="Prompt actions"], button[aria-label="Start voice input"]) > svg {
+    width: 16px;
+    height: 16px;
+  }
   & [data-promptbox-submit-group] [data-promptbox-submit-action] {
     border-radius: 9px;
   }
@@ -87,7 +105,7 @@
 
 /* ── 3. Tools menu: the "…" popover as a regular dropdown ───────────────────── */
 :root[data-mc="on"]:not([data-mc-off~="menu"]) {
-  & [data-plugin-composer-action-overflow] {
+  & :is([data-plugin-composer-action-overflow], [role="menu"][aria-label="Prompt actions"]) {
     box-sizing: border-box;
     width: 270px;
     max-width: calc(100vw - 2rem);
@@ -108,6 +126,43 @@
     align-items: stretch;
     gap: 0;
     padding: 0;
+  }
+  /* The "+" menu (Radix dropdown): icon, label, hint from aria-description on the right. */
+  & [role="menu"][aria-label="Prompt actions"] [role="menuitem"] {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 34px;
+    padding: 0 10px;
+    border-radius: 8px;
+    color: var(--foreground);
+    font-size: 13px;
+  }
+  & [role="menu"][aria-label="Prompt actions"] [role="menuitem"] > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--muted-foreground);
+  }
+  & [role="menu"][aria-label="Prompt actions"] [role="menuitem"][aria-description]:not([aria-description=""])::after {
+    content: attr(aria-description);
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 55%;
+    margin-left: auto;
+    overflow: hidden;
+    color: var(--mc-faint);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & [role="menu"][aria-label="Prompt actions"] [role="menuitem"]:is([data-highlighted], :hover, :focus-visible) {
+    background-color: color-mix(in srgb, var(--mc-accent) 14%, transparent);
+  }
+  & [role="menu"][aria-label="Prompt actions"] [role="separator"] {
+    height: 1px;
+    margin: 4px 0;
+    background-color: var(--mc-line);
   }
   /* Group title: the plugin's id, as BB exposes nothing friendlier. */
   & [data-plugin-composer-action-overflow] [data-plugin-composer-action-placement="overflow"]::before {
@@ -193,17 +248,17 @@
 }
 /* Open and close: scale .96 → 1 with a fade from the button; closing is softer. */
 :root[data-mc="on"]:not([data-mc-off~="menu"]):not([data-mc-off~="motion"]) {
-  & [data-plugin-composer-action-overflow][data-state="open"] {
+  & :is([data-plugin-composer-action-overflow], [role="menu"][aria-label="Prompt actions"])[data-state="open"] {
     animation: mc-pop-in 180ms var(--mc-ease) both;
   }
-  & [data-plugin-composer-action-overflow][data-state="closed"] {
+  & :is([data-plugin-composer-action-overflow], [role="menu"][aria-label="Prompt actions"])[data-state="closed"] {
     animation: mc-pop-out 120ms ease-in both;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-mc="on"]:not([data-mc-off~="menu"]):not([data-mc-off~="motion"]) {
-    & [data-plugin-composer-action-overflow][data-state="open"] { animation: mc-fade-in 120ms ease both; }
-    & [data-plugin-composer-action-overflow][data-state="closed"] { animation: mc-fade-out 90ms ease both; }
+    & :is([data-plugin-composer-action-overflow], [role="menu"][aria-label="Prompt actions"])[data-state="open"] { animation: mc-fade-in 120ms ease both; }
+    & :is([data-plugin-composer-action-overflow], [role="menu"][aria-label="Prompt actions"])[data-state="closed"] { animation: mc-fade-out 90ms ease both; }
   }
   :root[data-mc="on"]:not([data-mc-off~="shelf"]):not([data-mc-off~="motion"]) {
     & [data-app-composer] > div.grid > section[aria-label] { animation: mc-fade-in 120ms ease both; }

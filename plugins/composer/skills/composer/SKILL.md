@@ -10,4 +10,6 @@ They set `data-mc="on"` and `data-mc-off="<parts>"` on `<html>`; with the master
 
 Conflicts: Beautiful Chat's `promptBar`, `mergedBanners`, `minimizeWhileRunning` restyle the same nodes; keep them off.
 
+The `menu` part styles both dropdowns: the “+” menu (`role=menu`, `aria-label="Prompt actions"`; hints from each item's `aria-description`) and the “…” overflow.
+
 Limits: the “…” menu exists in the DOM only while open, so a count badge on the “…” button itself cannot be drawn by CSS. With three plugin action groups or fewer BB shows no “…” and the buttons stay inline.

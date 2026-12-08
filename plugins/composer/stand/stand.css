@@ -23,3 +23,6 @@ form[data-promptbox]{border:1px solid color-mix(in srgb,var(--foreground) 14%,tr
 .pop{background:var(--card);border:1px solid color-mix(in srgb,var(--foreground) 14%,transparent);border-radius:8px;padding:6px;width:max-content}
 .pop .flex-col{display:flex;flex-direction:column;gap:4px}.ogrp{display:flex;flex-wrap:wrap;gap:4px}
 .popper{position:fixed;left:0;top:0}
+.dd{background:var(--card);border:1px solid color-mix(in srgb,var(--foreground) 14%,transparent);border-radius:8px;padding:4px;width:144px}
+.dd [role=menuitem]{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:14px}.dd [role=separator]{height:1px;background:color-mix(in srgb,var(--foreground) 12%,transparent);margin:4px -4px}
+.fl,.fr{display:flex;align-items:center;gap:4px}.foot{justify-content:space-between}
