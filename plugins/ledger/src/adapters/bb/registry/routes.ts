@@ -55,8 +55,20 @@ export const registryRpcContract = defineRpcContract({
 // Resolve only from trusted host policy. The SDK client caller has no user identity.
 export type ResolveRegistryActor = (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
 
-/** `added` — after a record is added through `registry.add` (the contract review queues a signed file's assessment). */
-export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveRegistryActor, hooks: { added?(record: z.infer<typeof registryRecord>): void } = {}) {
+/**
+ * `added` — after a record is added through `registry.add` (the contract review queues a signed file's assessment).
+ * `changed` — after a record or a settlement is written: the owner's accounts follow the registry here, not in a read. It
+ * never throws: the write stands. The payslips are not parsed here (only `payslipUploaded`).
+ */
+export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveRegistryActor,
+  hooks: {
+    added?(record: z.infer<typeof registryRecord>): void;
+    changed?(): void;
+    /** After the `registry.setSettlement` that moved a contract from the key `accountId` to another. */
+    replaced?(accountId: string): void;
+    /** After a payslip's upload: its figures are parsed and kept; the answer waits for it. */
+    payslipUploaded?(): Promise<void>;
+  } = {}) {
   const storage = bb.storage.database();
   const db: ImportDatabase = {
     exec: sql => storage.exec(sql),
@@ -102,8 +114,14 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
     return run(context, actor => handler(context.experimental_caller.kind === "client" ? actor : null));
   }
 
+  /** The write's answer, after what follows the registry has followed it. */
+  function changed<T>(value: T): T {
+    hooks.changed?.();
+    return value;
+  }
+
   bb.rpc.register(registryRpcContract, {
-    "registry.add": (input, context) => run(context, actor => {
+    "registry.add": (input, context) => changed(run(context, actor => {
       const record = registry.add(actor, input);
       // The record stands whatever the hook does: a failure there is the hook's own (the review says it in its journal).
       try {
@@ -112,17 +130,26 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
         // nothing: the registry's answer is the record
       }
       return record;
-    }),
-    "registry.update": (input, context) => run(context, actor =>
-      "record" in input ? registry.update(actor, input.record, input.expected) : registry.update(actor, input)),
+    })),
+    "registry.update": (input, context) => changed(run(context, actor =>
+      "record" in input ? registry.update(actor, input.record, input.expected) : registry.update(actor, input))),
     "registry.closeRate": (input, context) => run(context, actor => registry.closeRate(actor, input)),
     "registry.rateOn": (input, context) => run(context, actor => registry.rateOn(actor, input)),
-    "registry.setSettlement": (input, context) => run(context, actor => registry.setSettlement(actor, input)),
+    "registry.setSettlement": (input, context) => run(context, actor => {
+      const before = registry.settlementForContract(actor, input)?.accountId ?? null;
+      const value = changed(registry.setSettlement(actor, input));
+      if (before !== null && before !== value.accountId) hooks.replaced?.(before);
+      return value;
+    }),
     "registry.settlementForContract": (input, context) => run(context, actor => registry.settlementForContract(actor, input)),
     "registry.settlementByAccount": (input, context) => run(context, actor => registry.settlementByAccount(actor, input)),
     "registry.list": ({ kind, ...input }, context) => run(context, actor => registry.list(actor, kind, input)),
     "registry.file": ({ id }, context) => run(context, actor => registry.file(actor, id)),
-    "registry.employment.upload": (input, context) => runEmployment(context, actor => registry.uploadEmployment(actor, input)),
+    "registry.employment.upload": async (input, context) => {
+      const record = runEmployment(context, actor => registry.uploadEmployment(actor, input));
+      await hooks.payslipUploaded?.();
+      return record;
+    },
     "registry.employment.list": (input, context) => runEmployment(context, actor => registry.listEmployment(actor, input)),
     "registry.employment.file": (input, context) => runEmployment(context, actor => registry.employmentFile(actor, input)),
     "registry.journal": (input, context) => run(context, actor => registry.journal(actor, input)),

@@ -11,7 +11,9 @@ import { regionOf, type Region } from "../../../core/personal/summary.ts";
 import { budgetCurrency } from "../../../core/budget/flows.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
+import { keepFirstLabels } from "../personal/first-labels.ts";
 import { personalLabelsTable } from "../personal/schema.ts";
+import { openPersonalStore } from "../personal/store.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { cashCountVersionsTable, cashCountsTable, cashDismissedTable, cashTablesDdl, countBody, type CountBody } from "./cash-schema.ts";
 import { accountBalancesTable, accountTransfersTable } from "./schema.ts";
@@ -28,6 +30,18 @@ const dayText = (date: string) => date.split("-").reverse().join(".");
 const mirrorId = (key: Key) => `cash:${sha256(JSON.stringify([key.account, key.id])).slice(0, 24)}`;
 
 export function openCash({ db, accounts, personal }: CashDeps) {
+  const labels = openPersonalStore(db);
+  /**
+   * A write of the wallet's operations, in one transaction: the operations it brought keep their first labels in it, as an
+   * import's do (small slice 12) — no read keeps them later.
+   */
+  function writeCash<T>(write: () => T): T {
+    return registryTransaction(db, () => {
+      const result = write();
+      keepFirstLabels(labels);
+      return result;
+    });
+  }
   db.exec(cashTablesDdl);
 
   const isOpen = (view: AccountView) => !view.archived && !view.closedOn;
@@ -212,7 +226,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     /** The previewed batch at once; the wallet opens if there is none. A repeat finds nothing left. */
     async confirmBatch(actor: Actor, input: { region: Region; from?: string; through?: string; confirmation: string; recount?: boolean }) {
       const rows = await personal.all();
-      return registryTransaction(db, () => {
+      return writeCash(() => {
         const { items, preview } = batchOf(rows, input);
         const currency = budgetCurrency[input.region];
         if (!items.length) {
@@ -231,7 +245,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     /** Cash from outside the bank: income by the owner's word, otherwise «не учитывать» with his reason. */
     addSource(actor: Actor, input: { id: string; wallet: string; on: string; minor: string; kind: "savings" | "exchange" | "income" | "not_income"; category?: string;
       reason?: string; recount?: boolean }) {
-      return registryTransaction(db, () => {
+      return writeCash(() => {
         const view = wallet(input.wallet);
         const id = `source:${input.id}`;
         const known = db.prepare("SELECT 1 FROM ledger_bank_operations WHERE account=? AND id=?").get(view.id, id);
@@ -268,7 +282,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     /** The operation becomes a transfer with the wallet: a mirrored wallet operation and a confirmed pair. A repeat returns it. */
     async confirm(actor: Actor, operation: Key, walletId?: string, recount?: boolean) {
       const rows = await personal.all();
-      return registryTransaction(db, () => {
+      return writeCash(() => {
         const found = suggestionsOf(rows).find(row => row.operation.account === operation.account && row.operation.id === operation.id);
         // A repeat without the wallet: the pair already made with the operation's mirror.
         const mirrored = !walletId && !found ? db.prepare(`SELECT from_account, from_id, to_account, to_id FROM ${accountTransfersTable}
@@ -300,7 +314,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     /** «Не наличные» for a suggested operation only. It moves nothing in the wallet: a counted period does not stop it. */
     async dismiss(actor: Actor, operation: Key) {
       const rows = await personal.all();
-      return registryTransaction(db, () => {
+      return writeCash(() => {
         if (db.prepare(`SELECT 1 FROM ${cashDismissedTable} WHERE account=? AND id=?`).get(operation.account, operation.id)) return { changed: false };
         if (!suggestionsOf(rows).some(row => row.operation.account === operation.account && row.operation.id === operation.id)) {
           throw new AccountError("conflict", "Операция не предлагается как наличные.");
@@ -319,7 +333,7 @@ export function openCash({ db, accounts, personal }: CashDeps) {
     async apply(actor: Actor, input: { wallet: string; on: string; minor: string; confirmation: string; lines: CashLine[]; explanation?: string;
       receivedAs?: "income" | "not_income" }) {
       const rows = await personal.all();
-      return registryTransaction(db, () => {
+      return writeCash(() => {
         const stored = counts(input.wallet).find(row => row.on === input.on);
         if (stored && !stored.body.stale) {
           if (stored.body.token === input.confirmation) return record(input.wallet, stored);

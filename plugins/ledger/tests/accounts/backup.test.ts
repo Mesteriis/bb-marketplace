@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { capture, decode, preview, restore } from "../../src/adapters/bb/backup/snapshot.ts";
+import { openAccountStore } from "../../src/adapters/bb/accounts/store.ts";
 import { setup } from "../server/fixture.ts";
 
 // Captured once with the snapshot code of 64effd78 from a synthetic profile: a business with an IBAN, an autónomo
@@ -46,7 +47,9 @@ test("резервная копия: полный новый снимок со �
   const planned = await source.call("accounts.previewImport", input) as { token: string };
   await source.call("accounts.applyImport", { ...input, confirmation: planned.token });
   source.db.exec("INSERT INTO ledger_bank_operations VALUES ('legacy-pool','out','2026-08-01','-10000','EUR','Перевод себе')");
-  await source.call("accounts.list");
+  // An operation of the legacy pool comes from an earlier version: the start follows it into an account (small slice 12:
+  // a read no longer does).
+  openAccountStore(source.db).sync();
   const { suggested } = await source.call("accounts.transfers") as { suggested: { from: object; to: object }[] };
   assert.equal(suggested.length, 1);
   await source.call("accounts.confirmTransfer", { from: suggested[0].from, to: suggested[0].to });

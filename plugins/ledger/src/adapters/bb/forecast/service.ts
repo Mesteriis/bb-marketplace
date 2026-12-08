@@ -21,7 +21,7 @@ export type ForecastDeps = {
   invoices(): ExpectedReceipt[];
   /** «Взаиморасчёты не сверены…» while the register waits for the owner's correction. */
   settlementWarning?(): string | null;
-  payslips(): PayslipFigure[];
+  payslips(): Promise<PayslipFigure[]>;
 };
 
 const regions = ["ES", "RU"] as const;
@@ -52,7 +52,7 @@ export function createForecast(deps: ForecastDeps) {
       past ??= value.past;
       return value.rows;
     }));
-    const [plan, taxes] = await Promise.all([deps.budget.plan(), taxesRead]);
+    const [plan, taxes, payslips] = await Promise.all([deps.budget.plan(), taxesRead, deps.payslips()]);
     const { today } = plan;
     const mandatory: MandatoryMonth[] = months.map((month, index) =>
       mandatoryMonth({ month, today, categories: plan.categories, recurring: plan.payments, taxes: taxes[index], credits: plan.credits }));
@@ -60,7 +60,7 @@ export function createForecast(deps: ForecastDeps) {
     const views = deps.accounts.views();
     const money = regionLines(views.map(view => ({ id: view.id, title: accountTitle(view), country: view.country, kind: view.kind, purpose: view.purpose,
       currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })), deps.accounts.balances(), today);
-    return { plan, months, mandatory, goals, money, notes, taxesCounted, past };
+    return { plan, months, mandatory, goals, money, notes, taxesCounted, past, payslips };
   }
 
   function regionInput(region: Region, data: Awaited<ReturnType<typeof gather>>) {
@@ -77,7 +77,7 @@ export function createForecast(deps: ForecastDeps) {
     } : { minor: null, lines: [] };
     const inputs = forecastMonths({ today: plan.today, region, operations: plan.operations, categories: plan.categories, mandatoryRefs: plan.refs,
       waitingRefs: plan.waitingRefs, limits: plan.limits, mandatory: new Map(months.map((month, index) => [month, mandatory[index][region]])),
-      receipts: region === "ES" ? deps.invoices() : [], payslips: region === "RU" ? deps.payslips() : [],
+      receipts: region === "ES" ? deps.invoices() : [], payslips: region === "RU" ? data.payslips : [],
       ...region === "ES" && data.past ? { pastTaxes: data.past } : {} });
     const plans: GoalPlan[] = own.filter(row => row.state !== "reached" && row.contribution && row.contribution.minor !== "0")
       .map(row => ({ id: row.id, title: row.title, minor: row.contribution!.minor, lastMonth: row.deadline ? row.deadline.slice(0, 7) : null,
