@@ -32,3 +32,23 @@ test("ближняя пара предпочтительнее дальней: �
   assert.deepEqual(result(pairStatements([zm("a", "2026-11-03")], [row("near", "2026-11-05"), row("far", "2026-11-09")])),
     { pairs: { a: "near" }, doubts: {} });
 });
+
+// Item 4: a transfer between the owner's accounts or an operation without a payee has no description to compare. A sure
+// pair is the only candidate on both sides within 0…+1 day with the same sum; otherwise a question.
+test("перевод между своими счетами и безымянная: единственный кандидат того же дня — связь; два кандидата — вопрос", () => {
+  const transfer = { key: "t1:out", date: "2026-11-03", minor: "-50000", currency: "EUR", text: "" };
+  const traspaso = (id: string, date: string) => ({ id, date, minor: "-50000", currency: "EUR", description: "Traspaso a cuenta · Titular Sintético" });
+  // Was: a doubt — «Перевод ZenMoney» and «Traspaso a cuenta» are never alike.
+  assert.deepEqual(result(pairStatements([transfer], [traspaso("r", "2026-11-03")])), { pairs: { "t1:out": "r" }, doubts: {} });
+  assert.deepEqual(result(pairStatements([transfer], [traspaso("r", "2026-11-04")])), { pairs: { "t1:out": "r" }, doubts: {} });
+  assert.deepEqual(result(pairStatements([transfer], [traspaso("r1", "2026-11-03"), traspaso("r2", "2026-11-04")])),
+    { pairs: {}, doubts: { "t1:out": ["r1", "r2"] } });
+  // Two days later is outside 0…+1 for such an operation: a question.
+  assert.deepEqual(result(pairStatements([transfer], [traspaso("r", "2026-11-05")])), { pairs: {}, doubts: { "t1:out": ["r"] } });
+  const nameless = { key: "n1", date: "2026-11-10", minor: "20000", currency: "EUR", text: "" };
+  const cash = (id: string) => ({ id, date: "2026-11-10", minor: "20000", currency: "EUR", description: "Ingreso en efectivo · Oficina 0001" });
+  assert.deepEqual(result(pairStatements([nameless], [cash("c")])), { pairs: { n1: "c" }, doubts: {} });
+  // Two nameless operations of the same day and sum, two rows: not paired by order — a question.
+  assert.deepEqual(result(pairStatements([nameless, { ...nameless, key: "n2" }], [cash("c1"), cash("c2")])),
+    { pairs: {}, doubts: { n1: ["c1", "c2"], n2: ["c1", "c2"] } });
+});
