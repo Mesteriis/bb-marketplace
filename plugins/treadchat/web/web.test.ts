@@ -335,4 +335,27 @@ describe("WebCache statements and size", () => {
     // Four puts pass the cap (5024 > 4000) and evict down to two rows; the fifth fits: 3 x 1256.
     expect(total).toBe(3_768);
   });
+
+  it("recounts from the table after an eviction fails halfway", () => {
+    const db = new Database(":memory:");
+    for (const statement of CACHE_MIGRATIONS) db.exec(statement);
+    let now = 0;
+    const filler = new WebCache(() => db, 10_000_000, () => ++now);
+    for (let i = 0; i < 160; i++) filler.put(`k${i}`, Buffer.alloc(1000), "", 10_000);
+    // The same table under a cap of 100_000: the next put must drop about 100 rows, in two 64-row batches.
+    const cache = new WebCache(() => db, 100_000, () => ++now);
+    const transaction = db.transaction.bind(db);
+    let batches = 0;
+    vi.spyOn(db, "transaction").mockImplementation(((fn: () => void) => {
+      const run = transaction(fn);
+      return () => {
+        if (++batches === 2) throw new Error("disk");
+        return run();
+      };
+    }) as never);
+    expect(() => cache.put("big", Buffer.alloc(1000), "", 10_000)).toThrow("disk");
+    vi.restoreAllMocks();
+    const total = (db.prepare("SELECT SUM(bytes) AS t FROM web_cache").get() as { t: number }).t;
+    expect(cache.size()).toBe(total);
+  });
 });

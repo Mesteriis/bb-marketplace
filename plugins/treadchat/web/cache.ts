@@ -42,6 +42,7 @@ interface Handle {
 }
 
 export class WebCache {
+  // This instance is the table's only writer: the running total does not see writes made behind its back.
   // A handle can be replaced (a reload), so state is per handle. A Statement
   // prepared per call is garbage the moment it runs, and Node 24 aborts when
   // the GC finalizes one; the number of statements here is fixed.
@@ -132,16 +133,27 @@ export class WebCache {
     const target = this.maxBytes * 0.8;
     const oldest = this.prepare(db, "SELECT key, bytes FROM web_cache ORDER BY used_at ASC LIMIT 64");
     const remove = this.prepare(db, "DELETE FROM web_cache WHERE key = ?");
-    while (total > target) {
-      const rows = oldest.all() as { key: string; bytes: number }[];
-      if (rows.length === 0) break;
-      db.transaction(() => {
-        for (const row of rows) {
-          if (total <= target) break;
-          remove.run(row.key);
-          total -= row.bytes;
+    try {
+      while (total > target) {
+        const rows = oldest.all() as { key: string; bytes: number }[];
+        if (rows.length === 0) {
+          total = 0;
+          break;
         }
-      })();
+        db.transaction(() => {
+          for (const row of rows) {
+            if (total <= target) break;
+            remove.run(row.key);
+            total -= row.bytes;
+          }
+        })();
+        // Each batch is committed on its own, so the count follows it.
+        handle.total = total;
+      }
+    } catch (error) {
+      // Some batches may have committed: count the table again on next use.
+      handle.total = null;
+      throw error;
     }
     handle.total = total;
   }
