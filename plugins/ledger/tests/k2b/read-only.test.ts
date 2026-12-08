@@ -34,6 +34,9 @@ test("K2b, проверка 1: чтения цели 130, модели 100, бю
   // K3a: the periods' view and guard read the same stores and calculations.
   await stand.call("periods.view");
   await stand.call("periods.check");
+  // Small slice 10 (review 1, finding 2): the stored Bank of Russia rates are read, never asked nor written by a read.
+  await stand.call("russiaTax.year", { year: 2026 });
+  await stand.call("russiaTax.rates");
   const after = snapshot(db);
   assert.equal(JSON.parse(after.ledger_registry_journal).find((row: { record_id: string }) => row.record_id === "old-1").after_body,
     JSON.stringify({ kind: "business", id: "old-1", name: "Старая запись 1" }));
