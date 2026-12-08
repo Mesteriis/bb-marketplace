@@ -41,7 +41,11 @@ export const organizationCard = z.strictObject({
   /** IVA goes into the export; IRPF and social security stay in Ledger. */
   regimes: z.strictObject({ iva: text(200).optional(), irpf: text(200).optional(), social: text(200).optional() }).optional(),
   contacts: z.strictObject({ phone: text(60).optional(), email: text(254).optional(), web: text(300).optional() }).optional(),
+  /** A client's own accounts. */
   banks: cardBank.array().max(10).optional(),
+  /** A business's accounts: links to «Банковские счета» (the one source of its IBAN, BIC and bank, review 1 of the card);
+   * the card keeps no bank details of its own. */
+  accounts: z.strictObject({ id: text(128), primary: z.boolean() }).array().max(10).optional(),
 });
 export type OrganizationCard = z.output<typeof organizationCard>;
 
@@ -51,21 +55,23 @@ export type CardRecord = { kind: "business" | "client"; id?: string; businessId?
 export type CardLanguage = "ru" | "en" | "es";
 export type CardSection = { title: string; rows: [string, string][] };
 
-/** The card's accounts; a business without its own keeps the earlier bank fields as the main one. */
-export function cardBanks(record: CardRecord): CardBank[] {
+/** The card's accounts. A business linked to «Банковские счета» shows those accounts as the server resolved them (`owned`,
+ * in the links' order); a client its own; a business with neither keeps the earlier bank fields as the main one. */
+export function cardBanks(record: CardRecord, owned?: readonly CardBank[]): CardBank[] {
+  if (record.kind === "business" && record.card?.accounts?.length) return [...owned ?? []];
   if (record.card?.banks?.length) return record.card.banks;
   if (record.kind !== "business" || !record.iban) return [];
   return [{ ...record.bankName ? { bank: record.bankName } : {}, iban: record.iban, ...record.bic ? { bic: record.bic } : {}, primary: true }];
 }
 
 /** Warnings, never refusals: the EU VAT number's form, each IBAN's country, length and mod 97. */
-export function cardWarnings(record: CardRecord): string[] {
+export function cardWarnings(record: CardRecord, owned?: readonly CardBank[]): string[] {
   const warnings: string[] = [];
   const vat = record.card?.vatId?.replace(/\s+/gu, "").toUpperCase();
   if (vat && !(vat.startsWith("ES") ? /^ES[A-Z0-9]{9}$/u : /^[A-Z]{2}[A-Z0-9]{8,12}$/u).test(vat)) {
     warnings.push(`Номер НДС ЕС ${record.card!.vatId} не похож на NIF-IVA: две буквы страны и 8–12 знаков (для Испании — ES и 9 знаков).`);
   }
-  cardBanks(record).forEach((bank, index) => {
+  cardBanks(record, owned).forEach((bank, index) => {
     const iban = compactIban(bank.iban);
     const country = iban.slice(0, 2);
     const length = ibanLengths[country];
@@ -134,7 +140,7 @@ const shownDay = (day: string) => day.split("-").reverse().join(".");
 const rows = (pairs: [string, string | undefined | null][]): [string, string][] => pairs.filter((pair): pair is [string, string] => !!pair[1]);
 
 /** The card's sections in a language; `internal` — the screen, with what stays in Ledger. Empty fields are left out. */
-export function cardSections(record: CardRecord, language: CardLanguage, options: { internal?: boolean } = {}): CardSection[] {
+export function cardSections(record: CardRecord, language: CardLanguage, options: { internal?: boolean; owned?: readonly CardBank[] } = {}): CardSection[] {
   const l = labels[language];
   const card = record.card ?? {};
   const name = record.legalName ?? record.name;
@@ -142,7 +148,7 @@ export function cardSections(record: CardRecord, language: CardLanguage, options
     : [card.signatory.name, card.signatory.position, card.signatory.authority ? `${l.under} ${card.signatory.authority}` : undefined].filter(Boolean).join(", "));
   const tax = card.taxAddress ? addressLine(card.taxAddress) : record.address;
   const other = (value: CardAddress | undefined) => value ? addressLine(value) : tax ? l.same : undefined;
-  const banks = [...cardBanks(record)].sort((a, b) => Number(b.primary) - Number(a.primary));
+  const banks = [...cardBanks(record, options.owned)].sort((a, b) => Number(b.primary) - Number(a.primary));
   const sections: CardSection[] = [
     { title: l.general, rows: rows([[l.name, name], [l.legalStatus, card.legalStatus], [l.taxId, record.taxId], [l.vatId, card.vatId],
       [l.roi, card.roi === undefined ? undefined : card.roi ? l.roiYes : l.roiNo], [l.startedOn, card.startedOn && shownDay(card.startedOn)], [l.signatory, signer]]) },
@@ -159,7 +165,7 @@ export function cardSections(record: CardRecord, language: CardLanguage, options
 }
 
 /** What is not filled, named for the owner's form (IRPF and social security only for the owner's own business). */
-export function emptyCardFields(record: CardRecord): string[] {
+export function emptyCardFields(record: CardRecord, owned?: readonly CardBank[]): string[] {
   const card = record.card ?? {};
   const fields: [string, unknown][] = [
     ...record.kind === "client" ? [["Юридическое название", record.legalName] as [string, unknown]] : [],
@@ -167,7 +173,7 @@ export function emptyCardFields(record: CardRecord): string[] {
     ["Налоговый адрес", card.taxAddress ?? record.address], ["Дата начала деятельности", card.startedOn], ["Подписант", card.signatory],
     ["Коды деятельности", card.activities?.length], ["Режим IVA", card.regimes?.iva],
     ...record.kind === "business" ? [["Метод IRPF", card.regimes?.irpf], ["Соцстрах", card.regimes?.social]] as [string, unknown][] : [],
-    ["Телефон", card.contacts?.phone], ["Электронная почта", card.contacts?.email], ["Сайт", card.contacts?.web], ["Банковские счета", cardBanks(record).length],
+    ["Телефон", card.contacts?.phone], ["Электронная почта", card.contacts?.email], ["Сайт", card.contacts?.web], ["Банковские счета", cardBanks(record, owned).length],
   ];
   return fields.filter(([, value]) => !value).map(([label]) => label);
 }

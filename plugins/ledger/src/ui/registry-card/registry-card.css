@@ -18,3 +18,4 @@
 .ledger-card .ledger-card-fieldset legend { font-size: var(--ledger-text-secondary, 12px); color: var(--ledger-muted, inherit); padding-inline: 4px; }
 .ledger-card label.ledger-card-check.ledger-card-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--ledger-text, 13px); font-weight: 400; overflow-wrap: anywhere; }
 .ledger-card textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.ledger-card .ledger-card-accounts { margin: 0; padding-inline-start: 1.2em; display: grid; gap: 2px; overflow-wrap: anywhere; }

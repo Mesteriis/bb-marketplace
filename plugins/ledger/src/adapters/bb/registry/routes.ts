@@ -12,6 +12,7 @@ import { migrateRegistry, registryTransaction } from "./migration.ts";
 import { redactJournals } from "./journal-privacy.ts";
 import { createRegistryStore } from "./store.ts";
 import { cardFile } from "./card-export.ts";
+import { cardAccounts } from "./card-accounts.ts";
 import { UnprintableError } from "../billing/pdf.ts";
 import type { CardRecord } from "../../../core/registry/card.ts";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
@@ -39,6 +40,11 @@ export const registryRpcContract = defineRpcContract({
   "registry.employment.file": { input: employmentFile, output: originalResponse },
   "registry.journal": { input: journalPage, output: z.strictObject({ items: z.array(journalEntry), next }) },
   /** «Реквизиты для договора и оплаты» of a business or a client as a file (PDF or DOCX, RU / EN / ES). */
+  /** The business's accounts in «Банковские счета» to link to its card: masked. */
+  "registry.cardAccounts": {
+    input: z.strictObject({ businessId: id }),
+    output: z.strictObject({ items: z.strictObject({ id: z.string(), label: z.string(), currency: z.string() }).array() }),
+  },
   "registry.cardExport": {
     input: z.strictObject({ kind: z.enum(["business", "client"]), id, language: z.enum(["ru", "en", "es"]), format: z.enum(["pdf", "docx"]) }),
     output: z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.string() }),
@@ -110,11 +116,17 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
     "registry.employment.list": (input, context) => runEmployment(context, actor => registry.listEmployment(actor, input)),
     "registry.employment.file": (input, context) => runEmployment(context, actor => registry.employmentFile(actor, input)),
     "registry.journal": (input, context) => run(context, actor => registry.journal(actor, input)),
+    "registry.cardAccounts": ({ businessId }, context) => run(context, actor => {
+      registry.card(actor, "business", businessId);
+      return { items: cardAccounts(registryDb).options(businessId) };
+    }),
     "registry.cardExport": ({ kind, id: recordId, language, format }, context) => run(context, actor => {
       const record = registry.card(actor, kind, recordId);
       let file: ReturnType<typeof cardFile>;
       try {
-        file = cardFile(record as CardRecord, language, format, ledgerDay(new Date()));
+        const card = (record as CardRecord).card;
+        const owned = record.kind === "business" && card?.accounts?.length ? cardAccounts(registryDb).banks(card.accounts) : undefined;
+        file = cardFile(record as CardRecord, language, format, ledgerDay(new Date()), owned);
       } catch (error) {
         if (error instanceof UnprintableError) throw new RegistryError("invalid", `${error.message} Выгрузите DOCX или поправьте поле карточки.`);
         throw error;

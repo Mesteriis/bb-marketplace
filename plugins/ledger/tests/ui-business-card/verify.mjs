@@ -1,6 +1,7 @@
 // «Реквизиты для договора и оплаты» against the real server on the native-workspace stand (variables:
 // tests/native-workspace/README.md): the client's card from «Клиенты» (view, fill, export), the business's card in the
-// settings (the earlier bank fields as the main account, what is not filled, a wrong IBAN warned, saved, exported as PDF
+// settings (the earlier bank fields as the main account, what is not filled, an account of «Банковские счета» linked — the
+// one source of the IBAN —, saved, exported as PDF
 // and DOCX in Spanish and English). The text scale and no horizontal scroll at 1280 and 390 px in both themes.
 // LEDGER_SCREENSHOTS saves the screenshots. Synthetic values only.
 import assert from "node:assert/strict";
@@ -20,6 +21,8 @@ async function seed(rpc, token) {
   await call("registry.add", { kind: "client", id: "client", businessId: "biz", name: "Cliente Sintético", legalName: "Cliente Sintético GmbH",
     country: "DE", taxId: "DE999999999", taxKind: "eu_business", address: "Musterstraße 1, 10115 Berlin" });
   await call("registry.add", { kind: "contract", id: "deal", clientId: "client", reference: "Договор" });
+  await call("accounts.create", { bank: "Banco Sintético", holder: "Juan Sintético Ejemplo", country: "ES", purpose: "business", kind: "current",
+    currencies: ["EUR"], businessId: "biz", requisites: { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX", bankAddress: "Plaza Sintética 2, València" } });
 }
 
 test("карточка организации: клиент и предприниматель — просмотр, правка, выгрузка; 1280 и 390, обе темы", { timeout: 300_000 }, async t => {
@@ -106,13 +109,15 @@ test("карточка организации: клиент и предприн�
   await form.getByLabel("Режим IVA").fill("Régimen general");
   await form.getByLabel("Метод IRPF").fill("Estimación directa simplificada");
   await form.getByLabel("Электронная почта").fill("juan@example.com");
-  await form.getByLabel("Адрес банка").fill("Plaza Sintética 2, 46001 València");
-  await form.getByLabel("IBAN").fill("ES9121000418450200051333");
+  // The bank details come from «Банковские счета»: the card links the account.
+  assert.equal(await form.getByLabel("IBAN").count(), 0);
+  await form.getByLabel("Banco Sintético · EUR · •• 6789").check();
   await look("правка", card);
   await form.getByRole("button", { name: "Сохранить карточку", exact: true }).click();
   await card.getByText("Карточка сохранена.", { exact: true }).waitFor();
-  // A wrong IBAN is a warning, not a refusal.
-  await card.getByText("IBAN счёта 1 не сходится по контрольной сумме (mod 97): проверьте цифры.", { exact: true }).waitFor();
+  await card.getByText("Banco Sintético · EUR · •• 6789 · основной", { exact: true }).waitFor();
+  // The earlier main account of the record is not shown once an account is linked.
+  assert.equal(await card.getByText("ES91 2100 0418 4502 0005 1332", { exact: true }).count(), 0);
   await card.getByText("Juan Sintético, от своего имени", { exact: true }).waitFor();
   await card.getByText("Calle Sintética 1, 46001 València, ES", { exact: true }).waitFor();
   await card.getByText("Только в программе (не выгружается)", { exact: true }).waitFor();

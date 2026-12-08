@@ -2,7 +2,7 @@
 // never split between pages; a character outside the font refused by name) and DOCX, in RU / EN / ES. Labels in the language, values as entered; the IRPF method and the
 // social security regime stay out (card.ts). The file name: the language's code and the organisation's name without
 // special characters.
-import { cardFooter, cardSections, cardTitle, type CardLanguage, type CardRecord } from "../../../core/registry/card.ts";
+import { cardFooter, cardSections, cardTitle, type CardBank, type CardLanguage, type CardRecord } from "../../../core/registry/card.ts";
 import { layoutPdf } from "../billing/layout-pdf.ts";
 import { requirePrintable } from "../billing/pdf.ts";
 import { writeDocx } from "../export/docx.ts";
@@ -15,8 +15,9 @@ export function cardFileName(record: CardRecord, language: CardLanguage, extensi
   return `${fileTitles[language]}-${language}-${name || record.id || "card"}.${extension}`;
 }
 
-export function cardFile(record: CardRecord, language: CardLanguage, format: "pdf" | "docx", day: string) {
-  const sections = cardSections(record, language);
+/** `owned` — a business's linked accounts with their requisites, read from «Банковские счета» by the caller. */
+export function cardFile(record: CardRecord, language: CardLanguage, format: "pdf" | "docx", day: string, owned?: readonly CardBank[]) {
+  const sections = cardSections(record, language, { owned });
   const title = cardTitle(language);
   const footer = cardFooter(language, day);
   if (format === "docx") return { name: cardFileName(record, language, "docx"), contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

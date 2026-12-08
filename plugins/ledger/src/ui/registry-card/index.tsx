@@ -3,7 +3,7 @@
 // counterparty will read it (the IRPF method and social security marked as staying in Ledger), warnings on an IBAN and a
 // NIF-IVA, the export in PDF or DOCX in RU / EN / ES, and the form with what is not filled listed. Saving writes the
 // record through the registry (the same card again changes nothing).
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   cardBanks, cardSections, cardWarnings, emptyCardFields, organizationCard,
   type CardAddress, type CardBank, type CardLanguage, type CardRecord, type OrganizationCard,
@@ -14,10 +14,13 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
 import "./registry-card.css";
 
+export type AccountOption = { id: string; label: string; currency: string };
 export type CardFile = { name: string; contentType: string; contentBase64: string };
 export type CardPort<T extends CardRecord> = {
   save(next: T, expected: T): Promise<unknown>;
   exportCard?(kind: T["kind"], id: string, language: CardLanguage, format: "pdf" | "docx"): Promise<CardFile>;
+  /** A business's accounts in «Банковские счета» to link (masked). */
+  accounts?(businessId: string): Promise<{ items: AccountOption[] }>;
 };
 
 const languages: Record<CardLanguage, string> = { ru: "Русский", en: "English", es: "Español" };
@@ -62,15 +65,35 @@ function AddressFields({ prefix, legend, value: current }: { prefix: string; leg
   </FieldGrid></fieldset>;
 }
 
-function CardForm<T extends CardRecord>({ record, port, onDone, onCancel }: { record: T; port: CardPort<T>; onDone(): void; onCancel(): void }) {
+/** A business's accounts from «Банковские счета» (the one source of its bank details): which, and the main one. */
+function AccountChoice({ options, links, onChange }: { options: readonly AccountOption[]; links: readonly { id: string; primary: boolean }[];
+  onChange(next: { id: string; primary: boolean }[]): void }) {
+  const chosen = new Set(links.map(link => link.id));
+  const primary = links.find(link => link.primary)?.id ?? links[0]?.id;
+  const set = (ids: string[], main?: string) => onChange(ids.map(id => ({ id, primary: id === (main && ids.includes(main) ? main : ids[0]) })));
+  return <fieldset className="ledger-card-fieldset"><legend>Счета для оплаты — из «Банковских счетов»</legend>
+    {options.length ? options.map(option => <div key={option.id} className="ledger-card-actions">
+      <label className="ledger-card-check"><input type="checkbox" checked={chosen.has(option.id)} onChange={event => set(event.target.checked
+        ? [...links.map(link => link.id), option.id] : links.map(link => link.id).filter(id => id !== option.id), primary)} /> {option.label}</label>
+      {chosen.has(option.id) && <label className="ledger-card-check"><input type="radio" name="primary-account" checked={primary === option.id}
+        onChange={() => set(links.map(link => link.id), option.id)} /> Основной</label>}
+    </div>) : <p className="ledger-card-muted">У предпринимателя нет счетов в «Банковских счетах»: добавьте счёт назначения «Предпринимательский».</p>}
+    <p className="ledger-card-muted">IBAN, BIC, банк и его адрес правятся в «Банковских счетах»; карточка хранит только ссылку.</p>
+  </fieldset>;
+}
+
+function CardForm<T extends CardRecord>({ record, port, options, onDone, onCancel }: { record: T; port: CardPort<T>; options: readonly AccountOption[];
+  onDone(): void; onCancel(): void }) {
   const card = record.card ?? {};
-  const [banks, setBanks] = useState<(Partial<CardBank> & { key: number })[]>(() => cardBanks(record).map((bank, key) => ({ ...bank, key })));
+  const business = record.kind === "business";
+  const [links, setLinks] = useState(card.accounts ?? []);
+  // A client keeps its own accounts; a business links «Банковские счета».
+  const [banks, setBanks] = useState<(Partial<CardBank> & { key: number })[]>(() => business ? [] : cardBanks(record).map((bank, key) => ({ ...bank, key })));
   const [notice, setNotice] = useState(Boolean(card.noticeAddress));
   const [place, setPlace] = useState(Boolean(card.activityAddress));
   const [basis, setBasis] = useState(card.signatory?.basis ?? "own");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const business = record.kind === "business";
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,6 +112,7 @@ function CardForm<T extends CardRecord>({ record, port, onDone, onCancel }: { re
       banks: banks.length ? banks.map((bank, index) => compact({ bank: value(data, `bank.${index}.bank`), bankAddress: value(data, `bank.${index}.bankAddress`),
         holder: value(data, `bank.${index}.holder`), iban: value(data, `bank.${index}.iban`) ?? "", bic: value(data, `bank.${index}.bic`),
         currency: value(data, `bank.${index}.currency`)?.toUpperCase(), primary: data.get("primary") === String(index) })) : undefined,
+      accounts: business && links.length ? links : undefined,
     } satisfies Record<string, unknown>);
     const parsed = organizationCard.safeParse(draft ?? {});
     if (!parsed.success) {
@@ -104,7 +128,7 @@ function CardForm<T extends CardRecord>({ record, port, onDone, onCancel }: { re
       .finally(() => setBusy(false));
   }
 
-  const empty = emptyCardFields(record);
+  const empty = emptyCardFields(record, business && card.accounts?.length ? card.accounts.map(() => ({ iban: "", primary: false })) : undefined);
   return <form className="ledger-card-form" aria-label="Правка карточки организации" onSubmit={submit}>
     {empty.length > 0 && <Notice label="Не заполнено">{empty.join(", ")}.</Notice>}
     <FieldGrid>
@@ -137,7 +161,8 @@ function CardForm<T extends CardRecord>({ record, port, onDone, onCancel }: { re
       <Field label="Электронная почта">{control => <input {...control} name="contacts.email" type="email" defaultValue={card.contacts?.email ?? ""} maxLength={254} />}</Field>
       <Field label="Сайт">{control => <input {...control} name="contacts.web" defaultValue={card.contacts?.web ?? ""} maxLength={300} />}</Field>
     </FieldGrid>
-    {banks.map((bank, index) => <fieldset key={bank.key} className="ledger-card-fieldset"><legend>Банковский счёт {index + 1}</legend><FieldGrid>
+    {business && <AccountChoice options={options} links={links} onChange={setLinks} />}
+    {!business && banks.map((bank, index) => <fieldset key={bank.key} className="ledger-card-fieldset"><legend>Банковский счёт {index + 1}</legend><FieldGrid>
       <Field label="IBAN">{control => <input {...control} name={`bank.${index}.iban`} required defaultValue={bank.iban ?? ""} maxLength={42} />}</Field>
       <Field label="BIC / SWIFT">{control => <input {...control} name={`bank.${index}.bic`} defaultValue={bank.bic ?? ""} maxLength={11} />}</Field>
       <Field label="Банк">{control => <input {...control} name={`bank.${index}.bank`} defaultValue={bank.bank ?? ""} maxLength={200} />}</Field>
@@ -150,9 +175,9 @@ function CardForm<T extends CardRecord>({ record, port, onDone, onCancel }: { re
         <Button rank="quiet" onClick={() => setBanks(current => current.filter(item => item.key !== bank.key))}>Убрать счёт</Button>
       </div>
     </fieldset>)}
-    <div className="ledger-card-actions">
+    {!business && <div className="ledger-card-actions">
       <Button rank="secondary" onClick={() => setBanks(current => [...current, { key: Math.max(0, ...current.map(item => item.key)) + 1, primary: !current.length }])}>Добавить счёт</Button>
-    </div>
+    </div>}
     {error && <Notice tone="error">{error}</Notice>}
     <div className="ledger-card-actions">
       <Button rank="primary" type="submit" disabled={busy}>Сохранить карточку</Button>
@@ -168,8 +193,17 @@ export function OrganizationCardView<T extends CardRecord & { id: string }>({ re
   const [editing, setEditing] = useState(false);
   const [language, setLanguage] = useState<CardLanguage>("es");
   const [message, setMessage] = useState<{ tone: "info" | "error"; text: string }>();
-  const sections = cardSections(record, "ru", { internal: true });
-  const warnings = cardWarnings(record);
+  const [options, setOptions] = useState<AccountOption[]>([]);
+  useEffect(() => {
+    if (record.kind !== "business" || !port.accounts) return;
+    let live = true;
+    port.accounts(record.id).then(answer => { if (live) setOptions(answer.items); }, () => undefined);
+    return () => { live = false; };
+  }, [record.kind, record.id, port]);
+  const links = record.kind === "business" ? record.card?.accounts ?? [] : [];
+  // Linked accounts are shown masked here; the full requisites go only into the export (read by the server).
+  const sections = cardSections(record, "ru", { internal: true, owned: [] });
+  const warnings = cardWarnings(record, links.length ? [] : undefined);
   const exportAs = (format: "pdf" | "docx") => port.exportCard?.(record.kind, record.id, language, format).then(file => {
     download(file);
     setMessage({ tone: "info", text: `Файл ${file.name} выгружен.` });
@@ -177,13 +211,17 @@ export function OrganizationCardView<T extends CardRecord & { id: string }>({ re
   return <section className="ledger-card" aria-label={title}>
     <div className="ledger-card-head"><h4>{title}</h4>
       {canEdit && !editing && <Button rank="secondary" onClick={() => setEditing(true)}>Изменить карточку</Button>}</div>
-    {editing ? <CardForm record={record} port={port} onCancel={() => setEditing(false)}
+    {editing ? <CardForm record={record} port={port} options={options} onCancel={() => setEditing(false)}
       onDone={() => { setEditing(false); setMessage({ tone: "info", text: "Карточка сохранена." }); onSaved(); }} /> : <>
       {warnings.length > 0 && <Notice tone="warning" label="Проверьте реквизиты">{warnings.join(" ")}</Notice>}
       {sections.length ? sections.map(section => <div key={section.title} className="ledger-card-section">
         <h5>{section.title}</h5>
         <dl className="ledger-card-lines">{section.rows.map(([label, text], index) => <div key={index}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
       </div>) : <p className="ledger-card-muted">Карточка пуста: заполните реквизиты.</p>}
+      {links.length > 0 && <div className="ledger-card-section"><h5>Банковские реквизиты для оплаты</h5>
+        <ul className="ledger-card-accounts">{links.map(link => <li key={link.id}>{options.find(option => option.id === link.id)?.label ?? "Счёт не найден в «Банковских счетах»"}
+          {link.primary ? " · основной" : ""}</li>)}</ul>
+        <p className="ledger-card-muted">Полные реквизиты — в «Банковских счетах»; в выгрузку они попадают оттуда.</p></div>}
       {port.exportCard && <div className="ledger-card-actions">
         <Field label="Язык выгрузки">{control => <select {...control} value={language} onChange={event => setLanguage(event.target.value as CardLanguage)}>
           {Object.entries(languages).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select>}</Field>

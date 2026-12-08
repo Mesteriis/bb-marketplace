@@ -97,3 +97,17 @@ test("при правке перечислено, что не заполнено
     "Налоговый номер (NIF)", "Номер НДС ЕС", "Налоговый адрес", "Дата начала деятельности", "Подписант", "Коды деятельности", "Режим IVA",
     "Телефон", "Электронная почта", "Сайт", "Банковские счета"]);
 });
+
+test("предприниматель ссылается на «Банковские счета»: реквизиты — из счёта, в карточке только ссылки (проверка 1, находка 4)", () => {
+  const linked = { ...business, card: { accounts: [{ id: "acct-1", primary: true }] } };
+  const owned = [{ bank: "BBVA", holder: "Synthetic Holder", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX", currency: "EUR", primary: true }];
+  // The account's requisites as the server resolved them; the earlier bank fields of the record are not read then.
+  assert.deepEqual(cardBanks(linked, owned), owned);
+  assert.deepEqual(cardSections(linked, "es", { owned }).find(section => section.title === "Datos bancarios para el pago")!.rows,
+    [["Titular", "Synthetic Holder"], ["Entidad", "BBVA"], ["IBAN", "ES79 2100 0813 6101 2345 6789"], ["BIC / SWIFT", "BBVAESMMXXX"], ["Divisa de la cuenta", "EUR"]]);
+  // Linked accounts not resolved (none given): nothing printed of the earlier fields either.
+  assert.deepEqual(cardBanks(linked), []);
+  assert.equal(emptyCardFields(linked, owned).includes("Банковские счета"), false);
+  // A business card keeps no bank details of its own.
+  assert.equal(organizationCard.safeParse({ accounts: [{ id: "acct-1", primary: true }] }).success, true);
+});

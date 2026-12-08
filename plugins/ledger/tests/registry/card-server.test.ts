@@ -96,3 +96,31 @@ test("карточка: идемпотентная запись, журнал б
   assert.equal(records.length, 2);
   for (const row of records) assert.equal(registryRecord.safeParse(JSON.parse(String(row.body))).success, true);
 });
+
+test("один источник IBAN: карточка предпринимателя ссылается на «Банковские счета»; правка IBAN там меняет выгрузку, выставленный счёт прежний", { timeout: 120_000 }, async t => {
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const db = stand.bb.storage.database() as unknown as ImportDatabase;
+  const account = String(db.prepare("SELECT id FROM ledger_owner_accounts").get()!.id);
+  const issued = await stand.issue("2026-12-04", [{ description: "Работы", minor: "100000" }], { period: "2026-11" });
+  const printed = (await stand.call("invoices.print", { id: issued.id })).sha256;
+  // The business's accounts to link: masked, never the full IBAN.
+  assert.deepEqual((await stand.call("registry.cardAccounts", { businessId: "biz" })).items,
+    [{ id: account, label: "BBVA · EUR · •• 6789", currency: "EUR" }]);
+  const business = (await stand.call("registry.list", { kind: "business" })).items[0];
+  const linked = { ...business, card: { legalStatus: "Autónomo", accounts: [{ id: account, primary: true }] } };
+  await stand.call("registry.update", { record: linked, expected: business });
+  const exported = async () => (await pdfLines(Buffer.from((await stand.call("registry.cardExport", { kind: "business", id: "biz", language: "es", format: "pdf" })).contentBase64, "base64"))).join("\n");
+  const first = await exported();
+  for (const value of ["Titular Synthetic Holder", "Entidad BBVA", "IBAN ES79 2100 0813 6101 2345 6789", "BIC / SWIFT BBVAESMMXXX"]) assert.ok(first.includes(value), `${value}\n${first}`);
+  // The IBAN changed in «Банковские счета»: the card follows; the issued invoice keeps its requisites and its file.
+  await stand.call("accounts.update", { id: account, bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current",
+    currencies: ["EUR"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX", bankAddress: "Plaza Sintética 2, València" } });
+  const second = await exported();
+  for (const value of ["IBAN ES91 2100 0418 4502 0005 1332", "Domicilio de la entidad Plaza Sintética 2, València"]) assert.ok(second.includes(value), `${value}\n${second}`);
+  assert.equal(second.includes("ES79 2100"), false);
+  assert.equal((await stand.call("invoices.print", { id: issued.id })).sha256, printed);
+  assert.equal(JSON.parse(String(db.prepare("SELECT json_extract(body, '$.parties.payment') AS p FROM ledger_invoices").get()!.p)).iban, "ES7921000813610123456789");
+  // The business record carries no IBAN, BIC or bank of its own.
+  const body = String(db.prepare("SELECT body FROM ledger_registry_records WHERE kind='business' AND id='biz'").get()!.body);
+  for (const value of ["ES9121000418450200051332", "ES7921000813610123456789", "BBVAESMMXXX", "BBVA\""]) assert.equal(body.includes(value), false, value);
+});

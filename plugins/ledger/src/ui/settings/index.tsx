@@ -104,7 +104,7 @@ export function JiraSummary({ groups, fallbacks, openClient }: {
 /** Every business with its requisites form; the time zone only for the autónomo one. */
 export function BusinessSettings({ records, operations, onDone }: {
   records: readonly RegistryRecord[];
-  operations: Pick<RegistryOperations, "add" | "update" | "exportCard">;
+  operations: Pick<RegistryOperations, "add" | "update" | "exportCard" | "cardAccounts">;
   onDone(): void;
 }) {
   const headingPrefix = useId();
@@ -122,7 +122,8 @@ export function BusinessSettings({ records, operations, onDone }: {
         <Disclosure label="Карточка организации">
           <OrganizationCardView record={business} title={`Реквизиты для договора и оплаты · ${business.name}`} canEdit={Boolean(operations.update)} onSaved={onDone}
             port={{ save: (next, expected) => operations.update!(next as typeof business, expected as typeof business),
-              ...operations.exportCard ? { exportCard: (kind, id, language, format) => operations.exportCard!({ kind, id, language, format }) } : {} }} />
+              ...operations.exportCard ? { exportCard: (kind, id, language, format) => operations.exportCard!({ kind, id, language, format }) } : {},
+              ...operations.cardAccounts ? { accounts: (businessId: string) => operations.cardAccounts!({ businessId }) } : {} }} />
         </Disclosure>
       </section>;
     })}
