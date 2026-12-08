@@ -148,6 +148,10 @@
       "source": "./plugins/github-actions"
     },
     {
+      "name": "goal",
+      "source": "./plugins/goal"
+    },
+    {
       "name": "handoff",
       "source": "./plugins/handoff"
     },

@@ -20,6 +20,8 @@ Name the source, the revision, the license, and the paths it landed in.
 - Also `plugins/commander/components/ui/`, `plugins/commander/lib/`, and
   `plugins/commander/hooks/` copied from the Mail paths above in revision
   `c1fee6f8e8b6f2a5c54aa0b843fc3fe8fa232c2f` (main; identical to the revision copied).
+- Makosh Goal vendors BB UI components and helpers from the plugin registry and
+  shared UI at tag `desktop-v0.51.0` under `plugins/goal/components/`, `lib/` and `hooks/`.
 - License: MIT, Copyright (c) 2026 Michael Yong.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

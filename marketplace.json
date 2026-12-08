@@ -826,6 +826,22 @@
       }
     },
     {
+      "id": "makosh-goal",
+      "displayName": "Makosh Goal",
+      "description": "Versioned goal briefs, independent model review, pinned ADRs and review history in the thread panel.",
+      "icon": "Target",
+      "author": {
+        "name": "Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "ref": "main",
+          "subdir": "plugins/goal"
+        }
+      }
+    },
+    {
       "id": "makosh-mail",
       "displayName": "Makosh Mail [Experimental]",
       "description": "iCloud, Gmail and IMAP mail with search, sending, sender warnings, scoped AI, BB threads and tasks, opt-in attachment saves and agent log.",
