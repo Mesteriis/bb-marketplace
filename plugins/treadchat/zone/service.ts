@@ -351,7 +351,7 @@ export function createZone(bb: BbPluginApi): Zone {
     lastPrune = Date.now();
     try {
       const result = await pruneZone(store(), async (threadIds) => {
-        const live = (await bb.sdk.threads.list({ threadIds, archived: false, includeHidden: true })) as Array<{ id: string }>;
+        const live = (await bb.sdk.threads.list({ threadIds, archived: false, includeHidden: true, limit: threadIds.length })) as Array<{ id: string }>;
         return new Set(live.map((thread) => thread.id));
       });
       if (result.error !== undefined) bb.log.warn(`zone retention could not list threads: ${result.error}`);

@@ -97,3 +97,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## three.js (bundled in generated/scene3d.ts)
+
+`generated/scene3d.ts` holds the 3D module (`npm run vendor:scene3d`): three.js 0.186 and its addons (Line2, EffectComposer, UnrealBloomPass, GLTFLoader, HDRLoader and the passes they use), minified, with the plugin's own Scene renderer. three.js is MIT-licensed, copyright 2010-2025 three.js authors (https://github.com/mrdoob/three.js/blob/dev/LICENSE). It was already a dependency of the plugin; only where it is bundled changed.
