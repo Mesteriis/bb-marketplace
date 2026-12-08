@@ -56,7 +56,7 @@ try {
   await form.getByRole("status").getByText(/^ЕЦБ, 30\.10\.2026 — на 31\.10\.2026 курса нет\. Поля заполнены: 1,1172 USD за 1 EUR, сумма счёта 3\s222,34\s€\. Проверьте и сохраните — сам курс в счёт не записывается\.$/u).waitFor();
   assert.deepEqual([await form.getByLabel("Курс, USD за 1 EUR", { exact: true }).inputValue(), await form.getByLabel("Котировка", { exact: true }).inputValue(),
     await form.getByLabel("Дата курса", { exact: true }).inputValue(), await form.getByLabel("Источник курса", { exact: true }).inputValue()],
-    ["1,1172", "units_per_eur", "2026-10-30", "ЕЦБ, справочный курс (cambio oficial, ст. 36 Ley 46/1998)"]);
+    ["1,1172", "units_per_eur", "2026-10-30", "ЕЦБ, официальный справочный курс (cambio oficial, ст. 36 Ley 46/1998)"]);
   assert.deepEqual(await stand.call("spainTax.saleRates"), []);
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -66,7 +66,7 @@ try {
 
   await button("Сохранить курс").click();
   await page.getByText("Курс счёта сохранён: 303 и книги считают счёт в EUR по нему.", { exact: true }).waitFor();
-  await page.getByText("Курс для IVA и начисления: 1,1172 USD за 1 EUR от 30.10.2026 (ЕЦБ, справочный курс (cambio oficial, ст. 36 Ley 46/1998)).", { exact: true }).waitFor();
+  await page.getByText("Курс для IVA и начисления: 1,1172 USD за 1 EUR от 30.10.2026 (ЕЦБ, официальный справочный курс (cambio oficial, ст. 36 Ley 46/1998)).", { exact: true }).waitFor();
   assert.deepEqual((await stand.call("spainTax.saleRates")).map(row => [row.rate, row.direction, row.on]), [["1.1172", "units_per_eur", "2026-10-30"]]);
 
   // The network refuses: said in the card, the saved rate stays.

@@ -5,6 +5,9 @@ import { Button } from "../../../ui/kit/button.tsx";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { BusinessSettings, JiraSummary, LedgerSettings, type JiraSummaryGroup } from "../../../ui/settings/index.tsx";
 import { jiraConnectionSchemas } from "../jira/contract.ts";
+import { OfficialRates } from "../../../ui/settings/official-rates.tsx";
+import { russiaTaxRpcSchemas } from "../../../core/russia-tax/contract.ts";
+import { spainTaxRpcSchemas } from "../../../core/spain-tax/contract.ts";
 import { FinanceBoundary, useFinanceData } from "../finance-screens/resource.ts";
 import type { FinanceClient, FinanceRpc } from "../finance-screens/rpc.ts";
 import { loadRegistryKinds, registryPage } from "../work-screen/rpc.ts";
@@ -65,6 +68,20 @@ function JiraSettings({ rpc, openClient }: { rpc: FinanceRpc; openClient?(client
   return <JiraSummary {...data.value} openClient={openClient} />;
 }
 
+/** Both official sources' state and «Обновить» (rates history slice): the archive's RPC, the same steps as the schedule's. */
+function RatesSettings({ rpc }: { rpc: FinanceRpc }) {
+  const { data: ecb, refresh: refreshEcb } = useFinanceData(() => rpc("spainTax.ecbRates", {}, spainTaxRpcSchemas["spainTax.ecbRates"].output));
+  const { data: cbr, refresh: refreshCbr } = useFinanceData(() => rpc("russiaTax.cbrHistory", {}, russiaTaxRpcSchemas["russiaTax.cbrHistory"].output));
+  return <OfficialRates ecb={ecb} cbr={cbr} refresh={async () => {
+    // Both run; one source's refusal does not stop the other, and the table shows each one's own error.
+    const results = await Promise.allSettled([rpc("spainTax.refreshEcbRates", {}, spainTaxRpcSchemas["spainTax.refreshEcbRates"].output),
+      rpc("russiaTax.refreshCbrHistory", {}, russiaTaxRpcSchemas["russiaTax.refreshCbrHistory"].output)]);
+    await Promise.all([refreshEcb(), refreshCbr()]);
+    const refused = results.flatMap(result => result.status === "rejected" ? [result.reason instanceof Error ? result.reason.message : "запрос не выполнен."] : []);
+    if (refused.length) throw new Error(refused.join(" "));
+  }} />;
+}
+
 const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
 export function ConnectedSettings({ client, openClient, back }: {
@@ -85,6 +102,8 @@ export function ConnectedSettings({ client, openClient, back }: {
         <JiraSettings rpc={rpc} openClient={openClient} />
       </>} />
       : <p role="status">Загрузка Ledger…</p>}
+    {client && session?.scopes.includes("archive") && <FinanceBoundary client={client} scope="archive" selection="settings-rates"
+      render={rpc => <RatesSettings rpc={rpc} />} />}
   </LedgerSettings>;
 }
 

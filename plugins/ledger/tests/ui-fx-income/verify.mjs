@@ -43,9 +43,12 @@ try {
   // The owner's rate of the USD invoice at its devengo day: not set yet, then saved from the card.
   await button("Карточка счёта № DEV/2026/1").click();
   const rateForm = page.getByRole("form", { name: "Курс счёта" });
-  await rateForm.getByText("Курс не задан: в 303 и книгах счёт — «нужна сумма в EUR». Курс Banco de España (tipo vendedor) на день операции 03.11.2026.",
+  await rateForm.getByText("Курс не задан: в 303 и книгах счёт — «нужна сумма в EUR». Официальный курс — справочный курс ЕЦБ на день операции 03.11.2026 (cambio oficial, ст. 36 Ley 46/1998).",
     { exact: true }).waitFor();
+  // No source is put in for the owner (review 1 of the ECB rate slice, finding 1): the owner names it.
+  assert.equal(await rateForm.getByLabel("Источник курса", { exact: true }).inputValue(), "");
   await rateForm.getByLabel("Курс, EUR за 1 USD", { exact: true }).fill("0,9050");
+  await rateForm.getByLabel("Источник курса", { exact: true }).fill("Banco de España, tipo vendedor");
   await button("Сохранить курс").click();
   await page.getByText("Курс счёта сохранён: 303 и книги считают счёт в EUR по нему.", { exact: true }).waitFor();
   await page.getByText("Курс для IVA и начисления: 0,9050 EUR за 1 USD от 03.11.2026 (Banco de España, tipo vendedor).", { exact: true }).waitFor();

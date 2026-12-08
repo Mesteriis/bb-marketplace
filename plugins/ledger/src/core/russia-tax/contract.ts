@@ -43,9 +43,24 @@ export const cbrRatesView = z.strictObject({
 });
 export type CbrRatesView = z.output<typeof cbrRatesView>;
 
+/** The Bank of Russia's official euro rate kept as history (rates history slice): the span, the days of setting, the latest run. */
+export const cbrHistoryView = z.strictObject({
+  source: z.string(), loadedToday: z.boolean(), from: z.iso.date().nullable(), through: z.iso.date().nullable(), days: z.int().min(0),
+  first: z.iso.date().nullable(), last: z.iso.date().nullable(),
+  /** Runs without a rate set longer than the New Year holidays (review 1): asked again by the next run. */
+  gaps: z.strictObject({ from: z.iso.date(), until: z.iso.date() }).array(),
+  run: z.strictObject({ trigger: z.enum(["auto", "button"]), startedAt: z.iso.datetime(), finishedAt: z.iso.datetime(), received: z.int().min(0),
+    left: z.int().min(0), error: z.string().nullable() }).nullable(),
+});
+
+export type CbrHistoryRatesView = z.output<typeof cbrHistoryView>;
+
 export const russiaTaxRpcSchemas = {
   "russiaTax.year": { input: z.strictObject({ year: z.int().min(2000).max(2100) }), output: russiaYearView },
   "russiaTax.rates": { input: z.strictObject({}), output: cbrRatesView },
   /** The owner's «Обновить курсы ЦБ»: the same step as the start's and the schedule's, now. */
   "russiaTax.refreshRates": { input: z.strictObject({}), output: cbrRatesView },
+  "russiaTax.cbrHistory": { input: z.strictObject({}), output: cbrHistoryView },
+  /** The owner's «Обновить»: the history step now, even when the day is loaded. */
+  "russiaTax.refreshCbrHistory": { input: z.strictObject({}), output: cbrHistoryView },
 } as const;

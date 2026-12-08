@@ -8,7 +8,7 @@ import { fxStand } from "../fx-income/fixture.ts";
 const header = "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,OBS_STATUS,TITLE";
 const row = (day: string, value: string, currency = "USD") => `EXR.D.${currency}.EUR.SP00.A,D,${currency},EUR,SP00,A,${day},${value},A,"US dollar/Euro"`;
 const october = [header, row("2026-10-28", "1.1133"), row("2026-10-29", "1.113"), row("2026-10-30", "1.1172")].join("\n");
-const source = "ЕЦБ, справочный курс (cambio oficial, ст. 36 Ley 46/1998)";
+const source = "ЕЦБ, официальный справочный курс (cambio oficial, ст. 36 Ley 46/1998)";
 
 function network(t: TestContext, answer: () => Response | Promise<Response>) {
   const asked: { url: string; accept: string | null; redirect: string | undefined }[] = [];
@@ -43,7 +43,7 @@ test("Полученная котировка не перезапрашивае�
   const { stand, invoice } = await standOn(t, "2026-10-30");
   await stand.call("spainTax.proposeSaleRate", { invoiceId: invoice.id });
   const again = await stand.call("spainTax.proposeSaleRate", { invoiceId: invoice.id });
-  assert.deepEqual([asked.length, again.rate, again.note], [1, "1.1172", "ЕЦБ, справочный курс на 30.10.2026."]);
+  assert.deepEqual([asked.length, again.rate, again.note], [1, "1.1172", "ЕЦБ, официальный справочный курс на 30.10.2026."]);
 });
 
 test("Сохранённое предложение: графа 120 — 3 600,00 USD ÷ 1,1172 = 3 222,34 €", async t => {

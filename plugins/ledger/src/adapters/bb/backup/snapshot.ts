@@ -37,7 +37,8 @@ import { booksTables, verifyBookRows } from "../books/store.ts";
 import { contractActionTables, verifyContractActionRows } from "../contract-actions/schema.ts";
 import { saleRateTables, verifySaleRateRows } from "../spain-tax/sale-rates.ts";
 import { cbrEurTables, verifyCbrEurRows } from "../russia-tax/cbr-store.ts";
-import { ecbRateTables, verifyEcbRateRows } from "../spain-tax/ecb-rates.ts";
+import { ecbRateTables, ecbRunTables, verifyEcbRateRows, verifyEcbRunRows } from "../spain-tax/ecb-rates.ts";
+import { cbrHistoryTables, verifyCbrHistoryRows } from "../russia-tax/cbr-history.ts";
 import { storedMoves, postSettlements } from "../settlements/register.ts";
 import { randomUUID } from "node:crypto";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
@@ -111,7 +112,12 @@ const beforeCbrRates = [...beforeSaleRates, ...saleRateTables] as const;
 // owner's rates of invoices; a copy made before restores without them (the next run fills them again).
 const beforeEcbRates = [...beforeCbrRates, ...cbrEurTables] as const;
 // The ECB's reference quotes the owner asked for (ECB rate slice) came after the Bank of Russia's rates.
-const tables = [...beforeEcbRates, ...ecbRateTables] as const;
+const beforeEcbRuns = [...beforeEcbRates, ...ecbRateTables] as const;
+// The runs of the step that keeps the ECB's history (rates history slice) came after the quotes; a copy made before restores
+// without them, and the next run takes the history on from the quotes it brings.
+const beforeCbrHistory = [...beforeEcbRuns, ...ecbRunTables] as const;
+// The Bank of Russia's history (the days of setting and its runs) came after the ECB's runs, in the same slice.
+const tables = [...beforeCbrHistory, ...cbrHistoryTables] as const;
 
 /**
  * The snapshot's tables as groups in the order they shipped: each prefix of the groups is the layout of an earlier release,
@@ -123,10 +129,10 @@ export const snapshotGroups: readonly (readonly string[])[] = [previousTables, [
   [...cashTables, ...budgetTables, ...exchangeTables], [...goalTables, ...familyTables], radarWatchTables, radarOpportunityTables,
   [...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables], taxLinksTables,
   [...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables], contractReviewTables, booksTables, contractActionTables,
-  saleRateTables, cbrEurTables, ecbRateTables];
+  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables];
 export const snapshotTables: readonly string[] = tables;
 /** Every layout a copy may come in: this release's and each earlier one's (the longest first). */
-const acceptedLayouts = [tables, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
+const acceptedLayouts = [tables, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
   beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney,
   beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables] as const;
 export const snapshotAcceptedLayouts: readonly (readonly string[])[] = acceptedLayouts;
@@ -266,6 +272,8 @@ function verify(db: ImportDatabase) {
   verifySaleRateRows(db);
   verifyCbrEurRows(db);
   verifyEcbRateRows(db);
+  verifyEcbRunRows(db);
+  verifyCbrHistoryRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -402,7 +410,8 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           settlementTables.some(table => table === row.tbl_name) || contractReviewTables.some(table => table === row.tbl_name) ||
           booksTables.some(table => table === row.tbl_name) || contractActionTables.some(table => table === row.tbl_name) ||
           saleRateTables.some(table => table === row.tbl_name) || cbrEurTables.some(table => table === row.tbl_name) ||
-          ecbRateTables.some(table => table === row.tbl_name) ||
+          ecbRateTables.some(table => table === row.tbl_name) || ecbRunTables.some(table => table === row.tbl_name) ||
+          cbrHistoryTables.some(table => table === row.tbl_name) ||
           meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

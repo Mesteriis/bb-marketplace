@@ -26,7 +26,7 @@ import { registryTransaction } from "../registry/migration.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
 import { readSaleRates, saveSaleRate } from "./sale-rates.ts";
-import { openEcbRates, readEcbAnswer } from "./ecb-rates.ts";
+import { openEcbRates, openEcbRuns, readEcbAnswer } from "./ecb-rates.ts";
 import { ecbRateRequest, parseEcbCsv, proposeEcbRate } from "../../../core/spain-tax/ecb-rate.ts";
 import { saleEuro } from "../../../core/spain-tax/sale-rate.ts";
 import type { SpainTaxStore } from "./store.ts";
@@ -856,7 +856,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const request = ecbRateRequest(invoice.currency, devengo, today);
       if ("error" in request) throw new SpainTaxError("invalid", request.error);
       const rates = openEcbRates(db);
-      if (!rates.quotes(request.currency, devengo, devengo).length) {
+      // The history covers the window (rates history slice): its days are all asked — a weekend's or a holiday's has no
+      // quote and never will; no request.
+      const covered = openEcbRuns(db).last()?.coverage[request.currency];
+      const inHistory = Boolean(covered && covered.from <= request.from && covered.through >= devengo);
+      if (!inHistory && !rates.quotes(request.currency, devengo, devengo).length) {
         const answer = await readEcbAnswer(deps.ecbFetch ?? (() => fetch), request);
         if ("error" in answer) throw new SpainTaxError("invalid", answer.error);
         const parsed = parseEcbCsv(answer.text, request);

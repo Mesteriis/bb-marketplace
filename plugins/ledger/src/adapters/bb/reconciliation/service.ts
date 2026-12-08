@@ -26,7 +26,8 @@ import { settlementTablesDdl } from "../settlements/schema.ts";
 import { booksDdl } from "../books/store.ts";
 import { contractActionTablesDdl } from "../contract-actions/schema.ts";
 import { saleRatesDdl } from "../spain-tax/sale-rates.ts";
-import { ecbRatesDdl } from "../spain-tax/ecb-rates.ts";
+import { ecbRatesDdl, ecbRunsDdl } from "../spain-tax/ecb-rates.ts";
+import { cbrHistoryDdl } from "../russia-tax/cbr-history.ts";
 import { cbrEurTablesDdl } from "../russia-tax/cbr-store.ts";
 import { settlementLinked, settlementLinkedSql } from "../settlements/linked.ts";
 import { legacyInvoiceId, legacySplit, legacyStandingSql, legacyUnlinked, registerInvoice, writeLegacyTerms } from "../settlements/legacy.ts";
@@ -126,6 +127,8 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${contractActionTablesDdl}
     ${saleRatesDdl}
     ${ecbRatesDdl}
+    ${ecbRunsDdl}
+    ${cbrHistoryDdl}
     ${cbrEurTablesDdl}
     ${closedYearsDdl}
     ${filedPeriodsDdl}
