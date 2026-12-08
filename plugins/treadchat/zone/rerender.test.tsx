@@ -18,8 +18,11 @@ const bb = vi.hoisted(() => ({
   call: vi.fn(),
   sdkCalls: 0,
   zoneRowsCalls: 0,
+  bodyRenders: 0,
   rpc: { call: (...args: unknown[]) => (bb.call as (...a: unknown[]) => unknown)(...args) },
   panel: { openTab: () => true },
+  // The banner body calls this hook once per render; the panel and reply blocks do not.
+  usePanel: () => (bb.bodyRenders++, bb.panel),
 }));
 const subscribe = (listener: () => void) => {
   bb.listeners.add(listener);
@@ -34,7 +37,7 @@ vi.mock("@get-bb/plugin-sdk/app", async (importOriginal) => ({
   useRpc: () => bb.rpc,
   useRealtime: () => undefined,
   useSdk: () => (bb.sdkCalls++, {}),
-  experimental_useAppPanel: () => bb.panel,
+  experimental_useAppPanel: () => bb.usePanel(),
   useBbNavigate: () => ({ toThread: () => undefined }),
   useSettings: () => ({ values: { animations: false }, isLoading: false }),
   Markdown: ({ content }: { content: string }) => <p>{content}</p>,
@@ -100,10 +103,14 @@ describe("a keystroke in the composer", () => {
     serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
     render(<ZoneBanner />);
     await act(async () => undefined);
+    // The counters do count: a change of the views renders the body and lists the rows again.
+    expect(bb.bodyRenders).toBeGreaterThan(0);
+    bb.bodyRenders = 0;
     bb.zoneRowsCalls = 0;
     type("h");
     type("he");
     type("hel");
+    expect(bb.bodyRenders).toBe(0);
     expect(bb.zoneRowsCalls).toBe(0);
   });
 
@@ -111,6 +118,7 @@ describe("a keystroke in the composer", () => {
     serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
     render(<ZonePanel threadId={threadId} params={{}} />);
     await act(async () => undefined);
+    expect(bb.zoneRowsCalls).toBeGreaterThan(0);
     bb.zoneRowsCalls = 0;
     type("h");
     type("he");
@@ -120,6 +128,7 @@ describe("a keystroke in the composer", () => {
   it("does not re-render a ui block", () => {
     const message = { id: `${threadId}:assistant:1`, threadId, turnId: "turn", projectId: "project" };
     render(<SlotFence language="ui" status="closed" code={'Card("Which plan?", [Button("Basic")])'} index={0} message={message} Original={() => <pre />} />);
+    expect(bb.sdkCalls).toBeGreaterThan(0);
     bb.sdkCalls = 0;
     type("h");
     type("he");
