@@ -26,6 +26,9 @@ import { registryTransaction } from "../registry/migration.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
 import { readSaleRates, saveSaleRate } from "./sale-rates.ts";
+import { openEcbRates, readEcbAnswer } from "./ecb-rates.ts";
+import { ecbRateRequest, parseEcbCsv, proposeEcbRate } from "../../../core/spain-tax/ecb-rate.ts";
+import { saleEuro } from "../../../core/spain-tax/sale-rate.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
 import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
@@ -58,6 +61,8 @@ export class SpainTaxError extends Error {
 
 export type SpainTaxDeps = {
   db: ImportDatabase; store: SpainTaxStore; today(): string;
+  /** The network for the owner's «Предложить курс ЕЦБ» only (ECB rate slice); absent — the platform's fetch. */
+  ecbFetch?: () => typeof fetch;
   /** What «Кешфлоу» reads: the labelled operations, subscriptions and the AEAT archive. */
   cashflow: CashflowSourceDeps;
   expenses: {
@@ -838,6 +843,30 @@ export function createSpainTax(deps: SpainTaxDeps) {
     },
     /** The owner's rates of invoices in another currency, by invoice. */
     saleRates: () => [...readSaleRates(db)].map(([invoiceId, rate]) => ({ invoiceId, ...rate })).sort((a, b) => a.invoiceId.localeCompare(b.invoiceId)),
+    /**
+     * The ECB's reference rate offered for an invoice in another currency (ECB rate slice): the quote of the operation's
+     * day, or the last working day's before it. The day's quote kept already — no network; otherwise one request (the
+     * currency and the days only), the answer read strictly and every quote in it kept. Writes nothing into the invoice.
+     */
+    async proposeSaleRate(invoiceId: string) {
+      const invoice = readInvoiceCatalog(db).invoices.find(row => row.id === invoiceId);
+      if (!invoice) throw new SpainTaxError("not_found", "Счёт не найден.");
+      const devengo = invoice.operationOn ?? invoice.issuedOn;
+      const today = deps.today();
+      const request = ecbRateRequest(invoice.currency, devengo, today);
+      if ("error" in request) throw new SpainTaxError("invalid", request.error);
+      const rates = openEcbRates(db);
+      if (!rates.quotes(request.currency, devengo, devengo).length) {
+        const answer = await readEcbAnswer(deps.ecbFetch ?? (() => fetch), request);
+        if ("error" in answer) throw new SpainTaxError("invalid", answer.error);
+        const parsed = parseEcbCsv(answer.text, request);
+        if ("error" in parsed) throw new SpainTaxError("invalid", parsed.error);
+        registryTransaction(db, () => rates.keep(request.currency, parsed.quotes, request.url, new Date().toISOString()));
+      }
+      const proposal = proposeEcbRate(request.currency, devengo, today, rates.quotes(request.currency, request.from, request.until));
+      if ("error" in proposal) throw new SpainTaxError("invalid", proposal.error);
+      return { ...proposal, euroMinor: saleEuro(invoice.totalMinor, proposal) };
+    },
     /** The owner's rate of an invoice in another currency (fx income, slice 3): the latest word kept, journalled. */
     setSaleRate(actor: Actor, value: SaleRate) {
       const rate = saleRate.parse(value);

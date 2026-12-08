@@ -6,9 +6,18 @@
 // silently: an invoice without it stays «нужна сумма в EUR».
 import { z } from "zod";
 
+/**
+ * How the rate reads (ECB rate slice): `eur_per_unit` — EUR for 1 unit of the invoice's currency, the owner's typed rate
+ * (absent — the same, every rate stored before); `units_per_eur` — units for 1 EUR, the ECB's reference quote as published.
+ * The quote is kept as it came — never turned into its inverse rounded to some places — and the sum in EUR is divided by it.
+ */
+export const rateDirection = z.enum(["eur_per_unit", "units_per_eur"]);
+export type RateDirection = z.output<typeof rateDirection>;
+
 export const fxRate = z.strictObject({
   rate: z.string().regex(/^(0|[1-9][0-9]{0,5})(\.[0-9]{1,8})?$/u).refine(value => Number(value) > 0, "Курс больше нуля."),
   on: z.iso.date(), source: z.string().trim().min(1).max(500),
+  direction: rateDirection.optional(),
 });
 export type FxRate = z.output<typeof fxRate>;
 
@@ -17,6 +26,20 @@ export const saleRate = z.strictObject({ invoiceId: z.string().min(1).max(600), 
 export type SaleRate = z.output<typeof saleRate>;
 
 const dayText = (date: string) => date.split("-").reverse().join(".");
-/** «Курс 0,9050 EUR за 1 USD от 03.11.2026 (Banco de España, tipo vendedor).» */
+/** «Курс 0,9050 EUR за 1 USD от 03.11.2026 (Banco de España, tipo vendedor).» — or «1,1172 USD за 1 EUR» for an ECB quote. */
 export const rateNote = (fx: FxRate, currency: string) =>
-  `Курс ${fx.rate.replace(".", ",")} EUR за 1 ${currency} от ${dayText(fx.on)} (${fx.source}).`;
+  `Курс ${fx.rate.replace(".", ",")} ${fx.direction === "units_per_eur" ? `${currency} за 1 EUR` : `EUR за 1 ${currency}`} от ${dayText(fx.on)} (${fx.source}).`;
+
+/**
+ * The sum in EUR of a sum in the invoice's currency at its rate, half a cent away from zero: multiplied by «EUR for 1
+ * unit» (as before), divided by «units for 1 EUR» — exactly, never by a rounded inverse.
+ */
+export function saleEuro(minor: string, fx: Pick<FxRate, "rate" | "direction">): string {
+  const [whole, fraction = ""] = fx.rate.split(".");
+  const scale = 10n ** BigInt(fraction.length);
+  const rate = BigInt(whole + fraction);
+  const value = BigInt(minor);
+  const sign = value < 0n ? -1n : 1n;
+  const [numerator, denominator] = fx.direction === "units_per_eur" ? [value * scale, rate] : [value * rate, scale];
+  return (((numerator * 2n) + sign * denominator) / (2n * denominator)).toString();
+}

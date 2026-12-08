@@ -18,7 +18,7 @@ export function readSaleRates(db: ImportDatabase): Map<string, FxRate> {
   if (!exists(db)) return new Map();
   return new Map(db.prepare(`SELECT invoice_id, body FROM ${spainSaleRatesTable}`).all().flatMap(row => {
     const parsed = saleRate.safeParse(JSON.parse(String(row.body))).data;
-    return parsed && parsed.invoiceId === row.invoice_id ? [[parsed.invoiceId, { rate: parsed.rate, on: parsed.on, source: parsed.source }] as const] : [];
+    return parsed && parsed.invoiceId === row.invoice_id ? [[parsed.invoiceId, { rate: parsed.rate, on: parsed.on, source: parsed.source, ...parsed.direction ? { direction: parsed.direction } : {} }] as const] : [];
   }));
 }
 

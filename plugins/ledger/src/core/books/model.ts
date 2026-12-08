@@ -56,7 +56,9 @@ export const bookLine = z.strictObject({
   outside: z.literal("no_rate").optional(),
   foreign: z.strictObject({ currency: z.string().min(3).max(3), minor }).optional(),
   /** Another currency counted in EUR (fx income): its own amount and the rate that made the euros, with day and source. */
-  fx: z.strictObject({ currency: z.string().min(3).max(3), minor, rate: z.string().max(20), on: day, source: z.string().max(500) }).optional(),
+  fx: z.strictObject({ currency: z.string().min(3).max(3), minor, rate: z.string().max(20), on: day, source: z.string().max(500),
+    /** «units_per_eur» — the ECB's quote as published; absent — EUR for 1 unit. */
+    direction: z.enum(["eur_per_unit", "units_per_eur"]).optional() }).optional(),
   /** The IVA part waits: a provisional list holds the document until the owner records the filing. */
   held: z.literal(true).optional(),
   /** The document is in the recorded list of its 303 period: a later change is posted by difference, the filed entry stays. */
