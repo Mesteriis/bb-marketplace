@@ -1,3 +1,4 @@
+import { openAccountStore } from "../accounts/store.ts";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { ImportDatabase } from "../import.ts";
@@ -355,6 +356,8 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
     // The restored invoices without fixed parties take them from the restored card, marked (review of the K1 audit, 3).
     fixMissingParties(db, ledgerDay());
   });
+  // The owner's accounts follow the restored registry and statements now, not at the first read (small slice 12).
+  openAccountStore(db).sync();
 }
 
 export function initializeBackupProfile(source: ImportDatabase, target: ImportDatabase) {

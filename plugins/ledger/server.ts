@@ -101,15 +101,18 @@ export default function plugin(bb: BbPluginApi) {
   const importer = createImporter(db, directory);
   // «Юридическая оценка договора» opens below: a signed file attached to a contract version queues its assessment.
   let registryAdded: ((record: RegistryRecord) => void) | undefined;
+  // What follows the registry's writes and the statements' imports (bound once the accounts open below): never a read.
+  let followRegistry: (() => void) | undefined;
   const { registry, available: registryAvailable, registryDb } =
-    registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"), { added: record => registryAdded?.(record) });
+    registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"), { added: record => registryAdded?.(record),
+      changed: () => followRegistry?.() });
   const accounting = accountingContext(registryDb, registry, actor);
   // New statement operations pass the owner's labelling rules right after the import (bound once personal opens below).
   let labelNew: (() => void) | undefined;
   // Statement rows ZenMoney already brought are counted `same` and remembered as its twins.
   const zenmoney = openZenmoney(db);
   const bank = createReconciliation(db, { accounting, issuedArchive: config.archive },
-    { stored: () => labelNew?.(), warn: message => bb.log.warn(message),
+    { stored: () => { followRegistry?.(); labelNew?.(); }, warn: message => bb.log.warn(message),
       twins: (account, incoming) => zenmoney.ledger.twins(account, incoming),
       recordTwins: (account, twins, incoming) => zenmoney.ledger.recordTwins(account, twins as ReturnType<typeof zenmoney.ledger.twins>, incoming) });
   const expenses = openExpenseStore(storage);
@@ -300,6 +303,13 @@ export default function plugin(bb: BbPluginApi) {
   registerPayroll(owner.scoped("archive"), payroll, requireArchive);
   // The owner's accounts: every settlement or statement key of earlier versions becomes an account on start.
   const accounts = openAccountStore(db);
+  followRegistry = () => {
+    try {
+      accounts.sync();
+    } catch (error) {
+      bb.log.warn(`Счета владельца не перенесены: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
   try {
     for (const problem of accounts.sync()) bb.log.warn(problem);
     const masked = maskStoredCards(db, actor.id);
@@ -386,7 +396,7 @@ export default function plugin(bb: BbPluginApi) {
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
-    db, opened: zenmoney, accounts: () => accounts.views(), stored: () => labelNew?.(), resolveActor: requireArchive,
+    db, opened: zenmoney, accounts: () => accounts.views(), stored: () => { followRegistry?.(); labelNew?.(); }, resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token),
   }).personal;
   const backup = backupHost(bb, db);

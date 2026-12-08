@@ -134,7 +134,19 @@ export function openAccountStore(db: ImportDatabase) {
     return problems;
   }
 
+  /** What the last following of the registry could not carry over (a business's IBAN or BIC that does not pass). */
+  let problems: string[] = [];
+
+  /**
+   * The registry's settlements, statements and businesses' IBANs become accounts. Run where the cause is — a write of the
+   * registry, a statement's import, a restored copy, the plugin's start (small slice 12) — never in a read.
+   */
   function sync() {
+    problems = follow();
+    return problems;
+  }
+
+  function follow() {
     const found = candidates();
     const missing = [...found].filter(([id]) => !find(id));
     // An archived account used again (bound or with operations) opens again.
@@ -212,6 +224,8 @@ export function openAccountStore(db: ImportDatabase) {
 
   return {
     sync,
+    /** The last `sync`'s problems: a read says them without following the registry again. */
+    problems: () => problems,
     find,
     views(): AccountView[] {
       return db.prepare(`SELECT * FROM ${ownerAccountsTable}

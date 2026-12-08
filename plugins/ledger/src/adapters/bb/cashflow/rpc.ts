@@ -27,8 +27,7 @@ export function cashflowState(deps: CashflowSourceDeps) {
       const settled = { ...input, taxSettlement: taxes.settlement };
       return { input, vat, taxes, view: cashflowView(input.vat || (!deps.vatLine && !deps.vatQuarters) ? settled : { ...settled, vatLine: vat }) };
     })() };
-    // Valid for the version it started on only: the accounts are read before the first read labels and syncs them, so a
-    // read that wrote anything is counted again by the next request.
+    // Valid for the version it started on only: a write between two requests (a label, an import) is counted by the next.
     entry.value.catch(() => { if (cached === entry) cached = undefined; });
     cached = entry;
     return entry.value;

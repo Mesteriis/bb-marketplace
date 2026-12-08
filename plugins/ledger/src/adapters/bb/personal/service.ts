@@ -74,8 +74,8 @@ export function createPersonal(deps: {
     }
   }
 
+  // The owner's accounts are followed by the writes that cause them (small slice 12), not here.
   function ensure() {
-    accounts.sync();
     registryTransaction(db, sweep);
   }
 

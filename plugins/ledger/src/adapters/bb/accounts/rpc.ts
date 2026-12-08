@@ -35,13 +35,12 @@ export function registerAccounts(bb: BbPluginApi, deps: {
 
   bb.rpc.register(defineRpcContract(accountsRpcSchemas), {
     "accounts.list": () => run(() => {
-      const problems = store.sync();
+      const problems = store.problems();
       const accounts = store.views();
       // Archived accounts (only in replaced settlement history) keep no balances.
       return { accounts, balances: balanceSummary(accounts.filter(account => !account.archived), store.balances()), problems };
     }),
     "accounts.get": ({ id }) => run(() => {
-      store.sync();
       const account = store.view(id);
       const rows = db.prepare(`SELECT account, id, date, minor, currency, description FROM ledger_bank_operations
         WHERE account=? ORDER BY date DESC, id DESC LIMIT ?`).all(id, pageSize + 1).map(row => ({
@@ -62,19 +61,15 @@ export function registerAccounts(bb: BbPluginApi, deps: {
     "accounts.previewImport": input => run(() => imports.previewImport(input)),
     "accounts.applyImport": input => run(() => imports.applyImport(input)),
     "accounts.transfers": () => run(() => {
-      store.sync();
       return { suggested: transfers.suggested(), decided: transfers.decided() };
     }),
     "accounts.confirmTransfer": ({ from, to, manual }) => run(actor => {
-      store.sync();
       return transfers.confirm(actor.id, from, to, manual);
     }),
     "accounts.linkTransfer": ({ from, to }) => run(actor => {
-      store.sync();
       return transfers.confirm(actor.id, from, to, true);
     }),
     "accounts.rejectTransfer": ({ from, to }) => run(actor => {
-      store.sync();
       return transfers.reject(actor.id, from, to);
     }),
   });
