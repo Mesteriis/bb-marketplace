@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { sheetFor } from "../ui/answerSheet";
 import { ComposerBridge } from "../ui/ComposerBridge";
+import { parseZoneBlock } from "../core/zone-answers";
 import { answersLine, groupRows, isActive, listedRows, neighborKey, restoreStateOf, rowKey, tabMode, zoneRows, type ZoneRow } from "./banner-logic";
 import type { rpcContract } from "./contract";
 import { setFocus } from "./focus";
@@ -40,18 +41,20 @@ function useStagedCount(threadId: string | null): number {
 export function ZoneBanner() {
   const composer = useComposer();
   const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
+  // A staged answer the draft does not hold (its block never got written): told to the rows, as a string so the body only redraws when it changes.
+  const missing = threadId === null ? "" : sheetFor(threadId).zoneBlocksMissingFrom(composer.draft.text).join("\n");
   const latest = useRef(composer);
   latest.current = composer;
   const focusComposer = useCallback(() => latest.current.focus(), []);
   return (
     <>
       <ComposerBridge />
-      <ZoneBannerBody threadId={threadId} focusComposer={focusComposer} />
+      <ZoneBannerBody threadId={threadId} focusComposer={focusComposer} missing={missing} />
     </>
   );
 }
 
-const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }: { threadId: string | null; focusComposer: () => void }) {
+const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer, missing }: { threadId: string | null; focusComposer: () => void; missing: string }) {
   const rpc = useRpc<typeof rpcContract>();
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
@@ -59,6 +62,7 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }:
   const { notes, dismissNote } = useZoneLifecycle(threadId, views, loaded, replace);
   const tab = useTabState(threadId);
   const staged = useStagedCount(threadId);
+  const missingKeys = useMemo(() => new Set(missing === "" ? [] : missing.split("\n").flatMap((block) => parseZoneBlock(block) ?? []).map(({ viewId, itemId }) => `${viewId}:${itemId}`)), [missing]);
   const rows = useMemo(() => (threadId === null ? [] : zoneRows(views, threadId)), [views, threadId]);
   const groups = useMemo(() => groupRows(rows), [rows]);
   const listed = useMemo(() => listedRows(groups), [groups]);
@@ -162,7 +166,7 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }:
       {expanded && selected !== null ? (
         <>
           <div className="grid min-h-[min(330px,45vh)] grid-cols-[minmax(144px,250px)_minmax(0,1fr)]">
-            <ZoneList groups={groups} selected={selectedKey} onSelect={select} onRemove={remove} />
+            <ZoneList groups={groups} selected={selectedKey} missing={missingKeys} onSelect={select} onRemove={remove} />
             <ZoneDetail row={selected} threadId={threadId} onOpenPanel={openPanel} onGoToThread={goToThread} onUpdated={replace} />
           </div>
           <div className="flex items-center gap-2.5 border-t border-border px-3.5 py-2.5 text-[13px] text-muted-foreground">

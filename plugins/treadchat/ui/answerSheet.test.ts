@@ -81,3 +81,89 @@ describe("entries leaving the draft", () => {
     expect(heard).toEqual([]);
   });
 });
+
+describe("only answers whose lines went out are marked sent", () => {
+  function setup() {
+    const sheet = new AnswerSheet(null);
+    const fake = fakeComposer("thr_sent");
+    const heard: Settled[] = [];
+    sheet.onSettled((settled) => heard.push(settled));
+    sheet.attach(fake.composer);
+    sheet.observe(fake.composer);
+    return { sheet, fake, heard };
+  }
+  const zone = { ...entry("zone:1:a", "Publish\n- Steps: Commit"), question: "a" };
+  const blocks = (entries: readonly SheetEntry[]) => entries.map((item) => item.block);
+  /** BB sends: the sheet first looks at the draft while the composer reports it is submitting, then the draft is emptied. */
+  const sendSeenWhileSubmitting = (sheet: AnswerSheet, fake: ReturnType<typeof fakeComposer>) => {
+    const handle = fake.composer as unknown as { isSubmitting: boolean };
+    handle.isSubmitting = true;
+    sheet.observe(fake.composer);
+    fake.send();
+    handle.isSubmitting = false;
+  };
+
+  it("an answer whose lines were erased before sending is not marked sent", () => {
+    const { sheet, fake, heard } = setup();
+    sheet.stage(zone);
+    sheet.observe(fake.composer);
+    fake.type("my own words");
+    sendSeenWhileSubmitting(sheet, fake);
+    expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual([]);
+    expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:a"]);
+    expect(sheet.snapshot("zone:1:a").sent).toBeNull();
+    expect(sheet.entriesOf("zone:")).toEqual([]);
+  });
+
+  it("an answer edited inside the block and then sent without its lines stays open", () => {
+    const { sheet, fake, heard } = setup();
+    sheet.stage(zone);
+    sheet.observe(fake.composer);
+    // Edited inside the block, one line still reads: the entry stays staged and the block is the owner's now.
+    fake.type("Publish\n- Steps: Commit, edited");
+    sheet.observe(fake.composer);
+    fake.type("a fresh text");
+    sendSeenWhileSubmitting(sheet, fake);
+    expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual([]);
+    expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:a"]);
+    expect(sheet.snapshot("zone:1:a").sent).toBeNull();
+  });
+
+  it("an answer whose block never reached the draft is not marked sent", () => {
+    const { sheet, fake, heard } = setup();
+    const composer = fake.composer;
+    const replace = composer.replace.bind(composer);
+    composer.replace = () => {
+      throw new Error("draft gone");
+    };
+    sheet.stage(zone);
+    composer.replace = replace;
+    fake.type("only my words");
+    sendSeenWhileSubmitting(sheet, fake);
+    expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual([]);
+    expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:a"]);
+    expect(sheet.snapshot("zone:1:a").sent).toBeNull();
+  });
+
+  it("an answer present in the sent text is marked sent, with the owner's text around it", () => {
+    const { sheet, fake, heard } = setup();
+    sheet.stage(zone);
+    sheet.observe(fake.composer);
+    fake.type(`Please hurry.\n\n${fake.text()}\n\nThanks`);
+    sendSeenWhileSubmitting(sheet, fake);
+    expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["zone:1:a"]);
+    expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual([]);
+    expect(sheet.snapshot("zone:1:a").sent).toEqual([{ question: "a", text: "Publish\n- Steps: Commit" }]);
+  });
+
+  it("two answers, only one of them sent: the other is erased", () => {
+    const { sheet, fake, heard } = setup();
+    sheet.stage(zone);
+    sheet.stage({ ...entry("zone:1:b", "Mode\n- Mode: Safe"), question: "b", position: 1 });
+    sheet.observe(fake.composer);
+    fake.type("Mode\n- Mode: Safe\nmine");
+    sendSeenWhileSubmitting(sheet, fake);
+    expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["zone:1:b"]);
+    expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:a"]);
+  });
+});

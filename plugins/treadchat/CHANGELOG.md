@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Remove for good.** "Убрать" (the cross on a row, "Убрать вопрос", Delete) takes an item out of the zone for good, whatever its state, with no "Restore": a toast "Убрано · Вернуть" keeps the way back for 5 seconds. A staged answer leaves the draft, a blocking question frees the agent with the reason `dismissed` (cancelling the blocking form removes the item too; taking the removal back leaves an ordinary question, the wait stays over), and `ask_owner` `state` reads the item as `removed` (CLI: `[removed]`). Publishing the same question again leaves it removed; a changed one opens again. New RPCs `zone_remove` and `zone_restore`; the old `dismissed` state of existing records still reads, and a dismissed row is among the answered ones and can be removed.
 - The side panel's Dismiss and Restore are gone too: one action, "Убрать".
 
+### Fixed
+- **An answer is marked sent only if its lines went out in the message.** Sending used to mark every staged answer as answered, so an owner who rewrote the draft (the answers block erased, or edited and then replaced by their own text) sent only their own words, the agent got no answer, and the zone showed the item `done`. Now the sheet remembers the last draft it saw before the send; the answers whose lines are not in it are erased like any removed block (the item is open again, its ticks stay) and are not recorded as sent. Replies' older `ui` blocks follow the same rule.
+- A staged answer that is not in the draft (its block could not be written) shows "Ответ не попал в сообщение — выбрать снова" in its row instead of the hidden "answer in the message".
+
 ### Removed
 - The "N more below" cue and its per-frame measurement: the list scrolls by itself.
 

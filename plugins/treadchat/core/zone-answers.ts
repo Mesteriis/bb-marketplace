@@ -50,11 +50,16 @@ export function parseZoneBlock(block: string): { viewId: number; itemId: string 
  * zone's are never named.
  */
 export function vanishedBlocks(entries: readonly { readonly block: string; readonly text: string }[], draft: string): string[] {
-  const present = new Set(draft.split("\n").map((line) => line.trim()));
   return entries
     .filter((entry) => parseZoneBlock(entry.block) !== null)
-    .filter((entry) => !entry.text.split("\n").some((line) => line.trim() !== "" && present.has(line.trim())))
+    .filter((entry) => !entryReads(entry, draft))
     .map((entry) => entry.block);
+}
+
+/** Whether `entry` still reads in `draft`: its title or one of its lines is a line of the draft (the owner may have edited the rest). */
+export function entryReads(entry: { readonly text: string }, draft: string): boolean {
+  const present = new Set(draft.split("\n").map((line) => line.trim()));
+  return entry.text.split("\n").some((line) => line.trim() !== "" && present.has(line.trim()));
 }
 
 /**

@@ -14,11 +14,13 @@ const FOCUS = "focus-visible:outline-none focus-visible:ring-1 focus-visible:rin
 export interface ZoneListProps {
   groups: readonly RowGroup[];
   selected: string | null;
+  /** The keys of the staged rows whose answer is not in the draft. */
+  missing: ReadonlySet<string>;
   onSelect: (key: string) => void;
   onRemove: (row: ZoneRow) => void;
 }
 
-export const ZoneList = memo(function ZoneList({ groups, selected, onSelect, onRemove }: ZoneListProps) {
+export const ZoneList = memo(function ZoneList({ groups, selected, missing, onSelect, onRemove }: ZoneListProps) {
   const listed = listedRows(groups);
   const nav = useRef<HTMLElement>(null);
   // After a keyboard removal focus moves to the row that took its place.
@@ -77,9 +79,12 @@ export const ZoneList = memo(function ZoneList({ groups, selected, onSelect, onR
                     className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-lg p-2 text-left", row.state === "done" || row.state === "dismissed" ? "text-subtle-foreground" : "text-foreground", FOCUS)}
                   >
                     <Icon name={row.state === "staged" ? "CircleCheck" : GROUP_ICON[group.kind]} className={cn("size-4 shrink-0", row.state === "staged" ? "text-success" : "text-muted-foreground")} aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{row.item.title}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{row.item.title}</span>
+                      {row.state === "staged" && missing.has(key) ? <span className="block truncate text-[11px] text-warning">{ZONE_TEXT.notInDraft}</span> : null}
+                    </span>
                     {badge === undefined ? null : <span className={cn("shrink-0 rounded border px-1.5 text-[11px] leading-4", TONE_CLASS[badge.tone])}>{badge.label}</span>}
-                    {row.state === "staged" ? <span className="sr-only">Ответ в сообщении</span> : null}
+                    {row.state === "staged" && !missing.has(key) ? <span className="sr-only">Ответ в сообщении</span> : null}
                   </button>
                   <button
                     type="button"

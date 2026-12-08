@@ -9,6 +9,7 @@ export const ZONE_TEXT = {
   removeItem: "Убрать",
   removed: "Убрано",
   undo: "Вернуть",
+  notInDraft: "Ответ не попал в сообщение — выбрать снова",
   openPanel: "Открыть в правой панели",
   list: "Список",
   dismissed: "Отклонено",

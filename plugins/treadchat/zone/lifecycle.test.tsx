@@ -338,3 +338,51 @@ describe("an item withdrawn while its answer waits to settle", () => {
     expect(sheetFor(threadId).entriesOf("zone:").length).toBe(0);
   });
 });
+
+describe("an answer that did not go out with the message", () => {
+  /** BB sends: the composer reports it is submitting while the banner first sees the draft, then the draft is emptied. */
+  async function sendSeenSubmitting() {
+    const handle = composer.composer as unknown as { isSubmitting: boolean };
+    handle.isSubmitting = true;
+    await seen();
+    composer.send();
+    handle.isSubmitting = false;
+    await seen();
+  }
+
+  it("lines the owner rewrote before sending are not answered: the item is open again", async () => {
+    await mount();
+    await tick("checkbox", "Commit");
+    // One edit inside the block: its title still reads, so the entry stays staged.
+    composer.type("Publish it\n- Steps: Commit, edited");
+    await seen();
+    expect(marker("pub")).toBe("Answer in draft");
+    // Then the owner rewrites the whole draft and sends at once.
+    composer.type("second variant, I like the details");
+    await sendSeenSubmitting();
+    expect(calls("zone_answered")).toEqual([]);
+    expect(calls("zone_unstage")).toEqual([{ viewId: 1, itemId: "pub" }]);
+    expect(marker("pub")).toBe("Open");
+  });
+
+  it("an answer that never reached the draft says so in its row", async () => {
+    const real = composer.composer.replace.bind(composer.composer);
+    composer.composer.replace = () => {
+      throw new Error("draft gone");
+    };
+    await mount();
+    await tick("checkbox", "Commit");
+    const row = document.querySelector('li[data-item="1:pub"]') as HTMLElement;
+    expect(row.textContent).toContain("Ответ не попал в сообщение — выбрать снова");
+    expect(marker("pub")).toBe("Open");
+    composer.composer.replace = real;
+  });
+
+  it("an answer in the draft does not carry that notice", async () => {
+    await mount();
+    await tick("checkbox", "Commit");
+    const row = document.querySelector('li[data-item="1:pub"]') as HTMLElement;
+    expect(row.textContent).not.toContain("не попал");
+    expect(marker("pub")).toBe("Answer in draft");
+  });
+});
