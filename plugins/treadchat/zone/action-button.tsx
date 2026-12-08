@@ -1,4 +1,4 @@
-// "Ждут ответа · N" in the composer's action row: opens and folds the zone above the composer, the
+// An icon with the count of open items in the composer's action row: opens and folds the zone above the composer, the
 // same state the tabs at its top flip. Without open items there is no button.
 import { memo } from "react";
 import { useComposer } from "@get-bb/plugin-sdk/app";
@@ -23,18 +23,23 @@ const ZoneActionButtonBody = memo(function ZoneActionButtonBody({ threadId }: { 
   const waiting = rows.filter((row) => isActive(row.state)).length;
   if (waiting === 0) return null;
   const expanded = tabMode(rows, tab.open, Date.now()) === "expanded";
+  const label = `${ZONE_TEXT.waiting}: ${waiting}`;
   return (
     <button
       type="button"
-      aria-pressed={expanded}
+      aria-expanded={expanded}
+      aria-label={label}
+      title={label}
       onClick={() => setTabOpen(threadId, !expanded)}
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs transition-colors hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+        "relative flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
         expanded ? "text-foreground" : "text-muted-foreground",
       )}
     >
-      <Icon name="CircleQuestion" className="size-3.5" aria-hidden />
-      {`${ZONE_TEXT.waiting} · ${waiting}`}
+      <Icon name="CircleQuestion" className="size-4" aria-hidden />
+      <span className="absolute -right-1 -top-1 flex h-[14px] min-w-[14px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground">
+        {waiting > 9 ? "9+" : waiting}
+      </span>
     </button>
   );
 });

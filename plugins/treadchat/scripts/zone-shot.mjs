@@ -4,7 +4,7 @@
 // playwright-core in headless chromium.
 //
 //   npm run build            # compiles the utilities into dist/app.css
-//   node scripts/zone-shot.mjs [--out dir] [--only state[,state]] [--widths 960,1280,1600]
+//   node scripts/zone-shot.mjs [--out dir] [--opts dir] [--only state[,state]] [--widths 960,1280,1600]
 //
 // The tab states (state "tab…") are the scenario of the reference mock design/treadchat-zone/tab.html;
 // at width 960 they are shot 960×620 at 2x, and the dark one is also written as zone-tab-build.jpg.
@@ -26,7 +26,9 @@ const opt = (name, fallback) => (args.includes(name) ? args[args.indexOf(name) +
 const out = opt("--out", process.env.BB_THREAD_STORAGE ?? mkdtempSync(path.join(tmpdir(), "zone-shot-")));
 const only = opt("--only", null)?.split(",");
 const widths = opt("--widths", "960,1280,1600").split(",").map(Number);
+const optsDir = opt("--opts", null);
 mkdirSync(out, { recursive: true });
+if (optsDir !== null) mkdirSync(optsDir, { recursive: true });
 
 if (!existsSync(path.join(root, "dist/app.css"))) throw new Error("run `npm run build` first: dist/app.css holds the compiled utilities");
 
@@ -102,7 +104,20 @@ const STATES = {
   // Folded to the message: one header row, and the button in the action row.
   "tab-folded": async (page) => {
     await page.getByRole("button", { name: "Сообщение" }).click();
-    await page.getByRole("button", { name: /^Ждут ответа · / }).waitFor();
+    await page.getByRole("button", { name: /^Ждут ответа: \d+$/ }).waitFor();
+    // Folded, nothing sits above the composer, and the zone's button overlaps none of BB's own and is the size of its icon buttons.
+    await page.waitForFunction(() => document.querySelector("[data-testid=composer-card] section") === null);
+    const crowded = await page.evaluate(() => {
+      const box = (element) => element.getBoundingClientRect();
+      const mine = box(document.querySelector('[data-testid=action-row] button[aria-label^="Ждут ответа"]'));
+      const above = box(document.querySelector("[data-testid=composer-card]")).top - box(document.querySelector("[data-testid=composer-card]").parentElement).top;
+      const overlaps = [...document.querySelectorAll("[data-host-button]")].filter((other) => {
+        const o = box(other);
+        return o.left < mine.right && mine.left < o.right && o.top < mine.bottom && mine.top < o.bottom;
+      });
+      return { overlaps: overlaps.length, size: `${Math.round(mine.width)}x${Math.round(mine.height)}`, hosts: [...document.querySelectorAll("[data-host-button]")].map((h) => `${Math.round(box(h).width)}x${Math.round(box(h).height)}`), root: getComputedStyle(document.documentElement).fontSize, above };
+    });
+    if (crowded.overlaps > 0 || crowded.size !== crowded.hosts[0]) throw new Error(`folded button: ${JSON.stringify(crowded)}`);
   },
   // Another row: a task has no fields, so the item opens in the side panel on request.
   "tab-task": async (page) => {
@@ -160,6 +175,10 @@ try {
         // The Review card's screenshots are named review-<state>-<width>-<theme>.png.
         const file = path.join(out, `${state.startsWith("review") ? state : `zone-${state}`}-${width}-${theme}.png`);
         await page.screenshot({ path: file });
+        // The owner's review copies of the folded and the open card: <opts>/folded-build-<folded|open>-<width>-<theme>.jpg.
+        if (optsDir !== null && (state === "tab-folded" || state === "tab")) {
+          await page.screenshot({ path: path.join(optsDir, `folded-build-${state === "tab" ? "open" : "folded"}-${width}-${theme}.jpg`), type: "jpeg", quality: 92 });
+        }
         if (state === "tab" && reference && theme === "dark") await page.screenshot({ path: path.join(out, "zone-tab-build.jpg"), type: "jpeg", quality: 92 });
         // The spacing the reference asks for: 6 px between options, 18 px between fields, 7×10 px inside an option row.
         if (state === "tab") {

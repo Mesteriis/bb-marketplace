@@ -120,8 +120,10 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer, m
   }, [threadId, selectedKey, tab.selected]);
 
   // Rendering nothing lets the host's card hide itself.
-  if (threadId === null || (mode === "hidden" && notes.length === 0)) return null;
+  // Folded, the zone draws nothing above the composer: the button in the action row is all there is.
+  // A change note still shows, in a card of its own, since it reports what happened to an item.
   const expanded = mode === "expanded";
+  if (threadId === null || (!expanded && notes.length === 0)) return null;
   const waiting = rows.filter((row) => isActive(row.state)).length;
   const fold = () => {
     setTabOpen(threadId, false);
@@ -137,17 +139,17 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer, m
         event.stopPropagation();
         fold();
       }}
-      className="overflow-hidden rounded-t-xl border border-b-0 border-border bg-card text-sm text-foreground"
+      className="overflow-hidden rounded-xl border border-border bg-card text-sm text-foreground"
     >
-      {mode === "hidden" ? null : (
+      {expanded ? (
         <ZoneTabs
           expanded={expanded}
           waiting={waiting}
           onMessage={fold}
           onWaiting={() => setTabOpen(threadId, true)}
-          onOpenPanel={expanded && selected !== null ? () => openPanel(selected) : null}
+          onOpenPanel={selected !== null ? () => openPanel(selected) : null}
         />
-      )}
+      ) : null}
       {notes.map((note) => (
         <div key={note.block} role="status" className="flex items-center gap-2 border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground">
           <span className="shrink-0">{note.kind === "changed" ? ZONE_TEXT.noteChanged : ZONE_TEXT.noteWithdrawn}</span>

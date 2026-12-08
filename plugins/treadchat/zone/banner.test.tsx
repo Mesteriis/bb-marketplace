@@ -148,14 +148,13 @@ describe("ZoneBanner", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("with nothing waiting but something answered lately it is the header row alone, and opens on request", async () => {
+  it("with nothing waiting but something answered lately the folded zone draws nothing at all", async () => {
     serve([storedView(1, threadId, new Date().toISOString(), PUBLISH, { pub: "done", mode: "done" })]);
-    await mountBanner();
-    expect(tab("Сообщение").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.queryByRole("navigation")).toBeNull();
-    fireEvent.click(tab(/Ждут ответа/));
-    expect(rowKeys()).toEqual(["1:pub", "1:mode"]);
-    expect(within(screen.getByRole("navigation")).getByRole("group").getAttribute("aria-label")).toBe("Отвечено");
+    const { container } = render(<ZoneBanner />);
+    await act(async () => undefined);
+    expect(container.innerHTML).toBe("");
+    expect(screen.queryByRole("region")).toBeNull();
+    expect(screen.queryByRole("group")).toBeNull();
   });
 
   it("an item the owner removed is not shown, and an old dismissed one sits among the answered", async () => {
@@ -165,28 +164,44 @@ describe("ZoneBanner", () => {
     expect(rowKeys()).toEqual(["2:x", "1:mode"]);
   });
 
-  it("the Сообщение tab folds the zone to its header row, Ждут ответа opens it again, and Esc folds it", async () => {
+  it("the Сообщение tab folds the zone to nothing, the button in the action row opens it again, and Esc folds it", async () => {
     serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
-    await mountBanner();
+    const { container } = render(<><ZoneBanner /><ZoneActionButton /></>);
+    await act(async () => undefined);
+    expect(tab("Сообщение").getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(tab("Сообщение"));
-    expect(screen.queryByRole("navigation")).toBeNull();
-    expect(tab("Сообщение").getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(tab(/Ждут ответа/));
-    expect(screen.getByRole("navigation")).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole("checkbox", { name: "Commit" }), { key: "Escape" });
+    expect(container.querySelector("section")).toBeNull();
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(composer.focused()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Ждут ответа: 2" }));
+    expect(screen.getByRole("navigation")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("checkbox", { name: "Commit" }), { key: "Escape" });
+    expect(container.querySelector("section")).toBeNull();
   });
 
-  it("the button in the composer's action row flips the same state, and is absent with nothing open", async () => {
+  it("the open zone is a finished card: the frame runs round all four sides", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    const { container } = render(<ZoneBanner />);
+    await act(async () => undefined);
+    const card = container.querySelector("section");
+    expect(card?.className.split(/\s+/)).toEqual(expect.arrayContaining(["rounded-xl", "border"]));
+    expect(card?.className).not.toContain("border-b-0");
+    expect(card?.className).not.toContain("rounded-t-xl");
+  });
+
+  it("the button in the composer's action row is an icon with a count, flips the same state, and is absent with nothing open", async () => {
     serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
     render(<><ZoneBanner /><ZoneActionButton /></>);
     await act(async () => undefined);
-    const button = screen.getByRole("button", { name: "Ждут ответа · 2" });
-    expect(button.getAttribute("aria-pressed")).toBe("true");
+    const button = screen.getByRole("button", { name: "Ждут ответа: 2" });
+    expect(button.getAttribute("title")).toBe("Ждут ответа: 2");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(button.hasAttribute("aria-pressed")).toBe(false);
+    expect(button.textContent).toBe("2");
+    expect(button.querySelector("svg, span[aria-hidden]")).not.toBeNull();
     fireEvent.click(button);
     expect(screen.queryByRole("navigation")).toBeNull();
-    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(button);
     expect(screen.getByRole("navigation")).toBeTruthy();
     cleanup();
@@ -195,6 +210,14 @@ describe("ZoneBanner", () => {
     render(<ZoneActionButton />);
     await act(async () => undefined);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("the count on the button reads 9+ above nine", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "Many", sections: [{ items: items("m", 12) }] })]);
+    render(<ZoneActionButton />);
+    await act(async () => undefined);
+    const button = screen.getByRole("button", { name: "Ждут ответа: 12" });
+    expect(button.textContent).toBe("9+");
   });
 
   it("a short question answers in place: ticking stages the answer into the draft and calls zone_stage", async () => {

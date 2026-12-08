@@ -36,19 +36,34 @@ const BLOCKING = {
   },
 };
 
-/** The composer under the zone: its draft, and the action row with the zone's own button. */
+/** A stand-in for one of BB's own icon buttons in the action row: same 28 px box, no label. */
+function HostButton({ label, children }: { label: string; children: string }) {
+  return (
+    <span role="img" aria-label={label} data-host-button className="flex size-7 shrink-0 items-center justify-center rounded-md text-base text-muted-foreground">
+      {children}
+    </span>
+  );
+}
+
+/** The composer under the zone: its draft, and the action row with BB's own buttons and the zone's one. */
 function Composer({ joined }: { joined: boolean }) {
   harness.useVersion();
   return (
-    <div className={joined ? "rounded-b-xl border border-border bg-card px-3.5 pb-2.5 pt-3" : "px-3 pb-3"}>
+    <div className={joined ? "rounded-xl border border-border bg-card px-3.5 pb-2.5 pt-3" : "px-3 pb-3"}>
       <div data-testid="composer-draft" className="min-h-10 whitespace-pre-wrap text-sm">
         {harness.composer.draft.text === "" ? <span className="text-muted-foreground">Message the agent…</span> : harness.composer.draft.text}
       </div>
       {joined ? (
-        <div className="mt-2 flex items-center gap-2">
-          <ZoneActionButton />
+        <div className="mt-2 flex items-center gap-1" data-testid="action-row">
+          <HostButton label="Add">+</HostButton>
+          <span data-host-button className="flex h-7 shrink-0 items-center rounded-md px-2 text-xs text-muted-foreground">
+            Claude Sonnet 5.5 ▾
+          </span>
+          <HostButton label="Skills">/</HostButton>
           <span className="flex-1" />
-          <span className="flex size-7 items-center justify-center rounded-full bg-primary text-primary-foreground">↑</span>
+          <ZoneActionButton />
+          <HostButton label="Microphone">●</HostButton>
+          <span data-host-button className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">↑</span>
         </div>
       ) : null}
     </div>
@@ -92,7 +107,7 @@ function Thread() {
           // The banner draws the top of the block and the composer the rest, as BB lays a bare banner over its composer.
           <div className="mx-auto mb-2 w-full max-w-[880px]" data-testid="composer-card">
             {/* With no composer on screen there is no banner either: only the panel can be open. */}
-            {harness.hasComposer ? <ZoneBanner /> : null}
+            {harness.hasComposer ? <div className="mb-2 empty:hidden"><ZoneBanner /></div> : null}
             <Composer joined />
           </div>
         )}
