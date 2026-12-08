@@ -311,7 +311,7 @@
   {
    "id": "makosh-treadchat",
    "name": "Makosh TreadChat",
-   "description": "Lets agents answer with interactive UI rendered inline in chat.",
+   "description": "Agents answer with UI inline in chat and ask you in one place above the composer.",
    "author": "smsunarto",
    "own": false
   },
