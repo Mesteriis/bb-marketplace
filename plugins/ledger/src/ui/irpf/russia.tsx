@@ -12,7 +12,7 @@ import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
 import { lawyerQuestion, treatyNote, treatySources } from "../../core/russia-tax/treaty.ts";
-import { annualResult, cbrRatesText } from "./model.ts";
+import { annualResult, cbrRatesBlock } from "./model.ts";
 import { Button } from "../kit/button.tsx";
 import { russiaIncludedWarning, russiaIncomeDecision } from "../../core/russia-tax/decision.ts";
 
@@ -23,16 +23,23 @@ const eur = (minor: string | null) => minor === null ? "—" : amount(minor, "EU
 
 /** «Россия и резидентство»: statuses by year, НДФЛ by the payslips, the switch «Учитывать в расчётах» (off by the owner's decision of
  * 06.12.2026) and, folded, what ЭКОС would give in model 100. */
-/** The stored Bank of Russia rates: what Ledger holds, the latest run, and «Обновить курсы ЦБ» for a day still missing. */
+/** The stored Bank of Russia rates: what Ledger holds, the latest run, «Обновить курсы ЦБ»; a run going on, a refused call
+ *  and a state that did not read are said (review 1 of small slice 10). */
 function CbrRates({ cbrRates, refreshCbrRates }: Pick<IrpfScreenProps, "cbrRates" | "refreshCbrRates">) {
   const [busy, setBusy] = useState(false);
-  if (!cbrRates || cbrRates.status !== "ready") return null;
+  const [failure, setFailure] = useState<string | null>(null);
+  if (!cbrRates) return null;
+  const shown = cbrRatesBlock(cbrRates, { busy, failure });
   return <section className="ledger-irpf-block" aria-label="Курсы ЦБ РФ">
-    <p className="ledger-irpf-muted">{cbrRatesText(cbrRates.value)}</p>
-    {refreshCbrRates && <Button rank="secondary" disabled={busy} onClick={() => {
+    {shown.line && <p className="ledger-irpf-muted">{shown.line}</p>}
+    {shown.progress && <p role="status" className="ledger-irpf-muted">{shown.progress}</p>}
+    {shown.error && <Notice tone="error">{shown.error}</Notice>}
+    {refreshCbrRates && <Button rank="secondary" disabled={shown.disabled} onClick={() => {
       setBusy(true);
-      void refreshCbrRates().finally(() => setBusy(false));
-    }}>Обновить курсы ЦБ</Button>}
+      setFailure(null);
+      refreshCbrRates().catch((error: unknown) => setFailure(error instanceof Error ? error.message : "запрос не выполнен."))
+        .finally(() => setBusy(false));
+    }}>{shown.button}</Button>}
   </section>;
 }
 
