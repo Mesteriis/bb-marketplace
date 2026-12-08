@@ -1,6 +1,6 @@
 /* «Реквизиты для договора и оплаты»: sections read top to bottom, label beside value; on a narrow pane label above value. */
 .ledger-card { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; container-type: inline-size; }
-.ledger-card h3, .ledger-card h4 { margin: 0; font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-card h4, .ledger-card h5 { margin: 0; font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
 .ledger-card .ledger-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
 .ledger-card .ledger-card-section {
   display: grid; gap: var(--ledger-space-1, 4px); min-width: 0;

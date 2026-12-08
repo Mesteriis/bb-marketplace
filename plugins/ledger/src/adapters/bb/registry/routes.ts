@@ -12,6 +12,7 @@ import { migrateRegistry, registryTransaction } from "./migration.ts";
 import { redactJournals } from "./journal-privacy.ts";
 import { createRegistryStore } from "./store.ts";
 import { cardFile } from "./card-export.ts";
+import { UnprintableError } from "../billing/pdf.ts";
 import type { CardRecord } from "../../../core/registry/card.ts";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 
@@ -111,7 +112,13 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
     "registry.journal": (input, context) => run(context, actor => registry.journal(actor, input)),
     "registry.cardExport": ({ kind, id: recordId, language, format }, context) => run(context, actor => {
       const record = registry.card(actor, kind, recordId);
-      const file = cardFile(record as CardRecord, language, format, ledgerDay(new Date()));
+      let file: ReturnType<typeof cardFile>;
+      try {
+        file = cardFile(record as CardRecord, language, format, ledgerDay(new Date()));
+      } catch (error) {
+        if (error instanceof UnprintableError) throw new RegistryError("invalid", `${error.message} Выгрузите DOCX или поправьте поле карточки.`);
+        throw error;
+      }
       return { name: file.name, contentType: file.contentType, contentBase64: file.bytes.toString("base64") };
     }),
   }, { experimental_discoverable: false });

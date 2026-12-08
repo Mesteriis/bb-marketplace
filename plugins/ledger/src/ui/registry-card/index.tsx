@@ -1,4 +1,5 @@
-// «Реквизиты для договора и оплаты» of a business or a client (the owner's request of 08.12.2026): the card as the
+// «Реквизиты для договора и оплаты» of a business or a client — a subsection of the business's or the client's own section
+// (its heading one level below theirs) (the owner's request of 08.12.2026): the card as the
 // counterparty will read it (the IRPF method and social security marked as staying in Ledger), warnings on an IBAN and a
 // NIF-IVA, the export in PDF or DOCX in RU / EN / ES, and the form with what is not filled listed. Saving writes the
 // record through the registry (the same card again changes nothing).
@@ -174,13 +175,13 @@ export function OrganizationCardView<T extends CardRecord & { id: string }>({ re
     setMessage({ tone: "info", text: `Файл ${file.name} выгружен.` });
   }, (failure: unknown) => setMessage({ tone: "error", text: failure instanceof Error ? failure.message : "Файл не выгружен." }));
   return <section className="ledger-card" aria-label={title}>
-    <div className="ledger-card-head"><h3>{title}</h3>
+    <div className="ledger-card-head"><h4>{title}</h4>
       {canEdit && !editing && <Button rank="secondary" onClick={() => setEditing(true)}>Изменить карточку</Button>}</div>
     {editing ? <CardForm record={record} port={port} onCancel={() => setEditing(false)}
       onDone={() => { setEditing(false); setMessage({ tone: "info", text: "Карточка сохранена." }); onSaved(); }} /> : <>
       {warnings.length > 0 && <Notice tone="warning" label="Проверьте реквизиты">{warnings.join(" ")}</Notice>}
       {sections.length ? sections.map(section => <div key={section.title} className="ledger-card-section">
-        <h4>{section.title}</h4>
+        <h5>{section.title}</h5>
         <dl className="ledger-card-lines">{section.rows.map(([label, text], index) => <div key={index}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
       </div>) : <p className="ledger-card-muted">Карточка пуста: заполните реквизиты.</p>}
       {port.exportCard && <div className="ledger-card-actions">

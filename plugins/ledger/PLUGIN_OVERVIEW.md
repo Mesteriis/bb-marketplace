@@ -64,9 +64,9 @@ IVA квартала (303) и 349: счета — по типу клиента, 
 
 ### Резервное копирование
 
-Зашифрованные снимки — в bare-репо `LEDGER_BACKUP_GIT_DIR` или `backups.git` в данных Ledger. Ключ — `LEDGER_BACKUP_KEY` (64 hex-цифры), храните отдельно.
+Зашифрованные снимки — в bare-репо `LEDGER_BACKUP_GIT_DIR` или `backups.git` данных Ledger. Ключ — `LEDGER_BACKUP_KEY` (64 hex-цифры), храните отдельно.
 
-Синхронизация — в отдельный bare-репо `LEDGER_BACKUP_PRIVATE_GIT_DIR` (закрытые права, без сети).
+Синхронизация — в свой bare-репо `LEDGER_BACKUP_PRIVATE_GIT_DIR` (закрытые права, без сети).
 
 Восстановление — в пустой профиль (UUID в `LEDGER_RESTORE_PROFILE`) после проверки снимка.
 
