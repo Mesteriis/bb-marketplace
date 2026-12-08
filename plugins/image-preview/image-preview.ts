@@ -493,6 +493,19 @@ function addImagePreview(
   }
 }
 
+function linkPreviewSource(link: HTMLAnchorElement): string | null {
+  if (!isImageFileUrl(link.href)) return null;
+  if (link.protocol === "http:" || link.protocol === "https:") return link.href;
+  if (link.protocol !== "file:" || link.host) return null;
+
+  // BB keeps a file: href for its open-file action. Only the scoped content
+  // route is an image source in the renderer.
+  const thread = /^\/(?:projects\/[^/]+\/)?threads\/(thr_[\w-]+)(?:\/|$)/.exec(location.pathname);
+  const artifact = /\/(?:\.bb\/)?thread-storage\/(thr_[\w-]+)\/(.+)$/.exec(link.pathname);
+  if (!thread || !artifact || thread[1] !== artifact[1]) return null;
+  return `/api/v1/threads/${thread[1]}/thread-storage/files/${artifact[2]}`;
+}
+
 function addImageLinkPreview(
   link: HTMLAnchorElement,
   generatedImages: Map<HTMLImageElement, HTMLAnchorElement>,
@@ -501,17 +514,17 @@ function addImageLinkPreview(
   if (isInsideIgnoredSurface(link)) return;
   if (!findMessageAncestor(link)) return;
 
-  const href = link.href || link.getAttribute("href") || "";
-  if (!isImageFileUrl(href)) return;
+  const source = linkPreviewSource(link);
+  if (!source) return;
   if (link.querySelector("img")) return;
 
   const image = document.createElement("img");
-  image.src = href;
+  image.src = source;
   image.alt = link.textContent?.trim() || "Image preview";
   image.loading = "lazy";
   image.decoding = "async";
   image.dataset[GENERATED_IMAGE_ATTRIBUTE] = "true";
-  link.append(" ", image);
+  link.append(image);
   link.dataset[IMAGE_LINK_ATTRIBUTE] = "true";
   generatedImages.set(image, link);
 }
@@ -920,6 +933,18 @@ export function mountImagePreview(signal: AbortSignal): () => void {
     observer.observe(document.body, { childList: true, subtree: true });
   };
 
+  const onImageError = (event: Event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement)) return;
+    const link = generatedImages.get(image);
+    if (!link) return;
+    generatedImages.delete(image);
+    image.remove();
+    delete link.dataset[IMAGE_LINK_ATTRIBUTE];
+    refreshGalleries(originals, galleries);
+  };
+
+  document.addEventListener("error", onImageError, true);
   document.addEventListener("click", onClick, true);
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("click", onBackdropClick);
@@ -955,6 +980,7 @@ export function mountImagePreview(signal: AbortSignal): () => void {
     }
     generatedImages.clear();
 
+    document.removeEventListener("error", onImageError, true);
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("keydown", onKeyDown, true);
     document.removeEventListener("click", onBackdropClick);

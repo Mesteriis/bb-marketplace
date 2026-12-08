@@ -6,7 +6,9 @@ larger lightbox. Escape, the close button, or the backdrop closes it.
 
 It supports images rendered by Markdown, temporary/blob images, and ordinary
 image-file links in message content. Composer previews and small UI artwork
-are left unchanged.
+are left unchanged. Local image links into the open thread’s storage load through
+BB’s thread file endpoint. Other local files keep their normal open-file action.
+If a thumbnail cannot load, the original link remains available.
 
 ## Install
 

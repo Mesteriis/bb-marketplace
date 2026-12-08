@@ -161,3 +161,50 @@ describe("mountImagePreview", () => {
     dispose();
   });
 });
+
+describe("file links in a BB thread", () => {
+  function mountLink(href: string) {
+    history.replaceState(null, "", "/projects/proj_demo/threads/thr_demo");
+    const message = document.createElement("article");
+    const link = document.createElement("a");
+    link.href = href;
+    link.textContent = "Панель с отчётами";
+    message.append(link);
+    document.body.append(message);
+    const dispose = mountImagePreview(new AbortController().signal);
+    return {link, dispose};
+  }
+
+  it("uses the current thread's content URL for a nested local artifact", () => {
+    const href = "file:///Users/demo/.bb/thread-storage/thr_demo/run/chart%20%231.png";
+    const {link, dispose} = mountLink(href);
+    try {
+      expect(link.querySelector("img")?.getAttribute("src")).toBe(
+        "/api/v1/threads/thr_demo/thread-storage/files/run/chart%20%231.png",
+      );
+      expect(link.href).toBe(href);
+    } finally { dispose(); }
+  });
+
+  it.each([
+    "file:///Users/demo/.bb/thread-storage/thr_other/run/chart.png",
+    "file:///tmp/chart.png",
+    "file://remote/share/.bb/thread-storage/thr_demo/chart.png",
+  ])("keeps an unroutable local link usable: %s", href => {
+    const {link, dispose} = mountLink(href);
+    try {
+      expect(link.querySelector("img")).toBeNull();
+      expect(link.href).toBe(href);
+    } finally { dispose(); }
+  });
+
+  it("restores the original link when its generated thumbnail cannot load", () => {
+    const {link, dispose} = mountLink("https://example.test/missing.png");
+    try {
+      const image = link.querySelector("img")!;
+      image.dispatchEvent(new Event("error"));
+      expect(link.querySelector("img")).toBeNull();
+      expect(link.textContent).toBe("Панель с отчётами");
+    } finally { dispose(); }
+  });
+});
