@@ -177,4 +177,101 @@ describe("only answers whose lines went out are marked sent", () => {
     expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["zone:1:b"]);
     expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:a"]);
   });
+
+  describe("an answer reads by its block, not by one of its lines", () => {
+    const first = { ...entry("zone:1:a", "Публикация\n- Что: Коммит"), question: "a" };
+    const second = { ...entry("zone:1:b", "Публикация\n- Когда: Сейчас"), question: "b", position: 1 };
+
+    it("two answers with the same title: the erased one is not sent", () => {
+      const { sheet, fake, heard } = setup();
+      sheet.stage(first);
+      sheet.stage(second);
+      sheet.observe(fake.composer);
+      fake.type("Публикация\n- Когда: Сейчас");
+      sendSeenWhileSubmitting(sheet, fake);
+      expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["zone:1:b"]);
+      expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:a"]);
+      expect(sheet.snapshot("zone:1:a").sent).toBeNull();
+      expect(sheet.snapshot("zone:1:b").sent).toEqual([{ question: "b", text: "Публикация\n- Когда: Сейчас" }]);
+    });
+
+    it("the same lines twice, one block left: only the first answer in reply order reads", () => {
+      const { sheet, fake, heard } = setup();
+      sheet.stage({ ...entry("zone:1:a", "Публикация\n- Что: Коммит"), question: "a" });
+      sheet.stage({ ...entry("zone:1:b", "Публикация\n- Что: Коммит"), question: "b", position: 1 });
+      sheet.observe(fake.composer);
+      fake.type("Публикация\n- Что: Коммит");
+      sendSeenWhileSubmitting(sheet, fake);
+      expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["zone:1:a"]);
+      expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:b"]);
+    });
+
+    it("a line the owner typed that equals the title does not keep an erased answer", () => {
+      const { sheet, fake, heard } = setup();
+      sheet.stage({ ...entry("zone:1:a", "Публикация 0.6.2\n- Что: Коммит"), question: "a" });
+      sheet.observe(fake.composer);
+      fake.type("Публикация 0.6.2\n\nспасибо");
+      sendSeenWhileSubmitting(sheet, fake);
+      expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual([]);
+      expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:a"]);
+      expect(sheet.snapshot("zone:1:a").sent).toBeNull();
+    });
+
+    it("a value the owner edited inside the block still counts as sent", () => {
+      const { sheet, fake, heard } = setup();
+      sheet.stage({ ...entry("zone:1:a", "Публикация\n- Что: Коммит\n- Когда: Сейчас"), question: "a" });
+      sheet.observe(fake.composer);
+      fake.type("Публикация\n- Что: Коммит\n- Когда: сейчас, но после тестов");
+      sendSeenWhileSubmitting(sheet, fake);
+      expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["zone:1:a"]);
+      expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual([]);
+    });
+
+    it("the title alone does not count", () => {
+      const { sheet, fake, heard } = setup();
+      sheet.stage({ ...entry("zone:1:a", "Публикация\n- Что: Коммит\n- Когда: Сейчас"), question: "a" });
+      sheet.observe(fake.composer);
+      fake.type("Публикация\nпросто текст");
+      sendSeenWhileSubmitting(sheet, fake);
+      expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual([]);
+      expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["zone:1:a"]);
+    });
+
+    it("the labels out of order do not count", () => {
+      const { sheet, fake, heard } = setup();
+      sheet.stage({ ...entry("zone:1:a", "Публикация\n- Что: Коммит\n- Когда: Сейчас"), question: "a" });
+      sheet.observe(fake.composer);
+      fake.type("Публикация\n- Когда: Сейчас\n- Что: Коммит");
+      sendSeenWhileSubmitting(sheet, fake);
+      expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual([]);
+    });
+
+    it("blank lines between the title and its lines are allowed", () => {
+      const { sheet, fake, heard } = setup();
+      sheet.stage({ ...entry("zone:1:a", "Публикация\n- Что: Коммит\n- Когда: Сейчас"), question: "a" });
+      sheet.observe(fake.composer);
+      fake.type("Публикация\n\n- Что: Коммит\n\n- Когда: Сейчас");
+      sendSeenWhileSubmitting(sheet, fake);
+      expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["zone:1:a"]);
+    });
+
+    it("an entry without labels reads only as its whole text, and one place counts once", () => {
+      const { sheet, fake, heard } = setup();
+      sheet.stage({ ...entry("m:0", "Выбрано: Pro"), question: "p" });
+      sheet.stage({ ...entry("m:1", "Выбрано: Pro"), question: "q", position: 1 });
+      sheet.observe(fake.composer);
+      fake.type("Выбрано: Pro");
+      sendSeenWhileSubmitting(sheet, fake);
+      expect(heard.flatMap((settled) => blocks(settled.sent))).toEqual(["m:0"]);
+      expect(heard.flatMap((settled) => blocks(settled.erased))).toEqual(["m:1"]);
+    });
+
+    it("names the zone answers missing from the draft by block, not by a shared title", () => {
+      const { sheet, fake } = setup();
+      sheet.stage(first);
+      sheet.stage(second);
+      expect(sheet.zoneBlocksMissingFrom("Публикация\n- Когда: Сейчас")).toEqual(["zone:1:a"]);
+      expect(sheet.zoneBlocksMissingFrom(fake.text())).toEqual([]);
+    });
+  });
 });

@@ -18,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 - **An answer is marked sent only if its lines went out in the message.** Sending used to mark every staged answer as answered, so an owner who rewrote the draft (the answers block erased, or edited and then replaced by their own text) sent only their own words, the agent got no answer, and the zone showed the item `done`. Now the sheet remembers the last draft it saw before the send; the answers whose lines are not in it are erased like any removed block (the item is open again, its ticks stay) and are not recorded as sent. Replies' older `ui` blocks follow the same rule.
 - A staged answer that is not in the draft (its block could not be written) shows "Ответ не попал в сообщение — выбрать снова" in its row instead of the hidden "answer in the message".
+- **An answer reads in the draft only by its whole block.** One shared line (a title two items have in common, or a line the owner typed) used to keep an erased answer alive and mark it sent. Now the draft must hold the answer's title and then its `- label:` lines in order (values may be edited, blank lines allowed), and each stretch of the draft counts for one answer only, matched in reply order; this decides sent or erased, the "Ответ не попал в сообщение" row and the removal of an erased block.
 
 ### Removed
 - The "N more below" cue and its per-frame measurement: the list scrolls by itself.

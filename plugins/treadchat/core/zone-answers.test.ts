@@ -81,8 +81,27 @@ describe("vanishedBlocks", () => {
   it("an edited answer line is not a vanished entry while another of its lines stays", () => {
     expect(vanishedBlocks(entries, "Publish\n- Steps: Commit, and more\nPick a mode\n- Mode: Safe")).toEqual([]);
   });
+  it("a title with none of its lines does not keep an entry", () => {
+    expect(vanishedBlocks(entries, "Publish\nPick a mode\n- Mode: Safe")).toEqual(["zone:1:a"]);
+  });
+  it("two entries with one title: a shared title does not keep the erased one", () => {
+    const twins = [
+      { block: "zone:1:a", text: "Publish\n- Steps: Commit" },
+      { block: "zone:1:b", text: "Publish\n- When: Now" },
+    ];
+    expect(vanishedBlocks(twins, "Publish\n- When: Now")).toEqual(["zone:1:a"]);
+  });
+  it("a value of several lines stays one block and does not swallow the next title", () => {
+    const multi = [
+      { block: "zone:1:a", text: "Notes\n- Text: first\nsecond\n- Mode: Safe" },
+      { block: "zone:1:b", text: "Next\n- Mode: Fast" },
+    ];
+    expect(vanishedBlocks(multi, "Notes\n- Text: first\nsecond\n- Mode: Safe\nNext\n- Mode: Fast")).toEqual([]);
+    expect(vanishedBlocks(multi, "Notes\n- Text: first\n- Mode: Safe\nNext\n- Mode: Fast")).toEqual([]);
+    expect(vanishedBlocks(multi, "Notes\n- Text: first\nNext\n- Mode: Fast")).toEqual(["zone:1:a"]);
+  });
   it("leaves entries that are not the zone's alone", () => {
-    expect(vanishedBlocks(entries, "Publish\nPick a mode")).toEqual([]);
+    expect(vanishedBlocks(entries, "Publish\n- Steps: Commit\nPick a mode\n- Mode: Safe")).toEqual([]);
     expect(vanishedBlocks([entries[2]], "")).toEqual([]);
   });
 });

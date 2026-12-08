@@ -9,8 +9,8 @@
 import { trackKey } from "./storageLru";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PluginComposerApi } from "@get-bb/plugin-sdk/app";
-import { answersText, trackBlock, writeBlock, type StagedEntry, type WrittenBlock } from "../core/answers";
-import { entryReads, removalRange, vanishedBlocks } from "../core/zone-answers";
+import { answersText, orderEntries, trackBlock, writeBlock, type StagedEntry, type WrittenBlock } from "../core/answers";
+import { readEntries, removalRange, vanishedBlocks } from "../core/zone-answers";
 
 /** What a question's control shows as picked: a button's key, a row's index, `true` for a touched Form or an approved Plan. */
 export type Selection = string | number | boolean;
@@ -234,7 +234,8 @@ export class AnswerSheet {
    */
   zoneBlocksMissingFrom(draft: string): string[] {
     if (this.sending) return [];
-    return this.entriesOf("zone:").filter((entry) => !entryReads(entry, draft)).map((entry) => entry.block);
+    const reading = readEntries(orderEntries(this.entries), draft);
+    return this.entriesOf("zone:").filter((entry) => !reading.has(entry)).map((entry) => entry.block);
   }
 
   /** One block's view of the sheet; the same object until something of that block changes. */
@@ -376,7 +377,7 @@ export class AnswerSheet {
       if (draft === this.pendingBefore) return;
       this.pendingBefore = null;
     }
-    const gone = vanishedBlocks(this.entries, draft);
+    const gone = vanishedBlocks(orderEntries(this.entries), draft);
     if (gone.length === 0) return;
     this.pendingErased.push(...this.entries.filter((entry) => gone.includes(entry.block)));
     this.entries = this.entries.filter((entry) => !gone.includes(entry.block));
@@ -453,7 +454,8 @@ export class AnswerSheet {
   private partitionSent(entries: readonly SheetEntry[]): { sent: SheetEntry[]; unsent: SheetEntry[] } {
     const text = this.lastText;
     if (text === null) return { sent: [...entries], unsent: [] };
-    return { sent: entries.filter((entry) => entryReads(entry, text)), unsent: entries.filter((entry) => !entryReads(entry, text)) };
+    const reading = readEntries(orderEntries(entries), text);
+    return { sent: entries.filter((entry) => reading.has(entry)), unsent: entries.filter((entry) => !reading.has(entry)) };
   }
 
   private recordSent(sent: readonly SheetEntry[]): void {
