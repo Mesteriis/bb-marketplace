@@ -27,7 +27,7 @@ const reads: [string, object][] = [
   ["irpf.annual", { year: 2026 }], ["irpf.deductions", { year: 2026 }], ["cashflow.view", {}], ["budget.month", { month: "2026-03" }],
   ["forecast.card", {}], ["forecast.view", {}], ["personal.operations", {}], ["books.reconcile", {}],
   ["spainTax.quarter", { year: 2026, quarter: 1 }], ["periods.view", {}], ["accounts.list", {}], ["accounts.transfers", {}],
-  ["russiaTax.year", { year: 2026 }], ["russiaTax.rates", {}], ["workspace.overview", { ...employment, month: "2026-03" }],
+  ["russiaTax.year", { year: 2026 }], ["russiaTax.rates", {}], ["russiaTax.cbrHistory", {}], ["spainTax.ecbRates", {}], ["workspace.overview", { ...employment, month: "2026-03" }],
   ["payroll.view", employment], ["accounts.get", { id: "employment-account" }], ["accounts.cashSuggestions", {}],
 ];
 
@@ -99,6 +99,54 @@ test("курсы продаж в валюте: spainTax.saleRates и кварт�
   assert.deepEqual(quarter.rows.filter((row: { kind: string }) => row.kind === "sale")
     .map((row: { reference: string; treatment: string; baseMinor: string; note: string }) => [row.reference, row.treatment, row.baseMinor, row.note.slice(0, 40)]).sort((a: string[], b: string[]) => a[0]!.localeCompare(b[0]!)),
     [["DEV/2026/1", "non_eu", "322234", "No sujeta: ст. 69 LIVA. Курс 1,1172 USD "], ["DEV/2026/2", "foreign_currency", "120000", "Счёт в USD: нужна сумма в EUR."]]);
+  const after = snapshot(db);
+  assert.deepEqual(Object.keys(after), Object.keys(before), "чтение создало или удалило таблицы");
+  for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
+  assert.equal(asked.length, fetched, "чтение ходило в сеть");
+});
+
+// Merged with the rates history slice: the history of both official sources loaded (the owner's «Обновить»; the start and
+// the schedule write the same tables). With every table of it holding rows, the state reads and a proposal for a day the
+// history covers write nothing and ask nothing.
+test("история курсов: таблицы ЕЦБ и ЦБ РФ полны; состояние, курсы ЦБ, Россия, курсы продаж и предложение на покрытый день ничего не пишут", { timeout: 120_000 }, async t => {
+  const shift = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  const dotted = (date: string) => date.split("-").reverse().join(".");
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (target: string) => {
+    asked.push(String(target));
+    const url = new URL(String(target));
+    const rows: string[] = [];
+    if (url.host === "www.cbr.ru") {
+      const iso = (text: string | null) => (text ?? "").split("/").reverse().join("-");
+      const [from, until] = [iso(url.searchParams.get("date_req1")), iso(url.searchParams.get("date_req2"))];
+      for (let day = from; day <= until; day = shift(day, 1)) {
+        if ([2, 3, 4, 5, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay())) {
+          rows.push(`<Record Date="${dotted(day)}" Id="R01239"><Nominal>1</Nominal><Value>90,1234</Value><VunitRate>90,1234</VunitRate></Record>`);
+        }
+      }
+      return new Response(`<?xml version="1.0" encoding="windows-1251"?><ValCurs ID="R01239" DateRange1="${dotted(from)}" DateRange2="${dotted(until)}" `
+        + `name="Foreign Currency Market Dynamic">${rows.join("")}</ValCurs>`, { status: 200 });
+    }
+    for (let day = url.searchParams.get("startPeriod") ?? ""; day <= (url.searchParams.get("endPeriod") ?? ""); day = shift(day, 1)) {
+      if (![0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay())) rows.push(`EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,${day},1.1172`);
+    }
+    return new Response(rows.length ? ["KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE", ...rows].join("\n") : "", { status: 200 });
+  });
+  const stand = await fxStand(t, [], "2026-11-25T17:00:00Z");
+  const invoice = await stand.issue("2026-10-31", [{ description: "Backend development, October 2026", minor: "360000" }]);
+  await stand.call("spainTax.refreshEcbRates");
+  await stand.call("russiaTax.refreshCbrHistory");
+  const db = stand.bb.storage.database() as unknown as Db;
+  const count = (table: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).all()[0]?.n);
+  // Every table of the history holds rows: the guard compares them whole.
+  assert.ok(["ledger_ecb_rates", "ledger_ecb_runs", "ledger_cbr_eur_history", "ledger_cbr_history_runs"].every(table => count(table) > 0));
+  const before = snapshot(db);
+  const fetched = asked.length;
+  for (const [method, value] of [["russiaTax.cbrHistory", {}], ["spainTax.ecbRates", {}], ["russiaTax.rates", {}], ["russiaTax.year", { year: 2026 }],
+    ["spainTax.saleRates", {}], ["spainTax.proposeSaleRate", { invoiceId: invoice.id }]] as const) {
+    const first = await stand.call(method, value);
+    assert.deepEqual(await stand.call(method, value), first, `второй ответ ${method} отличается от первого`);
+  }
   const after = snapshot(db);
   assert.deepEqual(Object.keys(after), Object.keys(before), "чтение создало или удалило таблицы");
   for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);

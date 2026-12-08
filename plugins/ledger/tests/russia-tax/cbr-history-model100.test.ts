@@ -54,10 +54,24 @@ test("история без 2024 года: выплата 14.06.2024 — кур�
     `К выплате: 259${nb}000,00 Выплачено: 259${nb}000,00`, "Зарплата за месяц (Банк, вед. № 5 от 14.06.24) май 2024 259 000,00"];
   await call("registry.employment.upload", { clientId: "client", contractId: "employment", id: "slip-5", type: "payslip", year: 2024, month: 5,
     name: "synthetic.pdf", contentType: "application/pdf", contentBase64: Buffer.from(payslipPdf(lines)).toString("base64") });
-  // Finding 4: an uploaded payslip makes the rouble's rate needed, parsed or not.
-  assert.equal(db.prepare("SELECT count(*) AS n FROM main.sqlite_schema WHERE name='ledger_payroll_payslips'").get().n
-    ? db.prepare("SELECT count(*) AS n FROM ledger_payroll_payslips").get().n : 0, 0);
-  assert.equal(dataHasRub(db), true);
+  // Finding 4 of review 1: an uploaded payslip makes the rouble's rate needed, parsed or not. Small slice 12 parses at the
+  // upload and the start and keeps the owner's accounts after the registry (here a RUB account of the contract's settlement),
+  // so the state «a payslip uploaded, not parsed, no rouble elsewhere» (a start whose background parse has not run yet) is
+  // made explicitly inside a transaction, read, and rolled back.
+  assert.equal(db.prepare("SELECT count(*) AS n FROM ledger_payroll_payslips").get().n, 1);
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM ledger_payroll_payslips").run();
+    db.prepare("UPDATE ledger_owner_accounts SET body=json_set(body, '$.currencies', json('[\"EUR\"]'))").run();
+    assert.deepEqual([db.prepare("SELECT count(*) AS n FROM ledger_payroll_payslips").get().n,
+      db.prepare("SELECT count(*) AS n FROM ledger_registry_records WHERE kind='employmentDocument'").get().n], [0, 1]);
+    assert.equal(dataHasRub(db), true);
+    // The same without the payslip (the document now a tax certificate): nothing needs the rouble.
+    db.prepare("UPDATE ledger_registry_records SET body=json_set(body, '$.type', 'taxCertificate') WHERE kind='employmentDocument'").run();
+    assert.equal(dataHasRub(db), false);
+  } finally {
+    db.exec("ROLLBACK");
+  }
 
   const before = await call<RussiaYearView>("russiaTax.year", { year: 2024 });
   // Was: the rate of 30.12.2023 for 14.06.2024 (167 days older), complete.
