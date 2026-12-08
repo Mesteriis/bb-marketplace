@@ -1,6 +1,6 @@
 // «ZenMoney» against the real server and a synthetic ZenMoney (tests/zenmoney/fake.ts): keys, connection through the
 // consent page and the return route, mapping by hint and by hand, sync, a duplicate with a statement, a change and a
-// deletion, tag hints, and connecting again after a refused refresh. 1440 and 390 px, light and dark. Run with the
+// deletion, tag hints, and connecting again after a refused refresh. 1440, 1280 and 390 px, light and dark. Run with the
 // native-workspace stand variables (tests/native-workspace/README.md). LEDGER_ZENMONEY_SHOTS saves screenshots there.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -72,7 +72,7 @@ test("ZenMoney: подключение, сопоставление, синхро
     .filter(cells => cells.length > 1));
 
   async function shoot(name) {
-    for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
+    for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1280, "light"], [1280, "dark"], [390, "light"], [390, "dark"]]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
       await page.waitForTimeout(150);
@@ -132,7 +132,7 @@ test("ZenMoney: подключение, сопоставление, синхро
   assert.equal(answer.status, 200);
   assert.match(await answer.text(), /ZenMoney подключён/u);
   await openSection();
-  assert.equal(await metric("Подключение"), "Подключено");
+  assert.equal(await metric("Подключение"), "Подключено · приложение");
 
   // The first sync: accounts and tags, nothing in Ledger until mapped.
   await tab("Подключение").click();
@@ -231,7 +231,7 @@ test("ZenMoney: подключение, сопоставление, синхро
   const again = await page.evaluate(() => globalThis.__bbOpened.at(-1));
   assert.equal((await harness.behavior.fetchHttp("GET", `/zenmoney/callback${zm.authorize(again).search}`)).status, 200);
   await openSection();
-  assert.equal(await metric("Подключение"), "Подключено");
+  assert.equal(await metric("Подключение"), "Подключено · приложение");
   await tab("Подключение").click();
   await body.getByRole("button", { name: "Синхронизировать сейчас" }).click();
   await body.getByText(/^Готово: /u).waitFor();
@@ -246,5 +246,75 @@ test("ZenMoney: подключение, сопоставление, синхро
   for (const request of zm.requests.filter(row => row.path === "/v8/diff/")) {
     assert.deepEqual(Object.keys(JSON.parse(request.body)), ["currentClientTimestamp", "serverTimestamp"]);
   }
+  assert.deepEqual(errors, []);
+});
+
+// Small slice 13: the second way in — a ready personal access token. The field is a password without autofill, empty after
+// sending; the state names the way; a token refused later asks for a new token. 1280 and 390 px, light and dark.
+test("ZenMoney: подключение готовым токеном, способ виден, поле пустеет; отказ токену — «вставьте новый токен»", { timeout: 180_000 }, async t => {
+  const zm = createFakeZenmoney();
+  seedFakeZenmoney(zm);
+  t.mock.method(globalThis, "fetch", zm.fetch(globalThis.fetch.bind(globalThis)));
+  const { harness, post, rpc, unlock } = await setup(t);
+  const vault = fakeVault(harness);
+  const token = await unlock();
+  await seed((method, input = {}) => rpc(method, { token, ...input }));
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T05:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
+  await nav.getByRole("button", { name: "Банковские счета", exact: true }).click();
+  await body.getByRole("heading", { name: "Банковские счета", level: 1, exact: true }).waitFor();
+  await nav.getByRole("button", { name: "ZenMoney", exact: true }).click();
+  const state = body.getByRole("region", { name: "Состояние ZenMoney" });
+  await state.waitFor();
+  const field = body.getByLabel("Токен доступа", { exact: true });
+  assert.deepEqual(await field.evaluate(node => [node.type, node.autocomplete]), ["password", "off"]);
+  async function measure(name) {
+    for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"], [390, "dark"]]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+      await page.waitForTimeout(150);
+      const facts = await page.evaluate(([selector, sizes]) => {
+        const node = document.querySelector(selector);
+        const odd = [...node.querySelectorAll("*")].filter(item => item.checkVisibility() && [...item.childNodes]
+          .some(child => child.nodeType === 3 && child.textContent.trim()))
+          .map(item => [item.tagName, item.textContent.trim().slice(0, 30), parseFloat(getComputedStyle(item).fontSize)])
+          .filter(([, , size]) => !sizes.includes(size));
+        return { overflow: document.documentElement.scrollWidth - innerWidth, odd };
+      }, [".ledger-zenmoney", allowedFontSizes]);
+      assert.equal(facts.overflow <= 0, true, `горизонтальная прокрутка · ${name} ${width} ${theme}`);
+      assert.deepEqual(facts.odd, [], `размеры текста вне шкалы · ${name} ${width} ${theme}`);
+      if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `zenmoney-token-${name}-${width}-${theme}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  }
+  if (shots) await mkdir(shots, { recursive: true });
+  await measure("start");
+  // A token ZenMoney refuses: the refusal is said, nothing kept, the field is empty.
+  await field.fill("synthetic-wrong-token");
+  await body.getByRole("button", { name: "Подключить токеном", exact: true }).click();
+  await body.getByText("ZenMoney не принял токен: проверьте его и вставьте снова.").waitFor();
+  assert.equal(await field.inputValue(), "");
+  assert.deepEqual([...vault.secrets.keys()], []);
+  const personal = zm.personalToken();
+  await field.fill(personal);
+  await body.getByRole("button", { name: "Подключить токеном", exact: true }).click();
+  // Connected, the screen opens «Счета» as after the consent page; «Подключение» names the way and the field is empty.
+  await state.getByText("Подключено · готовый токен", { exact: true }).waitFor();
+  await body.getByRole("tab", { name: /^Подключение/u }).click();
+  await body.getByText("Сейчас подключено этим способом; новый токен заменит прежний.", { exact: false }).waitFor();
+  assert.equal(await field.inputValue(), "");
+  assert.equal((await page.content()).includes(personal), false);
+  await measure("connected");
+  // ZenMoney stops taking the token: the screen asks for a new one.
+  zm.expireAccess();
+  await body.getByRole("button", { name: "Синхронизировать сейчас", exact: true }).click();
+  await body.getByText("ZenMoney не принял токен доступа: вставьте новый токен.").first().waitFor();
+  await state.getByText("Нужен новый токен", { exact: true }).waitFor();
+  await measure("refused");
   assert.deepEqual(errors, []);
 });

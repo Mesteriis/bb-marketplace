@@ -10,8 +10,11 @@ export const decisionKinds: Record<ZenmoneyView["decisions"][number]["kind"], st
 };
 
 export function connectionState(status: ZenmoneyView["status"]): { text: string; tone?: "success" | "warning" | "error" } {
-  if (status.needsReconnect) return { text: "Нужно переподключить", tone: "error" };
-  if (status.connected) return { text: "Подключено", tone: "success" };
+  if (status.needsReconnect) return { text: status.method === "token" ? "Нужен новый токен" : "Нужно переподключить", tone: "error" };
+  if (status.connected) {
+    const way = status.method === "token" ? " · готовый токен" : status.method === "oauth" ? " · приложение" : "";
+    return { text: `Подключено${way}`, tone: "success" };
+  }
   if (status.configured) return { text: "Ключи сохранены, не подключено", tone: "warning" };
   return { text: "Не настроено" };
 }

@@ -21,6 +21,8 @@ export interface ZenmoneyScreenProps {
   setRedirect(value: string | null): Promise<void>;
   /** Opens ZenMoney's consent page in the owner's browser. */
   connect(): Promise<void>;
+  /** A ready personal access token: sent once, never kept by the screen. */
+  connectToken(token: string): Promise<void>;
   disconnect(): Promise<void>;
   sync(): Promise<SyncCounts>;
   copy(text: string): Promise<void>;
@@ -55,8 +57,11 @@ export function ZenmoneyScreen(props: ZenmoneyScreenProps) {
       { id: "decisions", label: "Требует решения", value: String(view.decisions.length), ...(view.decisions.length ? { tone: "warning" as const } : {}),
         ...(view.status.hold ? { note: `Ожидают подтверждения в ZenMoney: ${view.status.hold}` } : {}) },
     ]} />
-    {view.status.needsReconnect && <Notice tone="error" label="Нужно переподключить ZenMoney">ZenMoney не продлил доступ. Синхронизация
-      остановлена, полученные операции и сопоставления сохранены. Нажмите «Подключить ZenMoney» на вкладке «Подключение».</Notice>}
+    {view.status.needsReconnect && (view.status.method === "token"
+      ? <Notice tone="error" label="Нужен новый токен ZenMoney">ZenMoney не принял токен доступа. Синхронизация остановлена, полученные
+        операции и сопоставления сохранены. Вставьте новый токен на вкладке «Подключение».</Notice>
+      : <Notice tone="error" label="Нужно переподключить ZenMoney">ZenMoney не продлил доступ. Синхронизация
+      остановлена, полученные операции и сопоставления сохранены. Нажмите «Подключить ZenMoney» на вкладке «Подключение».</Notice>)}
     {!view.status.needsReconnect && view.status.lastError && <Notice tone="warning" label="Последняя синхронизация не удалась">
       {view.status.lastError} Повтор — по расписанию раз в час или кнопкой «Синхронизировать сейчас».</Notice>}
     {view.status.problems.length > 0 && <Notice tone="warning" label={`Пропущено записей ZenMoney: ${view.status.problems.length}`}>
