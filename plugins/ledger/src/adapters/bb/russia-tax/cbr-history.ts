@@ -6,7 +6,7 @@
 // 05.12.2026). Rules of small slice 10 hold: no day after today is asked or kept, an answer with a day outside the range asked
 // is refused, the day of setting is kept with the rate. Days small slice 10 already stored keep their row (cbr-store.ts).
 import { z } from "zod";
-import { coverAfter, planHistory, type Coverage, type HistorySpan } from "../../../core/spain-tax/ecb-history.ts";
+import { cbrMaxEmptyDays, coverAfter, historyGaps, longEmpty, planHistory, splitYears, type Coverage, type HistorySpan } from "../../../core/spain-tax/ecb-history.ts";
 import type { RateQuote } from "../../../core/russia-tax/foreign.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -106,6 +106,8 @@ function runsOf(db: ImportDatabase): CbrHistoryRun[] {
   return db.prepare(`SELECT body FROM ${cbrHistoryRunsTable}`).all().flatMap(row => cbrHistoryRun.safeParse(JSON.parse(String(row.body))).data ?? [])
     .sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id));
 }
+const settingDays = (db: ImportDatabase) => has(db, cbrHistoryTable)
+  ? db.prepare(`SELECT date FROM ${cbrHistoryTable} ORDER BY date`).all().map(row => String(row.date)) : [];
 const coverageOf = (db: ImportDatabase) => runsOf(db).at(-1)?.coverage ?? null;
 export const cbrLoadedOn = (db: ImportDatabase, today: string) => runsOf(db).some(run => run.day === today && run.until === today && run.error === null);
 
@@ -118,12 +120,14 @@ export function cbrHistoryRate(db: ImportDatabase, day: string): RateQuote | nul
   if (!covered || covered.through < day || !has(db, cbrHistoryTable)) return null;
   const row = db.prepare(`SELECT body FROM ${cbrHistoryTable} WHERE date<=? ORDER BY date DESC LIMIT 1`).get(day);
   const parsed = row ? cbrSetRate.safeParse(JSON.parse(String(row.body))).data : undefined;
-  if (!parsed || parsed.date < covered.from) return null;
+  // A rate set longer ago than the bank's longest break (the New Year holidays) is not taken for the day: the month stays
+  // without a rate, as before the history (review 1, finding 1).
+  if (!parsed || parsed.date < covered.from || (Date.parse(day) - Date.parse(parsed.date)) / 86_400_000 > cbrMaxEmptyDays) return null;
   return { date: dotted(parsed.date), value: parsed.value, nominal: parsed.nominal, source: parsed.source };
 }
 
 export type CbrHistoryView = { source: string; loadedToday: boolean; from: string | null; through: string | null; days: number; first: string | null;
-  last: string | null; run: { trigger: "auto" | "button"; startedAt: string; finishedAt: string; received: number; left: number; error: string | null } | null };
+  last: string | null; gaps: HistorySpan[]; run: { trigger: "auto" | "button"; startedAt: string; finishedAt: string; received: number; left: number; error: string | null } | null };
 
 /** What the screen shows: the span covered, the days of setting kept, the latest run. A read: no network, no write. */
 export function cbrHistoryView(db: ImportDatabase, today: string): CbrHistoryView {
@@ -132,13 +136,19 @@ export function cbrHistoryView(db: ImportDatabase, today: string): CbrHistoryVie
   const days = Number(kept?.days ?? 0);
   return { source: cbrHistorySource, loadedToday: cbrLoadedOn(db, today), from: last?.coverage?.from ?? null, through: last?.coverage?.through ?? null,
     days, first: days ? String(kept?.first) : null, last: days ? String(kept?.last) : null,
+    gaps: last?.coverage ? historyGaps(settingDays(db), last.coverage, today, cbrMaxEmptyDays) : [],
     run: last && { trigger: last.trigger, startedAt: last.startedAt, finishedAt: last.finishedAt, received: last.received, left: last.left, error: last.error } };
 }
 
-/** Whether the data holds roubles: an account, a balance or a bank operation in RUB. */
+/**
+ * Whether the data needs the rouble's rate: an uploaded payslip, or an account, a balance or a bank operation in RUB. Read from
+ * the records themselves, never from the payslips' parse cache — the parse may still run in the background at the start
+ * (review 1, finding 4).
+ */
 export function dataHasRub(db: ImportDatabase) {
   const ask = (table: string, sql: string) => has(db, table) && Boolean(db.prepare(sql).get());
-  return ask("ledger_owner_accounts", "SELECT 1 FROM ledger_owner_accounts, json_each(ledger_owner_accounts.body, '$.currencies') WHERE value='RUB' LIMIT 1")
+  return ask("ledger_registry_records", "SELECT 1 FROM ledger_registry_records WHERE kind='employmentDocument' AND json_extract(body, '$.type')='payslip' LIMIT 1")
+    || ask("ledger_owner_accounts", "SELECT 1 FROM ledger_owner_accounts, json_each(ledger_owner_accounts.body, '$.currencies') WHERE value='RUB' LIMIT 1")
     || ask("ledger_account_balances", "SELECT 1 FROM ledger_account_balances WHERE currency='RUB' LIMIT 1")
     || ask("ledger_bank_operations", "SELECT 1 FROM ledger_bank_operations WHERE currency='RUB' LIMIT 1");
 }
@@ -153,19 +163,27 @@ export function cbrHistoryRefresher(deps: { db: ImportDatabase; read(url: string
   async function ask(asked: HistorySpan, url: string) {
     for (let attempt = 1; ; attempt++) {
       const answer = await deps.read(url);
-      if ("text" in answer) return parseCbrDynamic(answer.text, asked);
+      if ("text" in answer) {
+        const parsed = parseCbrDynamic(answer.text, asked);
+        if ("error" in parsed) return parsed;
+        // An empty or thin answer for working days is broken, not the New Year holidays (review 1, finding 1).
+        const hole = longEmpty(parsed.rates.map(rate => rate.date), asked, today, cbrMaxEmptyDays);
+        return hole ? { error: `ЦБ РФ не дал курсы за ${dotted(hole.from)}–${dotted(hole.until)}: ответ пуст дольше новогодних каникул.` } : parsed;
+      }
       if (!answer.transient || attempt >= cbrAttempts) return { error: answer.error };
       await deps.pause(cbrPauseMs);
     }
   }
 
+  let today = "";
   async function perform(trigger: "auto" | "button"): Promise<CbrHistoryRun | null> {
-    const today = deps.today();
+    today = deps.today();
     if (trigger === "auto" && (cbrLoadedOn(db, today) || (deps.needed && !await deps.needed()))) return null;
     // Today's rate was set yesterday: the history asks through today, never a later day.
     const until = today;
     let coverage: Coverage | null = coverageOf(db);
-    const plan = planHistory(today, coverage, until);
+    // Gaps of the kept history first (asked again), then the older years and the missing days.
+    const plan = [...coverage ? historyGaps(settingDays(db), coverage, today, cbrMaxEmptyDays).flatMap(splitYears) : [], ...planHistory(today, coverage, until)];
     if (!plan.length && trigger === "auto") return null;
     const startedAt = deps.now().toISOString();
     let received = 0;
@@ -189,8 +207,8 @@ export function cbrHistoryRefresher(deps: { db: ImportDatabase; read(url: string
         }
         return added;
       });
-      // Today counts as covered only with a rate set for today: on a working day before the bank's setting it is asked again.
-      coverage = coverAfter(coverage, asked, today, answer.rates.some(rate => rate.date === today));
+      // Days after the last rate set that reach yesterday or today stay uncovered: asked again by the next run.
+      coverage = coverAfter(coverage, asked, today, answer.rates.at(-1)?.date ?? null);
       done++;
     }
     const left = plan.slice(done).reduce((sum, asked) => sum + span(asked.from, asked.until), 0);

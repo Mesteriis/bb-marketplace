@@ -17,9 +17,11 @@ function runText(run: Run, loadedToday: boolean) {
   return `${madrid.format(new Date(run.startedAt)).replace(",", "")}, ${run.trigger === "auto" ? "автоматически" : "по кнопке"}: получено ${run.received}`
     + ` — ${loadedToday ? "сегодня загружено" : "сегодня ещё не загружено"}`;
 }
-function problemText(run: Run) {
-  if (!run || (!run.left && !run.error)) return "";
-  return [run.left ? `Осталось ${run.left} дн.` : "", run.error ?? ""].filter(Boolean).join(" ");
+type Gap = { from: string; until: string };
+const gapText = (gaps: readonly Gap[]) => gaps.map(gap => `Разрыв ${day(gap.from)}–${day(gap.until)}: курсов нет, запросится снова.`);
+function problemText(run: Run, gaps: readonly Gap[]) {
+  const said = run && (run.left || run.error) ? [run.left ? `Осталось ${run.left} дн.` : "", run.error ?? ""] : [];
+  return [...said, ...gapText(gaps)].filter(Boolean).join(" ");
 }
 function unread(id: string, source: string, data: Data<unknown>): OfficialRateRow[] | null {
   if (data.status === "ready") return null;
@@ -30,9 +32,10 @@ function unread(id: string, source: string, data: Data<unknown>): OfficialRateRo
 export function officialRatesRows(ecb: Data<EcbRatesView>, cbr: Data<CbrHistoryRatesView>): OfficialRateRow[] {
   const ecbRows = unread("ecb", "ЕЦБ", ecb) ?? (ecb.status === "ready" ? ecb.value.currencies.map(row => ({ id: `ecb:${row.currency}`, source: "ЕЦБ",
     currency: row.currency, span: span(row.from, row.through), days: String(row.days), run: runText(ecb.value.last, ecb.value.loadedToday),
-    problem: problemText(ecb.value.last) })) : []);
+    // Each currency says its own error (review 1, finding 3) and the gaps of its history.
+    problem: [row.error ?? "", ...gapText(row.gaps)].filter(Boolean).join(" ") })) : []);
   const cbrRows = unread("cbr", "ЦБ РФ", cbr) ?? (cbr.status === "ready" ? [{ id: "cbr:EUR", source: "ЦБ РФ", currency: "EUR",
     span: span(cbr.value.from, cbr.value.through), days: String(cbr.value.days), run: runText(cbr.value.run, cbr.value.loadedToday),
-    problem: problemText(cbr.value.run) }] : []);
+    problem: problemText(cbr.value.run, cbr.value.gaps) }] : []);
   return [...ecbRows, ...cbrRows];
 }

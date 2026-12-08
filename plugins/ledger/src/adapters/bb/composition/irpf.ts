@@ -42,11 +42,7 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
     return { stored, last: last && { startedAt: last.startedAt, finishedAt: last.finishedAt, received: last.received, left: last.left, error: last.error } };
   };
   // Rates history slice: the bank's official euro rate for five years, once a day; the days it covers need no XML_daily.
-  const history = cbrHistoryRefresher({ db: deps.db, needed: async () => {
-    if (dataHasRub(deps.db)) return true;
-    const year = Number(deps.today().slice(0, 4));
-    return (await russia.rateDays(deps.actor, [year - 2, year - 1, year])).length > 0;
-  }, read: url => readCbrDynamic(() => fetch, url), today: deps.today, now: () => new Date(),
+  const history = cbrHistoryRefresher({ db: deps.db, needed: async () => dataHasRub(deps.db), read: url => readCbrDynamic(() => fetch, url), today: deps.today, now: () => new Date(),
     pause: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), newId: () => crypto.randomUUID(), transaction: run => registryTransaction(deps.db, run) });
   registerRussiaTax(bb, russia, resolveActor, { status, refresh: () => refresher.run() },
     { status: () => cbrHistoryView(deps.db, deps.today()), refresh: () => history.run("button") });

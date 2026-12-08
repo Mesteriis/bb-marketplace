@@ -193,7 +193,11 @@ const filingInput = z.strictObject({ model: filingModel, year: z.int().min(2000)
 export const ecbRatesView = z.strictObject({
   source: z.string(), loadedToday: z.boolean(),
   currencies: z.strictObject({ currency: z.string(), from: z.iso.date().nullable(), through: z.iso.date().nullable(), days: z.int().min(0),
-    first: z.iso.date().nullable(), last: z.iso.date().nullable() }).array(),
+    first: z.iso.date().nullable(), last: z.iso.date().nullable(),
+    /** Runs without a quote longer than the ECB has (review 1): asked again by the next run. */
+    gaps: z.strictObject({ from: z.iso.date(), until: z.iso.date() }).array(),
+    /** The currency's own error in the latest run. */
+    error: z.string().nullable() }).array(),
   last: z.strictObject({ trigger: z.enum(["auto", "button"]), startedAt: z.iso.datetime(), finishedAt: z.iso.datetime(), received: z.int().min(0),
     left: z.int().min(0), error: z.string().nullable() }).nullable(),
 });

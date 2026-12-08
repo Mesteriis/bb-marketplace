@@ -4,7 +4,7 @@
 // Once a day per source: a run that asked through today without an error is the day's load, and no automatic run goes to the
 // network again that day (a restart included). A failed run is not a load: the next start and the hourly schedule try again.
 // Each run takes every missing day from the last loaded one through today (a first run — five years), in one request a year.
-import { coverAfter, planEcbHistory, type Coverage, type HistoryRequest } from "../../../core/spain-tax/ecb-history.ts";
+import { coverAfter, ecbHistoryRequest, ecbMaxEmptyDays, historyGaps, longEmpty, planEcbHistory, splitYears, type Coverage, type HistoryRequest } from "../../../core/spain-tax/ecb-history.ts";
 import type { EcbRatesView } from "../../../core/spain-tax/contract.ts";
 import { ecbRateSource, parseEcbCsv } from "../../../core/spain-tax/ecb-rate.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -70,47 +70,66 @@ export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): st
 
   const loaded = (today: string) => loadedOn(deps.db, today);
 
+  // An empty or thin answer for working days is broken, not a holiday (review 1, finding 1): refused, nothing covered.
+  let today = "";
+  const refuseLongEmpty = (kept: string[], request: HistoryRequest) => {
+    const hole = longEmpty(kept, request, today, ecbMaxEmptyDays);
+    return hole && { error: `ЕЦБ не дал курсы за ${dayText(hole.from)}–${dayText(hole.until)}: на рабочие дни ответ пуст.` };
+  };
+
   async function ask(request: HistoryRequest): Promise<{ quotes: { day: string; value: string }[] } | { error: string }> {
     for (let attempt = 1; ; attempt++) {
       const answer = await deps.read(request.url);
       if ("text" in answer) {
         // No row for days the ECB did not publish (a weekend, a holiday): an empty body or the header alone is «nothing».
         const lines = answer.text.split(/\r?\n/u).filter(line => line.trim() !== "");
-        if (!lines.length || (lines.length === 1 && lines[0].includes("TIME_PERIOD") && lines[0].includes("OBS_VALUE"))) return { quotes: [] };
-        return parseEcbCsv(answer.text, request);
+        if (!lines.length || (lines.length === 1 && lines[0].includes("TIME_PERIOD") && lines[0].includes("OBS_VALUE"))) return refuseLongEmpty([], request) ?? { quotes: [] };
+        const parsed = parseEcbCsv(answer.text, request);
+        if ("error" in parsed) return parsed;
+        return refuseLongEmpty(parsed.quotes.map(quote => quote.day), request) ?? parsed;
       }
-      if (answer.status === 404) return { quotes: [] };
       if (!answer.transient || attempt >= ecbAttempts) return { error: answer.error };
       await deps.pause(ecbPauseMs);
     }
   }
 
+  /** The currency's plan: gaps of its history first (asked again), then the older years and the missing days. */
+  const planOf = (currency: string, covered: Coverage | null, until: string): HistoryRequest[] => [
+    ...covered ? historyGaps(rates.days(currency), covered, today, ecbMaxEmptyDays).flatMap(splitYears)
+      .map(gap => ecbHistoryRequest(currency, gap.from, gap.until)) : [],
+    ...planEcbHistory(currency, today, covered, until),
+  ];
+
   async function perform(trigger: "auto" | "button"): Promise<EcbRun | null> {
-    const today = deps.today();
+    today = deps.today();
     if (trigger === "auto" && loaded(today)) return null;
     const until = ecbPublished(deps.now(), today) ? today : shift(today, -1);
     const startedAt = deps.now().toISOString();
     const coverage: Record<string, Coverage> = { ...runs.last()?.coverage };
-    const plan = deps.currencies().flatMap(currency => planEcbHistory(currency, today, coverage[currency] ?? null, until));
+    const plans = deps.currencies().map(currency => ({ currency, requests: planOf(currency, coverage[currency] ?? null, until) }));
     // Nothing missing: an automatic run asks nothing and writes nothing (a profile without foreign currencies stays as it is).
-    if (!plan.length && trigger === "auto") return null;
+    if (!plans.some(plan => plan.requests.length) && trigger === "auto") return null;
     let received = 0;
-    let error: string | null = null;
-    let done = 0;
-    for (const request of plan) {
-      const answer = await ask(request);
-      if ("error" in answer) {
-        error = `${request.currency} ${dayText(request.from)}–${dayText(request.until)}: ${answer.error}`.slice(0, 300);
-        break;
+    let left = 0;
+    const failed: Record<string, string> = {};
+    // Each currency goes its own way (review 1, finding 3): an error ends only its own plan.
+    for (const { currency, requests } of plans) {
+      for (const [index, request] of requests.entries()) {
+        const answer = await ask(request);
+        if ("error" in answer) {
+          failed[currency] = `${dayText(request.from)}–${dayText(request.until)}: ${answer.error}`.slice(0, 300);
+          left += requests.slice(index).reduce((sum, item) => sum + span(item.from, item.until), 0);
+          break;
+        }
+        received += deps.transaction(() => rates.keep(currency, answer.quotes, request.url, deps.now().toISOString()));
+        const after = coverAfter(coverage[currency] ?? null, request, today, answer.quotes.at(-1)?.day ?? null);
+        if (after) coverage[currency] = after;
       }
-      const gotToday = answer.quotes.some(quote => quote.day === today);
-      received += deps.transaction(() => rates.keep(request.currency, answer.quotes, request.url, deps.now().toISOString()));
-      const after = coverAfter(coverage[request.currency] ?? null, request, today, gotToday);
-      if (after) coverage[request.currency] = after;
-      done++;
     }
-    const left = plan.slice(done).reduce((sum, request) => sum + span(request.from, request.until), 0);
-    const run: EcbRun = { id: deps.newId(), trigger, day: today, until, startedAt, finishedAt: deps.now().toISOString(), received, left, error, coverage };
+    const errors = Object.entries(failed);
+    const error = errors.length ? errors.map(([currency, text]) => `${currency} ${text}`).join(" ").slice(0, 300) : null;
+    const run: EcbRun = { id: deps.newId(), trigger, day: today, until, startedAt, finishedAt: deps.now().toISOString(), received, left, error, coverage,
+      ...errors.length ? { failed } : {} };
     deps.transaction(() => runs.record(run));
     return run;
   }
@@ -139,7 +158,8 @@ export function ecbHistoryView(db: ImportDatabase, currencies: readonly string[]
     currencies: all.map(currency => {
       const covered = last?.coverage[currency];
       const kept = stored.get(currency);
-      return { currency, from: covered?.from ?? null, through: covered?.through ?? null, days: kept?.days ?? 0, first: kept?.first ?? null, last: kept?.last ?? null };
+      return { currency, from: covered?.from ?? null, through: covered?.through ?? null, days: kept?.days ?? 0, first: kept?.first ?? null, last: kept?.last ?? null,
+        gaps: covered ? historyGaps(openEcbRates(db).days(currency), covered, today, ecbMaxEmptyDays) : [], error: last?.failed?.[currency] ?? null };
     }),
     last: last && { trigger: last.trigger, startedAt: last.startedAt, finishedAt: last.finishedAt, received: last.received, left: last.left, error: last.error },
   };

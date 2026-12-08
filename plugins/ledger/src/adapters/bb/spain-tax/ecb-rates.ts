@@ -33,6 +33,11 @@ export function openEcbRates(db: ImportDatabase) {
           return parsed ? [{ day: parsed.day, value: parsed.value }] : [];
         });
     },
+    /** The days a currency has a quote for, in order. */
+    days(currency: string): string[] {
+      if (!exists(db)) return [];
+      return db.prepare(`SELECT day FROM ${ecbRatesTable} WHERE currency=? ORDER BY day`).all(currency).map(row => String(row.day));
+    },
     /** Keeps the quotes received; one already stored stays as it is. How many were new. */
     keep(currency: string, quotes: readonly EcbQuote[], source: string, receivedAt: string) {
       db.exec(ecbRatesDdl);
@@ -56,6 +61,8 @@ export const ecbRun = z.strictObject({
   startedAt: z.iso.datetime(), finishedAt: z.iso.datetime(), received: z.int().min(0), left: z.int().min(0), error: z.string().max(300).nullable(),
   /** The span asked with an answer, by currency, after this run: the history the next run goes on from. */
   coverage: z.record(z.string().regex(/^[A-Z]{3}$/u), z.strictObject({ from: z.iso.date(), through: z.iso.date() })),
+  /** Each currency's own error of the run (review 1, finding 3): one currency's failure does not stop the others. */
+  failed: z.record(z.string().regex(/^[A-Z]{3}$/u), z.string().max(300)).optional(),
 });
 export type EcbRun = z.output<typeof ecbRun>;
 export const ecbRunsTable = "ledger_ecb_runs";

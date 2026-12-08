@@ -47,6 +47,8 @@ export type CbrRatesView = z.output<typeof cbrRatesView>;
 export const cbrHistoryView = z.strictObject({
   source: z.string(), loadedToday: z.boolean(), from: z.iso.date().nullable(), through: z.iso.date().nullable(), days: z.int().min(0),
   first: z.iso.date().nullable(), last: z.iso.date().nullable(),
+  /** Runs without a rate set longer than the New Year holidays (review 1): asked again by the next run. */
+  gaps: z.strictObject({ from: z.iso.date(), until: z.iso.date() }).array(),
   run: z.strictObject({ trigger: z.enum(["auto", "button"]), startedAt: z.iso.datetime(), finishedAt: z.iso.datetime(), received: z.int().min(0),
     left: z.int().min(0), error: z.string().nullable() }).nullable(),
 });
