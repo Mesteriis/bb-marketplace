@@ -98,8 +98,14 @@ try {
   await closedThird.locator("summary", { hasText: `Журнал периода: III квартал ${year}: записей 1` }).click();
   await closedThird.getByText("Закрыто: Квартал закрыт без подачи", { exact: true }).waitFor();
   // Reopened: the reason is required.
-  await closedThird.getByRole("button", { name: "Переоткрыть" }).click();
   const reopen = page.getByRole("dialog", { name: `Переоткрыть III квартал ${year}` });
+  // Review 1, item 6: Escape returns the focus to the button that opened the dialog — for this dialog too.
+  await closedThird.getByRole("button", { name: "Переоткрыть" }).click();
+  await reopen.waitFor();
+  await page.keyboard.press("Escape");
+  await reopen.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Переоткрыть");
+  await closedThird.getByRole("button", { name: "Переоткрыть" }).click();
   assert.equal(await reopen.getByRole("button", { name: "Переоткрыть" }).isDisabled(), true);
   await reopen.getByLabel("Причина переоткрытия").fill("Пришёл счёт за сентябрь");
   await page.setViewportSize({ width: 390, height: 844 });

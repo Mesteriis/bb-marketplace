@@ -1,7 +1,7 @@
 // «Периоды» (K3a, K3b): the one state of the periods — years, their quarters and months — with what freezes each, what
 // changed after it, the period journal (who, when, what, why) and the guard. A quarter is closed without filing or reopened
 // here through a preview (what is fixed, the warnings); nothing is forbidden in a closed period yet (K3c).
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { Change, Freeze, PeriodsCheck, PeriodsView } from "../../core/periods/contract.ts";
 import type { journalLine } from "../../core/periods/contract.ts";
 import type { z } from "zod";
@@ -48,6 +48,20 @@ function QuarterActions({ year, quarter, name, closed, open, actions }: { year: 
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // The button that opened the dialog gets the focus back when it closes (review 1, finding 6): remembered at the click,
+  // returned once the dialog is gone and the buttons are enabled again — never left to what had the focus when the dialog
+  // opened (the button is disabled while the preview loads and loses it). Gone after the action — the quarter's first one.
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const [returning, setReturning] = useState(false);
+  useLayoutEffect(() => {
+    if (dialog || busy || !returning) return;
+    setReturning(false);
+    const target = opener.current?.isConnected && !opener.current.disabled ? opener.current : area.current?.querySelector<HTMLButtonElement>("button:not([disabled])");
+    target?.focus();
+  }, [dialog, busy, returning]);
+  const remember = (event: MouseEvent<HTMLButtonElement>) => { opener.current = event.currentTarget; };
+  const shut = () => { setReturning(true); setDialog(null); };
   const message = (error: unknown) => error instanceof Error ? error.message : "Запрос не выполнен.";
   const start = (load: () => Promise<Dialog>) => {
     setFailure(null);
@@ -56,17 +70,17 @@ function QuarterActions({ year, quarter, name, closed, open, actions }: { year: 
   };
   const confirm = (run: () => Promise<void>) => {
     setBusy(true);
-    run().then(() => setDialog(null), error => { setDialog(null); setFailure(message(error)); }).finally(() => setBusy(false));
+    run().then(shut, error => { shut(); setFailure(message(error)); }).finally(() => setBusy(false));
   };
   if (!closed && !open) return failure ? <Notice tone="error">{failure}</Notice> : null;
-  return <div className="ledger-periods-actions">
-    {open && <Button rank="secondary" disabled={busy} onClick={() => start(async () => ({ kind: "close", preview: await actions.previewClose(year, quarter) }))}>
+  return <div className="ledger-periods-actions" ref={area}>
+    {open && <Button rank="secondary" disabled={busy} onClick={event => { remember(event); start(async () => ({ kind: "close", preview: await actions.previewClose(year, quarter) })); }}>
       Закрыть без подачи</Button>}
-    {closed && <Button rank="secondary" disabled={busy} onClick={() => start(async () => ({ kind: "reopen", ...await actions.previewReopen(year, quarter), reason: "" }))}>
+    {closed && <Button rank="secondary" disabled={busy} onClick={event => { remember(event); start(async () => ({ kind: "reopen", ...await actions.previewReopen(year, quarter), reason: "" })); }}>
       Переоткрыть</Button>}
     {failure && <Notice tone="error">{failure}</Notice>}
     {dialog?.kind === "close" && <ConfirmDialog title={dialog.preview.title} confirm="Закрыть квартал" busy={busy}
-      onCancel={() => setDialog(null)} onConfirm={() => confirm(() => actions.close(year, quarter, dialog.preview.token))}>
+      onCancel={shut} onConfirm={() => confirm(() => actions.close(year, quarter, dialog.preview.token))}>
       <p>{dialog.preview.note}</p>
       {dialog.preview.fixed.length > 0 && <RowList label={`Будет зафиксировано: ${name}`} items={dialog.preview.fixed.map((row, index) => ({ id: String(index), title: row }))} />}
       {dialog.preview.warnings.length > 0 && <Notice tone="warning" label="Предупреждения">
@@ -74,7 +88,7 @@ function QuarterActions({ year, quarter, name, closed, open, actions }: { year: 
       </Notice>}
     </ConfirmDialog>}
     {dialog?.kind === "reopen" && <ConfirmDialog title={`Переоткрыть ${name}`} confirm="Переоткрыть" busy={busy} canConfirm={dialog.reason.trim() !== ""}
-      onCancel={() => setDialog(null)} onConfirm={() => confirm(() => actions.reopen(year, quarter, dialog.reason, dialog.token))}>
+      onCancel={shut} onConfirm={() => confirm(() => actions.reopen(year, quarter, dialog.reason, dialog.token))}>
       <p>{dialog.text}</p>
       <Field label="Причина переоткрытия" hint="Обязательно: причина остаётся в журнале периода.">
         {control => <textarea {...control} rows={3} maxLength={500} value={dialog.reason} onChange={event => setDialog({ ...dialog, reason: event.target.value })} />}

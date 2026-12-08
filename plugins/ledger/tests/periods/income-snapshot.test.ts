@@ -86,3 +86,44 @@ test("подача до K3b: снимок дохода — при перенос
   assert.ok(target.notes.includes("Доход 130 за III квартал зафиксирован при обновлении Ledger 15.10.2026 по данным на ту дату, а не на дату подачи — сверьте с поданной формой."),
     target.notes.join("\n"));
 });
+
+// Review 1, item 7: `irpf.annual` takes the filed quarter's estimate from the snapshot (1 235,00 → 1 216,00) — a field that
+// may differ from 5d1ee926; the model 100 totals stay as they were (the year counts all the year's income, the late one too).
+test("irpf.annual: оценка поданного III — из снимка 1 216,00 (было 1 235,00); итоги модели 100 не меняются", async t => {
+  const { s, late } = await lateIncomeStand(t);
+  await s.pay("r3", [{ invoiceId: late.id, minor: "12100" }]);
+  const annual = await s.call("irpf.annual", { year: 2026 });
+  assert.deepEqual(annual.advances.filter((row: any) => row.quarter >= 3).map((row: any) => [row.quarter, row.filedMinor, row.estimateMinor]),
+    [[3, "121600", "121600"], [4, null, "13400"]]);
+  const totals = [annual.incomeMinor, annual.advancesMinor, annual.resultMinor];
+  // Without the snapshot (a filing before K3b, income fixed at the move with the late one) the same totals.
+  const db = s.bb.storage.database() as any;
+  const { income: _income, incomeReason: _reason, incomeAt: _at, ...before } = filed130(s);
+  db.prepare("UPDATE ledger_filed_periods SET body=? WHERE id='130:2026:3'").run(JSON.stringify(before));
+  const started = await s.harness.lifecycle.reload(next => plugin(next));
+  t.after(() => started.harness.lifecycle.dispose());
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const token = (await (await started.harness.behavior.fetchHttp("POST", "/owner/unlock", {
+    headers: { authorization: `Bearer ${"A".repeat(43)}`, "content-type": "application/json" }, body: "{}" })).json() as { token: string }).token;
+  const moved = await started.harness.behavior.callRpc("irpf.annual", { token, year: 2026 }) as any;
+  assert.equal(moved.advances.find((row: any) => row.quarter === 3).estimateMinor, "123500");
+  assert.deepEqual([moved.incomeMinor, moved.advancesMinor, moved.resultMinor], totals);
+  // Income 6 400 + 100 + 1 000 = 7 500,00; advances filed: 1 216,00.
+  assert.deepEqual(totals.slice(0, 2), ["750000", "121600"]);
+});
+
+// Review 1, item 8: the move leaves the filings of a closed year untouched, as the reading does (`!frozenOf`).
+test("перенос не трогает подачи закрытого года: записи 130 без снимка дохода байт в байт те же", async t => {
+  const { s } = await lateIncomeStand(t);
+  const db = s.bb.storage.database() as any;
+  const { income: _income, incomeReason: _reason, incomeAt: _at, ...before } = filed130(s);
+  db.prepare("UPDATE ledger_filed_periods SET body=? WHERE id='130:2026:3'").run(JSON.stringify(before));
+  await s.call("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", closed: true });
+  const rows = () => (db.prepare("SELECT id, body, at FROM ledger_filed_periods ORDER BY id").all() as any[]).map(row => ({ ...row }));
+  const was = rows();
+  assert.equal(JSON.parse(was.find(row => row.id === "130:2026:3").body).income, undefined);
+  const started = await s.harness.lifecycle.reload(next => plugin(next));
+  t.after(() => started.harness.lifecycle.dispose());
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual((started.bb.storage.database() as any).prepare("SELECT id, body, at FROM ledger_filed_periods ORDER BY id").all().map((row: any) => ({ ...row })), was);
+});

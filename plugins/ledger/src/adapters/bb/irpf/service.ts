@@ -706,7 +706,8 @@ export function createIrpf(deps: IrpfDeps) {
       return result;
     },
     async fixFiledIncome() {
-      const missing = filedPeriods.all("130").filter(row => !row.income);
+      // Review 1, item 8: a closed year keeps its filings as they were — the move, like the reading, leaves them alone.
+      const missing = filedPeriods.all("130").filter(row => !row.income && !frozenOf(row.year));
       if (!missing.length) return 0;
       const at = new Date().toISOString();
       const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
