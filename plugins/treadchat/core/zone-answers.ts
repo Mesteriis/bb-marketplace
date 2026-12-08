@@ -54,15 +54,15 @@ export function vanishedBlocks(entries: readonly { readonly block: string; reado
 }
 
 /** An entry as the draft must still show it: a title, then one `- label:` line per answered field. */
-type Shape = { readonly title: string; readonly labels: readonly { readonly prefix: string; readonly rest: number }[] } | { readonly lines: readonly string[] };
+type Shape = { readonly title: string; readonly labels: readonly { readonly full: string; readonly prefix: string; readonly rest: number }[] } | { readonly lines: readonly string[] };
 
 function shapeOf(text: string): Shape {
   const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
-  const labels: { prefix: string; rest: number }[] = [];
+  const labels: { full: string; prefix: string; rest: number }[] = [];
   for (const line of lines.slice(1)) {
     if (line.startsWith("- ")) {
       const end = /[:?]/.exec(line);
-      labels.push({ prefix: end === null ? line : line.slice(0, end.index + 1), rest: 0 });
+      labels.push({ full: line, prefix: end === null ? line : line.slice(0, end.index + 1), rest: 0 });
     } else if (labels.length > 0) labels[labels.length - 1].rest++;
   }
   return lines.length === 0 || lines[0].startsWith("- ") || labels.length === 0 ? { lines } : { title: lines[0], labels };
@@ -76,7 +76,9 @@ function shapeOf(text: string): Shape {
  * colon. An entry without labels reads as its whole text, line for line.
  * A stretch of the draft reads at most one entry: each takes the first free
  * stretch that fits, so a title or a line shared with another entry (or
- * typed by the owner) keeps nothing alive.
+ * typed by the owner) keeps nothing alive. Blocks that stand in the draft
+ * word for word are matched first, then blocks with edited values, then the
+ * entries without labels, so a looser entry never takes a stricter one's lines.
  */
 export function readEntries<E extends { readonly text: string }>(entries: readonly E[], draft: string): Set<E> {
   const lines = draft.split("\n").map((line) => line.trim());
@@ -89,15 +91,19 @@ export function readEntries<E extends { readonly text: string }>(entries: readon
     return at < lines.length && !taken[at] && fits(lines[at]) ? at : -1;
   };
   const reading = new Set<E>();
-  for (const entry of entries) {
-    const shape = shapeOf(entry.text);
-    for (let start = 0; start < lines.length; start++) {
-      const claimed = "lines" in shape ? matchLines(shape.lines, start) : matchBlock(shape, start);
-      if (claimed === null) continue;
-      for (const index of claimed) taken[index] = true;
-      reading.add(entry);
-      break;
-    }
+  const shapes = entries.map((entry) => shapeOf(entry.text));
+  for (const pass of ["exact", "edited", "lines"] as const) {
+    entries.forEach((entry, index) => {
+      const shape = shapes[index];
+      if (reading.has(entry) || ("lines" in shape) !== (pass === "lines")) return;
+      for (let start = 0; start < lines.length; start++) {
+        const claimed = "lines" in shape ? matchLines(shape.lines, start) : matchBlock(shape, start, pass === "exact");
+        if (claimed === null) continue;
+        for (const at of claimed) taken[at] = true;
+        reading.add(entry);
+        break;
+      }
+    });
   }
   return reading;
 
@@ -114,13 +120,13 @@ export function readEntries<E extends { readonly text: string }>(entries: readon
     return claimed;
   }
 
-  function matchBlock(shape: Extract<Shape, { title: string }>, start: number): number[] | null {
+  function matchBlock(shape: Extract<Shape, { title: string }>, start: number, exact: boolean): number[] | null {
     const head = matchLines([shape.title], start);
     if (head === null) return null;
     const claimed = [...head];
     let from = start + 1;
     for (const label of shape.labels) {
-      const at = nextLine(from, (candidate) => candidate.startsWith(label.prefix));
+      const at = nextLine(from, (candidate) => (exact ? candidate === label.full : candidate.startsWith(label.prefix)));
       if (at === -1) return null;
       claimed.push(at);
       from = at + 1;

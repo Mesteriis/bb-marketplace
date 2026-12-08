@@ -229,7 +229,7 @@ export class AnswerSheet {
   }
 
   /**
-   * The zone blocks whose staged answer is not in `draft` (not one of its lines reads), though it should be: an emptied draft that waits to
+   * The zone blocks whose staged answer is not in `draft` (the draft holds no block of it), though it should be: an emptied draft that waits to
    * see whether it was a send is not judged.
    */
   zoneBlocksMissingFrom(draft: string): string[] {
