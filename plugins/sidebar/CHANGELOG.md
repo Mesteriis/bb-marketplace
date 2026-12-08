@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.6 - 2026-12-08
+
+- Draw no horizontal rule between thread groups in the list; spacing alone
+  separates them.
+
 ## 0.4.5 - 2026-12-08
 
 - Remove the answer-speed figure ("tok/s") and its `speed` setting: it moves to
