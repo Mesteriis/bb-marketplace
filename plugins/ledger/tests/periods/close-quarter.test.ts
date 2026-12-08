@@ -32,6 +32,8 @@ test("«Закрыть квартал без подачи»: preview — что 
   const stand = await quarterStand(t);
   const preview = await stand.call("periods.previewCloseQuarter", { year: 2026, quarter: 4 });
   assert.deepEqual([preview.title, preview.fixed, preview.warnings], ["Закрыть IV квартал 2026 без подачи", ["Расчёт месяца 2026-11 · deal, версия 1"], [
+    // The coordinator's probe: 05.12 is inside the quarter — said first.
+    "IV квартал 2026 ещё не закончился: последний день — 31.12.2026.",
     "Расчёт не закрыт: договор deal, месяцы 2026-12; счёт за них выйдет в открытом периоде.",
     "Не проведено в книгах: Синтетический клиент",
   ]]);
@@ -102,6 +104,13 @@ test("поданный квартал: закрыть без подачи неч
 test("месяц «closed», только когда закрыты расчёты всех договоров с работой; иначе «open» — «закрыто договоров: 1 из 2»", async t => {
   const stand = await settlementStand(t, [], "2026-12-05T10:00:00Z");
   await closedMonth(stand);
+  // The work counts as the month's calculation counts it: a contract of the registry with a rate for the project.
+  for (const row of [
+    { kind: "contract", id: "other", clientId: "client", reference: "Второй договор", conversion: { kind: "none" } },
+    { kind: "contractVersion", id: "other-v1", contractId: "other", version: 1, startsOn: "2026-11-01", source: "Синтетические условия" },
+    { kind: "rate", id: "rate-other", contractId: "other", projectId: "proj", minor: "5000", currency: "EUR", unit: "hour",
+      source: "Синтетическая ставка", startsOn: "2026-11-01", endsBefore: null },
+  ]) await stand.call("registry.add", row);
   work(stand, "w-other", "other", "2026-11-20T08:00:00Z");
   const november = quarterOf(await stand.call("periods.view"), 2026, 4).months.find((row: any) => row.month === "2026-11");
   assert.deepEqual([november.state, november.contracts], ["open", { closed: 1, total: 2 }]);

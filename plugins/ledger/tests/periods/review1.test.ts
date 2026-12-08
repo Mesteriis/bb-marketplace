@@ -138,7 +138,7 @@ test("работа месяца: встреча, привязанная к до�
   db.prepare("INSERT INTO ledger_meeting_bindings (scope, subject, task_id, project_id, contract_id) VALUES ('meeting', 'ev1', 'task', 'proj', 'other')").run();
   // 30.11 23:30 UTC is 01.12 00:30 in Madrid: work of December, not of November.
   createTimeStore(db as ImportDatabase).insert({ id: "w-edge", source: "manual", sourceId: null, state: "submitted", remoteId: null,
-    target: { projectId: "proj", contractId: "third", taskId: "task", jira: null }, startedAt: "2026-11-30T23:30:00Z", seconds: 1800, comment: "" });
+    target: { projectId: "proj", contractId: "deal", taskId: "task", jira: null }, startedAt: "2026-11-30T23:30:00Z", seconds: 1800, comment: "" });
   const q4 = quarterOf(await stand.call("periods.view"), 2026, 4);
   assert.deepEqual(q4.months.map((row: any) => [row.month, row.state, row.contracts]),
     [["2026-10", "open", null], ["2026-11", "open", { closed: 1, total: 2 }], ["2026-12", "open", { closed: 0, total: 1 }]]);

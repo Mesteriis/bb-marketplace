@@ -64,6 +64,7 @@ import { createTaxArchiveStore } from "./src/adapters/bb/tax-archive/store.ts";
 import { registerTaxPlanningRoutes } from "./src/adapters/bb/tax-planning/routes.ts";
 import { createTimeStore } from "./src/adapters/bb/time/store.ts";
 import { registerTimeRpc } from "./src/adapters/bb/time/rpc.ts";
+import { contractWork } from "./src/adapters/bb/time/work.ts";
 import { calendarSnapshotSchedule, registerMeetingRpc } from "./src/adapters/bb/meetings/rpc.ts";
 import { meetingsSource, MeetingsUnavailable } from "./src/adapters/bb/meetings/source.ts";
 import { createJiraGateway } from "./src/adapters/bb/jira/gateway.ts";
@@ -135,7 +136,7 @@ export default function plugin(bb: BbPluginApi) {
     registry: jiraRegistry, keys: jiraKeys, file: config.jira, timeZone,
     warn: message => bb.log.warn(message),
   });
-  registerTimeRpc(owner.scoped("time", "time.calendar"), {
+  const time = registerTimeRpc(owner.scoped("time", "time.calendar"), {
     timeZone,
     resolve(query) {
       requireTime();
@@ -366,7 +367,9 @@ export default function plugin(bb: BbPluginApi) {
   // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
   registerPeriods(owner.scoped("archive"), createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
-    pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved, incomeAfterFiling: year => irpf.incomeAfterFiling(year) }), requireArchive);
+    pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved, incomeAfterFiling: year => irpf.incomeAfterFiling(year),
+    // The work of a month: the time the month's calculation counts, by the calendar's own rule (K3b, the probe).
+    work: () => contractWork(time.store, resolveTarget, timeZone) }), requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
     previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),

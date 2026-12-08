@@ -28,6 +28,8 @@ export type PeriodsDeps = {
   pendingDocuments(): Promise<readonly { document: string; title: string; period: { year: number; quarter: number }; on: string }[]>;
   /** K3b: a filed 130 quarter's income now against its snapshot (discrepancy 9). */
   incomeAfterFiling?(year: number): Promise<readonly { quarter: number; differenceMinor: string }[]>;
+  /** The work time of the contracts by day, as the month's calculation counts it (time/work.ts). */
+  work?(): readonly { day: string; contractId: string }[];
   /** The start's move into the journal: `null` when done, otherwise why not. A read waits for it, never writes itself. */
   moved?(): Promise<string | null>;
 };
@@ -110,15 +112,12 @@ export function createPeriods(deps: PeriodsDeps) {
         text: `Не проведено в книгах: ${row.title}` });
     }
     // K3b: the work of each month, the quarters closed without filing, the journal by period, a reopened year's leftovers.
-    // The work of a month (consequence A): time entries, meetings bound to the contract, a calculation version — each by its
-    // day in Ledger's time zone, the rule the time calendar and the month's calculation use (`civilDay`).
-    const work: { month: string; contract: string }[] = [];
+    // The work of a month (consequence A): the work time the month's calculation of the contract counts — imported Jira
+    // worklogs with their contract, Ledger's entries — by the time calendar's own rule (`deps.work`, time/work.ts), and the
+    // meetings bound to the contract; each by its day in Ledger's time zone (`civilDay`).
     const zone = deps.timeZone ?? "Europe/Madrid";
     const monthOf = (at: string | number) => civilDay(new Date(at), zone).slice(0, 7);
-    if (tableExists(db, "ledger_time_entries")) {
-      for (const row of db.prepare(`SELECT json_extract(payload, '$.startedAt') AS at, json_extract(payload, '$.target.contractId') AS contract
-        FROM ledger_time_entries WHERE json_extract(payload, '$.target.contractId') IS NOT NULL`).all()) work.push({ month: monthOf(String(row.at)), contract: String(row.contract) });
-    }
+    const work = (deps.work?.() ?? []).map(row => ({ month: row.day.slice(0, 7), contract: row.contractId }));
     if (tableExists(db, "ledger_meeting_bindings") && tableExists(db, "ledger_meeting_events")) {
       for (const row of db.prepare(`SELECT e.starts_at AS at, b.contract_id AS contract FROM ledger_meeting_events e JOIN ledger_meeting_bindings b
         ON b.contract_id IS NOT NULL AND ((b.scope='meeting' AND (b.subject=e.key OR b.subject=e.meeting_id)) OR (b.scope='series' AND b.subject=e.series))
@@ -169,7 +168,10 @@ export function createPeriods(deps: PeriodsDeps) {
       if (!months.includes(row.month) || versions.some(item => item.contract === row.contract && item.month === row.month)) continue;
       open.set(row.contract, [...open.get(row.contract) ?? [], row.month].sort());
     }
-    const warnings = [...[...open].sort(([a], [b]) => a.localeCompare(b)).map(([contract, list]) =>
+    // The coordinator's probe: a quarter not ended yet closes too, said first — with its last day.
+    const lastDay = new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
+    const running = all.today <= lastDay ? [`${name} ещё не закончился: последний день — ${lastDay.split("-").reverse().join(".")}.`] : [];
+    const warnings = [...running, ...[...open].sort(([a], [b]) => a.localeCompare(b)).map(([contract, list]) =>
       `Расчёт не закрыт: договор ${contract}, месяцы ${[...new Set(list)].join(", ")}; счёт за них выйдет в открытом периоде.`),
       ...(await deps.pendingDocuments()).filter(row => row.period.year === year && row.period.quarter === quarter).map(row => `Не проведено в книгах: ${row.title}`)];
     const closed = Boolean(all.quarterCloses?.some(row => row.year === year && row.quarter === quarter));

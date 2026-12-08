@@ -11,6 +11,7 @@ import { meetingsSource, MeetingsUnavailable, type MeetingDetail, type MeetingsS
 import { createMeetingStore } from "../meetings/store.ts";
 import { reconcileJira, worklogKey } from "./jira-reconciliation.ts";
 import { createTimeStore } from "./store.ts";
+import { boundTarget, importedIn as importedOf } from "./work.ts";
 
 export const timeRpc = defineRpcContract(timeSchemas);
 
@@ -41,15 +42,8 @@ export function registerTimeRpc(bb: BbPluginApi, {
   const groups = meetingGroups(meetingStore);
   const dateOf = (startedAt: string) => civilDay(new Date(startedAt), timeZone);
 
-  function importedIn(window: Window) {
-    return store.imported(window).flatMap(row => {
-      if (row.deleted || !row.issue_key || !row.day) return [];
-      // MacTower stores seconds since the Unix epoch, with fractions in a REAL column.
-      const started = row.started_at === null ? null : new Date(row.started_at * 1000);
-      const day = started && Number.isFinite(started.getTime()) ? civilDay(started, timeZone) : row.day;
-      return day >= window.from && day <= window.through ? [{ ...row, day, issue_key: row.issue_key }] : [];
-    });
-  }
+  // One rule with «Периоды» (K3b): the imported worklogs and their targets come from ./work.ts.
+  const importedIn = (window: Window) => importedOf(store, timeZone, window);
 
   function get(id: string) {
     return store.get(id) ?? refuse("not_found", "Запись времени не найдена.");
@@ -261,9 +255,7 @@ export function registerTimeRpc(bb: BbPluginApi, {
         const recoverable = needsRecovery && correlations.get(pending.id)?.size === 1;
         if (recoverable) recognized.add(pending.id);
         const binding = linked?.target ?? (recoverable ? pending.target : assignment);
-        const target = binding?.contractId === null ? null : uniqueTarget(
-          resolve, { day, jira: issue, taskId: binding?.taskId }, binding?.projectId, binding?.contractId,
-        );
+        const target = boundTarget(resolve, day, issue, binding);
         const assignmentTargets = !target && !linked && !recoverable && seconds !== null
           ? matchingTargets(resolve, { day, jira: issue }) : [];
         rows.set(key, {
@@ -317,4 +309,6 @@ export function registerTimeRpc(bb: BbPluginApi, {
         ...(hasUnconfirmedJira && incomplete ? { jiraIncomplete: [...incomplete].sort() } : {}) };
     },
   });
+  /** The store the calendar reads, for the readers of the same work time (./work.ts). */
+  return { store };
 }
