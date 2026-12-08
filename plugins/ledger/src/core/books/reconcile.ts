@@ -232,16 +232,45 @@ export const ACCRUAL_NOT_RECONCILED = "Сверка при начислении 
 export const ACCRUAL_INCOME_HIDDEN = "Доход IRPF при начислении не показан: итоги книги идут по периоду IVA, а доход при начислении относится к дате операции — сумма по периоду ввела бы в заблуждение. Почему IRPF не сверяется — в блоке сверки выше.";
 
 /**
- * The IRPF of the years against one calculation. A year whose income is counted by devengo is not compared: the books
- * count income on the operation's day, the calculation in the IVA period placement gives, and no sum of the year tells a
- * defect of the books from that shift (review 3 of K2a, 1) — the year is listed in `accrualYears`, never green. By cash,
- * each year as `reconcileIrpf`.
+ * The IRPF of the years against one calculation, each as `reconcileIrpf` — by cash and by devengo alike (K2b, stage 3): the
+ * books now date a sale's income by devengo by the calculation's own rule (a correction where its 303 row stands), so a
+ * year is compared as it is; the shift between years review 3 of K2a found is no longer a difference to guess. A year left
+ * unreconciled (`accrualYears`) — none now; kept for the answer's shape.
  */
 export function reconcileIrpfYears(rows: readonly { year: number; book: { incomeMinor: string; expensesMinor: string }; calc: { incomeMinor: string; expensesMinor: string };
   closed?: Parameters<typeof reconcileIrpf>[4]; held?: HeldCosts; mismatches?: CostMismatches }[], source: string, criteria: ReadonlyMap<number, "accrual" | "cash">) {
-  const accrual = (year: number) => criteria.get(year) === "accrual";
-  return { differences: rows.filter(row => !accrual(row.year)).flatMap(row => reconcileIrpf(row.book, row.calc, row.year, source, row.closed ?? null, row.held ?? [], row.mismatches ?? [])),
-    accrualYears: rows.filter(row => accrual(row.year)).map(row => row.year) };
+  void criteria;
+  return { differences: rows.flatMap(row => reconcileIrpf(row.book, row.calc, row.year, source, row.closed ?? null, row.held ?? [], row.mismatches ?? [])),
+    accrualYears: [] as number[] };
+}
+
+/**
+ * By devengo, the income of a year by document (K2b, stage 3): each sale's IRPF part in the books against the calculation's
+ * own row of the invoice (`sale:<id>`), in the year it counts them — listed where the year differs, so a lost or moved
+ * document is named, never only a sum. Never explained.
+ */
+export function incomeByDocument(lines: readonly BookLine[], calc: readonly { id: string; minor: string; description: string }[], year: number, today: string): Difference[] {
+  const book = new Map<string, { title: string; minor: bigint }>();
+  for (const line of lines) {
+    if (line.book !== "issued" || !line.document.startsWith("sale:") || !line.irpf || line.outside || !line.irpf.date.startsWith(`${year}-`) || line.irpf.date > today) continue;
+    const own = book.get(line.document) ?? { title: line.number ? `${line.title} · счёт № ${line.number}` : line.title, minor: 0n };
+    own.minor += BigInt(line.irpf.minor);
+    book.set(line.document, own);
+  }
+  const counted = new Map<string, { title: string; minor: bigint }>();
+  for (const row of calc) {
+    const key = `sale:${row.id}`;
+    const own = counted.get(key) ?? { title: row.description, minor: 0n };
+    own.minor += BigInt(row.minor);
+    counted.set(key, own);
+  }
+  return [...new Set([...book.keys(), ...counted.keys()])].sort().flatMap(document => {
+    const own = book.get(document)?.minor ?? 0n;
+    const theirs = counted.get(document)?.minor ?? 0n;
+    return own === theirs ? [] : [{ area: "IRPF" as const, period: String(year), document,
+      title: `доход документа «${book.get(document)?.title ?? counted.get(document)?.title ?? document}» (год отнесения ${year})`,
+      book: euro(own.toString()), calc: euro(theirs.toString()), explained: null }];
+  });
 }
 
 /** «Сходятся» only with the guard clean, every difference explained and no year left unreconciled by devengo. */

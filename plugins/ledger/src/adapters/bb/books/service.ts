@@ -6,7 +6,7 @@ import { buildBooks } from "../../../core/books/build.ts";
 import { checkBooks } from "../../../core/books/check.ts";
 import { keyOf, type BookEntry, type BookKind, type BookLine } from "../../../core/books/model.ts";
 import { postBooks } from "../../../core/books/post.ts";
-import { ACCRUAL_INCOME_HIDDEN, booksVerdict, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type CostMismatches, type Difference, type HeldCosts, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
+import { booksVerdict, incomeByDocument, irpfOfYear, reconcile349, reconcileIrpfYears, reconcileVat, type CostMismatches, type Difference, type HeldCosts, type Form349Calc, type VatCalc } from "../../../core/books/reconcile.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -34,7 +34,7 @@ export type BooksDeps = {
   /** The year's IRPF collection the target of model 130 counts (income, costs with depreciation), to today. */
   yearTotals(year: number): Promise<TargetYear>;
   /** K2b, the transition: the year's IRPF as the calculation's own selection counted it before it read the books. */
-  formerYearTotals?(year: number): Promise<YearFigures>;
+  formerYearTotals?(year: number): Promise<YearFigures & { income?: readonly { id: string; minor: string; description: string }[] }>;
   /** Model 100 of the year as «IRPF» shows it; `comparable` — it counts this year (in January it may still count the last
    *  one); `closedOn` — closed, the figures are those it was closed with. */
   annual(year: number): Promise<YearFigures & { comparable: boolean; closedOn: string | null }>;
@@ -89,8 +89,11 @@ export function createBooks(deps: BooksDeps) {
     async view(input: { book: BookKind; year: number; quarter: number | null }) {
       const { lines, running, criteria } = await count();
       const { entries, lastSeq } = store.read();
-      // By devengo the issued book's income is not summed by IVA period: the reconciliation's note instead (review 3, 2).
-      const hideIncome = input.book === "issued" && criteria.get(input.year) === "accrual";
+      // The IRPF columns: an entry's IRPF part of a year by devengo counts in the year and quarter of its devengo day — the year
+      // the reconciliation compares — not in its IVA period (K2b, stage 3; review 4 of K2a, 1 and 3); by cash, as before.
+      const irpfAt = (row: BookEntry) => row.irpf && criteria.get(Number(row.irpf.date.slice(0, 4))) === "accrual"
+        ? { year: Number(row.irpf.date.slice(0, 4)), quarter: Math.floor((Number(row.irpf.date.slice(5, 7)) - 1) / 3) + 1 } : row.period;
+      const ownIrpf = (row: BookEntry, quarter: number | null) => { const at = irpfAt(row); return at.year === input.year && (quarter === null || at.quarter === quarter); };
       const inPeriod = (row: { period: { year: number; quarter: number } }, quarter: number | null) => row.period.year === input.year && (quarter === null || row.period.quarter === quarter);
       const own = entries.filter(row => row.book === input.book && inPeriod(row, input.quarter))
         .sort((a, b) => a.operationOn.localeCompare(b.operationOn) || a.seq - b.seq);
@@ -100,14 +103,18 @@ export function createBooks(deps: BooksDeps) {
       const sum = (rows: readonly BookEntry[], field: (row: BookEntry) => string | undefined) => rows.reduce((total, row) => total + BigInt(field(row) ?? "0"), 0n).toString();
       // IVA totals are 303's: an entry held for 303 is not in them; an entry outside the Spanish books neither.
       const in303 = (row: BookEntry) => row.vat && !row.vat.held303 && !row.outside ? row.vat : undefined;
-      const total = (rows: readonly BookEntry[], quarter: number | null) => ({ quarter, baseMinor: sum(rows, row => in303(row)?.baseMinor),
-        vatMinor: sum(rows, row => in303(row)?.quotaMinor), deductibleMinor: sum(rows, row => in303(row)?.deductibleMinor),
-        irpfMinor: hideIncome ? null : sum(rows, row => row.outside ? undefined : row.irpf?.minor), withheldMinor: sum(rows, row => row.irpf?.withheldMinor),
-        amountMinor: sum(rows, row => row.amountMinor), outside: rows.filter(row => row.outside).length });
+      const bookRows = entries.filter(row => row.book === input.book);
+      const total = (rows: readonly BookEntry[], quarter: number | null) => {
+        const irpfRows = bookRows.filter(row => ownIrpf(row, quarter));
+        return { quarter, baseMinor: sum(rows, row => in303(row)?.baseMinor),
+          vatMinor: sum(rows, row => in303(row)?.quotaMinor), deductibleMinor: sum(rows, row => in303(row)?.deductibleMinor),
+          irpfMinor: sum(irpfRows, row => row.outside ? undefined : row.irpf?.minor) as string | null, withheldMinor: sum(irpfRows, row => row.irpf?.withheldMinor),
+          amountMinor: sum(rows, row => row.amountMinor), outside: rows.filter(row => row.outside).length };
+      };
       const yearRows = entries.filter(row => row.book === input.book && row.period.year === input.year);
       const totals = [...[1, 2, 3, 4].map(quarter => total(yearRows.filter(row => row.period.quarter === quarter), quarter)), total(yearRows, null)];
       const years = [...new Set([...entries, ...lines].map(row => row.period.year))].sort();
-      return { book: input.book, year: input.year, quarter: input.quarter, entries: own, estimates, totals, irpfNote: hideIncome ? ACCRUAL_INCOME_HIDDEN : null,
+      return { book: input.book, year: input.year, quarter: input.quarter, entries: own, estimates, totals, irpfNote: null,
         pending: postBooks(lines, entries, deps.today(), lastSeq).length, years, today: deps.today() };
     },
     /**
@@ -206,6 +213,12 @@ export function createBooks(deps: BooksDeps) {
         // A differing document is already listed with the target: not again for the former selection.
         const former = await Promise.all(collected.map(async row => ({ ...row, mismatches: [], calc: await deps.formerYearTotals!(row.year) })));
         transition.push(...reconcileIrpfYears(former, "прежний расчёт 130", criteria).differences.filter(row => row.explained === null));
+        // By devengo a year that differs names its documents: the books' income of each sale against the calculation's row
+        // of the invoice (K2b, stage 3).
+        for (const row of former) {
+          if (criteria.get(row.year) !== "accrual" || row.calc.incomeMinor === row.book.incomeMinor) continue;
+          transition.push(...incomeByDocument(lines, row.calc.income ?? [], row.year, today));
+        }
       }
       // In an open quarter the target reads the books themselves: there the former selection is the only independent count
       // (K2b, check 2). Its difference is a difference of the books — listed with them, never «Сходятся».

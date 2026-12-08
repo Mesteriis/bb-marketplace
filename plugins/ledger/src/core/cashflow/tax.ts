@@ -235,8 +235,11 @@ export function yearTaxTarget(input: TargetInput): TaxTarget {
 export type HeldRow = { reason: "filed130"; year: number; quarter: number; deltaMinor: string } | { reason: "unconfirmed"; deltaMinor: string };
 
 export function yearTotals(input: TargetInput, year: number) {
-  const { target, held, mismatches } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
-  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor, held, mismatches };
+  const { target, held, mismatches, income } = countYear(input.settlement ? input : { ...input, settlement: noSettlement }, year);
+  // `income` — every income row of the year (by devengo an invoice's, `id` its sale): the books' reconciliation names a
+  // document by it (K2b, stage 3).
+  return { incomeMinor: target.incomeMinor, expensesMinor: target.expensesMinor, held, mismatches,
+    income: income.map(row => ({ id: row.id, date: row.date, minor: row.minor, description: row.description })) };
 }
 
 /** A book line of a filed 130 quarter or of an unconfirmed purchase that differs from the calculation's live row of its
@@ -300,7 +303,8 @@ function computeYear(input: TargetInput, year: number): TaxTarget {
   return countYear(input, year).target;
 }
 
-function countYear(input: TargetInput, year: number): { target: TaxTarget; held: HeldRow[]; mismatches: CostMismatch[] } {
+function countYear(input: TargetInput, year: number): { target: TaxTarget; held: HeldRow[]; mismatches: CostMismatch[];
+  income: readonly { id: string; date: string; minor: string; description: string }[] } {
   const { today, regime } = input;
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -615,7 +619,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   const afterFiling = [...shifted].filter(([quarter, minor]) => minor !== 0n && quarter < currentQuarter).sort(([a], [b]) => a - b)
     .map(([quarter, minor]) => ({ quarter, minor: minor.toString() }));
-  return { held, mismatches, target: {
+  return { held, mismatches, income, target: {
     review: "needs_review", year, status, source: books ? "books" as const : "calculation" as const,
     sourceReason: books ? null : criterion === "accrual" ? "accrual" as const : reading ? "closed" as const : "outside" as const,
     regime: { method: regime.method, startsOn: regime.startsOn, source: regime.source, confirmed: regime.confirmed },

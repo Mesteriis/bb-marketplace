@@ -294,12 +294,11 @@ const accrual = async (stand: Stand) => {
   for (const year of [2026, 2027]) await stand.call("irpf.saveSettings", { ...defaultSettings(year), incomeCriterion: "accrual" });
 };
 
-// Review 3 of K2a, 1: a year «по начислению» is not reconciled — its own state with the reason, never «Сходятся»; 303 and
-// 349 are reconciled as usual.
-const accrualText = "Сверка при начислении пока не выполняется: книга относит доход к дате операции, а расчёт — к периоду IVA, куда документ поставило размещение (исправление в следующем году, поздний импорт). Отличить дефект книги от такого сдвига по суммам года нельзя, поэтому IRPF этого года не сравнивается; 303 и 349 сверяются как обычно.";
-const notReconciled = (years: number[]) => ({ ok: false, check: { ok: true, problems: [], pending: [] }, differences: [], outside: [], accrual: { years, text: accrualText }, transition: [] });
+// Review 3 of K2a, 1 → K2b, stage 3: a year «по начислению» is reconciled again — the target and model 100 read the books,
+// the transition compares the books with the calculation by the invoices.
+const reconciled = { ok: true, check: { ok: true, problems: [], pending: [] }, differences: [], outside: [], accrual: null, transition: [] };
 
-test("проверка 3 K2a, 1: начисление — счета B 20.11.2026 на 100,00 и A 05.12.2026 на 1 000,00, исправление A 10.02.2027 на −100,00 (пример проверяющего, книга без дефекта): «Сверка при начислении пока не выполняется», не «Сходятся»", async t => {
+test("K2b, этап 3 (проверка 3 K2a, 1): начисление — счета B 20.11.2026 на 100,00 и A 05.12.2026 на 1 000,00, исправление A 10.02.2027 на −100,00 (IV не подан — исправление в IV 2026): доход 2026 — 1 000,00 из книг, «Сходятся»", async t => {
   const stand = await settlementStand(t, [], "2026-11-20T10:00:00Z");
   await accrual(stand);
   await stand.call("registry.update", spanish);
@@ -309,10 +308,12 @@ test("проверка 3 K2a, 1: начисление — счета B 20.11.202
   await stand.travel("2027-02-10");
   await rectify(stand, invoice.id, "2027-02-10", "-10000");
   await stand.call("books.post");
-  assert.deepEqual(await stand.call("books.reconcile"), notReconciled([2026, 2027]));
+  assert.deepEqual(await stand.call("books.reconcile"), reconciled);
+  const annual = await stand.call("irpf.annual", { year: 2026 });
+  assert.deepEqual([annual.source, annual.incomeMinor], ["books", "100000"]);
 });
 
-test("проверка 3 K2a, 1: начисление — счёт MacTower за 12.2026 на 980,24 импортирован после подачи 303 IV; на 05.04.2027 — «не выполняется», в IRPF расхождений не пишется", async t => {
+test("K2b, этап 3 (проверка 3 K2a, 1): начисление — счёт MacTower за 12.2026 на 980,24 импортирован после подачи 303 IV; на 05.04.2027 — доход своего дня (2026), «Сходятся»", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2026-12-12", amount: "1210.00" }], "2026-12-05T10:00:00Z");
   await accrual(stand);
   const invoice = await stand.issue("2026-12-05", [{ description: "Работы", minor: "100000", vat: "domestic" }]);
@@ -326,7 +327,7 @@ test("проверка 3 K2a, 1: начисление — счёт MacTower за
   await stand.call("registry.add", { kind: "contract", id: "arc", clientId: "client", reference: "C-arch", importedArchive: "arch" });
   await stand.travel("2027-04-05");
   const result = await stand.call("books.reconcile");
-  assert.deepEqual([result.ok, result.differences.filter((row: any) => row.area === "IRPF"), result.accrual], [false, [], { years: [2026, 2027], text: accrualText }]);
+  assert.deepEqual([result.ok, result.differences.filter((row: any) => row.explained === null), result.accrual, result.transition], [true, [], null, []]);
 });
 
 async function incomeView(t: TestContext, mode: "cash" | "accrual") {
@@ -345,9 +346,8 @@ test("проверка 3 K2a, 2: экран книги по кассе — «Д�
   assert.deepEqual(await incomeView(t, "cash"), [[[1, "0"], [2, "0"], [3, "0"], [4, "100000"], [null, "100000"]], null]);
 });
 
-test("проверка 3 K2a, 2: экран книги при начислении — «Доход IRPF» не выводится, вместо него пометка сверки", async t => {
-  assert.deepEqual(await incomeView(t, "accrual"), [[[1, null], [2, null], [3, null], [4, null], [null, null]],
-    "Доход IRPF при начислении не показан: итоги книги идут по периоду IVA, а доход при начислении относится к дате операции — сумма по периоду ввела бы в заблуждение. Почему IRPF не сверяется — в блоке сверки выше."]);
+test("K2b, этап 3 (проверка 3 K2a, 2): экран книги при начислении — «Доход IRPF» по году отнесения: IV 2026 — 1 000,00, пометки нет", async t => {
+  assert.deepEqual(await incomeView(t, "accrual"), [[[1, "0"], [2, "0"], [3, "0"], [4, "100000"], [null, "100000"]], null]);
 });
 
 test("проверка 2 K2a, 4: по кассе тот же поздний счёт MacTower — «Сходятся»", async t => {
