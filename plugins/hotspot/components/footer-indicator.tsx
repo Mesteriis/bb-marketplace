@@ -486,6 +486,18 @@ function HotspotPopover({ state, close }: { state: StatusState; close: () => voi
             <>
               <VerdictBlock status={status} size="sheet" onNavigate={close} />
               <MetricsRow status={status} size="sheet" />
+              {overview?.cleanupChat === true ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    close();
+                    navigate.toPluginPanel("hotspot", { subPath: "cleanup" });
+                  }}
+                >
+                  Review load in chat
+                </Button>
+              ) : null}
             </>
           )}
         </div>

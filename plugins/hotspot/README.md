@@ -141,6 +141,18 @@ popover, `components/metrics.tsx` the numbers row,
 shared verdict block and heat colours.
 `components/ui/` is vendored source you own.
 
+## Optional cleanup chat
+
+Turn on **Offer a cleanup chat in the Hotspot menu** in the plugin settings to
+show **Review load in chat** in the footer popover. It opens a draft. The agent
+starts when you send it. This adds no background polling.
+
+The chat can preview PEPEL's BB resource reading when PEPEL is on the BB
+server's PATH and reports the same BB instance. It cannot release runtimes,
+stop processes or remove files. Ask it to collapse this chat's side panel to
+review the action in BB. The button keeps the tabs and requires a host with
+the side panel controller. Dismissing the review leaves the panel open.
+
 ## Install
 
 ```

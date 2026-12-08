@@ -79,8 +79,10 @@ export const rpcContract = defineRpcContract({
       episodes: z.array(episodeViewSchema),
       running: z.record(z.string(), z.boolean()),
       allowKill: z.boolean(),
+      cleanupChat: z.boolean().optional(),
     }),
   },
+  cleanupChatEnabled: { input: z.null(), output: z.boolean() },
   /**
    * A visible window's heartbeat. Live readings run while any window has
    * called this within the lease, and stop when every lease lapses.

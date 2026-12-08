@@ -40,6 +40,8 @@ import {
   planKill,
   readKillRows,
 } from "./lib/kill";
+import { registerCleanupChat } from "./lib/cleanup-chat";
+import { readPepel } from "./lib/pepel";
 import { type MonitorRunner, findMonitor, openMonitor, systemMonitorRunner } from "./lib/monitor";
 import { displayCommand } from "./lib/proc-name";
 import { systemProcessSource } from "./lib/procs";
@@ -159,6 +161,7 @@ export interface HotspotDeps {
   };
   /** How the OS process monitor is found and opened. */
   monitor?: MonitorRunner;
+  readPepel?: typeof readPepel;
 }
 
 /** A process and its ancestors in `rows`: the chain that is running Hotspot. */
@@ -201,6 +204,11 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       type: "boolean",
       label: "Show a toast when an episode starts",
       default: true,
+    },
+    cleanupChat: {
+      type: "boolean",
+      label: "Offer a cleanup chat in the Hotspot menu",
+      default: false,
     },
     allowKill: {
       type: "boolean",
@@ -497,15 +505,22 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   const monitorRunner = deps.monitor ?? systemMonitorRunner;
   const monitor = findMonitor(monitorRunner).catch(() => null);
 
+  registerCleanupChat(bb, async () => (await settings.get()).cleanupChat, deps.readPepel ?? readPepel);
+
   bb.rpc.register(rpcContract, {
+    async cleanupChatEnabled() {
+      return (await settings.get()).cleanupChat;
+    },
     async overview() {
       const latest = latestSample();
       const threadIds = (latest?.threads ?? []).slice(0, TOP_THREADS).map((entry) => entry.threadId);
       const states = await Promise.all(threadIds.map(async (threadId) => [threadId, await isRunning(threadId)] as const));
+      const { allowKill, cleanupChat } = await settings.get();
       return {
         episodes: await viewEpisodes(store.episodes(0, Date.now(), 3), 3),
         running: Object.fromEntries(states),
-        allowKill: (await settings.get()).allowKill,
+        allowKill,
+        cleanupChat,
       };
     },
     killPlan: ({ threadId, process: key }) => makePlan(threadId, key === undefined ? undefined : { key }),

@@ -14,6 +14,8 @@ import type { ReactNode } from "react";
 import { definePluginApp, useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import type { Episode, Range, Timeline, rpcContract } from "./lib/contract";
+import { CleanupChat, CleanupPanelReview } from "@/components/cleanup-chat";
+import { CLEANUP_RENDERER } from "./lib/cleanup-view";
 import { FooterIndicator } from "@/components/footer-indicator";
 import { ErrorNote, SkeletonLine, VerdictBlock, thermalSwatch } from "@/components/heat";
 import { MetricsRow } from "@/components/metrics";
@@ -397,9 +399,10 @@ export default definePluginApp((app) => {
     title: "Hotspot",
     icon: "Flame",
     path: "hotspot",
-    component: HotspotPage,
+    component: ({ subPath }) => subPath === "cleanup" ? <CleanupChat /> : <HotspotPage subPath={subPath} />,
     experimental_sidebarAccessory: SidebarBadge,
   });
+  app.slots.pendingInteraction({ id: CLEANUP_RENDERER, component: CleanupPanelReview });
   app.slots.experimental_appOverlay({ id: "episode-toasts", component: HotspotToaster });
   app.slots.experimental_appOverlay({ id: "footer-indicator", component: FooterIndicator });
   app.slots.experimental_appOverlay({ id: "watch-lease", component: WatchLease });

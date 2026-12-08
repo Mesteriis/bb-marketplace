@@ -50,9 +50,9 @@ async function load({ status = "active", extra = [] } = {}) {
   return { bb, harness, signals, stopped };
 }
 
-test("agents get no kill or stop tool; only hotspot_history", async () => {
+test("agents get history and cleanup review without a kill or stop tool", async () => {
   const { harness } = await load();
-  assert.deepEqual(harness.registrations.agentTools.map((tool) => tool.name), ["hotspot_history"]);
+  assert.deepEqual(harness.registrations.agentTools.map((tool) => tool.name).sort(), ["hotspot_cleanup_review", "hotspot_history"]);
 });
 
 test("killPlan lists targets and the spared agent; killApply accepts only a minted plan id, once", async () => {
