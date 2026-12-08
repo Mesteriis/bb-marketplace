@@ -58,7 +58,7 @@ test("исторические копии с данными: каждая стр
       assert.equal(count, rows.length, `${name} ${table}`);
     }
     // Small slice 12: the restore follows the copy's statement key into the owner's account at once (was: at the first read).
-    assert.deepEqual(storage.prepare("SELECT id, origin FROM ledger_owner_accounts").all().map(row => ({ ...row })),
+    assert.deepEqual(storage.prepare("SELECT id, origin FROM ledger_owner_accounts").all().map(row => ({ ...row as object })),
       [{ id: "matrix-account", origin: "migrated" }], name);
     assert.equal(snapshot.tables.ledger_registry_records.length, 3, name);
     assert.equal(snapshot.tables.ledger_bank_operations.length, 2, name);

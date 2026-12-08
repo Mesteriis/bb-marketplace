@@ -103,9 +103,14 @@ export default function plugin(bb: BbPluginApi) {
   let registryAdded: ((record: RegistryRecord) => void) | undefined;
   // What follows the registry's writes and the statements' imports (bound once the accounts open below): never a read.
   let followRegistry: (() => void) | undefined;
+  // The payslips not parsed yet are parsed and kept by the registry's writes and at the start (bound once payroll opens).
+  let rememberPayslips: (() => Promise<void>) | undefined;
   const { registry, available: registryAvailable, registryDb } =
     registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"), { added: record => registryAdded?.(record),
-      changed: () => followRegistry?.() });
+      changed: async () => {
+        followRegistry?.();
+        await rememberPayslips?.();
+      } });
   const accounting = accountingContext(registryDb, registry, actor);
   // New statement operations pass the owner's labelling rules right after the import (bound once personal opens below).
   let labelNew: (() => void) | undefined;
@@ -301,6 +306,10 @@ export default function plugin(bb: BbPluginApi) {
   registerBank(owner.scoped("archive"), bank, requireArchive, settlements.post);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
   registerPayroll(owner.scoped("archive"), payroll, requireArchive);
+  rememberPayslips = () => payroll.rememberPayslips(actor).catch((error: unknown) =>
+    bb.log.warn(error instanceof Error ? error.message : `Листки не разобраны: ${String(error)}`));
+  // In the background: the start does not wait for the payslips of earlier versions.
+  void rememberPayslips();
   // The owner's accounts: every settlement or statement key of earlier versions becomes an account on start.
   const accounts = openAccountStore(db);
   followRegistry = () => {
@@ -394,7 +403,8 @@ export default function plugin(bb: BbPluginApi) {
     annualPayment: year => irpf.settings(year).annualPayment ?? null }, requireArchive);
   registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
-    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow }, requireArchive);
+    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow,
+    payslips: () => payroll.payslipPayable(actor) }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => { followRegistry?.(); labelNew?.(); }, resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token),

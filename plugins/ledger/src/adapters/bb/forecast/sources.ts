@@ -1,9 +1,8 @@
 // What the forecast reads beyond the budget: invoices to clients not paid in full, by the settlements register (Spain:
-// EUR), and the parsed payslips (Russia). Read only; a missing table is no data.
-import type { ExpectedReceipt, PayslipFigure } from "../../../core/forecast/build.ts";
+// EUR). The payslips come through their own parse (payroll/payslips.ts). Read only; a missing table is no data.
+import type { ExpectedReceipt } from "../../../core/forecast/build.ts";
 import { addDays } from "../../../core/subscriptions/dates.ts";
 import type { ImportDatabase } from "../import.ts";
-import { payslipParser } from "../payroll/payslips.ts";
 import { labelledOpenInvoices } from "../settlements/receivables.ts";
 import { storedMoves } from "../settlements/register.ts";
 import { advanceOf } from "../../../core/settlements/balance.ts";
@@ -75,22 +74,4 @@ export function lastBankRate(db: ImportDatabase, currency: string): KnownRate | 
 export function foreignExpectedInvoices(db: ImportDatabase, today: string): ExpectedReceipt[] {
   const currencies = [...new Set(labelledOpenInvoices(db).map(row => row.currency).filter(currency => currency !== "EUR"))].sort();
   return currencies.flatMap(currency => estimateInEuro(expectedInvoices(db, today, currency), currency, lastBankRate(db, currency)));
-}
-
-/** The parsed payslips: «к выплате» by month (the larger of two files of one month). */
-export function payslipFigures(db: ImportDatabase): PayslipFigure[] {
-  if (!tableExists(db, "ledger_payroll_payslips")) return [];
-  const byMonth = new Map<string, bigint>();
-  for (const row of db.prepare("SELECT result FROM ledger_payroll_payslips WHERE parser=?").all(payslipParser)) {
-    try {
-      const value = JSON.parse(String(row.result)) as { month?: unknown; payableMinor?: unknown } | null;
-      if (!value || typeof value.month !== "string" || !/^\d{4}-\d{2}$/u.test(value.month) || typeof value.payableMinor !== "string"
-        || !/^\d+$/u.test(value.payableMinor)) continue;
-      const minor = BigInt(value.payableMinor);
-      if (minor > (byMonth.get(value.month) ?? -1n)) byMonth.set(value.month, minor);
-    } catch {
-      continue;
-    }
-  }
-  return [...byMonth].sort(([a], [b]) => a.localeCompare(b)).map(([month, minor]) => ({ month, payableMinor: minor.toString() }));
 }

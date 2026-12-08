@@ -99,6 +99,10 @@ export function createPayroll(deps: {
 
   return {
     view,
+    /** Parses and keeps the payslips not kept yet: the upload's and the start's step. */
+    rememberPayslips: (actor: Actor) => payslips.remember(actor),
+    /** «К выплате» by month over every payslip, parsed as a read parses (no write). */
+    payslipPayable: (actor: Actor) => payslips.payable(actor),
     /** The statement key of the contract's current employment settlement. */
     account: (selection: Selection) => settlement(selection).accountId,
     async previewImport(input: Statement) {
