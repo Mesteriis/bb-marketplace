@@ -22,6 +22,7 @@ import { periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { irpfOutsideVatReason } from "../../../core/irpf/scope.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
+import { followJournal } from "../periods/journal.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
@@ -87,6 +88,12 @@ const lastDay = (month: string) => {
 };
 
 export function createSpainTax(deps: SpainTaxDeps) {
+  /** A writer's transaction that also enters its freezes in the period journal (K3b): the same transaction, the actor, now. */
+  const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(deps.db, () => {
+    const result = run();
+    followJournal(deps.db, { actor, at: new Date().toISOString(), reason });
+    return result;
+  });
   const { db, store } = deps;
 
   function registry(kind: string) {
@@ -698,7 +705,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const extra: Filing = { model: input.model, year: input.year, quarter: input.quarter, documents: new Set(documents), record, derived: false,
         provisional: false, view: null as never };
       const view = liveQuarterFrom(context(await input_(), [extra]), input.year, input.quarter);
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         const value = { ...record, value: input.model === "303" ? view : view.form349 };
         // The one allowed change: the provisional list written from the archive is replaced by the owner's record.
         const replaced = provisional ? filedPeriods.confirm(value) : null;
@@ -738,7 +745,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       if (input.filedOn <= end) throw new SpainTaxError("invalid", "Дата подачи — после конца квартала.");
       if (input.filedOn > deps.today()) throw new SpainTaxError("invalid", "Дата подачи позже сегодняшней.");
       if (input.model === "349" && input.resultMinor !== null) throw new SpainTaxError("invalid", "У complementaria 349 результата к уплате нет.");
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         const row = filedPeriods.addAmendment({ model: input.model, year: input.year, quarter: input.quarter, at: new Date().toISOString(), filedOn: input.filedOn,
           resultMinor: input.resultMinor, quotaMinor: plan.quotaMinor, documents: plan.documents.map(item => item.key), token: plan.token });
         store.record(actor.id, "recordAmendment", { model: row.model, year: row.year, quarter: row.quarter, n: row.n, filedOn: row.filedOn,
@@ -769,7 +776,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
      * quarter's documents at this moment become its provisional list, the archive document's day its day. Written once;
      * the owner's record of the filing replaces it.
      */
-    async provisionalFilings() {
+    /** `migration` — at the start: the lists enter the period journal as the move (K3b). */
+    async provisionalFilings(reason: "migration" | null = null) {
       const waiting = archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
         .sort((a, b) => a.year - b.year || a.quarter! - b.quarter!);
       let written = 0;
@@ -784,11 +792,11 @@ export function createSpainTax(deps: SpainTaxDeps) {
           filedOn: day !== null && day > end ? day : null, documents, provisional: true as const };
         const extra: Filing = { ...period, documents: new Set(documents), record, derived: false, provisional: true, view: null as never };
         const view = liveQuarterFrom(context(await input_(), [extra]), period.year, period.quarter);
-        registryTransaction(db, () => {
+        journalled("ledger", () => {
           if (!filedPeriods.add({ ...record, value: period.model === "303" ? view : view.form349 })) return;
           store.record("ledger", "provisionalFiling", { ...period, filedOn: record.filedOn, documents: documents.length, declarationId: row.id });
           written++;
-        });
+        }, reason);
       }
       return written;
     },

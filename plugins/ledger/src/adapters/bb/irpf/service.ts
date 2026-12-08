@@ -25,6 +25,7 @@ import { invoiceId } from "../../../core/spain-tax/invoices.ts";
 import { archiveDeclarations, cashflowInput, taxRegime, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { CompensationMark } from "../../../core/expenses/compensation.ts";
 import type { ImportDatabase } from "../import.ts";
+import { followJournal } from "../periods/journal.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
@@ -84,6 +85,13 @@ export function createIrpf(deps: IrpfDeps) {
 
   /** The assets as reads count them: those of closed periods by their frozen decision (in memory — reads write nothing). */
   const assetsForReading = () => freezeClosed(store.assets.all(), rules(), closed(), deps.today());
+
+  /** A writer's transaction that also enters its freezes in the period journal (K3b): the same transaction, the actor, now. */
+  const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(db, () => {
+    const result = run();
+    followJournal(db, { actor, at: new Date().toISOString(), reason });
+    return result;
+  });
 
   /** Writes the frozen decision into the assets of the closed periods; inside the caller's transaction. */
   function freezeNow(actor: string): string[] {
@@ -462,7 +470,7 @@ export function createIrpf(deps: IrpfDeps) {
       const stored = store.assets.all().find(row => row.id === built.id);
       // The expense an asset comes from leaves the deductions of its own day: that day must be open too.
       const expenseDays = await expenseDates([built.source, stored?.source]);
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         freezeNow(actor.id);
         const previous = store.assets.all().find(row => row.id === built.id);
         refuseClosed(built.inServiceOn);
@@ -478,7 +486,7 @@ export function createIrpf(deps: IrpfDeps) {
     async removeAsset(actor: Actor, id: string) {
       // Removed, the asset gives its expense back to the expense's own day.
       const expenseDays = await expenseDates([store.assets.all().find(row => row.id === id)?.source]);
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         freezeNow(actor.id);
         const previous = store.assets.all().find(row => row.id === id);
         if (previous) refuseClosed(previous.inServiceOn);
@@ -535,7 +543,7 @@ export function createIrpf(deps: IrpfDeps) {
     async reopenYear(actor: Actor, year: number, confirmation: string) {
       const preview = await this.previewReopen(actor, year);
       if (preview.token !== confirmation) throw new IrpfError("conflict", "Предпросмотр открытия года устарел: посмотрите его снова.");
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         refuseReopen(year);
         const { stored: _, ...own } = settingsFor(store.years.all(), year);
         store.years.save({ ...own, closed: false });
@@ -576,7 +584,7 @@ export function createIrpf(deps: IrpfDeps) {
      * transaction (the radar links the version to its finding there). */
     saveRule(actor: Actor, value: LowValueRuleInput, within?: (result: { rule: LowValueRule; changed: boolean }) => void) {
       const input = ownerRule(value);
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         freezeNow(actor.id);
         const check = checkRule(input, closed(), floor());
         if (!check.ok) throw new IrpfError("invalid", check.reason!);
@@ -618,7 +626,7 @@ export function createIrpf(deps: IrpfDeps) {
     },
     /** Ends owner versions on `until` (the only change a stored version takes); `within` runs in the same transaction. */
     endRules(actor: Actor, ids: readonly string[], until: string, within?: () => void) {
-      return registryTransaction(db, () => {
+      return journalled(actor.id, () => {
         freezeNow(actor.id);
         const owned = store.rules.all();
         const through = closed();
@@ -662,8 +670,8 @@ export function createIrpf(deps: IrpfDeps) {
       const at = new Date().toISOString();
       const views = new Map<number, DeductionsView>();
       for (const year of new Set(filed.map(row => row.year))) views.set(year, (await liveDeductionsOf(year)).view);
-      return registryTransaction(db, () => filed.filter(row => filedPeriods.add({ model: "130", year: row.year, quarter: row.quarter!, at, reason,
-        value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter) })).length);
+      return journalled("ledger", () => filed.filter(row => filedPeriods.add({ model: "130", year: row.year, quarter: row.quarter!, at, reason,
+        value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter) })).length, reason === "migration" ? "migration" : null);
     },
     /** Migration: every closed year without a record gets its inputs fixed (no estimate: it is counted from them). */
     fixClosedInputs() {
@@ -716,7 +724,7 @@ export function createIrpf(deps: IrpfDeps) {
       // The filing has its own call: settings saved without it keep the stored one.
       const stored = store.years.all().find(row => row.year === value.year);
       const settings = irpfYearSettings.parse(value.filing === undefined && stored?.filing ? { ...value, filing: stored.filing } : value);
-      const result = registryTransaction(db, () => {
+      const result = journalled(actor.id, () => {
         // A closed year takes no change of its decisions (the same ones again are no change); «открыть год заново» opens it.
         if (locked(settings.year)) {
           const { stored: _, ...own } = settingsFor(store.years.all(), settings.year);

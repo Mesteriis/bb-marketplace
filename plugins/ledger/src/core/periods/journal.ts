@@ -1,0 +1,87 @@
+// K3b: the period journal — the one point of freezing (spec docs/specs/2026-12-08-period-close-design.md §3). Each freeze
+// Ledger keeps (the month's calculation version F1, a closed year F5, a filing F6–F8, a declaration in the AEAT archive F10,
+// an asset's frozen write-off F11) has a key; the journal holds one entry when the freeze appears and one when it goes,
+// with who, when, why and a reference to the snapshot that holds the figures — the content is never copied. Append only.
+// A follow compares the freezes with the journal and appends what is missing: at the start and a restore with the reason
+// `migration` and the day of the freeze's own record (the move of K3b), at the owner's action with the owner and the
+// moment. The guard names any disagreement by its period.
+import { z } from "zod";
+import { dayText, romanQuarter } from "../spain-tax/text.ts";
+
+export const journalLevel = z.enum(["month", "quarter", "year"]);
+/** closed — a month's calculation or an asset's write-off fixed, a quarter closed without filing; filed — a filing or a
+ *  declaration in the archive; closed_year — the IRPF year; reopened — the freeze taken off; superseded — replaced by a
+ *  later record of the same period (a provisional list by the owner's filing). */
+export const journalAction = z.enum(["closed", "filed", "closed_year", "reopened", "superseded"]);
+export const journalEntry = z.strictObject({
+  id: z.string().min(1).max(100), key: z.string().min(1).max(300), level: journalLevel,
+  /** `2026`, `2026-Q3`, `2026-11`. */
+  period: z.string().regex(/^\d{4}(-Q[1-4]|-(0[1-9]|1[0-2]))?$/u),
+  action: journalAction, actor: z.string().min(1).max(200), at: z.iso.datetime(),
+  /** `migration` — written by the move from the freezes kept before K3b; otherwise the owner's reason or `null`. */
+  reason: z.string().max(500).nullable(),
+  /** The snapshot holding the figures: its table and key. */
+  ref: z.strictObject({ store: z.string().min(1).max(100), id: z.string().min(1).max(300) }),
+  label: z.string().max(300),
+});
+export type JournalEntry = z.output<typeof journalEntry>;
+
+/** A freeze Ledger keeps today, as the journal names it; `on` — the day of its own record. */
+export type FreezeKey = Pick<JournalEntry, "key" | "level" | "period" | "ref" | "label"> & { action: "closed" | "filed" | "closed_year"; on: string };
+
+const releasing = new Set<JournalEntry["action"]>(["reopened", "superseded"]);
+
+/** The keys whose last entry freezes. */
+export function activeKeys(journal: readonly JournalEntry[]) {
+  const last = new Map<string, JournalEntry>();
+  for (const entry of journal) last.set(entry.key, entry);
+  return new Set([...last.values()].filter(entry => !releasing.has(entry.action)).map(entry => entry.key));
+}
+
+/**
+ * What to append so the journal matches the freezes: a freeze not active in the journal — its entry; an active key whose
+ * freeze is gone — «reopened» (a year) or «superseded». Under `migration` an entry takes the day of its freeze's record.
+ */
+export function journalFollow(current: readonly FreezeKey[], journal: readonly JournalEntry[],
+  context: { actor: string; at: string; reason: string | null; newId(): string }): JournalEntry[] {
+  const active = activeKeys(journal);
+  const last = new Map<string, JournalEntry>();
+  for (const entry of journal) last.set(entry.key, entry);
+  const keys = new Set(current.map(item => item.key));
+  const result: JournalEntry[] = [];
+  for (const item of current) {
+    if (active.has(item.key)) continue;
+    const { on, ...rest } = item;
+    result.push({ id: context.newId(), ...rest, actor: context.actor,
+      at: context.reason === "migration" ? `${on}T00:00:00.000Z` : context.at, reason: context.reason });
+  }
+  for (const key of active) {
+    if (keys.has(key)) continue;
+    const was = last.get(key)!;
+    result.push({ id: context.newId(), key, level: was.level, period: was.period, action: was.action === "closed_year" ? "reopened" : "superseded",
+      actor: context.actor, at: context.at, reason: context.reason, ref: was.ref, label: was.label });
+  }
+  return result;
+}
+
+/** A period's name as the screen says it. */
+export function periodName(period: string) {
+  const quarter = /^(\d{4})-Q([1-4])$/u.exec(period);
+  return quarter ? `${romanQuarter[Number(quarter[2]) - 1]} квартал ${quarter[1]}` : period;
+}
+
+/** The journal against the freezes: each disagreement named by its period (a writer that did not follow). */
+export function journalChecks(current: readonly FreezeKey[], journal: readonly JournalEntry[]) {
+  const active = activeKeys(journal);
+  const last = new Map<string, JournalEntry>();
+  for (const entry of journal) last.set(entry.key, entry);
+  const keys = new Set(current.map(item => item.key));
+  return [
+    ...current.filter(item => !active.has(item.key)).map(item => ({ period: periodName(item.period),
+      text: `Заморозка «${item.label}» (${dayText(item.on)}) не записана в журнал периода.` })),
+    ...[...active].filter(key => !keys.has(key)).map(key => {
+      const was = last.get(key)!;
+      return { period: periodName(was.period), text: `В журнале периода «${was.label}» (${dayText(was.at.slice(0, 10))}) действует, а заморозки в Ledger больше нет.` };
+    }),
+  ];
+}

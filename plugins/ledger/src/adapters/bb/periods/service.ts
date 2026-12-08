@@ -3,6 +3,8 @@
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
 import { periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
+import { journalChecks } from "../../../core/periods/journal.ts";
+import { currentFreezes, openPeriodJournal } from "./journal.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import { euro, romanQuarter } from "../../../core/spain-tax/text.ts";
 import { monthStates } from "../billing/month-state.ts";
@@ -86,7 +88,10 @@ export function createPeriods(deps: PeriodsDeps) {
       return periodStates(await sources());
     },
     async check() {
-      return periodChecks(await sources());
+      // K3b: until the calculations read the journal (K3d), it and today's freezes must agree; a disagreement is a finding.
+      const found = periodChecks(await sources());
+      const journal = journalChecks(currentFreezes(db), openPeriodJournal(db).all());
+      return { ok: found.ok && journal.length === 0, findings: [...found.findings, ...journal] };
     },
   };
 }
