@@ -1250,3 +1250,16 @@ Read Aloud local ports the audio chunk validation, download and recovery code an
   plugin build.
 - License: ISC, Copyright (c) 2026 Lucide Icons and Contributors (full text in
   `plugins/composer/stand/icons/LICENSE-lucide`).
+
+## Answer speed in Makosh Composer
+
+- Source: the answer-speed meter of Plan Progress, as adapted in Makosh Sidebar
+  (see "Plan Progress in Makosh Sidebar" above; upstream
+  <https://github.com/mrsu-smirnov/bb-plugin-plan-progress>).
+- Adapted paths: `plugins/composer/src/core/speed.ts` and its test
+  `plugins/composer/tests/speed.test.mjs`, copied from
+  `plugins/sidebar/src/core/planning/speed.ts` (commit `135844da`); the reader in
+  `plugins/composer/src/adapters/bb/speed.tsx` follows the same event-log logic.
+  No imports or runtime calls to other plugins.
+- License: MIT, Copyright (c) 2026 Yuri Smirnov. Full notice:
+  `plugins/composer/licenses/plan-progress-MIT.txt`.
