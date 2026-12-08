@@ -1,7 +1,7 @@
 {
   "name": "bb-plugin-makosh-treadchat",
   "version": "0.6.0",
-  "description": "BB plugin: agents answer with charts, diagrams, maps, plans and forms rendered inline in the chat.",
+  "description": "BB plugin: agents answer with charts, diagrams, maps and plans rendered inline in the chat, and ask you in one place above the composer.",
   "keywords": [
     "bb-plugin",
     "generative-ui",

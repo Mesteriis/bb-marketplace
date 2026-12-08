@@ -1,4 +1,4 @@
 $tags = ["bug", "upload"]
-Card("Labels for this issue", [Form([
+Card("Labels for this issue", [
   ListEditor($tags, label: "Labels", placeholder: "Add a label")
-])])
+])

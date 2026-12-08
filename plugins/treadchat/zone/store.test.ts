@@ -16,6 +16,10 @@ function view(title: string, ids: string[]): View {
   return parseView({ title, sections: [{ items: ids.map((id) => ({ id, title: `Item ${id}` })) }] });
 }
 
+function questionView(id: string, title: string, options: string[], extra: Record<string, unknown> = {}): View {
+  return parseView({ title: "V", sections: [{ items: [{ id, title, ...extra, question: { fields: [{ id: "f", label: "Choice", type: "single", options }] } }] }] });
+}
+
 function ids(prefix: string, count: number): string[] {
   return Array.from({ length: count }, (_, index) => `${prefix}${index + 1}`);
 }
@@ -111,12 +115,59 @@ describe("zone store views", () => {
     expect(s.get(a.id)!.items["a1"]!.state).toBe("done");
   });
 
-  it("a republished item that is still in the view keeps its state", () => {
+  it("a republished item that is still in the view with the same content keeps its state", () => {
     const s = store();
     const a = s.publish("t1", "a", view("A", ["a1", "a2"]), null, NOW);
     s.setItem(a.id, "a1", { state: "done", result: null }, NOW);
     const again = s.publish("t1", "a", view("A", ["a1", "a2", "a3"]), null, LATER);
     expect(again.items["a1"]!.state).toBe("done");
+    // The very same view again changes nothing, whatever the state.
+    s.setItem(a.id, "a2", { state: "dismissed", result: null }, NOW);
+    const same = s.publish("t1", "a", view("A", ["a1", "a2", "a3"]), null, LATER);
+    expect(same.items["a1"]!.state).toBe("done");
+    expect(same.items["a2"]!.state).toBe("dismissed");
+    expect(same.resetStaged).toEqual([]);
+  });
+
+  it("a different question under a kept id opens again, answered_at cleared", () => {
+    const s = store();
+    const first = s.publish("t1", "a", questionView("q1", "Ship it?", ["Yes", "No"]), null, NOW);
+    s.setItem(first.id, "q1", { state: "done", result }, NOW);
+    expect(s.get(first.id)!.items["q1"]!.state).toBe("done");
+    const again = s.publish("t1", "a", questionView("q1", "Which branch?", ["main", "dev"]), null, LATER);
+    expect(again.id).toBe(first.id);
+    expect(again.items["q1"]?.state ?? "open").toBe("open");
+    expect(openItems([again])).toHaveLength(1);
+    expect(again.resetStaged).toEqual([]);
+  });
+
+  it("a changed title, options or actions each reopen the item; a cosmetic change does not", () => {
+    const s = store();
+    const base = questionView("q1", "Ship it?", ["Yes", "No"]);
+    const first = s.publish("t1", "a", base, null, NOW);
+    const keepsDone = () => s.setItem(first.id, "q1", { state: "done", result: null }, NOW);
+    const stateAfter = (next: View) => s.publish("t1", "a", next, null, LATER).items["q1"]?.state ?? "open";
+    keepsDone();
+    expect(stateAfter(questionView("q1", "Ship it?", ["Yes", "No"], { summary: "now with a summary", badges: [{ label: "new" }] }))).toBe("done");
+    expect(stateAfter(questionView("q1", "Ship it?", ["Yes", "Maybe"]))).toBe("open");
+    keepsDone();
+    expect(stateAfter(questionView("q1", "Ship it now?", ["Yes", "Maybe"]))).toBe("open");
+    keepsDone();
+    expect(stateAfter(questionView("q1", "Ship it now?", ["Yes", "Maybe"], { actions: [{ type: "message", label: "Go", text: "go" }] }))).toBe("open");
+  });
+
+  it("a staged item whose content changed is reset and reported", () => {
+    const s = store();
+    const first = s.publish("t1", "a", questionView("q1", "Ship it?", ["Yes", "No"]), null, NOW);
+    s.stage("t1", first.id, "q1", result, NOW);
+    const again = s.publish("t1", "a", questionView("q1", "Ship it?", ["Yes", "No", "Later"]), null, LATER);
+    expect(again.resetStaged).toEqual(["q1"]);
+    expect(again.items["q1"]?.state ?? "open").toBe("open");
+    // Unchanged content stays staged and is not reported.
+    s.stage("t1", first.id, "q1", result, NOW);
+    const same = s.publish("t1", "a", questionView("q1", "Ship it?", ["Yes", "No", "Later"]), null, LATER);
+    expect(same.resetStaged).toEqual([]);
+    expect(same.items["q1"]!.state).toBe("staged");
   });
 });
 

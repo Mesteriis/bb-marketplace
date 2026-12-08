@@ -6,7 +6,7 @@ import type { BbPluginApi, PluginAgentToolContext, PluginAgentToolResult } from 
 import { z } from "zod";
 import { describeIssues, viewSchema, type Item } from "./schema.js";
 import { KEY, type Zone } from "./service.js";
-import { openItems } from "./store.js";
+import { openItems, type ItemState } from "./store.js";
 
 /** A blocking question times out after a week, the longest BB allows. */
 export const WAIT_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,6 +34,19 @@ type Input = z.output<typeof askOwnerParameters>;
 
 function reply(data: unknown, isError: boolean): PluginAgentToolResult {
   return { content: [{ type: "text", text: JSON.stringify(data) }], isError };
+}
+
+/**
+ * The reply for a form that was submitted after the item had already left
+ * open/staged without releasing the form (a race). `done` and `dismissed` were
+ * decided in the zone, and the agent learns that. Anything else (the item or
+ * view is gone, or was withdrawn) cannot take the owner's submission back: they
+ * did answer, so the agent gets the values.
+ */
+export function submittedAfterChange(previous: ItemState | null, values: unknown): { answered: boolean; reason?: string; values?: unknown } {
+  if (previous === "done") return { answered: false, reason: "answered-in-zone" };
+  if (previous === "dismissed") return { answered: false, reason: "dismissed" };
+  return { answered: true, values };
 }
 
 const failure = (...issues: string[]) => reply({ ok: false, issues }, true);
@@ -103,8 +116,12 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
         { signal: AbortSignal.any([controller.signal, ctx.signal]) },
       );
     } catch (error) {
-      // Nothing stays behind: the view this call stored is taken back.
       zone.waits.end(ctx.threadId, viewId, item.id, controller);
+      // A call that was released or aborted is not a refusal to show the form, and the view under its key may
+      // be a newer publish's now: leave it alone.
+      if (controller.signal.aborted) return reply({ answered: false, reason: String(controller.signal.reason) }, false);
+      if (ctx.signal.aborted) return reply({ answered: false, reason: "request-aborted" }, false);
+      // Nothing stays behind: the view this call stored is taken back.
       const stored = zone.store().get(viewId);
       zone.store().withdrawView(ctx.threadId, key);
       if (stored !== null) zone.changed(stored);
@@ -119,9 +136,7 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
         zone.changed(answered.stored);
         return reply({ answered: true, values: outcome.value }, false);
       }
-      // The item moved on while the form was open; say how.
-      const was = answered.previous;
-      return reply({ answered: false, reason: was === "dismissed" ? "dismissed" : was === "done" ? "answered-in-zone" : "withdrawn" }, false);
+      return reply(submittedAfterChange(answered.previous, outcome.value), false);
     }
     if (outcome.reason === "user") {
       const dismissed = zone.store().dismissItem(ctx.threadId, viewId, item.id, zone.now());

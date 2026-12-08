@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { zoneAnswerLines, zoneBlockId } from "../core/zone-answers";
 import { sheetFor, useAnswerComposers, useBlockAnswers } from "../ui/answerSheet";
 import type { rpcContract } from "./contract";
+import { SELECTION_FINGERPRINT, selectionFor } from "./fingerprint";
 import { emptyValues, missingRequired, type FieldValue, type FieldValues } from "./question-logic";
 import { QuestionFields } from "./question-fields";
 import type { Item } from "./schema";
@@ -22,7 +23,9 @@ function readValues(selection: unknown): FieldValues | null {
   if (typeof selection !== "string") return null;
   try {
     const parsed: unknown = JSON.parse(selection);
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as FieldValues) : null;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const { [SELECTION_FINGERPRINT]: _fingerprint, ...values } = parsed as Record<string, unknown>;
+    return values as FieldValues;
   } catch {
     return null;
   }
@@ -75,7 +78,7 @@ export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: Ans
     setNoComposer(false);
     const text = zoneAnswerLines(item.title, fields, next);
     if (text !== "" && missingRequired(fields, next).length === 0) {
-      sheet.stage({ block, question: item.id, message: `zone:${stored.id}`, reply: null, fence: 0, position: Math.max(position, 0), text, selection: JSON.stringify(next) });
+      sheet.stage({ block, question: item.id, message: `zone:${stored.id}`, reply: null, fence: 0, position: Math.max(position, 0), text, selection: selectionFor(next, item) });
       rpc.call("zone_stage", { viewId: stored.id, itemId: item.id, draft: text }).then((updated) => onUpdated?.(updated), fail);
     } else if (entry !== undefined || state === "staged") {
       // The server may hold a staged answer the sheet no longer has (after a reload).

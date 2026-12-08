@@ -122,6 +122,11 @@ export async function examplesReport(
       sections.push(`${component}: not a component.`);
       continue;
     }
+    if ((COMPONENTS[component] as { hidden?: true }).hidden === true) {
+      ok = false;
+      sections.push(`${component}: not offered; use ask_owner for questions.`);
+      continue;
+    }
     const examples = examplesOf(names, component).slice(0, 3);
     const described = await Promise.all(examples.map(describe));
     const source = SOURCES[component];

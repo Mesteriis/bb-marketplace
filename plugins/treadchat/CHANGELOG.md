@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.6.0] - 2026-12-07
 
+### Fixed
+- Republishing a zone view under the same key keeps an item's state only while its title, question and buttons are unchanged; a changed item opens again and an answer staged for the old one leaves the draft ("The agent changed this question"). A blocking question can no longer be lost to an old answered item with the same id.
+- Dismissing a blocking question in the zone tells the agent `dismissed`, not `answered-in-zone`; a call the agent aborts no longer withdraws a view a newer publish stored.
+- `ui_examples` no longer returns examples for components hidden from agents, and its examples use none of them.
+
 ### Added
 - **Waiting for you.** A zone above the composer, and a tab in the thread's side panel, holds everything that waits for your answer: questions, plan approvals, rows with buttons and design picks. Items stay until you answer or dismiss them. Answers to questions are staged into the composer draft and sent with your message; a row's action button sends at once.
 - **`ask_owner` tool** for agents: `publish`, `withdraw` and `state`. `wait: true` on a single question blocks the agent on it: the question takes the place of the composer, BB shows the thread as waiting for you, and the answer arrives as a later message (`{ answered, values }` or `{ answered: false, reason }`); it times out after 7 days and then stays in the zone as an ordinary question.

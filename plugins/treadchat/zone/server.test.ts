@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import plugin from "../server";
+import { submittedAfterChange } from "./tool";
 import { pinSqliteStatements } from "./sqlite-gc-guard";
 
 // The SDK fake's database leaves unreferenced Statements that crash the worker when collected; see the guard.
@@ -313,8 +314,60 @@ describe("blocking questions release cleanly", () => {
     await waitFor(host, 1);
     const [stored] = (await rpc("zone_list", { threadId: thread })).views;
     await rpc("zone_dismiss", { viewId: stored.id, itemId: "do", dismissed: true });
-    expect((await pending).data).toEqual({ answered: false, reason: "answered-in-zone" });
+    // Not "answered-in-zone": the owner closed the question, nobody answered it.
+    expect((await pending).data).toEqual({ answered: false, reason: "dismissed" });
     expect(pendingCount(host)).toBe(0);
+  });
+
+  it("a different question under an answered id waits and is answered, not reported as answered in the zone", async () => {
+    const { host, ask, rpc } = await start();
+    await ask({ op: "publish", key: "wait-do", view: view([question({ title: "Old question" })]) });
+    const [old] = (await rpc("zone_list", { threadId: thread })).views;
+    await rpc("zone_answered", { items: [{ viewId: old.id, itemId: "do" }] });
+    expect((await rpc("zone_list", { threadId: thread })).views[0].items.do.state).toBe("done");
+    // A permission gate with the same id as the answered one, asking something else.
+    const pending = ask({ op: "publish", view: view([question({ title: "Really delete the branch?" })]), wait: true });
+    await waitFor(host, 1);
+    expect((await rpc("zone_list", { threadId: thread })).views[0].items.do?.state ?? "open").toBe("open");
+    host.harness.behavior.submitInteraction(host.harness.inspection.pendingInteractions[0]!.id, { do: ["Push"] });
+    expect((await pending).data).toEqual({ answered: true, values: { do: ["Push"] } });
+    expect((await rpc("zone_list", { threadId: thread })).views[0].items.do.state).toBe("done");
+  });
+
+  it("a requestInput that rejects when its call is replaced does not take the new view back", async () => {
+    const { host, ask } = await start();
+    vi.spyOn(host.bb.ui, "requestInput").mockImplementation(
+      (_request, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }) as never,
+    );
+    const first = ask({ op: "publish", view: view([question()]), wait: true });
+    await vi.waitFor(async () => expect((await ask({ op: "state" })).data.views).toHaveLength(1));
+    const republished = await ask({ op: "publish", key: "wait-do", view: view([question({ title: "Changed" })]) });
+    expect(republished.data.ok).toBe(true);
+    expect((await first).data).toEqual({ answered: false, reason: "replaced" });
+    const { data } = await ask({ op: "state" });
+    expect(data.views).toHaveLength(1);
+    expect(data.views[0].items[0]).toMatchObject({ id: "do", title: "Changed" });
+  });
+
+  it("a requestInput that rejects because the agent's call was aborted reports it and keeps the view", async () => {
+    const { host } = await start();
+    const abort = new AbortController();
+    vi.spyOn(host.bb.ui, "requestInput").mockImplementation(
+      (_request, options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }) as never,
+    );
+    const call = host.harness.behavior.callAgentTool("ask_owner", { op: "publish", view: view([question()]), wait: true }, { threadId: thread, signal: abort.signal } as never);
+    await vi.waitFor(async () => expect(((await host.harness.behavior.callAgentTool("ask_owner", { op: "state" }, { threadId: thread })) as any).content[0].text).toContain("wait-do"));
+    abort.abort();
+    const result = (await call) as any;
+    expect(JSON.parse(result.content[0].text)).toEqual({ answered: false, reason: "request-aborted" });
+    const state = (await host.harness.behavior.callAgentTool("ask_owner", { op: "state" }, { threadId: thread })) as any;
+    expect(JSON.parse(state.content[0].text).views).toHaveLength(1);
   });
 
   it("a requestInput that throws leaves nothing stored", async () => {
@@ -405,5 +458,15 @@ describe("review RPC", () => {
     await rpc("zone_turn_send", { threadId: thread, kind: "own", text: "Сделай A, потом B" });
     expect(sdkCalls.send).toHaveBeenCalledTimes(1);
     expect(sdkCalls.send).toHaveBeenCalledWith({ threadId: thread, mode: "auto", input: [{ type: "text", text: "Сделай A, потом B", mentions: [] }] });
+  });
+});
+
+describe("a form submitted after the item moved on", () => {
+  it("keeps the zone's decision and otherwise hands the owner's values over", () => {
+    const values = { do: ["Push"] };
+    expect(submittedAfterChange("done", values)).toEqual({ answered: false, reason: "answered-in-zone" });
+    expect(submittedAfterChange("dismissed", values)).toEqual({ answered: false, reason: "dismissed" });
+    expect(submittedAfterChange("withdrawn", values)).toEqual({ answered: true, values });
+    expect(submittedAfterChange(null, values)).toEqual({ answered: true, values });
   });
 });

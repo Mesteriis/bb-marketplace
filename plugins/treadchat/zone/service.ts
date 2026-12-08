@@ -49,7 +49,7 @@ export const ZONE_SETTINGS = {
 } as const;
 
 /** Why a waiting question's form was released by the plugin rather than by the owner. */
-export type ReleaseReason = "withdrawn" | "replaced" | "answered-in-zone";
+export type ReleaseReason = "withdrawn" | "replaced" | "answered-in-zone" | "dismissed";
 
 /** The forms of blocking questions, so a change to the zone releases the form it makes stale. */
 export interface Waits {
@@ -295,7 +295,7 @@ export function createZone(bb: BbPluginApi): Zone {
   function dismiss(viewId: number, itemId: string, dismissed: boolean): StoredView {
     const stored = requireView(viewId);
     findItem(stored, itemId);
-    if (dismissed) waits.release(stored.threadId, viewId, itemId, "answered-in-zone");
+    if (dismissed) waits.release(stored.threadId, viewId, itemId, "dismissed");
     const previous = stored.items[itemId]?.result ?? null;
     const updated = store().setItem(viewId, itemId, { state: dismissed ? "dismissed" : "open", result: previous }, now())!;
     changed(stored);

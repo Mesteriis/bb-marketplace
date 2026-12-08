@@ -107,7 +107,7 @@ export function ZoneBanner() {
       <div hidden={collapsed} className="relative border-t border-border">
         {notes.map((note) => (
           <div key={note.block} role="status" className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground last:border-0">
-            <span className="shrink-0">The agent withdrew this question</span>
+            <span className="shrink-0">{note.kind === "changed" ? "The agent changed this question" : "The agent withdrew this question"}</span>
             <span className="min-w-0 flex-1 truncate">{note.title === "" ? "" : `· ${note.title}`}</span>
             <button
               type="button"

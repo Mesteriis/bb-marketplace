@@ -16,6 +16,7 @@
  */
 import type { Database, Statement } from "better-sqlite3";
 import type { Feedback } from "./review.js";
+import { itemFingerprint } from "./fingerprint.js";
 import { dismissLabelOf, isQuiet, type Action, type Item, type View } from "./schema.js";
 
 /** The zone's statements. They run after the web cache's: see `../storage.ts`. */
@@ -132,12 +133,18 @@ export interface Transition {
 }
 
 /** A publish's view, and the ids of staged items the new version no longer has. */
-export type Published = StoredView & { removedStaged: string[] };
+export type Published = StoredView & {
+  removedStaged: string[];
+  /** Items that were staged and came back with another question: opened again, their staged answer dropped. */
+  resetStaged: string[];
+};
 
 export interface Store {
   /**
    * Replaces the view under this key in this thread and no other. Items the new
-   * version still has keep their state; the state rows of items it dropped are
+   * version still has keep their state, unless their title, form or buttons
+   * changed (`itemFingerprint`): those open again, named in `resetStaged` when
+   * they were staged. The state rows of items it dropped are
    * deleted, so done ones do not come back. Staged items it dropped are named
    * in `removedStaged`.
    */
@@ -315,6 +322,12 @@ export function createStore(db: Database): Store {
     publish(threadId, key, view, cwd, now) {
       const keep = new Set(view.sections.flatMap((section) => section.items.map((item) => item.id)));
       const removedStaged: string[] = [];
+      const resetStaged: string[] = [];
+      const fingerprints = (body: View) =>
+        new Map(body.sections.flatMap((section) => section.items.map((item) => [item.id, itemFingerprint(item)] as const)));
+      const before = prepare("SELECT body FROM views WHERE thread_id = ? AND key = ?").get(threadId, key) as { body: string } | undefined;
+      const was = before === undefined ? new Map<string, string>() : fingerprints(JSON.parse(before.body) as View);
+      const next = fingerprints(view);
       // An upsert keeps the row id, so item states and any open tab that
       // names the view by id carry over to the new version.
       db.transaction(() => {
@@ -330,6 +343,11 @@ export function createStore(db: Database): Store {
         if (keep.has(state.item_id)) {
           // The agent published it again, so it is waiting for the owner again.
           if (state.state === "withdrawn") prepare("DELETE FROM item_states WHERE view_id = ? AND item_id = ?").run(row.id, state.item_id);
+          // Another question under the same id: whatever was decided about the old one does not carry over.
+          else if (was.get(state.item_id) !== next.get(state.item_id)) {
+            if (state.state === "staged") resetStaged.push(state.item_id);
+            prepare("UPDATE item_states SET state = 'open', result = NULL, answered_at = NULL, updated_at = ? WHERE view_id = ? AND item_id = ?").run(now, row.id, state.item_id);
+          }
           continue;
         }
         if (state.state === "staged") removedStaged.push(state.item_id);
@@ -338,7 +356,7 @@ export function createStore(db: Database): Store {
       })();
       const row = prepare("SELECT * FROM views WHERE thread_id = ? AND key = ?")
         .get(threadId, key) as ViewRow;
-      return { ...hydrate(row), removedStaged: removedStaged.sort() };
+      return { ...hydrate(row), removedStaged: removedStaged.sort(), resetStaged: resetStaged.sort() };
     },
 
     stage: (threadId, viewId, itemId, result, now) => transition(threadId, viewId, itemId, ["open"], "staged", result, now),

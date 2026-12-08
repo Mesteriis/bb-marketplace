@@ -10,6 +10,7 @@ import { orderEntries } from "../core/answers";
 import { parseZoneBlock } from "../core/zone-answers";
 import { sheetFor, useAnswerComposers, type SheetEntry } from "../ui/answerSheet";
 import type { rpcContract } from "./contract";
+import { itemFingerprint, selectionFingerprint } from "./fingerprint";
 import { viewFor, type StoredView } from "./store";
 import { reportFailure } from "./use-zone";
 
@@ -17,6 +18,8 @@ import { reportFailure } from "./use-zone";
 export interface WithdrawnNote {
   readonly block: string;
   readonly title: string;
+  /** `withdrawn`: the agent took the question back. `changed`: it asked something else under the same id. */
+  readonly kind: "withdrawn" | "changed";
 }
 
 /**
@@ -25,13 +28,17 @@ export interface WithdrawnNote {
  * agent withdrew it. `finished`: it is done or dismissed already (another
  * window, say), so its answer has no place in the draft. An entry whose item
  * is open or staged is left alone, as is any entry that is not the zone's.
+ * `changed`: the item is still there but its title, form or buttons are not
+ * what the answer was staged for (the entry's selection carries the
+ * fingerprint it was staged against), so the answer is wrong for it.
  */
 export function staleEntries(
   entries: readonly SheetEntry[],
   views: readonly StoredView[],
   threadId: string,
-): { withdrawn: SheetEntry[]; finished: SheetEntry[] } {
+): { withdrawn: SheetEntry[]; finished: SheetEntry[]; changed: SheetEntry[] } {
   const withdrawn: SheetEntry[] = [];
+  const changed: SheetEntry[] = [];
   const finished: SheetEntry[] = [];
   for (const entry of entries) {
     const ref = parseZoneBlock(entry.block);
@@ -40,11 +47,20 @@ export function staleEntries(
     const stored = original === undefined ? null : viewFor(original, threadId);
     const present = stored?.view.sections.some((section) => section.items.some((item) => item.id === ref.itemId)) ?? false;
     const state = stored?.items[ref.itemId]?.state ?? "open";
+    const against = selectionFingerprint(entry.selection);
     if (!present || state === "withdrawn") withdrawn.push(entry);
     else if (state === "done" || state === "dismissed") finished.push(entry);
+    else if (against !== null && against !== currentFingerprint(stored, ref.itemId)) changed.push(entry);
   }
-  return { withdrawn, finished };
+  return { withdrawn, finished, changed };
 }
+
+function currentFingerprint(stored: StoredView | null, itemId: string): string | null {
+  const item = stored?.view.sections.flatMap((section) => section.items).find((candidate) => candidate.id === itemId);
+  return item === undefined ? null : itemFingerprint(item);
+}
+
+const note = (entry: SheetEntry, kind: WithdrawnNote["kind"]): WithdrawnNote => ({ block: entry.block, title: entry.text.split("\n")[0] ?? "", kind });
 
 export function useZoneLifecycle(
   threadId: string | null,
@@ -76,12 +92,11 @@ export function useZoneLifecycle(
   // The server's state wins over the sheet: nothing is reconciled before it has been read once.
   useEffect(() => {
     if (sheet === null || threadId === null || !loaded) return;
-    const { withdrawn, finished } = staleEntries(sheet.entriesOf("zone:"), views, threadId);
-    if (withdrawn.length === 0 && finished.length === 0) return;
-    sheet.discard([...withdrawn, ...finished].map((entry) => entry.block));
-    if (withdrawn.length > 0) {
-      setNotes((current) => [...current.filter((note) => !withdrawn.some((entry) => entry.block === note.block)), ...withdrawn.map((entry) => ({ block: entry.block, title: entry.text.split("\n")[0] ?? "" }))]);
-    }
+    const { withdrawn, finished, changed } = staleEntries(sheet.entriesOf("zone:"), views, threadId);
+    if (withdrawn.length === 0 && finished.length === 0 && changed.length === 0) return;
+    sheet.discard([...withdrawn, ...finished, ...changed].map((entry) => entry.block));
+    const noted = [...withdrawn.map((entry) => note(entry, "withdrawn")), ...changed.map((entry) => note(entry, "changed"))];
+    if (noted.length > 0) setNotes((current) => [...current.filter((existing) => !noted.some((next) => next.block === existing.block)), ...noted]);
   }, [sheet, threadId, views, loaded, tick]);
 
   const dismissNote = useCallback((block: string) => setNotes((current) => current.filter((note) => note.block !== block)), []);

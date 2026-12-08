@@ -211,6 +211,31 @@ describe("withdraw removes a staged answer", () => {
     expect(sheetFor(threadId).entriesOf("zone:").length).toBe(0);
   });
 
+  it("the agent changed the question under the same id: the lines leave the draft and the banner says it changed", async () => {
+    await mount();
+    await tick("checkbox", "Commit");
+    await tick("radio", "Safe");
+    // Same id, another form: the server opens the item again.
+    json = { ...PUBLISH, sections: [{ items: [{ ...PUBLISH.sections[0].items[0], question: { fields: [{ id: "steps", label: "Steps", type: "multi", options: ["Commit", "Push", "Tag"] }] } }, PUBLISH.sections[0].items[1]] }] };
+    states.pub = "open";
+    await serverChanged();
+    expect(composer.text()).toBe("Pick a mode\n- Mode: Safe");
+    expect(screen.getAllByText("The agent changed this question").length).toBe(1);
+    expect(screen.queryByText("The agent withdrew this question")).toBeNull();
+    expect(sheetFor(threadId).snapshot("zone:1:pub").staged.size).toBe(0);
+    expect(calls("zone_unstage")).toEqual([]);
+  });
+
+  it("a republish with the same content leaves the staged answer and says nothing", async () => {
+    await mount();
+    await tick("checkbox", "Commit");
+    json = { ...PUBLISH, title: "Ship it, round 2" };
+    await serverChanged();
+    expect(composer.text()).toBe("Publish it\n- Steps: Commit");
+    expect(screen.queryByText("The agent changed this question")).toBeNull();
+    expect(marker("pub")).toBe("Answer in draft");
+  });
+
   it("the whole view withdrawn leaves nothing staged", async () => {
     json = ONLY_MODE;
     await mount();
