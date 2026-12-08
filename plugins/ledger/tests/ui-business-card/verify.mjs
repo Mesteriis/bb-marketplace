@@ -138,5 +138,9 @@ test("карточка организации: клиент и предприн�
   await card.getByRole("button", { name: "Выгрузить PDF", exact: true }).click();
   await card.getByText("Счёт 1 карточки закрыт 08.12.2026: в выгрузку его реквизиты не попадут. Уберите его из карточки или привяжите открытый счёт.",
     { exact: true }).waitFor();
+  // Small slice 9, item 3: after the refusal the card reads its accounts again — the list of the card names the closed
+  // account by its bank and masked number, without reopening the card.
+  await card.getByText("Счёт 1 карточки (Banco Sintético · EUR · •• 6789) больше не подходит (закрыт, удалён или не этого предпринимателя): "
+    + "уберите его в правке карточки. · основной", { exact: true }).waitFor();
   assert.deepEqual(errors.filter(error => !/registry\.cardExport|закрыт/u.test(String(error))), []);
 });

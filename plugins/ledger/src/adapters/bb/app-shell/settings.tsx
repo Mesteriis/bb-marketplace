@@ -24,7 +24,8 @@ function RegistrySettings({ rpc }: { rpc: FinanceRpc }) {
     add: input => rpc("registry.add", input, registryRecord),
     update: (record, expected) => rpc("registry.update", { record, expected }, registryRecord),
     exportCard: input => rpc("registry.cardExport", input, cardFileSchema),
-    cardAccounts: input => rpc("registry.cardAccounts", input, z.strictObject({ items: z.strictObject({ id: z.string(), label: z.string(), currency: z.string() }).array() })),
+    cardAccounts: input => rpc("registry.cardAccounts", input, z.strictObject({ items: z.strictObject({ id: z.string(), label: z.string(), currency: z.string() }).array(),
+      linked: z.strictObject({ id: z.string(), label: z.string() }).array() })),
   }} onDone={() => void refresh()} />;
 }
 
