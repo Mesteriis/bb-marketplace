@@ -127,3 +127,51 @@ test("перенос не трогает подачи закрытого год�
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.deepEqual((started.bb.storage.database() as any).prepare("SELECT id, body, at FROM ledger_filed_periods ORDER BY id").all().map((row: any) => ({ ...row })), was);
 });
+
+// Review 2 of (a)/(b), item 3: the filed quarter's estimate from the snapshot reaches every reader of it — the carry-over of
+// the unpaid, «просрочено», the «Налоги» envelope. The 130 of IV is in the AEAT archive with no payment (so not deducted),
+// a late IV income is paid after it. IV 2026 counts 10 % of difficult expenses (simplified method): the snapshot 20 % × 90 %
+// × 6 400,00 = 1 152,00; today's income would give 20 % × 90 % × 6 500,00 = 1 170,00. Item 4: the note names the quarter as
+// in the archive without its filed sum, not «Ещё не подан»; the numbers stay.
+async function fourthStand(t: Parameters<typeof settlementStand>[0]) {
+  const s = await settlementStand(t, [{ id: "r1", date: "2026-11-10", amount: "7744.00" }, { id: "r3", date: "2026-12-20", amount: "121.00" }], "2026-11-05T10:00:00Z");
+  const fourth = await s.issue("2026-11-05", [{ description: "Консультации", minor: "640000", vat: "domestic" }]);
+  await s.pay("r1", [{ invoiceId: fourth.id, minor: "774400" }]);
+  await s.travel("2026-12-01");
+  const late = await s.issue("2026-12-01", [{ description: "Консультации", minor: "10000", vat: "domestic" }]);
+  await s.travel("2027-01-15");
+  for (const record of [
+    { kind: "period", id: "p4", taxpayerId: "biz", year: 2026, code: "4T" },
+    { kind: "document", id: "f4", periodId: "p4", name: "130-4T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: "2027-01-15" },
+    { kind: "declaration", id: "d4", periodId: "p4", model: "130", formVersion: "2026", documentId: "f4", filingYear: 2026, filingDueOn: null,
+      directDebitDueOn: null, deadlineSource: null },
+  ]) await s.call("taxArchive.add", record);
+  await s.pay("r3", [{ invoiceId: late.id, minor: "12100" }]);
+  await s.travel("2027-02-15");
+  return s;
+}
+const cascade = async (s: Stand) => {
+  const view = await s.call("cashflow.view");
+  const taxes = view.spain.envelopes.find((row: any) => row.id === "taxes");
+  return [view.taxTarget.carryover.map((row: any) => [row.year, row.quarter, row.unpaidMinor]), view.setAside.overdueMinor,
+    taxes.lines.find((line: any) => line.label.startsWith("Не внесено: IV квартал 2026")).minor];
+};
+
+test("поздний доход после подачи 130 IV: перенос неуплаченного, «просрочено» и конверт — 1 152,00 из снимка (живой доход дал бы 1 170,00)", async t => {
+  const s = await fourthStand(t);
+  assert.deepEqual(await cascade(s), [[[2026, 4, "115200"]], "115200", "115200"]);
+  // Without the snapshot the same readers follow today's income.
+  (s.bb.storage.database() as any).prepare("DELETE FROM ledger_filed_periods WHERE id='130:2026:4'").run();
+  assert.deepEqual(await cascade(s), [[[2026, 4, "117000"]], "117000", "117000"]);
+});
+
+test("заметка аванса квартала с декларацией 130 в архиве без суммы — «в архиве AEAT, сумма подачи не внесена», не «Ещё не подан»; числа прежние", async t => {
+  const s = await fourthStand(t);
+  const annual = await s.call("irpf.annual", { year: 2026 });
+  assert.deepEqual(annual.advances.map((row: any) => [row.quarter, row.filedMinor, row.estimateMinor, row.note]), [
+    [1, null, "0", "Ещё не подан."], [2, null, "0", "Ещё не подан."], [3, null, "0", "Ещё не подан."],
+    [4, null, "115200", "Декларация 130 в архиве AEAT, сумма подачи не внесена: оценка 1 152,00 € — не вычтена; внесите платёж или результат подачи."],
+  ]);
+  assert.ok(annual.notes.includes("130 за IV квартал в архиве AEAT без суммы подачи: аванс не вычтен."), annual.notes.join("\n"));
+  assert.ok(!annual.notes.some((note: string) => note.startsWith("Не поданы 130")), annual.notes.join("\n"));
+});

@@ -14,7 +14,9 @@ import { russiaIncludedWarning, russiaIncomeDecision } from "../russia-tax/decis
 
 export type AnnualQuarter = { quarter: number; filedMinor: string | null; estimateMinor: string | null; state: string;
   /** What is left to pay of the quarter (filed or estimated); absent in older callers. Filed, paid and owed are three facts. */
-  unpaidMinor?: string | null };
+  unpaidMinor?: string | null;
+  /** A 130 declaration of the quarter is in the AEAT archive; with no payment or result its filed sum is not known. */
+  declared?: boolean };
 export type AnnualInput = {
   year: number; residence: ReturnType<typeof residenceFor>; settings: IrpfYearSettings; method: "normal" | "simplified";
   /**
@@ -100,6 +102,9 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
         ? `Подан ${euro(row.filedMinor)}, по архиву AEAT не оплачено ${euro(row.unpaidMinor)} — если оплачено банком, внесите платёж в архив; можно ли вычесть неоплаченный аванс в 100, сверьте с бухгалтером.`
         : null
       : row.state === "before_start" ? "До начала деятельности."
+      // Filed, its sum unknown: the advance is not deducted until the payment or the result is entered (review 2, item 4).
+      : row.declared && row.estimateMinor !== null && row.estimateMinor !== "0"
+        ? `Декларация 130 в архиве AEAT, сумма подачи не внесена: оценка ${euro(row.estimateMinor)} — не вычтена; внесите платёж или результат подачи.`
       : row.estimateMinor !== null && row.estimateMinor !== "0" ? `Ещё не подан: оценка ${euro(row.estimateMinor)} — не вычтена.`
       : "Ещё не подан.",
   }));
@@ -151,8 +156,12 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
   const region = scaleOf("Cataluña", scales.catalonia);
   const cuota = BigInt(state.cuotaMinor) + BigInt(region.cuotaMinor);
   const result = cuota - advancesTotal - withholding;
-  const pending = advances.filter(row => row.filedMinor === null && row.estimateMinor !== null && row.estimateMinor !== "0");
+  const notDeducted = (row: (typeof advances)[number]) => row.filedMinor === null && row.estimateMinor !== null && row.estimateMinor !== "0";
+  const declared = new Set(input.quarters.filter(row => row.declared).map(row => row.quarter));
+  const pending = advances.filter(row => notDeducted(row) && !declared.has(row.quarter));
+  const unsummed = advances.filter(row => notDeducted(row) && declared.has(row.quarter));
   if (pending.length) notes.push(`Не поданы 130 за ${pending.map(row => romanQuarter[row.quarter - 1]).join(", ")} квартал: их авансы не вычтены.`);
+  if (unsummed.length) notes.push(`130 за ${unsummed.map(row => romanQuarter[row.quarter - 1]).join(", ")} квартал в архиве AEAT без суммы подачи: ${unsummed.length > 1 ? "авансы не вычтены" : "аванс не вычтен"}.`);
   if (!residence.stored) notes.push(residence.source);
   const quarterly = settings.withholdingQuartersMinor?.reduce((sum, minor) => sum + BigInt(minor), 0n);
   if (quarterly !== undefined && quarterly !== withholding) {

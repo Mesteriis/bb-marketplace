@@ -80,6 +80,11 @@ try {
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Закрыть без подачи");
+  // Review 2: «Отмена» returns the focus to the opener as Escape does.
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: "Отмена" }).click();
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Закрыть без подачи");
   await page.keyboard.press("Enter");
   await dialog.waitFor();
   await page.addStyleTag({ content: ":root { color-scheme: light dark; background: Canvas; } @media (prefers-color-scheme: dark) { :root { --card: #121212; --foreground: #ededed; --background: #101010; } }" });
@@ -94,6 +99,9 @@ try {
   await dialog.waitFor({ state: "detached" });
   await yearBlock.locator("summary", { hasText: new RegExp(`^III квартал ${year} · Закрыт владельцем`, "u") }).waitFor();
   const closedThird = yearBlock.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp(`^III квартал ${year} · Закрыт владельцем`, "u") }) });
+  // Review 2: the opener is gone after the confirmation — the focus is on the quarter's action that took its place.
+  await closedThird.getByRole("button", { name: "Переоткрыть" }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Переоткрыть");
   if (!await closedThird.evaluate(element => element.open)) await closedThird.locator("summary").first().click();
   await closedThird.locator("summary", { hasText: `Журнал периода: III квартал ${year}: записей 1` }).click();
   await closedThird.getByText("Закрыто: Квартал закрыт без подачи", { exact: true }).waitFor();
@@ -103,6 +111,10 @@ try {
   await closedThird.getByRole("button", { name: "Переоткрыть" }).click();
   await reopen.waitFor();
   await page.keyboard.press("Escape");
+  await reopen.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Переоткрыть");
+  await closedThird.getByRole("button", { name: "Переоткрыть" }).click();
+  await reopen.getByRole("button", { name: "Отмена" }).click();
   await reopen.waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Переоткрыть");
   await closedThird.getByRole("button", { name: "Переоткрыть" }).click();
@@ -117,6 +129,8 @@ try {
   await reopen.getByRole("button", { name: "Переоткрыть" }).click();
   await reopen.waitFor({ state: "detached" });
   await yearBlock.locator("summary", { hasText: new RegExp(`^III квартал ${year} · Открыт`, "u") }).waitFor();
+  await third.getByRole("button", { name: "Закрыть без подачи" }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Закрыть без подачи");
   for (const [width, height] of [[1280, 900], [390, 844]]) {
     await page.setViewportSize({ width, height });
     for (const colorScheme of ["light", "dark"]) {

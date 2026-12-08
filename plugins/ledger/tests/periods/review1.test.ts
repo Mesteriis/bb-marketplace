@@ -21,6 +21,8 @@ const title255 = `Монитор ${"x".repeat(247)}`;
 test("подпись записи журнала сокращается до 300 знаков с многоточием; полное название — в снимке по ссылке", () => {
   assert.equal(clipLabel("a".repeat(300)), "a".repeat(300));
   assert.equal(clipLabel("a".repeat(301)), `${"a".repeat(299)}…`);
+  // Review 2, low: a pair of UTF-16 (an emoji) at the cut is not split in half.
+  assert.equal(clipLabel(`${"а".repeat(298)}😀${"x".repeat(10)}`), `${"а".repeat(298)}…`);
   const label = `Списание средства «${title255}» зафиксировано: по таблице`;
   assert.equal(label.length, 301);
   const [entry] = journalFollow([{ key: "write_off:a1", level: "year", period: "2026", action: "closed", on: "2027-01-20", ref: { store: "ledger_irpf_assets", id: "a1" }, label }],
@@ -61,6 +63,15 @@ test("причина переоткрытия длиннее 500 знаков �
   await stand.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: close.token });
   const reopen = await stand.call("periods.previewReopenQuarter", { year: 2026, quarter: 4 });
   await assert.rejects(stand.call("periods.reopenQuarter", { year: 2026, quarter: 4, reason: "п".repeat(501), confirmation: reopen.token }),
+    { code: "invalid", message: "Причина длиннее 500 знаков (сейчас 501): сократите её." });
+  // Review 2, low: the length in characters, not in UTF-16 units — 251 emoji are 251 characters, written as they are.
+  const reason = "😀".repeat(251);
+  assert.deepEqual(await stand.call("periods.reopenQuarter", { year: 2026, quarter: 4, reason, confirmation: reopen.token }), { changed: true });
+  assert.equal(JSON.parse((stand.bb.storage.database() as any).prepare("SELECT body FROM ledger_period_journal ORDER BY sequence DESC LIMIT 1").get().body).reason, reason);
+  const again = await stand.call("periods.previewCloseQuarter", { year: 2026, quarter: 4 });
+  await stand.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: again.token });
+  const second = await stand.call("periods.previewReopenQuarter", { year: 2026, quarter: 4 });
+  await assert.rejects(stand.call("periods.reopenQuarter", { year: 2026, quarter: 4, reason: "😀".repeat(501), confirmation: second.token }),
     { code: "invalid", message: "Причина длиннее 500 знаков (сейчас 501): сократите её." });
 });
 

@@ -160,4 +160,10 @@ test("окно переноса при старте: чтение ждёт пе�
   assert.equal(check.ok, false);
   assert.deepEqual(check.findings[0], { period: "Журнал периода", text: "Перенос заморозок в журнал периода при запуске не выполнен: заморозки сверяются с неполным журналом. Перезапустите плагин; если повторится — сообщите." });
   assert.equal(check.findings.filter((row: any) => row.text.includes("не записана в журнал периода")).length, 8);
+  // Review 2, low: a writer then completes the move in its own transaction — the journal agrees, the guard is silent before a restart.
+  (failing.bb.storage.database() as any).exec("DROP TRIGGER zz_refuse");
+  const call = async (method: string, input: object = {}) => failing.harness.behavior.callRpc(method, { token: await token(failing.harness), ...input }) as any;
+  const close = await call("periods.previewCloseQuarter", { year: 2027, quarter: 1 });
+  await call("periods.closeQuarter", { year: 2027, quarter: 1, confirmation: close.token });
+  assert.deepEqual(await call("periods.check"), { ok: true, findings: [] });
 });

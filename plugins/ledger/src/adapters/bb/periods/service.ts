@@ -206,7 +206,8 @@ export function createPeriods(deps: PeriodsDeps) {
       const found = periodChecks(await sources());
       const entries = openPeriodJournal(db).all();
       const journal = [...journalChecks(currentFreezes(db), entries), ...journalRepeats(entries)];
-      const move = failed ? [{ period: "Журнал периода",
+      // A writer since completed the move in its own transaction (review 2, low): the journal agrees — nothing to say.
+      const move = failed && journal.length ? [{ period: "Журнал периода",
         text: "Перенос заморозок в журнал периода при запуске не выполнен: заморозки сверяются с неполным журналом. Перезапустите плагин; если повторится — сообщите." }] : [];
       return { ok: found.ok && journal.length === 0 && !move.length, findings: [...move, ...found.findings, ...journal] };
     },
@@ -232,7 +233,9 @@ export function createPeriods(deps: PeriodsDeps) {
     async reopenQuarter(actor: Actor, year: number, quarter: number, reason: string, confirmation: string) {
       const why = reason.trim();
       if (!why) throw new PeriodsError("invalid", "Укажите причину переоткрытия.");
-      if (why.length > 500) throw new PeriodsError("invalid", `Причина длиннее 500 знаков (сейчас ${why.length}): сократите её.`);
+      // Characters, not UTF-16 units (review 2, low): an emoji is one.
+      const length = [...why].length;
+      if (length > 500) throw new PeriodsError("invalid", `Причина длиннее 500 знаков (сейчас ${length}): сократите её.`);
       // A repeat with the token of a reopening already written (a double click): a success without a new entry.
       const key = `close:${year}:${quarter}`;
       const entries = openPeriodJournal(db).all().filter(row => row.key === key);

@@ -422,10 +422,11 @@ export function createIrpf(deps: IrpfDeps) {
     const settings = fixed?.inputs.settings ?? settingsFor(store.years.all(), year);
     const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
     const foreignWork = await deps.foreignWork?.(actor, year) ?? null;
+    const declared130 = new Set(archiveDeclarations(db).flatMap(row => row.model === "130" && row.year === year && row.quarter ? [row.quarter] : []));
     const estimate = (earlierRules: boolean) => annualEstimate({ year, residence, settings, activityStart: cash.regime.startsOn, earlierRules,
       method: cash.regime.method, incomeMinor: own ? whole.incomeMinor : "0", expensesMinor: own ? whole.expensesMinor : "0",
       quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state,
-        unpaidMinor: row.unpaidMinor })) : [],
+        unpaidMinor: row.unpaidMinor, declared: declared130.has(row.quarter) })) : [],
       issues: extras.deductions.issuesFor?.(year) ?? [], foreignWork,
       ...deps.family ? { filing: { family: fixed ? fixed.inputs.family : deps.family.familyStatus(), selected: settings.filing ?? null } } : {} });
     // Closed with an earlier version: its own rules; what today's would give is said, never applied.

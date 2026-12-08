@@ -19,7 +19,8 @@ export const journalEntry = z.strictObject({
   period: z.string().regex(/^\d{4}(-Q[1-4]|-(0[1-9]|1[0-2]))?$/u),
   action: journalAction, actor: z.string().min(1).max(200), at: z.iso.datetime(),
   /** `migration` — written by the move from the freezes kept before K3b; otherwise the owner's reason or `null`. */
-  reason: z.string().max(500).nullable(),
+  // 500 characters of the owner (checked by «Переоткрыть»), each up to two UTF-16 units.
+  reason: z.string().max(1000).nullable(),
   /** The snapshot holding the figures: its table and key. */
   ref: z.strictObject({ store: z.string().min(1).max(100), id: z.string().min(1).max(1000) }),
   /** A derived text: clipped to its limit (`clipLabel`); the full names stay in the snapshot the reference names. */
@@ -34,7 +35,9 @@ export type FreezeKey = Pick<JournalEntry, "key" | "level" | "period" | "ref" | 
 
 /** A label to the journal's limit (review 1, finding 1): never a refusal of a freeze for a long name of the owner's. */
 export const labelLimit = 300;
-export const clipLabel = (text: string) => text.length > labelLimit ? `${text.slice(0, labelLimit - 1)}…` : text;
+export const clipLabel = (text: string) => text.length > labelLimit
+  // A UTF-16 pair at the cut (an emoji) goes whole, never half of it (review 2, low).
+  ? `${text.slice(0, /[\uD800-\uDBFF]/u.test(text[labelLimit - 2]) ? labelLimit - 2 : labelLimit - 1)}…` : text;
 
 const releasing = new Set<JournalEntry["action"]>(["reopened", "superseded"]);
 /** Keys the journal itself holds (a quarter closed without filing): no other store has them, a follow never releases them. */
