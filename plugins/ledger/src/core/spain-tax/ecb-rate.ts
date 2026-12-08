@@ -55,17 +55,29 @@ export function parseEcbCsv(text: string, asked: { currency: string; from: strin
   const head = fields(lines[0]);
   const at = (name: string) => head.indexOf(name);
   if (at("TIME_PERIOD") < 0 || at("OBS_VALUE") < 0) return { error: "Ответ ЕЦБ не прочитан: нет столбцов TIME_PERIOD и OBS_VALUE." };
+  // The currency is read from the answer, never assumed (review 1 of the ECB rate slice, finding 3).
+  if (at("CURRENCY") < 0) return { error: "Ответ ЕЦБ не прочитан: нет столбца валюты CURRENCY." };
+  const series = `EXR.D.${asked.currency}.EUR.SP00.A`;
   const quotes: EcbQuote[] = [];
+  const seen = new Map<string, string>();
   for (const line of lines.slice(1)) {
     const row = fields(line);
-    const currency = at("CURRENCY") >= 0 ? row[at("CURRENCY")] : asked.currency;
+    const currency = row[at("CURRENCY")];
     if (currency !== asked.currency) return { error: `Ответ ЕЦБ не по той валюте: ${currency} вместо ${asked.currency}.` };
+    if (at("KEY") >= 0 && row[at("KEY")] !== series) return { error: `Ответ ЕЦБ не по тому ряду: ${row[at("KEY")]} вместо ${series}.` };
     if (at("CURRENCY_DENOM") >= 0 && row[at("CURRENCY_DENOM")] !== "EUR") return { error: `Ответ ЕЦБ не к евро: ${row[at("CURRENCY_DENOM")]}.` };
     const day = row[at("TIME_PERIOD")] ?? "";
     if (!/^\d{4}-\d{2}-\d{2}$/u.test(day)) return { error: `В ответе ЕЦБ не дата: «${day}».` };
     const value = row[at("OBS_VALUE")] ?? "";
     if (!number.test(value) || Number(value) <= 0) return { error: `В ответе ЕЦБ не число: «${value}» на ${dayText(day)}.` };
     if (day < asked.from || day > asked.until) return { error: `В ответе ЕЦБ день ${dayText(day)} вне запрошенных ${range}.` };
+    // One day, one quote: two different values refuse the answer (finding 2); the same one again is one quote.
+    const earlier = seen.get(day);
+    if (earlier !== undefined) {
+      if (earlier !== value) return { error: `В ответе ЕЦБ два значения на ${dayText(day)}: ${earlier} и ${value}.` };
+      continue;
+    }
+    seen.set(day, value);
     quotes.push({ day, value });
   }
   if (!quotes.length) return { error: `ЕЦБ не дал справочный курс ${asked.currency} за ${range}.` };

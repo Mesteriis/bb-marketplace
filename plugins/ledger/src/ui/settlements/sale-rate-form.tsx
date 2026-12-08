@@ -26,7 +26,8 @@ export function SaleRateForm({ currency, devengo, saved, busy, onSave, onPropose
 }) {
   const [rate, setRate] = useState(saved?.rate.replace(".", ",") ?? "");
   const [on, setOn] = useState(saved?.on ?? devengo);
-  const [source, setSource] = useState(saved?.source ?? "Banco de España, tipo vendedor");
+  // No source is put in: the owner names it, or «Предложить курс ЕЦБ» fills it (review 1 of the ECB rate slice, finding 1).
+  const [source, setSource] = useState(saved?.source ?? "");
   const [direction, setDirection] = useState<"eur_per_unit" | "units_per_eur">(saved?.direction ?? "eur_per_unit");
   const [asking, setAsking] = useState<{ state: "idle" } | { state: "asking" } | { state: "got"; proposal: SaleRateProposal } | { state: "refused"; reason: string }>({ state: "idle" });
   const parsed = parseRate(rate);
@@ -52,7 +53,7 @@ export function SaleRateForm({ currency, devengo, saved, busy, onSave, onPropose
   }}>
     <p className={saved ? undefined : "ledger-settlement-muted"}>{saved
       ? `Курс для IVA и начисления: ${saved.rate.replace(".", ",")} ${reads(saved.direction ?? "eur_per_unit")} от ${formatDay(saved.on)} (${saved.source}).`
-      : `Курс не задан: в 303 и книгах счёт — «нужна сумма в EUR». Курс Banco de España (tipo vendedor) на день операции ${formatDay(devengo)}.`}</p>
+      : `Курс не задан: в 303 и книгах счёт — «нужна сумма в EUR». Официальный курс — справочный курс ЕЦБ на день операции ${formatDay(devengo)} (cambio oficial, ст. 36 Ley 46/1998).`}</p>
     {onPropose && <div className="ledger-settlement-actions">
       <Button rank="secondary" disabled={busy || asking.state === "asking"} onClick={() => void propose()}>Предложить курс ЕЦБ</Button>
     </div>}
@@ -70,7 +71,7 @@ export function SaleRateForm({ currency, devengo, saved, busy, onSave, onPropose
           <option value="eur_per_unit">{`EUR за 1 ${currency}`}</option>
           <option value="units_per_eur">{`${currency} за 1 EUR (ЕЦБ)`}</option></select>}</Field>
         <Field label="Дата курса">{control => <input {...control} type="date" value={on} required onChange={event => setOn(event.target.value)} />}</Field>
-        <Field label="Источник курса" wide>{control => <input {...control} value={source} maxLength={500} required onChange={event => setSource(event.target.value)} />}</Field>
+        <Field label="Источник курса" wide>{control => <input {...control} value={source} maxLength={500} required placeholder="Откуда курс: ЕЦБ, банк, документ" onChange={event => setSource(event.target.value)} />}</Field>
       </FieldGrid>
       <div className="ledger-settlement-actions">
         <Button rank="secondary" type="submit" disabled={!parsed || !on || !source.trim()}>{saved ? "Изменить курс" : "Сохранить курс"}</Button>
