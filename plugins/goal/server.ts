@@ -191,6 +191,16 @@ export default function plugin(bb: BbPluginApi) {
     ),
   });
   bb.agents.registerTool({
+    name: "goal_open",
+    description: "По команде /mg открыть панель Makosh Goal в текущем треде.",
+    parameters: z.object({}).strict(),
+    execute: (_, { threadId }) => {
+      if (!threadId) throw new Error("Для открытия панели нужен тред BB.");
+      bb.realtime.publish("goal-open", threadId);
+      return "Запрос на открытие панели Makosh Goal отправлен.";
+    },
+  });
+  bb.agents.registerTool({
     name: "goal_review_report",
     description:
       "Передать проверку конкретной редакции только из назначенного треда.",

@@ -16,7 +16,8 @@
       "icon": "Target"
     },
     "server": "./server.ts",
-    "app": "./app.tsx"
+    "app": "./app.tsx",
+    "skills": ["skills"]
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.4.1",

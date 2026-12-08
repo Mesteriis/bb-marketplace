@@ -7,10 +7,12 @@ import {
   useRealtime,
   useRealtimeConnectionState,
   useRpc,
+  type ExperimentalPanelController,
   type PluginPendingInteractionProps,
 } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
 import type { rpcContract } from "./server";
+import { registerGoalOpenListener } from "./src/adapters/bb/open-panel";
 import { BriefPanel } from "./src/ui/BriefPanel";
 import { reportSchema } from "./src/core/brief-review";
 import { briefSchema, type Pin } from "./src/core/brief";
@@ -231,15 +233,39 @@ function ResponseForm({
     </section>
   );
 }
+const briefTab = {
+  id: "brief",
+  context: { kind: "thread" },
+  availability: "action",
+} as const;
+
+function openGoalPanel(panel: ExperimentalPanelController) {
+  return panel.openTab({ tab: briefTab, title: "Makosh Goal" });
+}
+
 export default definePluginApp((app) => {
+  registerGoalOpenListener(app, openGoalPanel);
+  app.composer.customize({
+    id: "goal-brief",
+    scopes: ["thread"],
+    plusMenu: [
+      {
+        id: "open-brief",
+        label: "Makosh Goal",
+        description: "Открыть бриф этого треда",
+        icon: "Target",
+        run: ({ panel }) => {
+          openGoalPanel(panel);
+        },
+      },
+    ],
+  });
   app.slots.pendingInteraction({
     id: "brief-response",
     component: ResponseForm,
   });
   app.slots.experimental_tab({
-    context: { kind: "thread" },
-    availability: "action",
-    id: "brief",
+    ...briefTab,
     title: "Makosh Goal",
     icon: "Target",
     component: ({ threadId }) => (
