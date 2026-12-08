@@ -57,7 +57,7 @@ export function vanishedBlocks(entries: readonly { readonly block: string; reado
 type Shape = { readonly title: string; readonly labels: readonly { readonly full: string; readonly prefix: string; readonly rest: number }[] } | { readonly lines: readonly string[] };
 
 function shapeOf(text: string): Shape {
-  const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  const lines = text.trim() === "" ? [] : text.trim().split("\n").map((line) => line.trim());
   const labels: { full: string; prefix: string; rest: number }[] = [];
   for (const line of lines.slice(1)) {
     if (line.startsWith("- ")) {
@@ -65,7 +65,7 @@ function shapeOf(text: string): Shape {
       labels.push({ full: line, prefix: end === null ? line : line.slice(0, end.index + 1), rest: 0 });
     } else if (labels.length > 0) labels[labels.length - 1].rest++;
   }
-  return lines.length === 0 || lines[0].startsWith("- ") || labels.length === 0 ? { lines } : { title: lines[0], labels };
+  return lines.length === 0 || lines[0].startsWith("- ") || labels.length === 0 ? { lines: lines.filter((line) => line !== "") } : { title: lines[0], labels };
 }
 
 /**
@@ -84,7 +84,7 @@ export function readEntries<E extends { readonly text: string }>(entries: readon
   const lines = draft.split("\n").map((line) => line.trim());
   const taken = lines.map(() => false);
   const titles = new Set(entries.map((entry) => shapeOf(entry.text)).flatMap((shape) => ("title" in shape ? [shape.title] : [])));
-  /** The index after the next unclaimed non-blank line from `from` that `fits`, or -1; the line is its index - 1. */
+  /** The index of the next unclaimed non-blank line from `from` (blank lines skipped) when it `fits`, else -1. */
   const nextLine = (from: number, fits: (line: string) => boolean): number => {
     let at = from;
     while (at < lines.length && lines[at] === "") at++;
@@ -130,12 +130,12 @@ export function readEntries<E extends { readonly text: string }>(entries: readon
       if (at === -1) return null;
       claimed.push(at);
       from = at + 1;
-      // A value of several lines: its further lines (up to as many as the entry had) are not other lines of the owner's.
-      for (let more = 0; more < label.rest; more++) {
-        const extra = nextLine(from, (candidate) => !candidate.startsWith("- ") && !titles.has(candidate));
-        if (extra === -1 || extra !== from) break;
-        claimed.push(extra);
-        from = extra + 1;
+      // A value of several lines (paragraphs too): its further lines, up to as many as the entry had, are the value's, not the owner's.
+      for (let more = 0; more < label.rest && from < lines.length; more++) {
+        const candidate = lines[from];
+        if (taken[from] || candidate.startsWith("- ") || titles.has(candidate)) break;
+        if (candidate !== "") claimed.push(from);
+        from++;
       }
     }
     return claimed;

@@ -78,7 +78,7 @@ describe("vanishedBlocks", () => {
   it("names the zone entries none of whose lines are in the draft", () => {
     expect(vanishedBlocks(entries, "typed first\n\nPick a mode\n- Mode: Safe")).toEqual(["zone:1:a"]);
   });
-  it("an edited answer line is not a vanished entry while another of its lines stays", () => {
+  it("an edited value is not a vanished entry while its block stands", () => {
     expect(vanishedBlocks(entries, "Publish\n- Steps: Commit, and more\nPick a mode\n- Mode: Safe")).toEqual([]);
   });
   it("a title with none of its lines does not keep an entry", () => {
@@ -109,6 +109,11 @@ describe("vanishedBlocks", () => {
     const formats = [{ block: "zone:1:a", text: "Plan\n- Which plan? Pro\n- Seats: 3" }];
     expect(vanishedBlocks(formats, "Plan\n- Which plan? Team\n- Seats: 5")).toEqual([]);
     expect(vanishedBlocks(formats, "Plan\n- Seats: 3\n- Which plan? Pro")).toEqual(["zone:1:a"]);
+  });
+  it("a value with paragraphs (a blank line inside) reads, also with a label after it", () => {
+    const paragraphs = [{ block: "zone:1:a", text: "Notes\n- Text: first\n\nsecond\n- Mode: Safe" }];
+    expect(vanishedBlocks(paragraphs, "Notes\n- Text: first\n\nsecond\n- Mode: Safe")).toEqual([]);
+    expect(vanishedBlocks(paragraphs, "Notes\n- Text: first, edited\n\nsecond\n- Mode: Safe")).toEqual([]);
   });
   it("a value of several lines stays one block and does not swallow the next title", () => {
     const multi = [
