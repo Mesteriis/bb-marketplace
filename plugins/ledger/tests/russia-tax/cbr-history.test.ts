@@ -105,23 +105,24 @@ test("дни, уже лежащие в базе по срезу 10, читают
   assert.deepEqual(store.missing(["2026-12-06", "2026-12-07", "2026-11-30"]), []);
 });
 
-test("понедельник без курса на сегодня: охват по воскресенье; во вторник догон воскресенья–вторника одним запросом", async () => {
+test("понедельник: охват по субботу (воскресенье и понедельник ещё не охвачены); во вторник догон воскресенья–вторника одним запросом", async () => {
   const db = new DatabaseSync(":memory:");
   const at = { today: "2026-12-07", clock: "2026-12-07T09:00:00Z" };
   const service = bank(() => "2026-12-08");
   const { refresher } = stand(db, at, service);
   const monday = await refresher.run();
-  assert.deepEqual(monday?.coverage, { from: "2021-12-07", through: "2026-12-06" });
+  // Review 1: days after the last rate set that reach yesterday or today are not covered — asked again the next day.
+  assert.deepEqual(monday?.coverage, { from: "2021-12-07", through: "2026-12-05" });
   const store = openCbrEurStore(db as never);
   assert.equal(store.rate("2026-12-07"), null);
-  assert.equal(store.rate("2026-12-06")?.date, "05.12.2026");
+  assert.equal(store.rate("2026-12-06"), null);
+  assert.equal(store.rate("2026-12-05")?.date, "05.12.2026");
   Object.assign(at, { today: "2026-12-08", clock: "2026-12-08T09:00:00Z" });
   const tuesday = await refresher.run();
-  assert.deepEqual(service.asked.at(-1), url("2026-12-07", "2026-12-08"));
-  // The first day of the five years (07.12.2021) was asked on Monday; Tuesday asks only forwards plus nothing back:
-  // 08.12.2021 is after 07.12.2021, already covered.
+  assert.deepEqual(service.asked.at(-1), url("2026-12-06", "2026-12-08"));
   assert.equal(service.asked.length, 7);
-  assert.deepEqual([tuesday?.received, store.rate("2026-12-07")?.date, store.rate("2026-12-08")?.date], [1, "05.12.2026", "08.12.2026"]);
+  assert.deepEqual([tuesday?.received, store.rate("2026-12-06")?.date, store.rate("2026-12-07")?.date, store.rate("2026-12-08")?.date],
+    [1, "05.12.2026", "05.12.2026", "08.12.2026"]);
 });
 
 test("раз в сутки: после удачной загрузки перезапуск — 0 запросов; отказ утром (3 попытки) — не загрузка, вечером догон", async () => {
