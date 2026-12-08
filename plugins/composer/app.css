@@ -38,7 +38,6 @@
     background-color: var(--mc-surface);
   }
   & [data-app-composer] > div.grid > section[aria-label] {
-    min-height: 38px;
     margin: 0;
     border: 0;
     border-radius: 0;
