@@ -31,10 +31,10 @@ values with `bb plugin config makosh-treadchat set <key> <value>` after installa
 
 ## Waiting for you
 
-Version 0.6.0 absorbs Impromptu UI (see `LOCAL_FORK.md`). Everything that waits for your answer lives in one place: a "Waiting for you" list above the composer and a tab in the thread's side panel.
+Version 0.6.0 absorbs Impromptu UI (see `LOCAL_FORK.md`). Everything that waits for your answer lives in one place: a "Ждут ответа" tab above the composer, beside "Сообщение" (the list in groups at the left, the selected item with its fields at the right, a line saying how many answers go with the message, "Убрать вопрос"; a button "Ждут ответа · N" in the composer's action row opens and folds it), and a tab in the thread's side panel.
 
 - Agents publish with the `ask_owner` tool (`publish`, `withdraw`, `state`), or from a file with the CLI `bb treadchat publish --file view.json [--key name]`; `bb treadchat state`, `bb treadchat hide` and `bb treadchat list` read a view back, take it down and list this thread's views. The view format and its skills are in `skills/treadchat-zone` and `skills/refine-treadchat-zone`.
-- An item is a question (fields: single choice, checkboxes, text, number, date, editable list), a task row (summary, editable draft, buttons that send a message, start a thread or open a link), or a design pick (variants with notes). Items stay until you answer or dismiss them.
+- An item is a question (fields: single choice, checkboxes, text, number, date, editable list), a task row (summary, editable draft, buttons that send a message, start a thread or open a link), or a design pick (variants with notes). Items stay until you answer or remove them; removing takes an item out for good, and "Вернуть" in the toast takes it back for 5 seconds.
 - Answers to a question are staged into your composer draft as one block and sent when you send; a row's action button sends at once.
 - A question the agent cannot go on without is published with `wait: true`. It takes the place of the composer, the thread shows as waiting for you, and the answer (or the reason there is none) reaches the agent as a later message. It times out after 7 days and then stays in the list as an ordinary question.
 - A Review button under every agent reply opens a card with the reply's last question or summary and the files the turn changed (previews; Approve, Request changes and your own answer send at once).

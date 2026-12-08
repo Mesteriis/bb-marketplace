@@ -4,6 +4,20 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-12-08
+
+### Changed
+- **The zone above the composer is a tab beside the message.** "Сообщение | Ждут ответа N" is one header row; "Сообщение" folds the zone to it, "Ждут ответа" opens it. Open, the list at the left is grouped (Вопросы, Задачи, Дизайн, Отвечено) and the selected item with its fields is at the right; a line under both says how many answers go with the message (answers are still staged into the draft and sent with BB's own button), next to "Убрать вопрос". With nothing waiting the zone is the header row alone when something was answered in the last day, else it takes no room. A button "Ждут ответа · N" in the composer's action row opens and folds it too.
+- The fields are no longer run together: a label above each, 6 px between the options, 18 px between the fields, rows of 7×10 px with a hover, one choice as boxed segments, several as checkboxes in a column. The side panel and the blocking form share them.
+- Keyboard: Tab through the list and the fields, arrow keys up and down the list, Delete or Backspace on a row removes it, Esc folds the zone to "Сообщение".
+
+### Added
+- **Remove for good.** "Убрать" (the cross on a row, "Убрать вопрос", Delete) takes an item out of the zone for good, whatever its state, with no "Restore": a toast "Убрано · Вернуть" keeps the way back for 5 seconds. A staged answer leaves the draft, a blocking question frees the agent with the reason `dismissed`, and `ask_owner` `state` reads the item as `removed` (CLI: `[removed]`). Publishing the same question again leaves it removed; a changed one opens again. New RPCs `zone_remove` and `zone_restore`; the old `dismissed` state of existing records still reads, and a dismissed row is among the answered ones and can be removed.
+- The side panel's Dismiss and Restore are gone too: one action, "Убрать".
+
+### Removed
+- The "N more below" cue and its per-frame measurement: the list scrolls by itself.
+
 ## [0.6.1] - 2026-12-08
 
 ### Performance

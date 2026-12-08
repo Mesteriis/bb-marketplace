@@ -34,7 +34,7 @@ After publishing, say in chat how many items there are and that they are waiting
 
 ## One question, or one you must wait for
 
-The `ask_owner` tool publishes the same views without a file: `op: "publish"` with the view, `op: "withdraw"` for one item (`itemId`) or the whole view, `op: "state"` to read what is open, answered or dismissed. A bad view comes back as `{ ok: false, issues }` and nothing is stored.
+The `ask_owner` tool publishes the same views without a file: `op: "publish"` with the view, `op: "withdraw"` for one item (`itemId`) or the whole view, `op: "state"` to read what is open, answered, dismissed or removed. A bad view comes back as `{ ok: false, issues }` and nothing is stored.
 
 An item with a `question` is a form of fields the owner fills in, in place of buttons:
 
@@ -55,7 +55,7 @@ An item with a `question` is a form of fields the owner fills in, in place of bu
 - A field has an `id` (1 to 40 of a-z, 0-9, `_`, `-`), a `label`, and a `type`: `single`, `multi`, `text`, `number`, `date`, or `list`. `single` and `multi` need `options` (1 to 12). `required: true` blocks the answer until the field is filled. Options that can combine are `multi` (checkboxes); mutually exclusive ones are `single`. There are no answer buttons.
 - A short question (one or two fields, all `single` or `multi`) is answered in its row; any other question (more fields, or a text, number, date or list field) opens in the side panel. The answers are staged into the owner's composer draft as one answers block, beside anything they typed; they reach you when the owner sends. A question item cannot be in a `list` layout.
 - Do not wait by default: publish, say in chat that the question is waiting above the input, and carry on with what does not depend on it.
-- Set `wait: true` only when you cannot continue without the answer (approving a plan, permission to publish, push, delete or spend), and only on a view that holds exactly one question item. You are told it waits; the owner answers in place of the composer, and the result reaches you later as `{ answered: true, values }` or `{ answered: false, reason }`. A wait publish without a `key` uses `wait-<itemId>`, so it does not replace your items under `default`. Reasons: `dismissed` (the owner cancelled the form or dismissed the item in the zone), `timeout` (7 days), `thread-stopped`, `plugin-disposed`, `server-restarted` (these three leave the item open in the zone as an ordinary question), `withdrawn`, `replaced`, `answered-in-zone` (the owner answered it in the zone's list instead of the form), `thread-deleted`, `request-aborted`.
+- Set `wait: true` only when you cannot continue without the answer (approving a plan, permission to publish, push, delete or spend), and only on a view that holds exactly one question item. You are told it waits; the owner answers in place of the composer, and the result reaches you later as `{ answered: true, values }` or `{ answered: false, reason }`. A wait publish without a `key` uses `wait-<itemId>`, so it does not replace your items under `default`. Reasons: `dismissed` (the owner cancelled the form, or took the item out of the zone with "Убрать вопрос": its state is then `removed`; publishing the same question again does not bring it back, you get `dismissed` at once, and a changed question opens again), `timeout` (7 days), `thread-stopped`, `plugin-disposed`, `server-restarted` (these three leave the item open in the zone as an ordinary question), `withdrawn`, `replaced`, `answered-in-zone` (the owner answered it in the zone's list instead of the form), `thread-deleted`, `request-aborted`.
 
 ## The view file
 
@@ -138,7 +138,7 @@ A `thread` button with `baseBranch` starts its thread in a new worktree cut from
 }
 ```
 
-Every card also has Dismiss. Once one of a card's buttons goes through, the card is done and its other buttons are disabled (links stay usable), so each card should be one decision: offer "Post and close" and "Post" as alternatives, not "Post comment" then "Close issue" as steps. Label each button with only what it does: "Post" already means the issue stays open, so leave off "and keep open", and leave off prefixes like "Instead:". A button with `"repeat": true` leaves the card open after it goes through, for a step the owner may take again, such as "Regenerate".
+Every card can be removed by the owner ("Убрать"): the card leaves the zone for good, a staged answer for it leaves the draft, and `state` reads it as `removed`. Do not publish it again unchanged; ask something new or go on without it. Once one of a card's buttons goes through, the card is done and its other buttons are disabled (links stay usable), so each card should be one decision: offer "Post and close" and "Post" as alternatives, not "Post comment" then "Close issue" as steps. Label each button with only what it does: "Post" already means the issue stays open, so leave off "and keep open", and leave off prefixes like "Instead:". A button with `"repeat": true` leaves the card open after it goes through, for a step the owner may take again, such as "Regenerate".
 
 Buttons send at once, so you can work while the owner handles the next row. Only answers to `question` fields are staged into the composer draft and sent with the owner's own message.
 
@@ -313,13 +313,13 @@ When each item is a quick yes or no that needs no reading, such as suggestions t
 }
 ```
 
-- Items with actions are the decisions. They sit at the top as rows showing the title, badges, and the first line of `summary`, with their buttons and Dismiss on the right.
+- Items with actions are the decisions. They sit at the top as rows showing the title, badges, and the first line of `summary`, with their buttons and "Убрать" on the right.
 - Items with no actions are the list as it stands: plain rows with the title (linked to `url`) and badges. They are left out of the open count, and `state` prints them as `[listed]`.
 - An item with a `draft` shows it in place of its title, in a text field the owner can edit before pressing a button; Enter presses the primary one. `draftLabel` names the field for screen readers. `state` shows an edited name as `edited to "<text>"`.
-- Once a button goes through, its row moves into the list, tagged with the button's `doneLabel` (such as "Just added"), or its `label` when there is no `doneLabel`. A dismissed row stays on top, struck through, with Undo.
-- `dismissLabel` renames Dismiss (`"Skip"`, `"Not now"`). Set it on the view, a section, or an item; the nearest one wins. It also works in the default layout.
+- Once a button goes through, its row moves into the list, tagged with the button's `doneLabel` (such as "Just added"), or its `label` when there is no `doneLabel`. A removed row is gone from the list; the owner can take the removal back for 5 seconds.
+- `dismissLabel` is read from old views and no longer shown: the owner has one action, "Убрать".
 - Each `message` button starts a turn in this thread, so keep a list for decisions that are worth one.
-- Section titles are not shown, so group items only by whether they have actions. An item has at most 3 actions besides Dismiss, and a list view cannot hold a visual review, a question, a closing step, evidence, a thread, or a map.
+- Section titles are not shown, so group items only by whether they have actions. An item has at most 3 actions besides removing, and a list view cannot hold a visual review, a question, a closing step, evidence, a thread, or a map.
 
 ## Visual review
 
@@ -352,7 +352,7 @@ When you would otherwise describe how a piece of UI could look, show it instead:
 bb treadchat state [--key <name>]
 ```
 
-Prints each item as `[open|done|dismissed] <id> <title>`, then its status as `{In progress}` if it has one, with the last action and its result (and `sent to <thread id>` when it went to another thread), or with the `dismissLabel` it was dismissed under, such as `(Skip)`. An item with no actions in a list view prints as `[listed]`. Check it before a follow-up that depends on the owner's choices. The `ask_owner` tool's `op: "state"` returns less: per view its key, id and title, and per item its id, title, state and thread id (no last action, result or status). A staged answer is read from the owner's next message once they send it.
+Prints each item as `[open|done|dismissed|removed] <id> <title>` (`dismissed` only on records from before removal existed), then its status as `{In progress}` if it has one, with the last action and its result (and `sent to <thread id>` when it went to another thread), or with the `dismissLabel` it was dismissed under, such as `(Skip)`. An item with no actions in a list view prints as `[listed]`. Check it before a follow-up that depends on the owner's choices. The `ask_owner` tool's `op: "state"` returns less: per view its key, id and title, and per item its id, title, state and thread id (no last action, result or status). A staged answer is read from the owner's next message once they send it.
 
 ## Take a view down
 
