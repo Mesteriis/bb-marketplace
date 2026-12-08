@@ -20,6 +20,9 @@ test("K2b, проверка 1: чтения цели 130, модели 100, бю
   db.prepare(`INSERT INTO ledger_registry_journal (actor_id, at, kind, record_id, action, before_body, after_body)
     VALUES ('owner', '2025-01-01T00:00:00.000Z', 'business', 'old-1', 'add', NULL, ?)`)
     .run(JSON.stringify({ kind: "business", id: "old-1", name: "Старая запись 1" }));
+  // ECB rate slice: no read asks the network (only the owner's «Предложить курс ЕЦБ» does).
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => { asked.push(String(url)); throw new TypeError("no network in reads"); });
   const before = snapshot(db);
   await stand.call("cashflow.view");
   await stand.call("irpf.annual", { year: 2026 });
@@ -37,7 +40,10 @@ test("K2b, проверка 1: чтения цели 130, модели 100, бю
   // Small slice 10 (review 1, finding 2): the stored Bank of Russia rates are read, never asked nor written by a read.
   await stand.call("russiaTax.year", { year: 2026 });
   await stand.call("russiaTax.rates");
+  // ECB rate slice: the owners' rates of invoices are read, the ECB's quotes are not asked for.
+  await stand.call("spainTax.saleRates");
   const after = snapshot(db);
+  assert.deepEqual(asked, []);
   assert.equal(JSON.parse(after.ledger_registry_journal).find((row: { record_id: string }) => row.record_id === "old-1").after_body,
     JSON.stringify({ kind: "business", id: "old-1", name: "Старая запись 1" }));
   assert.deepEqual(Object.keys(after), Object.keys(before));
