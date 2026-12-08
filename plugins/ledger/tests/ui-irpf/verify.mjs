@@ -1,7 +1,7 @@
 // «IRPF» against the real server, on the native-workspace stand (variables: tests/native-workspace/README.md): the
 // review plate, deductions by quarter with the IVA left in 303, a laptop from Amazon Business turned into a fixed asset
 // only by the owner's button after the preview, model 100 with the advances of the AEAT archive, the year's decisions
-// the switch «Учитывать в расчётах» on «Россия и резидентство», НДФЛ and ЭКОС by synthetic payslips, the text scale and no horizontal scroll at 1440, 1163 and 390 px in both themes.
+// the switch «Учитывать в расчётах» on «Россия и резидентство», НДФЛ and ЭКОС by synthetic payslips, the text scale and no horizontal scroll at 1440, 1280, 1163 and 390 px in both themes.
 // LEDGER_IRPF_SHOTS saves the screenshots.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
@@ -44,7 +44,7 @@ const metrics = region => region.locator(".ledger-metric").evaluateAll(items => 
   [item.querySelector("dt").textContent, item.querySelector("dd").textContent]));
 
 async function widths(page, screen, name) {
-  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1163, "light"], [390, "light"], [390, "dark"]]) {
+  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1280, "light"], [1163, "light"], [390, "light"], [390, "dark"]]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
     await page.waitForTimeout(150);
