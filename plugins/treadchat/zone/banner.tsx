@@ -4,11 +4,12 @@
 // first; answered and dismissed ones sink. A short question (one or two single
 // or multi fields) is answered in the row; anything longer opens in the side
 // panel. Dismiss is on every row. Answers are staged into the draft, never sent.
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { experimental_useAppPanel, useBbNavigate, useComposer, useRpc } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { ComposerBridge } from "../ui/ComposerBridge";
 import { AnswerQuestion } from "./answer-question";
 import { useZoneLifecycle } from "./lifecycle";
 import { firstLine, isActive, zoneRows, type ZoneRow } from "./banner-logic";
@@ -66,9 +67,23 @@ function useRowsBelow(list: React.RefObject<HTMLDivElement | null>, rowCount: nu
   return measured ?? Math.max(0, rowCount - ROWS_IN_VIEW);
 }
 
+/**
+ * Only this function follows the composer (`useComposer` re-renders on every
+ * draft change); it holds the thread id and nothing else, so a keystroke
+ * does not reach the memoized body.
+ */
 export function ZoneBanner() {
   const composer = useComposer();
   const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
+  return (
+    <>
+      <ComposerBridge />
+      <ZoneBannerBody threadId={threadId} />
+    </>
+  );
+}
+
+const ZoneBannerBody = memo(function ZoneBannerBody({ threadId }: { threadId: string | null }) {
   const rpc = useRpc<typeof rpcContract>();
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
@@ -77,22 +92,31 @@ export function ZoneBanner() {
   const [collapsed, setCollapsed] = useState(false);
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
-  const rows = threadId === null ? [] : zoneRows(views, threadId);
+  const rows = useMemo(() => (threadId === null ? [] : zoneRows(views, threadId)), [views, threadId]);
   const below = useRowsBelow(list, collapsed ? 0 : rows.length);
+
+  // The callbacks stay the same between renders, so a memoized row only draws again when its own row changed.
+  const openPanel = useCallback(
+    (row: ZoneRow) => {
+      if (threadId === null) return;
+      setFocus(threadId, { viewId: row.view.id, itemId: row.item.id });
+      // The same params focus an open tab, which then shows the picked item.
+      panel.openTab({ tab: ZONE_TAB, params: { viewId: row.view.id }, title: ZONE_TITLE });
+    },
+    [threadId, panel],
+  );
+  const dismiss = useCallback(
+    (row: ZoneRow, dismissed: boolean) => {
+      rpc.call("zone_dismiss", { viewId: row.view.id, itemId: row.item.id, dismissed }).then(replace, reportFailure);
+    },
+    [rpc, replace],
+  );
+  const goToThread = useCallback((id: string) => navigate.toThread(id), [navigate]);
 
   // Rendering nothing lets the host's card hide itself.
   if (threadId === null || (rows.length === 0 && notes.length === 0)) return null;
   const waiting = rows.filter((row) => isActive(row.state)).length;
   const finished = rows.length - waiting;
-
-  const openPanel = (row: ZoneRow) => {
-    setFocus(threadId, { viewId: row.view.id, itemId: row.item.id });
-    // The same params focus an open tab, which then shows the picked item.
-    panel.openTab({ tab: ZONE_TAB, params: { viewId: row.view.id }, title: ZONE_TITLE });
-  };
-  const dismiss = (row: ZoneRow, dismissed: boolean) => {
-    rpc.call("zone_dismiss", { viewId: row.view.id, itemId: row.item.id, dismissed }).then(replace, reportFailure);
-  };
 
   return (
     <section aria-label={ZONE_TITLE}>
@@ -134,9 +158,9 @@ export function ZoneBanner() {
                 key={`${row.view.id}:${row.item.id}`}
                 row={row}
                 threadId={threadId}
-                onOpen={() => openPanel(row)}
-                onGoToThread={(id) => navigate.toThread(id)}
-                onDismiss={(dismissed) => dismiss(row, dismissed)}
+                onOpen={openPanel}
+                onGoToThread={goToThread}
+                onDismiss={dismiss}
                 onUpdated={replace}
               />
             ))}
@@ -150,9 +174,9 @@ export function ZoneBanner() {
       </div>
     </section>
   );
-}
+});
 
-function Row({
+const Row = memo(function Row({
   row,
   threadId,
   onOpen,
@@ -162,9 +186,9 @@ function Row({
 }: {
   row: ZoneRow;
   threadId: string;
-  onOpen: () => void;
+  onOpen: (row: ZoneRow) => void;
   onGoToThread: (threadId: string) => void;
-  onDismiss: (dismissed: boolean) => void;
+  onDismiss: (row: ZoneRow, dismissed: boolean) => void;
   onUpdated: (stored: StoredView) => void;
 }) {
   const { item, state, view } = row;
@@ -197,7 +221,7 @@ function Row({
             Open thread
           </Button>
         ) : inPlace || state === "done" ? null : state === "dismissed" ? (
-          <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs" onClick={() => onDismiss(false)}>
+          <Button size="sm" variant="ghost" className="h-6 shrink-0 px-2 text-xs" onClick={() => onDismiss(row, false)}>
             Restore
           </Button>
         ) : (
@@ -205,7 +229,7 @@ function Row({
             type="button"
             aria-label={`Review ${item.title}`}
             title="Open in the side panel"
-            onClick={onOpen}
+            onClick={() => onOpen(row)}
             className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <Icon name="ChevronRight" className="size-4" aria-hidden />
@@ -216,7 +240,7 @@ function Row({
             type="button"
             aria-label={`Dismiss ${item.title}`}
             title="Dismiss"
-            onClick={() => onDismiss(true)}
+            onClick={() => onDismiss(row, true)}
             className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             <Icon name="Archive" className="size-4" aria-hidden />
@@ -230,4 +254,4 @@ function Row({
       ) : null}
     </li>
   );
-}
+});

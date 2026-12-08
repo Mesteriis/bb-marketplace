@@ -4,7 +4,8 @@
 // design review and question. A button on a row acts at once; a question's
 // answer is only staged into the composer draft.
 import { useCallback, useEffect, useState } from "react";
-import { useBbNavigate, useComposers, useRpc, type ExperimentalThreadActionTabProps } from "@get-bb/plugin-sdk/app";
+import { useBbNavigate, useRpc, type ExperimentalThreadActionTabProps } from "@get-bb/plugin-sdk/app";
+import { ComposerBridge } from "../ui/ComposerBridge";
 import { AnswerQuestion } from "./answer-question";
 import { zoneRows } from "./banner-logic";
 import type { rpcContract } from "./contract";
@@ -39,10 +40,18 @@ function useReviewImages(stored: StoredView | undefined, itemId: string | null) 
   return useCallback((forItem: string, index: number) => (prefix !== null && forItem === itemId ? urls[prefix + index] : undefined), [urls, prefix, itemId]);
 }
 
-export function ZonePanel({ threadId, params }: Pick<ExperimentalThreadActionTabProps, "threadId" | "params">) {
+export function ZonePanel(props: Pick<ExperimentalThreadActionTabProps, "threadId" | "params">) {
+  return (
+    <>
+      <ComposerBridge />
+      <ZonePanelBody {...props} />
+    </>
+  );
+}
+
+function ZonePanelBody({ threadId, params }: Pick<ExperimentalThreadActionTabProps, "threadId" | "params">) {
   const rpc = useRpc<typeof rpcContract>();
   const navigate = useBbNavigate();
-  useComposers();
   const focus = useFocus(threadId);
   const { views, replace } = useZoneViews(threadId);
   const [busyItem, setBusyItem] = useState<string | null>(null);

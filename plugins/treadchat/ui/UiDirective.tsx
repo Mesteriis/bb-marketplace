@@ -2,10 +2,10 @@
 // show_ui tool, so replies written during the pilot keep rendering. New
 // replies write ```ui blocks instead (SlotFence).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useComposer, useRpc, useSdk, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
+import { useRpc, useSdk, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { compile } from "../core";
 import type { rpcContract } from "../server";
-import { useAnswerComposers } from "./answerSheet";
+import { ComposerBridge } from "./ComposerBridge";
 import { LiveUi, RenderFailure, type AnswerTarget } from "./LiveUi";
 import { useVideoLoader, useAssetLoader, useAudioLoader, useImageLoader, useLoadedData, useTextLoader } from "./useLoadedData";
 import { useReplyIndex, useSuperseded } from "./useSuperseded";
@@ -23,14 +23,17 @@ export function UiDirective({ attributes, source, message, openWorkspaceFile }: 
     );
   }
   return (
-    <StoredUi
-      key={id}
-      id={id}
-      threadId={message.threadId}
-      messageId={message.id}
-      directive={source}
-      openWorkspaceFile={openWorkspaceFile}
-    />
+    <>
+      <ComposerBridge />
+      <StoredUi
+        key={id}
+        id={id}
+        threadId={message.threadId}
+        messageId={message.id}
+        directive={source}
+        openWorkspaceFile={openWorkspaceFile}
+      />
+    </>
   );
 }
 
@@ -55,8 +58,6 @@ function StoredUi({
 }) {
   const rpc = useRpc<typeof rpcContract>();
   const sdk = useSdk();
-  const composer = useComposer();
-  useAnswerComposers(useMemo(() => [composer], [composer]));
   const [load, setLoad] = useState<Load>({ status: "loading" });
   useEffect(() => {
     let live = true;

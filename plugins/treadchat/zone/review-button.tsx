@@ -4,11 +4,10 @@
 // Approve, Request changes and a field for the owner's own answer. Each button
 // sends its message at once (the server sends it); with no composer for the
 // thread on screen nothing is sent.
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   experimental_useAppPanel,
   useBbNavigate,
-  useComposers,
   useRpc,
   type ExperimentalMessageMetadataProps,
   type ExperimentalThreadActionTabProps,
@@ -16,7 +15,8 @@ import {
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { sheetFor, useAnswerComposers, useBlockAnswers } from "../ui/answerSheet";
+import { sheetFor, useBlockAnswers } from "../ui/answerSheet";
+import { ComposerBridge } from "../ui/ComposerBridge";
 import type { rpcContract } from "./contract";
 import { REVIEW_TAB, REVIEW_TITLE, turnIdFrom } from "./panel-tab";
 import { changesText, ownAnswerText } from "./review-rules";
@@ -47,7 +47,17 @@ export function ReviewButton({ message }: ExperimentalMessageMetadataProps) {
 /** Pictures show only from an image data URL of a type a review sends; anything else is not drawn. */
 const IMAGE_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
 
-function FileBlock({ file, hostId }: { file: ReviewFile; hostId: string | null }) {
+/** A picture the card does not draw has an empty URL; checked once, when the review arrives. */
+function withCheckedImages(review: Review): Review {
+  return {
+    ...review,
+    files: review.files.map((file) =>
+      file.preview.kind === "image" && !IMAGE_URL.test(file.preview.dataUrl) ? { ...file, preview: { kind: "image" as const, dataUrl: "" } } : file,
+    ),
+  };
+}
+
+const FileBlock = memo(function FileBlock({ file, hostId }: { file: ReviewFile; hostId: string | null }) {
   const navigate = useBbNavigate();
   const slash = file.name.lastIndexOf("/");
   const base = file.name.slice(slash + 1);
@@ -83,7 +93,7 @@ function FileBlock({ file, hostId }: { file: ReviewFile; hostId: string | null }
           {preview.truncated ? <span className="block px-3 pb-2 text-xs text-muted-foreground">…</span> : null}
         </div>
       ) : preview.kind === "image" ? (
-        IMAGE_URL.test(preview.dataUrl) ? (
+        preview.dataUrl !== "" ? (
           <div className="border-t border-border bg-muted/40 p-2">
             <img src={preview.dataUrl} alt={base} className="mx-auto max-h-64 max-w-full object-contain" />
           </div>
@@ -93,15 +103,23 @@ function FileBlock({ file, hostId }: { file: ReviewFile; hostId: string | null }
       )}
     </li>
   );
-}
+});
 
 const FIELD =
   "w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50";
 
-export function ReviewPanel({ threadId, params }: Pick<ExperimentalThreadActionTabProps, "threadId" | "params">) {
+export function ReviewPanel(props: Pick<ExperimentalThreadActionTabProps, "threadId" | "params">) {
+  return (
+    <>
+      <ComposerBridge />
+      <ReviewPanelBody {...props} />
+    </>
+  );
+}
+
+function ReviewPanelBody({ threadId, params }: Pick<ExperimentalThreadActionTabProps, "threadId" | "params">) {
   const rpc = useRpc<typeof rpcContract>();
   const turnId = turnIdFrom(params);
-  useAnswerComposers(useComposers());
   const { composer } = useBlockAnswers(sheetFor(threadId), `review:${turnId ?? ""}`);
   const [review, setReview] = useState<{ turnId: string | null; value: Review | null; error: string | null } | null>(null);
   const [changes, setChanges] = useState("");
@@ -118,7 +136,7 @@ export function ReviewPanel({ threadId, params }: Pick<ExperimentalThreadActionT
     setSent(null);
     setApproved(false);
     rpc.call("zone_turn_review", { threadId, turnId }).then(
-      (value) => current && setReview({ turnId, value, error: null }),
+      (value) => current && setReview({ turnId, value: withCheckedImages(value), error: null }),
       (error: unknown) => current && setReview({ turnId, value: null, error: error instanceof Error ? error.message : String(error) }),
     );
     return () => {

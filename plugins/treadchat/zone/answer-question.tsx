@@ -5,10 +5,10 @@
 // the answer sits in the draft (zone_stage). The owner sends with BB's send
 // button. With no composer for the thread nothing is staged.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useComposers, useRpc } from "@get-bb/plugin-sdk/app";
+import { useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import { zoneAnswerLines, zoneBlockId } from "../core/zone-answers";
-import { sheetFor, useAnswerComposers, useBlockAnswers } from "../ui/answerSheet";
+import { sheetFor, useBlockAnswers } from "../ui/answerSheet";
 import type { rpcContract } from "./contract";
 import { SELECTION_FINGERPRINT, selectionFor } from "./fingerprint";
 import { emptyValues, missingRequired, type FieldValue, type FieldValues } from "./question-logic";
@@ -45,7 +45,6 @@ export const SETTLE_MS = 400;
 
 export function AnswerQuestion({ threadId, stored, item, state, onUpdated }: AnswerQuestionProps) {
   const rpc = useRpc<typeof rpcContract>();
-  useAnswerComposers(useComposers());
   const fields = item.question?.fields ?? [];
   const block = zoneBlock(stored.id, item.id);
   const sheet = sheetFor(threadId);

@@ -86,6 +86,8 @@ async function mount() {
 async function tick(role: "checkbox" | "radio", name: string) {
   fireEvent.click(screen.getByRole(role, { name }));
   await act(async () => undefined);
+  // Staging replaced the draft: BB re-renders what follows the composer (the ComposerBridge reads the new draft).
+  await seen();
 }
 /** BB re-renders the banner with the composer's new draft. */
 async function seen() {

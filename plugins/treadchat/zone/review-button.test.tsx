@@ -121,6 +121,17 @@ describe("the Review card", () => {
     expect(screen.queryByRole("img")).toBeNull();
   });
 
+  it("checks a picture's data URL once, however often the panel renders", async () => {
+    serve();
+    const test = vi.spyOn(RegExp.prototype, "test");
+    await mountPanel();
+    const field = screen.getByLabelText("Your own answer");
+    for (const text of ["a", "ab", "abc", "abcd"]) fireEvent.change(field, { target: { value: text } });
+    const checks = test.mock.contexts.filter((context) => (context as RegExp).source.startsWith("^data:image")).length;
+    test.mockRestore();
+    expect(checks).toBe(1);
+  });
+
   it("counts files beyond those listed", async () => {
     serve({ ...REVIEW, more: 3 });
     await mountPanel();

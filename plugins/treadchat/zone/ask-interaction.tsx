@@ -3,7 +3,7 @@
 // nothing is staged: Submit hands the values back as { [fieldId]: answer },
 // Cancel gives the question up. The fields are the very ones the banner and
 // the side panel draw.
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type { PluginPendingInteractionProps } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
 import { emptyValues, missingRequired, type FieldValue, type FieldValues } from "./question-logic";
@@ -13,7 +13,7 @@ import { itemSchema } from "./schema";
 export const ASK_RENDERER = "treadchat-ask";
 
 export function AskInteraction({ interaction, submit, cancel }: PluginPendingInteractionProps) {
-  const parsed = itemSchema.safeParse(interaction.payload);
+  const parsed = useMemo(() => itemSchema.safeParse(interaction.payload), [interaction.payload]);
   const item = parsed.success && parsed.data.question !== undefined ? parsed.data : null;
   const fields = item?.question?.fields ?? [];
   const [values, setValues] = useState<FieldValues>(() => emptyValues(fields));

@@ -2,13 +2,14 @@
 // answered when the draft is sent, the item opens again when the owner erases
 // the answer, and it leaves the draft when the agent withdraws the question.
 // `staleEntries` is the pure rule; `useZoneLifecycle` wires it to the answer
-// sheet and the zone RPCs. The banner mounts it, so it runs whether or not a
+// sheet and the zone RPCs (the composers reach the sheet through ComposerBridge,
+// which the banner mounts beside it). The banner mounts it, so it runs whether or not a
 // question is on screen.
 import { useCallback, useEffect, useState } from "react";
-import { useComposers, useRpc } from "@get-bb/plugin-sdk/app";
+import { useRpc } from "@get-bb/plugin-sdk/app";
 import { orderEntries } from "../core/answers";
 import { parseZoneBlock } from "../core/zone-answers";
-import { sheetFor, useAnswerComposers, type SheetEntry } from "../ui/answerSheet";
+import { sheetFor, type SheetEntry } from "../ui/answerSheet";
 import type { rpcContract } from "./contract";
 import { itemFingerprint, selectionFingerprint } from "./fingerprint";
 import { viewFor, type StoredView } from "./store";
@@ -69,7 +70,6 @@ export function useZoneLifecycle(
   replace: (view: StoredView) => void,
 ): { notes: WithdrawnNote[]; dismissNote: (block: string) => void } {
   const rpc = useRpc<typeof rpcContract>();
-  useAnswerComposers(useComposers());
   const sheet = threadId === null ? null : sheetFor(threadId);
   const [notes, setNotes] = useState<WithdrawnNote[]>([]);
   const [tick, setTick] = useState(0);

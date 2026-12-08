@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Zone storage: the threads a view's items show in are kept in an indexed table (`view_threads`), so listing a thread's linked views no longer scans every stored view; links of existing views are carried over by the migration.
 - Zone retention: the views, item states and images of archived and deleted threads are removed (at start, then at most hourly after a publish), and the images of visual reviews are capped at 200 MB in total, oldest views first.
 - Web lookup cache: statements are prepared once per database handle, and the cache keeps its byte total in memory instead of summing the whole table on every write.
+- A keystroke in the composer no longer re-renders the Waiting for you banner and its rows, the side panel, the Review card or the blocks in replies: the composers reach the answer sheet through one component that draws nothing. Rows, the Review card's file blocks and the banner body are memoized, the banner's row list is computed only when the views change, and a Review picture's data URL is checked once when the review arrives.
 
 ## [0.6.0] - 2026-12-07
 

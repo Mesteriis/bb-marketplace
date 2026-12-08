@@ -2,10 +2,9 @@
 // through LiveUi, ```app renders a sandboxed HTML app. Both the BB fence slot
 // and the DOM overlay mount this, so they behave the same.
 import { memo, useCallback, useMemo, useRef } from "react";
-import { useBbNavigate, useComposers, useSdk, type ExperimentalLiveFileTarget } from "@get-bb/plugin-sdk/app";
+import { useBbNavigate, useSdk, type ExperimentalLiveFileTarget } from "@get-bb/plugin-sdk/app";
 import { compileStreaming } from "../core";
 import { fileOpenTarget, THREAD_STORAGE_PREFIX } from "../core/file-target";
-import { useAnswerComposers } from "./answerSheet";
 import { AppBlock } from "./AppBlock";
 import { LiveUi, RenderFailure, type AnswerTarget } from "./LiveUi";
 import { useVideoLoader, useAssetLoader, useAudioLoader, useImageLoader, useLoadedData, useTextLoader } from "./useLoadedData";
@@ -21,12 +20,10 @@ export interface ThreadActions {
 }
 
 /**
- * Send and file-open for any thread on screen, and the thread composers
- * handed to their answer sheets (ui/answerSheet.ts). Stable across renders,
- * though the composer list changes on every keystroke.
+ * Send and file-open for any thread on screen. Stable across renders. The
+ * composers reach their answer sheets through `ComposerBridge`, not here.
  */
 export function useThreadActions(): ThreadActions {
-  useAnswerComposers(useComposers());
   const sdk = useSdk();
   const navigate = useBbNavigate();
   const send = useCallback(
