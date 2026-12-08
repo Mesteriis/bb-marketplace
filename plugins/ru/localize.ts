@@ -11,7 +11,11 @@ export const excluded = [
   '[data-sidebar-thread-id]', '[data-thread-toc]', '[data-raw-thread-id]',
   '.bb-thread-title', '[data-sidebar-sticky-tier="label"] span[title]',
   '[data-sent-message-inline-editor-host]', '[data-bb-ru-skip]', '[translate="no"]',
+  // PluginDisplayName inside BB's installed, browse and author cards.
+  ':is([data-testid^="plugin-row-"], #plugins-browse-results, #plugin-author-results) .line-clamp-2.whitespace-normal',
 ].join(',');
+const pluginDetailRoute = /^\/(?:settings\/|extensions\/)?plugins\/[^/]+\/?$/;
+const pluginDetailHeading = 'h1.min-w-0.truncate.text-base.font-semibold, header h1';
 const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -72,7 +76,8 @@ export function mountRussian(doc: Document, dictionary: Dictionary, signal?: Abo
   const attributeChanges = new Map<Element, Map<string, { original: string; translated: string }>>();
   const oldLang = doc.documentElement.getAttribute('lang');
   let disposed = false;
-  const skipped = (element: Element | null) => !element || !!element.closest(excluded);
+  const skipped = (element: Element | null) => !element || !!element.closest(excluded) ||
+    (pluginDetailRoute.test(doc.location.pathname) && !!element.closest(pluginDetailHeading));
   const originalText = (child: Node): string => {
     if (child.nodeType !== 3) return Array.from(child.childNodes).map(originalText).join('');
     const change = textChanges.get(child as Text);
