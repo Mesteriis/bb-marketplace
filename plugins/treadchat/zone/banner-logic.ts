@@ -53,3 +53,68 @@ export function withoutRemoved(stored: StoredView): StoredView {
   if (!stored.view.sections.some((section) => section.items.some(removed))) return stored;
   return { ...stored, view: { ...stored.view, sections: stored.view.sections.map((section) => ({ ...section, items: section.items.filter((item) => !removed(item)) })) } };
 }
+
+/** What a row asks of the owner, for the list's groups. */
+export type GroupKind = "question" | "task" | "design" | "answered";
+
+export interface RowGroup {
+  kind: GroupKind;
+  rows: ZoneRow[];
+}
+
+const GROUP_ORDER: readonly GroupKind[] = ["question", "task", "design", "answered"];
+
+/** The row's id among the rows: the view and the item. */
+export const rowKey = (row: ZoneRow): string => `${row.view.id}:${row.item.id}`;
+
+/**
+ * The rows in the list's groups: questions, tasks, design reviews, then every
+ * finished row. Rows keep the order `zoneRows` gave them inside a group; a group
+ * with no rows is left out.
+ */
+export function groupRows(rows: readonly ZoneRow[]): RowGroup[] {
+  const kindOf = (row: ZoneRow): GroupKind =>
+    !isActive(row.state) ? "answered" : row.item.question !== undefined ? "question" : row.item.variations.length > 0 ? "design" : "task";
+  return GROUP_ORDER.map((kind) => ({ kind, rows: rows.filter((row) => kindOf(row) === kind) })).filter((group) => group.rows.length > 0);
+}
+
+/** The rows as the list shows them, top to bottom. */
+export const listedRows = (groups: readonly RowGroup[]): ZoneRow[] => groups.flatMap((group) => group.rows);
+
+/** A finished row counts as recent for this long. */
+const RECENT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * What the zone draws: `hidden` takes no room; `header` is the one row of tabs; `expanded` has
+ * the list and the item below it. `open` is the owner's choice (null: none yet): while something
+ * waits the zone is open unless they folded it to the message; with nothing waiting it is a
+ * header row when something was answered lately, and opens only when they ask.
+ */
+export function tabMode(rows: readonly ZoneRow[], open: boolean | null, nowMs: number): "hidden" | "header" | "expanded" {
+  if (rows.some((row) => isActive(row.state))) return open === false ? "header" : "expanded";
+  const recent = rows.some((row) => {
+    const at = Date.parse(row.view.items[row.item.id]?.result?.at ?? row.view.publishedAt);
+    return !Number.isNaN(at) && nowMs - at < RECENT_MS;
+  });
+  return !recent ? "hidden" : open === true ? "expanded" : "header";
+}
+
+/** "2 ответа уйдут вместе с сообщением": what is in the draft for the zone's questions. */
+export function answersLine(count: number): string {
+  if (count === 0) return "Ответы уйдут вместе с сообщением";
+  const one = count % 10 === 1 && count % 100 !== 11;
+  const few = count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14);
+  return `${count} ${one ? "ответ уйдёт" : few ? "ответа уйдут" : "ответов уйдут"} вместе с сообщением`;
+}
+
+/** The row to select once `key`'s row is gone: the one below it, else the one above, else none. */
+export function neighborKey(rows: readonly ZoneRow[], key: string): string | null {
+  const at = rows.findIndex((row) => rowKey(row) === key);
+  const next = rows[at + 1] ?? rows[at - 1];
+  return at === -1 || next === undefined ? null : rowKey(next);
+}
+
+/** The state an item returns to when the owner takes its removal back. A staged answer is no longer in the draft. */
+export function restoreStateOf(state: ItemState): "open" | "done" | "dismissed" {
+  return state === "done" || state === "dismissed" ? state : "open";
+}

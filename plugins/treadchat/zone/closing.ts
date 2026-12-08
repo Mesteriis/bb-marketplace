@@ -37,6 +37,8 @@ export function tally(stored: ClosingSource): string {
   for (const item of stepsBefore(stored)) {
     const record = stored.items[item.id];
     const state = record?.state ?? "open";
+    // A removed item is out of the zone; it is not part of what was decided.
+    if (state === "removed") continue;
     const key = state === "dismissed" ? "dismissed" : state === "open" ? "open" : (record?.result?.label ?? "done");
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }

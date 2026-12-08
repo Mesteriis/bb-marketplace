@@ -16,6 +16,7 @@ function stored(items: ClosingSource["items"] = {}, sections: unknown[] = [{ ite
   return { view: parseView(JSON.stringify({ title: "Review", sections })), items };
 }
 
+const removed = { state: "removed" as const, result: null };
 const done = (label: string) => ({ state: "done" as const, result: { label } });
 
 describe("closing step", () => {
@@ -42,5 +43,12 @@ describe("closing step", () => {
   it("allows one closing step, and only in the cards layout", () => {
     expect(() => stored({}, [{ items: [verdict, { ...verdict, id: "verdict-2" }] }])).toThrow(/at most one closing step/);
     expect(() => parseView(JSON.stringify({ title: "List", layout: "list", sections: [{ items: [verdict] }] }))).toThrow(/closing step needs the "cards" layout/);
+  });
+});
+
+describe("tally with removed items", () => {
+  it("leaves a removed item out, whatever it was before", () => {
+    const some = stored({ a: done("Attach"), b: removed, c: { state: "removed" as const, result: { label: "Attach" } } });
+    expect(tally(some)).toBe("1 Attach");
   });
 });

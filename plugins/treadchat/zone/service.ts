@@ -329,8 +329,10 @@ export function createZone(bb: BbPluginApi): Zone {
   function remove(viewId: number, itemId: string): StoredView {
     const stored = requireView(viewId);
     findItem(stored, itemId);
-    waits.release(stored.threadId, viewId, itemId, "dismissed");
     const moved = store().removeItem(stored.threadId, viewId, itemId, now());
+    // Already removed, or withdrawn by the agent: nothing changed, nothing to announce.
+    if (!moved.changed) return moved.stored ?? stored;
+    waits.release(stored.threadId, viewId, itemId, "dismissed");
     changed(stored);
     return moved.stored ?? stored;
   }
@@ -339,7 +341,7 @@ export function createZone(bb: BbPluginApi): Zone {
     const stored = requireView(viewId);
     findItem(stored, itemId);
     const moved = store().restoreItem(stored.threadId, viewId, itemId, state, now());
-    changed(stored);
+    if (moved.changed) changed(stored);
     return moved.stored ?? stored;
   }
 

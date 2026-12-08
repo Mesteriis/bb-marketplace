@@ -147,6 +147,11 @@ function DecidingRow({
         </span>
         {busy ? (
           <span className="shrink-0 text-xs text-muted-foreground">Working…</span>
+        ) : dismissed ? (
+          // A row dismissed before removal existed: its buttons are off, and it can be removed.
+          <Button size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={onRemove}>
+            {ZONE_TEXT.removeItem}
+          </Button>
         ) : (
           <span className="flex shrink-0 items-center gap-1">
             {item.actions.map((action, index) =>

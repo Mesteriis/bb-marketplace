@@ -384,6 +384,41 @@ describe("blocking questions release cleanly", () => {
     expect(view1.items[0].state).toBe("removed");
   });
 
+  it("a wait published again for an item the owner removed does not wait", async () => {
+    const { host, ask, rpc } = await start();
+    const first = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
+    await rpc("zone_remove", { viewId: stored.id, itemId: "do" });
+    expect((await first).data).toEqual({ answered: false, reason: "dismissed" });
+    const again = await ask({ op: "publish", view: view([question()]), wait: true });
+    expect(again.data).toEqual({ answered: false, reason: "dismissed" });
+    expect(pendingCount(host)).toBe(0);
+  });
+
+  it("removing an item twice, or one that was withdrawn, announces nothing the second time", async () => {
+    const { host, ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question()]) });
+    const ref = { viewId: data.viewId, itemId: "do" };
+    await rpc("zone_remove", ref);
+    const before = host.harness.realtimeSignals.length;
+    expect((await rpc("zone_remove", ref)).items.do.state).toBe("removed");
+    expect(host.harness.realtimeSignals.length).toBe(before);
+  });
+
+  it("zone_restore to open clears the answer, to done keeps what the item answered", async () => {
+    const { ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question(), question({ id: "b", title: "B" })]) });
+    const a = { viewId: data.viewId, itemId: "do" };
+    const b = { viewId: data.viewId, itemId: "b" };
+    await rpc("zone_stage", { ...a, draft: "Commit" });
+    await rpc("zone_answered", { items: [b] });
+    await rpc("zone_remove", a);
+    await rpc("zone_remove", b);
+    expect((await rpc("zone_restore", { ...a, state: "open" })).items.do).toMatchObject({ state: "open", result: null });
+    expect((await rpc("zone_restore", { ...b, state: "done" })).items.b.state).toBe("done");
+  });
+
   it("zone_restore undoes a removal", async () => {
     const { ask, rpc } = await start();
     const { data } = await ask({ op: "publish", view: view([question()]) });
@@ -542,6 +577,7 @@ describe("a form submitted after the item moved on", () => {
     const values = { do: ["Push"] };
     expect(submittedAfterChange("done", values)).toEqual({ answered: false, reason: "answered-in-zone" });
     expect(submittedAfterChange("dismissed", values)).toEqual({ answered: false, reason: "dismissed" });
+    expect(submittedAfterChange("removed", values)).toEqual({ answered: false, reason: "dismissed" });
     expect(submittedAfterChange("withdrawn", values)).toEqual({ answered: true, values });
     expect(submittedAfterChange(null, values)).toEqual({ answered: true, values });
   });
