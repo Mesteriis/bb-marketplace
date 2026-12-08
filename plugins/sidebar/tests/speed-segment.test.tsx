@@ -17,7 +17,7 @@ const EXACT_83 = [
   ev('turn/completed', 10_100),
 ];
 
-async function mountSegment(events: ReturnType<typeof ev>[], settings: Record<string, string | number | boolean> = {}) {
+async function mountSegment(events: ReturnType<typeof ev>[], settings: Record<string, string | number | boolean> = {}, composer: { threadId: string; isRunning: boolean } = { threadId: 't1', isRunning: false }) {
   const definition = await loadPluginApp(() => Promise.resolve({ default: app }));
   const segment = definition.threadContextSegments.find(s => s.id === 'speed');
   expect(segment).toBeDefined();
@@ -25,7 +25,7 @@ async function mountSegment(events: ReturnType<typeof ev>[], settings: Record<st
     threadId: 't1', projectId: 'p1', environment: null, segments: [], isExpanded: false, onToggle: () => {},
   }, {
     settings,
-    composer: { scope: { kind: 'thread', threadId: 't1' } },
+    composer: { scope: { kind: 'thread', threadId: composer.threadId }, isRunning: composer.isRunning },
     sdk: { subscribe: () => () => {}, threads: { events: { list: async (q: { order?: string; afterSeq?: string }) => {
     const rows = events.filter(e => e.seq > Number(q.afterSeq ?? 0));
     return (q.order === 'desc' ? [...rows].reverse() : rows) as never;
@@ -63,4 +63,17 @@ test('the segment draws nothing when the speed setting is off', async () => {
   const { view } = await mountSegment(EXACT_83, { speed: false });
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(view.container.textContent).toBe('');
+});
+
+const LIVE = [ev('turn/started', 0), ev('item/started', 3000, { item: { type: 'agentMessage', id: 'a' } }), ev('item/agentMessage/delta', 4000, { itemId: 'a', delta: 'x'.repeat(400) })];
+
+test('the figure is bright while this thread writes, dim when another thread runs', async () => {
+  const mine = await mountSegment(LIVE, {}, { threadId: 't1', isRunning: true });
+  await waitFor(() => expect(mine.view.container.textContent).toContain('tok/s'));
+  expect(mine.view.container.querySelector('span.text-foreground')).not.toBeNull();
+  cleanup();
+  const other = await mountSegment(LIVE, {}, { threadId: 'other', isRunning: true });
+  await waitFor(() => expect(other.view.container.textContent).toContain('tok/s'));
+  expect(other.view.container.querySelector('span.text-foreground')).toBeNull();
+  expect(other.view.container.querySelector('span.text-muted-foreground')).not.toBeNull();
 });

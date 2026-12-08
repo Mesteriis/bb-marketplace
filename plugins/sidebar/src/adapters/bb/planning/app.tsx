@@ -112,9 +112,8 @@ function SpeedFigure({ threadId }: ExperimentalThreadContextSegmentProps) {
           ? "Answer speed: the turn's exact output tokens over the time the model spent writing, the latest minute"
           : "Answer speed, estimated: the characters the agent wrote at the tokens per character its exact counts showed, over the latest minute of writing"
       }
-      aria-label={`Answer speed ${speedLabel(speed).replace("⚡ ", "")}`}
     >
-      <Icon name="Zap" aria-hidden="true" />
+      <Icon name="Zap" className="size-3" aria-hidden="true" />
       {speedLabel(speed).replace("⚡ ", "")}
     </span>
   );
