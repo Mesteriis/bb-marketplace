@@ -23,27 +23,33 @@ export function historyFrom(today: string) {
 const request = (currency: string, from: string, until: string): HistoryRequest =>
   ({ currency, from, until, url: `${endpoint}/D.${currency}.EUR.SP00.A?startPeriod=${from}&endPeriod=${until}` });
 
+export type HistorySpan = { from: string; until: string };
+
 /** A span cut into calendar years, in the order given. */
-function years(currency: string, from: string, until: string, backwards: boolean) {
-  const result: HistoryRequest[] = [];
+function years(from: string, until: string, backwards: boolean) {
+  const result: HistorySpan[] = [];
   for (let year = Number(from.slice(0, 4)); year <= Number(until.slice(0, 4)); year++) {
-    result.push(request(currency, year === Number(from.slice(0, 4)) ? from : `${year}-01-01`, year === Number(until.slice(0, 4)) ? until : `${year}-12-31`));
+    result.push({ from: year === Number(from.slice(0, 4)) ? from : `${year}-01-01`, until: year === Number(until.slice(0, 4)) ? until : `${year}-12-31` });
   }
   return backwards ? result.reverse() : result;
 }
 
 /**
- * What is still to ask for a currency, up to `until` (today; before the day's publication — yesterday): nothing covered —
- * all five years forwards; otherwise the older years backwards, then every missing day from the last covered one on, in
- * one request a year (a machine off for a week asks the week once).
+ * The spans still to ask of any source, up to `until`: nothing covered — all five years forwards; otherwise the older years
+ * backwards, then every missing day from the last covered one on, one span a year (shared by the ECB and the Bank of Russia).
  */
-export function planEcbHistory(currency: string, today: string, covered: Coverage | null, until = today): HistoryRequest[] {
+export function planHistory(today: string, covered: Coverage | null, until = today): HistorySpan[] {
   const start = historyFrom(today);
-  if (!covered) return until >= start ? years(currency, start, until, false) : [];
+  if (!covered) return until >= start ? years(start, until, false) : [];
   return [
-    ...covered.from > start ? years(currency, start, shift(covered.from, -1), true) : [],
-    ...covered.through < until ? years(currency, shift(covered.through, 1), until, false) : [],
+    ...covered.from > start ? years(start, shift(covered.from, -1), true) : [],
+    ...covered.through < until ? years(shift(covered.through, 1), until, false) : [],
   ];
+}
+
+/** What is still to ask the ECB for a currency, up to `until` (today; before the day's publication — yesterday). */
+export function planEcbHistory(currency: string, today: string, covered: Coverage | null, until = today): HistoryRequest[] {
+  return planHistory(today, covered, until).map(span => request(currency, span.from, span.until));
 }
 
 /**

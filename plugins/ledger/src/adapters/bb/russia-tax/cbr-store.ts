@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { RateQuote } from "../../../core/russia-tax/foreign.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
+import { cbrHistoryRate } from "./cbr-history.ts";
 
 export const cbrEurRatesTable = "ledger_cbr_eur_rates";
 export const cbrEurRunsTable = "ledger_cbr_eur_runs";
@@ -38,12 +39,14 @@ const exists = (db: ImportDatabase, table: string) => Boolean(db.prepare("SELECT
 
 export function openCbrEurStore(db: ImportDatabase) {
   return {
-    /** The stored rate of a day as model 100 reads it; `null` — not received yet. A read never creates the table. */
+    /**
+     * The rate of a day as model 100 reads it: the day's own row when small slice 10 stored one (unchanged), otherwise the
+     * rate in force from the history (rates history slice); `null` — neither. A read never creates a table.
+     */
     rate(date: string): RateQuote | null {
-      if (!exists(db, cbrEurRatesTable)) return null;
-      const row = db.prepare(`SELECT body FROM ${cbrEurRatesTable} WHERE day=?`).get(date);
+      const row = exists(db, cbrEurRatesTable) ? db.prepare(`SELECT body FROM ${cbrEurRatesTable} WHERE day=?`).get(date) : undefined;
       const parsed = row ? cbrEurRate.safeParse(JSON.parse(String(row.body))).data : undefined;
-      return parsed ? { date: parsed.date, value: parsed.value, nominal: parsed.nominal, source: parsed.source } : null;
+      return parsed ? { date: parsed.date, value: parsed.value, nominal: parsed.nominal, source: parsed.source } : cbrHistoryRate(db, date);
     },
     /** Days of the list without a stored rate. */
     missing(days: readonly string[]) {
