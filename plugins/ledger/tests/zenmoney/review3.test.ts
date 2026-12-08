@@ -95,6 +95,6 @@ test("5: база 1ea2f603 под новым кодом сразу проход�
   verifyZenmoneyRows(db);
   assert.deepEqual(JSON.parse(String(raw.prepare("SELECT value FROM ledger_zenmoney_state").get()?.value)), {
     serverTimestamp: 1796000011, configured: true, connected: true, needsReconnect: false, lastSyncAt: "2026-12-03T12:00:00.000Z",
-    lastError: null, problems: [], redirectUri: null,
+    lastError: null, problems: [], redirectUri: null, method: null,
   });
 });

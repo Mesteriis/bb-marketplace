@@ -44,6 +44,10 @@ export function registerZenmoney(bb: BbPluginApi, deps: {
       if (!session) throw new ZenmoneyStateError("Сеанс владельца не найден.");
       return connection.connect(actor.id, session);
     }),
+    "zenmoney.connectToken": ({ accessToken }) => run(async actor => {
+      await connection.connectToken(actor.id, accessToken);
+      return { connected: true as const };
+    }),
     "zenmoney.disconnect": () => run(async actor => {
       await connection.disconnect(actor.id);
       return { connected: false as const };

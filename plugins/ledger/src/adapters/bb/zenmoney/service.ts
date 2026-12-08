@@ -126,6 +126,7 @@ export function createZenmoneyService(deps: {
       return {
         status: {
           configured: state.configured, connected: state.connected, needsReconnect: state.needsReconnect, running: running !== undefined,
+          method: state.method,
           redirectUri: connection.redirectUri(), callbackUri: connection.callbackUri,
           redirectCustom: state.redirectUri !== null, lastSyncAt: state.lastSyncAt, lastError: state.lastError, synced: state.serverTimestamp > 0,
           hold: store.transactions().filter(tx => tx.hold === true && !tx.deleted).length,

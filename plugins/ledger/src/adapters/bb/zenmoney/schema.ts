@@ -89,11 +89,13 @@ export const stateValues = z.strictObject({
   problems: z.array(z.strictObject({ key: z.string().max(200), text: z.string().max(300) })).max(50),
   /** The return address as registered with ZenMoney (not a secret); `null` — Ledger's own callback route. */
   redirectUri: z.string().max(500).nullable(),
+  /** How the token in the Vault came (small slice 13): the owner's application, a ready personal token, or none. */
+  method: z.enum(["oauth", "token"]).nullable(),
 });
 export type ZenmoneyState = z.output<typeof stateValues>;
 export const stateDefaults: ZenmoneyState = {
   serverTimestamp: 0, configured: false, connected: false, needsReconnect: false, lastSyncAt: null, lastError: null, problems: [],
-  redirectUri: null,
+  redirectUri: null, method: null,
 };
 
 /** Backup check: every stored body reads as what it claims to be. */
