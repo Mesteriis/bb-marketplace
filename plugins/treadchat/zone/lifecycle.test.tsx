@@ -387,17 +387,16 @@ describe("an answer that did not go out with the message", () => {
     expect(marker("pub")).toBe("Answer in draft");
   });
 
-  it("with the zone folded a change note still shows, in a card of its own with no tabs and a single bottom edge", async () => {
+  it("with the zone folded a change note draws nothing above the composer, and shows once the zone opens", async () => {
     await mount();
     await tick("radio", "Safe");
     setTabOpen(threadId, false);
     states.mode = "withdrawn";
     await serverChanged();
+    expect(screen.queryByText("Агент отозвал этот вопрос")).toBeNull();
+    expect(document.querySelector("section")).toBeNull();
+    await act(async () => setTabOpen(threadId, true));
     const note = screen.getByText("Агент отозвал этот вопрос");
-    expect(screen.queryByRole("button", { name: "Сообщение" })).toBeNull();
-    expect(screen.queryByRole("navigation")).toBeNull();
-    const card = note.closest("section");
-    expect(card?.className).toContain("rounded-xl");
     expect(note.closest("[role=status]")?.className).toContain("last:border-b-0");
   });
 });

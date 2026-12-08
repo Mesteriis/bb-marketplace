@@ -7,7 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.6.3] - 2026-12-08
 
 ### Changed
-- **Folded, the zone draws nothing above the composer.** The header row of 0.6.2, whose frame lacked its bottom edge and tore away from BB's own composer, is gone: folded (by "Сообщение", Esc, or the button) or with nothing waiting, nothing is rendered above the field, with no frame and no gap, including when something was only answered in the last day. A change note ("Агент отозвал этот вопрос") still shows, in a card of its own with a full frame, until it is hidden.
+- Folded by the owner, the zone draws nothing at all: a note that the agent changed or withdrew a question waits until the zone opens. When the agent withdrew everything, so nothing is left to open, the note still shows, since the answer it took out of the draft would otherwise vanish unexplained.
+- **Folded, the zone draws nothing above the composer.** The header row of 0.6.2, whose frame lacked its bottom edge and tore away from BB's own composer, is gone: folded (by "Сообщение", Esc, or the button) or with nothing waiting, nothing is rendered above the field, with no frame and no gap, including when something was only answered in the last day.
 - **The button in the composer's action row is an icon with a count**, no words: a compact 28 px icon button like BB's own, with a badge of the open items (`tabular-nums`, "9+" above nine), `aria-label` and tooltip "Ждут ответа: N", `aria-expanded`. It opens and folds the zone; with no open item there is no button.
 - **The open zone is a finished card**: a full frame and rounded corners on all four sides. Its contents are unchanged ("Сообщение" in the header still folds it).
 

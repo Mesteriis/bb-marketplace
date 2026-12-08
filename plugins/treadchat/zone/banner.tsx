@@ -121,9 +121,10 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer, m
 
   // Rendering nothing lets the host's card hide itself.
   // Folded, the zone draws nothing above the composer: the button in the action row is all there is.
-  // A change note still shows, in a card of its own, since it reports what happened to an item.
+  // Folded by the owner means empty (decision of 2026-12-08): a change note waits until the zone opens.
+  // With nothing left because the agent withdrew it, a note still says where the staged answer went.
   const expanded = mode === "expanded";
-  if (threadId === null || (!expanded && notes.length === 0)) return null;
+  if (threadId === null || (!expanded && (notes.length === 0 || tab.open === false))) return null;
   const waiting = rows.filter((row) => isActive(row.state)).length;
   const fold = () => {
     setTabOpen(threadId, false);
