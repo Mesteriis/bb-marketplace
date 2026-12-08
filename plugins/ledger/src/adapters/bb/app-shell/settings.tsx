@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from "react";
+import { z } from "zod";
 import { registryRecord } from "../../../core/registry/model.ts";
 import { Button } from "../../../ui/kit/button.tsx";
 import { Notice } from "../../../ui/kit/notice.tsx";
@@ -22,8 +23,12 @@ function RegistrySettings({ rpc }: { rpc: FinanceRpc }) {
   return <BusinessSettings records={data.value} operations={{
     add: input => rpc("registry.add", input, registryRecord),
     update: (record, expected) => rpc("registry.update", { record, expected }, registryRecord),
+    exportCard: input => rpc("registry.cardExport", input, cardFileSchema),
+    cardAccounts: input => rpc("registry.cardAccounts", input, z.strictObject({ items: z.strictObject({ id: z.string(), label: z.string(), currency: z.string() }).array() })),
   }} onDone={() => void refresh()} />;
 }
+
+const cardFileSchema = z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.base64() });
 
 function host(origin: string) {
   try {

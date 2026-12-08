@@ -46,6 +46,8 @@ export function registerZoneRpc(bb: BbPluginApi, zone: Zone): void {
     zone_get: ({ viewId }) => store().get(viewId),
     zone_action: ({ viewId, itemId, index, draft, note }) => zone.runAction(viewId, itemId, index, draft, note),
     zone_dismiss: ({ viewId, itemId, dismissed }) => zone.dismiss(viewId, itemId, dismissed),
+    zone_remove: ({ viewId, itemId }) => zone.remove(viewId, itemId),
+    zone_restore: ({ viewId, itemId, state }) => zone.restore(viewId, itemId, state),
     zone_stage: ({ viewId, itemId, draft }) => stage(viewId, itemId, draft),
     zone_unstage: ({ viewId, itemId }) => unstage(viewId, itemId),
     zone_answered: ({ items }) => {

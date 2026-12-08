@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validateBankKey } from "../reconciliation/csv.ts";
+import { organizationCard } from "./card.ts";
 
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 export const id = z.string().regex(idPattern);
@@ -22,12 +23,15 @@ const business = z.strictObject({
   kind: z.literal("business"), id, name: label,
   taxId: taxId.optional(), address: label.optional(), bankName: label.optional(),
   iban: label.optional(), bic: label.optional(), timeZone: z.string().min(1).max(64).optional(),
+  /** «Реквизиты для договора и оплаты» (card.ts); absent in records made before. */
+  card: organizationCard.optional(),
 });
 const client = z.strictObject({
   kind: z.literal("client"), id, businessId: id, name: label,
   legalName: label.optional(), address: label.optional(), country: z.string().regex(/^[A-Z]{2}$/).optional(),
   taxId: taxId.optional(),
   taxKind: z.enum(["es_business", "es_individual", "eu_business", "eu_individual", "non_eu_business"]).optional(),
+  card: organizationCard.optional(),
 });
 const project = z.strictObject({
   kind: z.literal("project"), id, clientId: id, name: label,

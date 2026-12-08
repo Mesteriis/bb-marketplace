@@ -11,6 +11,11 @@ import type { ImportDatabase } from "../import.ts";
 import { migrateRegistry, registryTransaction } from "./migration.ts";
 import { redactJournals } from "./journal-privacy.ts";
 import { createRegistryStore } from "./store.ts";
+import { cardFile } from "./card-export.ts";
+import { cardAccounts } from "./card-accounts.ts";
+import { UnprintableError } from "../billing/pdf.ts";
+import { cardRefusal, type CardRecord } from "../../../core/registry/card.ts";
+import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 
 const guardedUpdate = z.strictObject({ record: updateInput, expected: updateInput });
 const next = z.number().int().positive().nullable();
@@ -34,6 +39,16 @@ export const registryRpcContract = defineRpcContract({
   "registry.employment.list": { input: employmentList, output: employmentPage },
   "registry.employment.file": { input: employmentFile, output: originalResponse },
   "registry.journal": { input: journalPage, output: z.strictObject({ items: z.array(journalEntry), next }) },
+  /** «Реквизиты для договора и оплаты» of a business or a client as a file (PDF or DOCX, RU / EN / ES). */
+  /** The business's accounts in «Банковские счета» to link to its card: masked. */
+  "registry.cardAccounts": {
+    input: z.strictObject({ businessId: id }),
+    output: z.strictObject({ items: z.strictObject({ id: z.string(), label: z.string(), currency: z.string() }).array() }),
+  },
+  "registry.cardExport": {
+    input: z.strictObject({ kind: z.enum(["business", "client"]), id, language: z.enum(["ru", "en", "es"]), format: z.enum(["pdf", "docx"]) }),
+    output: z.strictObject({ name: z.string(), contentType: z.string(), contentBase64: z.string() }),
+  },
 });
 
 // Resolve only from trusted host policy. The SDK client caller has no user identity.
@@ -60,7 +75,16 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
   }
 
   const { available, registryDb } = prepareRegistry();
-  const registry = createRegistryStore(registryDb);
+  /** The card of a record being written (review 2 of the card): its shape, and the business's new links to accounts. */
+  const registry = createRegistryStore(registryDb, (record, before) => {
+    if ((record.kind !== "business" && record.kind !== "client") || !record.card) return;
+    const refusal = cardRefusal(record.kind, record.card);
+    if (refusal) throw new RegistryError("invalid", refusal);
+    if (record.kind !== "business" || !record.card.accounts?.length) return;
+    const linked = before?.kind === "business" ? before.card?.accounts ?? [] : [];
+    const problem = cardAccounts(registryDb).writeRefusal(record.id, record.card.accounts, linked);
+    if (problem) throw new RegistryError("invalid", problem);
+  });
 
   function run<T>(context: ExperimentalPluginRpcHandlerContext, handler: (actor: Actor | null) => T): T {
     try {
@@ -101,6 +125,23 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
     "registry.employment.list": (input, context) => runEmployment(context, actor => registry.listEmployment(actor, input)),
     "registry.employment.file": (input, context) => runEmployment(context, actor => registry.employmentFile(actor, input)),
     "registry.journal": (input, context) => run(context, actor => registry.journal(actor, input)),
+    "registry.cardAccounts": ({ businessId }, context) => run(context, actor => {
+      registry.card(actor, "business", businessId);
+      return { items: cardAccounts(registryDb).options(businessId) };
+    }),
+    "registry.cardExport": ({ kind, id: recordId, language, format }, context) => run(context, actor => {
+      const record = registry.card(actor, kind, recordId);
+      let file: ReturnType<typeof cardFile>;
+      try {
+        const card = (record as CardRecord).card;
+        const owned = record.kind === "business" && card?.accounts?.length ? cardAccounts(registryDb).banks(record.id, card.accounts) : undefined;
+        file = cardFile(record as CardRecord, language, format, ledgerDay(new Date()), owned);
+      } catch (error) {
+        if (error instanceof UnprintableError) throw new RegistryError("invalid", `${error.message} Выгрузите DOCX или поправьте поле карточки.`);
+        throw error;
+      }
+      return { name: file.name, contentType: file.contentType, contentBase64: file.bytes.toString("base64") };
+    }),
   }, { experimental_discoverable: false });
   return { registry, available, registryDb };
 }

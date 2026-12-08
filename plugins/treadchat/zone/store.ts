@@ -86,8 +86,10 @@ export const ZONE_MIGRATIONS = [
 /**
  * `staged`: the answer sits in the composer draft. `done`: answered or acted
  * on. `withdrawn`: the agent took the item back; it is not waiting for anyone.
+ * `removed`: the owner took the item out of the zone for good (what Dismiss was,
+ * and more: an answered item can go too); `dismissed` is what older records say.
  */
-export type ItemState = "open" | "staged" | "done" | "dismissed" | "withdrawn";
+export type ItemState = "open" | "staged" | "done" | "dismissed" | "withdrawn" | "removed";
 
 /** What the last action on an item did, shown on its card. */
 export interface ActionResult {
@@ -180,6 +182,10 @@ export interface Store {
   withdrawItem(threadId: string, viewId: number, itemId: string, now: string): Transition;
   /** Open or staged -> dismissed: the owner turned the question down. */
   dismissItem(threadId: string, viewId: number, itemId: string, now: string): Transition;
+  /** Open, staged, done or dismissed -> removed: the owner took the item out of the zone. Its last result stays. */
+  removeItem(threadId: string, viewId: number, itemId: string, now: string): Transition;
+  /** Removed -> `to`: the owner took the removal back (the toast's Undo); back to open the result is cleared, as a staged answer is no longer in the draft. */
+  restoreItem(threadId: string, viewId: number, itemId: string, to: "open" | "done" | "dismissed", now: string): Transition;
   /** Removes one view of a thread, naming the staged items it held. */
   withdrawView(threadId: string, key: string): { removed: boolean; stagedItemIds: string[] };
   setRelated(viewId: number, itemId: string, entryId: string, result: ActionResult, now: string): StoredView | null;
@@ -210,14 +216,14 @@ export function stateAfterAction(item: Item, action: Action, failed: boolean): I
  * The view's items with each agent-set status applied: complete is done,
  * anything else open. A dismissal is the user's, so it stands, as does a
  * withdrawal and an answer staged in the draft; the last
- * button's result stays on the item.
+ * button's result stays on the item. A removal is the user's too.
  */
 export function applyStatus(view: View, items: Record<string, ItemRecord>): Record<string, ItemRecord> {
   const next = { ...items };
   for (const item of view.sections.flatMap((section) => section.items)) {
     if (item.status === undefined) continue;
     const record = items[item.id];
-    if (record?.state === "dismissed" || record?.state === "withdrawn" || record?.state === "staged") continue;
+    if (record?.state === "dismissed" || record?.state === "withdrawn" || record?.state === "staged" || record?.state === "removed") continue;
     next[item.id] = { ...record, state: item.status.complete ? "done" : "open", result: record?.result ?? null };
   }
   return next;
@@ -396,6 +402,8 @@ export function createStore(db: Database): Store {
     markAnswered: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "done", undefined, now),
     reopen: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["staged"], "open", null, now),
     dismissItem: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "dismissed", undefined, now),
+    removeItem: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged", "done", "dismissed"], "removed", undefined, now),
+    restoreItem: (threadId, viewId, itemId, to, now) => transition(threadId, viewId, itemId, ["removed"], to, to === "open" ? null : undefined, now),
     withdrawItem: (threadId, viewId, itemId, now) => transition(threadId, viewId, itemId, ["open", "staged"], "withdrawn", null, now),
 
     withdrawView(threadId, key) {

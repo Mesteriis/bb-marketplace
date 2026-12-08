@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { ZONE_TEXT } from "./strings";
 import { dismissLabelOf, isQuiet, threadElsewhere, usesDraft, usesNote, type Action, type HistoryEntry, type Item, type Meter, type Related } from "./schema.js";
 import type { ActionResult, ItemRecord, StoredView } from "./store.js";
 import { DraftEditor } from "./draft-editor.js";
@@ -21,7 +22,8 @@ export interface ViewPanelProps {
   busyItem: string | null;
   /** `draft` is the item's draft as the user edited it; absent when unchanged. `note` is the push-back note, for a button that sends it. */
   onRun: (item: Item, index: number, draft?: string, note?: string) => void;
-  onDismiss: (item: Item, dismissed: boolean) => void;
+  /** Takes the item out of the zone for good. */
+  onRemove: (item: Item) => void;
   onGoToThread: (threadId: string) => void;
   /** The item picked in the list above the composer. None picked shows the first open item. */
   focusItemId?: string | null;
@@ -530,7 +532,7 @@ function ItemCard({
   question,
   review,
   onRun,
-  onDismiss,
+  onRemove,
   onGo,
   threads,
   currentThreadId,
@@ -548,7 +550,7 @@ function ItemCard({
   question?: ReactNode;
   review?: { imageUrl: (index: number) => string | null | undefined; onSubmit: (feedback: Feedback) => void; initial?: Feedback };
   onRun: (index: number, draft?: string, note?: string) => void;
-  onDismiss: (dismissed: boolean) => void;
+  onRemove: () => void;
   onGo: (id: string) => void;
   threads?: Record<string, LinkedThread>;
   currentThreadId?: string;
@@ -637,18 +639,10 @@ function ItemCard({
               {threads?.[elsewhere]?.archived ? <span className="shrink-0 text-warning">(archived)</span> : null}
             </Button>
           ) : null}
-          {/* Archive, not X: a dismissed item can be restored, and an X reads as closing the panel. */}
-          {state === "dismissed" ? (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onDismiss(false)}>
-              <Icon name="ArchiveRestore" aria-hidden />
-              Restore
-            </Button>
-          ) : (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => onDismiss(true)}>
-              <Icon name="Archive" aria-hidden />
-              {dismissLabel}
-            </Button>
-          )}
+          <Button size="sm" variant="outline" disabled={busy} onClick={onRemove}>
+            <Icon name="Trash2" aria-hidden />
+            {ZONE_TEXT.removeItem}
+          </Button>
         </div>
       </div>
 
@@ -750,7 +744,7 @@ export function ViewPanel({
   stored,
   busyItem,
   onRun,
-  onDismiss,
+  onRemove,
   onGoToThread,
   focusItemId,
   draftMode,
@@ -810,7 +804,7 @@ export function ViewPanel({
               initial: reviewInitial,
             }}
             onRun={(index, draft, note) => onRun(focused, index, draft, note)}
-            onDismiss={(dismissed) => onDismiss(focused, dismissed)}
+            onRemove={() => onRemove(focused)}
             onGo={onGoToThread}
             threads={threads}
             currentThreadId={currentThreadId}

@@ -78,11 +78,54 @@ describe("vanishedBlocks", () => {
   it("names the zone entries none of whose lines are in the draft", () => {
     expect(vanishedBlocks(entries, "typed first\n\nPick a mode\n- Mode: Safe")).toEqual(["zone:1:a"]);
   });
-  it("an edited answer line is not a vanished entry while another of its lines stays", () => {
+  it("an edited value is not a vanished entry while its block stands", () => {
     expect(vanishedBlocks(entries, "Publish\n- Steps: Commit, and more\nPick a mode\n- Mode: Safe")).toEqual([]);
   });
+  it("a title with none of its lines does not keep an entry", () => {
+    expect(vanishedBlocks(entries, "Publish\nPick a mode\n- Mode: Safe")).toEqual(["zone:1:a"]);
+  });
+  it("two entries with one title: a shared title does not keep the erased one", () => {
+    const twins = [
+      { block: "zone:1:a", text: "Publish\n- Steps: Commit" },
+      { block: "zone:1:b", text: "Publish\n- When: Now" },
+    ];
+    expect(vanishedBlocks(twins, "Publish\n- When: Now")).toEqual(["zone:1:a"]);
+  });
+  it("a block whose lines are in the draft word for word is not taken by an entry that only shares its label", () => {
+    const twins = [
+      { block: "zone:1:a", text: "Pub\n- What: Commit" },
+      { block: "zone:1:b", text: "Pub\n- What: Push" },
+    ];
+    expect(vanishedBlocks(twins, "Pub\n- What: Push")).toEqual(["zone:1:a"]);
+  });
+  it("an entry without labels that shares a zone title does not take the zone's title line", () => {
+    const mixed = [
+      { block: "m:0", text: "Publish" },
+      { block: "zone:1:a", text: "Publish\n- What: X" },
+    ];
+    expect(vanishedBlocks(mixed, "Publish\n- What: X")).toEqual([]);
+  });
+  it("reads the labels of both formats: ending in a question mark, and with a colon added", () => {
+    const formats = [{ block: "zone:1:a", text: "Plan\n- Which plan? Pro\n- Seats: 3" }];
+    expect(vanishedBlocks(formats, "Plan\n- Which plan? Team\n- Seats: 5")).toEqual([]);
+    expect(vanishedBlocks(formats, "Plan\n- Seats: 3\n- Which plan? Pro")).toEqual(["zone:1:a"]);
+  });
+  it("a value with paragraphs (a blank line inside) reads, also with a label after it", () => {
+    const paragraphs = [{ block: "zone:1:a", text: "Notes\n- Text: first\n\nsecond\n- Mode: Safe" }];
+    expect(vanishedBlocks(paragraphs, "Notes\n- Text: first\n\nsecond\n- Mode: Safe")).toEqual([]);
+    expect(vanishedBlocks(paragraphs, "Notes\n- Text: first, edited\n\nsecond\n- Mode: Safe")).toEqual([]);
+  });
+  it("a value of several lines stays one block and does not swallow the next title", () => {
+    const multi = [
+      { block: "zone:1:a", text: "Notes\n- Text: first\nsecond\n- Mode: Safe" },
+      { block: "zone:1:b", text: "Next\n- Mode: Fast" },
+    ];
+    expect(vanishedBlocks(multi, "Notes\n- Text: first\nsecond\n- Mode: Safe\nNext\n- Mode: Fast")).toEqual([]);
+    expect(vanishedBlocks(multi, "Notes\n- Text: first\n- Mode: Safe\nNext\n- Mode: Fast")).toEqual([]);
+    expect(vanishedBlocks(multi, "Notes\n- Text: first\nNext\n- Mode: Fast")).toEqual(["zone:1:a"]);
+  });
   it("leaves entries that are not the zone's alone", () => {
-    expect(vanishedBlocks(entries, "Publish\nPick a mode")).toEqual([]);
+    expect(vanishedBlocks(entries, "Publish\n- Steps: Commit\nPick a mode\n- Mode: Safe")).toEqual([]);
     expect(vanishedBlocks([entries[2]], "")).toEqual([]);
   });
 });

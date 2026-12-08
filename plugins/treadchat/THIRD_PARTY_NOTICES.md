@@ -101,3 +101,7 @@ SOFTWARE.
 ## three.js (bundled in generated/scene3d.ts)
 
 `generated/scene3d.ts` holds the 3D module (`npm run vendor:scene3d`): three.js 0.186 and its addons (Line2, EffectComposer, UnrealBloomPass, GLTFLoader, HDRLoader and the passes they use), minified, with the plugin's own Scene renderer. three.js is MIT-licensed, copyright 2010-2025 three.js authors (https://github.com/mrdoob/three.js/blob/dev/LICENSE). It was already a dependency of the plugin; only where it is bundled changed.
+
+## lucide icons (scripts/zone-harness/icons, test stand only)
+
+The browser stand `scripts/zone-shot.mjs` draws nine icons of lucide-static 0.468.0 (ISC license, copyright Lucide Contributors; the license text is `scripts/zone-harness/icons/LICENSE-lucide`) where BB's own `Icon` draws them in the app. They are not part of the built plugin.

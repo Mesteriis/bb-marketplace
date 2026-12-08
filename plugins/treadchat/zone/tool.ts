@@ -38,14 +38,14 @@ function reply(data: unknown, isError: boolean): PluginAgentToolResult {
 
 /**
  * The reply for a form that was submitted after the item had already left
- * open/staged without releasing the form (a race). `done` and `dismissed` were
+ * open/staged without releasing the form (a race). `done`, `dismissed` and `removed` were
  * decided in the zone, and the agent learns that. Anything else (the item or
  * view is gone, or was withdrawn) cannot take the owner's submission back: they
  * did answer, so the agent gets the values.
  */
 export function submittedAfterChange(previous: ItemState | null, values: unknown): { answered: boolean; reason?: string; values?: unknown } {
   if (previous === "done") return { answered: false, reason: "answered-in-zone" };
-  if (previous === "dismissed") return { answered: false, reason: "dismissed" };
+  if (previous === "dismissed" || previous === "removed") return { answered: false, reason: "dismissed" };
   return { answered: true, values };
 }
 
@@ -97,6 +97,8 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
       return failure(error instanceof Error ? error.message : String(error));
     }
     if (waiting === undefined) return reply({ ok: true, viewId: stored.id, open: openItems([stored]).length }, false);
+    // The owner took this very question out of the zone earlier; publishing it again does not bring it back.
+    if (stored.items[waiting.id]?.state === "removed") return reply({ answered: false, reason: "dismissed" }, false);
     return block(ctx, key, stored.id, waiting);
   }
 
@@ -139,8 +141,9 @@ export function registerAskOwner(bb: BbPluginApi, zone: Zone, description: strin
       return reply(submittedAfterChange(answered.previous, outcome.value), false);
     }
     if (outcome.reason === "user") {
-      const dismissed = zone.store().dismissItem(ctx.threadId, viewId, item.id, zone.now());
-      if (dismissed.changed && dismissed.stored !== null) zone.changed(dismissed.stored);
+      // The owner turned the question down: it leaves the zone, as "Убрать" does.
+      const removed = zone.store().removeItem(ctx.threadId, viewId, item.id, zone.now());
+      if (removed.changed && removed.stored !== null) zone.changed(removed.stored);
       return reply({ answered: false, reason: "dismissed" }, false);
     }
     // timeout, thread-stopped, plugin-disposed and server-restarted leave the item open in the zone as an ordinary

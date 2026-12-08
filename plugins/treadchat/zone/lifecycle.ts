@@ -26,7 +26,7 @@ export interface WithdrawnNote {
 /**
  * Entries whose question the server no longer holds for the owner. `withdrawn`:
  * the item is gone (the view was withdrawn, or republished without it) or the
- * agent withdrew it. `finished`: it is done or dismissed already (another
+ * agent withdrew it. `finished`: it is done, dismissed or removed already (another
  * window, say), so its answer has no place in the draft. An entry whose item
  * is open or staged is left alone, as is any entry that is not the zone's.
  * `changed`: the item is still there but its title, form or buttons are not
@@ -50,7 +50,7 @@ export function staleEntries(
     const state = stored?.items[ref.itemId]?.state ?? "open";
     const against = selectionFingerprint(entry.selection);
     if (!present || state === "withdrawn") withdrawn.push(entry);
-    else if (state === "done" || state === "dismissed") finished.push(entry);
+    else if (state === "done" || state === "dismissed" || state === "removed") finished.push(entry);
     else if (against !== null && against !== currentFingerprint(stored, ref.itemId)) changed.push(entry);
   }
   return { withdrawn, finished, changed };

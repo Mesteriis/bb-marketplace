@@ -283,15 +283,16 @@ describe("blocking questions", () => {
     expect((await ask({ op: "state" })).data.views).toEqual([]);
   });
 
-  it("a dismissed wait reports dismissed", async () => {
+  it("cancelling the form reports dismissed, removes the item, and publishing the same question again does not wait", async () => {
     const { host, ask, rpc } = await start();
     const pending = ask({ op: "publish", view: view([question()]), wait: true });
     await vi.waitFor(() => expect(host.harness.inspection.pendingInteractions).toHaveLength(1));
     host.harness.behavior.cancelInteraction(host.harness.inspection.pendingInteractions[0]!.id);
     expect((await pending).data).toEqual({ answered: false, reason: "dismissed" });
     const [stored] = (await rpc("zone_list", { threadId: thread })).views;
-    expect(stored.items.do.state).toBe("dismissed");
+    expect(stored.items.do.state).toBe("removed");
     expect(host.harness.realtimeSignals.some((signal) => signal.channel === "treadchat-zone-changed")).toBe(true);
+    expect((await ask({ op: "publish", view: view([question()]), wait: true })).data).toEqual({ answered: false, reason: "dismissed" });
   });
 
   it("timeout leaves the item open", async () => {
@@ -370,6 +371,62 @@ describe("blocking questions release cleanly", () => {
     // Not "answered-in-zone": the owner closed the question, nobody answered it.
     expect((await pending).data).toEqual({ answered: false, reason: "dismissed" });
     expect(pendingCount(host)).toBe(0);
+  });
+
+  it("removing through the zone releases the form with the reason dismissed and the agent reads removed", async () => {
+    const { host, ask, rpc } = await start();
+    const pending = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
+    expect((await rpc("zone_remove", { viewId: stored.id, itemId: "do" })).items.do.state).toBe("removed");
+    expect((await pending).data).toEqual({ answered: false, reason: "dismissed" });
+    expect(pendingCount(host)).toBe(0);
+    const [view1] = (await ask({ op: "state" })).data.views;
+    expect(view1.items[0].state).toBe("removed");
+  });
+
+  it("a wait published again for an item the owner removed does not wait", async () => {
+    const { host, ask, rpc } = await start();
+    const first = ask({ op: "publish", view: view([question()]), wait: true });
+    await waitFor(host, 1);
+    const [stored] = (await rpc("zone_list", { threadId: thread })).views;
+    await rpc("zone_remove", { viewId: stored.id, itemId: "do" });
+    expect((await first).data).toEqual({ answered: false, reason: "dismissed" });
+    const again = await ask({ op: "publish", view: view([question()]), wait: true });
+    expect(again.data).toEqual({ answered: false, reason: "dismissed" });
+    expect(pendingCount(host)).toBe(0);
+  });
+
+  it("removing an item twice, or one that was withdrawn, announces nothing the second time", async () => {
+    const { host, ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question()]) });
+    const ref = { viewId: data.viewId, itemId: "do" };
+    await rpc("zone_remove", ref);
+    const before = host.harness.realtimeSignals.length;
+    expect((await rpc("zone_remove", ref)).items.do.state).toBe("removed");
+    expect(host.harness.realtimeSignals.length).toBe(before);
+  });
+
+  it("zone_restore to open clears the answer, to done keeps what the item answered", async () => {
+    const { ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question(), question({ id: "b", title: "B" })]) });
+    const a = { viewId: data.viewId, itemId: "do" };
+    const b = { viewId: data.viewId, itemId: "b" };
+    await rpc("zone_stage", { ...a, draft: "Commit" });
+    await rpc("zone_answered", { items: [b] });
+    await rpc("zone_remove", a);
+    await rpc("zone_remove", b);
+    expect((await rpc("zone_restore", { ...a, state: "open" })).items.do).toMatchObject({ state: "open", result: null });
+    expect((await rpc("zone_restore", { ...b, state: "done" })).items.b.state).toBe("done");
+  });
+
+  it("zone_restore undoes a removal", async () => {
+    const { ask, rpc } = await start();
+    const { data } = await ask({ op: "publish", view: view([question()]) });
+    const ref = { viewId: data.viewId, itemId: "do" };
+    await rpc("zone_stage", { ...ref, draft: "Commit" });
+    await rpc("zone_remove", ref);
+    expect((await rpc("zone_restore", { ...ref, state: "open" })).items.do.state).toBe("open");
   });
 
   it("a different question under an answered id waits and is answered, not reported as answered in the zone", async () => {
@@ -521,6 +578,7 @@ describe("a form submitted after the item moved on", () => {
     const values = { do: ["Push"] };
     expect(submittedAfterChange("done", values)).toEqual({ answered: false, reason: "answered-in-zone" });
     expect(submittedAfterChange("dismissed", values)).toEqual({ answered: false, reason: "dismissed" });
+    expect(submittedAfterChange("removed", values)).toEqual({ answered: false, reason: "dismissed" });
     expect(submittedAfterChange("withdrawn", values)).toEqual({ answered: true, values });
     expect(submittedAfterChange(null, values)).toEqual({ answered: true, values });
   });

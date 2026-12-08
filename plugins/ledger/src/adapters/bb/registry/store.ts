@@ -17,7 +17,10 @@ type SettlementRecord = Extract<RegistryRecord, { kind: "settlement" }>;
 const digest = (content: Uint8Array) => createHash("sha256").update(content).digest("hex");
 const decode = (body: unknown) => registryRecord.parse(JSON.parse(String(body)));
 
-export function createRegistryStore(db: ImportDatabase) {
+/** A check of a record's organisation card at its write, after the access check (routes.ts: the links to accounts). */
+export type CardCheck = (record: RegistryRecord, before: RegistryRecord | null) => void;
+
+export function createRegistryStore(db: ImportDatabase, checkCard: CardCheck = () => {}) {
   /** The personal fields an entry changed (their values are not kept). */
   function personalChanges(sequence: number) {
     const exists = db.prepare(`SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='${journalFieldsTable}'`).get();
@@ -246,6 +249,7 @@ export function createRegistryStore(db: ImportDatabase) {
       return registryTransaction(db, () => {
         if (find(input.kind, input.id)) throw new RegistryError("conflict", "Запись с таким идентификатором уже существует.");
         validateRecord(input);
+        checkCard(input as RegistryRecord, null);
         const record = input.kind === "signedFile" ? saveFile(input) : input;
         insert(author, record);
         return record;
@@ -263,11 +267,19 @@ export function createRegistryStore(db: ImportDatabase) {
           throw new RegistryError("invalid", "Нельзя менять родительскую запись реестра.");
         }
         validateRecord(input, before);
+        checkCard(input as RegistryRecord, before);
+        // The same record again changes nothing and writes no journal entry (the card's save is idempotent).
+        if (isDeepStrictEqual(before, input)) return before;
         db.prepare("UPDATE ledger_registry_records SET body=? WHERE kind=? AND id=?")
           .run(JSON.stringify(input), input.kind, input.id);
         journal(author, "update", input, before);
         return input;
       });
+    },
+    /** One business or client, for its organisation card. */
+    card(actor: Actor | null, kind: "business" | "client", id: string) {
+      requireAccess(actor, kind);
+      return requireRecord(kind, id);
     },
     closeRate(actor: Actor | null, input: { id: string; endsBefore: string }) {
       const author = requireAccess(actor, "rate", true);

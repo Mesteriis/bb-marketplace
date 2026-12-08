@@ -9,8 +9,8 @@
 import { trackKey } from "./storageLru";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { PluginComposerApi } from "@get-bb/plugin-sdk/app";
-import { answersText, trackBlock, writeBlock, type StagedEntry, type WrittenBlock } from "../core/answers";
-import { removalRange, vanishedBlocks } from "../core/zone-answers";
+import { answersText, orderEntries, trackBlock, writeBlock, type StagedEntry, type WrittenBlock } from "../core/answers";
+import { readEntries, removalRange, vanishedBlocks } from "../core/zone-answers";
 
 /** What a question's control shows as picked: a button's key, a row's index, `true` for a touched Form or an approved Plan. */
 export type Selection = string | number | boolean;
@@ -171,6 +171,11 @@ export class AnswerSheet {
   private readonly attached: Attached[] = [];
   /** The last draft `observe` read, so the same draft is never judged twice. */
   private lastDraft: unknown = null;
+  /**
+   * The last non-empty draft text `observe` read: what goes out when BB sends
+   * (a send empties the draft, so it is read before). Null when none was seen.
+   */
+  private lastText: string | null = null;
   /** The draft text a write replaced, until the write shows: a draft still reading so is stale, not an edit. */
   private pendingBefore: string | null = null;
   /** A deferred write is waiting. */
@@ -221,6 +226,16 @@ export class AnswerSheet {
     if (this.written !== null) return this.commit(blocks);
     this.cutFromDraft(gone);
     this.commit(blocks, false);
+  }
+
+  /**
+   * The zone blocks whose staged answer is not in `draft` (the draft holds no block of it), though it should be: an emptied draft that waits to
+   * see whether it was a send is not judged.
+   */
+  zoneBlocksMissingFrom(draft: string): string[] {
+    if (this.sending) return [];
+    const reading = readEntries(orderEntries(this.entries), draft);
+    return this.entriesOf("zone:").filter((entry) => !reading.has(entry)).map((entry) => entry.block);
   }
 
   /** One block's view of the sheet; the same object until something of that block changes. */
@@ -309,6 +324,7 @@ export class AnswerSheet {
     if (draft === this.lastDraft) return;
     this.lastDraft = draft;
     const empty = draft.text.trim() === "" && draft.mentions.length === 0 && draft.attachments.length === 0;
+    if (draft.text.trim() !== "") this.lastText = draft.text;
     if (this.sending) {
       // Anything in the draft after emptying it (text, a mention, an attachment): that was a deletion, not a send.
       if (!empty) this.commit(this.confirmDeletion());
@@ -361,7 +377,7 @@ export class AnswerSheet {
       if (draft === this.pendingBefore) return;
       this.pendingBefore = null;
     }
-    const gone = vanishedBlocks(this.entries, draft);
+    const gone = vanishedBlocks(orderEntries(this.entries), draft);
     if (gone.length === 0) return;
     this.pendingErased.push(...this.entries.filter((entry) => gone.includes(entry.block)));
     this.entries = this.entries.filter((entry) => !gone.includes(entry.block));
@@ -385,6 +401,7 @@ export class AnswerSheet {
         }
         if (text === draft.text) return draft;
         this.pendingBefore = draft.text;
+        this.noteWritten(text);
         return { text, mentions: [...mentions] };
       });
     } catch {
@@ -392,23 +409,24 @@ export class AnswerSheet {
     }
   }
 
-  /** The user sent the draft: every staged answer becomes its block's sent answer. */
+  /**
+   * The user sent the draft: the staged answers whose lines went out in it
+   * become their block's sent answer; the others (the owner took them out
+   * of the draft, or they never got into it) are erased, not sent. With no
+   * draft seen to judge by, all of them are taken as sent.
+   */
   submitted(): void {
-    const sent = this.entries;
-    this.pendingSent.push(...sent);
+    const { sent, unsent } = this.partitionSent(this.entries);
     this.entries = [];
     this.written = null;
     this.base = null;
     this.sending = false;
     this.pendingBefore = null;
-    const blocks = [...new Set(sent.map((entry) => entry.block))];
-    for (const block of blocks) {
-      this.addSent(
-        block,
-        sent.filter((entry) => entry.block === block).map((entry) => ({ question: entry.question, text: entry.text })),
-      );
-    }
-    this.commit(blocks);
+    this.lastText = null;
+    this.pendingSent.push(...sent);
+    this.pendingErased.push(...unsent);
+    this.recordSent(sent);
+    this.commit([...new Set([...sent, ...unsent].map((entry) => entry.block))]);
   }
 
   /**
@@ -420,14 +438,38 @@ export class AnswerSheet {
     if (!this.sending) return;
     const settled = this.entries.filter((entry) => entry.block === block);
     if (settled.length === 0) return;
-    this.pendingSent.push(...settled);
+    const { sent, unsent } = this.partitionSent(settled);
+    this.pendingSent.push(...sent);
+    this.pendingErased.push(...unsent);
     this.entries = this.entries.filter((entry) => entry.block !== block);
-    if (this.entries.length === 0) this.sending = false;
-    this.addSent(
-      block,
-      settled.map((entry) => ({ question: entry.question, text: entry.text })),
-    );
+    if (this.entries.length === 0) {
+      this.sending = false;
+      this.lastText = null;
+    }
+    this.recordSent(sent);
     this.commit([block]);
+  }
+
+  /** `entries` split by whether their lines read in the last draft seen before the send. */
+  private partitionSent(entries: readonly SheetEntry[]): { sent: SheetEntry[]; unsent: SheetEntry[] } {
+    const text = this.lastText;
+    if (text === null) return { sent: [...entries], unsent: [] };
+    const reading = readEntries(orderEntries(entries), text);
+    return { sent: entries.filter((entry) => reading.has(entry)), unsent: entries.filter((entry) => !reading.has(entry)) };
+  }
+
+  private recordSent(sent: readonly SheetEntry[]): void {
+    for (const block of new Set(sent.map((entry) => entry.block))) {
+      this.addSent(
+        block,
+        sent.filter((entry) => entry.block === block).map((entry) => ({ question: entry.question, text: entry.text })),
+      );
+    }
+  }
+
+  /** The sheet wrote `text` into the draft: what goes out if BB sends before the sheet looks at the draft again. */
+  private noteWritten(text: string): void {
+    if (text.trim() !== "") this.lastText = text;
   }
 
   /** The composer the sheet writes to: the first attached. */
@@ -496,6 +538,7 @@ export class AnswerSheet {
         this.written = result.at === null || next === null ? null : { text: next, ...result.at };
         this.base = this.written === null ? null : result.text;
         this.pendingBefore = draft.text;
+        this.noteWritten(result.text);
         return { text: result.text, mentions: result.mentions };
       });
     } catch {
