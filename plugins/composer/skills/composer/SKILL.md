@@ -14,4 +14,4 @@ The `menu` part styles both dropdowns: the “+” menu (`role=menu`, `aria-labe
 
 Limits: the “…” menu exists in the DOM only while open, so a count badge on the “…” button itself cannot be drawn by CSS. With three plugin action groups or fewer BB shows no “…” and the buttons stay inline.
 
-The answer speed is registered as a composer action that draws nothing in the action row and portals the figure into the right group of `[data-follow-up-composer-footer]`; BB has no footer slot. If BB changes the footer markup the figure silently disappears.
+The answer speed is drawn by an app overlay (not a composer action, which would take one of BB's three inline places): it portals the figure into the right group of `[data-follow-up-composer-footer]`, only when exactly one thread composer and one input area are on screen. BB has no footer slot; if its footer markup changes the figure silently disappears.

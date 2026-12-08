@@ -1,10 +1,9 @@
 // The answer speed in the composer's bottom line. BB has no slot for it, so the
-// figure is registered as a composer action (the supported API); the action draws
-// nothing in the action row and portals the figure into the right-hand group of
-// the bottom line instead. If the footer cannot be found, nothing is drawn.
-import { useEffect, useRef, useState } from "react";
+// figure is drawn by an app overlay that portals it into the right-hand group of
+// the bottom line. If the footer cannot be found, nothing is drawn.
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { useComposer, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
+import { useComposers, useSdk, useSettings } from "@get-bb/plugin-sdk/app";
 import { SPEED_EVENT_TYPES, SpeedMeter, type Speed, type SpeedEvent } from "../../core/speed";
 import { speedEnabled } from "../../core/settings";
 import { SpeedFigure } from "../../ui/speed-figure";
@@ -99,20 +98,39 @@ function useSpeed(threadId: string | null, enabled: boolean): Speed | null {
   return speed;
 }
 
+/** The input areas on screen. Only counted, never touched. */
+function useComposerElements(): HTMLElement[] {
+  const [elements, setElements] = useState<HTMLElement[]>([]);
+  useEffect(() => {
+    let frame = 0;
+    const scan = () => {
+      frame = 0;
+      const found = Array.from(document.querySelectorAll<HTMLElement>("[data-follow-up-composer]"));
+      setElements((previous) => (previous.length === found.length && previous.every((el, i) => el === found[i]) ? previous : found));
+    };
+    const schedule = () => {
+      if (frame === 0) frame = requestAnimationFrame(scan);
+    };
+    scan();
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      if (frame !== 0) cancelAnimationFrame(frame);
+    };
+  }, []);
+  return elements;
+}
+
 /** Keeps a container of ours at the start of this composer's bottom-line right group. */
-function useFooterHost(anchor: React.RefObject<HTMLElement | null>, enabled: boolean): HTMLElement | null {
+function useFooterHost(composerEl: HTMLElement | null): HTMLElement | null {
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    const anchorEl = anchor.current;
-    const composerEl = anchorEl?.closest<HTMLElement>("[data-follow-up-composer]");
-    if (!enabled || !anchorEl || !composerEl) return;
-    // The action's own wrapper adds a gap to the row for nothing; collapse it.
-    const wrapper = anchorEl.closest<HTMLElement>("[data-plugin-composer-action]");
-    const previousDisplay = wrapper?.style.display ?? "";
-    if (wrapper) wrapper.style.display = "none";
+    if (composerEl === null) return;
     const box = document.createElement("span");
     box.setAttribute("data-mc-speed-slot", "");
     box.style.display = "contents";
+    const observer = new MutationObserver(() => attach());
     const attach = () => {
       const slot = composerEl.querySelector<HTMLElement>(FOOTER_SLOT);
       if (slot === null) {
@@ -121,33 +139,41 @@ function useFooterHost(anchor: React.RefObject<HTMLElement | null>, enabled: boo
         return;
       }
       if (box.parentElement !== slot) slot.prepend(box);
+      const footer = slot.parentElement;
+      if (footer !== null) observer.observe(footer, { childList: true });
       setHost(box);
     };
+    // The footer is a direct child of the composer: watch it appear, and its own children.
+    observer.observe(composerEl, { childList: true });
     attach();
-    const observer = new MutationObserver(attach);
-    observer.observe(composerEl, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
       box.remove();
       setHost(null);
-      if (wrapper) wrapper.style.display = previousDisplay;
     };
-  }, [anchor, enabled]);
+  }, [composerEl]);
   return host;
 }
 
-export function SpeedFooterItem() {
-  const composer = useComposer();
-  const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
+function SpeedFooter({ threadId, running, composerEl }: { threadId: string; running: boolean; composerEl: HTMLElement }) {
+  const speed = useSpeed(threadId, true) ?? NO_SPEED;
+  const host = useFooterHost(composerEl);
+  return host === null ? null : createPortal(<SpeedFigure speed={speed} running={running} />, host);
+}
+
+/**
+ * Mounted once for the app. BB has no slot for the bottom line, and a composer action
+ * would take one of the three places in the action row, so the overlay finds the
+ * thread composer itself. The figure is drawn only when exactly one thread composer
+ * and one input area are on screen: with two there is no way to tell which is which.
+ */
+export function SpeedOverlay() {
   const { values } = useSettings();
-  const enabled = speedEnabled(values ?? {});
-  const speed = useSpeed(threadId, enabled) ?? NO_SPEED;
-  const anchor = useRef<HTMLSpanElement>(null);
-  const host = useFooterHost(anchor, enabled && threadId !== null);
-  return (
-    <>
-      <span ref={anchor} data-mc-speed-anchor="" style={{ display: "none" }} />
-      {host !== null ? createPortal(<SpeedFigure speed={speed} running={composer.isRunning} />, host) : null}
-    </>
-  );
+  const composers = useComposers().filter((c) => c.scope.kind === "thread");
+  const elements = useComposerElements();
+  if (!speedEnabled(values ?? {}) || composers.length !== 1 || elements.length !== 1) return null;
+  const [composer] = composers;
+  const scope = composer.scope;
+  if (scope.kind !== "thread") return null;
+  return <SpeedFooter threadId={scope.threadId} running={composer.isRunning} composerEl={elements[0]} />;
 }
