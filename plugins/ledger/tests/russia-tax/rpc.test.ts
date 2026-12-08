@@ -45,6 +45,8 @@ async function profile(t: TestContext) {
 test("НДФЛ 2026 из листков: 3 600 000 ₽ нерезидента-дистанционщика → 492 000 ₽, удержано столько же → 0; ЭКОС в евро по курсу ЦБ", async t => {
   const { call, upload, urls } = await profile(t);
   for (let month = 1; month <= 12; month++) await upload(month, payslip(month));
+  // Small slice 10: the rates are stored by their own step; the read below only reads them.
+  await call("russiaTax.refreshRates");
   const view = await call<RussiaYearView>("russiaTax.year", { year: 2026 });
   assert.deepEqual([view.ndfl.baseMinor, view.ndfl.taxMinor, view.ndfl.withheldMinor, view.ndfl.differenceMinor, view.ndfl.complete],
     ["360000000", "49200000", "49200000", "0", true]);
@@ -73,6 +75,7 @@ test("выключатель выключен: цель 130, конверты, �
   await call("cashflow.view");
   const before = { cash: await call<CashflowView>("cashflow.view"), annual: await call<AnnualView>("irpf.annual", { year: 2026 }) };
   for (let month = 1; month <= 12; month++) await upload(month, payslip(month));
+  await call("russiaTax.refreshRates");
   const after = { cash: await call<CashflowView>("cashflow.view"), annual: await call<AnnualView>("irpf.annual", { year: 2026 }) };
   assert.deepEqual(after.cash, before.cash);
   assert.deepEqual([after.annual.resultMinor, after.annual.lines], [before.annual.resultMinor, before.annual.lines]);
@@ -109,4 +112,35 @@ test("база из «Общего облагаемого дохода» лис�
   assert.deepEqual(view.ndfl.months.slice(0, 2).map(row => [row.month, row.baseMinor, row.baseFrom, row.differenceMinor]),
     [["2026-03", "29000000", "taxable", "0"], ["2026-04", "29000000", "taxable", "0"]]);
   assert.deepEqual([view.ndfl.baseMinor, view.ndfl.months[2].state], ["58000000", "missing"]);
+});
+
+// Small slice 10: the rates live in Ledger's base. After a «restart» without the network model 100 gives the same income;
+// without a stored rate the year is incomplete and said so — never a lower sum in silence; a read asks the bank nothing.
+test("курсы в базе: без сети тот же доход 40 081,68 €; без курса — неполно и помечено; чтение в сеть не ходит", async t => {
+  const { call, upload, urls } = await profile(t);
+  for (let month = 1; month <= 12; month++) await upload(month, payslip(month));
+  // Was: the read asked the bank itself. Now nothing is stored yet: incomplete, and no request from the read.
+  urls.length = 0;
+  const empty = await call<RussiaYearView>("russiaTax.year", { year: 2026 });
+  assert.deepEqual([empty.spain.eurMinor, empty.spain.complete, urls.length], ["0", false, 0]);
+  const filled = await call<{ stored: number; last: { received: number; left: number; error: string | null } }>("russiaTax.refreshRates");
+  assert.deepEqual([filled.stored, filled.last.received, filled.last.left, filled.last.error], [12, 12, 0, null]);
+  // The network gone: the stored rates read as before.
+  t.mock.method(globalThis, "fetch", async () => { throw new TypeError("network down"); });
+  const view = await call<RussiaYearView>("russiaTax.year", { year: 2026 });
+  assert.deepEqual([view.spain.eurMinor, view.spain.taxEurMinor, view.spain.complete], ["4008168", "547788", true]);
+  const again = await call<{ stored: number; last: { received: number } }>("russiaTax.refreshRates");
+  assert.deepEqual([again.stored, again.last.received], [12, 12]);
+});
+
+test("отказ сети при наполнении: доход неполный (complete: false), запуск называет ошибку, ничего не подставлено", async t => {
+  const { call, upload } = await profile(t);
+  t.mock.method(globalThis, "fetch", async () => { throw new TypeError("network down"); });
+  for (let month = 1; month <= 2; month++) await upload(month, payslip(month));
+  const status = await call<{ stored: number; last: { received: number; left: number; error: string | null } }>("russiaTax.refreshRates");
+  assert.deepEqual([status.stored, status.last.received, status.last.left, status.last.error],
+    [0, 0, 2, "ЦБ РФ не дал официальный курс евро на 05.03.2026."]);
+  const view = await call<RussiaYearView>("russiaTax.year", { year: 2026 });
+  assert.deepEqual([view.spain.months.map(row => [row.month, row.rate, row.eurMinor]), view.spain.complete],
+    [[["2026-01", null, null], ["2026-02", null, null]], false]);
 });

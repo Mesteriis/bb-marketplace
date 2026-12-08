@@ -140,3 +140,12 @@ export function radarDeductionLines(lists: OpportunityLists): RadarDeductionLine
   });
   return [...lists.inProgress.filter(deduction).map(line("в работе")), ...lists.queue.filter(deduction).map(line("ожидает решения"))];
 }
+
+/** The stored Bank of Russia rates as «Россия и резидентство» says them (small slice 10). */
+export function cbrRatesText(view: { stored: number; last: { startedAt: string; finishedAt?: string; received: number; left: number; error: string | null } | null }) {
+  if (!view.stored && !view.last) return "Курсы евро ЦБ РФ в Ledger: пока нет. Их запрашивает фоновый шаг при старте и раз в час.";
+  const head = `Курсы евро ЦБ РФ в Ledger: ${view.stored ? `${view.stored} дн.` : "пока нет."}`;
+  if (!view.last) return head;
+  const day = view.last.startedAt.slice(0, 10).split("-").reverse().join(".");
+  return `${head} Последний запуск ${day}: получено ${view.last.received}, осталось ${view.last.left}.${view.last.error ? ` ${view.last.error}` : ""}`;
+}

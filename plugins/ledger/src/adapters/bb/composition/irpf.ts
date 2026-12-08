@@ -13,19 +13,40 @@ import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import { openSpainTaxStore } from "../spain-tax/store.ts";
 import { openExpenseMarks } from "../expenses/marks.ts";
-import { cbrEurRates } from "../russia-tax/cbr-eur.ts";
+import { cbrEurRefresher, cbrEurSchedule, readCbrEurRate } from "../russia-tax/cbr-eur.ts";
+import { openCbrEurStore } from "../russia-tax/cbr-store.ts";
 import { registerRussiaTax } from "../russia-tax/rpc.ts";
 import { createRussiaTax, type RussiaTaxDeps } from "../russia-tax/service.ts";
 
 export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & { spainTax: SpainTax;
-  payroll: RussiaTaxDeps["payroll"] }, resolveActor: () => Actor) {
+  payroll: RussiaTaxDeps["payroll"]; actor: Actor; schedule(name: string, cron: string, run: () => Promise<void>): void }, resolveActor: () => Actor) {
   const marks = openExpenseMarks(deps.db);
   const residence = openSpainTaxStore(deps.db).residence;
   // The global fetch is read at call time: tests replace it.
   const store = openIrpfStore(deps.db);
-  const russia = createRussiaTax({ today: deps.today, residence, payroll: deps.payroll, eurRate: cbrEurRates(() => fetch),
+  // Small slice 10: model 100 reads the Bank of Russia's rates Ledger has stored; a read never asks the bank nor writes.
+  const rates = openCbrEurStore(deps.db);
+  const russia = createRussiaTax({ today: deps.today, residence, payroll: deps.payroll, eurRate: async date => rates.rate(date),
     residenceJournal: () => store.journal("irpf.saveResidence") });
-  registerRussiaTax(bb, russia, resolveActor);
+  // The step that fills them: the payslips' days of this year and the two before that the store lacks. The global fetch is
+  // read at call time: tests replace it.
+  const refresher = cbrEurRefresher({ store: rates, read: date => readCbrEurRate(() => fetch, date), now: () => new Date(),
+    pause: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), newId: () => crypto.randomUUID(),
+    days: () => {
+      const year = Number(deps.today().slice(0, 4));
+      return russia.rateDays(deps.actor, [year - 2, year - 1, year]);
+    } });
+  const status = () => {
+    const { stored, last } = rates.status();
+    return { stored, last: last && { startedAt: last.startedAt, finishedAt: last.finishedAt, received: last.received, left: last.left, error: last.error } };
+  };
+  registerRussiaTax(bb, russia, resolveActor, { status, refresh: () => refresher.run() });
+  deps.schedule("cbr-eur-rates", cbrEurSchedule, async () => {
+    const run = await refresher.run();
+    if (run.error) throw new Error(`Курсы ЦБ: ${run.error}`);
+  });
+  // The first run after the install (and after every start) fills the store by itself, never in the way of the start.
+  void refresher.run().catch(() => undefined);
   const irpf = createIrpf({ db: deps.db, store, today: deps.today, newId: () => crypto.randomUUID(),
     compensations: () => {
       const read = marks.reader();

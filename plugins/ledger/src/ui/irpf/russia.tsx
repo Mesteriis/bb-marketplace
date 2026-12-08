@@ -12,7 +12,8 @@ import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { IrpfScreenProps } from "./index.tsx";
 import { lawyerQuestion, treatyNote, treatySources } from "../../core/russia-tax/treaty.ts";
-import { annualResult } from "./model.ts";
+import { annualResult, cbrRatesText } from "./model.ts";
+import { Button } from "../kit/button.tsx";
 import { russiaIncludedWarning, russiaIncomeDecision } from "../../core/russia-tax/decision.ts";
 
 const stateText = { ok: "по листку", missing: "нет данных", unrecognized: "листок не прочитан" } as const;
@@ -22,7 +23,20 @@ const eur = (minor: string | null) => minor === null ? "—" : amount(minor, "EU
 
 /** «Россия и резидентство»: statuses by year, НДФЛ by the payslips, the switch «Учитывать в расчётах» (off by the owner's decision of
  * 06.12.2026) and, folded, what ЭКОС would give in model 100. */
-export function RussiaBlock({ russia, annual, residence, saveResidence }: IrpfScreenProps) {
+/** The stored Bank of Russia rates: what Ledger holds, the latest run, and «Обновить курсы ЦБ» for a day still missing. */
+function CbrRates({ cbrRates, refreshCbrRates }: Pick<IrpfScreenProps, "cbrRates" | "refreshCbrRates">) {
+  const [busy, setBusy] = useState(false);
+  if (!cbrRates || cbrRates.status !== "ready") return null;
+  return <section className="ledger-irpf-block" aria-label="Курсы ЦБ РФ">
+    <p className="ledger-irpf-muted">{cbrRatesText(cbrRates.value)}</p>
+    {refreshCbrRates && <Button rank="secondary" disabled={busy} onClick={() => {
+      setBusy(true);
+      void refreshCbrRates().finally(() => setBusy(false));
+    }}>Обновить курсы ЦБ</Button>}
+  </section>;
+}
+
+export function RussiaBlock({ russia, annual, residence, saveResidence, cbrRates, refreshCbrRates }: IrpfScreenProps) {
   if (russia.status === "loading") return <p role="status">Загрузка данных России…</p>;
   if (russia.status === "error") return <Notice tone="error">{russia.message}</Notice>;
   const view = russia.value;
@@ -42,6 +56,7 @@ export function RussiaBlock({ russia, annual, residence, saveResidence }: IrpfSc
     </section>
     <NdflSection view={view} />
     <SpainSection view={view} annual={annual.status === "ready" ? annual.value : null} save={saveResidence} />
+    <CbrRates cbrRates={cbrRates} refreshCbrRates={refreshCbrRates} />
   </div>;
 }
 

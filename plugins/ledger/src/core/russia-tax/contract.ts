@@ -35,6 +35,17 @@ export const russiaYearView = z.strictObject({
 });
 export type RussiaYearView = z.output<typeof russiaYearView>;
 
+/** The stored Bank of Russia rates and the latest run of the step that fills them (small slice 10). */
+export const cbrRatesView = z.strictObject({
+  stored: z.int().min(0),
+  last: z.strictObject({ startedAt: z.iso.datetime(), finishedAt: z.iso.datetime(), received: z.int().min(0), left: z.int().min(0),
+    error: z.string().nullable() }).nullable(),
+});
+export type CbrRatesView = z.output<typeof cbrRatesView>;
+
 export const russiaTaxRpcSchemas = {
   "russiaTax.year": { input: z.strictObject({ year: z.int().min(2000).max(2100) }), output: russiaYearView },
+  "russiaTax.rates": { input: z.strictObject({}), output: cbrRatesView },
+  /** The owner's «Обновить курсы ЦБ»: the same step as the start's and the schedule's, now. */
+  "russiaTax.refreshRates": { input: z.strictObject({}), output: cbrRatesView },
 } as const;

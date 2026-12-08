@@ -304,6 +304,12 @@ test("IRPF: Россия и резидентство — НДФЛ по лист�
     ["Разница", `8${nb}000,00${nb}₽`],
   ]);
   await ndfl.getByText(/шкала ст\. 224 п\. 3\.1 НК РФ/u).first().waitFor();
+  // Small slice 10: the rates are stored by their own step. None yet here (the payslips came after the start): the line
+  // says so, «Обновить курсы ЦБ» fills the eleven days, and the euros below read them.
+  const cbrRates = screen.getByRole("region", { name: "Курсы ЦБ РФ" });
+  await cbrRates.getByText("Курсы евро ЦБ РФ в Ledger: пока нет. Их запрашивает фоновый шаг при старте и раз в час.", { exact: true }).waitFor();
+  await cbrRates.getByRole("button", { name: "Обновить курсы ЦБ", exact: true }).click();
+  await cbrRates.getByText("Курсы евро ЦБ РФ в Ledger: 11 дн. Последний запуск 04.12.2026: получено 11, осталось 0.", { exact: true }).waitFor();
   const spain = screen.getByRole("region", { name: "Доход из России в модели 100" });
   await spain.getByText("Справочно: если бы доход из России учитывался", { exact: true }).click();
   const rates = spain.getByRole("table", { name: "Пересчёт в евро по месяцам" });

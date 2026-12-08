@@ -76,6 +76,15 @@ export function createRussiaTax(deps: RussiaTaxDeps) {
   }
 
   return {
+    /** The days whose rate model 100 needs for the years given (small slice 10): what the step that fills the rates asks. */
+    async rateDays(actor: Actor, years: readonly number[]) {
+      const days: string[] = [];
+      for (const year of years) {
+        const { rows } = await months(actor, year);
+        for (const row of rows) if (row.accruedMinor !== null && row.ndflMinor !== null) days.push(row.paidOn ?? lastDay(row.month));
+      }
+      return [...new Set(days)].sort();
+    },
     async year(actor: Actor, year: number): Promise<RussiaYearView> {
       const residence = residenceFor(deps.residence.all(), year);
       const { rows, startMonth } = await months(actor, year);
