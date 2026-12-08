@@ -45,6 +45,9 @@ const russianMoney = (minor: bigint, currency: string) => {
   return places(currency) ? `${digits.slice(0, -places(currency))},${digits.slice(-places(currency))} ${currency}` : `${digits} ${currency}`;
 };
 
+/** A refused value as the refusal quotes it: up to 40 signs, longer ones cut with «…» (a value may be 2 000 signs long). */
+const quoted = (value: string) => [...value].length > 40 ? `${[...value].slice(0, 40).join("")}…` : value;
+
 type QuantityLine = { minor: string; quantity?: LineQuantity; unitPrice?: string; calculation?: unknown };
 
 /** Why the line's quantity and price may not stand (the line's number from 1), or null. */
@@ -54,12 +57,12 @@ export function quantityRefusal(line: QuantityLine, index: number, currency: str
   if (line.calculation) return `Строка ${number} — расчёт месяца: она печатается как прежде, количество и цену за единицу у неё не указывают.`;
   if (!line.quantity || line.unitPrice === undefined) return `Строка ${number}: укажите и количество, и цену за единицу без налога — или ни того, ни другого.`;
   const { value, unit } = line.quantity;
-  if (!quantityForm.test(value)) return `Строка ${number}: количество — положительное число, не больше трёх знаков после запятой (введено «${value}»).`;
+  if (!quantityForm.test(value)) return `Строка ${number}: количество — положительное число, не больше трёх знаков после запятой (введено «${quoted(value)}»).`;
   if (!/[1-9]/u.test(value)) return `Строка ${number}: количество больше нуля.`;
   if (value.split(".")[0]!.length > 9) return `Строка ${number}: количество — не больше 999999999,999.`;
   if (unit !== undefined && !unit) return `Строка ${number}: единица количества пустая — уберите её или впишите («h», «días», «ud.»).`;
   if (unit && [...unit].length > 20) return `Строка ${number}: единица количества — не длиннее 20 знаков (введено ${[...unit].length}).`;
-  if (!priceForm.test(line.unitPrice)) return `Строка ${number}: цена за единицу — число не меньше нуля, не больше четырёх знаков после запятой (введено «${line.unitPrice}»).`;
+  if (!priceForm.test(line.unitPrice)) return `Строка ${number}: цена за единицу — число не меньше нуля, не больше четырёх знаков после запятой (введено «${quoted(line.unitPrice)}»).`;
   if (line.unitPrice.split(".")[0]!.length > 12) return `Строка ${number}: цена за единицу — не больше 999999999999,9999.`;
   const amount = lineAmountMinor(line.quantity.value, line.unitPrice, currency);
   if (amount === BigInt(line.minor)) return null;
