@@ -167,7 +167,9 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
   }
 
   function checkCurrency(operations: BankOperation[], currency?: string) {
-    if (currency && operations.some(operation => operation.currency !== currency)) {
+    // A contract settled in another currency on an EUR account: the bank credits euros, which pay the contract by the
+    // amount they covered (spec 2026-12-08-fx-income-design.md §3.2).
+    if (currency && operations.some(operation => operation.currency !== currency && !(currency !== "EUR" && operation.currency === "EUR"))) {
       throw new ReconciliationError("Валюта операции не соответствует расчётному счёту.");
     }
   }

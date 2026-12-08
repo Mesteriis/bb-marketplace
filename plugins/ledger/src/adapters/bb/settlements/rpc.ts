@@ -101,11 +101,11 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
       return { moves: all.filter(move => move.date >= start && move.date <= end), turnover: turnoverOf(all, start, end) };
     },
     "settlements.openInvoices": scope => run(() => payments.openInvoices(scope)),
-    "settlements.proposeAllocation": ({ operation, feeMinor, ...scope }) => run(() => payments.proposeAllocation(operation, scope, feeMinor)),
-    "settlements.previewPayment": ({ operation, feeMinor, allocations, ...scope }) =>
-      run(() => payments.previewPayment(operation, scope, feeMinor, allocations)),
-    "settlements.applyPayment": ({ requestId, operation, feeMinor, allocations, confirmation, ...scope }) =>
-      run(() => payments.applyPayment(resolveActor(), requestId, operation, scope, feeMinor, allocations, confirmation)),
+    "settlements.proposeAllocation": ({ operation, feeMinor, coveredMinor, ...scope }) => run(() => payments.proposeAllocation(operation, scope, feeMinor, coveredMinor)),
+    "settlements.previewPayment": ({ operation, feeMinor, coveredMinor, allocations, ...scope }) =>
+      run(() => payments.previewPayment(operation, scope, feeMinor, allocations, coveredMinor)),
+    "settlements.applyPayment": ({ requestId, operation, feeMinor, coveredMinor, allocations, confirmation, ...scope }) =>
+      run(() => payments.applyPayment(resolveActor(), requestId, operation, scope, feeMinor, allocations, confirmation, coveredMinor)),
     "settlements.previewUnlink": ({ paymentId, on, reason }) => run(() => payments.previewUnlink(paymentId, on, reason)),
     "settlements.unlink": ({ requestId, paymentId, on, reason, confirmation }) =>
       run(() => payments.unlink(resolveActor(), requestId, paymentId, on, reason, confirmation)),

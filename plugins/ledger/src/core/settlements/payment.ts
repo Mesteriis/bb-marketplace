@@ -64,3 +64,32 @@ export function planPayment(input: { netMinor: string; feeMinor: string; open: r
   return { allocations: input.allocations.map(row => ({ invoiceId: row.invoiceId, minor: BigInt(row.minor).toString() })),
     advanceMinor: (total - allocated).toString() };
 }
+
+/** The bank's side of a receipt converted from the invoice's currency: the euros received and the fee kept, as they are. */
+export type BankSide = { currency: "EUR"; netMinor: string; feeMinor: string };
+
+/**
+ * A receipt against a contract settled in another currency (spec 2026-12-08-fx-income-design.md §3.2): the bank converted
+ * the client's money to EUR, so the register cannot take the euros. The owner says how much of the invoice's currency the
+ * receipt covered; that is what pays the client's debt, whole — the bank's fee is the owner's cost in EUR and pays nothing
+ * of it. The same currency: the receipt as before, nothing else asked.
+ */
+export function receiptTerms(input: { operation: { currency: string; minor: string }; currency: string; feeMinor: string; coveredMinor?: string }):
+  { netMinor: string; feeMinor: string; bank?: BankSide } {
+  const { operation, currency, feeMinor, coveredMinor } = input;
+  if (operation.currency === currency) {
+    if (coveredMinor !== undefined) throw new SettlementError("invalid", "Сумма в валюте счёта нужна только для поступления в другой валюте.");
+    return { netMinor: operation.minor, feeMinor };
+  }
+  if (operation.currency !== "EUR") throw new SettlementError("invalid", "Валюта поступления отличается от валюты договора.");
+  if (coveredMinor === undefined) throw new SettlementError("invalid", `Поступление в EUR по договору в ${currency}: укажите, сколько ${currency} оно покрыло.`);
+  if (BigInt(feeMinor) < 0n) throw new SettlementError("invalid", "Комиссия не может быть отрицательной.");
+  return { netMinor: coveredMinor, feeMinor: "0", bank: { currency: "EUR", netMinor: operation.minor, feeMinor } };
+}
+
+/** The bank's rate shown to the owner: EUR (received and the fee) for one unit covered, four places, half up. */
+export function bankRate(bank: BankSide, coveredMinor: string) {
+  const scaled = ((BigInt(bank.netMinor) + BigInt(bank.feeMinor)) * 100_000n / BigInt(coveredMinor) + 5n) / 10n;
+  const digits = scaled.toString().padStart(5, "0");
+  return `${digits.slice(0, -4)}.${digits.slice(-4)}`;
+}
