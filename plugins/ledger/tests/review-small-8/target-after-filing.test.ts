@@ -47,3 +47,24 @@ test("покупка, внесённая в поданный III после по
   const target = (await s.call("cashflow.view")).taxTarget;
   assert.deepEqual(afterFilingText(target), ["Оценка учитывает расходы, внесённые после подачи 130 за III квартал: 200,00 €"]);
 });
+
+// Review of small slice 8, finding 1: the shown sum (a document once) reached the books' reconciliation through
+// `yearTotals`, while its explanation «поданная 130…» is counted from the calculation's own rows — a false red. The
+// reconciliation reads the calculation's sum as on ee87d5c9; only the screen shows the document once.
+test("перенос покупки 300,00 в IV и поздний расход 200,00 в III: сверка «Сходятся» с объяснением, показ 300,00 (состав подачи), оценки прежние", async t => {
+  const s = await filedWithPurchase(t);
+  await s.call("expenses.create", { clientId: null, expense: { ...expense, id: "late", minor: "24200", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
+  await s.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
+    vatNumber: null, reference: "ST-9" });
+  await s.call("expenses.update", { projectId: "_general", expenseId: "move", expense: { ...expense, date: "2026-10-20" } });
+  const reconcile = await s.call("books.reconcile");
+  const rows = reconcile.differences.filter((row: any) => row.area === "IRPF").map((row: any) => [row.title, row.book, row.calc, row.explained !== null]);
+  // Was: ok false, «расходы и амортизация (сбор года модели 130)» 500,00 / 300,00 unexplained.
+  assert.deepEqual([reconcile.ok, rows.filter((row: any[]) => !row[3])], [true, []]);
+  assert.deepEqual(rows.find((row: any[]) => row[0] === "расходы и амортизация (сбор года модели 130)"),
+    ["расходы и амортизация (сбор года модели 130)", "500,00 €", "600,00 €", true]);
+  const target = (await s.call("cashflow.view")).taxTarget;
+  assert.deepEqual([target.expensesMinor, target.quarters.filter((row: any) => row.quarter >= 3).map((row: any) => [row.quarter, row.filedMinor, row.estimateMinor])],
+    ["30000", [[3, "121600", "115900"], [4, null, "0"]]]);
+  assert.equal((await s.call("irpf.annual", { year: 2026 })).expensesMinor, "50000");
+});
