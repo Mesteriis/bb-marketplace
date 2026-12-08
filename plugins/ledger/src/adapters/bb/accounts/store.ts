@@ -134,7 +134,33 @@ export function openAccountStore(db: ImportDatabase) {
     return problems;
   }
 
+  /** What the last following of the registry could not carry over (a business's IBAN or BIC that does not pass). */
+  let problems: string[] = [];
+
+  /**
+   * The registry's settlements, statements and businesses' IBANs become accounts. Run where the cause is — a write of the
+   * registry, a statement's import, a restored copy, the plugin's start (small slice 12) — never in a read.
+   */
   function sync() {
+    problems = follow();
+    return problems;
+  }
+
+  /**
+   * After the very `registry.setSettlement` that replaced the key `id`: its account goes to the archive (closed on the day
+   * of the change) when the owner never touched it — made from the key, no requisites, operations or journal entry — and
+   * no settlement holds the key any more. Nothing else archives an account.
+   */
+  function retire(id: string) {
+    const stored = find(id);
+    if (!stored || stored.origin !== "migrated" || stored.account.archived || stored.account.requisites || stored.account.credit) return false;
+    if (candidates().get(id)?.current) return false;
+    if (db.prepare(`SELECT 1 FROM ${ownerAccountJournalTable} WHERE account=? LIMIT 1`).get(id)) return false;
+    registryTransaction(db, () => write(ownerAccount.parse({ ...stored.account, archived: true, closedOn: replacedOn(id) }), "migrated"));
+    return true;
+  }
+
+  function follow() {
     const found = candidates();
     const missing = [...found].filter(([id]) => !find(id));
     // An archived account used again (bound or with operations) opens again.
@@ -212,6 +238,9 @@ export function openAccountStore(db: ImportDatabase) {
 
   return {
     sync,
+    retire,
+    /** The last `sync`'s problems: a read says them without following the registry again. */
+    problems: () => problems,
     find,
     views(): AccountView[] {
       return db.prepare(`SELECT * FROM ${ownerAccountsTable}

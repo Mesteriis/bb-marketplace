@@ -17,6 +17,9 @@ import { assertAvailable } from "./src/adapters/bb/root";
 
 import { Reviews } from "./src/adapters/bb/review-thread";
 import { reportSchema, reviewSchema } from "./src/core/brief-review";
+import { stageReport } from "./src/core/stage-progress";
+import { StageReports } from "./src/adapters/bb/stage-reports";
+import { BriefExecution } from "./src/adapters/bb/execute-brief";
 import { Decisions } from "./src/adapters/bb/decisions";
 import { listAdrs, modelOptions } from "./src/adapters/bb/library";
 import { differences, viewSchema } from "./src/core/view";
@@ -38,6 +41,7 @@ export const rpcContract = defineRpcContract({
     input: rootInput.extend({ providerId: key.optional() }),
     output: z.object({ providers: z.array(option), models: z.array(option) }),
   },
+  execute: { input: versionInput, output: z.null() },
   present: { input: versionInput, output: z.null() },
   requestReview: { input: versionInput, output: reviewSchema },
   reconcile: { input: versionInput, output: reviewSchema.nullable() },
@@ -66,6 +70,8 @@ function inThreadPanel<I extends { threadId: string }, R>(
 
 export default function plugin(bb: BbPluginApi) {
   const store = new BriefStore(bb.storage.database());
+  const reports = new StageReports(bb.storage.database());
+  const execution = new BriefExecution(bb.storage.database(), store);
   const decisions = new Decisions(bb.storage.database(), store);
   const lifecycle = new AbortController();
   bb.onDispose(() => lifecycle.abort());
@@ -83,9 +89,12 @@ export default function plugin(bb: BbPluginApi) {
     const current = store.read(threadId);
     const shown =
       revision === undefined ? current : store.read(threadId, revision);
+    const dispatch = shown && execution.status(threadId, shown.revision);
     return {
+      progress: shown && dispatch ? reports.list(threadId, shown.revision, shown.brief) : [],
       current,
       shown,
+      execution: dispatch,
       previous:
         shown && shown.revision > 1
           ? store.read(threadId, shown.revision - 1)
@@ -136,6 +145,15 @@ export default function plugin(bb: BbPluginApi) {
     models: inThreadPanel(({ threadId, providerId }) =>
       modelOptions(bb, threadId, providerId),
     ),
+    execute: inThreadPanel(async ({ threadId, revision }) => {
+      await assertAvailable(bb, threadId);
+      try {
+        await execution.send(bb, threadId, revision);
+      } finally {
+        changed(threadId);
+      }
+      return null;
+    }),
     present: inThreadPanel(async ({ threadId, revision }, ctx) => {
       const view = read({ threadId, revision });
       if (!view.shown || !view.review?.report || !view.review.threadId)
@@ -226,15 +244,41 @@ export default function plugin(bb: BbPluginApi) {
   bb.agents.registerTool({
     name: "goal_revise",
     description:
-      "Сохранить явно запрошенную правку существующего брифа в текущем главном треде. Обсуждение и идеи сами по себе редакцию не меняют.",
-    parameters: editInput
-      .omit({ threadId: true })
-      .extend({ expectedRevision: z.number().int().positive() })
-      .strict(),
+      "Во время работы над брифом сохраняй ответы владельца из текущего чата. Прочитай goal_brief: при null передай expectedRevision 0, иначе обнови прочитанную редакцию, сохранив остальные поля. Предложения без решения оставляй вопросами.",
+    instructions:
+      "При работе над целью Makosh Goal через /plan сначала обсуди идею в основном чате. Когда план составлен, перенеси его в бриф через goal_brief и goal_revise в разрешённом для записи режиме. Сохрани результат, границы, этапы, критерии и открытые вопросы из плана. Открой бриф через goal_open и покажи владельцу номер редакции для чтения и правок. Редактирование из чата и панели меняет один бриф: перечитывай его перед каждой правкой. Сохранение брифа, выход из режима планирования и получение ревью сами по себе не запускают реализацию. Когда владелец явно попросит выполнять показанный бриф, перечитай его. Если редакция изменилась, покажи изменения и дождись решения по новой версии; иначе выполняй согласованную редакцию в основном треде.",
+    parameters: editInput.omit({ threadId: true }).strict(),
     execute: async (input, ctx) => {
-      if (!ctx.threadId || !ctx.projectId || !store.read(ctx.threadId))
-        throw new Error("В текущем треде нет брифа.");
-      return JSON.stringify(await save({ ...input, threadId: ctx.threadId }));
+      if (!ctx.threadId || !ctx.projectId) throw new Error("Нет контекста BB.");
+      const edition = await save({ ...input, threadId: ctx.threadId });
+      if (input.expectedRevision === 0 &&
+          JSON.stringify(edition.brief) !== JSON.stringify(input.brief))
+        throw new Error("Конфликт версий. Прочитайте текущий бриф.");
+      return JSON.stringify(edition);
+    },
+  });
+  bb.agents.registerTool({
+    name: "goal_stage_progress",
+    description: "Прочитать этапы запущенной редакции текущего треда, последние результаты и номера попыток.",
+    parameters: versionInput.omit({ threadId: true }).strict(),
+    execute: ({ revision }, ctx) => {
+      if (!ctx.threadId) throw new Error("Нет текущего треда.");
+      return JSON.stringify(read({ threadId: ctx.threadId, revision }).progress);
+    },
+  });
+  bb.agents.registerTool({
+    name: "goal_stage_report",
+    description: "Записать результат проверки этапа текущего треда. Нумерация этапов и попыток начинается с 1. Укажи фактическое свидетельство проверки.",
+    parameters: stageReport,
+    execute: (input, ctx) => {
+      const threadId = ctx.threadId;
+      const edition = threadId && store.read(threadId);
+      if (!threadId || !edition || edition.revision !== input.revision ||
+          execution.status(threadId, input.revision) !== "sent")
+        throw new Error("Нужна текущая запущенная редакция.");
+      reports.save(threadId, input, edition.brief);
+      changed(threadId);
+      return "Результат этапа сохранён.";
     },
   });
   bb.agents.registerTool({

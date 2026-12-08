@@ -29,12 +29,14 @@ function registerPanel(bb: BbPluginApi) {
   };
 }
 
-it("creates only through the explicit panel action, checks UltraGoal on ancestors and scopes chat edits to the caller", async () => {
+it("creates from chat or panel, checks UltraGoal on ancestors and scopes chat edits to the caller", async () => {
   let occupied = true;
+  const send = vi.fn(async () => ({ ok: true, delivery: "queued" }));
   const { bb, harness } = createFakePluginHost({
     pluginId: "makosh-goal",
     sdk: {
       threads: {
+        send,
         get: async ({ threadId }) =>
           makeThreadResponse({ id: threadId, projectId: "P" }),
         experimental_listAncestors: async ({ threadIds }) => ({
@@ -61,11 +63,15 @@ it("creates only through the explicit panel action, checks UltraGoal on ancestor
       call("A", "save", { threadId: "A", expectedRevision: 0, brief: sample }),
     ).rejects.toThrow(/UltraGoal/);
     occupied = false;
-    await call("A", "save", {
-      threadId: "A",
-      expectedRevision: 0,
-      brief: sample,
+    const agent = { threadId: "A", projectId: "P" };
+    const first = { expectedRevision: 0, brief: sample };
+    await harness.behavior.callAgentTool("goal_revise", first, agent);
+    await expect(call("A", "read", { threadId: "A" })).resolves.toMatchObject({
+      current: { revision: 1, brief: { outcome: "Первый результат" } },
     });
+    await expect(harness.behavior.callAgentTool("goal_revise", {
+      ...first, brief: { ...sample, outcome: "Параллельная запись" },
+    }, agent)).rejects.toThrow(/Конфликт/);
     await expect(call("B", "read", { threadId: "B" })).resolves.toMatchObject({
       current: null,
     });
@@ -84,6 +90,35 @@ it("creates only through the explicit panel action, checks UltraGoal on ancestor
     await expect(call("A", "read", { threadId: "A" })).resolves.toMatchObject({
       current: { revision: 2, brief: { outcome: "Правка агента" } },
     });
+    const panelEdit = { ...sample, outcome: "Правка агента", criteria: "Владелец уточнил в панели" };
+    await call("A", "save", { threadId: "A", expectedRevision: 2, brief: panelEdit });
+    await expect(harness.behavior.callAgentTool("goal_revise", {
+      expectedRevision: 2, brief: sample,
+    }, agent)).rejects.toThrow(/Конфликт/);
+    const latest = JSON.parse(String(await harness.behavior.callAgentTool("goal_brief", {}, agent)));
+    expect(latest).toMatchObject({ revision: 3, brief: { criteria: "Владелец уточнил в панели" } });
+    await expect(call("A", "execute", { threadId: "A", revision: 2 })).rejects.toThrow(/устарела/);
+    await call("A", "execute", { threadId: "A", revision: 3 });
+    await call("A", "execute", { threadId: "A", revision: 3 });
+    const report = { revision: 3, stage: 1, attempt: 1, verdict: "rework", evidence: "Одна проверка упала" };
+    const submit = (data: typeof report, threadId = "A") =>
+      harness.behavior.callAgentTool("goal_stage_report", data, { ...agent, threadId });
+    await expect(submit(report, "B")).rejects.toThrow();
+    await expect(submit({ ...report, stage: 2 })).rejects.toThrow();
+    await submit(report);
+    await submit(report); // Delivery retry.
+    await expect(submit({ ...report, verdict: "approve" })).rejects.toThrow();
+    await submit({ ...report, attempt: 2, verdict: "approve", evidence: "Все проверки прошли" });
+    await expect(call("A", "read", { threadId: "A" })).resolves.toMatchObject({
+      progress: [{ stage: 1, name: "Правка агента", attempt: 2, verdict: "approve", evidence: "Все проверки прошли" }],
+    });
+    await expect(submit({ ...report, attempt: 3 })).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      threadId: "A", mode: "queue-if-active",
+      input: [expect.objectContaining({ text: expect.stringContaining("Выполняй бриф v3") })],
+    }));
+    expect(harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(0);
   } finally {
     await harness.lifecycle.dispose();
   }
@@ -126,6 +161,7 @@ it("rejects foreign and unscoped panel calls before reading goal data or startin
       card: { revision: 1, id: "adr" },
       models: {},
       present: { revision: 1 },
+      execute: { revision: 1 },
       requestReview: { revision: 1 },
       reconcile: { revision: 1 },
     } satisfies Record<Exclude<keyof typeof rpcContract, "adrs">, unknown>;
