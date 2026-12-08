@@ -141,25 +141,27 @@ export function openAccountStore(db: ImportDatabase) {
    * The registry's settlements, statements and businesses' IBANs become accounts. Run where the cause is — a write of the
    * registry, a statement's import, a restored copy, the plugin's start (small slice 12) — never in a read.
    */
-  function sync(options: { replaced?: boolean } = {}) {
-    problems = follow(options.replaced === true);
+  function sync() {
+    problems = follow();
     return problems;
   }
 
   /**
-   * After a registry write: an account made from a settlement key the write has just replaced, untouched by the owner (no
-   * requisites, operations or journal entry), goes to the archive as it would have been made after the change. The start
-   * leaves accounts as they are.
+   * After the very `registry.setSettlement` that replaced the key `id`: its account goes to the archive (closed on the day
+   * of the change) when the owner never touched it — made from the key, no requisites, operations or journal entry — and
+   * no settlement holds the key any more. Nothing else archives an account.
    */
-  function retired(found: Map<string, Candidate>) {
-    return db.prepare(`SELECT * FROM ${ownerAccountsTable} a WHERE a.origin='migrated' AND a.requisites IS NULL
-      AND NOT EXISTS (SELECT 1 FROM ${ownerAccountJournalTable} j WHERE j.account=a.id)`).all().map(decode)
-      .filter(({ account }) => !account.archived && found.has(account.id) && !found.get(account.id)!.current);
+  function retire(id: string) {
+    const stored = find(id);
+    if (!stored || stored.origin !== "migrated" || stored.account.archived || stored.account.requisites || stored.account.credit) return false;
+    if (candidates().get(id)?.current) return false;
+    if (db.prepare(`SELECT 1 FROM ${ownerAccountJournalTable} WHERE account=? LIMIT 1`).get(id)) return false;
+    registryTransaction(db, () => write(ownerAccount.parse({ ...stored.account, archived: true, closedOn: replacedOn(id) }), "migrated"));
+    return true;
   }
 
-  function follow(replaced: boolean) {
+  function follow() {
     const found = candidates();
-    const retire = replaced ? retired(found) : [];
     const missing = [...found].filter(([id]) => !find(id));
     // An archived account used again (bound or with operations) opens again.
     const revived = [...found].filter(([id, candidate]) => candidate.current && find(id)?.account.archived);
@@ -167,9 +169,8 @@ export function openAccountStore(db: ImportDatabase) {
       AND json_type(body, '$.iban')='text' AND NOT EXISTS (SELECT 1 FROM ${ownerAccountsTable} a
         WHERE replace(upper(json_extract(a.requisites, '$.requisites.iban')), ' ', '')=replace(upper(json_extract(b.body, '$.iban')), ' ', ''))
       LIMIT 1`).get() : undefined;
-    if (!missing.length && !revived.length && !ibans && !retire.length) return [];
+    if (!missing.length && !revived.length && !ibans) return [];
     return registryTransaction(db, () => {
-      for (const { account } of retire) write(ownerAccount.parse({ ...account, archived: true, closedOn: replacedOn(account.id) }), "migrated");
       for (const [id] of revived) {
         const stored = find(id);
         if (!stored) continue;
@@ -237,6 +238,7 @@ export function openAccountStore(db: ImportDatabase) {
 
   return {
     sync,
+    retire,
     /** The last `sync`'s problems: a read says them without following the registry again. */
     problems: () => problems,
     find,

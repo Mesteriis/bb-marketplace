@@ -102,15 +102,15 @@ export default function plugin(bb: BbPluginApi) {
   // «Юридическая оценка договора» opens below: a signed file attached to a contract version queues its assessment.
   let registryAdded: ((record: RegistryRecord) => void) | undefined;
   // What follows the registry's writes and the statements' imports (bound once the accounts open below): never a read.
-  let followRegistry: ((replaced?: boolean) => void) | undefined;
+  let followRegistry: (() => void) | undefined;
+  // The account of a settlement key a write has just replaced (bound once the accounts open below).
+  let retireReplaced: ((accountId: string) => void) | undefined;
   // The payslips not parsed yet are parsed and kept by the registry's writes and at the start (bound once payroll opens).
   let rememberPayslips: (() => Promise<void>) | undefined;
   const { registry, available: registryAvailable, registryDb } =
     registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"), { added: record => registryAdded?.(record),
-      changed: async () => {
-        followRegistry?.(true);
-        await rememberPayslips?.();
-      } });
+      changed: () => followRegistry?.(), replaced: accountId => retireReplaced?.(accountId),
+      payslipUploaded: async () => { await rememberPayslips?.(); } });
   const accounting = accountingContext(registryDb, registry, actor);
   // New statement operations pass the owner's labelling rules right after the import (bound once personal opens below).
   let labelNew: (() => void) | undefined;
@@ -312,9 +312,16 @@ export default function plugin(bb: BbPluginApi) {
   void rememberPayslips();
   // The owner's accounts: every settlement or statement key of earlier versions becomes an account on start.
   const accounts = openAccountStore(db);
-  followRegistry = (replaced = false) => {
+  retireReplaced = accountId => {
     try {
-      accounts.sync({ replaced });
+      accounts.retire(accountId);
+    } catch (error) {
+      bb.log.warn(`Счёт прежнего ключа не убран в архив: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  followRegistry = () => {
+    try {
+      accounts.sync();
     } catch (error) {
       bb.log.warn(`Счета владельца не перенесены: ${error instanceof Error ? error.message : String(error)}`);
     }
