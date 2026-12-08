@@ -25,7 +25,7 @@ const reads: [string, object][] = [
   ["forecast.card", {}], ["forecast.view", {}], ["personal.operations", {}], ["books.reconcile", {}],
   ["spainTax.quarter", { year: 2026, quarter: 1 }], ["periods.view", {}], ["accounts.list", {}], ["accounts.transfers", {}],
   ["russiaTax.year", { year: 2026 }], ["russiaTax.rates", {}], ["workspace.overview", { ...employment, month: "2026-03" }],
-  ["payroll.view", employment],
+  ["payroll.view", employment], ["accounts.get", { id: "employment-account" }], ["accounts.cashSuggestions", {}],
 ];
 
 test("чтения расчётов ничего не пишут с первого вызова, второй ответ равен первому; несведённый ключ выписки чтение не сводит", { timeout: 240_000 }, async t => {
