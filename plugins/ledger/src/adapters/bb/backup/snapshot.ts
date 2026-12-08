@@ -103,6 +103,24 @@ const beforeSaleRates = [...beforeContractActions, ...contractActionTables] as c
 // The owner's rates of invoices in another currency (fx income, slice 3) came after the contract actions.
 const tables = [...beforeSaleRates, ...saleRateTables] as const;
 
+/**
+ * The snapshot's tables as groups in the order they shipped: each prefix of the groups is the layout of an earlier release,
+ * and a copy it made must restore (tests/backup/layouts.test.ts checks every prefix is accepted). A new group goes last
+ * here and in `tables`, and the layout before it into `acceptedLayouts`.
+ */
+export const snapshotGroups: readonly (readonly string[])[] = [previousTables, [nonInvoiceTable], [documentsTable], meetingTables, [marksTable],
+  [payrollMarksTable], accountTables, personalTables, zenmoneyTables, subscriptionTables, spainTaxTables, irpfFirstTables, [irpfRulesTable],
+  [...cashTables, ...budgetTables, ...exchangeTables], [...goalTables, ...familyTables], radarWatchTables, radarOpportunityTables,
+  [...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables], taxLinksTables,
+  [...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables], contractReviewTables, booksTables, contractActionTables,
+  saleRateTables];
+export const snapshotTables: readonly string[] = tables;
+/** Every layout a copy may come in: this release's and each earlier one's (the longest first). */
+const acceptedLayouts = [tables, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
+  beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney,
+  beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables] as const;
+export const snapshotAcceptedLayouts: readonly (readonly string[])[] = acceptedLayouts;
+
 const cell = z.union([z.null(), z.string(), z.number().refine(value =>
   !Number.isInteger(value) || Number.isSafeInteger(value)), z.strictObject({ base64: z.base64() })]);
 const envelope = z.strictObject({
@@ -145,7 +163,7 @@ function schema(db: ImportDatabase, includedTables: readonly (typeof tables)[num
     row.name === "ledger_bank_payments" && typeof row.sql === "string"
       ? { ...row, sql: row.sql.replace("number ANY NOT NULL", "number INTEGER NOT NULL") } : row);
 
-  const snapshotLayouts = [tables, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears, beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney, beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables]
+  const snapshotLayouts = acceptedLayouts
     .filter(group => group.length <= includedTables.length)
     .flatMap(group => {
       const entries = objects.filter(row => group.some(table => table === row.tbl_name));
