@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5 - 2026-12-08
+
+- Remove the answer-speed figure ("tok/s") and its `speed` setting: it moves to
+  Makosh Composer, which owns the row under the input. Sidebar adds nothing to
+  the composer area.
+
 ## 0.4.4 - 2026-12-08
 
 - Move the answer-speed figure ("83 tok/s") out of the composer action row into

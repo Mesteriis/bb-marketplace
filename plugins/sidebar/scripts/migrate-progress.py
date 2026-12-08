@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 
 SETTINGS = {"automaticReminders", "isolateClaude", "claudeExecutable", "effects",
-            "autoClose", "autoCloseSeconds", "speed", "sounds"}
+            "autoClose", "autoCloseSeconds", "sounds"}
 
 
 def bb(*args):

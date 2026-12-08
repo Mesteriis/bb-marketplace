@@ -12,7 +12,6 @@ import { ThreadBranch } from './src/ui/thread-branch';
 import { useHidden, toggle } from './src/adapters/bb/preferences';
 import './sidebar.css';
 import {ProgressProvider,ProgressNotice,useThreadPlans,useObserveThreadPlans,usePlanningAttention} from './src/adapters/bb/progress-context';
-import {registerPlanningApp} from './src/adapters/bb/planning/app';
 import {ProgressLifecycle} from './src/adapters/bb/planning/progress-lifecycle';
 import {ThreadProgress,ThreadPlanHistory,ProgressStyles} from './src/ui/thread-progress';
 import {planLabels} from './src/core/progress';
@@ -35,7 +34,6 @@ function change(kind: 'catalogProjects' | 'threads', id: string) {
     }
 }
 export default definePluginApp(app => {
-    registerPlanningApp(app);
     app.slots.experimental_tab({
         id: 'project-notes', title: 'Заметки проекта', icon: 'ListTodo',
         context: {kind: 'nav-panel', panelId: 'project-info'}, availability: 'fixed',
