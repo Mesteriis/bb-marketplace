@@ -1,5 +1,6 @@
 import { createFakePluginHost, makePluginAgentConfigurationContext } from "@get-bb/plugin-sdk/testing";
 import { describe, expect, it } from "vitest";
+import { CODE_WORK_INSTRUCTIONS } from "./instructions";
 import plugin from "./server";
 import { pinSqliteStatements } from "./zone/sqlite-gc-guard";
 
@@ -156,7 +157,7 @@ describe("who gets the zone's rules and tools", () => {
     });
     expect(config.tools.map((tool) => tool.name)).toContain("ask_owner");
     expect(config.instructions).toContain("ask_owner");
-    expect(contributed).toBeTruthy();
+    expect(contributed).toBe(CODE_WORK_INSTRUCTIONS);
   });
 
   it("gives nothing to a thread a plugin runs by itself", async () => {
@@ -173,6 +174,15 @@ describe("who gets the zone's rules and tools", () => {
     const { config } = await resolve({
       thread: { id: "thr_side", parentThreadId: null },
       origin: { pluginId: "side-chat" },
+    });
+    expect(config.tools.map((tool) => tool.name)).toContain("ask_owner");
+  });
+
+  it("gives a plugin-run thread the tools when it is marked for a person (bb treadchat ask)", async () => {
+    const { config } = await resolve({
+      thread: { id: "thr_ask", parentThreadId: "thr_parent" },
+      origin: { pluginId: "makosh-treadchat" },
+      pluginMetadata: { audience: "person" },
     });
     expect(config.tools.map((tool) => tool.name)).toContain("ask_owner");
   });
