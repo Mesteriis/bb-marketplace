@@ -67,9 +67,12 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }:
   const listed = useMemo(() => listedRows(groups), [groups]);
   const listedRef = useRef(listed);
   listedRef.current = listed;
+  const removing = useRef(new Set<string>());
   const mode = tabMode(rows, tab.open, Date.now());
   const selected = listed.find((row) => rowKey(row) === tab.selected) ?? listed[0] ?? null;
   const selectedKey = selected === null ? null : rowKey(selected);
+  const selectedRef = useRef(selectedKey);
+  selectedRef.current = selectedKey;
 
   // The callbacks stay the same between renders, so the list only draws again when its rows changed.
   const openPanel = useCallback(
@@ -85,15 +88,28 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }:
   const remove = useCallback(
     (row: ZoneRow) => {
       if (threadId === null) return;
+      const key = rowKey(row);
+      // A second press while the removal is out (auto-repeat, a double click) is the same removal.
+      if (removing.current.has(key)) return;
+      removing.current.add(key);
       const ref = { viewId: row.view.id, itemId: row.item.id };
-      selectRow(threadId, neighborKey(listedRef.current, rowKey(row)));
-      rpc.call("zone_remove", ref).then(replace, reportFailure);
-      toast(ZONE_TEXT.removed, {
-        duration: UNDO_MS,
-        action: { label: ZONE_TEXT.undo, onClick: () => rpc.call("zone_restore", { ...ref, state: restoreStateOf(row.state) }).then(replace, reportFailure) },
-      });
+      const next = neighborKey(listedRef.current, key);
+      // The selection moves on only when the selected row is the one that went.
+      if (selectedRef.current === key) selectRow(threadId, next);
+      // With no row left to take the focus, it goes back to the message.
+      if (next === null) focusComposer();
+      rpc
+        .call("zone_remove", ref)
+        .then((updated) => {
+          replace(updated);
+          toast(ZONE_TEXT.removed, {
+            duration: UNDO_MS,
+            action: { label: ZONE_TEXT.undo, onClick: () => rpc.call("zone_restore", { ...ref, state: restoreStateOf(row.state) }).then(replace, reportFailure) },
+          });
+        }, reportFailure)
+        .finally(() => removing.current.delete(key));
     },
-    [threadId, rpc, replace],
+    [threadId, rpc, replace, focusComposer],
   );
   const goToThread = useCallback((id: string) => navigate.toThread(id), [navigate]);
 
@@ -133,12 +149,12 @@ const ZoneBannerBody = memo(function ZoneBannerBody({ threadId, focusComposer }:
       )}
       {notes.map((note) => (
         <div key={note.block} role="status" className="flex items-center gap-2 border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground">
-          <span className="shrink-0">{note.kind === "changed" ? "Агент изменил этот вопрос" : "Агент отозвал этот вопрос"}</span>
+          <span className="shrink-0">{note.kind === "changed" ? ZONE_TEXT.noteChanged : ZONE_TEXT.noteWithdrawn}</span>
           <span className="min-w-0 flex-1 truncate">{note.title === "" ? "" : `· ${note.title}`}</span>
           <button
             type="button"
-            aria-label="Скрыть заметку"
-            title="Скрыть заметку"
+            aria-label={ZONE_TEXT.hideNote}
+            title={ZONE_TEXT.hideNote}
             onClick={() => dismissNote(note.block)}
             className="flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >

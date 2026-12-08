@@ -43,7 +43,7 @@ export function ZoneDetail({ row, threadId, onOpenPanel, onGoToThread, onUpdated
         {finished ? (
           <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
             <Icon name="Check" className="size-4" aria-hidden />
-            {ZONE_TEXT.groups.answered}
+            {state === "dismissed" ? ZONE_TEXT.dismissed : ZONE_TEXT.groups.answered}
             {result === null || result === undefined ? "" : ` · ${result.label}`}
           </p>
         ) : elsewhere !== null ? (

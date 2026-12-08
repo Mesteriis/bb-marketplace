@@ -101,7 +101,7 @@ const STATES = {
   },
   // Folded to the message: one header row, and the button in the action row.
   "tab-folded": async (page) => {
-    await page.getByRole("tab", { name: "Сообщение" }).click();
+    await page.getByRole("button", { name: "Сообщение" }).click();
     await page.getByRole("button", { name: /^Ждут ответа · / }).waitFor();
   },
   // Another row: a task has no fields, so the item opens in the side panel on request.
@@ -164,7 +164,7 @@ try {
         // The spacing the reference asks for: 6 px between options, 18 px between fields, 7×10 px inside an option row.
         if (state === "tab") {
           const spacing = await page.evaluate(() => {
-            const field = (id) => document.querySelector(`[data-field="${id}"]`);
+            const field = (id) => document.querySelector(`[data-field="${id}"]`) ?? (() => { throw new Error(`spacing: no field ${id}; the tab state must open on the release question`); })();
             const boxes = [...field("steps").querySelectorAll('[role="checkbox"]')].map((box) => box.getBoundingClientRect());
             const style = getComputedStyle(field("steps").querySelector('[role="checkbox"]'));
             return {

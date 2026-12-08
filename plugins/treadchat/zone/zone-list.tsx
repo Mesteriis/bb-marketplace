@@ -3,7 +3,7 @@
 import { memo, useEffect, useRef, type KeyboardEvent } from "react";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
-import { rowKey, type GroupKind, type RowGroup, type ZoneRow } from "./banner-logic";
+import { listedRows, neighborKey, rowKey, type GroupKind, type RowGroup, type ZoneRow } from "./banner-logic";
 import { ZONE_TEXT } from "./strings";
 import { TONE_CLASS } from "./view-panel";
 
@@ -19,21 +19,27 @@ export interface ZoneListProps {
 }
 
 export const ZoneList = memo(function ZoneList({ groups, selected, onSelect, onRemove }: ZoneListProps) {
-  const listed = groups.flatMap((group) => group.rows);
+  const listed = listedRows(groups);
   const nav = useRef<HTMLElement>(null);
   // After a keyboard removal focus moves to the row that took its place.
   const focusAfter = useRef<string | null>(null);
   useEffect(() => {
     const key = focusAfter.current;
     if (key === null) return;
-    const target = Array.from(nav.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []).find((element) => element.dataset.row === key);
+    const target = rowElement(key);
     if (target !== undefined) {
       focusAfter.current = null;
       target.focus();
     }
   });
 
-  const focusRow = (key: string) => Array.from(nav.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []).find((element) => element.dataset.row === key)?.focus();
+  const rowElement = (key: string) => Array.from(nav.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []).find((element) => element.dataset.row === key);
+  const focusRow = (key: string) => rowElement(key)?.focus();
+  /** Removes a row; focus that was in the list moves to the row that takes its place. */
+  const remove = (row: ZoneRow) => {
+    focusAfter.current = nav.current?.contains(document.activeElement) ? neighborKey(listed, rowKey(row)) : null;
+    onRemove(row);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, row: ZoneRow) => {
     const at = listed.indexOf(row);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -44,14 +50,12 @@ export const ZoneList = memo(function ZoneList({ groups, selected, onSelect, onR
       focusRow(rowKey(next));
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      const next = listed[at + 1] ?? listed[at - 1];
-      focusAfter.current = next === undefined ? null : rowKey(next);
-      onRemove(row);
+      if (!event.repeat) remove(row);
     }
   };
 
   return (
-    <nav ref={nav} aria-label={ZONE_TEXT.waiting} className="max-h-[min(34rem,60vh)] min-h-0 overflow-y-auto border-r border-border p-2">
+    <nav ref={nav} aria-label={ZONE_TEXT.list} className="max-h-[min(34rem,60vh)] min-h-0 overflow-y-auto border-r border-border p-2">
       {groups.map((group) => (
         <div key={group.kind} role="group" aria-label={ZONE_TEXT.groups[group.kind]}>
           <div aria-hidden className="px-2 pb-1 pt-2.5 text-[11px] uppercase tracking-[0.06em] text-subtle-foreground">
@@ -81,7 +85,8 @@ export const ZoneList = memo(function ZoneList({ groups, selected, onSelect, onR
                     type="button"
                     aria-label={`${ZONE_TEXT.removeItem}: ${row.item.title}`}
                     title={ZONE_TEXT.removeItem}
-                    onClick={() => onRemove(row)}
+                    tabIndex={-1}
+                    onClick={() => remove(row)}
                     className={cn(
                       "flex h-7 shrink-0 items-center justify-center overflow-hidden rounded-md text-muted-foreground hover:bg-state-active hover:text-foreground",
                       // Room for the cross only where it shows, so the titles of the other rows keep it.

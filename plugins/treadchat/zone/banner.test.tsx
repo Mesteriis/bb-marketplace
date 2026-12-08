@@ -87,15 +87,15 @@ async function mountBanner() {
 const items = (prefix: string, count: number) =>
   Array.from({ length: count }, (_, i) => ({ id: `${prefix}${i}`, title: `${prefix} item ${i}`, actions: [{ type: "message", label: "Go", text: "go" }] }));
 const rowKeys = () => screen.queryAllByRole("listitem").map((row) => row.getAttribute("data-item"));
-const tab = (name: RegExp | string) => screen.getByRole("tab", { name });
+const tab = (name: RegExp | string) => screen.getByRole("button", { name });
 
 describe("ZoneBanner", () => {
   it("has the tabs Сообщение and Ждут ответа with the count of what waits, and the open one selected", async () => {
     serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
     await mountBanner();
-    expect(tab("Сообщение").getAttribute("aria-selected")).toBe("false");
+    expect(tab("Сообщение").getAttribute("aria-pressed")).toBe("false");
     const waiting = tab(/Ждут ответа/);
-    expect(waiting.getAttribute("aria-selected")).toBe("true");
+    expect(waiting.getAttribute("aria-pressed")).toBe("true");
     expect(within(waiting).getByText("2")).toBeTruthy();
   });
 
@@ -121,7 +121,7 @@ describe("ZoneBanner", () => {
     );
     serve([v]);
     await mountBanner();
-    const nav = screen.getByRole("navigation", { name: "Ждут ответа" });
+    const nav = screen.getByRole("navigation", { name: "Список" });
     expect(within(nav).getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["Вопросы", "Задачи", "Дизайн", "Отвечено"]);
     expect(rowKeys()).toEqual(["1:q", "1:t", "1:d", "1:old"]);
   });
@@ -151,7 +151,7 @@ describe("ZoneBanner", () => {
   it("with nothing waiting but something answered lately it is the header row alone, and opens on request", async () => {
     serve([storedView(1, threadId, new Date().toISOString(), PUBLISH, { pub: "done", mode: "done" })]);
     await mountBanner();
-    expect(tab("Сообщение").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Сообщение").getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByRole("navigation")).toBeNull();
     fireEvent.click(tab(/Ждут ответа/));
     expect(rowKeys()).toEqual(["1:pub", "1:mode"]);
@@ -170,7 +170,7 @@ describe("ZoneBanner", () => {
     await mountBanner();
     fireEvent.click(tab("Сообщение"));
     expect(screen.queryByRole("navigation")).toBeNull();
-    expect(tab("Сообщение").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Сообщение").getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(tab(/Ждут ответа/));
     expect(screen.getByRole("navigation")).toBeTruthy();
     fireEvent.keyDown(screen.getByRole("checkbox", { name: "Commit" }), { key: "Escape" });
@@ -291,6 +291,8 @@ describe("removing a question", () => {
     fireEvent.click(screen.getByRole("button", { name: "Убрать вопрос" }));
     expect(bb.call).toHaveBeenCalledWith("zone_remove", { viewId: 1, itemId: "pub" });
     expect(screen.getByRole("heading", { name: "Pick a mode" })).toBeTruthy();
+    expect(bb.toast).not.toHaveBeenCalled();
+    await act(async () => undefined);
     expect(bb.toast).toHaveBeenCalledWith("Убрано", expect.objectContaining({ duration: 5000, action: expect.objectContaining({ label: "Вернуть" }) }));
     bb.call.mockClear();
     (bb.toast.mock.calls[0]![1] as { action: { onClick: () => void } }).action.onClick();
@@ -303,6 +305,7 @@ describe("removing a question", () => {
     bb.call.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Убрать: Pick a mode" }));
     expect(bb.call).toHaveBeenCalledWith("zone_remove", { viewId: 1, itemId: "mode" });
+    await act(async () => undefined);
     (bb.toast.mock.calls[0]![1] as { action: { onClick: () => void } }).action.onClick();
     expect(bb.call).toHaveBeenCalledWith("zone_restore", { viewId: 1, itemId: "mode", state: "done" });
   });
@@ -311,12 +314,55 @@ describe("removing a question", () => {
     serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
     await mountBanner();
     bb.call.mockClear();
+    screen.getByRole("button", { name: "Publish it" }).focus();
     fireEvent.keyDown(screen.getByRole("button", { name: "Publish it" }), { key: "Delete" });
     expect(bb.call).toHaveBeenCalledWith("zone_remove", { viewId: 1, itemId: "pub" });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pick a mode" }));
     bb.call.mockClear();
     fireEvent.keyDown(screen.getByRole("button", { name: "Pick a mode" }), { key: "Backspace" });
     expect(bb.call).toHaveBeenCalledWith("zone_remove", { viewId: 1, itemId: "mode" });
+  });
+
+  it("a failed removal shows the error and no Вернуть", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    bb.call.mockImplementation(async (method: string) => {
+      if (method === "zone_remove") throw new Error("boom");
+      return null;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Убрать вопрос" }));
+    await act(async () => undefined);
+    expect(bb.toast).not.toHaveBeenCalled();
+  });
+
+  it("a second Delete while the removal is out removes nothing twice", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", PUBLISH)]);
+    await mountBanner();
+    bb.call.mockClear();
+    const row = screen.getByRole("button", { name: "Publish it" });
+    fireEvent.keyDown(row, { key: "Delete" });
+    fireEvent.keyDown(row, { key: "Delete", repeat: true });
+    fireEvent.keyDown(row, { key: "Delete" });
+    await act(async () => undefined);
+    expect(bb.call.mock.calls.filter(([method]) => method === "zone_remove")).toHaveLength(1);
+    expect(bb.toast).toHaveBeenCalledTimes(1);
+  });
+
+  it("removing a row that is not the selected one leaves the selection where it was", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "Three", sections: [{ items: items("x", 3) }] })]);
+    await mountBanner();
+    expect(screen.getByRole("heading", { name: "x item 0" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Убрать: x item 2" }));
+    await act(async () => undefined);
+    expect(screen.getByRole("heading", { name: "x item 0" })).toBeTruthy();
+  });
+
+  it("removing the last row hands the focus back to the composer", async () => {
+    serve([storedView(1, threadId, "2026-12-07T09:00:00Z", { title: "One", sections: [{ items: [PUBLISH.sections[0].items[0]] }] })]);
+    await mountBanner();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Publish it" }), { key: "Delete" });
+    await act(async () => undefined);
+    expect(composer.focused()).toBe(true);
   });
 
   it("Backspace in a field does not remove anything", async () => {

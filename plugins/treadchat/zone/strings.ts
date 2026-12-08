@@ -7,5 +7,10 @@ export const ZONE_TEXT = {
   removed: "Убрано",
   undo: "Вернуть",
   openPanel: "Открыть в правой панели",
+  list: "Список",
+  dismissed: "Отклонено",
+  noteWithdrawn: "Агент отозвал этот вопрос",
+  noteChanged: "Агент изменил этот вопрос",
+  hideNote: "Скрыть заметку",
   groups: { question: "Вопросы", task: "Задачи", design: "Дизайн", answered: "Отвечено" },
 } as const;

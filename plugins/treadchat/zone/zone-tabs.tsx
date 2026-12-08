@@ -22,12 +22,12 @@ export function ZoneTabs({ expanded, waiting, onMessage, onWaiting, onOpenPanel 
       FOCUS,
     );
   return (
-    <div role="tablist" aria-label={ZONE_TEXT.waiting} className={cn("flex items-center gap-0.5 px-2 pt-1.5", expanded && "border-b border-border")}>
-      <button type="button" role="tab" aria-selected={!expanded} onClick={onMessage} className={tab(!expanded)}>
+    <div role="group" aria-label={ZONE_TEXT.waiting} className={cn("flex items-center gap-0.5 px-2 pt-1.5", expanded && "border-b border-border")}>
+      <button type="button" aria-pressed={!expanded} onClick={onMessage} className={tab(!expanded)}>
         <Icon name="MessageSquare" className="size-3.5" aria-hidden />
         {ZONE_TEXT.message}
       </button>
-      <button type="button" role="tab" aria-selected={expanded} onClick={onWaiting} className={tab(expanded)}>
+      <button type="button" aria-pressed={expanded} onClick={onWaiting} className={tab(expanded)}>
         <Icon name="CircleQuestion" className="size-3.5" aria-hidden />
         {ZONE_TEXT.waiting}
         {waiting === 0 ? null : <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-bold text-primary-foreground">{waiting}</span>}

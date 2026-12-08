@@ -20,7 +20,9 @@ const byThread = new Map<string, TabState>();
 const listeners = new Set<() => void>();
 
 function update(threadId: string, patch: Partial<TabState>): void {
-  const next = { ...(byThread.get(threadId) ?? NONE), ...patch };
+  const was = byThread.get(threadId) ?? NONE;
+  if ((patch.open === undefined || patch.open === was.open) && (patch.selected === undefined || patch.selected === was.selected)) return;
+  const next = { ...was, ...patch };
   setBounded(byThread, threadId, next, TAB_LIMIT);
   for (const listener of [...listeners]) listener();
 }
@@ -29,14 +31,13 @@ export const setTabOpen = (threadId: string, open: boolean): void => update(thre
 export const selectRow = (threadId: string, selected: string | null): void => update(threadId, { selected });
 export const tabStateOf = (threadId: string): TabState => byThread.get(threadId) ?? NONE;
 
+const subscribe = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
 export function useTabState(threadId: string | null): TabState {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => (threadId === null ? NONE : tabStateOf(threadId)),
-  );
+  return useSyncExternalStore(subscribe, () => (threadId === null ? NONE : tabStateOf(threadId)));
 }
 
 /** Test hook: forget every thread's choice. */
