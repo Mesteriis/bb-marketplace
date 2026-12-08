@@ -15,6 +15,8 @@ const pageSize = 200;
 export function registerAccounts(bb: BbPluginApi, deps: {
   db: ImportDatabase; store: AccountStore; imports: ReturnType<typeof createAccountImport>;
   transfers: ReturnType<typeof openTransfers>; resolveActor: () => Actor;
+  /** After an import has committed: the new operations' labels and accounts follow it (small slice 12), not a read. */
+  stored?(): void;
 }) {
   const { db, store, imports, transfers, resolveActor } = deps;
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
@@ -59,7 +61,11 @@ export function registerAccounts(bb: BbPluginApi, deps: {
     "accounts.close": ({ id, closedOn }) => run(actor => store.close(actor, id, closedOn)),
     "accounts.reveal": ({ id, currency }) => run(actor => store.reveal(actor, id, currency)),
     "accounts.previewImport": input => run(() => imports.previewImport(input)),
-    "accounts.applyImport": input => run(() => imports.applyImport(input)),
+    "accounts.applyImport": input => run(async () => {
+      const result = await imports.applyImport(input);
+      deps.stored?.();
+      return result;
+    }),
     "accounts.transfers": () => run(() => {
       return { suggested: transfers.suggested(), decided: transfers.decided() };
     }),

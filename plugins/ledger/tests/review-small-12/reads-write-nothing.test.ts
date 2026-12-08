@@ -1,0 +1,69 @@
+// Small slice 12, the guard «reads write nothing» over every calculation's read: on a profile with the registry (a rouble
+// employment contract), an imported statement and two payslips, the base is taken before the first read. Each read is
+// asked twice: the second answer is the first, and no table changes. A statement key no write has followed yet (a row an
+// earlier version left) stays unfollowed by the reads: following it is the start's and the writes' work. Synthetic data only.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { payslipPdf } from "../payroll/payslip-fixture.ts";
+import { setup } from "../server/fixture.ts";
+
+type Db = { prepare(sql: string): { all(...args: unknown[]): Record<string, unknown>[]; run(...args: unknown[]): unknown } };
+const snapshot = (db: Db) => Object.fromEntries(db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all()
+  .map(row => String(row.name)).map(name => [name, JSON.stringify(db.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all())]));
+const nb = " ";
+const payslip = (month: number) => {
+  const names = ["ЯНВАРЬ", "ФЕВРАЛЬ"];
+  const short = ["янв.", "февр."];
+  return [`РАСЧЕТНЫЙ ЛИСТОК ЗА ${names[month - 1]} 2026`, `Начислено: 300${nb}000,00 Удержано: 41${nb}000,00`,
+    `Оплата по окладу ${short[month - 1]} 2026 300 000,00 НДФЛ ${short[month - 1]} 2026 41${nb}000,00`,
+    `К выплате: 259${nb}000,00 Выплачено: 259${nb}000,00`, `Зарплата за месяц (Банк, вед. № ${month} от 05.0${month + 1}.26) ${short[month - 1]} 2026 259 000,00`];
+};
+const employment = { clientId: "client", contractId: "employment" };
+const reads: [string, object][] = [
+  ["irpf.annual", { year: 2026 }], ["irpf.deductions", { year: 2026 }], ["cashflow.view", {}], ["budget.month", { month: "2026-03" }],
+  ["forecast.card", {}], ["forecast.view", {}], ["personal.operations", {}], ["books.reconcile", {}],
+  ["spainTax.quarter", { year: 2026, quarter: 1 }], ["periods.view", {}], ["accounts.list", {}], ["accounts.transfers", {}],
+  ["russiaTax.year", { year: 2026 }], ["russiaTax.rates", {}], ["workspace.overview", { ...employment, month: "2026-03" }],
+  ["payroll.view", employment],
+];
+
+test("чтения расчётов ничего не пишут с первого вызова, второй ответ равен первому; несведённый ключ выписки чтение не сводит", { timeout: 240_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-03-10T10:00:00Z") });
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    asked.push(String(url));
+    throw new TypeError("network down");
+  });
+  const { bb, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call = (method: string, value: object = {}) => rpc(method, { ...value, token });
+  for (const row of [
+    { kind: "business", id: "business", name: "Учебная организация" },
+    { kind: "client", id: "client", businessId: "business", name: "Учебный работодатель" },
+    { kind: "contract", id: "employment", clientId: "client", reference: "T-1" },
+  ]) await call("registry.add", row);
+  await call("registry.setSettlement", { ...employment, contour: "employment", currency: "RUB", accountId: "employment-account" });
+  for (const month of [1, 2]) await call("registry.employment.upload", { ...employment, id: `slip-${month}`, type: "payslip",
+    year: 2026, month, name: "synthetic.pdf", contentType: "application/pdf", contentBase64: Buffer.from(payslipPdf(payslip(month))).toString("base64") });
+  const account = await call("accounts.create", { bank: "Revolut", holder: "Synthetic Holder", country: "LT", purpose: "personal", kind: "current",
+    currencies: ["EUR"], requisites: { scheme: "sepa", iban: "LT43325000012345678901", bic: "REVOLT21" } }) as { id: string };
+  const csv = ["Тип,Продукт,Дата начала,Дата выполнения,Описание,Сумма,Комиссия,Валюта,State,Остаток средств",
+    "Пополнение,Текущий,2026-02-01 09:00:00,2026-02-01 09:00:05,Пополнение,100.00,0.00,EUR,ВЫПОЛНЕНО,100.00",
+    "Оплата картой,Текущий,2026-02-03 12:00:00,2026-02-03 12:00:05,Synthetic Shop,-12.50,0.00,EUR,ВЫПОЛНЕНО,87.50"].join("\n");
+  const input = { id: account.id, format: "revolut-csv", content: csv };
+  const planned = await call("accounts.previewImport", input) as { token: string };
+  await call("accounts.applyImport", { ...input, confirmation: planned.token });
+  const db = bb.storage.database() as unknown as Db;
+  // A key no write has followed yet: a row an earlier version left between two starts.
+  db.prepare("INSERT INTO ledger_bank_operations VALUES ('legacy-pool', 'old', '2026-01-15', '-10000', 'EUR', 'Перевод себе')").run();
+  const before = snapshot(db);
+  const fetched = asked.length;
+  for (const [method, value] of reads) {
+    const first = await call(method, value);
+    assert.deepEqual(await call(method, value), first, `второй ответ ${method} отличается от первого`);
+  }
+  const after = snapshot(db);
+  assert.deepEqual(Object.keys(after), Object.keys(before), "чтение создало или удалило таблицы");
+  for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
+  assert.equal(asked.length, fetched, "чтение ходило в сеть");
+});

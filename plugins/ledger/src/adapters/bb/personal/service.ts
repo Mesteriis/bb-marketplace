@@ -15,6 +15,7 @@ import type { AccountStore } from "../accounts/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { firstLabels, keepFirstLabels, labelOf } from "./first-labels.ts";
 import type { LabelRow, PersonalStore } from "./store.ts";
 
 export class PersonalError extends Error {
@@ -34,10 +35,6 @@ const tableExists = (db: ImportDatabase, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
 const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase("ru") === b.trim().toLocaleLowerCase("ru");
 const ruleBodyOf = ({ id: _, ...body }: Rule) => body;
-const labelOf = (found: Rule | null): RuleLabel | null => found ? {
-  sphere: found.action.sphere ?? null, category: found.action.category ?? null, ruleId: found.id,
-  ...found.action.reason ? { reason: found.action.reason } : {},
-} : null;
 const sameRuleLabel = (a: RuleLabel | null, b: RuleLabel | null) =>
   (a?.sphere ?? null) === (b?.sphere ?? null) && (a?.category ?? null) === (b?.category ?? null) && (a?.reason ?? null) === (b?.reason ?? null);
 /** A rule label change the owner sees: a field the owner did not set himself takes another value. */
@@ -65,18 +62,18 @@ export function createPersonal(deps: {
   const categories = () => categoryList(store.categories());
 
   /** Labels new operations with the rules in force now; runs inside the caller's transaction. */
-  function sweep() {
-    const unseen = store.unseen();
-    if (!unseen.length) return;
-    const match = ruleMatcher(store.rules(), categories());
-    for (const operation of unseen) {
-      store.saveLabel({ account: operation.account, id: operation.id, owner: null, rule: labelOf(match(operation)) });
-    }
-  }
+  const sweep = () => keepFirstLabels(store);
 
-  // The owner's accounts are followed by the writes that cause them (small slice 12), not here.
+  /** Before a write of labels: new operations get their rule label kept. A read never calls it (small slice 12). */
   function ensure() {
     registryTransaction(db, sweep);
+  }
+
+  /** The stored labels, and for operations no pass has seen yet the rule label a pass would keep now — in memory only. */
+  function labelsNow() {
+    const labels = store.labels();
+    for (const row of firstLabels(store)) labels.set(keyOf(row.account, row.id), row);
+    return labels;
   }
 
   /** Everything a label depends on, read once. */
@@ -107,7 +104,7 @@ export function createPersonal(deps: {
       : []);
     const byKey = new Map(operations.map(row => [keyOf(row.account, row.id), row]));
     const types = new Map<string, CategoryType>(categories().map(row => [row.id, row.type]));
-    return { views, operations, byKey, transfers, payments, expenses, labels: store.labels(), types,
+    return { views, operations, byKey, transfers, payments, expenses, labels: labelsNow(), types,
       hints: deps.zenmoney?.hints() ?? new Map<string, string>() };
   }
   type Facts = ReturnType<typeof facts>;
@@ -161,7 +158,6 @@ export function createPersonal(deps: {
     const entry: { from: string; to: string | null; value: Promise<Rows> } = { from: now, to: null, value: Promise.resolve(null as never) };
     entry.value = (async () => {
       const salary = await deps.salary();
-      ensure();
       const known = facts();
       const value = { known, rows: known.operations.map(row => rowOf(row, known, salary)), salary };
       entry.to = version();
@@ -432,7 +428,6 @@ export function createPersonal(deps: {
     /** How many operations a change or removal of the rule relabels, before the owner confirms it. */
     ruleImpact(input: { id: string; delete?: true } & Partial<Omit<RuleInput, "id">>) {
       const change = input.delete ? null : checkedRule(input as RuleInput);
-      ensure();
       return registryTransaction(db, () => {
         if (!store.rules().some(row => row.id === input.id)) throw new PersonalError("not_found", "Правило не найдено.");
         return { count: relabel(input.id, rulesAfter(input.id, change), facts()).count };
@@ -474,7 +469,6 @@ export function createPersonal(deps: {
 
     async previewRule(id: string) {
       const salary = await deps.salary();
-      ensure();
       return registryTransaction(db, () => preview(id, facts(), salary).result);
     },
 

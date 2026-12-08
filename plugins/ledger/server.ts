@@ -328,7 +328,7 @@ export default function plugin(bb: BbPluginApi) {
   }
   registerAccounts(owner.scoped("archive"), {
     db, store: accounts, transfers: openTransfers(db, () => zenmoney.ledger.transferPairs()), resolveActor: requireArchive,
-    imports: createAccountImport({ store: accounts, bank, accounting }),
+    imports: createAccountImport({ store: accounts, bank, accounting }), stored: () => { followRegistry?.(); labelNew?.(); },
   });
   let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
   // Bound once the subscriptions open below: «Личные финансы» show each operation's subscription.

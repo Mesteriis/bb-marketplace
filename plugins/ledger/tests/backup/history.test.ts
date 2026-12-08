@@ -53,13 +53,16 @@ test("исторические копии с данными: каждая стр
     const snapshot = decode(readFileSync(new URL(name, rich)));
     restore(db, snapshot);
     for (const [table, rows] of Object.entries(snapshot.tables)) {
-      if (table === "ledger_owner_accounts") continue;
+      if (table === "ledger_owner_accounts" || table === "ledger_personal_labels") continue;
       const count = (storage.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
       assert.equal(count, rows.length, `${name} ${table}`);
     }
     // Small slice 12: the restore follows the copy's statement key into the owner's account at once (was: at the first read).
     assert.deepEqual(storage.prepare("SELECT id, origin FROM ledger_owner_accounts").all().map(row => ({ ...row as object })),
       [{ id: "matrix-account", origin: "migrated" }], name);
+    // …and its two operations get their first labels (no rules in the copy: none).
+    assert.deepEqual(storage.prepare("SELECT account, id, rule, owner FROM ledger_personal_labels ORDER BY id").all().map(row => ({ ...row as object })),
+      [{ account: "matrix-account", id: "op-1", rule: null, owner: null }, { account: "matrix-account", id: "op-2", rule: null, owner: null }], name);
     assert.equal(snapshot.tables.ledger_registry_records.length, 3, name);
     assert.equal(snapshot.tables.ledger_bank_operations.length, 2, name);
     assert.equal(snapshot.tables.ledger_meeting_events.length, 1, name);
