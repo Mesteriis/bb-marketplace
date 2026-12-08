@@ -106,7 +106,12 @@ export function clauseSections(text: string) {
       // short and ends no sentence («1 Objeto del contrato», «2 PRECIO»); a wrap («2 Business Days of … in writing.») is a
       // sentence (small slice 7, item 9).
       const bareHeading = bare && capital && line.trim().length <= 60 && !/[.;:!?,]\s*$/u.test(line) && !continues(previous);
-      if ((prefixed || ended || (capital && !bare) || bareHeading) && (!bare || prefixed || top === lastTop + 1)) {
+      // A bare number not after a finished sentence opens a clause only on a line shaped as a heading — a few words
+      // («1 Objeto del contrato», «2 PRECIO»); a longer one goes on the sentence above («…each request⏎2 Business Days
+      // after it is made by the Client») — in doubt, no clause, so a quote is never «ok» under it (small slice 8, item 8).
+      const words = rest.trim().split(/\s+/u).length - 1;
+      const wrapped = bare && !prefixed && !sentenceEnded(previous) && words > 6;
+      if (!wrapped && (prefixed || ended || (capital && !bare) || bareHeading) && (!bare || prefixed || top === lastTop + 1)) {
         if (!number[1].includes(".")) lastTop = top;
         parent = number[1];
         return sections.push({ id: number[1], line: index, title: line });
