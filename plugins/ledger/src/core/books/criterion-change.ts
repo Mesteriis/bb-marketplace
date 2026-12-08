@@ -15,7 +15,7 @@ export function criterionChangeNotes(sources: Pick<BookSources, "sales" | "supli
   const criterion = (year: number) => sources.criteria.get(year) ?? "cash";
   const issued = new Map<string, string>();
   for (const sale of sources.sales) if (!sale.origin && (!issued.has(sale.invoice) || sale.date < issued.get(sale.invoice)!)) issued.set(sale.invoice, sale.date);
-  const found = new Map<string, { number: string; on: string; from: number; to: number; lost: boolean; minor: bigint }>();
+  const found = new Map<string, { number: string; on: string; from: number; to: number; lost: boolean; minor: bigint; withheld: bigint }>();
   for (const row of collections(sources.payments, invoiceTotals(sources.sales, sources.suplidos))) {
     const on = issued.get(row.invoice.invoice);
     if (!on || row.payment.currency !== "EUR" || row.invoice.currency !== "EUR" || row.incomeMinor === "0") continue;
@@ -24,16 +24,22 @@ export function criterionChangeNotes(sources: Pick<BookSources, "sales" | "supli
     if (from === to || criterion(from) === criterion(to)) continue;
     const lost = criterion(from) === "cash";
     const key = `${row.invoice.invoice}\u0000${from}\u0000${to}`;
-    const own = found.get(key) ?? { number: row.invoice.number, on, from, to, lost, minor: 0n };
+    const own = found.get(key) ?? { number: row.invoice.number, on, from, to, lost, minor: 0n, withheld: 0n };
     own.minor += BigInt(row.incomeMinor);
+    own.withheld += BigInt(row.withheldMinor);
     found.set(key, own);
   }
   const invoices = [...found.values()].sort((a, b) => a.on.localeCompare(b.on) || a.number.localeCompare(b.number)).map(row => ({ years: [row.from, row.to] as const,
     text: `При смене критерия счёт № ${row.number} (${dayText(row.on)}, ${euro(row.minor.toString())}) ${row.lost
       ? `не учтён ни в одном году: выставлен в ${row.from} (по кассе), оплачен в ${row.to} (по начислению)`
-      : `учтён в обоих годах: в ${row.from} по начислению, в ${row.to} по кассе`} — ст. 7.4 RIRPF, вопрос бухгалтеру.` }));
+      : `учтён в обоих годах: в ${row.from} по начислению, в ${row.to} по кассе`}${withheldText(row)} — ст. 7.4 RIRPF, вопрос бухгалтеру.` }));
   return [...invoices, ...advanceNotes(sources, issued, criterion)];
 }
+
+/** The retention goes with the income in the books' column «Удержано IRPF» (small slice 8, item 4): said with it, never
+ *  applied — model 100's withholdings are the owner's line. */
+const withheldText = (row: { withheld: bigint; lost: boolean }) => row.withheld === 0n ? ""
+  : `; удержание IRPF ${euro(row.withheld.toString())} в книге ${row.lost ? "не показано ни в одном году" : "показано в обоих годах"} так же`;
 
 /**
  * The client's advance (small slice 8, item 3; review of K2b stage 3, finding 2): by cash it is income on receipt, by
