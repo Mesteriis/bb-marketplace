@@ -106,6 +106,9 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       await rpc("invoices.void", { requestId: uuid(), id: manualId(id), on, reason, confirmation }, schemas["invoices.void"].output);
       await refresh();
     },
+    async onProposeSaleRate(invoiceId) {
+      return rpc("spainTax.proposeSaleRate", { invoiceId }, spainTaxRpcSchemas["spainTax.proposeSaleRate"].output);
+    },
     async onSetSaleRate(invoiceId, rate) {
       await rpc("spainTax.setSaleRate", { invoiceId, ...rate }, spainTaxRpcSchemas["spainTax.setSaleRate"].output);
       await refresh();

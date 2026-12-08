@@ -19,7 +19,7 @@ import {
   balanceItems, checkText, invoiceNumberText, invoiceState, moveLabel, movesOf, parseAmount, sourceLabel,
   conflictText, type ClientBalance, type NumberConflict, type RegisterCheck, type SettlementMove,
 } from "./model.ts";
-import { SaleRateForm, type SaleRateValue } from "./sale-rate-form.tsx";
+import { SaleRateForm, type SaleRateProposal, type SaleRateValue } from "./sale-rate-form.tsx";
 import { PaymentForm, type Allocation, type OpenInvoice, type PaymentPreview, type Receipt } from "./payment-form.tsx";
 import "./settlements.css";
 import { rectificationGrounds, type RectificationGround } from "../../core/invoices/model.ts";
@@ -72,6 +72,8 @@ export interface SettlementsProps {
   onPropose(receipt: Receipt, feeMinor: string, coveredMinor?: string): Promise<Allocation[]>;
   /** The owner's rate of an invoice in another currency (fx income); absent — the screen does not offer it. */
   onSetSaleRate?(invoiceId: string, rate: SaleRateValue): Promise<void>;
+  /** The ECB's rate offered for the invoice's operation day (ECB rate slice): network on the owner's click only. */
+  onProposeSaleRate?(invoiceId: string): Promise<SaleRateProposal>;
   onPreviewPayment(receipt: Receipt, feeMinor: string, allocations: Allocation[], coveredMinor?: string): Promise<PaymentPreview>;
   onApplyPayment(receipt: Receipt, preview: PaymentPreview, allocations: Allocation[]): Promise<void>;
   onPreviewOffset(invoiceId: string, minor: string, on: string): Promise<{ advanceMinor: string; token: string }>;
@@ -166,6 +168,7 @@ export function SettlementsScreen(props: SettlementsProps) {
       {invoice.note && <p className="ledger-settlement-muted">{invoice.note}</p>}
       {invoice.state === "issued" && invoice.currency !== "EUR" && props.onSetSaleRate && <SaleRateForm currency={invoice.currency}
         devengo={invoice.operationOn ?? invoice.issuedOn} saved={value.saleRates?.[invoice.id] ?? null} busy={action.busy}
+        {...props.onProposeSaleRate ? { onPropose: () => props.onProposeSaleRate!(invoice.id) } : {}}
         onSave={rate => action.run(async () => {
           await props.onSetSaleRate!(invoice.id, rate);
           return "Курс счёта сохранён: 303 и книги считают счёт в EUR по нему.";
