@@ -4,6 +4,7 @@ import { assetGroups, type AssetGroup } from "../../core/irpf/assets.ts";
 import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
 import type { OpportunityLists } from "../../core/radar/opportunity-contract.ts";
 import { amount } from "../kit/money.ts";
+import { ledgerDay } from "../../core/settlements/ledger-day.ts";
 import { parseEuro, treatmentLabels } from "../spain-tax/model.ts";
 
 export const romanQuarter = ["I", "II", "III", "IV"] as const;
@@ -139,4 +140,28 @@ export function radarDeductionLines(lists: OpportunityLists): RadarDeductionLine
     estimate: row.opportunity.benefit.minor === null ? "оценка агента: не оценено, Ledger не проверял" : `${amount(row.opportunity.benefit.minor, "EUR")} — оценка агента, Ledger не проверял`,
   });
   return [...lists.inProgress.filter(deduction).map(line("в работе")), ...lists.queue.filter(deduction).map(line("ожидает решения"))];
+}
+
+/** The stored Bank of Russia rates as «Россия и резидентство» says them (small slice 10). */
+export function cbrRatesText(view: { stored: number; last: { startedAt: string; finishedAt?: string; received: number; left: number; error: string | null } | null }) {
+  if (!view.stored && !view.last) return "Курсы евро ЦБ РФ в Ledger: пока нет. Их запрашивает фоновый шаг при старте и раз в час.";
+  const head = `Курсы евро ЦБ РФ в Ledger: ${view.stored ? `${view.stored} дн.` : "пока нет."}`;
+  if (!view.last) return head;
+  // By Ledger's day (Madrid), as the other dates of the screen (review 1 of small slice 10, finding 4).
+  const day = ledgerDay(view.last.startedAt).split("-").reverse().join(".");
+  return `${head} Последний запуск ${day}: получено ${view.last.received}, осталось ${view.last.left}.${view.last.error ? ` ${view.last.error}` : ""}`;
+}
+
+type CbrRatesData = { status: "loading" } | { status: "error"; message: string }
+  | { status: "ready"; value: Parameters<typeof cbrRatesText>[0] };
+/**
+ * What the block of the rates shows (review 1 of small slice 10, finding 3): the stored rates' line, a run going on (it may
+ * take up to a minute without the network), a refused call in words, a state that did not read.
+ */
+export function cbrRatesBlock(data: CbrRatesData, run: { busy: boolean; failure: string | null }) {
+  const line = data.status === "ready" ? cbrRatesText(data.value) : data.status === "loading" ? "Загрузка курсов ЦБ…" : null;
+  const error = run.failure !== null ? `Курсы ЦБ не обновлены: ${run.failure}`
+    : data.status === "error" ? `Состояние курсов ЦБ не прочитано: ${data.message}` : null;
+  return { line, progress: run.busy ? "Идёт обновление курсов ЦБ: дни запрашиваются по одному, без сети — до минуты." : null, error,
+    button: run.busy ? "Обновление…" : "Обновить курсы ЦБ", disabled: run.busy || data.status === "loading" };
 }

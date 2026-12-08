@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../core/irpf/contract.ts";
 import type { LowValueRuleInput } from "../../core/irpf/low-value.ts";
 import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
-import type { RussiaYearView } from "../../core/russia-tax/contract.ts";
+import type { CbrRatesView, RussiaYearView } from "../../core/russia-tax/contract.ts";
 import type { TaxResidence } from "../../core/spain-tax/residence.ts";
 import { Notice } from "../kit/notice.tsx";
 import { Tabs } from "../kit/tabs.tsx";
@@ -37,6 +37,9 @@ export interface IrpfScreenProps extends FilingActions {
   reopenYear?(year: number, token: string): Promise<void>;
   /** «Россия и резидентство» of the year: НДФЛ by the payslips and ЭКОС for model 100. */
   russia: Data<RussiaYearView>;
+  /** The stored Bank of Russia rates and the owner's «Обновить курсы ЦБ» (small slice 10). */
+  cbrRates?: Data<CbrRatesView>;
+  refreshCbrRates?(): Promise<void>;
   rules: Data<RulesView>;
   previewRule(rule: LowValueRuleInput): Promise<RulePreview>;
   saveRule(rule: LowValueRuleInput): Promise<void>;

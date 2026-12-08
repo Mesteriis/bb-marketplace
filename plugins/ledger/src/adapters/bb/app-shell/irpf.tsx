@@ -40,6 +40,8 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
     schemas["irpf.rules"].output.parse(await call("irpf.rules", {})));
   const { data: russia, refresh: refreshRussia } = useFinanceData(async () =>
     russiaTaxRpcSchemas["russiaTax.year"].output.parse(await call("russiaTax.year", { year })));
+  const { data: cbrRates, refresh: refreshCbrStatus } = useFinanceData(async () =>
+    russiaTaxRpcSchemas["russiaTax.rates"].output.parse(await call("russiaTax.rates", {})));
   const { data: family, refresh: refreshFamily } = useFinanceData(async () =>
     schemas["irpf.family"].output.parse(await call("irpf.family", {})));
   // The radar's deductions beside the estimate: read from radar.opportunities, the irpf.* answers stay as they are.
@@ -54,6 +56,11 @@ function IrpfData({ call }: Pick<LedgerScreenProps, "call">) {
   }, [year]);
 
   return <IrpfScreen year={year} setYear={setYear} radarDeductions={radarDeductions} deductions={deductions} annual={annual} settings={settings} residence={residence} russia={russia} rules={rules}
+    cbrRates={cbrRates}
+    refreshCbrRates={async () => {
+      await explained(call("russiaTax.refreshRates", {}));
+      await Promise.all([refreshCbrStatus(), refreshRussia(), refreshAnnual()]);
+    }}
     previewRule={async rule => schemas["irpf.previewRule"].output.parse(await explained(call("irpf.previewRule", rule)))}
     saveRule={async rule => {
       await explained(call("irpf.saveRule", rule));
