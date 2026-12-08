@@ -35,7 +35,7 @@ test("«Обновить»: история USD за пять лет годами
     "?startPeriod=2023-01-01&endPeriod=2023-12-31", "?startPeriod=2024-01-01&endPeriod=2024-12-31", "?startPeriod=2025-01-01&endPeriod=2025-12-31",
     "?startPeriod=2026-01-01&endPeriod=2026-11-24"]);
   // 25.11.2021 (Thu) … 24.11.2026 (Tue): 1 304 working days (counted apart from the code).
-  assert.deepEqual(view.currencies, [{ currency: "USD", from: "2021-11-25", through: "2026-11-24", days: 1304, first: "2021-11-25", last: "2026-11-24", gaps: [], error: null }]);
+  assert.deepEqual(view.currencies, [{ currency: "USD", from: "2021-11-25", through: "2026-11-24", days: 1304, first: "2021-11-25", last: "2026-11-24", gaps: [], error: null, unpublished: false }]);
   assert.equal(view.source, "ЕЦБ, официальный справочный курс (cambio oficial, ст. 36 Ley 46/1998)");
   assert.equal(view.loadedToday, false);
   assert.deepEqual([view.last.trigger, view.last.received, view.last.left, view.last.error], ["button", 1304, 0, null]);
@@ -54,5 +54,5 @@ test("Состояние до первой загрузки: валюта дан
   const view = await stand.call("spainTax.ecbRates");
   assert.deepEqual([view.last, view.loadedToday, asked.length, db.prepare("SELECT count(*) AS n FROM ledger_ecb_runs").get().n],
     [null, false, 0, before]);
-  assert.deepEqual(view.currencies, [{ currency: "USD", from: null, through: null, days: 0, first: null, last: null, gaps: [], error: null }]);
+  assert.deepEqual(view.currencies, [{ currency: "USD", from: null, through: null, days: 0, first: null, last: null, gaps: [], error: null, unpublished: false }]);
 });

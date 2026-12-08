@@ -77,17 +77,22 @@ export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): st
     return hole && { error: `ЕЦБ не дал курсы за ${dayText(hole.from)}–${dayText(hole.until)}: на рабочие дни ответ пуст.` };
   };
 
-  async function ask(request: HistoryRequest): Promise<{ quotes: { day: string; value: string }[] } | { error: string }> {
+  /** `noAnswer` — the service answered «nothing» (404 or an empty refusal), not a network failure. */
+  async function ask(request: HistoryRequest): Promise<{ quotes: { day: string; value: string }[] } | { error: string; noAnswer?: true }> {
     for (let attempt = 1; ; attempt++) {
       const answer = await deps.read(request.url);
       if ("text" in answer) {
         // No row for days the ECB did not publish (a weekend, a holiday): an empty body or the header alone is «nothing».
         const lines = answer.text.split(/\r?\n/u).filter(line => line.trim() !== "");
-        if (!lines.length || (lines.length === 1 && lines[0].includes("TIME_PERIOD") && lines[0].includes("OBS_VALUE"))) return refuseLongEmpty([], request) ?? { quotes: [] };
+        if (!lines.length || (lines.length === 1 && lines[0].includes("TIME_PERIOD") && lines[0].includes("OBS_VALUE"))) {
+          const refused = refuseLongEmpty([], request);
+          return refused ? { ...refused, noAnswer: true } : { quotes: [] };
+        }
         const parsed = parseEcbCsv(answer.text, request);
         if ("error" in parsed) return parsed;
         return refuseLongEmpty(parsed.quotes.map(quote => quote.day), request) ?? parsed;
       }
+      if (answer.status === 404) return { error: answer.error, noAnswer: true };
       if (!answer.transient || attempt >= ecbAttempts) return { error: answer.error };
       await deps.pause(ecbPauseMs);
     }
@@ -105,8 +110,15 @@ export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): st
     if (trigger === "auto" && loaded(today)) return null;
     const until = ecbPublished(deps.now(), today) ? today : shift(today, -1);
     const startedAt = deps.now().toISOString();
-    const coverage: Record<string, Coverage> = { ...runs.last()?.coverage };
-    const plans = deps.currencies().map(currency => ({ currency, requests: planOf(currency, coverage[currency] ?? null, until) }));
+    const last = runs.last();
+    const coverage: Record<string, Coverage> = { ...last?.coverage };
+    const answered: Record<string, string> = { ...last?.answered };
+    const unpublished: Record<string, string> = { ...last?.unpublished };
+    // Once a day (review 2, finding 1): an automatic run asks a currency only for a day later than the one the ECB has
+    // already answered through — the open days of a weekend or a holiday wait for the run that brings a new day; a currency
+    // without a series is asked once a day.
+    const quiet = (currency: string) => trigger === "auto" && (unpublished[currency] === today || (answered[currency] !== undefined && until <= answered[currency]));
+    const plans = deps.currencies().map(currency => ({ currency, requests: quiet(currency) ? [] : planOf(currency, coverage[currency] ?? null, until) }));
     // Nothing missing: an automatic run asks nothing and writes nothing (a profile without foreign currencies stays as it is).
     if (!plans.some(plan => plan.requests.length) && trigger === "auto") return null;
     let received = 0;
@@ -116,6 +128,11 @@ export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): st
     for (const { currency, requests } of plans) {
       for (const [index, request] of requests.entries()) {
         const answer = await ask(request);
+        if ("error" in answer && answer.noAnswer && !rates.days(currency).length) {
+          // No series: never a quote kept and the service says «nothing» (review 2, finding 2) — not an error of the run.
+          unpublished[currency] = today;
+          break;
+        }
         if ("error" in answer) {
           failed[currency] = `${dayText(request.from)}–${dayText(request.until)}: ${answer.error}`.slice(0, 300);
           left += requests.slice(index).reduce((sum, item) => sum + span(item.from, item.until), 0);
@@ -124,12 +141,16 @@ export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): st
         received += deps.transaction(() => rates.keep(currency, answer.quotes, request.url, deps.now().toISOString()));
         const after = coverAfter(coverage[currency] ?? null, request, today, answer.quotes.at(-1)?.day ?? null);
         if (after) coverage[currency] = after;
+        if (index === requests.length - 1) {
+          answered[currency] = until;
+          delete unpublished[currency];
+        }
       }
     }
     const errors = Object.entries(failed);
     const error = errors.length ? errors.map(([currency, text]) => `${currency} ${text}`).join(" ").slice(0, 300) : null;
     const run: EcbRun = { id: deps.newId(), trigger, day: today, until, startedAt, finishedAt: deps.now().toISOString(), received, left, error, coverage,
-      ...errors.length ? { failed } : {} };
+      ...errors.length ? { failed } : {}, ...Object.keys(answered).length ? { answered } : {}, ...Object.keys(unpublished).length ? { unpublished } : {} };
     deps.transaction(() => runs.record(run));
     return run;
   }
@@ -159,7 +180,8 @@ export function ecbHistoryView(db: ImportDatabase, currencies: readonly string[]
       const covered = last?.coverage[currency];
       const kept = stored.get(currency);
       return { currency, from: covered?.from ?? null, through: covered?.through ?? null, days: kept?.days ?? 0, first: kept?.first ?? null, last: kept?.last ?? null,
-        gaps: covered ? historyGaps(openEcbRates(db).days(currency), covered, today, ecbMaxEmptyDays) : [], error: last?.failed?.[currency] ?? null };
+        gaps: covered ? historyGaps(openEcbRates(db).days(currency), covered, today, ecbMaxEmptyDays) : [], error: last?.failed?.[currency] ?? null,
+        unpublished: last?.unpublished?.[currency] !== undefined };
     }),
     last: last && { trigger: last.trigger, startedAt: last.startedAt, finishedAt: last.finishedAt, received: last.received, left: last.left, error: last.error },
   };

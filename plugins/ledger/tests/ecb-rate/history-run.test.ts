@@ -24,6 +24,8 @@ function ecb(published: () => string) {
   const fail: ("503" | "down" | "empty" | "404")[] = [];
   /** Years whose every request is answered 200 with an empty body (review 1: a broken answer, not a holiday). */
   const blank = new Set<string>();
+  /** Currencies the ECB has no series for: every request answered 404 «No results found.» (review 2, finding 2). */
+  const missing = new Set<string>();
   const read = async (url: string): Promise<EcbAnswer> => readEcbAnswer(() => (async (target: string) => {
     asked.push(target);
     const next = fail.shift();
@@ -35,6 +37,7 @@ function ecb(published: () => string) {
     const currency = /\/D\.([A-Z]{3})\.EUR\.SP00\.A$/u.exec(parsed.pathname)?.[1] ?? "";
     const from = parsed.searchParams.get("startPeriod") ?? "";
     const until = parsed.searchParams.get("endPeriod") ?? "";
+    if (missing.has(currency)) return new Response("No results found.", { status: 404 });
     if (blank.has(from.slice(0, 4))) return new Response("", { status: 200, headers: { "content-type": "text/csv" } });
     const rows: string[] = [];
     for (let day = from; day <= until && day <= published(); day = shift(day, 1)) {
@@ -45,7 +48,7 @@ function ecb(published: () => string) {
     // The real service answers a range without working days (07–08.11.2026) with HTTP 200, text/csv and 0 bytes.
     return new Response(rows.length ? [head, ...rows].join("\r\n") + "\r\n" : "", { status: 200, headers: { "content-type": "text/csv" } });
   }) as unknown as typeof fetch, { url });
-  return { asked, fail, blank, read };
+  return { asked, fail, blank, missing, read };
 }
 
 function stand(db: DatabaseSync, at: { today: string; clock: string }, service: ReturnType<typeof ecb>, currencies = ["USD"]) {
@@ -209,7 +212,7 @@ test("пустой ответ (выходной) — ничего не сохр�
   const other = new DatabaseSync(":memory:");
   loadedThrough(other, "2026-12-06");
   const wrong = stand(other, { today: "2026-12-08", clock: "2026-12-08T16:20:00Z" }, {
-    asked: [], fail: [], blank: new Set<string>(), read: async () => ({ text: `${head}\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-09,1.1209\n` }) }).refresher;
+    asked: [], fail: [], blank: new Set<string>(), missing: new Set<string>(), read: async () => ({ text: `${head}\nEXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-09,1.1209\n` }) }).refresher;
   const refused = await wrong.run();
   assert.deepEqual([refused?.received, refused?.error], [0, "USD 07.12.2026–08.12.2026: В ответе ЕЦБ день 09.12.2026 вне запрошенных 07.12.2026–08.12.2026."]);
   assert.deepEqual(days(other), []);
@@ -313,4 +316,76 @@ test("находка 1: разрыв в уже загруженной истор
   assert.deepEqual(service.asked, [url("2023-12-30", "2023-12-31"), url("2024-01-01", "2024-12-31"), url("2025-01-01", "2025-01-01"), url("2026-12-08", "2026-12-08")]);
   assert.deepEqual([run?.error, run?.received], [null, 263]);
   assert.deepEqual(ecbHistoryView(db as never, ["USD"], "2026-12-08").currencies[0].gaps, []);
+});
+
+// Review 2 of the slice, finding 1: «загрузка раз в сутки». Runs every hour of a day (hh:20 UTC, 00:20–22:20 — Ledger's day
+// in Madrid); the stand-in publishes a day at 17:00 in Frankfurt. Requests counted per day.
+async function hourly(db: DatabaseSync, service: ReturnType<typeof ecb>, at: { today: string; clock: string }, refresher: { run(): Promise<unknown> }, day: string) {
+  const before = service.asked.length;
+  at.today = day;
+  for (let hour = 0; hour <= 22; hour++) {
+    at.clock = `${day}T${String(hour).padStart(2, "0")}:20:00Z`;
+    await refresher.run();
+  }
+  return service.asked.length - before;
+}
+const published = (at: { today: string; clock: string }) => () => ecbPublished(new Date(at.clock), at.today) ? at.today : shift(at.today, -1);
+
+test("раз в сутки: неделя запусков каждый час (сб 05.12 – пт 11.12) — по одному запросу в день, 7 за неделю; журнал — 7 строк", async () => {
+  const db = new DatabaseSync(":memory:");
+  // Covered from the five years' first day of Saturday: no older day to add.
+  loadedThrough(db, "2026-12-04", "2021-12-05");
+  const at = { today: "2026-12-05", clock: "2026-12-05T00:20:00Z" };
+  const service = ecb(published(at));
+  const { refresher } = stand(db, at, service);
+  const perDay: number[] = [];
+  for (const day of ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]) {
+    perDay.push(await hourly(db, service, at, refresher, day));
+  }
+  // Saturday: Saturday after 17:00; Sunday: Saturday–Sunday; Monday: Saturday–Monday (the weekend caught up with Monday).
+  assert.deepEqual(perDay, [1, 1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(service.asked.slice(0, 3), [url("2026-12-05", "2026-12-05"), url("2026-12-05", "2026-12-06"), url("2026-12-05", "2026-12-07")]);
+  assert.equal(openEcbRuns(db as never).all().filter(run => run.id !== "seed").length, 7);
+  assert.deepEqual(days(db), ["2026-12-07 1.1207", "2026-12-08 1.1208", "2026-12-09 1.1209", "2026-12-10 1.1210", "2026-12-11 1.1211"]);
+});
+
+test("раз в сутки: праздник ЕЦБ 25.12 и выходные — утро после него без запросов, по одному запросу в день 24–29.12", async () => {
+  const db = new DatabaseSync(":memory:");
+  loadedThrough(db, "2026-12-23");
+  const at = { today: "2026-12-24", clock: "2026-12-24T00:20:00Z" };
+  const service = ecb(published(at));
+  const { refresher } = stand(db, at, service);
+  const perDay: number[] = [];
+  for (const day of ["2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"]) perDay.push(await hourly(db, service, at, refresher, day));
+  assert.deepEqual(perDay, [1, 1, 1, 1, 1, 1]);
+  // Monday 28.12: the morning asks nothing (25–27 were answered on the 27th); after 17:00 — 25–28 at once.
+  assert.equal(service.asked[4], url("2026-12-25", "2026-12-28"));
+  assert.deepEqual(days(db), ["2026-12-24 1.1224", "2026-12-28 1.1228", "2026-12-29 1.1229"]);
+});
+
+test("находка 2 проверки 2: ряда GEL у ЕЦБ нет (404) — «не публикует», не ошибка; не чаще раза в сутки; USD идёт своим путём", async () => {
+  const db = new DatabaseSync(":memory:");
+  loadedThrough(db, "2026-12-07");
+  const at = { today: "2026-12-08", clock: "2026-12-08T00:20:00Z" };
+  const service = ecb(published(at));
+  service.missing.add("GEL");
+  const { refresher } = stand(db, at, service, ["GEL", "USD"]);
+  assert.equal(await hourly(db, service, at, refresher, "2026-12-08"), 2);
+  assert.deepEqual(service.asked, ["https://data-api.ecb.europa.eu/service/data/EXR/D.GEL.EUR.SP00.A?startPeriod=2021-12-08&endPeriod=2021-12-31",
+    url("2026-12-08", "2026-12-08")]);
+  const view = ecbHistoryView(db as never, ["GEL", "USD"], "2026-12-08");
+  assert.deepEqual(view.currencies.map(row => [row.currency, row.unpublished, row.error]), [["GEL", true, null], ["USD", false, null]]);
+  assert.deepEqual([view.loadedToday, view.last?.error], [true, null]);
+  // The next day: GEL once more, USD once.
+  assert.equal(await hourly(db, service, at, refresher, "2026-12-09"), 2);
+});
+
+test("находка 2 проверки 2: сетевой отказ (503) у валюты без котировок — ошибка по общему правилу, не «не публикует»", async () => {
+  const db = new DatabaseSync(":memory:");
+  const service = ecb(() => "2026-12-08");
+  const { refresher } = stand(db, { today: "2026-12-08", clock: "2026-12-08T16:20:00Z" }, service, ["GEL"]);
+  service.fail.push("503", "503", "503");
+  const run = await refresher.run();
+  assert.deepEqual([run?.failed?.GEL, run?.unpublished], ["08.12.2021–31.12.2021: ЕЦБ ответил кодом 503: курс не получен.", undefined]);
+  assert.equal(ecbHistoryView(db as never, ["GEL"], "2026-12-08").currencies[0].unpublished, false);
 });

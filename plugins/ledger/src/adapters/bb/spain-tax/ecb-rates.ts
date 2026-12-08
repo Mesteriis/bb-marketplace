@@ -63,6 +63,12 @@ export const ecbRun = z.strictObject({
   coverage: z.record(z.string().regex(/^[A-Z]{3}$/u), z.strictObject({ from: z.iso.date(), through: z.iso.date() })),
   /** Each currency's own error of the run (review 1, finding 3): one currency's failure does not stop the others. */
   failed: z.record(z.string().regex(/^[A-Z]{3}$/u), z.string().max(300)).optional(),
+  /** By currency, the last day the ECB answered through without an error, empty or not (review 2, finding 1): an automatic run
+   *  asks a currency only for a later day. Carried from run to run. */
+  answered: z.record(z.string().regex(/^[A-Z]{3}$/u), z.iso.date()).optional(),
+  /** Currencies the ECB has no series for (404 or empty with no quote ever kept), with the day it said so (review 2,
+   *  finding 2): asked once a day, not an error. Carried from run to run. */
+  unpublished: z.record(z.string().regex(/^[A-Z]{3}$/u), z.iso.date()).optional(),
 });
 export type EcbRun = z.output<typeof ecbRun>;
 export const ecbRunsTable = "ledger_ecb_runs";

@@ -163,3 +163,39 @@ test("рубли в данных: счёт, остаток или операци
   db.exec("INSERT INTO ledger_bank_operations VALUES ('RUB');");
   assert.equal(dataHasRub(db as never), true);
 });
+
+// Review 2 of the slice: «загрузка раз в сутки» pinned for the Bank of Russia too — runs every hour of a day (hh:20 UTC,
+// 00:20–22:20), requests counted per day; the first day fills the five years.
+async function hourly(at: { today: string; clock: string }, service: ReturnType<typeof bank>, refresher: { run(): Promise<unknown> }, day: string) {
+  const before = service.asked.length;
+  at.today = day;
+  for (let hour = 0; hour <= 22; hour++) {
+    at.clock = `${day}T${String(hour).padStart(2, "0")}:20:00Z`;
+    await refresher.run();
+  }
+  return service.asked.length - before;
+}
+
+test("раз в сутки: неделя запусков каждый час (сб 05.12 – пт 11.12) — по одному запросу в день", async () => {
+  const db = new DatabaseSync(":memory:");
+  const at = { today: "2026-12-04", clock: "2026-12-04T00:20:00Z" };
+  const service = bank(() => at.today);
+  const { refresher } = stand(db, at, service);
+  assert.equal(await hourly(at, service, refresher, "2026-12-04"), 6);
+  const perDay: number[] = [];
+  for (const day of ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]) perDay.push(await hourly(at, service, refresher, day));
+  assert.deepEqual(perDay, [1, 1, 1, 1, 1, 1, 1]);
+});
+
+test("раз в сутки: новогодние каникулы 31.12.2025–13.01.2026 — по одному запросу в день, без ошибок", async () => {
+  const db = new DatabaseSync(":memory:");
+  const at = { today: "2025-12-30", clock: "2025-12-30T00:20:00Z" };
+  const service = bank(() => at.today);
+  const { refresher } = stand(db, at, service);
+  await hourly(at, service, refresher, "2025-12-30");
+  const perDay: number[] = [];
+  for (let day = "2025-12-31"; day <= "2026-01-13"; day = shift(day, 1)) perDay.push(await hourly(at, service, refresher, day));
+  assert.deepEqual(perDay, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+  assert.equal(cbrHistoryView(db as never, "2026-01-13").run?.error, null);
+  assert.equal(openCbrEurStore(db as never).rate("2026-01-05")?.date, "31.12.2025");
+});

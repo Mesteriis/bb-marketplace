@@ -33,7 +33,8 @@ export function officialRatesRows(ecb: Data<EcbRatesView>, cbr: Data<CbrHistoryR
   const ecbRows = unread("ecb", "ЕЦБ", ecb) ?? (ecb.status === "ready" ? ecb.value.currencies.map(row => ({ id: `ecb:${row.currency}`, source: "ЕЦБ",
     currency: row.currency, span: span(row.from, row.through), days: String(row.days), run: runText(ecb.value.last, ecb.value.loadedToday),
     // Each currency says its own error (review 1, finding 3) and the gaps of its history.
-    problem: [row.error ?? "", ...gapText(row.gaps)].filter(Boolean).join(" ") })) : []);
+    problem: [row.error ?? "", row.unpublished ? "ЕЦБ не публикует официальный курс этой валюты: проверяется раз в сутки." : "", ...gapText(row.gaps)]
+      .filter(Boolean).join(" ") })) : []);
   const cbrRows = unread("cbr", "ЦБ РФ", cbr) ?? (cbr.status === "ready" ? [{ id: "cbr:EUR", source: "ЦБ РФ", currency: "EUR",
     span: span(cbr.value.from, cbr.value.through), days: String(cbr.value.days), run: runText(cbr.value.run, cbr.value.loadedToday),
     problem: problemText(cbr.value.run, cbr.value.gaps) }] : []);
