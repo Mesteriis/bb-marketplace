@@ -77,7 +77,7 @@ export function createPeriods(deps: PeriodsDeps) {
       if (!closedYears.some(item => item.year === row.period.year) && !filed.some(item => item.model !== "349" && item.year === row.period.year && item.quarter === row.period.quarter)
         && !months.some(item => item.month === row.on.slice(0, 7))) continue;
       changed.push({ kind: "books_pending", year: row.period.year, quarter: row.period.quarter, month: row.on.slice(0, 7), document: row.document,
-        text: `Не проведено в книгах: ${row.title} (${row.document})` });
+        text: `Не проведено в книгах: ${row.title}` });
     }
     return { today, months, closedYears, filings: filed, archive, changed };
   }

@@ -44,7 +44,7 @@ export function periodStates(sources: PeriodSources): PeriodsView {
     for (let quarter = 4; quarter >= 1; quarter--) {
       const own = sources.filings.filter(row => row.year === year && row.quarter === quarter);
       const quarterFrozen: Freeze[] = [
-        ...own.map(row => ({ kind: "filing" as const, label: `${models[row.model]}: ${row.provisional ? "предварительный список (в архиве AEAT декларация есть, подача не записана)" : "подача записана"}${row.amendments ? `, rectificativa: ${row.amendments}` : ""}`,
+        ...own.map(row => ({ kind: "filing" as const, label: `${models[row.model]}: ${row.provisional ? "предварительный список (в архиве AEAT декларация есть, подача не записана)" : row.model === "130" ? "строки вычетов зафиксированы" : "подача записана"}${row.amendments ? `, rectificativa: ${row.amendments}` : ""}`,
           on: row.on, ...row.provisional ? { provisional: true as const } : {} })),
         ...sources.archive.filter(row => row.year === year && row.quarter === quarter).map(row => ({ kind: "archive" as const, label: `${models[row.model as Model] ?? row.model} в архиве AEAT`, on: null })),
       ];

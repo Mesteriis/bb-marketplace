@@ -39,7 +39,7 @@ test("K3a: 130 IV 2026 в архиве AEAT — строки вычетов за
   const view = await stand.call("periods.view");
   const q4 = view.years.find((row: any) => row.year === 2026).quarters.find((row: any) => row.quarter === 4);
   assert.equal(q4.state, "filed");
-  assert.deepEqual(q4.frozen.map((row: any) => row.label), ["Модель 130: подача записана", "Модель 130 в архиве AEAT"]);
+  assert.deepEqual(q4.frozen.map((row: any) => row.label), ["Модель 130: строки вычетов зафиксированы", "Модель 130 в архиве AEAT"]);
   assert.deepEqual(q4.changed, [{ kind: "after_filing", text: "После подачи 130 за IV квартал 2026: Synthtools SL — 200,00 €", document: "late" }]);
   assert.deepEqual((await stand.call("periods.check")).findings, []);
 });
