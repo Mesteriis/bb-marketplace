@@ -20,6 +20,8 @@ export type BooksIrpf = {
   depreciationThrough(date: string): bigint;
   /** The same per fixed asset (its id and title): the target's source rows. */
   depreciationRows(date: string): readonly { id: string; title: string; minor: bigint }[];
+  /** Art. 7.4 RIRPF (K2b, stage 3): invoices a change of criterion leaves uncounted or counts twice, said in both years. */
+  criterionNotes(year: number): readonly string[];
   /** Collections in another currency without a rate between two days: out of the books, counted apart. */
   foreignIncome(from: string, until: string): number;
 };
@@ -31,7 +33,8 @@ const row = (line: BookLine, minor: string, date: string): Row => ({ account: ""
   description: line.number && !line.title.includes(line.number) ? `${line.title} · счёт № ${line.number}` : line.title, minor });
 
 export function booksIrpf(input: { lines: readonly BookLine[]; running: readonly (Pick<QuarterQuota, "period" | "minor"> & { asset?: { id: string; title: string } })[]; today: string;
-  criteria: ReadonlyMap<number, "accrual" | "cash">; closedYears: ReadonlySet<number>; filed130: ReadonlySet<string> }): BooksIrpf {
+  criteria: ReadonlyMap<number, "accrual" | "cash">; closedYears: ReadonlySet<number>; filed130: ReadonlySet<string>;
+  criterionNotes?: readonly { years: readonly [number, number]; text: string }[] }): BooksIrpf {
   const collected = (line: BookLine) => line.document.startsWith("income:") || line.document.startsWith("advance:");
   // By cash a collection (and an advance) is income; by devengo the sale itself (K2b, stage 3) — the derivation gives each
   // its IRPF part only in a year of its criterion.
@@ -61,6 +64,7 @@ export function booksIrpf(input: { lines: readonly BookLine[]; running: readonly
       }
       return [...rows.values()].filter(row => row.minor !== 0n);
     },
+    criterionNotes: year => (input.criterionNotes ?? []).filter(note => note.years.includes(year)).map(note => note.text),
     foreignIncome: (from, until) => foreign.filter(line => line.operationOn >= from && line.operationOn <= until).length,
   };
 }

@@ -592,6 +592,8 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   }
   if (foreignIncome) notes.push(`Оплаты клиентов не в EUR не учтены: ${foreignIncome}.`);
   notes.push(...accrualNotes);
+  // Art. 7.4 RIRPF: an invoice the change of criterion leaves uncounted or counts twice — said, not changed (K2b, stage 3).
+  if (reading) notes.push(...reading.criterionNotes(year));
   if (model?.issuesFor) notes.push(...model.issuesFor(year).filter(issue => issue.startsWith("Конфликт версий порога")));
   notes.push(criterion === "accrual"
     ? `Критерий ${year}: начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта, расходы по дате счёта.`
