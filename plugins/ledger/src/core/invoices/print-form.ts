@@ -31,6 +31,18 @@ const required = (language: DocumentLanguage, es: string, en: string) => languag
 /** What form 2 prints beyond the earlier form's document: the bank's name, the signer fixed at issue. */
 export type FormExtra = { bank?: string; signer?: string };
 
+const monthNames = {
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  es: ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
+} as const;
+/** A period «2026-11» in words of the document's language (small slice 9, item 2); any other text as it is. */
+export function periodText(value: string, language: DocumentLanguage) {
+  const found = /^(\d{4})-(\d{2})$/u.exec(value);
+  const month = found ? monthNames[language === "es" ? "es" : "en"][Number(found[2]) - 1] : undefined;
+  if (!found || !month) return value;
+  return language === "es" ? `${month} de ${found[1]}` : `${month} ${found[1]}`;
+}
+
 /** An IBAN in groups of four. */
 export const ibanGroups = (value: string) => value.replace(/\s+/gu, "").toUpperCase().replace(/(.{4})(?=.)/gu, "$1 ");
 
@@ -68,7 +80,8 @@ export function invoiceForm(document: PrintDocument, currency: string, qr?: QrBl
       ...method ? [{ label: said(language, "Forma de pago", "Method"), value: method.charAt(0).toLocaleUpperCase(language) + method.slice(1) }] : [],
       ...reference ? [{ label: said(language, "Referencia de pago", "Reference"), value: reference }] : [],
     ] },
-    datesTitle: required(language, "Fechas", "Dates"), dates,
+    datesTitle: required(language, "Fechas", "Dates"),
+    dates: dates.map(row => row.label === said(language, "Periodo", "Period") ? { ...row, value: periodText(row.value, language) } : row),
     // The description takes about 40 % of the table, as the mockup (the earlier form gives it 36 %); the quantity, with
     // its unit, 9 %.
     table: { columns: table.columns.length === 6 ? table.columns.map((column, index) => ({ ...column, width: [0.38, 0.09, 0.15, 0.15, 0.1, 0.13][index]! }))

@@ -211,7 +211,7 @@ test("налоговый аудит 20: услуга 30.09, период 09.2026
   assert.deepEqual(preview.warnings, ["Срок выставления — до 15.10.2026 (ст. 11 RD 1619/2012: до 16-го числа месяца после операции 30.09.2026): счёт выставляется с опозданием."]);
   const issued = await call("invoices.issue", { id, confirmation: preview.token });
   const printed = await pdfOf(call, issued.id);
-  inOrder(printed, ["Issue date / Fecha de expedición 20/10/2026", "Date of supply / Fecha de operación 30/09/2026", "Period 2026-09"]);
+  inOrder(printed, ["Issue date / Fecha de expedición 20/10/2026", "Date of supply / Fecha de operación 30/09/2026", "Period September 2026"]); // small slice 9, item 2: the period in words
   const third = await call("spainTax.quarter", { year: 2026, quarter: 3 });
   assert.deepEqual(third.form349.rows.map((row: any) => row.baseMinor), ["10000"]);
   assert.deepEqual(third.rows.filter((row: any) => row.kind === "sale").map((row: any) => [row.date, row.baseMinor]), [["2026-09-30", "10000"]]);
