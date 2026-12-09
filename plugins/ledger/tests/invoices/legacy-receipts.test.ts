@@ -77,7 +77,7 @@ test("аудит тех-18: восстановленная копия с пре�
   const snapshot = decode(capture(source, "2026-12-21T12:00:00.000Z", 10_000_000));
   const empty = await setup(t);
   const target = empty.bb.storage.database() as unknown as ImportDatabase;
-  restore(target, snapshot);
+  await restore(target, snapshot);
   const documents = openInvoiceDocuments(target, () => "2026-12-21T10:00:00.000Z");
   assert.deepEqual(documents.list(`imported:${legacyArchive}:2026:1`).map(row => [row.number, row.kind]), [["DEAL/2026/1/1", "receipt"]]);
 });

@@ -87,7 +87,7 @@ test("старый и новый снимки восстанавливаются
   target.exec("DROP TABLE ledger_documents");
   assert.equal(initializeBackupProfile(source, target), false);
   assert.equal(preview(source, old).ledger_documents, 0);
-  restore(target, old);
+  await restore(target, old);
   assert.deepEqual(openDocumentStore(target).list({}), { items: [], next: null });
   assert.equal(target.prepare("SELECT minor FROM ledger_bank_operations WHERE id='addressed-later'").get()?.minor, "123");
 
@@ -98,7 +98,7 @@ test("старый и новый снимки восстанавливаются
   corrupted.tables.ledger_documents[0][2] = { base64: "AAAAAAAAAAAAAAAAAAAA" };
   assert.throws(() => preview(source, corrupted), /целостност/u);
   assert.equal(initializeBackupProfile(source, fresh), false);
-  restore(fresh, snapshot);
+  await restore(fresh, snapshot);
   const restored = openDocumentStore(fresh);
   assert.deepEqual(restored.list({}), { items: [added], next: null });
   assert.equal(restored.file("reminder-1"), pdf);
@@ -114,7 +114,7 @@ test("снимок 08ccf471 восстанавливает общий расхо
   t.after(() => target.close());
 
   assert.equal(initializeBackupProfile(source, target), false);
-  restore(target, snapshot);
+  await restore(target, snapshot);
   const expenses = target.prepare("SELECT details FROM ledger_expenses WHERE project_id=? ORDER BY id").all("_general");
   assert.deepEqual(expenses.map(row => JSON.parse(String(row.details))), [{
     projectId: "_general", id: "fixture-general-expense", supplier: "Учебная бухгалтерия",

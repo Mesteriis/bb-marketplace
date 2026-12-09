@@ -80,7 +80,7 @@ test("таблицы встреч переживают резервную коп
   const fresh = new DatabaseSync(":memory:");
   t.after(() => fresh.close());
   assert.equal(initializeBackupProfile(source, fresh), false);
-  restore(fresh, snapshot);
+  await restore(fresh, snapshot);
   const restored = createMeetingStore(fresh as unknown as ImportDatabase);
   assert.deepEqual(restored.bindings(), [
     { scope: "meeting", subject: "mtg-2", taskId: "ABC-2", projectId: "proj-abc", contractId: "contract-1" },

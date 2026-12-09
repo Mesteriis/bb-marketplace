@@ -149,7 +149,7 @@ test("окно переноса при старте: чтение ждёт пе�
   const token = async (harness: any) => (await (await harness.behavior.fetchHttp("POST", "/owner/unlock", {
     headers: { authorization: `Bearer ${"A".repeat(43)}`, "content-type": "application/json" }, body: "{}" })).json()).token;
   const db = host.bb.storage.database() as any;
-  restore(db, decode(fixture));
+  await restore(db, decode(fixture));
   db.prepare("DELETE FROM ledger_period_journal").run();
   const started = await host.harness.lifecycle.reload(next => plugin(next));
   t.after(() => started.harness.lifecycle.dispose());

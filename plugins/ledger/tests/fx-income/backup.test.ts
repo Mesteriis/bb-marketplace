@@ -26,7 +26,7 @@ test("Копия 1a9eb92d (до курсов) восстанавливается
   const older = decode(at1a9eb92d);
   const target = await emptyProfile(t);
   assert.equal(preview(target.db, older)[spainSaleRatesTable] ?? 0, 0);
-  restore(target.db, older);
+  await restore(target.db, older);
   assert.deepEqual(await target.call("spainTax.saleRates"), []);
   const invoices = await target.call("invoices.list", { clientId: "devco", contractId: "devco" });
   assert.deepEqual(invoices.map((row: any) => [row.currency, row.totalMinor, row.state]), [["USD", "360000", "issued"]]);
@@ -41,14 +41,14 @@ test("Новая копия несёт курс счёта и восстанав
   const fresh = decode(capture(db, "2026-12-08T12:00:00.000Z", 10_000_000));
   assert.equal(preview(db, fresh)[spainSaleRatesTable], 1);
   const target = await emptyProfile(t);
-  restore(target.db, fresh);
+  await restore(target.db, fresh);
   assert.deepEqual(await target.call("spainTax.saleRates"), [rate]);
   // A separate profile (the backup host's): its schema made from this one takes the copy with the rate, and the older copy.
   for (const [copy, rates] of [[fresh, 1], [decode(at1a9eb92d), 0]] as const) {
     const separate = new DatabaseSync(":memory:");
     t.after(() => separate.close());
     initializeBackupProfile(db, separate as never);
-    restore(separate as never, copy);
+    await restore(separate as never, copy);
     assert.equal(separate.prepare(`SELECT count(*) AS total FROM ${spainSaleRatesTable}`).get()?.total, rates);
   }
 

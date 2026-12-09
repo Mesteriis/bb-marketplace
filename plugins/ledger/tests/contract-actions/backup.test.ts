@@ -35,7 +35,7 @@ test("копия с комплектами восстанавливается ц
   assert.deepEqual(contractActionTables.map(table => preview(source.db, fresh)[table]), [1, 1, 1, 5]);
 
   const target = await reviewProfile(t, { now: null });
-  restore(target.db, fresh);
+  await restore(target.db, fresh);
   const item = (await target.call("contractActions.view", { contractId: "c1" })).items[0];
   assert.deepEqual([item.run.state, item.package.version, item.package.body.document.title, item.package.verdicts.map((row: any) => row.verdict)],
     ["reviewed", 1, "Notice of Termination", ["confirm"]]);
@@ -44,7 +44,7 @@ test("копия с комплектами восстанавливается ц
   const older = decode(at0df55908);
   assert.deepEqual(contractActionTables.map(table => preview(target.db, older)[table] ?? 0), [0, 0, 0, 0]);
   const empty = await reviewProfile(t, { now: null });
-  restore(empty.db, older);
+  await restore(empty.db, older);
   assert.deepEqual((await empty.call("contractActions.view", { contractId: "c1" })).items, []);
   // 0df55908 had no section «lifecycle» yet: the assessment is there without it, an action can not stand on it.
   const old = (await empty.call("contractReview.view", { contractId: "c1" })).assessment;
@@ -53,7 +53,7 @@ test("копия с комплектами восстанавливается ц
     /В этой оценке нет раздела «Расторжение, продление, изменение условий»: оцените договор заново\./u);
   // The copy of this code before any action restores too.
   const plain = await reviewProfile(t, { now: null });
-  restore(plain.db, before);
+  await restore(plain.db, before);
   assert.deepEqual((await plain.call("contractActions.view", { contractId: "c1" })).items, []);
 
   target.db.exec(`UPDATE ledger_contract_action_packages SET body=json_set(body, '$.version', 7)`);

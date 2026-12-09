@@ -20,7 +20,7 @@ test("копия 3e82031c восстанавливается без регист
   const db = bb.storage.database() as unknown as ImportDatabase;
   const old = decode(at3e82031c);
   assert.deepEqual(tables.map(table => preview(db, old)[table]), [0, 0, 0, 0, 0, 0, 0]);
-  restore(db, old);
+  await restore(db, old);
   assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "510000", advanceMinor: "0" }]);
   assert.deepEqual(await call("settlements.check"), { ok: true, missing: [], extra: [], changed: [], negative: [], doubleLinked: [], unassigned: [], withoutVat: [], unassignedPayments: [], duplicates: [], conflicts: [], moves: 13 });
 });
@@ -38,7 +38,7 @@ test("новая копия несёт ручные счета, платежи, 
   const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<any>;
   const db = bb.storage.database() as unknown as ImportDatabase;
   assert.deepEqual(tables.map(table => preview(db, snapshot)[table]), [1, 1, 0, 1, 0, 0, 3]);
-  restore(db, snapshot);
+  await restore(db, snapshot);
   assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "-20000", advanceMinor: "20000" }]);
   assert.equal((await call("settlements.check")).moves, 3);
   assert.equal((await call("invoices.file", { id: invoice.id.slice(7), revision: 1 })).contentBase64, pdf.toString("base64"));
@@ -59,7 +59,7 @@ test("копия вершины K1 восстанавливается: счёт 
   const db = bb.storage.database() as unknown as ImportDatabase;
   const old = decode(atK1);
   assert.deepEqual([preview(db, old).ledger_invoices, preview(db, old).ledger_invoice_series, preview(db, old).ledger_invoice_documents], [1, 0, 0]);
-  restore(db, old);
+  await restore(db, old);
   const [invoice] = await call("invoices.list", { contractId: "deal" });
   assert.deepEqual([invoice.number, invoice.reference, invoice.state, invoice.totalMinor], ["61", undefined, "issued", "100000"]);
   assert.deepEqual(await call("settlements.balances"), [{ clientId: "client", contractId: "deal", currency: "EUR", minor: "-20000", advanceMinor: "20000" }]);
@@ -77,7 +77,7 @@ test("копия K1b несёт серию договора и документ�
   const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<any>;
   const db = bb.storage.database() as unknown as ImportDatabase;
   assert.deepEqual([preview(db, snapshot).ledger_invoice_series, preview(db, snapshot).ledger_invoice_documents], [1, 1]);
-  restore(db, snapshot);
+  await restore(db, snapshot);
   assert.deepEqual((await call("invoices.documents", { invoiceId: invoice.id })).map((row: any) => [row.number, row.kind]), [["DEAL/2026/1/1", "receipt"]]);
   assert.equal((await call("invoices.series", { contractId: "deal" })).next.n, 2);
 });

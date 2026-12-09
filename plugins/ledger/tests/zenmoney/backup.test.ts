@@ -16,7 +16,7 @@ test("копии: снимок f33851d6 восстанавливается, та
   const snapshot = decode(oldSnapshot);
   const counts = preview(env.db, snapshot);
   assert.deepEqual([counts.ledger_bank_operations, counts.ledger_personal_labels, counts.ledger_zenmoney_links], [3, 3, 0]);
-  restore(env.db, snapshot);
+  await restore(env.db, snapshot);
   const { rows } = await env.call<{ rows: { id: string; category: string | null; source: string }[] }>("personal.operations");
   assert.deepEqual(rows.map(row => [row.id, row.category, row.source]), [["s3", null, "default"], ["s2", "cafe", "owner"], ["s1", null, "default"]]);
   const view = await env.call<{ status: { configured: boolean; synced: boolean }; accounts: unknown[] }>("zenmoney.view");
@@ -45,7 +45,7 @@ test("копии: новый снимок с данными ZenMoney восст�
   const counts = preview(target.db, snapshot);
   assert.deepEqual([counts.ledger_zenmoney_accounts, counts.ledger_zenmoney_transactions, counts.ledger_zenmoney_links,
     counts.ledger_zenmoney_mappings, counts.ledger_zenmoney_tag_categories], [5, 2, 1, 1, 1]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const view = await target.call<{ status: { configured: boolean; connected: boolean; synced: boolean; hold: number };
     accounts: { id: string; mapped: string | null }[] }>("zenmoney.view");
   // The restored profile has no tokens in its vault: the flags come with the data, the owner connects again.

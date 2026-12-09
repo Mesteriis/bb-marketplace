@@ -81,7 +81,7 @@ async function before(t: Parameters<typeof setup>[0], keep = 0) {
   const host = await setup(t);
   const token = await host.unlock();
   const db = host.bb.storage.database() as any;
-  restore(db, decode(readFileSync(new URL("./fixtures/snapshot-5d1ee926.json", import.meta.url))));
+  await restore(db, decode(readFileSync(new URL("./fixtures/snapshot-5d1ee926.json", import.meta.url))));
   db.prepare("DELETE FROM ledger_period_journal WHERE sequence > ?").run(keep ? db.prepare("SELECT MIN(sequence) AS s FROM ledger_period_journal").get().s + keep - 1 : -1);
   return { db, call: (method: string, input: object = {}) => host.rpc(method, { token, ...input }) as Promise<any> };
 }

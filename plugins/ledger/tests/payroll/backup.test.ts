@@ -36,7 +36,7 @@ test("отметки сверки зарплаты сохраняются в к�
   const fresh = new DatabaseSync(":memory:");
   t.after(() => fresh.close());
   assert.equal(initializeBackupProfile(db, fresh), false);
-  restore(fresh, snapshot);
+  await restore(fresh, snapshot);
   const row = fresh.prepare("SELECT account, id, json_extract(body, '$.label') AS label FROM ledger_payroll_marks").get();
   assert.deepEqual({ ...row }, { account: "employment-account", id: "in-1", label: "{\"kind\":\"salary\",\"month\":\"2026-11\"}" });
 
@@ -54,7 +54,7 @@ test("копия старого формата без отметок восст�
   assert.equal(initializeBackupProfile(db, target), false);
   target.exec("DROP TABLE ledger_payroll_marks");
   assert.equal(initializeBackupProfile(db, target), false);
-  restore(target, old);
+  await restore(target, old);
   assert.deepEqual({ ...target.prepare("SELECT id, minor FROM ledger_bank_operations").get() }, { id: "old-csv-1", minor: "4250000" });
   assert.deepEqual({ ...target.prepare("SELECT count(*) AS total FROM ledger_payroll_marks").get() }, { total: 0 });
 });
@@ -72,7 +72,7 @@ test("копия b34c59f3: отметки расходов без отметок
       target.exec("DROP TABLE ledger_payroll_marks");
       assert.equal(initializeBackupProfile(db, target), false);
     }
-    restore(target, marksEra);
+    await restore(target, marksEra);
     assert.deepEqual({ ...target.prepare("SELECT project_id, expense_id, body FROM ledger_expense_marks").get() },
       { project_id: "project", expense_id: "taxi", body: "{\"compensation\":{\"state\":\"due\",\"clientId\":\"client\"}}" });
     assert.deepEqual({ ...target.prepare("SELECT count(*) AS total FROM ledger_payroll_marks").get() }, { total: 0 });
@@ -95,7 +95,7 @@ test("полная копия: отметки расходов и отметки
   const fresh = new DatabaseSync(":memory:");
   t.after(() => fresh.close());
   assert.equal(initializeBackupProfile(db, fresh), false);
-  restore(fresh, snapshot);
+  await restore(fresh, snapshot);
   assert.deepEqual({ ...fresh.prepare("SELECT expense_id FROM ledger_expense_marks").get() }, { expense_id: "taxi" });
   assert.deepEqual({ ...fresh.prepare("SELECT id, json_extract(body, '$.label.kind') AS kind FROM ledger_payroll_marks").get() },
     { id: "in-1", kind: "notSalary" });

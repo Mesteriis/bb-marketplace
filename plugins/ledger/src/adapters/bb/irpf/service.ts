@@ -6,6 +6,7 @@ import { spainJournalTable } from "../spain-tax/schema.ts";
 import { noteGate, noteLine } from "../periods/dry.ts";
 import { stateSources } from "../periods/state-sources.ts";
 import { dayState } from "../../../core/periods/gate.ts";
+import { thresholdClosed } from "../../../core/periods/state.ts";
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
 import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
@@ -19,7 +20,7 @@ import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/
 import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../../core/irpf/contract.ts";
 import { irpfDeductions, taxDeductions } from "../../../core/irpf/deductions.ts";
 import { irpfYearSettings, settingsFor, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
-import { checkEnd, checkRule, chooseRule, closedThrough, conflictOf, effectiveFrom, freezeClosed, frozenConflicts, lawRules, lowValueRuleInput, ruleIssues, ruleLabel, type LowValueRule,
+import { checkEnd, checkRule, chooseRule, conflictOf, effectiveFrom, freezeClosed, frozenConflicts, lawRules, lowValueRuleInput, ruleIssues, ruleLabel, type LowValueRule,
   type LowValueRuleInput } from "../../../core/irpf/low-value.ts";
 import { writeOffs } from "../../../core/irpf/assets.ts";
 import type { Actor } from "../../../core/registry/model.ts";
@@ -88,8 +89,8 @@ export function createIrpf(deps: IrpfDeps) {
   const rules = (): LowValueRule[] => [...lawRules, ...store.rules.all()]
     .sort((a, b) => effectiveFrom(a).localeCompare(effectiveFrom(b)) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
   /** The last day of the closed periods: filed 130 and 100 of the AEAT archive, years the owner closed. */
-  const closed = () => closedThrough({ declarations: archiveDeclarations(db),
-    closedYears: store.years.all().flatMap(row => row.closed ? [row.year] : []) });
+  const closed = () => thresholdClosed({ archive: archiveDeclarations(db),
+    closedYears: store.years.all().flatMap(row => row.closed ? [{ year: row.year }] : []) });
 
   /** The first day an owner's version may start without closed periods: the start of the activity, or this year. */
   const floor = () => taxRegime(db, deps.today()).startsOn ?? `${deps.today().slice(0, 4)}-01-01`;
@@ -443,8 +444,8 @@ export function createIrpf(deps: IrpfDeps) {
    * that (they follow the closed date). What a filing holds stays.
    */
   function reopenRelease(year: number) {
-    const through = closedThrough({ declarations: archiveDeclarations(db),
-      closedYears: store.years.all().flatMap(row => row.closed && row.year !== year ? [row.year] : []) });
+    const through = thresholdClosed({ archive: archiveDeclarations(db),
+      closedYears: store.years.all().flatMap(row => row.closed && row.year !== year ? [{ year: row.year }] : []) });
     const assets = store.assets.all().filter(asset => asset.writeOff && (!through || asset.inServiceOn > through));
     const day = (date: string) => date.split("-").reverse().join(".");
     const named = assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`);

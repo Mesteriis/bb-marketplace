@@ -28,6 +28,7 @@ import { createAccountImport } from "./src/adapters/bb/accounts/import.ts";
 import { registerAccounts } from "./src/adapters/bb/accounts/rpc.ts";
 import { openTransfers } from "./src/adapters/bb/accounts/transfers.ts";
 import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
+import { openRadarStore } from "./src/adapters/bb/radar/store.ts";
 import { openPersonal, registerPersonalRpc } from "./src/adapters/bb/composition/personal.ts";
 import { openSubscriptions, registerSubscriptionsRpc } from "./src/adapters/bb/composition/subscriptions.ts";
 import { registerCashflowRpc } from "./src/adapters/bb/composition/cashflow.ts";
@@ -439,16 +440,30 @@ export default function plugin(bb: BbPluginApi) {
     }
     return moved;
   });
-  // K3c-3.1: a copy restored into this running profile gets the closing snapshots as the start writes them; reads wait for it.
-  const fixAfterRestore = () => {
-    journalMoved = journalMoved.then(async moved => {
-      try {
-        await periods.fixCloseSnapshots();
-      } catch (error) {
-        bb.log.warn(`Состав закрытых кварталов не зафиксирован после восстановления: ${error instanceof Error ? error.name : "ошибка"}.`);
-      }
+  // K3c-3.1, K3d-R: a copy restored into this running profile gets what the start writes from the data, by the start's own
+  // steps in its order — the closed years' inputs, the filed quarters and their income, the provisional lists, the closed
+  // years' estimates, the journal's move, the closing snapshots — so its answers are those after a restart, before the
+  // restore answers. Reads wait for it; a failed step fails the restore (said to the owner) and the next start finishes it.
+  const fixAfterRestore = async () => {
+    const done = journalMoved.then(async moved => {
+      // The start's steps outside the periods first, as at the start: card numbers of the copy's operations masked, the
+      // radar's note of the threads an older copy names.
+      maskStoredCards(db, actor.id);
+      openRadarStore(db).noteEarlierThreads();
+      registryTransaction(db, () => irpf.fixClosedInputs());
+      await irpf.freezeFiled("migration");
+      await irpf.fixFiledIncome();
+      await spainTax.provisionalFilings("migration");
+      await irpf.fixClosedViews(actor);
+      registryTransaction(db, () => followJournal(db, { actor: "ledger", at: new Date().toISOString(), reason: "migration" }));
+      await periods.fixCloseSnapshots();
       return moved;
     });
+    journalMoved = done.catch(error => {
+      bb.log.warn(`Восстановленная копия не доведена шагами запуска: ${error instanceof Error ? error.name : "ошибка"}.`);
+      return "failed";
+    });
+    await done;
   };
   // The restore comes through this plugin's handle or the host's database itself (the backup routes, a test's stand).
   afterRestore(db, fixAfterRestore);

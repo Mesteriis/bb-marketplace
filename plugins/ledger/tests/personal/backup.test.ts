@@ -24,7 +24,7 @@ test("резервная копия: снимок b8f67950 восстанавл�
   const target = await profile(t);
   const snapshot = decode(oldSnapshot);
   assert.equal(preview(target.db, snapshot).ledger_personal_labels, 0);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const { rows } = await target.call("personal.operations") as Rows;
   assert.deepEqual(rows.map(row => [row.id, row.region, row.sphere, row.category, row.source]), [
     ["r1", "RU", "personal", null, "default"],
@@ -41,7 +41,7 @@ test("резервная копия: снимок b8f67950 восстанавл�
 
 test("резервная копия: новый снимок с разметкой, правилами и категориями восстанавливается", async t => {
   const source = await profile(t);
-  restore(source.db, decode(oldSnapshot));
+  await restore(source.db, decode(oldSnapshot));
   const { rows } = await source.call("personal.operations") as Rows & { rows: { account: string }[] };
   const s2 = rows.find(row => row.id === "s2") as unknown as { account: string; id: string };
   await source.call("personal.label", { operations: [{ account: s2.account, id: s2.id }], category: "cafe" });
@@ -59,7 +59,7 @@ test("резервная копия: новый снимок с разметко
   const counts = preview(target.db, snapshot);
   assert.deepEqual([counts.ledger_personal_labels, counts.ledger_personal_categories, counts.ledger_personal_rules,
     counts.ledger_personal_journal], [4, 2, 1, 5]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const restored = await target.call("personal.operations") as Rows;
   assert.deepEqual(restored.rows.map(row => [row.id, row.category, row.source]), [
     ["r1", null, "default"], ["s3", null, "default"], ["s2", "cafe", "owner"], ["s1", "groceries", "rule"],

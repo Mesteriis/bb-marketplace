@@ -35,7 +35,7 @@ test("копия 5d1ee926: после восстановления перено�
   const db = host.bb.storage.database() as any;
   const copy = decode(at5d1ee926);
   assert.equal(preview(db, copy)[periodJournalTable] ?? 0, 0);
-  restore(db, copy);
+  await restore(db, copy);
   const entries = journal(db);
   // Seven freezes of the story plus the monitor's write-off: eight entries, all `migration` by «ledger».
   assert.equal(entries.length, 8);
@@ -57,7 +57,7 @@ test("перенос при старте: профиль 5d1ee926 без жур�
   const host = await setup(t);
   // The profile as 5d1ee926 left it: the copy's tables, no journal (the restore's own move undone).
   const db = host.bb.storage.database() as any;
-  restore(db, decode(at5d1ee926));
+  await restore(db, decode(at5d1ee926));
   db.prepare(`DELETE FROM ${periodJournalTable}`).run();
   const started = await host.harness.lifecycle.reload(next => plugin(next));
   t.after(() => started.harness.lifecycle.dispose());

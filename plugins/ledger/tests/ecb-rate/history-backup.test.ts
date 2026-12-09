@@ -45,7 +45,7 @@ test("копия 0fdf13ba восстанавливается: курс счёт�
   const target = await empty(t);
   assert.deepEqual([preview(target.db, older)[ecbRatesTable], preview(target.db, older)[ecbRunsTable] ?? 0, preview(target.db, older)[cbrHistoryTable] ?? 0],
     [2, 0, 0]);
-  restore(target.db, older);
+  await restore(target.db, older);
   assert.deepEqual((await target.call("spainTax.saleRates")).map((row: any) => [row.rate, row.direction, row.on, row.source]),
     [["1.1172", "units_per_eur", "2026-10-30", "ЕЦБ, справочный курс (cambio oficial, ст. 36 Ley 46/1998)"]]);
   assert.deepEqual(openCbrEurStore(target.db).rate("2026-11-01"), { date: "30.10.2026", value: "89.8167", nominal: 1,
@@ -86,7 +86,7 @@ test("копия с историей за 5 лет (5 валют ЕЦБ и ЦБ 
   const captured = performance.now() - started;
   const target = await empty(t);
   const restoring = performance.now();
-  restore(target.db, decode(bytes));
+  await restore(target.db, decode(bytes));
   const restored = performance.now() - restoring;
   console.log(`history copy: ${bytes.byteLength} bytes, capture ${Math.round(captured)} ms, restore ${Math.round(restored)} ms`);
   // Well under the copy's limit of 64 MiB: the five years of five currencies and the rouble take under 3 MiB.

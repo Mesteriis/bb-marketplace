@@ -45,8 +45,12 @@ export function pendingMonth(row: { on: string; period: { year: number; quarter:
 }
 
 const quarterEnd = (year: number, quarter: number) => `${year}-${String(quarter * 3).padStart(2, "0")}-${quarter === 1 || quarter === 4 ? "31" : "30"}`;
-/** F11: the last closed day for the threshold's versions — a filed 130's quarter, a filed 100 or a closed year (`closedThrough`). */
-export function thresholdClosed(sources: Pick<PeriodSources, "archive" | "closedYears">) {
+/**
+ * F11: the last closed day — a filed 130's quarter, a filed 100 or a closed year. The one calculation of the closed date
+ * (K3d-1): «Периоды» and IRPF (the threshold's versions, the assets, the reopening's release) read it; each still passes its
+ * own closed years (K3d-2 moves them to one source).
+ */
+export function thresholdClosed(sources: { archive: readonly { model: string; year: number; quarter: number | null }[]; closedYears: readonly { year: number }[] }) {
   return [...sources.archive.flatMap(row => row.model === "130" && row.quarter ? [quarterEnd(row.year, row.quarter)] : row.model === "100" ? [`${row.year}-12-31`] : []),
     ...sources.closedYears.map(row => `${row.year}-12-31`)].sort().at(-1) ?? null;
 }

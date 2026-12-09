@@ -215,7 +215,7 @@ test("снимок сохраняет явный учёт и scoped-токен �
   const target = new DatabaseSync(":memory:");
   t.after(() => target.close());
   assert.equal(initializeBackupProfile(source, target), false);
-  restore(target, snapshot);
+  await restore(target, snapshot);
   const row = target.prepare("SELECT receipt FROM ledger_bank_non_invoice").get();
   assert.deepEqual(JSON.parse(String(row?.receipt)), classified);
   assert.equal(target.prepare("SELECT token FROM ledger_bank_payments").get()?.token, proposal.token);
@@ -240,7 +240,7 @@ test("снимок до появления отметок восстанавли
   assert.equal(initializeBackupProfile(source, target), false);
   target.exec("ALTER TABLE ledger_time_assignments DROP COLUMN contract_id");
   assert.equal(initializeBackupProfile(source, target), false);
-  restore(target, before);
+  await restore(target, before);
   assert.deepEqual({ ...target.prepare("SELECT instance, remote_id, task_id, project_id, contract_id FROM ledger_time_assignments").get() },
     { instance: "jira", remote_id: "88", task_id: "EDGR-7", project_id: "gold", contract_id: null });
   assert.deepEqual({ ...target.prepare("SELECT id, minor FROM ledger_bank_operations").get() },
@@ -353,7 +353,7 @@ test("штатно выпущенный счёт доступен для scoped 
   const target = new DatabaseSync(":memory:");
   t.after(() => target.close());
   assert.equal(initializeBackupProfile(source, target), false);
-  restore(target, snapshot);
+  await restore(target, snapshot);
   const payment = target.prepare("SELECT receipt FROM ledger_bank_payments").get();
   assert.deepEqual(JSON.parse(String(payment?.receipt)), confirmed);
   const issued = target.prepare("SELECT body FROM ledger_billing_documents").get();
@@ -555,7 +555,7 @@ test("выданный номер с префиксом и ведущими ну
   const target = new DatabaseSync(":memory:");
   t.after(() => target.close());
   assert.equal(initializeBackupProfile(source, target), false);
-  restore(target, snapshot);
+  await restore(target, snapshot);
   assert.equal(target.prepare("SELECT number FROM ledger_bank_payments").get()?.number, "BB-0007");
 });
 
@@ -596,7 +596,7 @@ test("профиль и снимок с целочисленным номеро�
   assert.equal(preview(source, oldSnapshot).ledger_bank_payments, 1);
   assert.equal(initializeBackupProfile(source, target), false);
   assert.equal(target.prepare("SELECT type FROM pragma_table_info('ledger_bank_payments') WHERE name='number'").get()?.type, "ANY");
-  restore(target, oldSnapshot);
+  await restore(target, oldSnapshot);
   assert.equal(target.prepare("SELECT number FROM ledger_bank_payments").get()?.number, 1);
   assert.equal(target.prepare("SELECT token FROM ledger_bank_payments").get()?.token, token);
 });

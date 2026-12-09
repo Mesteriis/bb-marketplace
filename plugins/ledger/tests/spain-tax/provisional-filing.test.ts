@@ -155,7 +155,7 @@ test("проверка 4, 1: предварительный список — в 
   const bytes = capture(source.db, "2026-12-15T10:00:00.000Z", 64 * 1024 * 1024);
   const target: Host = await setup(t);
   const token = await target.unlock();
-  restore(target.bb.storage.database() as unknown as ImportDatabase, decode(bytes));
+  await restore(target.bb.storage.database() as unknown as ImportDatabase, decode(bytes));
   const call = (method: string, input: object = {}) => target.rpc(method, { token, ...input }) as Promise<any>;
   assert.deepEqual(await call("spainTax.quarter", { year: 2026, quarter: 3 }), quarter);
   assert.equal(filedRow(target.bb.storage.database() as unknown as ImportDatabase, "303:2026:3").provisional, true);

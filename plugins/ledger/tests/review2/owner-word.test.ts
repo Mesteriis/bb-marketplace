@@ -86,7 +86,7 @@ test("копия: слово владельца сохраняется в сни
   const snapshot = decode(capture(ledger(source), "2026-12-03T10:00:00.000Z", 64 * 1024 * 1024));
   assert.deepEqual(snapshot.tables.ledger_tax_payment_links.map(row => row[0]), ["303:2026:2"]);
   const target = (await setup(t)).bb.storage.database();
-  restore(ledger(target), snapshot);
+  await restore(ledger(target), snapshot);
   assert.deepEqual(target.prepare("SELECT obligation FROM ledger_tax_payment_links").all(), [{ obligation: "303:2026:2" }]);
   const broken = structuredClone(snapshot);
   broken.tables.ledger_tax_payment_links[0][0] = "303:2026:3";
