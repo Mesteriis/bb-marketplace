@@ -6,6 +6,7 @@ import { Notice } from "../../../ui/kit/notice.tsx";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { LedgerClientError } from "../client/index.ts";
 import type { LedgerScreenProps } from "./index.ts";
+import { exchangeDealRpcSchemas } from "../../../core/personal/exchange-deal.ts";
 
 const maxStatementBytes = 10 * 1024 * 1024;
 
@@ -56,8 +57,10 @@ function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProp
   const { data: list } = useFinanceData(async () => accountsRpcSchemas["accounts.list"].output.parse(await call("accounts.list", {})));
   const { data: card, refresh } = useFinanceData(async () => selected
     ? accountsRpcSchemas["accounts.get"].output.parse(await call("accounts.get", { id: selected })) : undefined);
+  // Credits expected by exchange deals (small slice 18): a mark beside the balance; nothing when it cannot be read.
+  const { data: deals } = useFinanceData(async () => exchangeDealRpcSchemas["personal.exchangeDeals"].output.parse(await call("personal.exchangeDeals", {})));
   const props: AccountsScreenProps = {
-    list, selected, select, today: today(),
+    list, selected, select, today: today(), expectedExchange: deals.status === "ready" ? deals.value.expectedByAccount : [],
     card: card.status === "ready" ? (card.value ? { status: "ready", value: card.value } : undefined) : card,
     async create(payload) {
       return accountsRpcSchemas["accounts.create"].output.parse(await explained(call("accounts.create", payload))).id;

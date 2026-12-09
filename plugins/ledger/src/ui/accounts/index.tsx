@@ -39,6 +39,8 @@ export type ImportPreview = { counts: { insert: number; same: number; conflict: 
 
 export interface AccountsScreenProps {
   list: Data<AccountList>;
+  /** Credits expected by an exchange deal (small slice 18), by account: shown beside the balance, never added to it. */
+  expectedExchange?: readonly { account: string; minor: string; currency: string }[];
   selected?: string;
   select(id: string | undefined): void;
   card?: Data<AccountCard>;
@@ -102,7 +104,13 @@ export function AccountsScreen(props: AccountsScreenProps) {
   </section>;
 }
 
-function AccountTable({ value, select }: AccountsScreenProps & { value: AccountList }) {
+/** «ожидается 830,00 € по обмену» beside an account's balance (the balance is the statement's only). */
+function ExpectedExchange({ rows, account }: { rows?: AccountsScreenProps["expectedExchange"]; account: string }) {
+  const own = (rows ?? []).filter(row => row.account === account);
+  return own.length ? <span className="ledger-account-muted">{own.map(row => `ожидается ${amount(row.minor, row.currency)} по обмену`).join(" · ")}</span> : null;
+}
+
+function AccountTable({ value, select, expectedExchange }: AccountsScreenProps & { value: AccountList }) {
   const byId = new Map(value.accounts.map(account => [account.id, account]));
   const row = (account: AccountView, rows: readonly BalanceRow[]): TableRow => ({
     id: account.id, muted: Boolean(account.closedOn),
@@ -112,7 +120,8 @@ function AccountTable({ value, select }: AccountsScreenProps & { value: AccountL
       number: accountNumber(account),
       purpose: `${purposeLabels[account.purpose]} · ${account.currencies.join(", ")}${account.kind === "credit" ? " · кредитная карта" : ""}`,
       balance: account.archived ? <span className="ledger-account-muted">Только в истории договора</span>
-        : <Balances rows={rows} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} />,
+        : <span className="ledger-account-lines"><Balances rows={rows} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} />
+          <ExpectedExchange rows={expectedExchange} account={account.id} /></span>,
       state: <State account={account} />,
       action: <Button rank="quiet" className="ledger-account-open" aria-label={`Открыть счёт ${accountTitle(account)}`}
         onClick={() => select(account.id)}>Открыть</Button>,
@@ -180,7 +189,8 @@ function CardBody(props: AccountsScreenProps & { value: AccountCard }) {
     <dl className="ledger-account-facts">
       {facts.map(([label, text], index) => <div key={`${label}:${index}`}><dt>{label}</dt><dd>{text}</dd></div>)}
       <div><dt>{account.kind === "credit" ? "Долг" : "Остаток"}</dt>
-        <dd><Balances rows={value.balances} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} /></dd></div>
+        <dd><span className="ledger-account-lines"><Balances rows={value.balances} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} />
+          <ExpectedExchange rows={props.expectedExchange} account={account.id} /></span></dd></div>
     </dl>
     <Requisites {...props} account={account} />
     <div className="ledger-bank-actions">

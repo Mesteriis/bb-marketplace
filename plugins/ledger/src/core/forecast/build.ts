@@ -56,6 +56,13 @@ export function forecastMonths(input: {
   receipts: readonly ExpectedReceipt[]; payslips: readonly PayslipFigure[];
   /** Spain: the past quarters' 130 and 303 for the quarters ahead without an estimate. */
   pastTaxes?: PastTaxes;
+  /** Expected credits of exchange deals not yet closed (small slice 18), in this region's currency, by the deal's month and
+   * the account a statement will show them on: they stand for the month's exchange instead of the average. */
+  exchangeExpected?: readonly { month: string; minor: string; account: string; on?: string }[];
+  /** Credits that closed an expected credit of a deal of an earlier month (keys `JSON.stringify([account, id])`, second
+   * recheck of small slice 18, item 1): the carried line counted them already, so they never lower this month's
+   * «среднее − уже обменяно». */
+  exchangeClosedLater?: ReadonlySet<string>;
 }): ForecastMonthInput[] {
   const { region } = input;
   const current = input.today.slice(0, 7);
@@ -81,8 +88,9 @@ export function forecastMonths(input: {
     // «Обмен валюты»: own money leaving or coming, in the region's currency only (no rate, nothing converted).
     if (row.sphere === "exchange") {
       if (row.currency !== currency) continue;
-      if (now) currentExchange += BigInt(row.minor);
-      else earlierExchange += BigInt(row.minor);
+      if (now) {
+        if (!input.exchangeClosedLater?.has(JSON.stringify([row.account, row.id]))) currentExchange += BigInt(row.minor);
+      } else earlierExchange += BigInt(row.minor);
       continue;
     }
     const flow = flowOf(row, types, input.mandatoryRefs, input.waitingRefs);
@@ -166,7 +174,16 @@ export function forecastMonths(input: {
         : `Среднее трат за ${rangeText(before)}`, minor: left.toString() }] : []), byAverage: true, missing: !spendSeen };
     }
     let exchange: ForecastMonthInput["exchange"] = null;
-    if (averageExchange !== 0n) {
+    const expected = (input.exchangeExpected ?? []).filter(row => row.month === month);
+    // An expected credit of a deal of an earlier month not yet closed (review of small slice 18, item 3): it comes in the
+    // current month, beside this month's own exchange line.
+    const carried = now ? (input.exchangeExpected ?? []).filter(row => row.month < current)
+      .map(row => ({ label: `Обмен: ожидается по выписке ${row.account}${row.on ? ` (сделка ${row.on.split("-").reverse().join(".")})` : ""}`, minor: row.minor })) : [];
+    if (expected.length) {
+      // A deal of the month with its part still to come: that part is the month's exchange (what already came is in the
+      // balance), not «среднее − уже обменяно».
+      exchange = { ...termOf(expected.map(row => ({ label: `Обмен: ожидается по выписке ${row.account}`, minor: row.minor }))), byAverage: false };
+    } else if (averageExchange !== 0n) {
       const label = `Обмен валюты: среднее за ${rangeText(before)} (пришло − ушло)`;
       let minor = averageExchange;
       const sources: ForecastSource[] = [{ label, minor: averageExchange.toString() }];
@@ -177,6 +194,10 @@ export function forecastMonths(input: {
         sources.push({ label: "Уже обменяно в этом месяце", minor: (minor - averageExchange).toString() });
       }
       if (minor !== 0n) exchange = { minor: minor.toString(), sources, byAverage: true };
+    }
+    if (carried.length) {
+      const sources = [...exchange?.sources ?? [], ...carried];
+      exchange = { ...termOf(sources), byAverage: exchange?.byAverage ?? false };
     }
     return { month, income, mandatory, taxes, budget, exchange, taxesMissing };
   });

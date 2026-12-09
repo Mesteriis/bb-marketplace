@@ -54,9 +54,16 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
     }));
   }
 
+  const exchangeDealKeys = () => db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_exchange_deal_operations'").get()
+    ? db.prepare("SELECT account, id FROM ledger_exchange_deal_operations").all().map(row => operationRef({ account: String(row.account), id: String(row.id) }))
+    : [];
+
   function suggested(): TransferSuggestion[] {
     const all = decided();
     const taken = new Set(all.filter(row => row.state === "confirmed").flatMap(row => [operationRef(row.from), operationRef(row.to)]));
+    // The sides of an exchange deal (small slice 18) are the deal's: never suggested as a transfer, so the sync never
+    // confirms one (a ZenMoney transfer RU → ES taken into a deal stops being proposed).
+    for (const key of exchangeDealKeys()) taken.add(key);
     const rejected = new Set(all.filter(row => row.state === "rejected").map(row => pairRef(row.from, row.to)));
     const linked = settlementLinkedKeys(db);
     const operations = open.all().map(operationOf).filter(row => !linked.has(`${row.account}\u0000${row.id}`));
@@ -101,6 +108,8 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
         if ([from, to].some(key => !free.has(operationRef(key)) || taken.has(operationRef(key)))) {
           throw new AccountError("conflict", "Операция уже сверена или связана.");
         }
+        const dealt = new Set(exchangeDealKeys());
+        if ([from, to].some(key => dealt.has(operationRef(key)))) throw new AccountError("conflict", "Операция в сделке обмена: сначала отмените сделку.");
       }
       // A link by hand replaces the owner's earlier rejection of the same pair; any decision replaces a return.
       db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?

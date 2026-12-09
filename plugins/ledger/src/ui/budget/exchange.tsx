@@ -7,9 +7,10 @@ import { formatDay } from "../kit/dates.ts";
 import { Disclosure } from "../kit/disclosure.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
+import { ExchangeDeals, type ExchangeDealActions, type ExchangeDealsData } from "./exchange-deals.tsx";
 
 type Key = { account: string; id: string };
-export interface ExchangeActions {
+export interface ExchangeActions extends ExchangeDealActions {
   linkExchange(from: Key, to: Key): Promise<void>;
   unlinkExchange(from: Key, to: Key): Promise<void>;
 }
@@ -17,7 +18,8 @@ type Operation = BudgetMonthView["exchangeOperations"][number];
 const ref = (row: Key) => `${row.account}\u0000${row.id}`;
 const label = (row: Operation) => `${formatDay(row.date)} · ${amount(row.minor.replace(/^-/u, ""), row.currency)} · ${row.description}`;
 
-export function ExchangePanel({ view, actions, act }: { view: BudgetMonthView; actions: ExchangeActions; act(run: () => Promise<void>): void }) {
+export function ExchangePanel({ view, deals, actions, act }: { view: BudgetMonthView; deals?: ExchangeDealsData | null; actions: ExchangeActions;
+  act(run: () => Promise<void>): void }) {
   const paired = new Set(view.exchangePairs.flatMap(pair => [ref(pair.from), ref(pair.to)]));
   const free = view.exchangeOperations.filter(row => !paired.has(ref(row)));
   const debits = free.filter(row => row.minor.startsWith("-"));
@@ -45,7 +47,10 @@ export function ExchangePanel({ view, actions, act }: { view: BudgetMonthView; a
         </div>
       </li>)}
     </ul>}
-    {debits.length > 0 && credits.length > 0 && <Disclosure label="Связать обмен и увидеть курс">
+    {/* Deals (small slice 18): «Оформить обмен» makes a deal of one debit and its credits, expected ones included; the
+        earlier pairs stay listed above and can be unlinked. */}
+    {deals ? <ExchangeDeals data={deals} debits={view.exchangeOperations} actions={actions} act={act} />
+      : debits.length > 0 && credits.length > 0 && <Disclosure label="Связать обмен и увидеть курс">
       <FieldGrid>
         <Field label="Ушло">{control => <select {...control} value={chosenFrom ? ref(chosenFrom) : ""} onChange={event => setFrom(event.currentTarget.value)}>
           {debits.map(row => <option key={ref(row)} value={ref(row)}>{label(row)}</option>)}</select>}</Field>

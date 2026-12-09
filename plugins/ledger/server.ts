@@ -359,7 +359,9 @@ export default function plugin(bb: BbPluginApi) {
   const personal = openPersonal(db, accounts, payroll, actor, {
     hints: () => zenmoneyHints?.hints() ?? new Map(), hidden: () => zenmoneyHints?.hidden() ?? new Set(),
   }, rows => subscriptionIndex?.(rows) ?? new Map(), () => recentSubscriptionIndex?.() ?? new Map());
-  labelNew = personal.labelNew;
+  // Expected exchange credits close right after new operations are stored (small slice 18), bound once the budget opens.
+  let settleExchanges: (() => void) | undefined;
+  labelNew = () => { personal.labelNew(); settleExchanges?.(); };
   registerPersonalRpc(owner.scoped("archive"), personal, requireArchive);
   const subscriptions = openSubscriptions(db, { personal, accounts, today: () => civilDay(new Date(), timeZone),
     waiting: () => zenmoneyHints?.waiting() ?? new Set() });
@@ -536,10 +538,13 @@ export default function plugin(bb: BbPluginApi) {
     vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input), vatQuarters: input => spainTax.openQuarters(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor,
     annualPayment: year => irpf.settings(year).annualPayment ?? null }, requireArchive);
-  registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
+  const budgetParts = registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow,
-    payslips: () => payroll.payslipPayable(actor) }, requireArchive);
+    payslips: () => payroll.payslipPayable(actor),
+    transferSides: () => new Set(transfers.suggested().flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])) },
+    requireArchive);
+  settleExchanges = () => { budgetParts.exchangeDeals.settle(); };
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => { followRegistry?.(); labelNew?.(); }, resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token), confirmTransfers: async () => {
