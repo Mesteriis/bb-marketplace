@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
+import { pendingDeclaration } from "../tax-archive/pending.ts";
 
 export const filedPeriodsTable = "ledger_filed_periods";
 export const filedPeriodsTables = [filedPeriodsTable] as const;
@@ -148,4 +149,19 @@ export function verifyFiledPeriodRows(db: ImportDatabase) {
     const parsed = filedPeriod.safeParse(parseJson(row.body)).data;
     requireIntegrity(parsed && keyOf(parsed.model, parsed.year, parsed.quarter) === row.id);
   }
+}
+
+/**
+ * K3d-3 (Н2): the quarters a 130 is filed for — one function for IRPF and «Периоды»: the filed 130's rows, which the
+ * declaration's own transaction writes (K3d-6a); the declaration about to enter the archive counts too while it is counted
+ * and while its transaction freezes the write-offs. A read never creates the table.
+ */
+export function filed130Quarters(db: ImportDatabase): { year: number; quarter: number; at: string }[] {
+  const rows = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(filedPeriodsTable)
+    ? db.prepare(`SELECT json_extract(body, '$.year') AS year, json_extract(body, '$.quarter') AS quarter, at FROM ${filedPeriodsTable} WHERE id LIKE '130:%' ORDER BY id`)
+      .all().map(row => ({ year: Number(row.year), quarter: Number(row.quarter), at: String(row.at) }))
+    : [];
+  const coming = pendingDeclaration();
+  return coming?.model === "130" && coming.quarter !== null && !rows.some(row => row.year === coming.year && row.quarter === coming.quarter)
+    ? [...rows, { year: coming.year, quarter: coming.quarter, at: new Date().toISOString() }] : rows;
 }

@@ -41,7 +41,7 @@ import type { IrpfStore } from "./store.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { closedYearRows, closedYearRules, type ClosedYear, type ClosedYears } from "./closed-years.ts";
 import { taxJournalDetail } from "../registry/journal-privacy.ts";
-import { openFiledPeriods } from "../spain-tax/filed-periods.ts";
+import { filed130Quarters, openFiledPeriods } from "../spain-tax/filed-periods.ts";
 import { buildBooks } from "../../../core/books/build.ts";
 import { booksIrpf, type BooksIrpf } from "../../../core/books/irpf.ts";
 import { readBookSources } from "../books/sources.ts";
@@ -92,7 +92,10 @@ export function createIrpf(deps: IrpfDeps) {
   const rules = (): LowValueRule[] => [...lawRules, ...store.rules.all()]
     .sort((a, b) => effectiveFrom(a).localeCompare(effectiveFrom(b)) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
   /** The last day of the closed periods: filed 130 and 100 of the AEAT archive, years the owner closed. */
-  const closed = () => thresholdClosed({ archive: archiveDeclarations(db), closedYears: closedYearRows(db) });
+  /** K3d-3: what closes a period besides the closed years — the filed 130's quarters (their rows) and a filed 100. */
+  const filedArchive = () => [...filed130Quarters(db).map(row => ({ model: "130", year: row.year, quarter: row.quarter })),
+    ...archiveDeclarations(db).filter(row => row.model === "100")];
+  const closed = () => thresholdClosed({ archive: filedArchive(), closedYears: closedYearRows(db) });
 
   /** The first day an owner's version may start without closed periods: the start of the activity, or this year. */
   const floor = () => taxRegime(db, deps.today()).startsOn ?? `${deps.today().slice(0, 4)}-01-01`;
@@ -470,7 +473,7 @@ export function createIrpf(deps: IrpfDeps) {
    * that (they follow the closed date). What a filing holds stays.
    */
   function reopenRelease(year: number) {
-    const through = thresholdClosed({ archive: archiveDeclarations(db), closedYears: closedYearRows(db).filter(row => row.year !== year) });
+    const through = thresholdClosed({ archive: filedArchive(), closedYears: closedYearRows(db).filter(row => row.year !== year) });
     const assets = store.assets.all().filter(asset => asset.writeOff && (!through || asset.inServiceOn > through));
     const day = (date: string) => date.split("-").reverse().join(".");
     const named = assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`);
@@ -519,7 +522,8 @@ export function createIrpf(deps: IrpfDeps) {
     const settings = fixed?.inputs.settings ?? settingsFor(store.years.all(), year);
     const residence = residenceFor(fixed ? (fixed.inputs.residence ? [fixed.inputs.residence] : []) : deps.residence.all(), year);
     const foreignWork = await deps.foreignWork?.(actor, year) ?? null;
-    const declared130 = new Set(archiveDeclarations(db).flatMap(row => row.model === "130" && row.year === year && row.quarter ? [row.quarter] : []));
+    // K3d-3: «130 подана» by its rows — the same function «Периоды» read.
+    const declared130 = new Set(filed130Quarters(db).filter(row => row.year === year).map(row => row.quarter));
     const estimate = (earlierRules: boolean) => annualEstimate({ year, residence, settings, activityStart: cash.regime.startsOn, earlierRules,
       method: cash.regime.method, incomeMinor: own ? whole.incomeMinor : "0", expensesMinor: own ? whole.expensesMinor : "0",
       quarters: own ? target.quarters.map(row => ({ quarter: row.quarter, filedMinor: row.filedMinor, estimateMinor: row.estimateMinor, state: row.state,

@@ -8,7 +8,7 @@ import { civilDay } from "../../../core/time/calendar.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import { closedYearRows } from "../irpf/closed-years.ts";
-import { filedPeriodsTable } from "../spain-tax/filed-periods.ts";
+import { filed130Quarters } from "../spain-tax/filed-periods.ts";
 import { filings } from "../spain-tax/placed-sales.ts";
 import { openPeriodJournal } from "./journal.ts";
 
@@ -31,11 +31,8 @@ export function stateSources(db: ImportDatabase) {
   const withView = new Set(rows.flatMap(row => row.view ? [row.year] : []));
   const filed: PeriodSources["filings"][number][] = filings(db).map(row => ({ model: row.model, year: row.year, quarter: row.quarter, provisional: row.provisional,
     on: row.record.filedOn ?? dayOf(row.record.at), amendments: row.amendments?.length ?? 0 }));
-  if (tableExists(db, filedPeriodsTable)) {
-    for (const row of db.prepare(`SELECT json_extract(body, '$.year') AS year, json_extract(body, '$.quarter') AS quarter, at FROM ${filedPeriodsTable} WHERE id LIKE '130:%' ORDER BY id`).all()) {
-      filed.push({ model: "130", year: Number(row.year), quarter: Number(row.quarter), provisional: false, on: dayOf(String(row.at)), amendments: 0 });
-    }
-  }
+  // K3d-3: the filed 130's quarters by the same function IRPF reads.
+  for (const row of filed130Quarters(db)) filed.push({ model: "130", year: row.year, quarter: row.quarter, provisional: false, on: dayOf(row.at), amendments: 0 });
   const models = new Set(["130", "303", "349", "100"] as const);
   const archive: PeriodSources["archive"][number][] = archiveDeclarations(db).flatMap(row => models.has(row.model as "100")
     ? [{ model: row.model as "130" | "303" | "349" | "100", year: row.year, quarter: row.model === "100" ? null : row.quarter }] : []);
