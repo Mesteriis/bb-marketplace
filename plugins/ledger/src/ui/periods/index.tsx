@@ -25,7 +25,11 @@ export type PeriodActions = {
   close(year: number, quarter: number, token: string): Promise<void>;
   previewReopen(year: number, quarter: number): Promise<{ text: string; token: string }>;
   reopen(year: number, quarter: number, reason: string, token: string): Promise<void>;
+  /** K3c-7 review: «Снять остатки закрытия года» of a year reopened by a build before — its preview and the action. */
+  previewReleaseYear?(year: number): Promise<ReleasePreview>;
+  releaseYear?(year: number, token: string): Promise<void>;
 };
+export type ReleasePreview = { title: string; assets: string[]; figures: string[]; note: string; token: string };
 /** K3c-1: the next portion of a period's lines «отказал бы» after `offset` (a quarter, or the year when `quarter` is null). */
 export type DryPage = { lines: DryView[]; total: number };
 /** The next portion after the last line seen (its id): a line written meanwhile repeats nothing, skips nothing. */
@@ -43,6 +47,36 @@ function Journal({ label, rows }: { label: string; rows: readonly JournalLine[] 
     <RowList label={label} items={rows.map((row, index) => ({ id: String(index), title: `${actionNames[row.action]}: ${row.label}`,
       detail: `${row.actor === "ledger" ? "Ledger" : row.actor} · ${at(row.at)}${row.reason ? ` · ${row.reason === "migration" ? "перенос при обновлении" : `причина: ${row.reason}`}` : ""}` }))} />
   </Disclosure>;
+}
+
+/**
+ * K3c-7 review: the leftovers of a year reopened by a build before (write-offs no filing holds) are taken off only by the
+ * owner — the preview names each and the figures before and after; nothing is recalculated by itself.
+ */
+function YearRelease({ year, actions }: { year: number; actions: PeriodActions }) {
+  const [preview, setPreview] = useState<ReleasePreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const message = (error: unknown) => error instanceof Error ? error.message : "Запрос не выполнен.";
+  if (!actions.previewReleaseYear || !actions.releaseYear) return null;
+  const shut = () => { setPreview(null); requestAnimationFrame(() => opener.current?.focus()); };
+  return <div className="ledger-periods-actions">
+    <Button ref={opener} rank="secondary" disabled={busy} onClick={() => {
+      setFailure(null);
+      setBusy(true);
+      actions.previewReleaseYear!(year).then(setPreview, error => setFailure(message(error))).finally(() => setBusy(false));
+    }}>Снять остатки закрытия года</Button>
+    {failure && <Notice tone="error">{failure}</Notice>}
+    {preview && <ConfirmDialog title={preview.title} confirm="Снять остатки" busy={busy} onCancel={shut}
+      onConfirm={() => { setBusy(true); actions.releaseYear!(year, preview.token).then(() => setPreview(null), error => { shut(); setFailure(message(error)); }).finally(() => setBusy(false)); }}>
+      <div className="ledger-periods-dialog-body" role="region" aria-label={`Остатки закрытия: ${year} год`} tabIndex={0} data-dialog-scroll>
+        <p>{preview.note}</p>
+        <RowList label={`Снимается: ${year} год`} items={preview.assets.map((row, index) => ({ id: String(index), title: row }))} />
+        <RowList label={`Как изменятся числа: ${year} год`} items={preview.figures.map((row, index) => ({ id: String(index), title: row }))} />
+      </div>
+    </ConfirmDialog>}
+  </div>;
 }
 
 type Dialog = { kind: "close"; preview: ClosePreview } | { kind: "reopen"; text: string; token: string; reason: string };
@@ -180,6 +214,7 @@ export function PeriodsScreen({ view, check, open, actions, loadDry }: PeriodsSc
         <h2>{year.year} год <span className="ledger-periods-state" data-state={year.state}>{stateNames[year.state]}</span></h2>
         {year.frozen.length > 0 && <RowList label={`Заморозки ${year.year} года`} items={year.frozen.map((row, index) => ({ id: String(index), title: freezeText(row) }))} />}
         <Changes label={`Изменено после заморозки ${year.year} года`} rows={year.changed} open={open} />
+        {actions && year.changed.some(row => row.kind === "reopen") && <YearRelease year={year.year} actions={actions} />}
         <Journal label={`Журнал ${year.year} года`} rows={year.journal} />
         <WouldRefuse key={dryKey(year.dry, year.dryTotal)} name={`${year.year} год`} rows={year.dry} total={year.dryTotal} more={dryOf(year.year, null)} />
         {year.quarters.map(quarter => {
