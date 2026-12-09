@@ -1,0 +1,91 @@
+// Small slice 14: pairing over 3 000 random histories — synced and hand-kept accounts, runs of one sum, transfers, named
+// and nameless operations, postings up to a week later. Whatever the history: a row pairs at most once; a pair has the
+// same sum and currency and lies within the window (−1…+7 days); the order operations and rows arrive in changes nothing;
+// an unpaired operation with a row of its sum in its window is always a question (never «в выписке нет»).
+// A seeded generator: a failure names its seed. Synthetic data only.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { pairStatements, type StatementRow, type ZenmoneySide } from "../../src/core/zenmoney/match.ts";
+
+function generator(seed: number) {
+  let state = seed >>> 0 || 1;
+  const next = () => {
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state / 0x1_0000_0000;
+  };
+  return { next, int: (n: number) => Math.floor(next() * n), pick: <T>(items: readonly T[]) => items[Math.floor(next() * items.length)]! };
+}
+
+const day = (n: number) => new Date(Date.UTC(2026, 9, 1) + n * 86_400_000).toISOString().slice(0, 10);
+const names = ["Mercadona", "Netflix", "SPOTIFY", "Яндекс Такси", "YANDEX TAXI", "Евгений К.", "Мария П.", "Перевод ZenMoney", "", "Bizum", "TMB"];
+const statements = ["MERCADONA VALENCIA", "Transfer", "External bank transfer PAO Bank", "Internal transfer to contract 1111111111",
+  "YANDEX.TAXI", "Bizum", "TMB Metro Barcelona", "Payment in Vayldberriz MOSCOW RU"];
+
+function history(seed: number) {
+  const random = generator(seed);
+  const synced = random.next() < 0.6;
+  const sums = ["-1000", "-2500", "-30000", "500000"].slice(0, 1 + random.int(4));
+  const sides: ZenmoneySide[] = [];
+  const rows: StatementRow[] = [];
+  const count = 1 + random.int(14);
+  for (let n = 0; n < count; n++) {
+    const date = day(random.int(20));
+    const minor = random.pick(sums);
+    const currency = random.next() < 0.9 ? "EUR" : "RUB";
+    const transfer = random.next() < 0.3;
+    const key = transfer ? `t${n}:${random.next() < 0.5 ? "out" : "in"}` : `z${n}`;
+    sides.push({ key, date, minor, currency, text: transfer ? "Перевод ZenMoney" : random.pick(names), synced });
+    // Most operations have their posting 0…+7 days later; some none; some a second one.
+    if (random.next() < 0.8) rows.push({ id: `r${n}`, date: day(Number(date.slice(8)) - 1 + random.int(10) - 1), minor, currency,
+      description: random.pick(statements) });
+    if (random.next() < 0.15) rows.push({ id: `x${n}`, date: day(random.int(22)), minor, currency, description: random.pick(statements) });
+  }
+  return { sides, rows, random };
+}
+
+function shuffled<T>(items: readonly T[], random: ReturnType<typeof generator>) {
+  const copy = [...items];
+  for (let at = copy.length - 1; at > 0; at--) {
+    const other = random.int(at + 1);
+    [copy[at], copy[other]] = [copy[other]!, copy[at]!];
+  }
+  return copy;
+}
+
+const daysFrom = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+const plain = (value: ReturnType<typeof pairStatements>) => ({ pairs: [...value.pairs].sort(), doubts: [...value.doubts].sort() });
+
+test("свойство: 3 000 случайных историй — инъективно, та же сумма и валюта, в окне, порядок поступления не важен, нет ложного «в выписке нет»", () => {
+  let pairsSeen = 0;
+  let doubtsSeen = 0;
+  for (let seed = 1; seed <= 3000; seed++) {
+    const { sides, rows, random } = history(seed);
+    const result = pairStatements(sides, rows);
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const used = [...result.pairs.values()];
+    assert.equal(new Set(used).size, used.length, `seed ${seed}: строка связана дважды`);
+    for (const [key, rowId] of result.pairs) {
+      const side = sides.find(item => item.key === key)!;
+      const row = byId.get(rowId)!;
+      assert.deepEqual([row.minor, row.currency], [side.minor, side.currency], `seed ${seed}: ${key} ⇄ ${rowId} другой суммы`);
+      const days = daysFrom(side.date, row.date);
+      assert.ok(days >= -1 && days <= 7, `seed ${seed}: ${key} ⇄ ${rowId} вне окна (${days})`);
+      assert.ok(!result.doubts.has(key), `seed ${seed}: ${key} и связан, и вопрос`);
+    }
+    for (const side of sides) {
+      if (result.pairs.has(side.key)) continue;
+      const near = rows.some(row => row.minor === side.minor && row.currency === side.currency
+        && daysFrom(side.date, row.date) >= -1 && daysFrom(side.date, row.date) <= 7);
+      assert.equal(result.doubts.has(side.key), near, `seed ${seed}: ${side.key} — ${near ? "строка в окне есть, а вопроса нет" : "вопрос без строки"}`);
+    }
+    assert.deepEqual(plain(pairStatements(shuffled(sides, random), shuffled(rows, random))), plain(result), `seed ${seed}: порядок изменил итог`);
+    pairsSeen += result.pairs.size;
+    doubtsSeen += result.doubts.size;
+  }
+  // The generator really makes both: links and questions.
+  assert.ok(pairsSeen > 3000 && doubtsSeen > 1000, `связей ${pairsSeen}, вопросов ${doubtsSeen}`);
+});
