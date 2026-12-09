@@ -83,7 +83,27 @@ export function similarDescription(zenmoney: string, statement: string) {
   return !ours.kinds.size || !theirs.kinds.size || [...ours.kinds].some(kind => theirs.kinds.has(kind));
 }
 
-export type ZenmoneySide = { key: string; date: string; minor: string; currency: string; text: string };
+const scripts = (text: string) => new Set([...text.matchAll(/\p{Script=Cyrillic}|\p{Script=Latin}/gu)]
+  .map(match => /\p{Script=Cyrillic}/u.test(match[0]) ? "cyrillic" : "latin"));
+/**
+ * The two descriptions say a different payee (small slice 14): both name one, they are written in a shared alphabet and
+ * are not alike, or they name different kinds of place. Descriptions in different alphabets (ZenMoney in Russian, the
+ * bank's statement in English) or a nameless side say nothing either way.
+ */
+export function otherPayee(zenmoney: string, statement: string) {
+  if (!namesPayee(zenmoney) || !namesPayee(statement)) return false;
+  const ours = words(zenmoney);
+  const theirs = words(statement);
+  if (ours.kinds.size && theirs.kinds.size && ![...ours.kinds].some(kind => theirs.kinds.has(kind))) return true;
+  const theirScripts = scripts(statement);
+  return [...scripts(zenmoney)].some(script => theirScripts.has(script)) && !similarDescription(zenmoney, statement);
+}
+
+export type ZenmoneySide = {
+  key: string; date: string; minor: string; currency: string; text: string;
+  /** The ZenMoney account is synced with the bank (it has a syncID): small slice 14. */
+  synced?: boolean;
+};
 
 /**
  * A transfer between the owner's accounts (its sides are `<id>:out` / `<id>:in`) or an operation nothing names (no word but
@@ -153,6 +173,18 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
   const paired = new Set<string>();
   for (const { sides, rows: members } of groups.values()) {
     if (!members.size) continue;
+    // Small slice 14: on an account ZenMoney syncs with the bank, an operation and a row that are each other's only candidate
+    // in the whole window, the same day or a day apart, are a pair whatever their descriptions (a bank may write in another
+    // language). A hand-kept account (no syncID) keeps the question.
+    if (sides.length === 1 && members.size === 1) {
+      const side = sides[0]!;
+      const row = [...members.values()][0]!;
+      if (side.synced === true && daysBetween(row.date, side.date) <= 1 && !otherPayee(side.text, row.description)) {
+        pairs.set(side.key, row.id);
+        paired.add(row.id);
+        continue;
+      }
+    }
     const ordered = [...sides].sort(byDate(side => side.key));
     const lined = [...members.values()].sort(byDate(row => row.id));
     if (!ordered.some(plainSide) && ordered.length === lined.length && ordered.every((side, index) =>
