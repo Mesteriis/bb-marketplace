@@ -2,7 +2,7 @@
 // §1): the month's calculation closed (F1), the filed 130/303/349 and their rectificativas (F6–F8), the AEAT archive (F10),
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
-import { dryOfPeriod, pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
+import { dryOfPeriod, pendingMonth, periodChecks, periodStates, thresholdClosed, type PeriodSources } from "../../../core/periods/state.ts";
 import { documentFreezes, documentYears } from "./documents.ts";
 import { stateSources } from "./state-sources.ts";
 import { dryLines } from "./dry.ts";
@@ -182,9 +182,14 @@ export function createPeriods(deps: PeriodsDeps) {
       if (!key.startsWith("closed_year:") || entry.action !== "reopened") continue;
       const year = Number(entry.period);
       if (closedYears.some(item => item.year === year)) continue;
-      const quarters = [...active].filter(item => item.startsWith(`filed:130:${year}:`)).map(item => Number(item.split(":")[3])).sort();
-      const writeOffs = [...active].filter(item => item.startsWith("write_off:") && last.get(item)!.period === String(year)).length;
-      if (quarters.length || writeOffs) leftovers.push({ year, quarters, writeOffs });
+      // K3c-7 (§6.6): what a filing holds — the filed 130's rows, the write-offs within its dates — is a rule, not a leftover;
+      // a write-off whose day no filing (nor another closed year) keeps is one (left by a build before K3c-7).
+      const through = thresholdClosed({ archive, closedYears });
+      const dayOf = (key: string) => tableExists(db, "ledger_irpf_assets") ? db.prepare("SELECT json_extract(body, '$.inServiceOn') AS day FROM ledger_irpf_assets WHERE id = ?")
+        .get(key.slice("write_off:".length))?.day : undefined;
+      const writeOffs = [...active].filter(item => item.startsWith("write_off:") && last.get(item)!.period === String(year))
+        .filter(item => { const day = dayOf(item); return typeof day !== "string" || !through || day > through; }).length;
+      if (writeOffs) leftovers.push({ year, quarters: [], writeOffs });
     }
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
     return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers,

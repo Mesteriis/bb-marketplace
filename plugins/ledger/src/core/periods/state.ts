@@ -67,9 +67,9 @@ const models: Record<Model, string> = { "130": "Модель 130", "303": "Мо�
 
 /** Discrepancy 6 (K3a review, finding 1): a reopened year whose freezes stay — said on the screen and by the guard. */
 export function leftoverText(row: { year: number; quarters: readonly number[]; writeOffs: number }) {
-  const parts = [...row.quarters.length ? [`строки поданного 130 (${row.quarters.map(quarter => romanQuarter[quarter - 1]).join(", ")} квартал)`] : [],
-    ...row.writeOffs ? [`списание средств (${row.writeOffs})`] : []];
-  return `Год ${row.year} переоткрыт, а остаются ${parts.join(" и ")}: их снимет переход читателей на журнал (K3d).`;
+  // K3c-7: what a filing holds stays by rule and is never a leftover; only a write-off no filing keeps is said.
+  return `Год ${row.year} переоткрыт, а списание средств (${row.writeOffs}) осталось зафиксированным, хотя поданная 130 его дату не держит: `
+    + "закройте и снова откройте год — переоткрытие снимет его.";
 }
 
 const lines = (sources: PeriodSources, period: string): JournalLine[] =>

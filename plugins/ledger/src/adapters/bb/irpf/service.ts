@@ -394,6 +394,27 @@ export function createIrpf(deps: IrpfDeps) {
     });
   }
 
+  /**
+   * K3c-7 (spec §6.6): what reopening a year takes off besides its snapshot — the assets' write-offs only the year's close
+   * froze (their day after what the filed 130, a filed 100 and the other closed years keep), and the threshold's dates after
+   * that (they follow the closed date). What a filing holds stays.
+   */
+  function reopenRelease(year: number) {
+    const through = closedThrough({ declarations: archiveDeclarations(db),
+      closedYears: store.years.all().flatMap(row => row.closed && row.year !== year ? [row.year] : []) });
+    const assets = store.assets.all().filter(asset => asset.writeOff && (!through || asset.inServiceOn > through));
+    const day = (date: string) => date.split("-").reverse().join(".");
+    const named = assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`);
+    const datesOpen = through === null || through < `${year}-12-31`;
+    return {
+      through, assets,
+      preview: [...named.length ? [`${named.join(", ")} — ${named.length > 1 ? "их даты" : "его дату"} поданная 130 не держит`] : [],
+        ...datesOpen ? [through ? `даты правил порога после ${day(through)} открываются` : "даты правил порога открываются"] : []].join("; "),
+      reason: `Снято переоткрытием: снимок года${named.length ? `; ${named.join("; ")}` : ""}${datesOpen
+        ? `; даты правил порога после ${through ? `${day(through)} открыты (до них держат поданные 130)` : "начала деятельности открыты"}` : ""}.`,
+    };
+  }
+
   function refuseReopen(year: number) {
     if (archiveDeclarations(db).some(row => row.model === "100" && row.year === year)) {
       throw new IrpfError("invalid", `Модель 100 за ${year} подана (архив AEAT): год не открывается — исправление поданной декларации (complementaria) делается вне Ledger.`);
@@ -560,7 +581,8 @@ export function createIrpf(deps: IrpfDeps) {
       const money = (minor: string | null) => minor === null ? "нет данных" : euro(minor);
       const text = `Модель 100 за ${year}: зафиксировано ${money(before.resultMinor)}, после открытия — ${money(after.resultMinor)}`
         + `${before.resultMinor === after.resultMinor ? " (не меняется)" : ""}. Анкета семьи, вариант подачи и резидентство года будут`
-        + " браться текущие; поданные декларации в архиве AEAT не меняются.";
+        + " браться текущие; поданные декларации в архиве AEAT не меняются."
+        + (() => { const released = reopenRelease(year).preview; return released ? ` Снимается: ${released}.` : ""; })();
       const token = sha256(JSON.stringify({ year, at: fixed?.at ?? null, before: before.resultMinor, after: after.resultMinor }));
       return { year, beforeMinor: before.resultMinor, afterMinor: after.resultMinor, text, token };
     },
@@ -568,14 +590,20 @@ export function createIrpf(deps: IrpfDeps) {
     async reopenYear(actor: Actor, year: number, confirmation: string) {
       const preview = await this.previewReopen(actor, year);
       if (preview.token !== confirmation) throw new IrpfError("conflict", "Предпросмотр открытия года устарел: посмотрите его снова.");
+      const release = reopenRelease(year);
       return journalled(actor.id, () => {
         refuseReopen(year);
         const { stored: _, ...own } = settingsFor(store.years.all(), year);
         store.years.save({ ...own, closed: false });
         deps.closedYears?.remove(year);
-        store.record(actor.id, "irpf.reopenYear", { year });
+        // K3c-7: the write-offs only the year's close froze are taken off — counted by the rules in force again.
+        for (const asset of release.assets) {
+          const { writeOff: _frozen, ...open } = asset;
+          store.assets.save(open);
+        }
+        store.record(actor.id, "irpf.reopenYear", { year, ...release.assets.length ? { releasedWriteOffs: release.assets.map(asset => asset.id) } : {} });
         return { year, reopened: true };
-      });
+      }, release.reason);
     },
     rules(): RulesView {
       const through = closed();
