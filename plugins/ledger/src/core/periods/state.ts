@@ -101,7 +101,9 @@ export function periodStates(sources: PeriodSources): PeriodsView {
   const today = sources.today;
   const thisYear = Number(today.slice(0, 4));
   const years = [thisYear, ...sources.months.map(row => Number(row.month.slice(0, 4))), ...sources.closedYears.map(row => row.year),
-    ...sources.filings.map(row => row.year), ...sources.archive.map(row => row.year), ...sources.documentYears ?? []];
+    ...sources.filings.map(row => row.year), ...sources.archive.map(row => row.year), ...sources.documentYears ?? [],
+    // K3c-3.1: a year with only a quarter's close, or with any entry of the period journal, is shown (and can be reopened).
+    ...(sources.quarterCloses ?? []).map(row => row.year), ...(sources.journal ?? []).map(row => Number(row.period.slice(0, 4))).filter(Number.isFinite)];
   const first = Math.min(...years);
   const result: PeriodsView["years"] = [];
   const documents = sources.documents ?? [];
