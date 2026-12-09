@@ -2,10 +2,9 @@
 // the bank and its address, review 1 of the card): the choices masked for the screen; the full requisites only for the
 // card's export, in the order of the card's links; the links checked at the write and at the export (review 2). Nothing is written.
 import type { CardBank } from "../../../core/registry/card.ts";
-import { openAccountStore } from "../accounts/store.ts";
+import { openAccountStore, savingsAccount } from "../accounts/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { RegistryError } from "../../../core/registry/model.ts";
-import { kindOf } from "../../../core/accounts/model.ts";
 
 export type CardAccountOption = { id: string; label: string; currency: string };
 
@@ -20,7 +19,7 @@ export function cardAccounts(db: ImportDatabase) {
     if (!stored || !account) return "gone";
     const fix = "Уберите его из карточки или привяжите открытый счёт.";
     // Small slice 14: a savings account is kept without requisites; said as such, not as «без IBAN».
-    if (kindOf(account, stored.origin) === "savings") return { write: "— накопительный: он ведётся без реквизитов, в карточку его не привязать. Привяжите текущий счёт SEPA.",
+    if (savingsAccount(db, id)) return { write: "— накопительный: он ведётся без реквизитов, в карточку его не привязать. Привяжите текущий счёт SEPA.",
       export: `— накопительный: он ведётся без реквизитов, в выгрузку не попадёт. ${fix}` };
     if (account.purpose !== "business") return { write: "— не счёт для бизнеса: к карточке предпринимателя привязываются только его счета для бизнеса.",
       export: `— не счёт для бизнеса: в выгрузку его реквизиты не попадут. ${fix}` };

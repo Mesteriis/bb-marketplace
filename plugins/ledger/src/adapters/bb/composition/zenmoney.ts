@@ -28,6 +28,8 @@ export function zenmoneyRedirectUri(pluginId: string, base = process.env.BB_SERV
 /** `bb` is scoped to the owner's archive right; the return route and the schedule need no session. */
 export function registerZenmoneyScreen(bb: BbPluginApi, deps: {
   db: ImportDatabase; opened: ReturnType<typeof openZenmoney>; accounts(): AccountView[]; stored(): void; resolveActor: () => Actor; session: () => string | undefined; sessionAlive(token: string): boolean;
+  /** The sync's confirmation of transfers ZenMoney knows (small slice 16). */
+  confirmTransfers?(): number;
 }) {
   const { store, ledger } = deps.opened;
   const personal = openPersonalStore(deps.db);
@@ -36,7 +38,7 @@ export function registerZenmoneyScreen(bb: BbPluginApi, deps: {
   const connection = createZenmoneyConnection({ store, vault: vaultZenmoney(bb.sdk.plugins), transport,
     redirectUri: zenmoneyRedirectUri(bb.pluginId), sessionAlive: deps.sessionAlive, warn });
   const service = createZenmoneyService({ db: deps.db, store, ledger, connection, transport, accounts: deps.accounts,
-    categories: () => categoryList(personal.categories()), stored: deps.stored, warn });
+    categories: () => categoryList(personal.categories()), stored: deps.stored, confirmTransfers: deps.confirmTransfers, warn });
   registerZenmoney(bb, { service, connection, store, resolveActor: deps.resolveActor, session: deps.session });
   return service;
 }
