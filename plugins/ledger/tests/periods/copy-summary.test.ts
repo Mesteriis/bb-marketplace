@@ -10,14 +10,14 @@ test("periods.view summary: years, quarters and months by state, changes counted
   const summary = summarizePeriods({
     today: "2026-12-08",
     years: [
-      { year: 2026, state: "open", ...none, dry: [], quarters: [
-        { quarter: 3, state: "filed", frozen: [], journal: [], changed: [change("A"), change("B")], dry: [], months: [
+      { year: 2026, state: "open", ...none, dry: [], dryTotal: 0, quarters: [
+        { quarter: 3, state: "filed", frozen: [], journal: [], changed: [change("A"), change("B")], dry: [], dryTotal: 0, months: [
           { month: "2026-07", state: "closed", ...none, contracts: null },
           { month: "2026-08", state: "filed", frozen: [], journal: [], contracts: null, changed: [change("C")] },
         ] },
-        { quarter: 4, state: "open", ...none, dry: [], months: [{ month: "2026-10", state: "open", ...none, contracts: null }] },
+        { quarter: 4, state: "open", ...none, dry: [], dryTotal: 0, months: [{ month: "2026-10", state: "open", ...none, contracts: null }] },
       ] },
-      { year: 2025, state: "closed_year", frozen: [], journal: [], changed: [change("D")], quarters: [], dry: [] },
+      { year: 2025, state: "closed_year", frozen: [], journal: [], changed: [change("D")], quarters: [], dry: [], dryTotal: 0 },
     ],
     dryCount: 0,
   }, 3);

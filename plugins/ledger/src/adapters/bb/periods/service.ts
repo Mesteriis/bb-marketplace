@@ -2,7 +2,7 @@
 // §1): the month's calculation closed (F1), the filed 130/303/349 and their rectificativas (F6–F8), the AEAT archive (F10),
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
-import { pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
+import { dryOfPeriod, pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
 import { documentFreezes, documentYears } from "./documents.ts";
 import { stateSources } from "./state-sources.ts";
 import { dryLines } from "./dry.ts";
@@ -62,6 +62,8 @@ const tableExists = (db: ImportDatabase, name: string) => Boolean(db.prepare("SE
 const dayOf = (iso: string) => iso.slice(0, 10);
 
 export function createPeriods(deps: PeriodsDeps) {
+  const dryViews = () => dryLines(deps.db).map(({ at, day, action, text, path, preliminary, period }) =>
+    ({ at, day, action, text, path, period, ...preliminary ? { preliminary } : {} }));
   const { db } = deps;
   async function sources(): Promise<PeriodSources> {
     const today = deps.today();
@@ -154,7 +156,7 @@ export function createPeriods(deps: PeriodsDeps) {
       // K3 tails: the freezes of documents and dates; the years with documents start the ribbon too.
       documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"),
       // K3c-1: the lines «отказал бы» of the dry mode, shown at their period; nothing is refused.
-      dry: dryLines(db).map(({ at, day, action, text, path, preliminary, period }) => ({ at, day, action, text, path, period, ...preliminary ? { preliminary } : {} })), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
+      dry: dryViews(), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
   }
 
   /** «договор «DEAL-1» (Клиент)» as the registry names it; an id the registry does not hold stays as it is. */
@@ -216,6 +218,11 @@ export function createPeriods(deps: PeriodsDeps) {
     return { text: `${name} снова откроется: закрытие без подачи снимается, запись остаётся в журнале периода.`, token: reopenToken(year, quarter, entry.id) };
   }
   return {
+    /** K3c-1: a period's lines «отказал бы» in portions, newest first (the view carries only the latest). */
+    dry(year: number, quarter: number | null, offset: number, limit: number) {
+      const own = dryOfPeriod(dryViews(), year, quarter);
+      return { lines: own.slice(offset, offset + limit), total: own.length };
+    },
     async view() {
       await deps.moved?.();
       return periodStates(await sources());

@@ -1,7 +1,7 @@
 // K3a: the one state of the periods, gathered by a pure function from the freezes the adapter reads (spec §3, §5). A level's
 // state is the highest of its own freezes and of the level above: open < closed (by the owner) < filed < closed_year.
 import { dayText, romanQuarter } from "../spain-tax/text.ts";
-import type { Change, DryView, Freeze, PeriodsCheck, PeriodsView, PeriodState } from "./contract.ts";
+import { dryTail, type Change, type DryView, type Freeze, type PeriodsCheck, type PeriodsView, type PeriodState } from "./contract.ts";
 import type { journalLine } from "./contract.ts";
 import type { z } from "zod";
 
@@ -49,6 +49,14 @@ const quarterEnd = (year: number, quarter: number) => `${year}-${String(quarter 
 export function thresholdClosed(sources: Pick<PeriodSources, "archive" | "closedYears">) {
   return [...sources.archive.flatMap(row => row.model === "130" && row.quarter ? [quarterEnd(row.year, row.quarter)] : row.model === "100" ? [`${row.year}-12-31`] : []),
     ...sources.closedYears.map(row => `${row.year}-12-31`)].sort().at(-1) ?? null;
+}
+
+/** The lines «отказал бы» of a quarter (by the line's day) or of a year (`quarter: null`, a line whose period is the year),
+ * newest first; the lines come in the order written. */
+export function dryOfPeriod(lines: readonly (DryView & { period: string })[], year: number, quarter: number | null): DryView[] {
+  return lines.filter(row => quarter === null ? row.period === `${year} год`
+    : !row.period.endsWith(" год") && Number(row.day.slice(0, 4)) === year && quarterOf(row.day.slice(0, 7)) === quarter)
+    .map(({ period: _period, ...row }) => row).reverse();
 }
 
 const order: readonly PeriodState[] = ["open", "closed", "filed", "closed_year"];
@@ -101,8 +109,10 @@ export function periodStates(sources: PeriodSources): PeriodsView {
     .filter(row => row.year === year && (kind === "year" ? row.quarter === null : kind === "quarter" ? row.quarter === quarter && row.month === null : row.month === month))
     .map(({ kind: what, label, on }) => ({ kind: what, label, on }));
   const threshold = thresholdClosed(sources);
-  const dryOf = (keep: (row: DryView & { period: string }) => boolean): DryView[] =>
-    (sources.dry ?? []).filter(keep).map(({ period: _period, ...row }) => row);
+  const dryOf = (year: number, quarter: number | null) => {
+    const own = dryOfPeriod(sources.dry ?? [], year, quarter);
+    return { dry: own.slice(0, dryTail), dryTotal: own.length };
+  };
   for (let year = thisYear; year >= first; year--) {
     const closed = sources.closedYears.find(row => row.year === year);
     const yearFrozen: Freeze[] = [
@@ -147,14 +157,13 @@ export function periodStates(sources: PeriodSources): PeriodsView {
           journal: lines(sources, month), contracts: worked.size ? { closed: closedContracts.size, total: worked.size } : null });
       }
       if (!months.length) continue;
-      quarters.push({ quarter, state: quarterState, frozen: quarterFrozen, dry: dryOf(row => !row.period.endsWith(" год") && Number(row.day.slice(0, 4)) === year
-          && quarterOf(row.day.slice(0, 7)) === quarter),
+      quarters.push({ quarter, state: quarterState, frozen: quarterFrozen, ...dryOf(year, quarter),
         changed: sources.changed.filter(row => row.year === year && row.quarter === quarter && row.month === null).map(strip),
         journal: lines(sources, `${year}-Q${quarter}`), months });
     }
     result.push({ year, state: yearState, frozen: yearFrozen, changed: [...sources.changed.filter(row => row.year === year && row.quarter === null && row.month === null).map(strip),
       ...leftover ? [{ kind: "reopen" as const, text: leftoverText(leftover), document: null }] : []],
-      journal: lines(sources, String(year)), quarters: quarters.reverse(), dry: dryOf(row => row.period === `${year} год`) });
+      journal: lines(sources, String(year)), quarters: quarters.reverse(), ...dryOf(year, null) });
   }
   return { today, years: result, dryCount: sources.dry?.length ?? 0 };
 }
