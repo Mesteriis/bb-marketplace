@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { afterRestore, capture, decode, restore } from "../../src/adapters/bb/backup/snapshot.ts";
+import { restoreWithReceipt } from "../../src/adapters/bb/backup-host/target.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { defaultSettings } from "../../src/core/irpf/settings.ts";
 import plugin from "../../server.ts";
@@ -99,7 +100,9 @@ test("K3d-R: копия текущей раскладки уже несёт ст
   const { db } = await restored(t, copy);
   assert.deepEqual(["ledger_irpf_closed_years", "ledger_filed_periods", "ledger_period_journal"].map(table => count(db, table)), carried);
   const before = tables(db);
-  await assert.rejects(async () => restore(db, copy), { message: "Для восстановления нужен пустой профиль Ledger." });
+  // The refusal is the promise's rejection, never a throw: a caller's `.catch` sees it.
+  const refused = await restore(db, copy).then(() => "restored", (error: Error) => error.message);
+  assert.equal(refused, "Для восстановления нужен пустой профиль Ledger.");
   assert.deepEqual(tables(db), before);
 });
 
@@ -110,10 +113,31 @@ test("K3d-R: шаг старта упал — восстановление от�
   // The filed quarters cannot be written: the step `freezeFiled("migration")` fails after the copy is in (a fault set once the
   // copy's layout is checked; the plugin's own steps run after it).
   afterRestore(db, () => db.exec("CREATE TRIGGER k3dr_fault BEFORE INSERT ON ledger_filed_periods BEGIN SELECT RAISE(ABORT, 'k3dr fault'); END"));
-  await assert.rejects(restore(db, fixture("snapshot-3e82031c-k3dr.json")), { message: "k3dr fault" });
+  // The owner reads which step is left and that the next start finishes it; the raw text goes to the log.
+  await assert.rejects(restore(db, fixture("snapshot-3e82031c-k3dr.json")),
+    { message: "Копия восстановлена, но шаг «строки поданных 130» не выполнен — его доделает следующий запуск Ledger." });
   // The copy is in; the closed year's inputs (the step before) are written, the filed periods and the closing snapshots are not.
   assert.deepEqual([count(db, "ledger_tax_archive"), count(db, "ledger_irpf_closed_years"), count(db, "ledger_filed_periods")], [6, 1, 0]);
   db.exec("DROP TRIGGER k3dr_fault");
   const again = await restart(host, t);
   assert.deepEqual([count(again.db, "ledger_irpf_closed_years"), count(again.db, "ledger_filed_periods")], [1, 2]);
+});
+
+test("K3d-R, путь владельца: восстановление с экрана копий в отдельный профиль — после его старта ответы те же, что после восстановления в работающий профиль", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-26T10:00:00Z") });
+  const copy = fixture("snapshot-3e82031c-k3dr.json");
+  // The screen's way (`backup.restore` → `restoreWithReceipt`): the copy is written through the host's wrapper — the running
+  // plugin's steps are not asked; the separate profile gets them from its own start.
+  const separate = await setup(t);
+  const profile = separate.bb.storage.database() as unknown as Db & ImportDatabase;
+  const target = { id: "11111111-1111-4111-8111-111111111111", label: "Отдельный профиль Ledger", db: profile, occupied: false };
+  // As the route does (`backup-host/index.ts`, `backup.restore`): the receipt once, the restore's own transactions all run
+  // (the journal's move is in); the start's steps are the separate profile's start.
+  await restoreWithReceipt(target, "snapshot-k3dr", copy);
+  assert.deepEqual([count(profile, "ledger_tax_archive"), count(profile, "ledger_irpf_closed_years"), count(profile, "ledger_filed_periods"),
+    count(profile, "ledger_period_journal")], [6, 0, 0, 2]);
+  const started = await restart(separate, t);
+  // The running profile's way (K3d-R): the steps before the restore answers.
+  const running = await restored(t, copy);
+  assert.deepEqual(await reads(started.call), await reads(running.call));
 });

@@ -3,9 +3,11 @@ import { createHash } from "node:crypto";
 import type { TestContext } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin from "../../server.ts";
+import "../support/no-network.ts";
 import { isolatePluginEnv, type PluginEnvName } from "../support/plugin-env.ts";
 
 const credential = "A".repeat(43);
+
 
 export async function setup(t: TestContext, dataDir?: string, configPath?: string, beforeStart?: (bb: ReturnType<typeof createFakePluginHost>["bb"]) => void,
   /** More of the plugin's environment for this stand (LEDGER_GITHUB_BACKUP…); everything else of it is cleared. */

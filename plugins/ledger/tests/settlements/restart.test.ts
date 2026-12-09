@@ -123,7 +123,7 @@ test("копия с повреждённым регистром: битое дв
   const token = await empty.unlock();
   const target = { call: (method: string, input: object = {}) => empty.rpc(method, { token, ...input }) as Promise<any> };
   const db = empty.bb.storage.database() as unknown as ImportDatabase;
-  assert.throws(() => restore(db, broken), /целостность/u);
+  await assert.rejects(restore(db, broken), /целостность/u);
   await restore(db, wrong);
   const check = await target.call("settlements.check");
   assert.deepEqual([check.ok, check.changed], [false, [`["invoice","${invoice.id}"]`]]);

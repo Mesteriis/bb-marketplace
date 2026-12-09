@@ -7,7 +7,7 @@ import { ledgerTimeZone } from "../../../core/settlements/ledger-day.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
-import { closedYearsTable } from "../irpf/closed-years.ts";
+import { closedYearRows } from "../irpf/closed-years.ts";
 import { filedPeriodsTable } from "../spain-tax/filed-periods.ts";
 import { filings } from "../spain-tax/placed-sales.ts";
 import { openPeriodJournal } from "./journal.ts";
@@ -25,15 +25,10 @@ export function useLedgerZone(zone: string) {
 }
 
 export function stateSources(db: ImportDatabase) {
-  const closedYears: PeriodSources["closedYears"][number][] = [];
-  const withView = new Set<number>();
-  if (tableExists(db, closedYearsTable)) {
-    for (const row of db.prepare(`SELECT year, at, json_extract(body, '$.reason') AS reason, json_type(body, '$.view') AS view FROM ${closedYearsTable} ORDER BY year`).all()) {
-      const reason = String(row.reason);
-      closedYears.push({ year: Number(row.year), reason: reason === "filed_100" || reason === "migration" ? reason : "closed", on: dayOf(String(row.at)) });
-      if (row.view === "object") withView.add(Number(row.year));
-    }
-  }
+  // K3d-2: the closed years by the same function IRPF reads.
+  const rows = closedYearRows(db);
+  const closedYears: PeriodSources["closedYears"][number][] = rows.map(({ year, reason, on }) => ({ year, reason, on }));
+  const withView = new Set(rows.flatMap(row => row.view ? [row.year] : []));
   const filed: PeriodSources["filings"][number][] = filings(db).map(row => ({ model: row.model, year: row.year, quarter: row.quarter, provisional: row.provisional,
     on: row.record.filedOn ?? dayOf(row.record.at), amendments: row.amendments?.length ?? 0 }));
   if (tableExists(db, filedPeriodsTable)) {

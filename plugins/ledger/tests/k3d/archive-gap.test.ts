@@ -30,3 +30,19 @@ test("зазор: список 303 не записан после транзак
   const sources = stateSources(db);
   assert.deepEqual([levelStates(sources, 2026, 3).quarter, sources.filings.filter(row => row.model === "303").length], ["open", 0]);
 });
+
+test("зазор 130 (стоп K3d-3): строки поданной 130 не записаны после транзакции архива — IRPF считает квартал поданным по архиву, «Периоды» — открытым", async t => {
+  const s = await settlementStand(t, [], "2026-07-10T10:00:00Z");
+  const db = s.bb.storage.database() as unknown as ImportDatabase & { exec(sql: string): void };
+  db.exec(`CREATE TABLE IF NOT EXISTS ledger_filed_periods (id TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body))) STRICT;
+    CREATE TRIGGER k3d_gap130 BEFORE INSERT ON ledger_filed_periods BEGIN SELECT RAISE(ABORT, 'synthetic fault'); END`);
+  await s.call("taxArchive.add", { kind: "period", id: "p2T", taxpayerId: "biz", year: 2026, code: "2T" });
+  await s.call("taxArchive.add", { kind: "document", id: "f2T", periodId: "p2T", name: "130-2T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
+  await assert.rejects(s.call("taxArchive.add", { kind: "declaration", id: "d2T", periodId: "p2T", model: "130", formVersion: "2026", documentId: "f2T",
+    filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null }), { message: "synthetic fault" });
+  db.exec("DROP TRIGGER k3d_gap130");
+  // IRPF reads the archive: the closed date moves to the quarter's end; «Периоды» read the filed rows: none.
+  assert.equal((await s.call("irpf.rules")).closedThrough, "2026-06-30");
+  const sources = stateSources(db);
+  assert.deepEqual([levelStates(sources, 2026, 2).quarter, sources.filings.filter(row => row.model === "130").length], ["open", 0]);
+});

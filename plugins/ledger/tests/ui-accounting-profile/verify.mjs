@@ -1,3 +1,4 @@
+import "../support/no-network.ts";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
