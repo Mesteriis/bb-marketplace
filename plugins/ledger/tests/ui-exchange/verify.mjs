@@ -77,13 +77,22 @@ test("обмен: оформить сделку с ожидаемым, поме�
   await nav.getByRole("button", { name: "Бюджет", exact: true }).click();
   await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
   const panel = body.getByRole("region", { name: "Обмен валюты" });
-  await panel.getByText("Оформить обмен", { exact: true }).first().click();
-  await panel.getByRole("checkbox", { name: /830,00\s€ · Transfer from SYNTHETIC FRIEND/u }).check();
+  // By keyboard (review of small slice 18, «клавиатура и фокус»): the disclosure, the credit, the account, the sum, the button.
+  await panel.getByText("Оформить обмен", { exact: true }).first().focus();
+  await page.keyboard.press("Enter");
+  await panel.getByText("Пришло за день до и неделю после списания", { exact: true }).waitFor();
+  const credit = panel.getByRole("checkbox", { name: /830,00\s€ · Transfer from SYNTHETIC FRIEND/u });
+  await credit.focus();
+  await page.keyboard.press("Space");
+  assert.equal(await credit.isChecked(), true);
   await panel.getByLabel("Ожидается на счёт", { exact: true }).selectOption({ label: "Banco B Sintético •• 6789" });
-  await panel.getByLabel("Сумма ожидаемого", { exact: true }).fill("830,00");
+  await panel.getByLabel("Сумма ожидаемого", { exact: true }).focus();
+  await page.keyboard.type("830,00");
   await panel.getByText("Курс сделки 90,36 (справочно)", { exact: true }).waitFor();
   await look("оформление", panel);
-  await panel.getByRole("button", { name: "Оформить обмен", exact: true }).click();
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Оформить обмен");
+  await page.keyboard.press("Enter");
   const deals = panel.getByRole("list", { name: "Сделки обмена" });
   await deals.locator("li").first().waitFor();
   assert.equal(flat(await deals.locator(".ledger-budget-row-title").first().innerText()),

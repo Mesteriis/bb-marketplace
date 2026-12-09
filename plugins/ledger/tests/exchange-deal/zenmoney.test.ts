@@ -56,6 +56,10 @@ test("п. 8, сторона поступления: ожидаемое закр�
   await env.call("personal.createExchangeDeal", { debits: [{ account: env.accounts.tbank, id: "r1" }], credits: [{ account: env.accounts.revolut, id: "e1" }],
     expected: [{ account: env.accounts.bbva, minor: "83000" }] });
   await load(env.accounts.bbva, ["s1,2026-12-13,830.00,EUR,Internal transfer to contract 0000000"]);
+  // No «обмен» on the row before the deal: the owner's question, and «Это оно» closes it (review 1, item 1).
+  const waiting = (await deals()).deals[0];
+  assert.deepEqual(waiting.questions.map((row: any) => [row.reason, row.candidates.map((c: any) => c.id)]), [["one", ["s1"]]]);
+  await env.call("personal.closeExpected", { deal: waiting.id, expected: waiting.questions[0].expected, operation: { account: env.accounts.bbva, id: "s1" } });
   assert.equal((await deals()).deals[0].state, "closed");
   const closed = JSON.stringify(await deals());
   // ZenMoney's account of BBVA mapped later: its copy of the operation links to the statement row.

@@ -59,8 +59,12 @@ const keyOf = (account: string, id: string) => `${account}\u0000${id}`;
 const sameKey = (a: Key, b: Key) => a.account === b.account && a.id === b.id;
 
 export function openExchangeDeals(db: ImportDatabase, deps: {
-  personal: { all(): Promise<PersonalOperation[]> };
+  /** `all` — the labelled operations as «Личные финансы» count them; `labelled` — the same now, without the payroll's
+   * salary (the write step of closing cannot wait for the payslips: salary goes to an employment account). */
+  personal: { all(): Promise<PersonalOperation[]>; labelled(): PersonalOperation[] };
   accounts: { views(): AccountView[] };
+  /** Both sides of every transfer between the owner's accounts suggested now (keys «account\u0000id»). */
+  transferSides?(): ReadonlySet<string>;
   journal(actor: string, action: string, detail: unknown): void;
 }) {
   db.exec(exchangeDealTablesDdl);
@@ -85,6 +89,24 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
     return db.prepare("SELECT account, id, date, minor, currency FROM ledger_bank_operations").all().map(row => ({
       account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor), currency: String(row.currency) }));
   }
+  /** Accounts of an employment settlement: their credits are the payroll's (salary), never an exchange's. */
+  function salaryAccounts() {
+    return new Set(tableExists("ledger_registry_records") ? db.prepare(`SELECT json_extract(body, '$.accountId') AS account FROM ledger_registry_records
+      WHERE kind='settlement' AND json_extract(body, '$.contour')='employment'`).all().map(row => String(row.account)) : []);
+  }
+  /**
+   * The credits that may close an expected one (review of small slice 18, item 1): not a side of a confirmed or suggested
+   * transfer, not a client's payment, salary or a Ledger expense, not the owner's other sphere; `exchange` — «обмен» by the
+   * owner's label or rule before the deal (only such closes by itself).
+   */
+  function candidatesFrom(rows: readonly PersonalOperation[]): CandidateOperation[] {
+    const transfers = deps.transferSides?.() ?? new Set<string>();
+    const salary = salaryAccounts();
+    return rows.filter(row => row.sphere !== "transfer" && row.sphere !== "business" && row.sphere !== "employment" && !row.invoice && !row.expense
+      && !transfers.has(keyOf(row.account, row.id)) && !salary.has(row.account) && !(row.source === "owner" && row.sphere !== "exchange"))
+      .map(row => ({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency,
+        exchange: row.sphere === "exchange" && (row.source === "owner" || row.source === "rule") }));
+  }
   /** The last day of the account's statement rows (not brought by ZenMoney): how far the statement covers. */
   function lastStatementDay(account: string) {
     const value = db.prepare("SELECT max(date) AS last FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'zm:%'").get(account)?.last;
@@ -108,7 +130,7 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
   /** Closes every expected credit the rule closes by itself (one free operation of its sum in the window). */
   function settleAll(actor: string) {
     let closed = 0;
-    const all = operations();
+    const all = candidatesFrom(deps.personal.labelled());
     for (const deal of stored()) {
       let body = deal.body;
       for (const credit of deal.body.credits) {
@@ -123,6 +145,23 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
   }
 
   const views = () => new Map(deps.accounts.views().map(view => [view.id, view]));
+
+  /**
+   * The expected credits not yet closed, each with `awaiting` (review of small slice 18, item 2): a candidate already
+   * «обмен» counts in «пришло», so the expected one waits for the owner's answer apart, out of «ожидается».
+   */
+  function openExpected(rows: readonly PersonalOperation[], known: Map<string, AccountView>) {
+    const byKey = new Map(rows.map(row => [keyOf(row.account, row.id), row]));
+    const all = candidatesFrom(rows);
+    const held = taken();
+    return stored().flatMap(deal => deal.body.credits.flatMap(credit => {
+      if (credit.kind !== "expected") return [];
+      const decision = expectedClosing({ ...credit, on: deal.body.on }, all, held, lastStatementDay(credit.account));
+      const options = decision.kind === "close" ? [decision.operation] : decision.kind === "question" ? decision.candidates : [];
+      return [{ ...credit, deal: deal.id, on: deal.body.on, region: regionOf(known.get(credit.account)?.country ?? "ES"),
+        title: titleOf(known, credit.account), awaiting: options.some(row => byKey.get(keyOf(row.account, row.id))?.sphere === "exchange") }];
+    }));
+  }
   const titleOf = (known: Map<string, AccountView>, account: string) => { const view = known.get(account); return view ? accountTitle(view) : account; };
 
   function viewOf(deal: { id: string; body: DealBody; pair?: boolean }, rows: Map<string, PersonalOperation>, known: Map<string, AccountView>,
@@ -143,12 +182,18 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
         credits.push({ kind: "operation", ...operation, closed: Boolean(credit.closed) });
         continue;
       }
-      credits.push({ kind: "expected", id: credit.id, account: credit.account, accountTitle: titleOf(known, credit.account), minor: credit.minor,
-        currency: credit.currency });
       const decision = expectedClosing({ ...credit, on: deal.body.on }, all, held, lastStatementDay(credit.account));
-      const candidate = (row: CandidateOperation) => ({ ...row, description: descriptions.get(keyOf(row.account, row.id)) ?? "" });
+      // Review of small slice 18, item 2: a candidate already «обмен» counts in «пришло»; until the owner answers, the
+      // expected credit stands apart («ждёт вашего ответа»), out of «ожидается», the forecast and the balance's mark.
+      const options = decision.kind === "close" ? [decision.operation] : decision.kind === "question" ? decision.candidates : [];
+      const awaiting = options.some(row => rows.get(keyOf(row.account, row.id))?.sphere === "exchange");
+      credits.push({ kind: "expected", id: credit.id, account: credit.account, accountTitle: titleOf(known, credit.account), minor: credit.minor,
+        currency: credit.currency, awaiting });
+      const candidate = (row: CandidateOperation) => ({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency,
+        description: descriptions.get(keyOf(row.account, row.id)) ?? "" });
       if (decision.kind === "close") questions.push({ expected: credit.id, reason: "one", candidates: [candidate(decision.operation)] });
-      else if (decision.kind === "question") questions.push({ expected: credit.id, reason: decision.reason, candidates: decision.candidates.map(candidate) });
+      else if (decision.kind === "question") questions.push({ expected: credit.id, reason: decision.reason,
+        candidates: [...decision.candidates].sort((x, y) => x.date.localeCompare(y.date) || x.account.localeCompare(y.account) || x.id.localeCompare(y.id)).map(candidate) });
     }
     const minors = credits.map(row => row.minor);
     return { id: deal.id, on: deal.body.on, rate: dealRate(debits.map(row => row!.minor), minors), pair: Boolean(deal.pair),
@@ -160,7 +205,7 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
     const rows = new Map(labelled.map(row => [keyOf(row.account, row.id), row]));
     const descriptions = new Map(db.prepare("SELECT account, id, description FROM ledger_bank_operations").all()
       .map(row => [keyOf(String(row.account), String(row.id)), String(row.description)]));
-    return { labelled, rows, known: views(), all: operations(), held: taken(), descriptions };
+    return { labelled, rows, known: views(), all: candidatesFrom(labelled), held: taken(), descriptions };
   }
   function find(id: string) {
     const deal = stored().find(row => row.id === id);
@@ -177,6 +222,8 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
     const view = known.get(account);
     if (!view) throw new ExchangeDealError("not_found", "Счёт ожидаемого поступления не найден.");
     if (view.closedOn) throw new ExchangeDealError("invalid", "Счёт ожидаемого поступления закрыт.");
+    // Review of small slice 18, item 4: a wallet's money is written at once by its own operation, never expected.
+    if (view.kind === "cash") throw new ExchangeDealError("invalid", "Ожидаемое поступление обмена — не на кошелёк наличных: наличные записываются сразу операцией кошелька.");
     if (view.purpose !== "personal") throw new ExchangeDealError("invalid", "Ожидаемое поступление обмена — только на личный счёт: обмен — личные деньги, счёт деятельности autónomo в сделку не входит.");
     const chosen = currency ?? (view.currencies.filter(code => code !== debitCurrency).length === 1 ? view.currencies.find(code => code !== debitCurrency)! : null);
     if (!chosen) throw new ExchangeDealError("invalid", "У счёта несколько валют: сначала добавьте пришедшее поступление, валюта сделки возьмётся из него.");
@@ -201,8 +248,8 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
           return [view];
         })
         .filter(view => !month || view.on.startsWith(month) || [...view.debits, ...view.credits].some(row => "date" in row && row.date.startsWith(month)));
-      const open = stored().flatMap(deal => deal.body.credits.flatMap(credit => credit.kind === "expected"
-        ? [{ ...credit, on: deal.body.on, region: regionOf(facts.known.get(credit.account)?.country ?? "ES") }] : []));
+      const pending = openExpected(facts.labelled, facts.known);
+      const open = pending.filter(row => !row.awaiting);
       const byAccount = new Map<string, { account: string; minor: string; currency: string }>();
       for (const row of open) {
         const id = keyOf(row.account, row.currency);
@@ -213,8 +260,9 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
       if (month) {
         const done = exchangeMonth(month, facts.labelled);
         const waiting = expectedMonth(month, open);
+        const answer = expectedMonth(month, pending.filter(row => row.awaiting));
         const region = (name: "ES" | "RU") => ({ currency: done[name].currency, outMinor: done[name].outMinor, inMinor: done[name].inMinor,
-          expectedMinor: waiting[name] });
+          expectedMinor: waiting[name], awaitingMinor: answer[name] });
         totals = { ES: region("ES"), RU: region("RU") };
       }
       const accounts = [...facts.known.values()].filter(view => view.purpose === "personal" && !view.closedOn && !view.archived && view.kind !== "cash")
@@ -330,10 +378,9 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
     },
     /** Expected credits not yet closed, for the forecast: the deal's month, the account's region and title. */
     expected() {
-      const known = views();
-      return stored().flatMap(deal => deal.body.credits.flatMap(credit => credit.kind === "expected" ? [{ month: deal.body.on.slice(0, 7),
-        minor: credit.minor, currency: credit.currency, account: titleOf(known, credit.account),
-        region: regionOf(known.get(credit.account)?.country ?? "ES") }] : []));
+      // Waiting for the owner's answer: out of the forecast (its candidate «обмен» is in the balance already).
+      return openExpected(deps.personal.labelled(), views()).filter(row => !row.awaiting).map(row => ({ month: row.on.slice(0, 7), on: row.on,
+        minor: row.minor, currency: row.currency, account: row.title, region: row.region }));
     },
     /** The operations of deals (not pairs): they take the sphere «Обмен валюты» (personal/service.ts). */
     members() {

@@ -27,6 +27,9 @@ async function stand(t: TestContext) {
   const ru = (await call("accounts.create", ruAccount)).id as string;
   const a = (await call("accounts.create", accountA)).id as string;
   const b = (await call("accounts.create", accountB)).id as string;
+  // The owner's rule: B's statement rows «Internal transfer…» are an exchange (review 1: only such a row closes by itself).
+  await call("personal.createRule", { id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", match: { kind: "contains", text: "Internal transfer" }, account: b,
+    sign: "credit", action: { sphere: "exchange" } });
   await load(ru, ["r1,2026-12-10,-150000.00,RUB,Перевод по номеру телефона · Синтетический Знакомый"]);
   await load(a, ["e1,2026-12-11,830.00,EUR,Transfer from SYNTHETIC FRIEND"]);
   await call("personal.label", { operations: [{ account: ru, id: "r1" }, { account: a, id: "e1" }], sphere: "exchange" });
@@ -56,7 +59,7 @@ test("сделка: курс 90,36; ушло 150 000,00 RUB, пришло 830,00
   assert.deepEqual((await s.deals()).expectedByAccount, []);
   // The closing operation counts as an exchange, not as income.
   const operations = await s.call("personal.operations", { account: s.b });
-  assert.deepEqual(operations.rows.map((row: any) => [row.id, row.sphere, row.source]), [["s1", "exchange", "exchange"]]);
+  assert.deepEqual(operations.rows.map((row: any) => [row.id, row.sphere, row.source]), [["s1", "exchange", "rule"]]);
   // The same statement again: nothing changes.
   const before = JSON.stringify(await s.deals());
   await s.load(s.b, statement);
@@ -69,6 +72,10 @@ test("сделка: 829,50 — вопрос с кандидатом; две по
   let view = await s.deals();
   assert.deepEqual([view.deals[0].state, view.deals[0].questions.map((row: any) => [row.reason, row.candidates.map((c: any) => [c.id, c.minor])])],
     ["expected", [["different", [["s1", "82950"]]]]]);
+  // Review 1, item 2: 829,50 «обмен» counts in «пришло»; the expected 830,00 waits for the owner's answer, out of «ожидается».
+  const month = (await s.deals()).month.ES;
+  assert.deepEqual([month.inMinor, month.expectedMinor, month.awaitingMinor], ["165950", "0", "83000"]);
+  assert.deepEqual((await s.deals()).expectedByAccount, []);
   await s.load(s.b, ["s2,2026-12-14,830.00,EUR,Internal transfer", "s3,2026-12-15,830.00,EUR,Internal transfer"]);
   view = await s.deals();
   assert.deepEqual(view.deals[0].questions.map((row: any) => [row.reason, row.candidates.map((c: any) => c.id)]), [["several", ["s2", "s3"]]]);
@@ -77,7 +84,8 @@ test("сделка: 829,50 — вопрос с кандидатом; две по
   await s.call("personal.closeExpected", { deal: s.deal.id, expected, operation: { account: s.b, id: "s3" } });
   view = await s.deals();
   assert.deepEqual([view.deals[0].state, view.deals[0].questions], ["closed", []]);
-  assert.deepEqual(await s.totals(), [["ES", "0", "166000", "0"], ["RU", "15000000", "0", "0"]]);
+  // s1 (829,50) and s2 stay «обмен» by the owner's rule outside the deal: in «пришло» as the rule says.
+  assert.deepEqual(await s.totals(), [["ES", "0", "331950", "0"], ["RU", "15000000", "0", "0"]]);
 });
 
 test("сделка: поступление вне окна (+8 дней) не закрывает; выписка уже покрывает окно — вопрос «missing»", async t => {
@@ -85,7 +93,8 @@ test("сделка: поступление вне окна (+8 дней) не з
   await s.load(s.b, ["s1,2026-12-18,830.00,EUR,Internal transfer"]);
   const view = await s.deals();
   assert.deepEqual([view.deals[0].state, view.deals[0].questions.map((row: any) => [row.reason, row.candidates])], ["expected", [["missing", []]]]);
-  assert.deepEqual(await s.totals(), [["ES", "0", "83000", "83000"], ["RU", "15000000", "0", "0"]]);
+  // s1 is «обмен» by the rule but out of the window: no candidate — the expected part stays expected (the owner sees «missing»).
+  assert.deepEqual(await s.totals(), [["ES", "0", "166000", "83000"], ["RU", "15000000", "0", "0"]]);
 });
 
 test("копия несёт сделку и её операции; восстановленная сделка читается с тем же ответом", async t => {
@@ -128,6 +137,9 @@ test("неизменность: 303/130 квартала, IRPF года, кни�
   const ru = (await call("accounts.create", ruAccount)).id as string;
   const a = (await call("accounts.create", accountA)).id as string;
   const b = (await call("accounts.create", accountB)).id as string;
+  // The owner's rule: B's statement rows «Internal transfer…» are an exchange (review 1: only such a row closes by itself).
+  await call("personal.createRule", { id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", match: { kind: "contains", text: "Internal transfer" }, account: b,
+    sign: "credit", action: { sphere: "exchange" } });
   await load(ru, ["r1,2026-12-10,-150000.00,RUB,Перевод по номеру телефона · Синтетический Знакомый"]);
   await load(a, ["e1,2026-12-11,830.00,EUR,Transfer from SYNTHETIC FRIEND"]);
   await load(b, ["s1,2026-12-13,830.00,EUR,Internal transfer to contract 0000000"]);
@@ -177,8 +189,12 @@ test("сделка: списание — «обмен» по правилу; д�
   assert.deepEqual(await spheres(), [["e1", "exchange", "owner"], ["r1", "exchange", "rule"], ["r2", "exchange", "rule"], ["s1", "personal", "default"]]);
   const deal = await call("personal.createExchangeDeal", { debits: [{ account: ru, id: "r1" }, { account: ru, id: "r2" }],
     credits: [{ account: a, id: "e1" }], expected: [{ account: b, minor: "83000" }] });
-  // Two debits: 150 000,00 RUB over 1 660,00 EUR; the statement of B was there already — closed at once.
-  assert.deepEqual([deal.rate, deal.state, deal.debits.map((row: any) => row.id)], ["90,36", "closed", ["r1", "r2"]]);
+  // Two debits: 150 000,00 RUB over 1 660,00 EUR. The statement row of B is no «обмен» before the deal (no label, no
+  // rule): not closed by itself — the owner's question, and «Это оно» closes it (review 1, item 1).
+  assert.deepEqual([deal.rate, deal.state, deal.debits.map((row: any) => row.id), deal.questions.map((row: any) => [row.reason, row.candidates.map((c: any) => c.id)])],
+    ["90,36", "expected", ["r1", "r2"], [["one", ["s1"]]]]);
+  const expectedId = deal.credits.find((row: any) => row.kind === "expected").id;
+  assert.equal((await call("personal.closeExpected", { deal: deal.id, expected: expectedId, operation: { account: b, id: "s1" } })).state, "closed");
   // The rule's and the owner's labels stay theirs; the closing credit is an exchange by the deal.
   assert.deepEqual(await spheres(), [["e1", "exchange", "owner"], ["r1", "exchange", "rule"], ["r2", "exchange", "rule"], ["s1", "exchange", "exchange"]]);
   const month = (await call("personal.exchangeDeals", { month: "2026-12" })).month;

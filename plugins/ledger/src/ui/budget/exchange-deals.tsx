@@ -20,7 +20,7 @@ export type ExchangeDealsData = {
   expectedByAccount: { account: string; minor: string; currency: string }[];
   accounts: { id: string; title: string; currencies: string[] }[];
 };
-type RegionTotals = { currency: string; outMinor: string; inMinor: string; expectedMinor: string };
+type RegionTotals = { currency: string; outMinor: string; inMinor: string; expectedMinor: string; awaitingMinor: string };
 export interface ExchangeDealActions {
   exchangeCandidates(debit: Key): Promise<Candidate[]>;
   createExchangeDeal(input: { debits: Key[]; credits: Key[]; expected: { account: string; minor: string }[] }): Promise<void>;
@@ -41,7 +41,8 @@ const reasons = {
 
 /** The deal's credits in one line: what came and what is expected, each in its currency. */
 function credits(deal: ExchangeDealView) {
-  return deal.credits.map(row => row.kind === "expected" ? `ожидается ${amount(row.minor, row.currency)} (${row.accountTitle})`
+  return deal.credits.map(row => row.kind === "expected"
+    ? `${row.awaiting ? "ждёт вашего ответа" : "ожидается"} ${amount(row.minor, row.currency)} (${row.accountTitle})`
     : amount(row.minor, row.currency)).join(" + ");
 }
 
@@ -51,11 +52,13 @@ export function ExchangeDeals({ data, debits, actions, act }: {
   const deals = data.deals.filter(deal => !deal.pair);
   const held = new Set(data.deals.flatMap(deal => [...deal.debits, ...deal.credits.flatMap(row => row.kind === "operation" ? [row] : [])]).map(ref));
   const free = debits.filter(row => row.minor.startsWith("-") && !held.has(ref(row)));
-  const totals = data.month ? (["RU", "ES"] as const).map(region => data.month![region]).filter(row => row.outMinor !== "0" || row.inMinor !== "0" || row.expectedMinor !== "0") : [];
+  const totals = data.month ? (["RU", "ES"] as const).map(region => data.month![region])
+    .filter(row => row.outMinor !== "0" || row.inMinor !== "0" || row.expectedMinor !== "0" || row.awaitingMinor !== "0") : [];
   if (!deals.length && !free.length) return null;
   return <div className="ledger-budget-exchange-deals">
     {totals.length > 0 && <p className="ledger-overview-muted" aria-label="Обмен месяца">{totals.map(row =>
-      [["ушло", row.outMinor], ["пришло", row.inMinor], ["ожидается", row.expectedMinor]].filter(([, minor]) => minor !== "0")
+      // «ждёт вашего ответа» is apart: in no total until the owner answers (review of small slice 18, item 2).
+      [["ушло", row.outMinor], ["пришло", row.inMinor], ["ожидается", row.expectedMinor], ["ждёт вашего ответа", row.awaitingMinor]].filter(([, minor]) => minor !== "0")
         .map(([word, minor]) => `${word} ${amount(minor!, row.currency)}`).join(" · ")).join("; ")}</p>}
     {deals.length > 0 && <ul className="ledger-budget-rows" aria-label="Сделки обмена">
       {deals.map(deal => <li key={deal.id} className="ledger-budget-row">
@@ -115,7 +118,7 @@ function NewDeal({ debits, accounts, actions, act }: { debits: readonly Debit[];
         {debits.map(row => <option key={ref(row)} value={ref(row)}>{`${formatDay(row.date)} · ${amount(positive(row.minor), row.currency)} · ${row.accountTitle}`}</option>)}</select>}</Field>
     </FieldGrid>
     <fieldset className="ledger-budget-exchange-credits">
-      <legend>Пришло (обмен, −1…+7 дней)</legend>
+      <legend>Пришло за день до и неделю после списания</legend>
       {candidates.length ? candidates.map(row => <label key={ref(row)} className="ledger-budget-check">
         <input type="checkbox" checked={chosen.has(ref(row))} onChange={() => toggle(ref(row))} />
         {` ${formatDay(row.date)} · ${amount(row.minor, row.currency)} · ${row.description}`}</label>)

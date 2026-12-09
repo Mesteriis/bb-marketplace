@@ -6,7 +6,8 @@ import { test } from "node:test";
 import { dealRate, expectedClosing, expectedMonth } from "../../src/core/personal/exchange-deal.ts";
 
 const expected = { account: "acct-b", minor: "83000", currency: "EUR", on: "2026-12-10" };
-const op = (id: string, date: string, minor: string, account = "acct-b", currency = "EUR") => ({ account, id, date, minor, currency });
+/** A credit «обмен» by the owner's rule or label before the deal (`exchange`), or one without (a refund, someone else's money). */
+const op = (id: string, date: string, minor: string, account = "acct-b", currency = "EUR", exchange = true) => ({ account, id, date, minor, currency, exchange });
 
 test("курс сделки: 150 000,00 RUB к 830,00 + 830,00 EUR — «90,36»; к одной половине — «180,72»", () => {
   assert.equal(dealRate(["-15000000"], ["83000", "83000"]), "90,36");
@@ -58,4 +59,53 @@ test("прогноз: месяц со сделкой и ожиданием — �
     sources: [{ label: "Обмен: ожидается по выписке Banco B Sintético", minor: "83000" }] });
   // The next month keeps the average.
   assert.deepEqual([expected[1].exchange?.minor, expected[1].exchange?.byAverage], ["90000", true]);
+});
+
+test("проверка, п. 5: «обмен» от сделки — выше правила и подсказки ZenMoney, ниже перевода, сферы владельца, оплаты клиента, зарплаты, расхода Ledger", async () => {
+  const { effectiveLabel } = await import("../../src/core/personal/label.ts");
+  const base = { minor: "83000", purpose: "personal" as const, transfer: false, clientPayment: false, salary: false, owner: null, rule: null, exchange: true };
+  const of = (input: Partial<Parameters<typeof effectiveLabel>[0]>) => { const label = effectiveLabel({ ...base, ...input }); return [label.sphere, label.source]; };
+  assert.deepEqual(of({}), ["exchange", "exchange"]);
+  assert.deepEqual(of({ rule: { sphere: "personal", category: "groceries", ruleId: "r" } }), ["exchange", "exchange"]);
+  assert.deepEqual(of({ hint: "groceries" }), ["exchange", "exchange"]);
+  assert.deepEqual(of({ transfer: true }), ["transfer", "transfer"]);
+  assert.deepEqual(of({ owner: { sphere: "personal" } }), ["personal", "owner"]);
+  assert.deepEqual(of({ clientPayment: true }), ["business", "default"]);
+  assert.deepEqual(of({ salary: true }), ["employment", "default"]);
+  assert.deepEqual(of({ expense: true }), ["personal", "default"]);
+});
+
+test("проверка, п. 1: само закрывает только «обмен» до сделки и единственный такой той же суммы; та же сумма без «обмена» — вопрос", () => {
+  const none = new Set<string>();
+  const refund = op("s-9", "2026-12-12", "83000", "acct-b", "EUR", false);
+  // A refund of a purchase of 830,00 alone: the owner's question, not a closing.
+  assert.deepEqual(expectedClosing(expected, [refund], none, null), { kind: "question", reason: "one", candidates: [refund] });
+  // Two such: «several».
+  const other = op("s-8", "2026-12-14", "83000", "acct-b", "EUR", false);
+  assert.deepEqual(expectedClosing(expected, [refund, other], none, null), { kind: "question", reason: "several", candidates: [refund, other] });
+  // The statement row «обмен» by the owner's rule closes by itself, even beside a refund of the same sum.
+  const exchangeRow = op("s-1", "2026-12-13", "83000");
+  assert.deepEqual(expectedClosing(expected, [refund, exchangeRow], none, null), { kind: "close", operation: exchangeRow });
+  // Two rows «обмен» of the sum: «several», with both.
+  const second = op("s-2", "2026-12-15", "83000");
+  assert.deepEqual(expectedClosing(expected, [exchangeRow, second, refund], none, null),
+    { kind: "question", reason: "several", candidates: [exchangeRow, second] });
+});
+
+test("проверка, п. 3: незакрытое ожидаемое декабря входит в прогноз января своей строкой; средний обмен января — как обычно", async () => {
+  const { forecastMonths } = await import("../../src/core/forecast/build.ts");
+  const { categoryList } = await import("../../src/core/personal/categories.ts");
+  const op = (date: string, minor: string) => ({ account: "acct-a", id: `${date}:${minor}`, date, minor, currency: "EUR", region: "ES" as const,
+    sphere: "exchange", category: null });
+  // October–December: 900 €, 900 €, 830 € came; nothing yet in January.
+  const operations = [op("2026-10-10", "90000"), op("2026-11-10", "90000"), op("2026-12-31", "83000")];
+  const built = forecastMonths({ today: "2027-01-20", region: "ES", operations, categories: categoryList([]), mandatoryRefs: new Set<string>(), limits: [],
+    mandatory: new Map(), receipts: [], payslips: [],
+    exchangeExpected: [{ month: "2026-12", on: "2026-12-30", minor: "83000", account: "Banco B Sintético •• 6789" }] });
+  // The average (900 + 900 + 830) / 3 = 876,66…, nothing exchanged in January, and the December deal's expected part.
+  assert.deepEqual(built[0].exchange, { minor: "170666", byAverage: true, sources: [
+    { label: "Обмен валюты: среднее за 10.2026–12.2026 (пришло − ушло)", minor: "87666" },
+    { label: "Обмен: ожидается по выписке Banco B Sintético •• 6789 (сделка 30.12.2026)", minor: "83000" }] });
+  // February: the average only.
+  assert.deepEqual([built[1].exchange?.minor, built[1].exchange?.sources.length], ["87666", 1]);
 });

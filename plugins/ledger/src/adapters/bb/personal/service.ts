@@ -283,6 +283,8 @@ export function createPersonal(deps: {
   return {
     /** Every operation of the owner's accounts with its labels: what the subscriptions are found in. */
     all: async () => (await allRows()).rows,
+    /** The same labels now, without the payroll's salary (a write step that cannot wait for the payslips). */
+    labelled: () => { const known = facts(); return known.operations.map(row => rowOf(row, known, new Set<string>())); },
 
     /** For the import hook: after the import has committed, in its own transaction. */
     labelNew: () => registryTransaction(db, sweep),
@@ -326,6 +328,15 @@ export function createPersonal(deps: {
           if (!operation) throw new PersonalError("not_found", "Операция счёта владельца не найдена.");
           if (known.transfers.has(id)) {
             throw new PersonalError("conflict", "Перевод между своими счетами не размечается: он не доход и не расход.");
+          }
+          // An operation of an exchange deal keeps «обмен» (review of small slice 18, item 6): another sphere would take
+          // half of the deal out of the month's exchange. Nothing of a batch is applied; the refusal names the operation.
+          if (!input.clear && input.sphere !== undefined && input.sphere !== "exchange" && known.deals.has(id)) {
+            const minor = operation.minor.replace(/^-/u, "").padStart(3, "0");
+            const named = `${operation.date.split("-").reverse().join(".")} · ${operation.minor.startsWith("-") ? "-" : ""}${minor.slice(0, -2)},${minor.slice(-2)} `
+              + `${operation.currency} · ${operation.description}`;
+            throw new PersonalError("conflict", `${unique.length > 1 ? `Операция ${named} в сделке обмена` : "Операция в сделке обмена"}: `
+              + "сначала отмените сделку или уберите её из сделки.");
           }
           const stored = known.labels.get(id) ?? { account: key.account, id: key.id, rule: null, owner: null };
           let owner: OwnerLabel | null = null;

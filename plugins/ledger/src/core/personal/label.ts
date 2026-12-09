@@ -56,8 +56,10 @@ export function effectiveLabel(input: {
     : rule ? "rule" : hint ? "zenmoney" : "default";
   // The reason comes from whoever set «Не учитывать»: the owner's own, or the rule's.
   const reason = sphere !== "excluded" ? null : owner?.sphere === "excluded" ? owner.reason ?? null : rule?.reason ?? null;
-  // A deal's operation is an exchange (a statement's credit closing an expected one, whatever a rule said of its text);
-  // the owner's own sphere stays above it, and a label already «обмен» stays as it was.
-  if (input.exchange && owner?.sphere === undefined && sphere !== "exchange") return { sphere: "exchange", category: null, reason: null, source: "exchange" };
+  // A deal's operation is an exchange (a statement's credit closing an expected one, whatever a rule or a ZenMoney hint
+  // said of it). Above it (review of small slice 18, item 5): a confirmed transfer (returned first), the owner's own
+  // sphere, and the reconciliations — a client's payment, a payslip's salary, a Ledger expense; a label already «обмен»
+  // stays as it was.
+  if (input.exchange && owner?.sphere === undefined && !strong && sphere !== "exchange") return { sphere: "exchange", category: null, reason: null, source: "exchange" };
   return { sphere, category, reason, source };
 }

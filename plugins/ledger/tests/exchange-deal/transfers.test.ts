@@ -55,33 +55,40 @@ test("живой случай после среза 16.1: синхронизац
   assert.deepEqual(await totals(), ["9000000", "98000"]);
 });
 
-test("стык со срезом 16.1: сфера «обмен» только от сделки (закрывающая операция без метки и правила) держит автоподтверждение перевода одной валюты", async t => {
+test("стык со срезом 16.1: сфера «обмен» только от сделки (закрывающая операция без метки и правила, закрыта ответом владельца) держит автоподтверждение перевода одной валюты", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20T10:00:00Z") });
   const env = await zenmoneyServer(t);
   await env.connect();
   await env.call("zenmoney.sync");
   await env.call("zenmoney.map", { zmAccount: "zm-rev-eur", account: env.accounts.revolut });
   await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
+  const load = async (id: string, line: string) => {
+    const content = ["id,date,amount,currency,description", line].join("\n");
+    const plan = await env.call<{ token: string }>("accounts.previewImport", { id, format: "csv", content });
+    await env.call("accounts.applyImport", { id, format: "csv", content, confirmation: plan.token });
+  };
   // The deal: roubles out (a statement row marked by the owner), 980,00 € expected on BBVA. No rule on the euro side.
-  const content = ["id,date,amount,currency,description", "r1,2026-12-05,-90000.00,RUB,Перевод · Синтетический Знакомый"].join("\n");
-  const plan = await env.call<{ token: string }>("accounts.previewImport", { id: env.accounts.tbank, format: "csv", content });
-  await env.call("accounts.applyImport", { id: env.accounts.tbank, format: "csv", content, confirmation: plan.token });
+  await load(env.accounts.tbank, "r1,2026-12-05,-90000.00,RUB,Перевод · Синтетический Знакомый");
   await env.call("personal.label", { operations: [{ account: env.accounts.tbank, id: "r1" }], sphere: "exchange" });
-  await env.call("personal.createExchangeDeal", { debits: [{ account: env.accounts.tbank, id: "r1" }], credits: [],
+  const deal = await env.call<any>("personal.createExchangeDeal", { debits: [{ account: env.accounts.tbank, id: "r1" }], credits: [],
     expected: [{ account: env.accounts.bbva, minor: "98000" }] });
-  // ZenMoney: 980,00 € from Revolut to BBVA — one currency, equal sums: a transfer the sync would confirm by itself.
+  // BBVA's statement: 980,00 € with no label and no rule — the owner's question; «Это оно» closes it.
+  await load(env.accounts.bbva, "s1,2026-12-06,980.00,EUR,Transferencia recibida");
+  const expected = (await env.call<any>("personal.exchangeDeals", { month: "2026-12" })).deals[0].questions[0].expected;
+  await env.call("personal.closeExpected", { deal: deal.id, expected, operation: { account: env.accounts.bbva, id: "s1" } });
+  // Its «обмен» is the deal's alone.
+  const row = (await env.call<any>("personal.operations", { account: env.accounts.bbva })).rows[0];
+  assert.deepEqual([row.id, row.sphere, row.source, row.ruleId], ["s1", "exchange", "exchange", null]);
+  // ZenMoney: 980,00 € from Revolut to BBVA — one currency, equal sums, linked to s1: a transfer the sync would confirm.
   env.zm.transaction({ id: tx("3"), date: "2026-12-06", outcome: 980, outcomeAccount: "zm-rev-eur", outcomeInstrument: 3,
     income: 980, incomeAccount: "zm-bbva", incomeInstrument: 3, comment: "Synthetic Spouse" });
   await env.call("zenmoney.sync");
-  const closing = String(env.operations(env.accounts.bbva)[0]!.id);
-  const view = await env.call<any>("personal.exchangeDeals", { month: "2026-12" });
-  assert.deepEqual([view.deals[0].state, view.deals[0].credits.map((row: any) => row.id)], ["closed", [closing]]);
-  // Its «обмен» is the deal's alone (no label, no rule) — and it holds: the pair is neither confirmed nor proposed.
-  const row = (await env.call<any>("personal.operations", { account: env.accounts.bbva })).rows[0];
-  assert.deepEqual([row.id, row.sphere, row.source, row.ruleId], [closing, "exchange", "exchange", null]);
+  assert.deepEqual(env.operations(env.accounts.bbva).map(item => item.id), ["s1"]);
+  // The deal's «обмен» holds: the pair is neither confirmed nor proposed; the deal and the month stay.
   const transfers = await env.call<Transfers>("accounts.transfers");
   assert.deepEqual([transfers.decided, transfers.suggested], [[], []]);
-  assert.deepEqual([view.month.RU.outMinor, view.month.ES.inMinor, view.month.ES.expectedMinor], ["9000000", "98000", "0"]);
+  const view = await env.call<any>("personal.exchangeDeals", { month: "2026-12" });
+  assert.deepEqual([view.deals[0].state, view.month.RU.outMinor, view.month.ES.inMinor, view.month.ES.expectedMinor], ["closed", "9000000", "98000", "0"]);
 });
 
 test("ход 3: сделка оформлена по строкам выписки, потом ZenMoney приносит тот же обмен переводом — синхронизация не подтверждает его переводом, сделка и итоги прежние", async t => {
