@@ -357,8 +357,9 @@ test("сбой на третьей паре: не подтверждено ни 
     BEGIN SELECT RAISE(ABORT, 'synthetic refusal'); END`);
   assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 0);
   assert.equal(confirmedCount(env), 0);
-  const failed = env.db.prepare("SELECT detail FROM ledger_zenmoney_journal WHERE action='confirmTransfers' ORDER BY sequence").all().map(row => JSON.parse(String(row.detail)));
-  assert.deepEqual(failed, [{ count: 0, failed: "Переводы ZenMoney не подтверждены: запись отказала. Повтор — со следующей синхронизацией." }]);
+  const failed = env.db.prepare("SELECT detail FROM ledger_zenmoney_journal WHERE action='confirmTransfers' ORDER BY sequence").all()
+    .map(row => { const { lastAt: _, ...rest } = JSON.parse(String(row.detail)) as Record<string, unknown>; return rest; });
+  assert.deepEqual(failed, [{ count: 0, failed: "Переводы ZenMoney не подтверждены: запись отказала. Повтор — со следующей синхронизацией.", repeats: 1 }]);
   const view = await env.call<{ status: { lastTransfers: number; transfersFailed: string | null } }>("zenmoney.view");
   assert.deepEqual([view.status.lastTransfers, view.status.transfersFailed], [0, "Переводы ZenMoney не подтверждены: запись отказала. Повтор — со следующей синхронизацией."]);
   env.db.exec("DROP TRIGGER zm_refuse_transfer");
@@ -394,4 +395,31 @@ test("вернуть в предложенные: пара снова предл
     [[`zm:${tx("1")}:out`, "confirmed", false, false], [`zm:${tx("2")}:out`, "rejected", false, false]]);
   // A pair not decided cannot be returned.
   await assert.rejects(env.call("accounts.returnTransfer", pair("2")), { message: "Перевод не подтверждён: возвращать нечего." });
+});
+
+// Review 2 of small slice 16: a lasting failure is one journal entry with its repeats and the time of the last one, not
+// one entry a sync; a success, or another reason, starts a new one.
+test("сбой подтверждения подряд — одна запись журнала со счётчиком; после успеха — новая", async t => {
+  const env = await proposed(t, env => {
+    transfer(env, "1", "2026-11-05", 100);
+    transfer(env, "2", "2026-11-06", 50);
+  });
+  const refuse = () => env.db.exec(`CREATE TEMP TRIGGER zm_refuse_transfer BEFORE INSERT ON ledger_account_transfers WHEN NEW.from_id = 'zm:${tx("2")}:out'
+    BEGIN SELECT RAISE(ABORT, 'synthetic refusal'); END`);
+  const entries = () => env.db.prepare("SELECT detail FROM ledger_zenmoney_journal WHERE action='confirmTransfers' ORDER BY sequence").all()
+    .map(row => { const { lastAt: _, ...rest } = JSON.parse(String(row.detail)) as Record<string, unknown>; return rest; });
+  const failed = "Переводы ZenMoney не подтверждены: запись отказала. Повтор — со следующей синхронизацией.";
+  refuse();
+  for (let n = 0; n < 3; n++) await env.call("zenmoney.sync");
+  assert.deepEqual(entries(), [{ count: 0, failed, repeats: 3 }]);
+  assert.equal((await env.call<{ status: { transfersFailed: string | null } }>("zenmoney.view")).status.transfersFailed, failed);
+  env.db.exec("DROP TRIGGER zm_refuse_transfer");
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 2);
+  // A new transfer and the failure again: a new entry after the success.
+  env.db.exec(`CREATE TEMP TRIGGER zm_refuse_again BEFORE INSERT ON ledger_account_transfers WHEN NEW.from_id = 'zm:${tx("4")}:out'
+    BEGIN SELECT RAISE(ABORT, 'synthetic refusal'); END`);
+  transfer(env, "4", "2026-11-08", 30);
+  await env.call("zenmoney.sync");
+  await env.call("zenmoney.sync");
+  assert.deepEqual(entries(), [{ count: 0, failed, repeats: 3 }, { count: 2 }, { count: 0, failed, repeats: 2 }]);
 });

@@ -88,9 +88,12 @@ export function createZenmoneyService(deps: {
       const counts = await applied();
       const transfers = await confirmed();
       const at = new Date(now()).toISOString();
+      const previous = store.state().lastSyncAt;
       store.setState({ lastSyncAt: at, lastError: null });
-      // The journal names the count or the failure; its time is the sync's own, so the screen tells the last sync's.
-      if (transfers.count || transfers.failed) store.record(syncActor, "confirmTransfers", { count: transfers.count, ...transfers.failed ? { failed: transfers.failed } : {} }, at);
+      // The journal names the count or the failure; its time is the sync's own, so the screen tells the last sync's. The
+      // same failure sync after sync is one entry with its repeats (review 2 of small slice 16).
+      if (transfers.failed) store.recordTransfersFailure(syncActor, transfers.failed, at, previous);
+      else if (transfers.count) store.record(syncActor, "confirmTransfers", { count: transfers.count }, at);
       return { ...counts, transfers: transfers.count };
     } catch (error) {
       const known = error instanceof ZenmoneyError || error instanceof ZenmoneyStateError || error instanceof ZenmoneyVaultUnavailable;
