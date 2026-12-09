@@ -32,7 +32,7 @@ export function createZenmoneyService(deps: {
    * After a sync's matching: confirm the transfers both sides of one ZenMoney transfer make (small slice 16, the owner's
    * decision of 09.12.2026); the count. `zenmoney.map` does not call it — only the sync, scheduled or by hand.
    */
-  confirmTransfers?(): number;
+  confirmTransfers?(): number | Promise<number>;
   now?: () => number; warn?(message: string): void;
 }) {
   const { db, store, ledger, connection, transport } = deps;
@@ -58,9 +58,9 @@ export function createZenmoneyService(deps: {
    * The sync's confirmations, all or none: a failure leaves the operations taken over, confirms nothing and is named to the
    * owner (the journal entry of the sync, its line on the screen); the next sync tries again.
    */
-  function confirmed(): { count: number; failed?: string } {
+  async function confirmed(): Promise<{ count: number; failed?: string }> {
     try {
-      return { count: deps.confirmTransfers?.() ?? 0 };
+      return { count: await deps.confirmTransfers?.() ?? 0 };
     } catch (error) {
       deps.warn?.(`Переводы ZenMoney не подтверждены: ${error instanceof Error ? error.message : String(error)}`);
       return { count: 0, failed: transfersFailedText };
@@ -86,7 +86,7 @@ export function createZenmoneyService(deps: {
       if (!parsed) throw new ZenmoneyError("invalid");
       store.saveDiff(parsed.diff, parsed.rejected);
       const counts = await applied();
-      const transfers = confirmed();
+      const transfers = await confirmed();
       const at = new Date(now()).toISOString();
       store.setState({ lastSyncAt: at, lastError: null });
       // The journal names the count or the failure; its time is the sync's own, so the screen tells the last sync's.
