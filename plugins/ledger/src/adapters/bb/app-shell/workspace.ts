@@ -2,7 +2,7 @@ import { createElement as h, Fragment, useCallback, useEffect, useId, useLayoutE
 import { settlementSchemas } from "../../../core/settlements/contract.ts";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
-import { accountTitle } from "../../../ui/accounts/model.ts";
+import { settlementChoices } from "../../../ui/accounts/model.ts";
 import { WorkSelection } from "../../../ui/work/index.tsx";
 import { ConfirmDialog } from "../../../ui/kit/dialog.tsx";
 import { LedgerContentHeading } from "../../../ui/shell/content-heading.ts";
@@ -105,8 +105,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const canReadAccounts = session.scopes.includes("archive");
   const accountChoices = useCallback(async () => {
     const { accounts } = accountsRpcSchemas["accounts.list"].output.parse(await call("accounts.list", {}));
-    return accounts.filter(account => !account.archived).map(account => ({ id: account.id, label: `${accountTitle(account)} · ${account.currencies.join(", ")}`,
-      closed: Boolean(account.closedOn) })).sort((a, b) => a.label.localeCompare(b.label, "ru"));
+    return settlementChoices(accounts);
   }, [call]);
 
   const employmentCall = useCallback(async (method: string, input: object, signal: AbortSignal) => {

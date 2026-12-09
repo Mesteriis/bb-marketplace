@@ -1,7 +1,7 @@
 // The owner's accounts in the Ledger database, and their migration from settlement keys of earlier versions.
 import { randomUUID } from "node:crypto";
 import {
-  AccountError, accountInput, accountTitle, ownerAccount, transferText, viewOf,
+  AccountError, accountInput, accountTitle, ownerAccount, storedOf, transferText, viewOf,
   type AccountInput, type AccountOrigin, type AccountView, type OwnerAccount,
 } from "../../../core/accounts/model.ts";
 import { compactIban } from "../../../core/accounts/checks.ts";
@@ -230,10 +230,11 @@ export function openAccountStore(db: ImportDatabase) {
       : [];
   }
 
-  function parseInput(value: unknown, strict: boolean) {
+  function parseInput(value: unknown, strict: boolean): OwnerAccount {
     const parsed = (strict ? accountInput : ownerAccount).safeParse(value);
     if (!parsed.success) throw new AccountError("invalid", parsed.error.issues[0]?.message ?? "Некорректные данные счёта.");
-    return parsed.data;
+    // A savings account is stored as a current one without requisites (small slice 14).
+    return ownerAccount.parse(storedOf(parsed.data));
   }
 
   return {
