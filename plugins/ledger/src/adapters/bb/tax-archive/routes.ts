@@ -71,15 +71,18 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
     "taxArchive.add": async (input, context) => {
       let done: { record: z.output<typeof archiveRecord>; actor: Actor | null } | null = null;
       // K3d-6a: what the record holds, counted before its transaction; counted again when a write came in between.
+      // Three counts at most (as `writeCounted` on the start and the restore), the record added right after a fresh one.
       let counted = prepare ? await refusing(() => prepare(input)) : null;
-      for (let again = 0; counted && !counted.fresh() && again < 3; again++) counted = await refusing(() => prepare!(input));
-      if (counted && !counted.fresh()) throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Декларация не сохранена в архив: данные менялись во время её загрузки, ничего не записано. Загрузите её снова." });
+      for (let counts = 1; counted && !counted.fresh(); counts++) {
+        if (counts >= 3) throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Декларация не сохранена в архив: данные менялись во время её загрузки, ничего не записано. Загрузите её снова." });
+        counted = await refusing(() => prepare!(input));
+      }
       const result = run(context, actor => archive.add(actor, input, record => {
         done = { record, actor };
         added?.(record, actor, counted?.prepared ?? null);
       }));
       const after = done as { record: z.output<typeof archiveRecord>; actor: Actor | null } | null;
-      if (after && settled) await settled(after.record, after.actor);
+      if (after && settled) await refusing(() => settled(after.record, after.actor));
       return result;
     },
     "taxArchive.get": ({ id }, context) => run(context, actor => archive.get(actor, id)),

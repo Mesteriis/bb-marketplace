@@ -447,7 +447,7 @@ export default function plugin(bb: BbPluginApi) {
     if (record.kind !== "declaration") return;
     const model = record.model ?? "";
     // The earlier freezes the journal lacks enter it as the move first (the declaration itself is the owner's).
-    moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`]));
+    archiveStep(model, "журнал периода", () => moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`])));
     // K3d-3: a 130's quarter is filed by its rows, written later in this transaction — the write-offs it freezes read the
     // closed date with it.
     const counted = prepared as ArchiveCount | null;
@@ -455,7 +455,7 @@ export default function plugin(bb: BbPluginApi) {
       ? whileFiling(counted.declaration, () => irpf.freezeClosedPeriods(actorId)) : irpf.freezeClosedPeriods(actorId));
     // K3b: the declaration (and the year it closes, the write-offs it freezes) enter the period journal in the archive's
     // own transaction.
-    followJournal(db, { actor: actorId, at: new Date().toISOString(), reason: null });
+    archiveStep(model, "журнал периода", () => followJournal(db, { actor: actorId, at: new Date().toISOString(), reason: null }));
     // K3d-6a: what it holds, counted before, in the same transaction — journalled by «ledger» as before.
     if (counted?.filed130.length) archiveStep(model, "строки поданной 130", () => irpf.commitFiled(counted.filed130, "declaration"));
     if (counted?.lists.length) archiveStep(model, `предварительный список ${model}`, () => spainTax.commitProvisional(counted.lists));
@@ -534,7 +534,18 @@ export default function plugin(bb: BbPluginApi) {
     await filedMigration;
     if (record.kind !== "declaration") return;
     // K3d-6a: a 130 and a 303 or 349 wrote what they hold in the archive's transaction; a 100 keeps its year's estimate.
-    if (record.model === "100") await irpf.fixClosedViews(actor);
+    if (record.model !== "100") return;
+    try {
+      await irpf.fixClosedViews(actor);
+    } catch (error) {
+      // The declaration, the year's row and the frozen write-offs are in (its transaction); only the year's view is left —
+      // the next reading of the year counts it (review of K3d-6a, 2).
+      bb.log.warn(`Архив AEAT: расчёт года по декларации 100 не досчитан: ${error instanceof Error ? error.message : String(error)}`);
+      const year = db.prepare("SELECT json_extract(per.body, '$.year') AS year FROM ledger_tax_archive d JOIN ledger_tax_archive per ON per.id = d.period_id WHERE d.id=?")
+        .get((record as { id?: string }).id ?? "")?.year;
+      throw new TaxArchiveError("conflict", `Декларация 100 сохранена, ${String(year)} год закрыт; расчёт года не досчитан — он будет досчитан при открытии годового расчёта IRPF. `
+        + "Причина записана в журнал Ledger.");
+    }
   };
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },

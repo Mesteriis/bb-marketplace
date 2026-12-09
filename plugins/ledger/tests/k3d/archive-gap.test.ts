@@ -55,3 +55,26 @@ test("K3d-6a: строки поданной 130 не записались — д
   assert.deepEqual([declarations(db), (await s.call("irpf.rules")).closedThrough, levelStates(stateSources(db), 2026, 2).quarter,
     stateSources(db).filings.filter(row => row.model === "130").length], [["d2T"], "2026-06-30", "filed", 1]);
 });
+
+test("K3d-6a, проверка 1: журнал периода не записался — декларации нет, владелец видит шаг «журнал периода»", async t => {
+  const s = await settlementStand(t, [], "2026-07-10T10:00:00Z");
+  const db = s.bb.storage.database() as unknown as Db;
+  await period(s, "2T", "130");
+  db.exec("CREATE TRIGGER k3d_journal BEFORE INSERT ON ledger_period_journal BEGIN SELECT RAISE(ABORT, 'synthetic fault'); END");
+  await assert.rejects(declare(s, "2T", "130"),
+    { message: "Декларация 130 не сохранена в архив: шаг «журнал периода» не выполнен, ничего не записано. Загрузите её снова; если отказ повторится, причина записана в журнал Ledger." });
+  assert.deepEqual(declarations(db), []);
+});
+
+test("K3d-6a, проверка 2: вид года для 100 не досчитан после транзакции — владелец читает, что декларация сохранена и год закрыт", async t => {
+  const s = await settlementStand(t, [], "2026-07-10T10:00:00Z");
+  const db = s.bb.storage.database() as unknown as Db;
+  await s.call("taxArchive.add", { kind: "period", id: "pY", taxpayerId: "biz", year: 2025, code: "0A" });
+  await s.call("taxArchive.add", { kind: "document", id: "fY", periodId: "pY", name: "100-2025.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
+  db.exec(`CREATE TABLE IF NOT EXISTS ledger_irpf_closed_years (year INTEGER PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), at TEXT NOT NULL) STRICT;
+    CREATE TRIGGER k3d_view BEFORE UPDATE ON ledger_irpf_closed_years BEGIN SELECT RAISE(ABORT, 'synthetic fault'); END`);
+  await assert.rejects(s.call("taxArchive.add", { kind: "declaration", id: "dY", periodId: "pY", model: "100", formVersion: "2025", documentId: "fY", filingYear: 2026,
+    filingDueOn: null, directDebitDueOn: null, deadlineSource: null }),
+    { message: "Декларация 100 сохранена, 2025 год закрыт; расчёт года не досчитан — он будет досчитан при открытии годового расчёта IRPF. Причина записана в журнал Ledger." });
+  assert.deepEqual([declarations(db), db.prepare("SELECT count(*) AS n FROM ledger_irpf_closed_years").get()!.n], [["dY"], 1]);
+});
