@@ -89,3 +89,16 @@ test("свойство: 3 000 случайных историй — инъект
   // The generator really makes both: links and questions.
   assert.ok(pairsSeen > 3000 && doubtsSeen > 1000, `связей ${pairsSeen}, вопросов ${doubtsSeen}`);
 });
+
+// Review of small slice 14, item 3: the property above checks the result's shape, not that the pairs are right. Against a
+// known truth (`truth-history.ts`): the share of pairs with a row that is not the operation's own and reads differently.
+// The literals are the counts of 3 000 histories at this build, so a change that pairs more wrongly — or simply less —
+// fails. The same histories against build e138b79b (before small slice 14): synced 5 782 pairs, 22 wrong; hand-kept
+// 3 949 pairs, 16 wrong. Mutations it catches (measured): `otherPayee` never true — synced wrong 523; the same-day pair
+// without the ±1 day limit — 251; a day's pairs in reverse order — 239.
+test("свойство против известной правды: 3 000 историй — неверных пар (чужая строка с другим описанием) не больше, чем у этой сборки", async () => {
+  const { wrongPairs } = await import("./truth-history.ts");
+  const total = wrongPairs(3000, pairStatements);
+  assert.ok(total.synced.wrong <= 237 && total.synced.pairs >= 7705, `синхронизируемые: ${JSON.stringify(total.synced)}`);
+  assert.ok(total.manual.wrong <= 16 && total.manual.pairs >= 3949, `ручные: ${JSON.stringify(total.manual)}`);
+});
