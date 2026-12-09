@@ -36,14 +36,27 @@ test("periods.view: у квартала 120 строк — счётчик 120 и
   assert.deepEqual([year.dryTotal, year.dry.map((row: any) => row.text)], [1, ["Синтетика года"]]);
 });
 
-test("periods.dry: порции по периоду после показанных 10; последняя — остаток; больше 50 за раз — нет", async t => {
+test("periods.dry по курсору (K3c-3): порции после последней виденной строки; новая строка между порциями — ни повтора, ни пропуска; больше 200 за раз — нет", async t => {
   const s = await stand(t);
-  const page = await s.call("periods.dry", { year: 2026, quarter: 3, offset: 10, limit: 50 });
-  assert.deepEqual([page.total, page.lines.length, page.lines[0].text, page.lines[49].text], [120, 50, "Синтетика 110", "Синтетика 61"]);
-  const last = await s.call("periods.dry", { year: 2026, quarter: 3, offset: 110, limit: 50 });
-  assert.deepEqual([last.total, last.lines.map((row: any) => row.text)], [120, ["Синтетика 10", "Синтетика 9", "Синтетика 8", "Синтетика 7", "Синтетика 6",
-    "Синтетика 5", "Синтетика 4", "Синтетика 3", "Синтетика 2", "Синтетика 1"]]);
-  const year = await s.call("periods.dry", { year: 2026, quarter: null, offset: 0, limit: 50 });
+  const view = await s.call("periods.view");
+  const shown = view.years.find((row: any) => row.year === 2026).quarters.find((row: any) => row.quarter === 3).dry;
+  assert.equal(shown.at(-1).id, "synthetic-111");
+  const first = await s.call("periods.dry", { year: 2026, quarter: 3, after: shown.at(-1).id, limit: 50 });
+  assert.deepEqual([first.total, first.lines.length, first.lines[0].text, first.lines[49].text], [120, 50, "Синтетика 110", "Синтетика 61"]);
+  // A line written between the portions (newer than all): the next portion goes on from the last line seen.
+  const db = s.bb.storage.database() as any;
+  db.prepare(`INSERT INTO ${periodDryTable} (id, body) VALUES (?, ?)`).run("synthetic-121", JSON.stringify({ id: "synthetic-121", at: "2026-10-05T11:00:00.000Z",
+    action: "expense.create", document: "expense:_general:s121", day: "2026-09-10", period: "III квартал 2026", state: "closed", kind: "refuse", text: "Синтетика 121",
+    path: "Переоткрыть квартал" }));
+  const second = await s.call("periods.dry", { year: 2026, quarter: 3, after: first.lines.at(-1).id, limit: 50 });
+  const third = await s.call("periods.dry", { year: 2026, quarter: 3, after: second.lines.at(-1).id, limit: 200 });
+  assert.deepEqual([second.total, second.lines[0].text, third.lines.map((row: any) => row.text)], [121, "Синтетика 60", ["Синтетика 10", "Синтетика 9", "Синтетика 8",
+    "Синтетика 7", "Синтетика 6", "Синтетика 5", "Синтетика 4", "Синтетика 3", "Синтетика 2", "Синтетика 1"]]);
+  const seen = [...shown, ...first.lines, ...second.lines, ...third.lines].map((row: any) => row.text);
+  assert.deepEqual([seen.length, new Set(seen).size], [120, 120]);
+  const year = await s.call("periods.dry", { year: 2026, quarter: null, after: null, limit: 50 });
   assert.deepEqual([year.total, year.lines.map((row: any) => [row.text, row.preliminary])], [1, [["Синтетика года", true]]]);
-  await assert.rejects(s.call("periods.dry", { year: 2026, quarter: 3, offset: 0, limit: 51 }));
+  await assert.rejects(s.call("periods.dry", { year: 2026, quarter: 3, after: null, limit: 201 }));
+  await assert.rejects(s.call("periods.dry", { year: 2026, quarter: 3, after: "no-such-line", limit: 50 }),
+    { message: "Строка, после которой читать, не найдена у этого периода: обновите «Периоды»." });
 });

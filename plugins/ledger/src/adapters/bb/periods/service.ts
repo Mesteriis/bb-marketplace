@@ -67,8 +67,8 @@ const tableExists = (db: ImportDatabase, name: string) => Boolean(db.prepare("SE
 const dayOf = (iso: string) => iso.slice(0, 10);
 
 export function createPeriods(deps: PeriodsDeps) {
-  const dryViews = () => dryLines(deps.db).map(({ at, day, action, text, path, preliminary, period }) =>
-    ({ at, day, action, text, path, period, ...preliminary ? { preliminary } : {} }));
+  const dryViews = () => dryLines(deps.db).map(({ id, at, day, action, text, path, preliminary, period }) =>
+    ({ id, at, day, action, text, path, period, ...preliminary ? { preliminary } : {} }));
   const { db } = deps;
   /** K3c-3: the quarter's composition now — what «Закрыть без подачи» fixes and what its snapshot is compared with. */
   async function composition(year: number, quarter: number): Promise<CloseComposition> {
@@ -254,9 +254,11 @@ export function createPeriods(deps: PeriodsDeps) {
   }
   return {
     /** K3c-1: a period's lines «отказал бы» in portions, newest first (the view carries only the latest). */
-    dry(year: number, quarter: number | null, offset: number, limit: number) {
+    dry(year: number, quarter: number | null, after: string | null, limit: number) {
       const own = dryOfPeriod(dryViews(), year, quarter);
-      return { lines: own.slice(offset, offset + limit), total: own.length };
+      const from = after === null ? 0 : own.findIndex(row => row.id === after) + 1;
+      if (from === 0 && after !== null) throw new PeriodsError("conflict", "Строка, после которой читать, не найдена у этого периода: обновите «Периоды».");
+      return { lines: own.slice(from, from + limit), total: own.length };
     },
     /**
      * K3c-3, the move at the start: a quarter closed without filing before this version gets its snapshot once, by the

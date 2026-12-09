@@ -49,14 +49,15 @@ await stand.call("expenses.create", { clientId: null, expense: { projectId: "_ge
   date: `${year}-09-20`, minor: "12100", currency: "EUR", basis: "Servicio (sintético)", vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } } });
 await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "long", regime: "es_vat", supplierName: longSupplier, country: "ES",
   vatNumber: null, reference: "SL-2026-000000000000000000042" });
-// K3c-1 review, item 6: 120 lines «отказал бы» in the first quarter (synthetic, straight into the table): the quarter shows
-// its count and the 10 latest; the rest comes in portions of 50 by «Показать все».
+// K3c-1 review, item 6; K3c-3 (review r2): 1 000 lines «отказал бы» in the first quarter (synthetic, straight into the
+// table): the quarter shows its count and the 10 latest; «Показать ещё» brings portions of 200 after the last line seen, the
+// list in its own scrolled region — the page does not grow by tens of thousands of pixels.
 {
   const { periodDryDdl, periodDryTable } = await import("../../src/adapters/bb/periods/dry.ts");
   const db = stand.bb.storage.database();
   db.exec(periodDryDdl);
   const insert = db.prepare(`INSERT INTO ${periodDryTable} (id, body) VALUES (?, ?)`);
-  for (let n = 1; n <= 120; n++) {
+  for (let n = 1; n <= 1000; n++) {
     const line = { id: `synthetic-${n}`, at: `${year}-04-20T10:${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}.000Z`,
       action: "expense.edit", document: `expense:_general:s${n}`, day: `${year}-02-10`, period: `I квартал ${year}`, state: "filed", kind: "storno",
       text: `Синтетика ${n}: I квартал ${year} подан (303): правка расхода датой 10.02.${year} не меняет его — исправление сторно в открытом периоде со ссылкой на документ.`,
@@ -84,23 +85,23 @@ try {
   const yearBlock = screen.getByRole("region", { name: `${year} год` });
   await yearBlock.getByRole("heading", { name: `${year} год Открыт` }).waitFor();
   // The first quarter, filed by 303: its months filed, the freeze named.
-  await yearBlock.locator("summary", { hasText: new RegExp(`^I квартал ${year} · Подан.* · K3c отказал бы: 120$`, "u") }).click();
+  await yearBlock.locator("summary", { hasText: new RegExp(`^I квартал ${year} · Подан.* · K3c отказал бы: 1000$`, "u") }).click();
   const firstWould = yearBlock.getByLabel(`K3c отказал бы: I квартал ${year}`, { exact: true }).first();
   const firstRows = firstWould.getByRole("listitem");
   assert.equal(await firstWould.locator("p").textContent(),
-    "K3c отказал бы: 120, показаны последние 10. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
+    "K3c отказал бы: 1000, показаны последние 10. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
   assert.equal(await firstRows.count(), 10);
-  assert.ok((await firstRows.first().textContent()).startsWith("Синтетика 120: "));
-  assert.ok((await firstRows.last().textContent()).startsWith("Синтетика 111: "));
+  assert.ok((await firstRows.first().textContent()).startsWith("Синтетика 1000: "));
+  assert.ok((await firstRows.last().textContent()).startsWith("Синтетика 991: "));
   const firstQuarter = yearBlock.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp(`^I квартал ${year} · `, "u") }) });
   for (const [width, height] of [[1280, 900], [390, 844]]) {
     await page.setViewportSize({ width, height });
     for (const colorScheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme });
       const box = await firstWould.evaluate(element => Math.round(element.getBoundingClientRect().height));
-      // 10 lines, not 120: the block stays short (measured at 390: see the report).
+      // 10 lines, not 1 000: the block stays short (measured at 390: see the report).
       assert.ok(box < 2600, `${width}, ${colorScheme}: ${box}px`);
-      console.log(`ui-periods: 120 строк, блок «K3c отказал бы» ${width} ${colorScheme}: ${box}px`);
+      console.log(`ui-periods: 1000 строк, блок «K3c отказал бы» ${width} ${colorScheme}: ${box}px`);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px на ${width}, ${colorScheme}`);
       await firstQuarter.screenshot({ path: resolve(shots, `periods-dry-120-${width}-${colorScheme}.png`) });
@@ -108,22 +109,33 @@ try {
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
-  // «Показать все» loads the next portions of 50 by keyboard; the focus stays on it, then moves to the count.
-  const more = firstWould.getByRole("button", { name: "Показать все: ещё 110" });
-  await more.focus();
+  // «Показать ещё» by keyboard: portions of 200 after the last line seen; the focus stays on it, then moves to the count.
+  await firstWould.getByRole("button", { name: "Показать ещё 200 (осталось 990)" }).focus();
+  for (const [count, left] of [[210, 790], [410, 590], [610, 390], [810, 190]]) {
+    await page.keyboard.press("Enter");
+    await firstWould.getByRole("button", { name: `Показать ещё ${Math.min(200, left)} (осталось ${left})` }).waitFor();
+    assert.equal(await firstRows.count(), count);
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), `Показать ещё ${Math.min(200, left)} (осталось ${left})`);
+  }
   await page.keyboard.press("Enter");
-  await firstWould.getByRole("button", { name: "Показать все: ещё 60" }).waitFor();
-  assert.equal(await firstRows.count(), 60);
-  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Показать все: ещё 60");
-  await page.keyboard.press("Enter");
-  await firstWould.getByRole("button", { name: "Показать все: ещё 10" }).waitFor();
-  await page.keyboard.press("Enter");
-  await firstWould.getByRole("button", { name: /^Показать все/u }).waitFor({ state: "detached" });
-  assert.equal(await firstRows.count(), 120);
+  await firstWould.getByRole("button", { name: /^Показать ещё/u }).waitFor({ state: "detached" });
+  assert.equal(await firstRows.count(), 1000);
   assert.ok((await firstRows.last().textContent()).startsWith("Синтетика 1: "));
-  assert.equal(new Set(await firstRows.allTextContents()).size, 120);
+  assert.equal(new Set(await firstRows.allTextContents()).size, 1000);
   assert.equal(await firstWould.locator("p").textContent(),
-    "K3c отказал бы: 120. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
+    "K3c отказал бы: 1000. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
+  // The list scrolls inside its own named region; the page stays of its size at 1280 and 390.
+  const region = firstWould.getByRole("region", { name: `K3c отказал бы: I квартал ${year} — все строки` });
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const box = await region.evaluate(element => ({ scroll: element.scrollHeight > element.clientHeight, tall: element.clientHeight <= window.innerHeight,
+      focusable: element.tabIndex === 0 }));
+    const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    console.log(`ui-periods: 1000 строк раскрыты, высота страницы ${width}: ${pageHeight}px`);
+    assert.deepEqual(box, { scroll: true, tall: true, focusable: true }, String(width));
+    assert.ok(pageHeight < 12000, `${width}: ${pageHeight}px`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   assert.equal(await page.evaluate(() => document.activeElement?.tagName), "P");
   const first = yearBlock.getByRole("list", { name: `Заморозки: I квартал ${year}` });
   await first.getByText(`Модель 303: подача записана · 15.04.${year}`, { exact: true }).waitFor();
@@ -153,7 +165,7 @@ try {
   // K3c-1: the purchase entered after the filing and its classification — two lines «отказал бы» of the dry mode.
   await yearBlock.locator("summary", { hasText: new RegExp(`^II квартал ${year} · Подан · изменено после заморозки: \\d+ · K3c отказал бы: 2$`, "u") }).click();
   assert.equal(await screen.getByLabel("K3c (сухой режим)", { exact: true }).textContent(),
-    "K3c отказал бы: 122. Сейчас ничего не запрещается — строки ниже у своих периодов.");
+    "K3c отказал бы: 1002. Сейчас ничего не запрещается — строки ниже у своих периодов.");
   const would = yearBlock.getByLabel(`K3c отказал бы: II квартал ${year}`, { exact: true }).first();
   assert.equal(await would.locator("p").textContent(), "K3c отказал бы: 2. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
   const wouldTexts = await would.getByRole("listitem").allTextContents();

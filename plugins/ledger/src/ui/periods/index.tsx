@@ -2,7 +2,7 @@
 // changed after it, the period journal (who, when, what, why) and the guard. A quarter is closed without filing or reopened
 // here through a preview (what is fixed, the warnings); nothing is forbidden in a closed period yet (K3c).
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import type { Change, DryView, Freeze, PeriodsCheck, PeriodsView } from "../../core/periods/contract.ts";
+import { dryPage, type Change, type DryView, type Freeze, type PeriodsCheck, type PeriodsView } from "../../core/periods/contract.ts";
 import type { journalLine } from "../../core/periods/contract.ts";
 import type { z } from "zod";
 import { Button } from "../kit/button.tsx";
@@ -28,9 +28,10 @@ export type PeriodActions = {
 };
 /** K3c-1: the next portion of a period's lines «отказал бы» after `offset` (a quarter, or the year when `quarter` is null). */
 export type DryPage = { lines: DryView[]; total: number };
-type DryLoader = (offset: number) => Promise<DryPage>;
+/** The next portion after the last line seen (its id): a line written meanwhile repeats nothing, skips nothing. */
+type DryLoader = (after: string) => Promise<DryPage>;
 export type PeriodsScreenProps = { view: Data<PeriodsView>; check: Data<PeriodsCheck>; open(section: string): void; actions?: PeriodActions;
-  loadDry?(year: number, quarter: number | null, offset: number): Promise<DryPage> };
+  loadDry?(year: number, quarter: number | null, after: string): Promise<DryPage> };
 type JournalLine = z.output<typeof journalLine>;
 const actionNames: Record<JournalLine["action"], string> = { closed: "Закрыто", filed: "Подано", closed_year: "Год закрыт", reopened: "Переоткрыто", superseded: "Заменено" };
 const at = (value: string) => `${formatDay(value.slice(0, 10))} ${value.slice(11, 16)}`;
@@ -120,13 +121,15 @@ function WouldRefuse({ name, rows, total, more }: { name: string; rows: readonly
   useEffect(() => { if (all) count.current?.focus(); }, [all]);
   if (!total) return null;
   const shown = [...rows, ...loaded];
+  const list = <RowList label={`K3c отказал бы: ${name}`} items={shown.map(row => ({ id: row.id, title: row.text,
+    detail: `${at(row.at)} · путь: ${row.path}${row.preliminary ? " · правило предварительное" : ""}` }))} />;
   const left = total - shown.length;
   const load = async () => {
     if (!more || busy) return;
     setBusy(true);
     setFailure(null);
     try {
-      const page = await more(shown.length);
+      const page = await more(shown.at(-1)!.id);
       setLoaded(now => [...now, ...page.lines]);
       if (shown.length + page.lines.length >= page.total) setAll(true);
     } catch (error) {
@@ -138,10 +141,10 @@ function WouldRefuse({ name, rows, total, more }: { name: string; rows: readonly
   return <Notice tone="info" label={`K3c отказал бы: ${name}`}>
     <p ref={count} tabIndex={-1}>K3c отказал бы: {total}{left > 0 ? `, показаны последние ${shown.length}` : ""}. Сейчас ничего не запрещается — это сухой
       режим: так выглядели бы отказы, когда их включат.</p>
-    <RowList label={`K3c отказал бы: ${name}`} items={shown.map((row, index) => ({ id: String(index), title: row.text,
-      detail: `${at(row.at)} · путь: ${row.path}${row.preliminary ? " · правило предварительное" : ""}` }))} />
+    {/* K3c-3: past the first lines the list scrolls in its own named region; the page keeps its size. */}
+    {loaded.length ? <div className="ledger-periods-dialog-body" role="region" aria-label={`K3c отказал бы: ${name} — все строки`} tabIndex={0}>{list}</div> : list}
     {failure && <Notice tone="error">{failure}</Notice>}
-    {more && left > 0 && <Button rank="secondary" aria-busy={busy} onClick={() => void load()}>{`Показать все: ещё ${left}`}</Button>}
+    {more && left > 0 && <Button rank="secondary" aria-busy={busy} onClick={() => void load()}>{`Показать ещё ${Math.min(dryPage, left)} (осталось ${left})`}</Button>}
   </Notice>;
 }
 
@@ -155,7 +158,7 @@ function Changes({ label, rows, open }: { label: string; rows: readonly Change[]
 }
 
 export function PeriodsScreen({ view, check, open, actions, loadDry }: PeriodsScreenProps) {
-  const dryOf = (year: number, quarter: number | null): DryLoader | undefined => loadDry && (offset => loadDry(year, quarter, offset));
+  const dryOf = (year: number, quarter: number | null): DryLoader | undefined => loadDry && (after => loadDry(year, quarter, after));
   // A refreshed view starts the period's list again from its latest lines.
   const dryKey = (rows: readonly DryView[], total: number) => `${total}:${rows[0]?.at ?? ""}`;
   return <section className="ledger-periods" aria-label="Периоды">

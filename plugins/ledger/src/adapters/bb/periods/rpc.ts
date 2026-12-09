@@ -18,7 +18,7 @@ export function registerPeriods(bb: BbPluginApi, periods: PeriodsService, resolv
   bb.rpc.register(defineRpcContract(periodsRpcSchemas), {
     "periods.view": () => run(() => periods.view()),
     "periods.check": () => run(() => periods.check()),
-    "periods.dry": ({ year, quarter, offset, limit }) => run(() => periods.dry(year, quarter, offset, limit)),
+    "periods.dry": ({ year, quarter, after, limit }) => run(() => periods.dry(year, quarter, after, limit)),
     "periods.previewCloseQuarter": ({ year, quarter }) => run(() => periods.previewCloseQuarter(year, quarter)),
     "periods.closeQuarter": ({ year, quarter, confirmation }) => run(actor => periods.closeQuarter(actor, year, quarter, confirmation)),
     "periods.previewReopenQuarter": ({ year, quarter }) => run(() => periods.previewReopenQuarter(year, quarter)),
