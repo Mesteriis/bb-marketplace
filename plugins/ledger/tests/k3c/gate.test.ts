@@ -32,7 +32,8 @@ test("матрица §6.4: открыт / закрыт без подачи / п
     "asset.save": ["allow", "refuse", "refuse", "refuse"],
     // K3c-3: II has only 130 filed — it does not hold invoices (F3: 303 and 349), the issue is open there.
     "invoice.issue": ["allow", "refuse", "allow", "refuse"],
-    "invoice.rate": ["allow", "refuse", "refuse", "refuse"],
+    // K3c-3.1: by cash (no decision of the year) a rate does not move the income a filed 130 holds — open in II.
+    "invoice.rate": ["allow", "refuse", "allow", "refuse"],
     "payment.bind": ["allow", "refuse", "late", "refuse"],
     "payment.date": ["allow", "refuse", "refuse", "refuse"],
     "rule.save": ["allow", "refuse", "refuse", "refuse"],
@@ -47,7 +48,8 @@ test("тексты: закрытая дата, первый открытый д�
     text: "II квартал 2026 подан (130): расход датой 20.05.2026 записывается поздней записью в открытом периоде (с 01.10.2026) с отметкой своего квартала." });
   assert.deepEqual(periodGate(world, "2026-02-03", "expense.edit"), { state: "filed", kind: "storno", period: "I квартал 2026", path: "Сторно",
     text: "I квартал 2026 подан (303): правка расхода датой 03.02.2026 не меняет его — исправление сторно в открытом периоде со ссылкой на документ; поданное исправляется rectificativa." });
-  assert.deepEqual(periodGate(world, "2026-05-20", "invoice.rate"), { state: "filed", kind: "refuse", period: "II квартал 2026", path: "Rectificativa",
+  // By devengo the invoice's rate moves the income of the filed 130 (K3c-3.1).
+  assert.deepEqual(periodGate({ ...world, criteria: [{ year: 2026, criterion: "accrual" }] }, "2026-05-20", "invoice.rate"), { state: "filed", kind: "refuse", period: "II квартал 2026", path: "Rectificativa",
     text: "II квартал 2026 подан (130): курс счёта датой 20.05.2026 не меняет его — поданное исправляется rectificativa." });
   // Inside F11's closed dates (through 30.06.2026) an asset gets F11's words (K3c-1 review, item 2).
   assert.deepEqual(periodGate(world, "2025-06-01", "asset.save"), { state: "closed_year", kind: "refuse", period: "2025 год", path: "Датой открытого периода",

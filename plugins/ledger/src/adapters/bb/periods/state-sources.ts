@@ -54,5 +54,8 @@ export function stateSources(db: ImportDatabase) {
     // server's zone, not a fixed one).
     return { year: Number(year), quarter: Number(quarter), on: civilDay(new Date(last.get(key)!.at), ledgerZone) };
   });
-  return { closedYears, withView, filings: filed, archive, quarterCloses, entries, active, last };
+  // K3c-3.1: the IRPF income criterion by year — the gate's «what 130 holds» follows it, as the target of 130 does.
+  const criteria = tableExists(db, "ledger_irpf_years") ? db.prepare("SELECT year, json_extract(body, '$.incomeCriterion') AS criterion FROM ledger_irpf_years").all()
+    .flatMap(row => row.criterion === "accrual" || row.criterion === "cash" ? [{ year: Number(row.year), criterion: row.criterion as "cash" | "accrual" }] : []) : [];
+  return { closedYears, withView, filings: filed, archive, quarterCloses, entries, active, last, criteria };
 }

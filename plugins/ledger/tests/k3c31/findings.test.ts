@@ -104,3 +104,18 @@ test("п. 5: год, где есть только закрытие кварта�
   assert.deepEqual(view.years.map((row: any) => row.year), [2027, 2026]);
   assert.equal(view.years[1].quarters.find((row: any) => row.quarter === 4).state, "closed");
 });
+
+test("п. 2, остальные клетки: след в поданной 130 по критерию — счёт и его курс держит 130 при начислении, оплату и зачёт — при кассе", async () => {
+  const { periodGate } = await import("../../src/core/periods/gate.ts");
+  const base = { closedYears: [], archive: [], quarterCloses: [],
+    filings: [{ model: "130" as const, year: 2027, quarter: 2, provisional: false, on: "2027-07-15", amendments: 0 }] };
+  const accrual = { ...base, criteria: [{ year: 2027, criterion: "accrual" as const }] };
+  const cash = { ...base, criteria: [{ year: 2027, criterion: "cash" as const }] };
+  assert.deepEqual(["invoice.issue", "invoice.rate", "payment.bind", "payment.date"].map(action => periodGate(accrual, "2027-05-10", action as any).kind),
+    ["refuse", "refuse", "allow", "allow"]);
+  assert.deepEqual(["invoice.issue", "invoice.rate", "payment.bind", "payment.date"].map(action => periodGate(cash, "2027-05-10", action as any).kind),
+    ["allow", "allow", "late", "refuse"]);
+  // No decision for the year: by cash, as the target of 130 counts it.
+  assert.equal(periodGate(base, "2027-05-10", "invoice.issue").kind, "allow");
+  assert.equal(periodGate(accrual, "2027-05-10", "invoice.rate").text, "II квартал 2027 подан (130): курс счёта датой 10.05.2027 не меняет его — поданное исправляется rectificativa.");
+});
