@@ -28,7 +28,7 @@ export function autoSaleRate(facts: AutoRateFacts): AutoRate {
   if (facts.unpublished) return { kind: "skip", reason: `ЕЦБ не публикует курс ${facts.currency}: курс вводится вручную.` };
   const request = ecbRateRequest(facts.currency, facts.devengo, facts.today);
   if ("error" in request) return { kind: "skip", reason: request.error };
-  if (facts.frozen) return { kind: "skip", reason: `${facts.frozen} Курс сам не подставлен — предложение в карточке счёта.` };
+  if (facts.frozen) return { kind: "skip", reason: `${facts.frozen} Предложение курса ЕЦБ — в карточке счёта.` };
   // The day is known when the history asked it (a holiday has no quote and never will); otherwise the rate waits.
   const covered = facts.coverage && facts.coverage.from <= request.from && facts.coverage.through >= facts.devengo;
   if (!covered) return { kind: "wait" };

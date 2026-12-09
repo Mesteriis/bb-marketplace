@@ -32,17 +32,20 @@ const saleRow = async (stand: Stand, quarter = 4) => {
   return { treatment: own[0].treatment, baseMinor: own[0].baseMinor, boxes: own[0].boxes, note: own[0].note,
     box120: view.boxes.find((box: any) => box.box === "120")?.minor ?? null };
 };
-const journal = (stand: Stand) => (stand.bb.storage.database() as any).prepare(`SELECT actor_id, action, detail FROM ledger_spain_tax_journal
+const journal = (stand: Stand): [string, string, string | null][] => (stand.bb.storage.database() as any).prepare(`SELECT actor_id, action, detail FROM ledger_spain_tax_journal
   WHERE action IN ('autoSaleRate', 'saleRate.waiting', 'saleRate.autoSkipped', 'setSaleRate') ORDER BY sequence`).all()
-  .map((row: any) => [row.actor_id, row.action, JSON.parse(row.detail).rate ?? JSON.parse(row.detail).reason ?? null]);
+  .map((row: any): [string, string, string | null] => [row.actor_id, row.action, JSON.parse(row.detail).rate ?? JSON.parse(row.detail).reason ?? null]);
 
 test("3 600,00 USD от 31.10.2026 (суббота) до загрузки — «ждёт официального курса»; загрузка — курс 1,1172 от 30.10.2026, 3 222,34 € в графе 120, ровно один раз", async t => {
   const stand = await fxStand(t, [], "2026-11-25T10:00:00Z");
   const invoice = await stand.issue("2026-10-31", [{ description: "Development", minor: "360000" }]);
   assert.deepEqual(await saleRow(stand), { treatment: "foreign_currency", baseMinor: "360000", boxes: [], note: `Счёт в USD: нужна сумма в EUR. ${waiting}`, box120: "0" });
   assert.deepEqual(await stand.call("spainTax.saleRates"), []);
+  // The card reads the same mark.
+  assert.deepEqual(await stand.call("spainTax.autoRateNotes"), [{ invoiceId: invoice.id, note: waiting }]);
   ecb(t, "2026-11-25");
   await stand.call("spainTax.refreshEcbRates");
+  assert.deepEqual(await stand.call("spainTax.autoRateNotes"), []);
   assert.deepEqual(await stand.call("spainTax.saleRates"), [{ invoiceId: invoice.id, rate: "1.1172", on: "2026-10-30", source, direction: "units_per_eur" }]);
   assert.deepEqual(await saleRow(stand), { treatment: "non_eu", baseMinor: "322234", boxes: ["120"],
     note: `No sujeta: ст. 69 LIVA. Курс 1,1172 USD за 1 EUR от 30.10.2026 (${source}).`, box120: "322234" });

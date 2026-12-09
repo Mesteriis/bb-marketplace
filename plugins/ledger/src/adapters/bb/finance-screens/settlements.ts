@@ -72,8 +72,10 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
     // A contract in another currency: the owner's rates of its invoices (fx income); none asked for a contract in EUR.
     const saleRates = currency === "EUR" ? undefined : Object.fromEntries((await rpc("spainTax.saleRates", {}, spainTaxRpcSchemas["spainTax.saleRates"].output))
       .filter(row => invoices.some(invoice => invoice.id === row.invoiceId)).map(({ invoiceId, ...rate }) => [invoiceId, rate]));
+    const rateNotes = currency === "EUR" ? undefined : Object.fromEntries((await rpc("spainTax.autoRateNotes", {}, spainTaxRpcSchemas["spainTax.autoRateNotes"].output))
+      .filter(row => invoices.some(invoice => invoice.id === row.invoiceId)).map(row => [row.invoiceId, row.note]));
     return { invoices, rests, moves, check, open, currency, series, documents, months, expenses,
-      balances: balances.filter(row => row.contractId === contract.id), receipts, ...saleRates ? { saleRates } : {} };
+      balances: balances.filter(row => row.contractId === contract.id), receipts, ...saleRates ? { saleRates } : {}, ...rateNotes ? { rateNotes } : {} };
   });
   return h(SettlementsScreen, {
     access: "allowed", clientId: contract.clientId, contractId: contract.id, data,

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Button } from "../kit/button.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { formatDay } from "../kit/dates.ts";
+import { autoRateSource } from "../../core/spain-tax/auto-rate.ts";
+import { ecbRateSource } from "../../core/spain-tax/ecb-rate.ts";
 
 export type SaleRateValue = { rate: string; on: string; source: string; direction?: "eur_per_unit" | "units_per_eur" };
 /** The ECB's rate offered for the operation's day (ECB rate slice): it fills the fields; the owner saves it. */
@@ -17,17 +19,20 @@ const euroText = (minor: string) => `${minor.slice(0, -2).replace(/\B(?=(\d{3})+
 /**
  * The owner's rate of an invoice in another currency at its devengo day (fx income, slice 3): its value, day and source
  * (art. 79.Once LIVA by analogy for a service no sujeta, PBA 77 pending). It gives box 120 of 303 and the income by devengo in
- * EUR; without it the invoice stays «нужна сумма в EUR» — Ledger puts in no rate by itself. «Предложить курс ЕЦБ» (ECB rate
- * slice) asks the network only on the owner's click and only fills the fields: the quote as published, «USD за 1 EUR».
+ * EUR; without it the invoice stays «нужна сумма в EUR». Since small slice 15 (the owner's decision of 09.12.2026) Ledger puts
+ * the ECB's official rate in by itself, its source saying so; `autoNote` — the invoice waits for it, or why none was put in.
+ * «Предложить курс ЕЦБ» (ECB rate slice) asks the network only on the owner's click and only fills the fields: the quote as
+ * published, «USD за 1 EUR».
  */
-export function SaleRateForm({ currency, devengo, saved, busy, onSave, onPropose }: {
-  currency: string; devengo: string; saved: SaleRateValue | null; busy: boolean; onSave(rate: SaleRateValue): Promise<void>;
+export function SaleRateForm({ currency, devengo, saved, autoNote, busy, onSave, onPropose }: {
+  currency: string; devengo: string; saved: SaleRateValue | null; autoNote?: string; busy: boolean; onSave(rate: SaleRateValue): Promise<void>;
   onPropose?(): Promise<SaleRateProposal>;
 }) {
   const [rate, setRate] = useState(saved?.rate.replace(".", ",") ?? "");
   const [on, setOn] = useState(saved?.on ?? devengo);
   // No source is put in: the owner names it, or «Предложить курс ЕЦБ» fills it (review 1 of the ECB rate slice, finding 1).
-  const [source, setSource] = useState(saved?.source ?? "");
+  // A rate Ledger put in offers the official source without its mark: what the owner saves is the owner's (small slice 15).
+  const [source, setSource] = useState(saved?.source === autoRateSource ? ecbRateSource : saved?.source ?? "");
   const [direction, setDirection] = useState<"eur_per_unit" | "units_per_eur">(saved?.direction ?? "eur_per_unit");
   const [asking, setAsking] = useState<{ state: "idle" } | { state: "asking" } | { state: "got"; proposal: SaleRateProposal } | { state: "refused"; reason: string }>({ state: "idle" });
   const parsed = parseRate(rate);
@@ -54,6 +59,9 @@ export function SaleRateForm({ currency, devengo, saved, busy, onSave, onPropose
     <p className={saved ? undefined : "ledger-settlement-muted"}>{saved
       ? `Курс для IVA и начисления: ${saved.rate.replace(".", ",")} ${reads(saved.direction ?? "eur_per_unit")} от ${formatDay(saved.on)} (${saved.source}).`
       : `Курс не задан: в 303 и книгах счёт — «нужна сумма в EUR». Официальный курс — справочный курс ЕЦБ на день операции ${formatDay(devengo)} (cambio oficial, ст. 36 Ley 46/1998).`}</p>
+    {saved?.source === autoRateSource && <p className="ledger-settlement-muted">Курс подставлен Ledger из официального курса ЕЦБ. Свой курс
+      {" "}заменяет его — после этого Ledger курс счёта не трогает.</p>}
+    {!saved && autoNote && <p className="ledger-settlement-muted" role="note">{autoNote}</p>}
     {onPropose && <div className="ledger-settlement-actions">
       <Button rank="secondary" disabled={busy || asking.state === "asking"} onClick={() => void propose()}>Предложить курс ЕЦБ</Button>
     </div>}
