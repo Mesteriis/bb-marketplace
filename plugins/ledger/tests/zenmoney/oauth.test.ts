@@ -14,7 +14,7 @@ test("OAuth: ключи в хранилище, адрес authorize со state, 
   const env = await zenmoneyServer(t);
   const before = await env.call<{ status: Record<string, unknown> }>("zenmoney.view");
   assert.deepEqual(before.status, { configured: false, connected: false, needsReconnect: false, running: false, redirectUri: redirect, callbackUri: redirect, redirectCustom: false,
-    lastSyncAt: null, lastError: null, synced: false, hold: 0, problems: [] });
+    lastSyncAt: null, lastError: null, synced: false, hold: 0, problems: [], method: null });
   await assert.rejects(env.call("zenmoney.connect"), /Сначала сохраните ключ и секрет/u);
   await env.call("zenmoney.saveApp", { consumerKey: fakeApp.key, consumerSecret: fakeApp.secret });
   assert.deepEqual([...env.vault.secrets.keys()], ["ledger-zenmoney:v1:app"]);
@@ -50,7 +50,7 @@ test("OAuth: ключи в хранилище, адрес authorize со state, 
   assert.equal((await env.harness.behavior.fetchHttp("GET", `${callbackRoute}?code=late&state=${state}`)).status, 400);
 
   const view = await env.call<{ status: Record<string, unknown> }>("zenmoney.view");
-  assert.deepEqual([view.status.configured, view.status.connected], [true, true]);
+  assert.deepEqual([view.status.configured, view.status.connected, view.status.method], [true, true, "oauth"]);
   // No secret anywhere the owner or a backup could see.
   const secrets = [fakeApp.key, fakeApp.secret, ...env.zm.issued];
   const visible = JSON.stringify([view, html, env.db.prepare("SELECT * FROM ledger_zenmoney_journal").all(),

@@ -6,12 +6,16 @@ export const accountTypes: Record<string, string> = {
 };
 export const decisionKinds: Record<ZenmoneyView["decisions"][number]["kind"], string> = {
   duplicate: "Возможный дубль выписки", changed: "Изменена в ZenMoney", deleted: "Удалена в ZenMoney",
-  problem: "Не перенесена",
+  problem: "Не перенесена", missing: "В выписке нет",
 };
 
-export function connectionState(status: ZenmoneyView["status"]): { text: string; tone?: "success" | "warning" | "error" } {
-  if (status.needsReconnect) return { text: "Нужно переподключить", tone: "error" };
-  if (status.connected) return { text: "Подключено", tone: "success" };
+export function connectionState(status: ZenmoneyView["status"]): { text: string; tone?: "success" | "warning" | "error"; note?: string } {
+  if (status.needsReconnect) return { text: status.method === "token" ? "Нужен новый токен" : "Нужно переподключить", tone: "error" };
+  // The way goes under the value: a long value runs into the label on a narrow screen.
+  if (status.connected) {
+    const note = status.method === "token" ? "Готовый токен" : status.method === "oauth" ? "Приложение ZenMoney" : undefined;
+    return { text: "Подключено", tone: "success", ...note ? { note } : {} };
+  }
   if (status.configured) return { text: "Ключи сохранены, не подключено", tone: "warning" };
   return { text: "Не настроено" };
 }

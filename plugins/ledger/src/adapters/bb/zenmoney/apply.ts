@@ -1,7 +1,10 @@
 // The transfer of ZenMoney transactions into the bank ledger. It runs over every stored transaction and is idempotent:
 // after a sync, after a mapping change, and again with nothing new it changes nothing. It goes in batches of 500
 // transactions, each in its own SQLite transaction, and yields to the event loop between them.
-import { pairStatements, type StatementRow } from "../../../core/zenmoney/match.ts";
+import { pairStatements, statementWindow, type StatementRow } from "../../../core/zenmoney/match.ts";
+
+/** The question «в выписке нет»: the statement already covers the day and holds no pair. */
+export const missingReason = "в выписке за этот день операции нет";
 import { settlementLinked } from "../settlements/linked.ts";
 import { planTransaction, type PlannedOperation } from "../../../core/zenmoney/plan.ts";
 import type { ZmTransaction } from "../../../core/zenmoney/api.ts";
@@ -108,6 +111,27 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         description: String(row.description) }));
   }
 
+  /**
+   * The statement already covers the operation's day: the account has statement rows later than the day plus the window.
+   * Statement rows are the account's operations ZenMoney did not make (`zm:…`); a cash wallet has none (its operations are
+   * the owner's own).
+   */
+  /** The statement's last day by account, read once per pass of the sync (statement rows do not change during it). */
+  const lastStatementDay = new Map<string, string | null>();
+  function covered(op: { account: string; date: string }) {
+    const wallet = tableExists(db, "ledger_owner_accounts") && db.prepare(`SELECT 1 FROM ledger_owner_accounts
+      WHERE id=? AND json_extract(body, '$.kind')='cash'`).get(op.account);
+    if (wallet) return false;
+    if (!lastStatementDay.has(op.account)) {
+      const value = db.prepare("SELECT max(date) AS last FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'zm:%'").get(op.account)?.last;
+      lastStatementDay.set(op.account, typeof value === "string" ? value : null);
+    }
+    const last = lastStatementDay.get(op.account);
+    if (typeof last !== "string") return false;
+    const edge = new Date(Date.parse(`${op.date}T00:00:00Z`) + statementWindow.after * 86_400_000).toISOString().slice(0, 10);
+    return last > edge;
+  }
+
   function insert(op: Stored) {
     db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)")
       .run(op.account, op.id, op.date, op.minor, op.currency, op.description);
@@ -120,13 +144,27 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     db.prepare("DELETE FROM ledger_bank_operations WHERE account=? AND id=?").run(account, id);
   }
 
-  /** One batch: its own decisions and links, read fresh (the owner may act between batches). */
-  function batch(transactions: readonly ZmTransaction[], accounts: ReadonlyMap<string, LedgerAccountInfo>, counts: ApplyCounts) {
-    const context = {
+  function planContext() {
+    return {
       instruments: store.instruments(),
       accounts: new Map(store.accounts().map(row => [row.id, { type: row.type, instrument: row.instrument }])),
       mapping: new Map([...store.mappings()].map(([zm, row]) => [zm, row.account])),
     };
+  }
+  /**
+   * The operation a question «в выписке нет» stands for, planned again from the stored ZenMoney transaction: the question
+   * keeps the earlier problem's form only (build 83de1809 reads its body strictly), no planned operation.
+   */
+  function plannedOf(key: string): PlannedOperation | null {
+    const tx = store.transactions().find(row => row.id === transactionOf(key));
+    if (!tx) return null;
+    const plan = planTransaction(tx, planContext());
+    return plan.kind === "ops" ? plan.ops.find(op => op.key === key) ?? null : null;
+  }
+
+  /** One batch: its own decisions and links, read fresh (the owner may act between batches). */
+  function batch(transactions: readonly ZmTransaction[], accounts: ReadonlyMap<string, LedgerAccountInfo>, counts: ApplyCounts) {
+    const context = planContext();
     const ids = new Set(transactions.map(tx => tx.id));
     const changedOf = new Map(transactions.map(tx => [tx.id, tx.changed]));
     const byTransaction = new Map<string, Link[]>();
@@ -136,10 +174,22 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     }
     const known = new Map(decisions().filter(row => ids.has(transactionOf(row.key))).map(row => [row.key, row]));
     const touched = new Set<string>();
+    lastStatementDay.clear();
     const decide = (key: string, body: Body) => {
       touched.add(key);
       if (putDecision(key, body)) counts.decisions++;
     };
+    /**
+     * A ZenMoney operation without a pair on a day the account's statement already covers: the owner's question, not a
+     * silent operation (small slice 13). Unchanged since a dismissal, it stays dismissed.
+     */
+    function missing(op: PlannedOperation, changed: number) {
+      touched.add(op.key);
+      const prior = known.get(op.key);
+      if (prior?.kind === "problem" && prior.reason === missingReason && prior.changed === changed) return;
+      putDecision(op.key, { kind: "problem", reason: missingReason, account: op.account, changed });
+      counts.decisions++;
+    }
     function problem(key: string, reason: string, account: string | null, changed: number) {
       touched.add(key);
       const prior = known.get(key);
@@ -325,6 +375,8 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
           counts.linked++;
         } else if (doubt) {
           decide(op.key, { kind: "duplicate", planned: op, candidates: doubt.slice(0, 50) });
+        } else if (covered(op)) {
+          missing(op, changedOf.get(transactionOf(op.key)) ?? 0);
         } else {
           insert(op);
           putLink({ key: op.key, account: op.account, id: op.id, origin: "zenmoney", state: "active", applied: op });
@@ -361,6 +413,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       return next;
     },
     links,
+    plannedOf,
     /** Open decisions; a problem the owner dismissed is not shown again until ZenMoney changes the operation. */
     decisions: () => decisions().filter(row => !(row.kind === "problem" && row.dismissed)),
     /** Operations ZenMoney deleted that stay for their references: out of the personal operations and totals. */
@@ -406,12 +459,18 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         if (earlier) same.set(row.id, earlier);
         else if (waiting.has(row.id)) pending.add(row.id);
       }
-      const { pairs, doubts } = pairStatements(free.map(row => ({ key: String(row.zm_key), date: String(row.date), minor: String(row.minor),
-        currency: String(row.currency), text: plannedOperation.parse(JSON.parse(String(row.zm_applied))).match ?? "" })),
+      const { pairs, doubts } = pairStatements(free.map(row => {
+        const applied = plannedOperation.parse(JSON.parse(String(row.zm_applied)));
+        return { key: String(row.zm_key), date: String(row.date), minor: String(row.minor), currency: String(row.currency),
+          text: applied.match ?? "" };
+      }),
       incoming.filter(row => !same.has(row.id) && !pending.has(row.id)));
       for (const [key, rowId] of pairs) same.set(rowId, idOf.get(key)!);
-      for (const rows of doubts.values()) for (const id of rows) pending.add(id);
-      return { same, pending, doubts: new Map([...doubts].map(([key, rows]) => [key, { zmId: idOf.get(key)!, rows }])) };
+      // The operation is in Ledger already: only free rows wait for the owner; a row another operation took goes in as it is.
+      const taken = new Set(pairs.values());
+      const asked = [...doubts].map(([key, rows]) => [key, rows.filter(id => !taken.has(id))] as const).filter(([, rows]) => rows.length);
+      for (const [, rows] of asked) for (const id of rows) pending.add(id);
+      return { same, pending, doubts: new Map(asked.map(([key, rows]) => [key, { zmId: idOf.get(key)!, rows }])) };
     },
     recordTwins(account: string, plan: TwinPlan, incoming: readonly BankOperation[]) {
       const put = db.prepare(`INSERT INTO ${zmTwinsTable} (account, statement_id, id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`);
@@ -514,6 +573,15 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
           const link = links().find(row => row.key === key);
           if (link) putLink({ ...link, applied: decision.planned });
         } else if (decision.kind === "problem") {
+          // «В выписке нет»: «создать» takes the operation over as ZenMoney has it.
+          if (decision.reason === missingReason && action === "separate") {
+            const planned = plannedOf(key);
+            if (!planned || operation.get(planned.account, planned.id)) return null;
+            insert(planned);
+            putLink({ key, account: planned.account, id: planned.id, origin: "zenmoney", state: "active", applied: planned });
+            dropDecision(key);
+            return true;
+          }
           if (action !== "dismiss") return null;
           const { key: _, ...body } = decision;
           putDecision(key, { ...body, dismissed: true });

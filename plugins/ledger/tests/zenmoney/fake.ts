@@ -107,6 +107,14 @@ export function createFakeZenmoney(options: { expiresIn?: number } = {}) {
       back.searchParams.set("state", url.searchParams.get("state") ?? "");
       return back;
     },
+    /** A ready personal access token without expiry or refresh (as the owner copies it from ZenMoney's site). */
+    personalToken() {
+      counter += 1;
+      const value = `synthetic-personal-${counter}-d00d`;
+      access.set(value, { expiresAt: Number.POSITIVE_INFINITY });
+      issued.push(value);
+      return value;
+    },
     /** Makes every issued access token expired, so the next diff answers 401. */
     expireAccess() {
       for (const token of access.values()) token.expiresAt = 0;

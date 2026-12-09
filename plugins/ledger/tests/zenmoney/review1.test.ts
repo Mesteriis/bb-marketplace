@@ -182,10 +182,12 @@ test("4: первая синхронизация 5000 × 5000 — быстро �
   let ticks = 0;
   const timer = setInterval(() => { ticks++; }, 5);
   const started = performance.now();
-  const counts = await env.call<{ created: number; linked: number }>("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
+  const counts = await env.call<{ created: number; linked: number; decisions: number }>("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
   const elapsed = performance.now() - started;
   clearInterval(timer);
-  assert.deepEqual([counts.linked, counts.created], [2500, 2500]);
+  // Small slice 13, item 3: the statement covers 2020-01-01…day 1499; an unpaired ZenMoney operation earlier than seven days
+  // before its last day is «в выписке нет». Created: the even days 1492, 1494, 1496, 1498 in each of three runs — 12.
+  assert.deepEqual([counts.linked, counts.created, counts.decisions], [2500, 12, 2488]);
   assert.ok(elapsed < 8000, `перенос занял ${Math.round(elapsed)} мс`);
   assert.ok(ticks >= 5, `цикл событий освобождался ${ticks} раз`);
 });

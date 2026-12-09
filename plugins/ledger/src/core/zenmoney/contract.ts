@@ -1,4 +1,5 @@
-// Wire contract of the ZenMoney screen. Secrets go one way only — into `zenmoney.saveApp`; no answer carries them.
+// Wire contract of the ZenMoney screen. Secrets go one way only — into `zenmoney.saveApp` and `zenmoney.connectToken`;
+// no answer carries them.
 import { z } from "zod";
 
 const signedMinor = z.string().regex(/^-?(0|[1-9][0-9]*)$/u);
@@ -11,6 +12,8 @@ const operation = z.strictObject({ id: z.string(), date: z.iso.date(), minor: si
 export const zenmoneyView = z.strictObject({
   status: z.strictObject({
     configured: z.boolean(), connected: z.boolean(), needsReconnect: z.boolean(), running: z.boolean(),
+    /** How Ledger is connected: through the owner's application (OAuth) or a ready personal access token. */
+    method: z.enum(["oauth", "token"]).nullable(),
     /** The return address ZenMoney sends the browser to (as registered); `callbackUri` — Ledger's own route behind it. */
     redirectUri: z.string(), callbackUri: z.string(), redirectCustom: z.boolean(), lastSyncAt: z.iso.datetime().nullable(), lastError: z.string().nullable(), synced: z.boolean(),
     hold: z.int().nonnegative(),
@@ -24,7 +27,7 @@ export const zenmoneyView = z.strictObject({
   })),
   ledgerAccounts: z.array(z.strictObject({ id: z.string(), title: z.string(), currencies: z.array(z.string()), closed: z.boolean() })),
   decisions: z.array(z.strictObject({
-    key: z.string(), kind: z.enum(["duplicate", "changed", "deleted", "problem"]), account: z.string().nullable(),
+    key: z.string(), kind: z.enum(["duplicate", "changed", "deleted", "problem", "missing"]), account: z.string().nullable(),
     accountTitle: z.string().nullable(),
     /** Why Ledger did not take a `problem` over. */
     reason: z.string().nullable(),
@@ -51,6 +54,10 @@ export const zenmoneyRpcSchemas = {
     input: z.strictObject({ redirectUri: z.string().max(600).nullable() }), output: z.strictObject({ redirectUri: z.string() }),
   },
   "zenmoney.connect": { input: z.strictObject({}), output: z.strictObject({ url: z.url() }) },
+  /** A ready personal access token (no application of the owner's own): checked once, kept in the Vault only. */
+  "zenmoney.connectToken": {
+    input: z.strictObject({ accessToken: z.string().trim().min(1).max(4096).regex(/^\S+$/u) }), output: z.strictObject({ connected: z.literal(true) }),
+  },
   "zenmoney.disconnect": { input: z.strictObject({}), output: z.strictObject({ connected: z.literal(false) }) },
   "zenmoney.sync": { input: z.strictObject({}), output: counts },
   /** How many operations already taken over would move with a new mapping, and how many stay (reconciled, in a transfer). */

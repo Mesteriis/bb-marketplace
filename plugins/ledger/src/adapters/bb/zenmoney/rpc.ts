@@ -30,7 +30,10 @@ export function registerZenmoney(bb: BbPluginApi, deps: {
     }
   }
   bb.rpc.register(defineRpcContract(zenmoneyRpcSchemas), {
-    "zenmoney.view": () => run(() => service.view()),
+    "zenmoney.view": () => run(async () => {
+      const view = service.view();
+      return { ...view, status: { ...view.status, method: await connection.method() } };
+    }),
     "zenmoney.saveApp": ({ consumerKey, consumerSecret }) => run(async actor => {
       await connection.saveApp(actor.id, consumerKey, consumerSecret);
       return { configured: true as const };
@@ -43,6 +46,10 @@ export function registerZenmoney(bb: BbPluginApi, deps: {
       const session = deps.session();
       if (!session) throw new ZenmoneyStateError("Сеанс владельца не найден.");
       return connection.connect(actor.id, session);
+    }),
+    "zenmoney.connectToken": ({ accessToken }) => run(async actor => {
+      await connection.connectToken(actor.id, accessToken);
+      return { connected: true as const };
     }),
     "zenmoney.disconnect": () => run(async actor => {
       await connection.disconnect(actor.id);

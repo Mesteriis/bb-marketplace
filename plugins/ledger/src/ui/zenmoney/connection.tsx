@@ -10,6 +10,8 @@ export function ConnectionTab(props: ZenmoneyTabProps) {
   const [key, setKey] = useState("");
   const [secret, setSecret] = useState("");
   const [redirect, setRedirect] = useState(status.redirectUri);
+  const [personal, setPersonal] = useState("");
+  const tokenAction = useAction();
   const address = useAction();
   const keys = useAction();
   const actions = useAction();
@@ -20,7 +22,7 @@ export function ConnectionTab(props: ZenmoneyTabProps) {
       <p className="ledger-zenmoney-muted">{canSync
         ? "Синхронизация идёт раз в час; кнопкой — сразу. Отключение удаляет токены, операции и сопоставления остаются."
         : status.configured ? "Откроется страница ZenMoney: разрешите доступ, затем вернитесь в Ledger."
-          : "Сначала сохраните ключ и секрет приложения, выданные ZenMoney по заявке."}</p>
+          : "Два способа: готовый токен доступа ниже или ключ и секрет приложения, выданные ZenMoney по заявке."}</p>
       <div className="ledger-zenmoney-actions">
         {canSync && <Button rank="primary" disabled={actions.busy || status.running}
           onClick={() => actions.run(async () => syncSummary(await props.sync()))}>Синхронизировать сейчас</Button>}
@@ -36,6 +38,32 @@ export function ConnectionTab(props: ZenmoneyTabProps) {
           })}>Отключить</Button>}
       </div>
       {actions.feedback}
+    </section>
+    <section className="ledger-zenmoney-block" aria-labelledby="zenmoney-token">
+      <h2 id="zenmoney-token">Готовый токен доступа</h2>
+      <p className="ledger-zenmoney-muted">Без своего приложения: вставьте токен доступа ZenMoney. Ledger проверит его одним запросом
+        и сохранит в Credential Vault BB; в базе, журнале и копиях его нет. {status.method === "token"
+          ? "Сейчас подключено этим способом; новый токен заменит прежний." : ""}</p>
+      <form className="ledger-zenmoney-form" aria-label="Готовый токен ZenMoney" onSubmit={event => {
+        event.preventDefault();
+        const value = personal.trim();
+        // The value leaves the screen's state at once, whatever ZenMoney answers.
+        setPersonal("");
+        void tokenAction.run(async () => {
+          await props.connectToken(value);
+          return "ZenMoney подключён готовым токеном.";
+        });
+      }}>
+        <FieldGrid>
+          <Field wide label="Токен доступа">{control => <input {...control} type="password" value={personal} autoComplete="off"
+            spellCheck={false} maxLength={4096} onChange={event => setPersonal(event.target.value)} />}</Field>
+        </FieldGrid>
+        <div className="ledger-zenmoney-actions">
+          <Button rank={status.connected ? "secondary" : "primary"} type="submit" disabled={tokenAction.busy || !personal.trim()}>
+            Подключить токеном</Button>
+        </div>
+      </form>
+      {tokenAction.feedback}
     </section>
     <section className="ledger-zenmoney-block" aria-labelledby="zenmoney-app">
       <h2 id="zenmoney-app">Приложение ZenMoney</h2>

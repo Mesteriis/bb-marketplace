@@ -5,7 +5,7 @@
 const serviceWords = new Set([
   "compra", "tarjeta", "tarj", "pago", "pagos", "card", "payment", "transfer", "transferencia", "recibo", "bizum", "adeudo",
   "cargo", "abono", "time", "com", "www", "http", "https", "del", "las", "los", "con", "por", "para", "the", "and", "mktp", "online",
-  "internet", "oplata", "pokupka", "perevod", "karta", "karty", "operatsiya", "spisanie", "zachislenie", "zenmoney",
+  "internet", "oplata", "pokupka", "perevod", "karta", "karty", "operatsiya", "spisanie", "zachislenie", "zenmoney", "platezh",
   // Cities and countries banks print after the payee.
   "barcelona", "madrid", "valencia", "sevilla", "malaga", "bilbao", "zaragoza", "alicante", "palma", "girona", "tarragona",
   "moscow", "moskva", "voronezh", "sankt", "peterburg", "petersburg", "spb", "kazan", "novosibirsk", "ekaterinburg",
@@ -29,6 +29,15 @@ const abbreviations: Record<string, string> = { amzn: "amazon", eci: "corteingle
 const aliases: Record<string, string> = { makdonalds: "mcdonalds" };
 /** One spelling for sounds transliteration writes two ways («yandeks» and «yandex», «taksi» and «taxi»). */
 const canonical = (word: string) => word.replace(/ks/gu, "x").replace(/kh/gu, "h");
+
+/**
+ * Whether a text names a payee at all (small slice 13): one word at least that is no number or date part and no payment
+ * word («PAGO 2026», «05.11», «Bizum», «Pago con tarjeta» name nothing; «SUPER 19», «Ivan Ejemplo» do).
+ */
+export function namesPayee(text: string) {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("ru").replace(/[а-я]/gu, letter => cyrillic[letter] ?? letter)
+    .replace(/['’`ʼ]/gu, "").split(/[^\p{L}\p{N}]+/u).some(word => word !== "" && !/^\d+$/u.test(word) && !serviceWords.has(word));
+}
 
 /**
  * Name words and kind words of a description. Whole names — two adjacent name words written together («burgerking») and
