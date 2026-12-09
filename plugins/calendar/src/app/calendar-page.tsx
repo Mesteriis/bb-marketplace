@@ -488,7 +488,7 @@ export function CalendarPage({
           </button>
         </details>
       )}
-      {(error || failure) && <p role="alert">{error || failure}</p>}
+      {(error || (!editing && failure)) && <p role="alert">{error || failure}</p>}
       <div className="my-5 flex flex-wrap gap-2">
         <button onClick={() => setDate(new Date())}>Сегодня</button>
         <button
@@ -839,6 +839,7 @@ export function CalendarPage({
           className="rounded-lg border p-4"
         >
           <h2>{selected ? "Изменить событие" : "Новое событие"}</h2>
+          {failure && <p role="alert">{failure}</p>}
           {lockedDraft && (
             <p>
               {calendars.find((c) => key(c) === calendarId)?.source ===
