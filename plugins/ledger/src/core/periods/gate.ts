@@ -7,7 +7,10 @@ import type { CompensationMark } from "../expenses/compensation.ts";
 import { dayText, romanQuarter } from "../spain-tax/text.ts";
 import { levelStates, thresholdClosed, type PeriodSources } from "./state.ts";
 
-export type GateSources = Pick<PeriodSources, "closedYears" | "filings" | "archive" | "quarterCloses">;
+export type GateSources = Pick<PeriodSources, "closedYears" | "filings" | "archive" | "quarterCloses"> & {
+  /** K3c-3.1: the income criterion of IRPF by year, as the target of 130 counts it (no decision — by cash). */
+  criteria?: readonly { year: number; criterion: "cash" | "accrual" }[];
+};
 /** The autónomo's writes the table names (§6.2, §6.4); the personal budget, the Russian contour, metadata are no part of it. */
 export type GateAction = "expense.create" | "expense.edit" | "expense.move" | "expense.classify" | "expense.marks" | "asset.save" | "invoice.issue" | "invoice.rate"
   | "payment.bind" | "payment.date" | "rule.save";
@@ -32,18 +35,24 @@ export const dayState = (sources: GateSources, day: string) => gateState(sources
 
 /**
  * What a filed declaration holds (spec §6.4, «Что держит декларация»): 303 and 349 — the invoices and their IVA (as F3
- * refuses an issue), 130 — the IRPF income by cash and the expenses. A quarter is filed for an action when a declaration
- * holding what the action changes is filed; another model's filing leaves it open for that action.
+ * refuses an issue), 130 — the IRPF income and the expenses. The income of 130 follows the year's criterion (K3c-3.1): by
+ * devengo the invoice holds it (its issue, its rate), by cash the payment does (its binding, unbinding, a set-off). A quarter
+ * is filed for an action when a declaration holding what the action changes is filed; another model's filing leaves it open.
  */
-const holds: Record<GateAction, readonly ("130" | "303" | "349")[]> = {
-  "invoice.issue": ["303", "349"], "invoice.rate": ["130", "303", "349"],
-  "expense.create": ["130", "303"], "expense.edit": ["130", "303"], "expense.move": ["130", "303"], "expense.classify": ["130", "303"],
-  "expense.marks": ["130"], "asset.save": ["130"], "rule.save": ["130"], "payment.bind": ["130"], "payment.date": ["130"],
-};
+function holds(action: GateAction, criterion: "cash" | "accrual"): readonly ("130" | "303" | "349")[] {
+  const income = criterion === "accrual" ? ["130"] as const : [];
+  switch (action) {
+    case "invoice.issue": case "invoice.rate": return ["303", "349", ...income];
+    case "payment.bind": case "payment.date": return criterion === "cash" ? ["130"] : [];
+    case "expense.marks": case "asset.save": case "rule.save": return ["130"];
+    default: return ["130", "303"];
+  }
+}
+const criterionOf = (sources: GateSources, year: number) => sources.criteria?.find(row => row.year === year)?.criterion ?? "cash";
 /** The models filed for a quarter that hold what the action changes (`undefined` — any but 349 alone, the rule of «Периоды»). */
 const filedFor = (sources: GateSources, year: number, quarter: number, action?: GateAction) =>
   [...new Set(sources.filings.filter(row => row.year === year && row.quarter === quarter
-    && (action ? holds[action].includes(row.model as "130") : row.model !== "349")).map(row => row.model))].sort();
+    && (action ? holds(action, criterionOf(sources, year)).includes(row.model as "130") : row.model !== "349")).map(row => row.model))].sort();
 
 const gateState = (sources: GateSources, year: number, quarter: number, action?: GateAction): GateState => {
   const own = levelStates(sources, year, quarter);

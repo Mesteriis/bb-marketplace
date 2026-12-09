@@ -392,6 +392,15 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
   // K3b: the restored freezes enter the period journal once — the move, as at a start (a copy carrying its journal adds
   // nothing).
   registryTransaction(db, () => followJournal(db, { actor: "ledger", at: new Date().toISOString(), reason: "migration" }));
+  // K3c-3.1: what the start does after it and needs the running services (the closing snapshots of quarters closed without
+  // one) — asked of the plugin running on this profile.
+  for (const action of restoredActions.get(db) ?? []) action();
+}
+
+const restoredActions = new WeakMap<object, (() => void)[]>();
+/** The running plugin's own step after a restore of its profile, as at its start (it may be asynchronous: reads wait for it). */
+export function afterRestore(db: ImportDatabase, action: () => void) {
+  restoredActions.set(db, [...restoredActions.get(db) ?? [], action]);
 }
 
 export function initializeBackupProfile(source: ImportDatabase, target: ImportDatabase) {

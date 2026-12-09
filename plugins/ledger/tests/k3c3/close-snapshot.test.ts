@@ -45,6 +45,9 @@ const snapshots = (s: { bb: { storage: { database(): unknown } } }) => db(s).pre
 const closeEntries = (s: { bb: { storage: { database(): unknown } } }) => db(s).prepare("SELECT body FROM ledger_period_journal WHERE key = 'close:2026:3' ORDER BY sequence").all()
   .map((row: any) => JSON.parse(String(row.body)));
 
+const entriesLike = (s: { bb: { storage: { database(): unknown } } }) => db(s).prepare("SELECT key, body FROM ledger_period_journal WHERE key LIKE 'close:2026:3%' ORDER BY sequence")
+  .all().map((row: any) => [row.key, JSON.parse(String(row.body)).action, JSON.parse(String(row.body)).reason]);
+
 test("предпросмотр называет, что будет зафиксировано: состав 303, вычеты IRPF, доход квартала", async t => {
   const { s } = await third(t);
   const preview = await s.call("periods.previewCloseQuarter", { year: 2026, quarter: 3 });
@@ -89,11 +92,12 @@ test("переоткрытие снимает снимок: строк «изм�
   assert.deepEqual(closeEntries(s).map((row: any) => row.action), ["closed", "reopened"]);
 });
 
-test("подача 303 после закрытия: снимок закрытия заменён; составы совпали — без причины; разошлись — одна строка «При подаче изменилось»", async t => {
+test("подача 303 после закрытия: часть IVA снимка заменена; составы совпали — без причины; разошлись — одна строка «При подаче изменилось»", async t => {
   const same = await third(t);
   await close(same.s);
   await recordFiling(same.s.call, "303", 2026, 3, "2026-10-05");
-  assert.deepEqual(closeEntries(same.s).map((row: any) => [row.action, row.reason]), [["closed", null], ["superseded", null]]);
+  // K3c-3.1: 303 replaces the IVA part only; the close stays for the IRPF part (130 not filed).
+  assert.deepEqual(entriesLike(same.s), [["close:2026:3", "closed", null], ["close:2026:3:vat", "superseded", null]]);
 });
 
 test("подача 303 после закрытия с поздней покупкой: «При подаче изменилось: 303 — строк 1, база 200,00 €, IVA 42,00 €.»", async t => {
@@ -101,8 +105,7 @@ test("подача 303 после закрытия с поздней покуп�
   await close(s);
   await buy(s, "late", "2026-09-10");
   await recordFiling(s.call, "303", 2026, 3, "2026-10-05");
-  assert.deepEqual(closeEntries(s).map((row: any) => [row.action, row.reason]),
-    [["closed", null], ["superseded", "При подаче изменилось: 303 — строк 1, база 200,00 €, IVA 42,00 €."]]);
+  assert.deepEqual(entriesLike(s), [["close:2026:3", "closed", null], ["close:2026:3:vat", "superseded", "При подаче изменилось: 303 — строк 1, база 200,00 €, IVA 42,00 €."]]);
 });
 
 test("квартал, закрытый без снимка: страж называет; запуск пишет снимок переносом (migration, «сверьте»), второй запуск — ничего", async t => {

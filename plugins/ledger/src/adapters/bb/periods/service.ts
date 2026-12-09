@@ -23,7 +23,7 @@ import { filings } from "../spain-tax/placed-sales.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { DeductionsView } from "../../../core/irpf/contract.ts";
 import { afterClose, compositionText, migrationText, type CloseComposition, type IncomeRow } from "../../../core/periods/close-snapshot.ts";
-import { closeSnapshotsTable, openCloseSnapshots } from "./close-snapshots.ts";
+import { closeSnapshotsTable, filedParts, openCloseSnapshots } from "./close-snapshots.ts";
 
 export type PeriodsDeps = {
   db: ImportDatabase; today(): string; actor: Actor;
@@ -135,7 +135,7 @@ export function createPeriods(deps: PeriodsDeps) {
     // update said with its day.
     for (const close of activeCloses()) {
       if (!close.snapshot || closedYears.some(row => row.year === close.year)) continue;
-      for (const line of afterClose(close.year, close.quarter, close.snapshot, await composition(close.year, close.quarter))) {
+      for (const line of afterClose(close.year, close.quarter, close.snapshot, await composition(close.year, close.quarter), filedParts(db, close.year, close.quarter))) {
         changed.push({ kind: "after_close", year: close.year, quarter: close.quarter, month: null, ...line });
       }
       if (close.snapshot.reason === "migration") changed.push({ kind: "after_close", year: close.year, quarter: close.quarter, month: null, document: null,

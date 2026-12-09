@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { registerLedgerAccess, type LedgerScope } from "./src/adapters/bb/access/index.ts";
 import { restoredSnapshot } from "./src/adapters/bb/backup-host/target.ts";
+import { afterRestore } from "./src/adapters/bb/backup/snapshot.ts";
 import { registerBackupRoutes } from "./src/adapters/bb/backup-host/index.ts";
 import { backupHost } from "./src/adapters/bb/backup/host.ts";
 import { registerGithubBackups } from "./src/adapters/bb/github-backup/jobs.ts";
@@ -435,6 +436,20 @@ export default function plugin(bb: BbPluginApi) {
     }
     return moved;
   });
+  // K3c-3.1: a copy restored into this running profile gets the closing snapshots as the start writes them; reads wait for it.
+  const fixAfterRestore = () => {
+    journalMoved = journalMoved.then(async moved => {
+      try {
+        await periods.fixCloseSnapshots();
+      } catch (error) {
+        bb.log.warn(`Состав закрытых кварталов не зафиксирован после восстановления: ${error instanceof Error ? error.name : "ошибка"}.`);
+      }
+      return moved;
+    });
+  };
+  // The restore comes through this plugin's handle or the host's database itself (the backup routes, a test's stand).
+  afterRestore(db, fixAfterRestore);
+  afterRestore(storage as unknown as typeof db, fixAfterRestore);
   archiveSettled = async (record, _actorId) => {
     await filedMigration;
     if (record.kind !== "declaration") return;

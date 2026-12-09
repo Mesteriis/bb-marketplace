@@ -337,7 +337,21 @@ try {
   entry("w-edge", `${year}-03-31T22:30:00Z`);
   await stand.call("registry.update", { kind: "business", id: "biz", name: "Синтетический предприниматель", taxId: "X1234567L",
     address: "Calle Sintética 1, 46001 València", timeZone: "UTC" });
+  // K3c-3.1: the empty IV of last year closed without filing — its year is shown and the quarter can be reopened from the screen.
+  const lastYearClose = await stand.call("periods.previewCloseQuarter", { year: year - 1, quarter: 4 });
+  await stand.call("periods.closeQuarter", { year: year - 1, quarter: 4, confirmation: lastYearClose.token });
   await mount();
+  const lastYear = page.getByRole("region", { name: "Периоды" }).getByRole("region", { name: `${year - 1} год` });
+  const lastIv = lastYear.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp(`^IV квартал ${year - 1} · Закрыт владельцем`, "u") }) });
+  await lastIv.locator("summary").first().click();
+  await lastIv.getByRole("button", { name: "Переоткрыть" }).click();
+  await page.getByRole("dialog", { name: `Переоткрыть IV квартал ${year - 1}` }).waitFor();
+  await page.keyboard.press("Escape");
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await lastYear.screenshot({ path: resolve(shots, `periods-last-year-close-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   const yearOf = page.getByRole("region", { name: "Периоды" }).getByRole("region", { name: `${Number(prev.slice(0, 4))} год` });
   const zoneLine = page.getByRole("region", { name: "Периоды" }).getByRole("region", { name: `${year} год` })
     .getByRole("list", { name: `K3c отказал бы: ${year} год`, exact: true }).getByRole("listitem").filter({ hasText: "Смена часового пояса Europe/Moscow → UTC" });
