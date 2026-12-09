@@ -83,23 +83,23 @@ export function similarDescription(zenmoney: string, statement: string) {
   return !ours.kinds.size || !theirs.kinds.size || [...ours.kinds].some(kind => theirs.kinds.has(kind));
 }
 
-export type ZenmoneySide = {
-  key: string; date: string; minor: string; currency: string; text: string;
-  /** The side is on a card account of ZenMoney: a transfer paid by card is posted as a purchase (small slice 13). */
-  card?: boolean;
-};
+export type ZenmoneySide = { key: string; date: string; minor: string; currency: string; text: string };
 
 /**
  * A transfer between the owner's accounts (its sides are `<id>:out` / `<id>:in`) or an operation without a payee: no
  * description to compare (small slice 13). Its sure pair is the only candidate on both sides 0…+1 day later.
  */
 export const plainSide = (side: Pick<ZenmoneySide, "key" | "text">) => /:(out|in)$/u.test(side.key) || !side.text.trim();
-const plainDays = (zenmoney: string, row: string, card = false) => {
-  const days = offset(zenmoney, row);
-  return days >= 0 && days <= (card ? statementWindow.after : 1);
+const transferSide = (side: Pick<ZenmoneySide, "key">) => /:(out|in)$/u.test(side.key);
+/**
+ * The days a plain side's sure candidate may lie in: a transfer side between own accounts the purchases' posting window
+ * (−1…+7; the bank may post a top-up paid by card as a purchase), a nameless operation 0…+1.
+ */
+const plainWindow = (side: ZenmoneySide, row: string) => {
+  if (transferSide(side)) return inWindow(side.date, row);
+  const days = offset(side.date, row);
+  return days >= 0 && days <= 1;
 };
-/** The days a plain side's sure candidate may lie in: 0…+1, a transfer side paid by card 0…+7. */
-const plainWindow = (side: ZenmoneySide, row: string) => plainDays(side.date, row, side.card === true && /:(out|in)$/u.test(side.key));
 export type StatementRow = { id: string; date: string; minor: string; currency: string; description: string };
 
 /**
@@ -171,14 +171,21 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
         const open = (side: ZenmoneySide) => edges.get(side.key)!.filter(item => item.strong && !paired.has(item.row.id)
           && daysBetween(item.row.date, side.date) === distance);
         const sides = ordered.filter(side => !pairs.has(side.key));
+        // A named operation's sure row is held only by other named ones: a plain one's claim is no evidence against it.
         const claims = new Map<string, number>();
-        for (const side of sides) for (const item of open(side)) claims.set(item.row.id, (claims.get(item.row.id) ?? 0) + 1);
+        const named = new Map<string, number>();
+        for (const side of sides) for (const item of open(side)) {
+          claims.set(item.row.id, (claims.get(item.row.id) ?? 0) + 1);
+          if (!plainSide(side)) named.set(item.row.id, (named.get(item.row.id) ?? 0) + 1);
+        }
         for (const side of sides) {
           const choice = open(side);
-          if (choice.length !== 1 || claims.get(choice[0].row.id) !== 1) continue;
-          // A plain operation: the only candidate 0…+1 day on its side, and no other operation's candidate there.
-          if (plainSide(side) && (edges.get(side.key)!.filter(item => plainWindow(side, item.row.date)).length !== 1
-            || sides.some(other => other !== side && edges.get(other.key)!.some(item => item.row.id === choice[0].row.id)))) continue;
+          if (pairs.has(side.key) || choice.length !== 1) continue;
+          if (!plainSide(side) && named.get(choice[0].row.id) !== 1) continue;
+          // A plain operation: the only free candidate in its window, which no other unpaired operation has as a candidate.
+          if (plainSide(side) && (edges.get(side.key)!.filter(item => plainWindow(side, item.row.date) && !paired.has(item.row.id)).length !== 1
+            || sides.some(other => other !== side && !pairs.has(other.key)
+              && edges.get(other.key)!.some(item => item.row.id === choice[0].row.id)))) continue;
           pairs.set(side.key, choice[0].row.id);
           paired.add(choice[0].row.id);
           distanceOf.set(side.key, distance);

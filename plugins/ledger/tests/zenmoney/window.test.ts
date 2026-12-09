@@ -44,8 +44,8 @@ test("перевод между своими счетами и безымянн�
   assert.deepEqual(result(pairStatements([transfer], [traspaso("r", "2026-11-04")])), { pairs: { "t1:out": "r" }, doubts: {} });
   assert.deepEqual(result(pairStatements([transfer], [traspaso("r1", "2026-11-03"), traspaso("r2", "2026-11-04")])),
     { pairs: {}, doubts: { "t1:out": ["r1", "r2"] } });
-  // Two days later is outside 0…+1 for such an operation: a question.
-  assert.deepEqual(result(pairStatements([transfer], [traspaso("r", "2026-11-05")])), { pairs: {}, doubts: { "t1:out": ["r"] } });
+  // Third pass: a transfer side takes the posting window −1…+7 (was: two days later — a question).
+  assert.deepEqual(result(pairStatements([transfer], [traspaso("r", "2026-11-05")])), { pairs: { "t1:out": "r" }, doubts: {} });
   const nameless = { key: "n1", date: "2026-11-10", minor: "20000", currency: "EUR", text: "" };
   const cash = (id: string) => ({ id, date: "2026-11-10", minor: "20000", currency: "EUR", description: "Ingreso en efectivo · Oficina 0001" });
   assert.deepEqual(result(pairStatements([nameless], [cash("c")])), { pairs: { n1: "c" }, doubts: {} });
@@ -87,13 +87,29 @@ test("проба, класс 2: название целиком в описан�
   assert.equal(similarDescription("super   19", "SUPER 19 VILASSA"), true);
 });
 
-// Coordinator's probe, class 3: a transfer side on a card account (a top-up of another own account paid by card) is posted
-// by the bank as a purchase — the posting window up to +7 days, still only the single candidate on both sides.
-test("проба, класс 3: сторона перевода по карте — +2 дня связывается, два кандидата — вопрос; без карты +2 — вопрос", () => {
-  const topUp = { key: "t1:out", date: "2026-11-05", minor: "-2000", currency: "EUR", text: "Google Pay Top-Up", card: true };
+// Coordinator's probe, class 3 (third pass): the card cannot be told from ZenMoney's data (the owner's card sits on a
+// «checking» account). A transfer side between own accounts takes the purchases' posting window −1…+7 with the single
+// candidate on both sides in the whole window; a nameless operation that is no transfer keeps 0…+1.
+test("проба, класс 3: сторона перевода — окно −1…+7 при единственном кандидате; +8 — нет; два кандидата — вопрос; безымянная не-перевод — 0…+1", () => {
+  const topUp = { key: "t1:out", date: "2026-11-05", minor: "-2000", currency: "EUR", text: "Google Pay Top-Up" };
   const paid = (id: string, date: string) => ({ id, date, minor: "-2000", currency: "EUR", description: "Revolut · Pago con tarjeta" });
+  // Was (second pass): a doubt — the card was told by ZenMoney's «ccard» only.
   assert.deepEqual(result(pairStatements([topUp], [paid("c", "2026-11-07")])), { pairs: { "t1:out": "c" }, doubts: {} });
-  assert.deepEqual(result(pairStatements([topUp], [paid("c1", "2026-11-07"), paid("c2", "2026-11-09")])),
+  assert.deepEqual(result(pairStatements([topUp], [paid("c", "2026-11-04")])), { pairs: { "t1:out": "c" }, doubts: {} });
+  assert.deepEqual(result(pairStatements([topUp], [paid("c", "2026-11-13")])), { pairs: {}, doubts: {} });
+  assert.deepEqual(result(pairStatements([topUp], [paid("c1", "2026-11-05"), paid("c2", "2026-11-09")])),
     { pairs: {}, doubts: { "t1:out": ["c1", "c2"] } });
-  assert.deepEqual(result(pairStatements([{ ...topUp, card: false }], [paid("c", "2026-11-07")])), { pairs: {}, doubts: { "t1:out": ["c"] } });
+  const nameless = { key: "n1", date: "2026-11-05", minor: "-2000", currency: "EUR", text: "" };
+  assert.deepEqual(result(pairStatements([nameless], [paid("c", "2026-11-07")])), { pairs: {}, doubts: { n1: ["c"] } });
+});
+
+// Third pass, item 2: two operations of one sum on one day of one account — a named one whose name stands whole in one of
+// two statement rows, and a nameless one. The named one takes its row; the nameless one is left one candidate 0…+1 — a pair.
+test("именованная и безымянная одной суммы в один день: именованная берёт свою строку, безымянной остаётся единственная — связь", () => {
+  const named = { key: "s", date: "2026-11-10", minor: "-1500", currency: "EUR", text: "SUPER 19" };
+  const nameless = { key: "n", date: "2026-11-10", minor: "-1500", currency: "EUR", text: "" };
+  const rows = [{ id: "r1", date: "2026-11-10", minor: "-1500", currency: "EUR", description: "Super 19 · Pago con tarjeta · SUPER 19 VILASSA" },
+    { id: "r2", date: "2026-11-10", minor: "-1500", currency: "EUR", description: "Reintegro cajero · Oficina 0001" }];
+  // Was: both a doubt.
+  assert.deepEqual(result(pairStatements([nameless, named], rows)), { pairs: { s: "r1", n: "r2" }, doubts: {} });
 });
