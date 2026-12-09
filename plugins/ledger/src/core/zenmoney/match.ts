@@ -1,6 +1,6 @@
 // Matching ZenMoney with what Ledger already knows: statement operations that may be the same payment, and the owner
 // account a ZenMoney account most likely is.
-import { payeeWords as words } from "../text/payee.ts";
+import { namesPayee, payeeWords as words } from "../text/payee.ts";
 const dayMs = 86_400_000;
 /** Days from `from` to `to`: positive when `to` is later. */
 const offset = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / dayMs;
@@ -62,7 +62,7 @@ const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
  */
 function wholeName(zenmoney: string, statement: string) {
   const text = spaced(statement);
-  return zenmoney.split("·").map(spaced).some(name => [...name].length >= 5
+  return zenmoney.split("·").map(spaced).some(name => [...name].length >= 5 && namesPayee(name)
     && new RegExp(`(^|[^\\p{L}\\p{N}])${escape(name)}($|[^\\p{L}\\p{N}])`, "u").test(text));
 }
 
@@ -86,10 +86,11 @@ export function similarDescription(zenmoney: string, statement: string) {
 export type ZenmoneySide = { key: string; date: string; minor: string; currency: string; text: string };
 
 /**
- * A transfer between the owner's accounts (its sides are `<id>:out` / `<id>:in`) or an operation without a payee: no
+ * A transfer between the owner's accounts (its sides are `<id>:out` / `<id>:in`) or an operation nothing names (no word but
+ * numbers, dates and payment words — review 1 of small slice 13): no
  * description to compare (small slice 13). Its sure pair is the only candidate on both sides 0…+1 day later.
  */
-export const plainSide = (side: Pick<ZenmoneySide, "key" | "text">) => /:(out|in)$/u.test(side.key) || !side.text.trim();
+export const plainSide = (side: Pick<ZenmoneySide, "key" | "text">) => /:(out|in)$/u.test(side.key) || !namesPayee(side.text);
 const transferSide = (side: Pick<ZenmoneySide, "key">) => /:(out|in)$/u.test(side.key);
 /**
  * The days a plain side's sure candidate may lie in: a transfer side between own accounts the purchases' posting window

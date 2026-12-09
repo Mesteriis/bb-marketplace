@@ -113,3 +113,20 @@ test("именованная и безымянная одной суммы в о
   // Was: both a doubt.
   assert.deepEqual(result(pairStatements([nameless, named], rows)), { pairs: { s: "r1", n: "r2" }, doubts: {} });
 });
+
+// Review 1, finding 3: a name of numbers, dates and payment words only names nothing — never alike whole, and nameless
+// for pairing (0…+1 with the single candidate). The reviewer's nine examples; «SUPER 19», a comment, a name after «Bizum».
+test("проверка 1, п. 3: числа, даты и платёжные слова не называют операцию; «SUPER 19», комментарий и имя — называют", () => {
+  for (const [name, row] of [["PAGO 2026", "PAGO 2026 RECIBO LUZ"], ["TRANSFERENCIA 12", "TRANSFERENCIA 12 · Cuenta"], ["12345", "Recibo 12345"],
+    ["2026-11-05", "Cargo 2026-11-05"], ["05.11", "Compra 05.11"], ["COMPRA", "COMPRA TARJ. KIOSKO"], ["Recibo", "Recibo luz"],
+    ["Bizum", "Bizum enviado · Bizum"], ["Pago con tarjeta", "Mercadona · Pago con tarjeta"]] as const) {
+    assert.equal(similarDescription(name, row), false, name);
+  }
+  assert.equal(similarDescription("SUPER 19", "Super 19 · Pago con tarjeta · SUPER 19 VILASSA"), true);
+  assert.equal(similarDescription("BONIFICACION PACK VIAJES", "Abono bonificación pack viajes · Otros · BONIFICACION PACK VIAJES"), true);
+  assert.equal(similarDescription("Bizum Ivan Ejemplo", "Bizum recibido · Ivan Ejemplo"), true);
+  // «Bizum» in the comment alone: nameless — a single row of the same sum three days later is a question, not a pair.
+  const bizum = { key: "b", date: "2026-11-05", minor: "2500", currency: "EUR", text: "Bizum" };
+  assert.deepEqual(result(pairStatements([bizum], [{ id: "r", date: "2026-11-08", minor: "2500", currency: "EUR", description: "Bizum recibido" }])),
+    { pairs: {}, doubts: { b: ["r"] } });
+});
