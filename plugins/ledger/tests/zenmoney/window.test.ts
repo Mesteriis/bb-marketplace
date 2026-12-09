@@ -86,3 +86,14 @@ test("проба, класс 2: название целиком в описан�
   assert.equal(similarDescription("BAR", "Pago con tarjeta · BAR"), false);
   assert.equal(similarDescription("super   19", "SUPER 19 VILASSA"), true);
 });
+
+// Coordinator's probe, class 3: a transfer side on a card account (a top-up of another own account paid by card) is posted
+// by the bank as a purchase — the posting window up to +7 days, still only the single candidate on both sides.
+test("проба, класс 3: сторона перевода по карте — +2 дня связывается, два кандидата — вопрос; без карты +2 — вопрос", () => {
+  const topUp = { key: "t1:out", date: "2026-11-05", minor: "-2000", currency: "EUR", text: "Google Pay Top-Up", card: true };
+  const paid = (id: string, date: string) => ({ id, date, minor: "-2000", currency: "EUR", description: "Revolut · Pago con tarjeta" });
+  assert.deepEqual(result(pairStatements([topUp], [paid("c", "2026-11-07")])), { pairs: { "t1:out": "c" }, doubts: {} });
+  assert.deepEqual(result(pairStatements([topUp], [paid("c1", "2026-11-07"), paid("c2", "2026-11-09")])),
+    { pairs: {}, doubts: { "t1:out": ["c1", "c2"] } });
+  assert.deepEqual(result(pairStatements([{ ...topUp, card: false }], [paid("c", "2026-11-07")])), { pairs: {}, doubts: { "t1:out": ["c"] } });
+});

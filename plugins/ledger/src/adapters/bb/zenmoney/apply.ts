@@ -11,7 +11,7 @@ import type { ZmTransaction } from "../../../core/zenmoney/api.ts";
 import type { BankOperation } from "../../../core/reconciliation/csv.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { decisionBody, plannedOperation, zmDecisionsTable, zmLinksTable, zmPendingTable, zmTwinsTable } from "./schema.ts";
+import { decisionBody, plannedOperation, zmAccountsTable, zmDecisionsTable, zmLinksTable, zmPendingTable, zmTwinsTable } from "./schema.ts";
 import type { ZenmoneyStore } from "./store.ts";
 
 export type ApplyCounts = {
@@ -126,6 +126,13 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     return last > edge;
   }
 
+  /** A card account of ZenMoney: a transfer side on it is posted by the bank as a purchase (small slice 13). */
+  function cardAccount(zmAccount: string | undefined) {
+    if (!zmAccount) return false;
+    const row = db.prepare(`SELECT json_extract(body, '$.type') AS type FROM ${zmAccountsTable} WHERE id=?`).get(zmAccount);
+    return row?.type === "ccard";
+  }
+
   function insert(op: Stored) {
     db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)")
       .run(op.account, op.id, op.date, op.minor, op.currency, op.description);
@@ -203,7 +210,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         const row = db.prepare(`SELECT * FROM ${zmPendingTable} WHERE account=? AND id=?`).get(link.account, id);
         return row ? [{ id, date: String(row.date), minor: String(row.minor), currency: String(row.currency), description: String(row.description) }] : [];
       });
-      const { pairs, doubts } = pairStatements([{ key: link.key, date: op.date, minor: op.minor, currency: op.currency, text: op.match ?? "" }], waiting);
+      const { pairs, doubts } = pairStatements([{ key: link.key, date: op.date, minor: op.minor, currency: op.currency, text: op.match ?? "", card: cardAccount(op.zmAccount) }], waiting);
       const pair = pairs.get(link.key);
       const still = doubts.get(link.key) ?? [];
       let result = link;
@@ -336,7 +343,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
 
     for (const [account, ops] of fresh) {
       const { pairs, doubts } = pairStatements(ops.map(op => ({ key: op.key, date: op.date, minor: op.minor, currency: op.currency,
-        text: op.match })), statementRows(account));
+        text: op.match, card: cardAccount(op.zmAccount) })), statementRows(account));
       for (const op of ops) guarded(() => place(op), () => problem(op.key, refusedByDatabase(transactionOf(op.key)), op.account,
         changedOf.get(transactionOf(op.key)) ?? 0));
       function place(op: PlannedOperation) {
@@ -437,8 +444,11 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         if (earlier) same.set(row.id, earlier);
         else if (waiting.has(row.id)) pending.add(row.id);
       }
-      const { pairs, doubts } = pairStatements(free.map(row => ({ key: String(row.zm_key), date: String(row.date), minor: String(row.minor),
-        currency: String(row.currency), text: plannedOperation.parse(JSON.parse(String(row.zm_applied))).match ?? "" })),
+      const { pairs, doubts } = pairStatements(free.map(row => {
+        const applied = plannedOperation.parse(JSON.parse(String(row.zm_applied)));
+        return { key: String(row.zm_key), date: String(row.date), minor: String(row.minor), currency: String(row.currency),
+          text: applied.match ?? "", card: cardAccount(applied.zmAccount) };
+      }),
       incoming.filter(row => !same.has(row.id) && !pending.has(row.id)));
       for (const [key, rowId] of pairs) same.set(rowId, idOf.get(key)!);
       for (const rows of doubts.values()) for (const id of rows) pending.add(id);

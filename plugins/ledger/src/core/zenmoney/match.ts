@@ -83,17 +83,23 @@ export function similarDescription(zenmoney: string, statement: string) {
   return !ours.kinds.size || !theirs.kinds.size || [...ours.kinds].some(kind => theirs.kinds.has(kind));
 }
 
-export type ZenmoneySide = { key: string; date: string; minor: string; currency: string; text: string };
+export type ZenmoneySide = {
+  key: string; date: string; minor: string; currency: string; text: string;
+  /** The side is on a card account of ZenMoney: a transfer paid by card is posted as a purchase (small slice 13). */
+  card?: boolean;
+};
 
 /**
  * A transfer between the owner's accounts (its sides are `<id>:out` / `<id>:in`) or an operation without a payee: no
  * description to compare (small slice 13). Its sure pair is the only candidate on both sides 0…+1 day later.
  */
 export const plainSide = (side: Pick<ZenmoneySide, "key" | "text">) => /:(out|in)$/u.test(side.key) || !side.text.trim();
-const plainDays = (zenmoney: string, row: string) => {
+const plainDays = (zenmoney: string, row: string, card = false) => {
   const days = offset(zenmoney, row);
-  return days >= 0 && days <= 1;
+  return days >= 0 && days <= (card ? statementWindow.after : 1);
 };
+/** The days a plain side's sure candidate may lie in: 0…+1, a transfer side paid by card 0…+7. */
+const plainWindow = (side: ZenmoneySide, row: string) => plainDays(side.date, row, side.card === true && /:(out|in)$/u.test(side.key));
 export type StatementRow = { id: string; date: string; minor: string; currency: string; description: string };
 
 /**
@@ -125,7 +131,7 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     const found = [];
     for (const row of buckets.get(`${side.minor}\u0000${side.currency}`) ?? []) {
       if (!inWindow(side.date, row.date)) continue;
-      const strong = plainSide(side) ? plainDays(side.date, row.date) : similarDescription(side.text, row.description);
+      const strong = plainSide(side) ? plainWindow(side, row.date) : similarDescription(side.text, row.description);
       found.push({ row, strong });
       if (!parent.has(`r:${row.id}`)) parent.set(`r:${row.id}`, `r:${row.id}`);
       join(`z:${side.key}`, `r:${row.id}`);
@@ -171,7 +177,7 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
           const choice = open(side);
           if (choice.length !== 1 || claims.get(choice[0].row.id) !== 1) continue;
           // A plain operation: the only candidate 0…+1 day on its side, and no other operation's candidate there.
-          if (plainSide(side) && (edges.get(side.key)!.filter(item => plainDays(side.date, item.row.date)).length !== 1
+          if (plainSide(side) && (edges.get(side.key)!.filter(item => plainWindow(side, item.row.date)).length !== 1
             || sides.some(other => other !== side && edges.get(other.key)!.some(item => item.row.id === choice[0].row.id)))) continue;
           pairs.set(side.key, choice[0].row.id);
           paired.add(choice[0].row.id);

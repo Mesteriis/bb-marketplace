@@ -9,6 +9,21 @@ import { zenmoneyServer } from "./server-fixture.ts";
 const base = { income: 0, incomeAccount: "zm-bbva", outcomeAccount: "zm-bbva", incomeInstrument: 3, outcomeInstrument: 3 };
 type Counts = { created: number; linked: number; decisions: number };
 
+test("проба, класс 3, через сервер: пополнение своего счёта с карты BBVA проведено банком через 2 дня — связь, не вопрос", async t => {
+  const env = await zenmoneyServer(t);
+  await env.connect();
+  await env.call("zenmoney.sync");
+  await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
+  const content = ["id,date,amount,currency,description", "c1,2026-11-07,-20.00,EUR,Revolut · Pago con tarjeta"].join("\n");
+  const plan = await env.call<{ token: string }>("accounts.previewImport", { id: env.accounts.bbva, format: "csv", content });
+  await env.call("accounts.applyImport", { id: env.accounts.bbva, format: "csv", content, confirmation: plan.token });
+  env.zm.transaction({ ...base, id: tx("9"), date: "2026-11-05", income: 20, outcome: 20, incomeAccount: "zm-rev-eur", comment: "Google Pay Top-Up" });
+  const counts = await env.call<Counts>("zenmoney.sync");
+  // Was: a question — a transfer pairs only 0…+1 day.
+  assert.deepEqual([counts.created, counts.linked, counts.decisions], [0, 1, 0]);
+  assert.deepEqual(env.operations(env.accounts.bbva).map(row => row.id), ["c1"]);
+});
+
 test("проводка через 2 дня — связь; уже связанная строка выписки второй раз не берётся", async t => {
   const env = await zenmoneyServer(t);
   await env.connect();
