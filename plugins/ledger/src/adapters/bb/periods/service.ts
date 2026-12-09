@@ -21,13 +21,18 @@ import { closedYearsTable } from "../irpf/closed-years.ts";
 import { filedPeriodsTable } from "../spain-tax/filed-periods.ts";
 import { filings } from "../spain-tax/placed-sales.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
+import type { DeductionsView } from "../../../core/irpf/contract.ts";
+import { afterClose, compositionText, migrationText, type CloseComposition, type IncomeRow } from "../../../core/periods/close-snapshot.ts";
+import { closeSnapshotsTable, openCloseSnapshots } from "./close-snapshots.ts";
 
 export type PeriodsDeps = {
   db: ImportDatabase; today(): string; actor: Actor;
   /** Ledger's time zone: a time entry and a meeting belong to the month of their day there, as the month's calculation counts. */
   timeZone?: string;
   quarter(year: number, quarter: number): Promise<VatQuarterView>;
-  deductions(year: number): Promise<{ afterFiling?: readonly { quarter: number; id: string; title: string; differenceMinor: string }[] }>;
+  deductions(year: number): Promise<{ rows?: DeductionsView["rows"]; afterFiling?: readonly { quarter: number; id: string; title: string; differenceMinor: string }[] }>;
+  /** K3c-3: the quarter's IRPF income as the target counts it now (what a filing of 130 fixes). */
+  quarterIncome?(year: number, quarter: number): Promise<readonly IncomeRow[]>;
   annual(actor: Actor, year: number): Promise<{ notes: readonly string[] }>;
   pendingDocuments(): Promise<readonly { document: string; title: string; period: { year: number; quarter: number }; on: string;
     /** As the books name it, its counterparty and its sum (K3b: told apart in the closing dialog). */
@@ -65,6 +70,23 @@ export function createPeriods(deps: PeriodsDeps) {
   const dryViews = () => dryLines(deps.db).map(({ at, day, action, text, path, preliminary, period }) =>
     ({ at, day, action, text, path, period, ...preliminary ? { preliminary } : {} }));
   const { db } = deps;
+  /** K3c-3: the quarter's composition now — what «Закрыть без подачи» fixes and what its snapshot is compared with. */
+  async function composition(year: number, quarter: number): Promise<CloseComposition> {
+    return { vat: await deps.quarter(year, quarter), deductions: ((await deps.deductions(year)).rows ?? []).filter(row => row.quarter === quarter),
+      income: [...await deps.quarterIncome?.(year, quarter) ?? []] };
+  }
+  /** The active closes without filing: each with its journal entry and the snapshot it wrote (`null` — none). */
+  function activeCloses() {
+    const entries = openPeriodJournal(db).all();
+    const last = new Map(entries.map(entry => [entry.key, entry]));
+    const snapshots = openCloseSnapshots(db);
+    return [...activeKeys(entries)].flatMap(key => {
+      const own = /^close:(\d{4}):([1-4])$/u.exec(key);
+      if (!own) return [];
+      const entry = last.get(key)!;
+      return [{ year: Number(own[1]), quarter: Number(own[2]), entry, snapshot: snapshots.current(entries, key) }];
+    });
+  }
   async function sources(): Promise<PeriodSources> {
     const today = deps.today();
     const months: PeriodSources["months"][number][] = [];
@@ -108,6 +130,16 @@ export function createPeriods(deps: PeriodsDeps) {
         changed.push({ kind: "after_filing", year, quarter, month: null, document: null,
           text: `Доход 130 за ${romanQuarter[quarter - 1]} квартал ${year} зафиксирован при обновлении Ledger ${day} по данным на ту дату, а не на дату подачи — сверьте с поданной формой.` });
       }
+    }
+    // K3c-3: a quarter closed without filing — its composition now against its snapshot, both ways; a snapshot fixed at the
+    // update said with its day.
+    for (const close of activeCloses()) {
+      if (!close.snapshot || closedYears.some(row => row.year === close.year)) continue;
+      for (const line of afterClose(close.year, close.quarter, close.snapshot, await composition(close.year, close.quarter))) {
+        changed.push({ kind: "after_close", year: close.year, quarter: close.quarter, month: null, ...line });
+      }
+      if (close.snapshot.reason === "migration") changed.push({ kind: "after_close", year: close.year, quarter: close.quarter, month: null, document: null,
+        text: migrationText(close.year, close.quarter, civilDay(new Date(close.snapshot.at), deps.timeZone ?? "Europe/Madrid")) });
     }
     // A closed year whose snapshot holds its view: what today's rules would give (reading it writes nothing).
     for (const year of withView) {
@@ -181,7 +213,10 @@ export function createPeriods(deps: PeriodsDeps) {
     const versions = tableExists(db, "ledger_billing_versions") ? db.prepare(`SELECT contract_id, month, MAX(version) AS version FROM ledger_billing_versions
       WHERE month IN (?, ?, ?) GROUP BY contract_id, month ORDER BY month, contract_id`).all(...months)
       .map(row => ({ contract: String(row.contract_id), month: String(row.month), version: Number(row.version) })) : [];
-    const fixed = versions.map(row => `Расчёт месяца: ${monthsWords([row.month])} · договор ${contractName(row.contract)}, версия ${row.version}`);
+    // K3c-3: the quarter's composition is fixed with the month versions (spec §6.5).
+    const own = await composition(year, quarter);
+    const fixed = [...versions.map(row => `Расчёт месяца: ${monthsWords([row.month])} · договор ${contractName(row.contract)}, версия ${row.version}`),
+      ...compositionText(own)];
     const refs = versions.map(row => ({ store: "ledger_billing_versions", id: `${row.contract}:${row.month}:${row.version}` }));
     const open = new Map<string, string[]>();
     for (const row of all.work ?? []) {
@@ -198,7 +233,7 @@ export function createPeriods(deps: PeriodsDeps) {
     }), ...(await deps.pendingDocuments()).filter(row => row.period.year === year && row.period.quarter === quarter)
       .sort((a, b) => a.on.localeCompare(b.on)).map(pendingText)];
     const closed = Boolean(all.quarterCloses?.some(row => row.year === year && row.quarter === quarter));
-    return { title: `Закрыть ${name} без подачи`, fixed, warnings, refs, closed,
+    return { title: `Закрыть ${name} без подачи`, fixed, warnings, refs, closed, composition: own,
       note: "Закрытие фиксирует состояние квартала и показывает «изменено после закрытия»; правки в закрытом квартале пока не запрещены.",
       // The state is no part of the token: a repeat of the same closing with its token succeeds without a new entry.
       token: sha256(["close-quarter-v1", year, quarter, fixed, warnings]) };
@@ -223,6 +258,20 @@ export function createPeriods(deps: PeriodsDeps) {
       const own = dryOfPeriod(dryViews(), year, quarter);
       return { lines: own.slice(offset, offset + limit), total: own.length };
     },
+    /**
+     * K3c-3, the move at the start: a quarter closed without filing before this version gets its snapshot once, by the
+     * composition of that day (`migration`, said beside the quarter). Never waits for the start (it is part of it).
+     */
+    async fixCloseSnapshots() {
+      const missing = activeCloses().filter(row => !row.snapshot);
+      let written = 0;
+      for (const row of missing) {
+        const own = await composition(row.year, row.quarter);
+        if (registryTransaction(db, () => openCloseSnapshots(db).add({ entry: row.entry.id, year: row.year, quarter: row.quarter, at: new Date().toISOString(),
+          reason: "migration", ...own }))) written++;
+      }
+      return written;
+    },
     async view() {
       await deps.moved?.();
       return periodStates(await sources());
@@ -237,10 +286,13 @@ export function createPeriods(deps: PeriodsDeps) {
       // A writer since completed the move in its own transaction (review 2, low): the journal agrees — nothing to say.
       const move = failed && journal.length ? [{ period: "Журнал периода",
         text: "Перенос заморозок в журнал периода при запуске не выполнен: заморозки сверяются с неполным журналом. Перезапустите плагин; если повторится — сообщите." }] : [];
-      return { ok: found.ok && journal.length === 0 && !move.length, findings: [...move, ...found.findings, ...journal] };
+      // K3c-3: a quarter closed without filing whose composition is not fixed (the start's move did not run or failed).
+      const unfixed = activeCloses().filter(row => !row.snapshot).map(row => ({ period: qTitle(row.year, row.quarter),
+        text: "Квартал закрыт без подачи, а состав закрытия не зафиксирован: «изменено после закрытия» не с чем сравнить. Перезапустите плагин; если повторится — сообщите." }));
+      return { ok: found.ok && journal.length === 0 && !move.length && !unfixed.length, findings: [...move, ...found.findings, ...journal, ...unfixed] };
     },
     async previewCloseQuarter(year: number, quarter: number) {
-      const { refs: _refs, closed: _closed, ...preview } = await closePreview(year, quarter);
+      const { refs: _refs, closed: _closed, composition: _composition, ...preview } = await closePreview(year, quarter);
       return preview;
     },
     async closeQuarter(actor: Actor, year: number, quarter: number, confirmation: string) {
@@ -251,9 +303,13 @@ export function createPeriods(deps: PeriodsDeps) {
         if (closeActive(year, quarter)) return { changed: false };
         db.exec(periodJournalDdl);
         moveJournal(db);
-        openPeriodJournal(db).append([{ id: crypto.randomUUID(), key: `close:${year}:${quarter}`, level: "quarter", period: `${year}-Q${quarter}`, action: "closed",
-          actor: actor.id, at: new Date().toISOString(), reason: null, ref: { store: "ledger_period_journal", id: `close:${year}:${quarter}` },
-          label: "Квартал закрыт без подачи", fixed: preview.refs }]);
+        const id = crypto.randomUUID();
+        const at = new Date().toISOString();
+        // K3c-3: the composition fixed under the entry's id, the entry refers to it.
+        openCloseSnapshots(db).add({ entry: id, year, quarter, at, reason: "close", ...preview.composition });
+        openPeriodJournal(db).append([{ id, key: `close:${year}:${quarter}`, level: "quarter", period: `${year}-Q${quarter}`, action: "closed",
+          actor: actor.id, at, reason: null, ref: { store: "ledger_period_journal", id: `close:${year}:${quarter}` },
+          label: "Квартал закрыт без подачи", fixed: [...preview.refs, { store: closeSnapshotsTable, id }] }]);
         return { changed: true };
       });
     },

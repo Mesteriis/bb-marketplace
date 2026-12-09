@@ -11,6 +11,24 @@ const romans = ["I", "II", "III", "IV"];
 const counted = (row: Row) => row.irpfMinor !== null && row.assetId === null;
 const amount = (row: Row | undefined) => row && counted(row) ? row.irpfMinor : null;
 
+/** A quarter's deduction rows now against the rows it was fixed with (a filing, or a closing without filing — K3c-3): what
+ * appeared, changed or went, with its difference — one code for «После подачи» and «изменено после закрытия». */
+export function deductionChanges(live: readonly Row[], fixed: readonly Row[], quarter: number) {
+  const result: { quarter: number; id: string; date: string; title: string; filedMinor: string | null; nowMinor: string | null; differenceMinor: string }[] = [];
+  const byId = new Map(fixed.map(row => [row.id, row]));
+  for (const row of live) {
+    const was = amount(byId.get(row.id));
+    const now = amount(row);
+    const difference = BigInt(now ?? "0") - BigInt(was ?? "0");
+    if (difference !== 0n) result.push({ quarter, id: row.id, date: row.date, title: row.title, filedMinor: was, nowMinor: now, differenceMinor: difference.toString() });
+  }
+  for (const row of fixed) {
+    if (live.some(item => item.id === row.id) || amount(row) === null) continue;
+    result.push({ quarter, id: row.id, date: row.date, title: row.title, filedMinor: amount(row), nowMinor: null, differenceMinor: (-BigInt(amount(row)!)).toString() });
+  }
+  return result;
+}
+
 /** The view with the filed quarters' rows as filed and the later differences apart; unchanged when nothing is filed. */
 export function applyFiledDeductions(view: DeductionsView, filed: readonly FiledDeductions[]): DeductionsView {
   const own = filed.filter(row => row.rows.every(item => item.date.startsWith(`${view.year}-`)));
@@ -20,21 +38,7 @@ export function applyFiledDeductions(view: DeductionsView, filed: readonly Filed
   const unknown = (quarter: number) => own.some(row => row.quarter === quarter && row.reason === "migration") ? { unknown: true as const } : {};
   const after: NonNullable<DeductionsView["afterFiling"]> = [];
   for (const [quarter, rows] of frozen) {
-    const live = view.rows.filter(row => row.quarter === quarter);
-    const byId = new Map(rows.map(row => [row.id, row]));
-    for (const row of live) {
-      const before = byId.get(row.id);
-      const was = amount(before);
-      const now = amount(row);
-      const difference = BigInt(now ?? "0") - BigInt(was ?? "0");
-      if (difference !== 0n) after.push({ quarter, id: row.id, date: row.date, title: row.title, filedMinor: was, nowMinor: now, differenceMinor: difference.toString(),
-        ...unknown(quarter) });
-    }
-    for (const row of rows) {
-      if (live.some(item => item.id === row.id) || amount(row) === null) continue;
-      after.push({ quarter, id: row.id, date: row.date, title: row.title, filedMinor: amount(row), nowMinor: null, differenceMinor: (-BigInt(amount(row)!)).toString(),
-        ...unknown(quarter) });
-    }
+    after.push(...deductionChanges(view.rows.filter(row => row.quarter === quarter), rows, quarter).map(row => ({ ...row, ...unknown(quarter) })));
   }
   const rows = [...view.rows.filter(row => !frozen.has(row.quarter)), ...own.flatMap(row => row.rows)]
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));

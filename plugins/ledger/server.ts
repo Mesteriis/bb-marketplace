@@ -365,11 +365,13 @@ export default function plugin(bb: BbPluginApi) {
   const books = openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, irpf, actor }, requireArchive);
   // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
-  registerPeriods(owner.scoped("archive"), createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
+  const periods = createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
+    quarterIncome: (year, quarter) => irpf.quarterIncome(year, quarter),
     pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved, incomeAfterFiling: year => irpf.incomeAfterFiling(year),
     // The work of a month: the time the month's calculation counts, by the calendar's own rule (K3b, the probe).
-    work: () => contractWork(time.store, resolveTarget, timeZone) }), requireArchive);
+    work: () => contractWork(time.store, resolveTarget, timeZone) });
+  registerPeriods(owner.scoped("archive"), periods, requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
     previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),
@@ -420,6 +422,15 @@ export default function plugin(bb: BbPluginApi) {
       bb.log.warn(`Журнал периода не заполнен при запуске: ${error instanceof Error ? error.name : "ошибка"}.`);
       return "failed";
     }
+  }).then(async moved => {
+    // K3c-3: a quarter closed without filing before this version — its composition fixed once (`migration`); a refusal is
+    // logged and said by the guard of «Периоды» (the quarter without its snapshot).
+    try {
+      await periods.fixCloseSnapshots();
+    } catch (error) {
+      bb.log.warn(`Состав закрытых кварталов не зафиксирован при запуске: ${error instanceof Error ? error.name : "ошибка"}.`);
+    }
+    return moved;
   });
   archiveSettled = async (record, _actorId) => {
     await filedMigration;

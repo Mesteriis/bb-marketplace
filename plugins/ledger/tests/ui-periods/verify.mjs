@@ -71,10 +71,13 @@ try {
   page.setDefaultTimeout(8000);
   page.on("pageerror", error => errors.push(error.message));
   await page.exposeFunction("ledgerRpc", (method, input) => stand.call(method, input));
-  await page.setContent('<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>');
-  await page.evaluate(() => { window.ledgerSession = { scopes: ["archive", "registry", "expenses"], expiresAt: Date.now() + 3_600_000 }; });
-  await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
-  await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+  const mount = async () => {
+    await page.setContent('<html lang="ru"><meta charset="utf-8"><div id="root"></div></html>');
+    await page.evaluate(() => { window.ledgerSession = { scopes: ["archive", "registry", "expenses"], expiresAt: Date.now() + 3_600_000 }; });
+    await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
+    await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
+  };
+  await mount();
   const screen = page.getByRole("region", { name: "Периоды" });
   const finding = screen.getByRole("listitem").filter({ hasText: `Подача 303 за I квартал ${year} записана, а декларации в архиве AEAT нет` });
   assert.equal(await finding.textContent(), `I квартал ${year}. Подача 303 за I квартал ${year} записана, а декларации в архиве AEAT нет: дата закрытия (выпуск исправлений, правила) её не видит.`);
@@ -172,6 +175,10 @@ try {
   await close.click();
   const dialog = page.getByRole("dialog", { name: `Закрыть III квартал ${year} без подачи` });
   await dialog.getByText("Закрытие фиксирует состояние квартала и показывает «изменено после закрытия»; правки в закрытом квартале пока не запрещены.").waitFor();
+  // K3c-3: the preview names the composition it fixes — 31 invoices of 1 000,00 + i·12,34 (8 838,10), the long supplier's purchase.
+  const fixedRows = await dialog.getByRole("list", { name: `Будет зафиксировано: III квартал ${year}` }).getByRole("listitem").allTextContents();
+  assert.ok(fixedRows.some(row => row.startsWith("Состав 303: продажи — 31, база 8 838,10 €, IVA ") && row.endsWith("; покупки — 1, база 100,00 €, IVA 21,00 €")), fixedRows.join("\n"));
+  assert.ok(fixedRows.includes("Вычеты IRPF: строк 1 — 100,00 €"), fixedRows.join("\n"));
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Отмена");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
@@ -263,6 +270,29 @@ try {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px на ${width}, ${colorScheme}`);
       await page.screenshot({ path: resolve(shots, `periods-${width}-${colorScheme}.png`), fullPage: true });
+    }
+  }
+  // K3c-3: III closed again, a purchase dated in it after the close — «После закрытия» on its quarter, at 1280 and 390.
+  const again = await stand.call("periods.previewCloseQuarter", { year, quarter: 3 });
+  await stand.call("periods.closeQuarter", { year, quarter: 3, confirmation: again.token });
+  await stand.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "after-close", supplier: "SYNTHTOOLS SL", category: "other",
+    date: `${year}-09-15`, minor: "24200", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
+  await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "after-close", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
+    vatNumber: null, reference: "ST-AC" });
+  await mount();
+  const remounted = page.getByRole("region", { name: "Периоды" }).getByRole("region", { name: `${year} год` });
+  await remounted.locator("summary", { hasText: new RegExp(`^III квартал ${year} · Закрыт владельцем · изменено после заморозки: \\d+`, "u") }).click();
+  const afterCloseList = remounted.getByRole("list", { name: `Изменено после заморозки: III квартал ${year}` });
+  for (const text of [`После закрытия III квартала ${year} — 303: Synthtools SL — база 200,00 €, IVA 42,00 €`, `После закрытия III квартала ${year} — IRPF: Synthtools SL — 200,00 €`]) {
+    await afterCloseList.getByText(text, { exact: true }).waitFor();
+  }
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px на ${width}, ${colorScheme}`);
+      await afterCloseList.screenshot({ path: resolve(shots, `periods-after-close-${width}-${colorScheme}.png`) });
     }
   }
   assert.deepEqual(errors, []);
