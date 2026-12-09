@@ -372,6 +372,8 @@ export default function plugin(bb: BbPluginApi) {
   const periods = createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
     quarterIncome: (year, quarter) => irpf.quarterIncome(year, quarter),
+    // K3c-7 review: the owner's «Снять остатки закрытия года» (a year reopened by a build before) — preview and action.
+    leftovers: { preview: (who, year) => irpf.previewReleaseLeftovers(who, year), release: (who, year, confirmation) => irpf.releaseLeftovers(who, year, confirmation) },
     pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved, incomeAfterFiling: year => irpf.incomeAfterFiling(year),
     // The work of a month: the time the month's calculation counts, by the calendar's own rule (K3b, the probe).
     work: () => contractWork(time.store, resolveTarget, timeZone) });

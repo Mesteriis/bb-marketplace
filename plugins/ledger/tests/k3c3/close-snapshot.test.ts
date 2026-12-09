@@ -97,7 +97,7 @@ test("подача 303 после закрытия: часть IVA снимка 
   await close(same.s);
   await recordFiling(same.s.call, "303", 2026, 3, "2026-10-05");
   // K3c-3.1: 303 replaces the IVA part only; the close stays for the IRPF part (130 not filed).
-  assert.deepEqual(entriesLike(same.s), [["close:2026:3", "closed", null], ["close:2026:3:vat", "superseded", null]]);
+  assert.deepEqual(entriesLike(same.s), [["close:2026:3", "closed", null], ["close:2026:3:303", "superseded", null]]);
 });
 
 test("подача 303 после закрытия с поздней покупкой: «При подаче изменилось: 303 — строк 1, база 200,00 €, IVA 42,00 €.»", async t => {
@@ -105,7 +105,7 @@ test("подача 303 после закрытия с поздней покуп�
   await close(s);
   await buy(s, "late", "2026-09-10");
   await recordFiling(s.call, "303", 2026, 3, "2026-10-05");
-  assert.deepEqual(entriesLike(s), [["close:2026:3", "closed", null], ["close:2026:3:vat", "superseded", "При подаче изменилось: 303 — строк 1, база 200,00 €, IVA 42,00 €."]]);
+  assert.deepEqual(entriesLike(s), [["close:2026:3", "closed", null], ["close:2026:3:303", "superseded", "При подаче изменилось: 303 — строк 1, база 200,00 €, IVA 42,00 €."]]);
 });
 
 test("квартал, закрытый без снимка: страж называет; запуск пишет снимок переносом (migration, «сверьте»), второй запуск — ничего", async t => {

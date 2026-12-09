@@ -20,6 +20,8 @@ function PeriodsData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navig
     close: async (year, quarter, confirmation) => { await call("periods.closeQuarter", { year, quarter, confirmation }); await refresh(); },
     previewReopen: async (year, quarter) => schemas["periods.previewReopenQuarter"].output.parse(await call("periods.previewReopenQuarter", { year, quarter })),
     reopen: async (year, quarter, reason, confirmation) => { await call("periods.reopenQuarter", { year, quarter, reason, confirmation }); await refresh(); },
+    previewReleaseYear: async year => schemas["periods.previewReleaseYear"].output.parse(await call("periods.previewReleaseYear", { year })),
+    releaseYear: async (year, confirmation) => { await call("periods.releaseYear", { year, confirmation }); await refresh(); },
   };
   // K3c-1: a period's lines «отказал бы» beyond the latest, in portions.
   const loadDry = async (year: number, quarter: number | null, after: string) =>

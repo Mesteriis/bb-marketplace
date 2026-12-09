@@ -37,10 +37,13 @@ export function compositionText(composition: CloseComposition): string[] {
 
 type VatChange = { kind: string; id: string; date: string; title: string; baseMinor: string; vatMinor: string };
 
-/** The 303 rows and the 349-only rows now against the fixed view: appeared, changed, gone. */
+/** A row of form 349 — an intra-EU operation, as «Налоги Испании» place it (placed-sales `in349`). */
+const in349 = (row: VatRow) => (row.treatment === "eu_b2b" || row.treatment === "eu_services") && row.form !== "303";
+
+/** The 303 rows and the 349 rows now against the fixed view: appeared, changed, gone. */
 function vatChanges(live: VatQuarterView, fixed: VatQuarterView, at: string): { of303: VatChange[]; of349: VatChange[] } {
   const of303 = applyFiledVat(live, { at, view: fixed, reason: "declaration", filedResultMinor: null }).afterFiling?.rows ?? [];
-  const only = (view: VatQuarterView) => new Map(view.rows.filter(row => row.form === "349").map(row => [`${row.kind}:${row.id}`, row]));
+  const only = (view: VatQuarterView) => new Map(view.rows.filter(in349).map(row => [`${row.kind}:${row.id}`, row]));
   const [now, was] = [only(live), only(fixed)];
   const of349: VatChange[] = [];
   for (const [key, row] of now) {
@@ -54,9 +57,11 @@ function vatChanges(live: VatQuarterView, fixed: VatQuarterView, at: string): { 
 /** «Изменено после закрытия» of a quarter: one line per row both ways, then the income's difference. */
 export function afterClose(year: number, quarter: number, fixed: CloseComposition & { at: string }, live: CloseComposition,
   /** K3c-3.1: the parts a filing replaced since — compared with the filing («После подачи»), not with the closing. */
-  replaced: { vat: boolean; irpf: boolean } = { vat: false, irpf: false }) {
+  replaced: { v303: boolean; v349: boolean; irpf: boolean } = { v303: false, v349: false, irpf: false }) {
   const head = `После закрытия ${romanQuarter[quarter - 1]} квартала ${year}`;
-  const { of303, of349 } = replaced.vat ? { of303: [], of349: [] } : vatChanges(live.vat, fixed.vat, fixed.at);
+  const changes = vatChanges(live.vat, fixed.vat, fixed.at);
+  const of303 = replaced.v303 ? [] : changes.of303;
+  const of349 = replaced.v349 ? [] : changes.of349;
   const income = replaced.irpf ? 0n : sum(live.income.map(row => BigInt(row.minor))) - sum(fixed.income.map(row => BigInt(row.minor)));
   return [
     ...of303.map(row => ({ document: `${row.kind}:${row.id}`, text: `${head} — 303: ${row.title} — база ${euro(row.baseMinor)}, IVA ${euro(row.vatMinor)}` })),
@@ -76,13 +81,19 @@ export const migrationText = (year: number, quarter: number, day: string) =>
  * line of the journal — `null` when they agree. Each filed model is compared with its part (303: the view; 130: the
  * deduction rows and the income).
  */
-export function supersedeReason(fixed: CloseComposition & { at: string }, filed: { vat?: VatQuarterView; deductions?: readonly DeductionRow[]; income?: readonly IncomeRow[] },
-  quarter: number): string | null {
+export function supersedeReason(fixed: CloseComposition & { at: string }, filed: { vat?: VatQuarterView; form349?: VatQuarterView["form349"];
+  deductions?: readonly DeductionRow[]; income?: readonly IncomeRow[] }, quarter: number): string | null {
   const parts: string[] = [];
   if (filed.vat) {
-    const { of303, of349 } = vatChanges(filed.vat, fixed.vat, fixed.at);
+    const { of303 } = vatChanges(filed.vat, fixed.vat, fixed.at);
     if (of303.length) parts.push(`303 — строк ${of303.length}, база ${euro(sum(of303.map(row => BigInt(row.baseMinor))).toString())}, IVA ${euro(sum(of303.map(row => BigInt(row.vatMinor))).toString())}`);
-    if (of349.length) parts.push(`349 — строк ${of349.length}, база ${euro(sum(of349.map(row => BigInt(row.baseMinor))).toString())}`);
+  }
+  // K3c-7: a filed 349 holds its form (by counterparty), not rows — its total base against the closing's intra-EU rows, said always.
+  if (filed.form349) {
+    const was = sum(fixed.vat.rows.filter(in349).map(row => BigInt(row.baseMinor)));
+    const now = sum(filed.form349.rows.map(row => BigInt(row.baseMinor)));
+    if (now === was) return parts.length ? `При подаче изменилось: ${parts.join("; ")}.` : `При подаче 349 база внутрисоюзных операций та же: ${euro(now.toString())}.`;
+    parts.push(`349 — база ${signed(now - was)}`);
   }
   if (filed.deductions) {
     const changes = deductionChanges(filed.deductions, fixed.deductions, quarter);

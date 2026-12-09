@@ -28,7 +28,7 @@ export type PeriodSources = {
   /** K3b: the period journal's entries by period (`2026`, `2026-Q4`, `2026-11`). */
   journal?: readonly (JournalLine & { period: string })[];
   /** K3b: reopened years whose freezes stay (discrepancy 6): the filed 130's quarters and the frozen write-offs. */
-  leftovers?: readonly { year: number; quarters: readonly number[]; writeOffs: number }[];
+  leftovers?: readonly { year: number; quarters: readonly number[]; writeOffs: number; names?: readonly string[] }[];
   /** K3 tails: the freezes of documents and dates by their level (a year, a quarter, a month); they raise no state. */
   documents?: readonly { kind: "invoices" | "filing_result" | "write_off" | "books" | "cash_count"; year: number; quarter: number | null; month: string | null;
     label: string; on: string | null }[];
@@ -66,10 +66,14 @@ const qName = (year: number, quarter: number) => `${romanQuarter[quarter - 1]} �
 const models: Record<Model, string> = { "130": "Модель 130", "303": "Модель 303", "349": "Модель 349" };
 
 /** Discrepancy 6 (K3a review, finding 1): a reopened year whose freezes stay — said on the screen and by the guard. */
-export function leftoverText(row: { year: number; quarters: readonly number[]; writeOffs: number }) {
-  const parts = [...row.quarters.length ? [`строки поданного 130 (${row.quarters.map(quarter => romanQuarter[quarter - 1]).join(", ")} квартал)`] : [],
-    ...row.writeOffs ? [`списание средств (${row.writeOffs})`] : []];
-  return `Год ${row.year} переоткрыт, а остаются ${parts.join(" и ")}: их снимет переход читателей на журнал (K3d).`;
+export function leftoverText(row: { year: number; quarters: readonly number[]; writeOffs: number; names?: readonly string[] }) {
+  // K3c-7: what a filing holds stays by rule and is never a leftover; only a write-off no filing keeps is said — with the
+  // owner's way to take it off (an update never recalculates by itself).
+  const names = row.names?.length ? row.names : [`(${row.writeOffs})`];
+  const many = names.length > 1;
+  const list = many ? `${names.slice(0, -1).join(", ")} и ${names.at(-1)}` : names[0];
+  return `Год ${row.year} переоткрыт прежней сборкой, а ${many ? "списания средств" : "списание средства"} ${list} ${many ? "остались зафиксированными" : "осталось зафиксированным"}, `
+    + `хотя поданная 130 ${many ? "их даты" : "его дату"} не держит: снимите остатки закрытия года в «Периодах» — предпросмотр назовёт, как изменятся вычеты.`;
 }
 
 const lines = (sources: PeriodSources, period: string): JournalLine[] =>

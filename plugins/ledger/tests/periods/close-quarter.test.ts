@@ -121,7 +121,7 @@ test("месяц «closed», только когда закрыты расчёт
   assert.deepEqual([november.state, november.contracts], ["open", { closed: 1, total: 2 }]);
 });
 
-test("год 2026 переоткрыт, а строки поданного 130 и списание средства остаются — видно на экране и в страже (расхождение 6)", async t => {
+test("год 2026 переоткрыт, строки поданного 130 и списание в его датах остаются — это правило подачи, не расхождение (K3c-7, расхождение 6)", async t => {
   const stand = await settlementStand(t, [], "2026-12-05T10:00:00Z");
   await stand.call("irpf.saveAsset", { id: null, title: "Монитор (синтетика)", group: "information", inServiceOn: "2026-10-05", isNew: true, source: null, costMinor: "45000" });
   await stand.travel("2027-01-20");
@@ -134,11 +134,12 @@ test("год 2026 переоткрыт, а строки поданного 130 �
   await stand.call("irpf.reopenYear", { year: 2026, confirmation: reopen.token });
   const view = await stand.call("periods.view");
   const year = view.years.find((row: any) => row.year === 2026);
-  const text = "Год 2026 переоткрыт, а остаются строки поданного 130 (IV квартал) и списание средств (1): их снимет переход читателей на журнал (K3d).";
-  assert.deepEqual([year.state, year.changed.filter((row: any) => row.kind === "reopen").map((row: any) => row.text)], ["open", [text]]);
+  // K3c-7 (§6.6): the filed 130 of IV holds its rows and the asset's write-off (05.10 is within its dates) — a rule, not a
+  // leftover: neither the screen nor the guard names them.
+  assert.deepEqual([year.state, year.changed.filter((row: any) => row.kind === "reopen").map((row: any) => row.text)], ["open", []]);
   assert.deepEqual(year.journal.map((row: any) => [row.action, row.label]).filter((row: string[]) => row[1].startsWith("Год")),
     [["closed_year", "Год закрыт владельцем"], ["reopened", "Год закрыт владельцем"]]);
-  assert.deepEqual((await stand.call("periods.check")).findings, [{ period: "2026", text }]);
+  assert.deepEqual((await stand.call("periods.check")).findings, []);
 });
 
 test("окно переноса при старте: чтение ждёт перенос и не даёт ложных находок; отказ переноса виден в страже", async t => {

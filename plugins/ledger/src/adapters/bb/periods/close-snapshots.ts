@@ -39,13 +39,14 @@ export function openCloseSnapshots(db: ImportDatabase) {
     return row ? read(row.body) : null;
   };
   return {
-    /** The snapshot of a key's current closing: of its latest closing entry since the last reopening or supersession that
-     * has one (a repeated entry — the guard's finding — has none of its own). */
+    /** The snapshot of a key's current closing: of its latest closing entry since the last reopening that has one (a
+     * repeated entry — the guard's finding — has none of its own). A supersession does not end it (K3c-7): the part not
+     * filed is still compared with it. */
     current(journal: readonly JournalEntry[], key: string): CloseSnapshot | null {
       let since: JournalEntry[] = [];
       for (const entry of journal) {
         if (entry.key !== key) continue;
-        since = entry.action === "reopened" || entry.action === "superseded" ? [] : [...since, entry];
+        since = entry.action === "reopened" ? [] : [...since, entry];
       }
       for (const entry of [...since].reverse()) {
         const found = entry.action === "closed" ? get(entry.id) : null;
@@ -65,47 +66,62 @@ export function openCloseSnapshots(db: ImportDatabase) {
   };
 }
 
-/** The parts of a closing a filing replaces (K3c-3.1): 303 or 349 — its IVA part, 130 — its IRPF part (deductions and income). */
+/**
+ * The parts of a closing a filing replaces (K3c-3.1, K3c-7): 303 — its 303 rows, 349 — its intra-EU operations, 130 — its
+ * IRPF (deductions and income). What is filed decides it, not the journal's entries about parts: a close superseded whole by
+ * an earlier build keeps comparing the part not filed.
+ */
 export function filedParts(db: ImportDatabase, year: number, quarter: number) {
   const filed = openFiledPeriods(db);
-  return { vat: Boolean(filed.get("303", year, quarter) || filed.get("349", year, quarter)), irpf: Boolean(filed.get("130", year, quarter)) };
+  return { v303: Boolean(filed.get("303", year, quarter)), v349: Boolean(filed.get("349", year, quarter)), irpf: Boolean(filed.get("130", year, quarter)) };
 }
-const partLabels = { vat: "Квартал закрыт без подачи: часть IVA (303, 349) заменена подачей", irpf: "Квартал закрыт без подачи: часть IRPF (130) заменена подачей" };
+const partLabels = { "303": "Квартал закрыт без подачи: часть 303 заменена подачей",
+  "349": "Квартал закрыт без подачи: часть 349 (внутрисоюзные операции) заменена подачей", "130": "Квартал закрыт без подачи: часть IRPF (130) заменена подачей" };
+/** Entries of parts written before K3c-7 (`:vat` — 303 or 349, `:irpf` — 130). */
+const legacyParts = { "303": "vat", "349": "vat", "130": "irpf" } as const;
+
+/** The closes without filing in force — not reopened since (a supersession does not end the comparison of parts not filed). */
+export function closesInForce(journal: readonly JournalEntry[]) {
+  const last = new Map<string, JournalEntry>();
+  for (const entry of journal) if (/^close:\d{4}:[1-4]$/u.test(entry.key) && (entry.action === "closed" || entry.action === "reopened")) last.set(entry.key, entry);
+  return [...last].flatMap(([key, entry]) => entry.action === "closed" ? [{ key, year: Number(key.split(":")[1]), quarter: Number(key.split(":")[2]), entry }] : []);
+}
 
 /**
- * A quarter closed without filing and filed since: each filed part of its snapshot is superseded by the filing — `close:Y:Q:vat`
- * by 303 or 349, `close:Y:Q:irpf` by 130 — with what changed between them (`null` — nothing, or nothing to compare); the part
- * not filed keeps being compared with the snapshot. Both filed — the close itself is superseded. Entries for the caller's journal.
+ * A quarter closed without filing and filed since: each filed part of its snapshot is superseded by the filing — `close:Y:Q:303`,
+ * `:349`, `:130` — with what changed between them; the part not filed keeps being compared with the snapshot. 303 and 130
+ * filed — the close itself is superseded (349 needs no filing of its own). Entries for the caller's journal.
  */
-export function closesToSupersede(db: ImportDatabase, journal: readonly JournalEntry[], active: ReadonlySet<string>, last: ReadonlyMap<string, JournalEntry>,
+export function closesToSupersede(db: ImportDatabase, journal: readonly JournalEntry[], active: ReadonlySet<string>, _last: ReadonlyMap<string, JournalEntry>,
   context: { actor: string; at: string; newId(): string }): JournalEntry[] {
   const filed = openFiledPeriods(db);
   const snapshots = openCloseSnapshots(db);
   const result: JournalEntry[] = [];
-  for (const key of active) {
-    const own = /^close:(\d{4}):([1-4])$/u.exec(key);
-    if (!own) continue;
-    const [year, quarter] = [Number(own[1]), Number(own[2])];
+  for (const { key, year, quarter, entry: was } of closesInForce(journal)) {
     const parts = filedParts(db, year, quarter);
-    if (!parts.vat && !parts.irpf) continue;
-    const was = last.get(key)!;
-    // The parts already superseded since this closing.
+    if (!parts.v303 && !parts.v349 && !parts.irpf) continue;
     let since = 0;
     journal.forEach((entry, index) => { if (entry.key === key && entry.action === "closed") since = index; });
-    const done = (part: "vat" | "irpf") => journal.slice(since).some(entry => entry.key === `${key}:${part}`);
+    const [v303, v349, irpf] = [filed.get("303", year, quarter), filed.get("349", year, quarter), filed.get("130", year, quarter)];
+    // An entry `:vat` of a build before K3c-7 stands for the model filed when it was written (K3c-7 review, item 5): 303 if it
+    // was filed by then, otherwise 349.
+    const legacyModel = (entry: JournalEntry) => entry.key.endsWith(":irpf") ? "130" : v303 && v303.at <= entry.at ? "303" : "349";
+    const done = (model: "303" | "349" | "130") => journal.slice(since).some(entry => entry.key === `${key}:${model}`
+      || (entry.key === `${key}:${legacyParts[model]}` && legacyModel(entry) === model));
     const snapshot = snapshots.current(journal, key);
-    const [vat, irpf] = [filed.get("303", year, quarter), filed.get("130", year, quarter)];
     const reasons = {
-      vat: snapshot && vat ? supersedeReason(snapshot, { vat: vat.value as VatQuarterView }, quarter) : null,
-      irpf: snapshot && irpf ? supersedeReason(snapshot, { deductions: irpf.value as CloseComposition["deductions"], ...irpf.income ? { income: irpf.income } : {} }, quarter) : null,
+      "303": snapshot && v303 ? supersedeReason(snapshot, { vat: v303.value as VatQuarterView }, quarter) : null,
+      "349": snapshot && v349 ? supersedeReason(snapshot, { form349: v349.value as VatQuarterView["form349"] }, quarter) : null,
+      "130": snapshot && irpf ? supersedeReason(snapshot, { deductions: irpf.value as CloseComposition["deductions"], ...irpf.income ? { income: irpf.income } : {} }, quarter) : null,
     };
-    for (const part of ["vat", "irpf"] as const) {
-      if (!parts[part] || done(part)) continue;
-      result.push({ id: context.newId(), key: `${key}:${part}`, level: was.level, period: was.period, action: "superseded", actor: context.actor, at: context.at,
-        reason: reasons[part], ref: was.ref, label: partLabels[part] });
+    const filedModel = { "303": parts.v303, "349": parts.v349, "130": parts.irpf };
+    for (const model of ["303", "349", "130"] as const) {
+      if (!filedModel[model] || done(model)) continue;
+      result.push({ id: context.newId(), key: `${key}:${model}`, level: was.level, period: was.period, action: "superseded", actor: context.actor, at: context.at,
+        reason: reasons[model], ref: was.ref, label: partLabels[model] });
     }
-    if (parts.vat && parts.irpf) result.push({ id: context.newId(), key, level: was.level, period: was.period, action: "superseded", actor: context.actor,
-      at: context.at, reason: null, ref: was.ref, label: was.label });
+    if (parts.v303 && parts.irpf && active.has(key)) result.push({ id: context.newId(), key, level: was.level, period: was.period, action: "superseded",
+      actor: context.actor, at: context.at, reason: null, ref: was.ref, label: was.label });
   }
   return result;
 }

@@ -366,6 +366,46 @@ try {
     await zoneLine.screenshot({ path: resolve(shots, `periods-preliminary-zone-${width}.png`) });
     await recloseLine.screenshot({ path: resolve(shots, `periods-preliminary-reclose-${width}.png`) });
   }
+  // K3c-7 review: a year reopened by a build before keeps a write-off no filing holds (the state written as that build leaves
+  // it) — the guard names it on the year, «Снять остатки закрытия года» shows each write-off and the figures, then takes it off.
+  {
+    const saved = await stand.call("irpf.saveAsset", { id: null, title: "Монитор (синтетика)", group: "information", inServiceOn: `${year}-10-05`, isNew: true,
+      source: null, costMinor: "25000" });
+    const assetId = saved.asset.id;
+    const database = stand.bb.storage.database();
+    const row = database.prepare("SELECT body FROM ledger_irpf_assets WHERE id = ?").get(assetId);
+    database.prepare("UPDATE ledger_irpf_assets SET body = ? WHERE id = ?").run(JSON.stringify({ ...JSON.parse(String(row.body)), writeOff: { method: "free",
+      unitLimitMinor: "30000", ruleFrom: "2015-01-01", source: "LIS ст. 12.3.e", frozenOn: `${year + 1}-01-20` } }), assetId);
+    const entry = (id, key, action, label) => database.prepare("INSERT INTO ledger_period_journal (id, key, body) VALUES (?, ?, ?)").run(id, key, JSON.stringify({ id, key,
+      level: "year", period: String(year), action, actor: "ledger", at: `${year}-12-01T10:00:00.000Z`, reason: null, ref: { store: "ledger_irpf_closed_years", id: String(year) }, label }));
+    entry("old-close", `closed_year:${year}`, "closed_year", "Год закрыт владельцем");
+    entry("old-write-off", `write_off:${assetId}`, "closed", "Списание средства «Монитор (синтетика)» зафиксировано: сразу");
+    entry("old-reopen", `closed_year:${year}`, "reopened", "Год закрыт владельцем");
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mount();
+  const thisYear = page.getByRole("region", { name: "Периоды" }).getByRole("region", { name: `${year} год` });
+  await thisYear.getByRole("list", { name: `Изменено после заморозки ${year} года` }).getByText(`Год ${year} переоткрыт прежней сборкой, а списание средства «Монитор (синтетика)» от 05.10.${year} осталось зафиксированным, хотя поданная 130 его дату не держит: снимите остатки закрытия года в «Периодах» — предпросмотр назовёт, как изменятся вычеты.`, { exact: true }).waitFor();
+  await thisYear.getByRole("button", { name: "Снять остатки закрытия года" }).click();
+  const release = page.getByRole("dialog", { name: `Снять остатки закрытия ${year} года` });
+  await release.getByRole("list", { name: `Снимается: ${year} год` }).getByText(`«Монитор (синтетика)» от 05.10.${year}: списание сразу 250,00 € — снимается`, { exact: true }).waitFor();
+  const figuresList = await release.getByRole("list", { name: `Как изменятся числа: ${year} год` }).getByRole("listitem").allTextContents();
+  assert.deepEqual(figuresList.map(text => text.split(":")[0]), [`Вычеты ${year} года`, `Вычеты ${year + 1} года`, `Расходы модели 100 за ${year}`]);
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px на ${width}, ${colorScheme}`);
+      await page.screenshot({ path: resolve(shots, `periods-release-year-${width}-${colorScheme}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await release.getByRole("button", { name: "Снять остатки" }).click();
+  await release.waitFor({ state: "detached" });
+  await thisYear.getByRole("button", { name: "Снять остатки закрытия года" }).waitFor({ state: "detached" });
+  assert.equal(await thisYear.getByText(`Год ${year} переоткрыт прежней сборкой`).count(), 0);
   assert.deepEqual(errors, []);
   console.log("ui-periods: ok");
 } catch (error) {
