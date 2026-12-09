@@ -141,6 +141,8 @@ test("новая валюта, когда день уже загружен (по
   ecb(t, "2026-11-25");
   await stand.call("spainTax.refreshEcbRates");
   assert.equal((await stand.call("spainTax.ecbRates")).loadedToday, true);
+  // A minute later: the stand's clock is frozen, and two runs started at the same instant would tie in the runs' order.
+  t.mock.timers.setTime(Date.parse("2026-11-25T18:01:00Z"));
   await gbpClient(stand);
   const gbp = await issueIn(stand, { clientId: "ukco", contractId: "ukco" }, "GBP", "2026-10-30");
   assert.equal((await notes(stand))[gbp.id], waiting);
