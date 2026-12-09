@@ -29,7 +29,8 @@ test("заморозки документов и дат — в frozen своег
 
 test("правила порога (F11): закрытые даты — по последнему поданному 130, поданной 100 или закрытому году, в frozen каждого покрытого года", () => {
   const view = periodStates({ ...empty, today: "2027-02-10", closedYears: [{ year: 2025, reason: "closed", on: "2026-03-01" }],
-    archive: [{ model: "130", year: 2026, quarter: 3 }] });
+    // K3d-3: a 130 is filed by its rows (written with its declaration since K3d-6a) — the closed date reads them.
+    archive: [{ model: "130", year: 2026, quarter: 3 }], filings: [{ model: "130", year: 2026, quarter: 3, provisional: false, on: "2026-10-15", amendments: 0 }] });
   const label = (number: number) => year(view, number).frozen.filter(row => row.kind === "low_value").map(row => row.label);
   assert.deepEqual(label(2025), ["Правила порога escaso valor: даты по 31.12.2025 закрыты — новая версия начинается позже"]);
   assert.deepEqual(label(2026), ["Правила порога escaso valor: даты по 30.09.2026 закрыты — новая версия начинается позже"]);

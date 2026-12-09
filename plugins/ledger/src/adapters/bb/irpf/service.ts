@@ -93,9 +93,9 @@ export function createIrpf(deps: IrpfDeps) {
     .sort((a, b) => effectiveFrom(a).localeCompare(effectiveFrom(b)) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
   /** The last day of the closed periods: filed 130 and 100 of the AEAT archive, years the owner closed. */
   /** K3d-3: what closes a period besides the closed years — the filed 130's quarters (their rows) and a filed 100. */
-  const filedArchive = () => [...filed130Quarters(db).map(row => ({ model: "130", year: row.year, quarter: row.quarter })),
-    ...archiveDeclarations(db).filter(row => row.model === "100")];
-  const closed = () => thresholdClosed({ archive: filedArchive(), closedYears: closedYearRows(db) });
+  const filedArchive = () => ({ filings: filed130Quarters(db).map(row => ({ model: "130", year: row.year, quarter: row.quarter })),
+    archive: archiveDeclarations(db) });
+  const closed = () => thresholdClosed({ ...filedArchive(), closedYears: closedYearRows(db) });
 
   /** The first day an owner's version may start without closed periods: the start of the activity, or this year. */
   const floor = () => taxRegime(db, deps.today()).startsOn ?? `${deps.today().slice(0, 4)}-01-01`;
@@ -473,7 +473,7 @@ export function createIrpf(deps: IrpfDeps) {
    * that (they follow the closed date). What a filing holds stays.
    */
   function reopenRelease(year: number) {
-    const through = thresholdClosed({ archive: filedArchive(), closedYears: closedYearRows(db).filter(row => row.year !== year) });
+    const through = thresholdClosed({ ...filedArchive(), closedYears: closedYearRows(db).filter(row => row.year !== year) });
     const assets = store.assets.all().filter(asset => asset.writeOff && (!through || asset.inServiceOn > through));
     const day = (date: string) => date.split("-").reverse().join(".");
     const named = assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`);

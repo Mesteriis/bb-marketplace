@@ -37,5 +37,5 @@ test("K3d-R: восстановление копии без строк закр�
   assert.deepEqual([levelStates(sources, 2025, 4).year, levelStates(sources, 2026, 2).quarter, sources.filings.filter(row => row.model === "130").length],
     ["closed_year", "filed", 1]);
   assert.equal(thresholdClosed(sources), "2026-06-30");
-  assert.equal(thresholdClosed({ archive: [], closedYears: sources.closedYears }), "2025-12-31");
+  assert.equal(thresholdClosed({ filings: [], archive: [], closedYears: sources.closedYears }), "2025-12-31");
 });

@@ -200,7 +200,7 @@ export function createPeriods(deps: PeriodsDeps) {
       if (closedYears.some(item => item.year === year)) continue;
       // K3c-7 (§6.6): what a filing holds — the filed 130's rows, the write-offs within its dates — is a rule, not a leftover;
       // a write-off whose day no filing (nor another closed year) keeps is one (left by a build before K3c-7).
-      const through = thresholdClosed({ archive, closedYears });
+      const through = thresholdClosed({ filings: filed, archive, closedYears });
       const dayOf = (key: string) => tableExists(db, "ledger_irpf_assets") ? db.prepare("SELECT json_extract(body, '$.inServiceOn') AS day FROM ledger_irpf_assets WHERE id = ?")
         .get(key.slice("write_off:".length))?.day : undefined;
       const own = [...active].filter(item => item.startsWith("write_off:") && last.get(item)!.period === String(year))
