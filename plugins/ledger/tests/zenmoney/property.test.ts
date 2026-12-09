@@ -103,3 +103,16 @@ test("свойство против известной правды: 3 000 ис�
   assert.ok(total.synced.wrong <= 237 && total.synced.pairs >= 7705, `синхронизируемые: ${JSON.stringify(total.synced)}`);
   assert.ok(total.manual.wrong <= 16 && total.manual.pairs >= 3949, `ручные: ${JSON.stringify(total.manual)}`);
 });
+
+// Small slice 17, item 3: plausible sums (most with kopecks, a few fixed prices shared across payees), twenty payees with
+// their ZenMoney categories, some banks naming nobody («Card payment RU»). Measured on 3 000 months:
+//   before the second guard (2d431b07): synced — 60 956 pairs, 235 wrong, 354 into another category; hand-kept — 13 072,
+//   0, 11;
+//   after: synced — 57 632 pairs, 235 wrong, 37 into another category; hand-kept — unchanged.
+// The thresholds hold this build; «into another category» is what moves the month's spending.
+test("свойство на правдоподобных суммах: 3 000 месяцев — пар в чужую категорию не больше, чем у этой сборки (было 354 → 37)", async () => {
+  const { plausibleWrongPairs } = await import("./plausible-history.ts");
+  const total = plausibleWrongPairs(3000, pairStatements);
+  assert.ok(total.synced.otherCategory <= 37 && total.synced.wrong <= 235 && total.synced.pairs >= 57632, `синхронизируемые: ${JSON.stringify(total.synced)}`);
+  assert.ok(total.manual.otherCategory <= 11 && total.manual.wrong <= 0 && total.manual.pairs >= 13072, `ручные: ${JSON.stringify(total.manual)}`);
+});

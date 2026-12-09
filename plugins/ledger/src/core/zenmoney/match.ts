@@ -115,6 +115,8 @@ export type ZenmoneySide = {
   key: string; date: string; minor: string; currency: string; text: string;
   /** The ZenMoney account is synced with the bank (it has a syncID): small slice 14. */
   synced?: boolean;
+  /** The operation's ZenMoney categories (tag ids): small slice 17's second guard. */
+  tags?: readonly string[];
 };
 
 /**
@@ -232,8 +234,9 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     }
     // A run: two operations and two rows at least (one of either is item 1's case above, or a question).
     const synced = ordered.length > 1 && lined.length > 1 && ordered.every(side => side.synced === true);
+    const sameCategory = oneCategory(ordered);
     if (synced) {
-      const byDay = dayPairs(ordered, lined, edges);
+      const byDay = dayPairs(ordered, lined, edges, sameCategory);
       if (byDay) {
         for (const [key, rowId] of byDay) take(key, rowId);
         continue;
@@ -245,7 +248,7 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     // whose descriptions say no other payee.
     const aligned = synced
       ? sureAlignment(ordered, lined, edges, (side, edge) => edge.strong
-        || (daysBetween(edge.row.date, side.date) <= 1 && !otherPayee(side.text, edge.row.description)))
+        || (sameCategory && daysBetween(edge.row.date, side.date) <= 1 && !otherPayee(side.text, edge.row.description)))
       : sureAlignment(ordered.filter(side => !plainSide(side)), lined, edges, (_, edge) => edge.strong);
     for (const [key, rowId] of aligned) take(key, rowId);
     // Plain operations: the only free candidate in the window on both sides, the nearest day first.
@@ -287,6 +290,12 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
 }
 
 type Edge = { row: StatementRow; strong: boolean };
+/**
+ * Small slice 17, the second guard: the competing operations of a group of one sum name one category (their ZenMoney tags
+ * are the same, none counting as one) — then a pair set by the day alone, not by alike descriptions, cannot move spending
+ * between categories. Otherwise such a pair is a question.
+ */
+const oneCategory = (sides: readonly ZenmoneySide[]) => new Set(sides.map(side => [...side.tags ?? []].sort().join("\u0000"))).size <= 1;
 const payeeText = (side: ZenmoneySide) => plainSide(side) ? "" : spaced(side.text);
 
 /**
@@ -295,7 +304,7 @@ const payeeText = (side: ZenmoneySide) => plainSide(side) ? "" : spaced(side.tex
  * stays a question when its operations name different payees and its rows read differently too — there is something to
  * mix up — or when a pair's descriptions say another payee. Null when a day has fewer rows than operations.
  */
-function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, Edge[]>) {
+function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, Edge[]>, sameCategory = true) {
   const days = new Map<string, { sides: ZenmoneySide[]; rows: StatementRow[] }>();
   const day = (date: string) => {
     let found = days.get(date);
@@ -315,7 +324,7 @@ function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[],
     if (rowsDiffer && new Set(item.sides.map(payeeText)).size > 1) continue;
     const fits = item.sides.every((side, index) => {
       const row = item.rows[index]!;
-      return edges.get(side.key)!.some(edge => edge.row.id === row.id && edge.strong) || !otherPayee(side.text, row.description);
+      return edges.get(side.key)!.some(edge => edge.row.id === row.id && edge.strong) || (sameCategory && !otherPayee(side.text, row.description));
     });
     if (fits) item.sides.forEach((side, index) => pairs.set(side.key, item.rows[index]!.id));
   }
