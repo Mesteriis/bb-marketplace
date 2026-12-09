@@ -93,15 +93,16 @@ test("курсы продаж в валюте: spainTax.saleRates и кварт�
   const db = stand.bb.storage.database() as unknown as Db;
   const before = snapshot(db);
   const fetched = asked.length;
-  for (const [method, value] of [["spainTax.saleRates", {}], ["spainTax.quarter", { year: 2026, quarter: 4 }]] as const) {
+  for (const [method, value] of [["spainTax.saleRates", {}], ["spainTax.autoRateNotes", {}], ["spainTax.quarter", { year: 2026, quarter: 4 }]] as const) {
     const first = await stand.call(method, value);
     assert.deepEqual(await stand.call(method, value), first, `второй ответ ${method} отличается от первого`);
   }
   const quarter = await stand.call("spainTax.quarter", { year: 2026, quarter: 4 });
-  // Both invoices are in the quarter: the one with the owner's rate in euros, the other still asks for its sum in EUR.
+  // Both invoices are in the quarter: the one with the owner's rate in euros, the other still asks for its sum in EUR and
+  // waits for the ECB's official rate (small slice 15: the history at the issue did not cover its day).
   assert.deepEqual(quarter.rows.filter((row: { kind: string }) => row.kind === "sale")
     .map((row: { reference: string; treatment: string; baseMinor: string; note: string }) => [row.reference, row.treatment, row.baseMinor, row.note.slice(0, 40)]).sort((a: string[], b: string[]) => a[0]!.localeCompare(b[0]!)),
-    [["DEV/2026/1", "non_eu", "322234", "No sujeta: ст. 69 LIVA. Курс 1,1172 USD "], ["DEV/2026/2", "foreign_currency", "120000", "Счёт в USD: нужна сумма в EUR."]]);
+    [["DEV/2026/1", "non_eu", "322234", "No sujeta: ст. 69 LIVA. Курс 1,1172 USD "], ["DEV/2026/2", "foreign_currency", "120000", "Счёт в USD: нужна сумма в EUR. Ждёт офиц"]]);
   const after = snapshot(db);
   assert.deepEqual(Object.keys(after), Object.keys(before), "чтение создало или удалило таблицы");
   for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
