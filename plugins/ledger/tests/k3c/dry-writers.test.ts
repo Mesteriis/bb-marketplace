@@ -24,14 +24,17 @@ async function closedThird(t: Parameters<typeof settlementStand>[0]) {
   return { s, invoice };
 }
 
-test("расход: правка и её повтор — одна строка; отметка компенсации — строка; правка без изменений — нет", async t => {
+test("расход: перенос даты и его повтор — строки обоих дней; правка без переноса — строка правки; запрос компенсации — нет", async t => {
   const { s } = await closedThird(t);
   await s.call("expenses.create", { clientId: null, expense: { ...purchase, id: "e1", date: "2026-09-10" } });
   const edit = { projectId: "_general", expenseId: "e1", clientId: null, expense: { ...purchase, id: "e1", date: "2026-09-12" } };
   await s.call("expenses.update", edit);
   await s.call("expenses.update", edit);
   await s.call("expenses.requestCompensation", { projectId: "_general", expenseId: "e1", clientId: "client" });
-  assert.deepEqual(actions(s), ["expense.create 2026-09-10", "expense.edit 2026-09-10", "expense.edit 2026-09-12", "expense.marks 2026-09-12"]);
+  // 10.09 → 12.09 is a move of the date inside the closed III: refused for both days (K3c-1 review, item 3).
+  await s.call("expenses.update", { ...edit, expense: { ...edit.expense, basis: "Licencia (исправлено)" } });
+  // A request of compensation (due) changes no IRPF or IVA of the closed date: no line (item 4).
+  assert.deepEqual(actions(s), ["expense.create 2026-09-10", "expense.move 2026-09-10", "expense.move 2026-09-12", "expense.edit 2026-09-12"]);
 });
 
 test("маршруты агента: expense_create и expense_save; повтор сохранения — без новой строки", async t => {
@@ -40,7 +43,8 @@ test("маршруты агента: expense_create и expense_save; повто�
   await s.call("expense_create", expense);
   await s.call("expense_save", { ...expense, basis: "Factura (исправлено)" });
   await s.call("expense_save", { ...expense, basis: "Factura (исправлено)" });
-  assert.deepEqual(actions(s), ["expense.create 2026-09-10", "expense.edit 2026-09-10"]);
+  await s.call("expense_save", { ...expense, basis: "Factura (исправлено)", date: "2026-11-02" });
+  assert.deepEqual(actions(s), ["expense.create 2026-09-10", "expense.edit 2026-09-10", "expense.move 2026-09-10"]);
 });
 
 test("классификация: повтор того же решения — без новой строки", async t => {
@@ -132,4 +136,24 @@ test("старая отвязка банка датой закрытого кв�
   const unlink = { account: s.account, operationId: "r1", on: "2026-12-05", reason: "Платёж по другому счёту" };
   await s.call("settlements.unlinkBank", { requestId: randomUUID(), ...unlink, confirmation: (await s.call("settlements.previewBankUnlink", unlink)).token });
   assert.deepEqual(actions(s).filter(row => row.startsWith("payment.date")), ["payment.date 2026-12-05"]);
+});
+
+test("проверка K3c-1, п. 4: отметка без налогового следа (к компенсации, отзыв) — без строки; компенсировано вне счёта в том же году — строка", async t => {
+  const { s } = await closedThird(t);
+  await s.call("expenses.create", { clientId: null, expense: { ...purchase, id: "e4", date: "2026-09-10" } });
+  const key = { projectId: "_general", expenseId: "e4" };
+  await s.call("expenses.requestCompensation", { ...key, clientId: "client" });
+  await s.call("expenses.withdrawCompensation", key);
+  assert.deepEqual(actions(s), ["expense.create 2026-09-10"]);
+  await s.call("expenses.requestCompensation", { ...key, clientId: "client" });
+  await s.call("expenses.settleCompensation", { ...key, on: "2026-11-20" });
+  assert.deepEqual(actions(s), ["expense.create 2026-09-10", "expense.marks 2026-09-10"]);
+});
+
+test("проверка K3c-1, п. 5: квартал закрыт в 22:30 UTC 05.10.2026 — в Мадриде уже 00:30 06.10: текст называет 06.10.2026", async t => {
+  const s = await settlementStand(t, [], "2026-10-05T22:30:00Z");
+  await close(s, 2026, 3);
+  await s.call("expenses.create", { clientId: null, expense: { ...purchase, id: "e5", date: "2026-08-14" } });
+  assert.deepEqual(dryLines(s.bb.storage.database() as any).map(row => row.text),
+    ["III квартал 2026 закрыт владельцем 06.10.2026: расход датой 14.08.2026 не меняет его. Переоткройте квартал в «Периодах» или запишите датой открытого периода (с 01.10.2026)."]);
 });

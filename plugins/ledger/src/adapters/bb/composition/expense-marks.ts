@@ -13,7 +13,8 @@ import { expensePlaceExists, missingPlaceMessage } from "../expenses/place.ts";
 import type { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { noteGate } from "../periods/dry.ts";
+import { compensationTaxDay } from "../../../core/periods/gate.ts";
+import { noteExpenseEdit, noteGate } from "../periods/dry.ts";
 
 type Key = { projectId: string; expenseId: string };
 
@@ -61,11 +62,13 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
         if (error instanceof CompensationError) refuse("conflict", error.message);
         throw error;
       }
-      const was = JSON.stringify(marks.stored(key));
       marks.save(key, next);
-      // K3c-1, dry mode: a mark that would change a closed period's IRPF or IVA leaves a line «отказал бы» — when it changed.
-      if (JSON.stringify(marks.stored(key)) !== was) noteGate(db, "expense.marks", `expense:${key.projectId}:${key.expenseId}`, [expenses.find(key.projectId, key.expenseId)?.date]);
-      return current(key);
+      // K3c-1, dry mode: a mark that changes the IRPF of a day leaves a line «отказал бы» for a closed one — the day it
+      // touched and the day it touches; a mark without a tax footprint (due, in an invoice, the spent debit) leaves none.
+      const after = current(key);
+      const [was, now] = [compensationTaxDay(before.compensation, before.expense.date), compensationTaxDay(after.compensation, after.expense.date)];
+      if (was !== now) noteGate(db, "expense.marks", `expense:${key.projectId}:${key.expenseId}`, [was, now]);
+      return after;
     });
   }
 
@@ -156,7 +159,7 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       if (before.locked) refuse("conflict", lockedMessage);
       // K3c-1, dry mode: the day it had and the day it gets — when the edit changes the expense (a repeat changes nothing).
       const was = expenses.find(key.projectId, key.expenseId);
-      if (JSON.stringify(was) !== JSON.stringify({ ...was, ...value })) noteGate(db, "expense.edit", `expense:${key.projectId}:${key.expenseId}`, [was?.date, value.date]);
+      if (JSON.stringify(was) !== JSON.stringify({ ...was, ...value })) noteExpenseEdit(db, `expense:${key.projectId}:${key.expenseId}`, was?.date, value.date);
       if (value.projectId === key.projectId) {
         expenses.save(value);
       } else {

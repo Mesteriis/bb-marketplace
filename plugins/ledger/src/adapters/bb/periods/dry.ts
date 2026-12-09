@@ -3,7 +3,7 @@
 // way out. Nothing is refused: the write goes on as before, its answer and its errors unchanged. Append only; the line is
 // written in the writer's own transaction (a rolled-back write leaves none) and never fails the writer. Reads write nothing.
 import { z } from "zod";
-import { periodGate, type GateAction } from "../../../core/periods/gate.ts";
+import { expenseEdit, periodGate, type GateAction } from "../../../core/periods/gate.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
 import { stateSources } from "./state-sources.ts";
@@ -49,6 +49,12 @@ export function noteGate(db: ImportDatabase, action: GateAction, document: strin
   } catch {
     return 0;
   }
+}
+
+/** An expense's edit: a move of its date is asked for the old day and the new, any other edit for its day. */
+export function noteExpenseEdit(db: ImportDatabase, document: string, was: string | null | undefined, day: string) {
+  const { action, days } = expenseEdit(was, day);
+  return noteGate(db, action, document, days);
 }
 
 /** A line of a rule outside the table §6.4 (the owner's questions 3, 5, 6): written as is, in the writer's transaction. */

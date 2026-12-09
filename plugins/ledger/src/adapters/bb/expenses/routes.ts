@@ -7,7 +7,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { createMailSource } from "./mail-source.ts";
 import { decodeOriginal } from "./original-format.ts";
 import { openExpenseStore } from "./store.ts";
-import { noteGate } from "../periods/dry.ts";
+import { noteExpenseEdit, noteGate } from "../periods/dry.ts";
 import type { ImportDatabase } from "../import.ts";
 import { missingPlaceMessage } from "./place.ts";
 import { createTelegramSource, type AuthorizeTelegramThread } from "./telegram-source.ts";
@@ -113,7 +113,8 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
       // K3c-1, dry mode: a new expense is a create; an existing one an edit of the day it had and the day it gets — when
       // the save changes it (a repeat changes nothing).
       if (JSON.stringify(before) !== JSON.stringify(store.find(value.projectId, value.id))) {
-        noteGate(db, before ? "expense.edit" : "expense.create", `expense:${value.projectId}:${value.id}`, [before?.date, value.date]);
+        if (before) noteExpenseEdit(db, `expense:${value.projectId}:${value.id}`, before.date, value.date);
+        else noteGate(db, "expense.create", `expense:${value.projectId}:${value.id}`, [value.date]);
       }
       return saved;
     },

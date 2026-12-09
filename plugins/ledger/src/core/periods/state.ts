@@ -46,7 +46,7 @@ export function pendingMonth(row: { on: string; period: { year: number; quarter:
 
 const quarterEnd = (year: number, quarter: number) => `${year}-${String(quarter * 3).padStart(2, "0")}-${quarter === 1 || quarter === 4 ? "31" : "30"}`;
 /** F11: the last closed day for the threshold's versions — a filed 130's quarter, a filed 100 or a closed year (`closedThrough`). */
-function thresholdClosed(sources: PeriodSources) {
+export function thresholdClosed(sources: Pick<PeriodSources, "archive" | "closedYears">) {
   return [...sources.archive.flatMap(row => row.model === "130" && row.quarter ? [quarterEnd(row.year, row.quarter)] : row.model === "100" ? [`${row.year}-12-31`] : []),
     ...sources.closedYears.map(row => `${row.year}-12-31`)].sort().at(-1) ?? null;
 }

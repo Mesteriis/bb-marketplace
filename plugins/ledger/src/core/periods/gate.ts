@@ -3,23 +3,25 @@
 // periods, never a second count) and what K3c would do: allow, refuse, a late entry in the open period (decision 3) or a
 // storno there — with the text naming the closed date and the way out. K3c-1 only records what it would do (dry mode):
 // no writer refuses by it yet. Pure: no host, no storage.
+import type { CompensationMark } from "../expenses/compensation.ts";
 import { dayText, romanQuarter } from "../spain-tax/text.ts";
-import { levelStates, type PeriodSources } from "./state.ts";
+import { levelStates, thresholdClosed, type PeriodSources } from "./state.ts";
 
 export type GateSources = Pick<PeriodSources, "closedYears" | "filings" | "archive" | "quarterCloses">;
 /** The autónomo's writes the table names (§6.2, §6.4); the personal budget, the Russian contour, metadata are no part of it. */
-export type GateAction = "expense.create" | "expense.edit" | "expense.classify" | "expense.marks" | "asset.save" | "invoice.issue" | "invoice.rate"
+export type GateAction = "expense.create" | "expense.edit" | "expense.move" | "expense.classify" | "expense.marks" | "asset.save" | "invoice.issue" | "invoice.rate"
   | "payment.bind" | "payment.date" | "rule.save";
 export type GateState = "open" | "closed" | "filed" | "closed_year";
 export type GateVerdict = { state: GateState; kind: "allow" | "refuse" | "late" | "storno"; period: string; path: string | null; text: string | null };
 
 /** What the action is, said in the text (a subject of «… датой … не меняет его»). */
 const subjects: Record<GateAction, string> = {
-  "expense.create": "расход", "expense.edit": "правка расхода", "expense.classify": "классификация счёта расхода", "expense.marks": "отметка компенсации",
+  "expense.create": "расход", "expense.edit": "правка расхода", "expense.move": "перенос даты расхода", "expense.classify": "классификация счёта расхода", "expense.marks": "отметка компенсации",
   "asset.save": "средство", "invoice.issue": "счёт", "invoice.rate": "курс счёта", "payment.bind": "привязка оплаты", "payment.date": "отвязка или зачёт",
   "rule.save": "версия правила порога",
 };
-/** §6.4: a filed quarter takes a new document as a late entry, a correction as a storno; the rest is refused. */
+/** §6.4: a filed quarter takes a new document as a late entry, a correction as a storno; the rest is refused. A move of an
+ * expense's date out of a closed period or into it is refused (the writer asks `expense.move` for the old day and the new). */
 const whenFiled: Partial<Record<GateAction, "late" | "storno">> = { "expense.create": "late", "payment.bind": "late", "expense.edit": "storno", "expense.classify": "storno" };
 
 const quarterOf = (day: string) => Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1;
@@ -33,6 +35,19 @@ const gateState = (sources: GateSources, year: number, quarter: number): GateSta
   return own.year !== "open" ? "closed_year" : own.quarter === "filed" ? "filed" : own.quarter === "closed" ? "closed" : "open";
 };
 
+/** An expense's edit as the gate asks it: a move of its date (the old day and the new) or an edit of its sum, share or
+ * supplier on its day (§6.4). */
+export const expenseEdit = (was: string | null | undefined, day: string): { action: GateAction; days: string[] } =>
+  was && was !== day ? { action: "expense.move", days: [was, day] } : { action: "expense.edit", days: [day] };
+
+/** The day whose IRPF a compensation mark changes, as `byMark` of irpf/deductions counts it: only a compensation
+ * received outside an invoice — in the expense's year its own day nets to 0, later a negative row on the day received.
+ * «К компенсации» and «в счёте» leave a note only (IVA unchanged): no day. */
+export function compensationTaxDay(mark: CompensationMark, expenseDay: string): string | null {
+  if (mark.state !== "settled" || mark.invoice) return null;
+  return mark.settledOn <= `${expenseDay.slice(0, 4)}-12-31` ? expenseDay : mark.settledOn;
+}
+
 /** The first day of the open period after a closed one: after every quarter in a row that is not open. */
 function firstOpenDay(sources: GateSources, year: number, quarter: number) {
   let [y, q] = [year, quarter];
@@ -40,30 +55,51 @@ function firstOpenDay(sources: GateSources, year: number, quarter: number) {
   return q === 1 ? `${y}-01-01` : nextDay(quarterEnd(y, q - 1));
 }
 
+/** The way out of a write whose own day stays in the closed period: date it in the open one (§6.4, the unlink, the offset,
+ * the register's repair; the invoice by F3). */
+const datedOpen = new Set<GateAction>(["payment.date", "invoice.issue"]);
+
 export function periodGate(sources: GateSources, day: string, action: GateAction): GateVerdict {
   const year = Number(day.slice(0, 4));
   const quarter = quarterOf(day);
   const state = gateState(sources, year, quarter);
   const own = levelStates(sources, year, quarter);
   const what = `${subjects[action]} датой ${dayText(day)}`;
-  if (state === "open") return { state, kind: "allow", period: `${romanQuarter[quarter - 1]} квартал ${year}`, path: null, text: null };
+  const quarterName = `${romanQuarter[quarter - 1]} квартал ${year}`;
+  if (state === "open") return { state, kind: "allow", period: quarterName, path: null, text: null };
+  const period = state === "closed_year" ? `${year} год` : quarterName;
+  const open = dayText(firstOpenDay(sources, year, quarter));
+  // F11 already refuses an asset and a threshold version inside its closed dates: the gate says it in F11's own words.
+  const through = thresholdClosed(sources);
+  if ((action === "asset.save" || action === "rule.save") && through && day <= through) {
+    return action === "asset.save"
+      ? { state, kind: "refuse", period, path: "Датой открытого периода",
+        text: `Период по ${dayText(through)} закрыт (поданы декларации или год закрыт): средство с датой ${dayText(day)} не добавить и не изменить — вычеты закрытого периода не меняются.` }
+      : { state, kind: "refuse", period, path: "Применить с даты",
+        text: `Период по ${dayText(through)} закрыт (поданы декларации): версия с ${dayText(day)} изменила бы его вычеты. Укажите «применить с даты» не раньше ${dayText(nextDay(through))}.` };
+  }
+  const head = state === "closed_year" ? own.closedYear ? `${year} год закрыт` : `Модель 100 за ${year} подана`
+    : state === "closed" ? `${period} закрыт владельцем ${dayText(own.close!.on)}`
+    : `${period} подан (${[...new Set(own.filed.map(row => row.model))].sort().join(" и ")})`;
+  if (action === "invoice.issue") return { state, kind: "refuse", period, path: "Датой открытого периода",
+    text: `${head}: счёт выпускается датой открытого периода — не раньше ${open}${state === "closed" ? ", или переоткройте квартал в «Периодах»" : ""}.` };
+  if (datedOpen.has(action)) return { state, kind: "refuse", period, path: "Датой открытого периода",
+    text: `${head}: ${what} не меняет ${state === "closed_year" && !own.closedYear ? "её" : "его"} — датируйте не раньше ${open}.` };
   if (state === "closed_year") {
     return own.closedYear
-      ? { state, kind: "refuse", period: `${year} год`, path: "Открыть год", text: `${year} год закрыт: ${what} не меняет его. Откройте год заново в «IRPF».` }
-      : { state, kind: "refuse", period: `${year} год`, path: "Complementaria",
-        text: `Модель 100 за ${year} подана: ${what} не меняет её — исправление поданной декларации (complementaria) делается вне Ledger.` };
+      ? { state, kind: "refuse", period, path: "Открыть год", text: `${head}: ${what} не меняет его. Откройте год заново в «IRPF».` }
+      : { state, kind: "refuse", period, path: "Complementaria", text: `${head}: ${what} не меняет её — исправление поданной декларации (complementaria) делается вне Ledger.` };
   }
-  const period = `${romanQuarter[quarter - 1]} квартал ${year}`;
-  const open = dayText(firstOpenDay(sources, year, quarter));
   if (state === "closed") {
     return { state, kind: "refuse", period, path: "Переоткрыть квартал",
-      text: `${period} закрыт владельцем ${dayText(own.close!.on)}: ${what} не меняет его. Переоткройте квартал в «Периодах» или запишите датой открытого периода (с ${open}).` };
+      text: `${head}: ${what} не меняет его. Переоткройте квартал в «Периодах» или запишите датой открытого периода (с ${open}).` };
   }
-  const models = [...new Set(own.filed.map(row => row.model))].sort().join(" и ");
+  if (action === "expense.move") return { state, kind: "refuse", period, path: "Сторно и новая запись",
+    text: `${head}: ${what} не меняет его — сторно в открытом периоде и новая запись своей датой.` };
   const kind = whenFiled[action] ?? "refuse";
   if (kind === "late") return { state, kind, period, path: "Поздняя запись",
-    text: `${period} подан (${models}): ${what} записывается поздней записью в открытом периоде (с ${open}) с отметкой своего квартала.` };
+    text: `${head}: ${what} записывается поздней записью в открытом периоде (с ${open}) с отметкой своего квартала.` };
   if (kind === "storno") return { state, kind, period, path: "Сторно",
-    text: `${period} подан (${models}): ${what} не меняет его — исправление сторно в открытом периоде со ссылкой на документ; поданное исправляется rectificativa.` };
-  return { state, kind, period, path: "Rectificativa", text: `${period} подан (${models}): ${what} не меняет его — поданное исправляется rectificativa.` };
+    text: `${head}: ${what} не меняет его — исправление сторно в открытом периоде со ссылкой на документ; поданное исправляется rectificativa.` };
+  return { state, kind, period, path: "Rectificativa", text: `${head}: ${what} не меняет его — поданное исправляется rectificativa.` };
 }
