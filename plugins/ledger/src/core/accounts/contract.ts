@@ -18,6 +18,8 @@ export const transferSuggestion = z.strictObject({
 });
 const transferRecord = z.strictObject({
   from: operationKey, to: operationKey, state: z.enum(["confirmed", "rejected"]), manual: z.boolean(), at: z.iso.datetime(),
+  /** Confirmed by the ZenMoney sync: both sides of one ZenMoney transfer (small slice 16). */
+  automatic: z.literal(true).optional(),
 });
 export const statementFormat = z.enum(["csv", "xlsx", "bbva-xlsx", "santander-xlsx", "revolut-csv", "tbank-pdf"]);
 export type StatementFormat = z.output<typeof statementFormat>;

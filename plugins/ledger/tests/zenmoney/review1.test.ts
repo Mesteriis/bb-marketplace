@@ -68,7 +68,7 @@ test("2: ZenMoney после выписки — Netflix и Spotify одного 
   await importCsv(["s1,2026-11-03,-9.99,EUR,SPOTIFY P3A1", "m1,2026-11-02,-3.50,EUR,MERCADONA SINTESIS"]);
   env.zm.transaction({ ...base, id: tx("1"), date: "2026-11-03", outcome: 9.99, payee: "Netflix" });
   env.zm.transaction({ ...base, id: tx("2"), date: "2026-11-03", outcome: 3.5, payee: "Mercadona" });
-  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 1, updated: 0, deleted: 0, decisions: 1, problems: 0, hold: 0 });
+  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 1, updated: 0, deleted: 0, decisions: 1, problems: 0, hold: 0, transfers: 0 });
   assert.deepEqual(ids(), ["m1", "s1"]);
   assert.deepEqual((await env.call<View>("zenmoney.view")).decisions.map(row => [row.key, row.candidates.map(item => item.id)]),
     [[tx("1"), ["s1"]]]);
@@ -85,7 +85,7 @@ test("3, 7, 9: негодные записи пропускаются с при�
   env.zm.transaction({ ...base, id: tx("5"), date: "2026-11-06", outcome: 7, incomeInstrument: 777, outcomeInstrument: 777, payee: "Неизвестная" });
   env.zm.transaction({ ...base, id: tx("6"), date: "2026-11-07", outcome: 7, income: 2, incomeInstrument: 1, payee: "Две валюты" });
   const before = serverTimestamp(env);
-  assert.deepEqual(await env.call("zenmoney.sync"), { created: 1, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 2, hold: 0 });
+  assert.deepEqual(await env.call("zenmoney.sync"), { created: 1, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 2, hold: 0, transfers: 0 });
   assert.ok(serverTimestamp(env) > before);
   assert.deepEqual(ids(), [`zm:${tx("4")}`]);
   const view = await env.call<View>("zenmoney.view");
@@ -206,7 +206,7 @@ test("ревью 2: серия поездок — по одной связи н�
   for (const [n, date] of [["4", "2026-11-10"], ["5", "2026-11-11"]]) env.zm.transaction({ ...base, id: tx(n), date, outcome: 2.4, payee: "TMB" });
   await importCsv(["m4,2026-11-10,-2.40,EUR,TMB Metro Barcelona", "m5,2026-11-11,-2.40,EUR,TMB Metro Barcelona"]);
   assert.deepEqual((await env.call<{ linked: number; created: number; decisions: number }>("zenmoney.sync")),
-    { created: 0, linked: 2, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0 });
+    { created: 0, linked: 2, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0, transfers: 0 });
 });
 
 test("ревью 2: операция, отвергнутая базой, — проблема с причиной, остальное переносится, повтор не падает", async t => {
@@ -214,11 +214,11 @@ test("ревью 2: операция, отвергнутая базой, — п�
   for (let n = 1; n <= 5; n++) env.zm.transaction({ ...base, id: tx(String(n)), date: `2026-11-0${n}`, outcome: n, payee: `Lumen ${n}` });
   env.db.exec(`CREATE TEMP TRIGGER zm_refuse BEFORE INSERT ON ledger_bank_operations WHEN NEW.id = 'zm:${tx("3")}'
     BEGIN SELECT RAISE(ABORT, 'synthetic'); END`);
-  assert.deepEqual(await env.call("zenmoney.sync"), { created: 4, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 1, hold: 0 });
+  assert.deepEqual(await env.call("zenmoney.sync"), { created: 4, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 1, hold: 0, transfers: 0 });
   assert.deepEqual(ids(), [1, 2, 4, 5].map(n => `zm:${tx(String(n))}`));
   assert.deepEqual((await env.call<View>("zenmoney.view")).decisions.map(row => [row.key, row.reason]),
     [[tx("3"), `операция ${tx("3")}: база Ledger не приняла запись`]]);
-  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0 });
+  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0, transfers: 0 });
   env.db.exec("DROP TRIGGER zm_refuse");
   env.zm.change("transaction", tx("3"), { comment: "ещё раз" });
   await env.call("zenmoney.sync");

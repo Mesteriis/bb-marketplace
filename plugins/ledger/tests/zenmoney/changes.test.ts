@@ -33,7 +33,7 @@ test("изменения и удаления: свободная операци�
   env.zm.change("transaction", tx("3"), { outcome: 55, income: 55 });
   env.zm.change("transaction", tx("2"), { deleted: true });
   env.zm.remove("transaction", tx("4"));
-  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 0, updated: 1, deleted: 1, decisions: 3, problems: 0, hold: 0 });
+  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 0, updated: 1, deleted: 1, decisions: 3, problems: 0, hold: 0, transfers: 0 });
   assert.deepEqual(env.operations(env.accounts.bbva).map(row => [row.id, row.minor, row.description]), [
     [`zm:${tx("1")}`, "-1375", "Mercadona Centro"],
     [`zm:${tx("3")}:out`, "-5000", "Перевод ZenMoney"],
@@ -53,16 +53,16 @@ test("изменения и удаления: свободная операци�
   await assert.rejects(env.call("zenmoney.resolve", { key: tx("4"), action: "dismiss" }), /Решение уже принято/u);
   assert.deepEqual((await env.call<View>("zenmoney.view")).decisions.map(row => row.key), [`${tx("3")}:in`]);
   // A repeat brings nothing back.
-  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0 });
+  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0, transfers: 0 });
 
   // A statement operation linked to ZenMoney: an amount change asks, a deletion only drops the link.
   const csv = ["id,date,amount,currency,description", "s1,2026-11-12,-20.00,EUR,FNAC"].join("\n");
   const plan = await env.call<{ token: string }>("accounts.previewImport", { id: env.accounts.bbva, format: "csv", content: csv });
   await env.call("accounts.applyImport", { id: env.accounts.bbva, format: "csv", content: csv, confirmation: plan.token });
   env.zm.transaction({ ...base, id: tx("5"), date: "2026-11-12", outcome: 20, payee: "Fnac" });
-  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 1, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0 });
+  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 1, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0, transfers: 0 });
   env.zm.change("transaction", tx("5"), { comment: "книги" });
-  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0 });
+  assert.deepEqual(await env.call("zenmoney.sync"), { created: 0, linked: 0, updated: 0, deleted: 0, decisions: 0, problems: 0, hold: 0, transfers: 0 });
   env.zm.change("transaction", tx("5"), { outcome: 21 });
   assert.deepEqual((await env.call("zenmoney.sync") as { decisions: number }).decisions, 1);
   env.zm.remove("transaction", tx("5"));

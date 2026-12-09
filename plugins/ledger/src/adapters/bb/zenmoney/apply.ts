@@ -16,6 +16,8 @@ import type { ZenmoneyStore } from "./store.ts";
 
 export type ApplyCounts = {
   created: number; linked: number; updated: number; deleted: number; decisions: number; problems: number; hold: number;
+  /** A sync's answer only: transfers between own accounts it confirmed (small slice 16). */
+  transfers?: number;
 };
 export type LedgerAccountInfo = { id: string; title: string; currencies: readonly string[]; closedOn: string | null };
 type Stored = ReturnType<typeof plannedOperation.parse>;

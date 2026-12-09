@@ -46,7 +46,7 @@ test("сопоставление: подсказки, без сопоставл�
     incomeInstrument: 3, outcomeInstrument: 3 });
   env.zm.transaction({ id: tx("4"), date: "2026-11-06", income: 0, outcome: 950.25, incomeAccount: "zm-tb", outcomeAccount: "zm-tb",
     incomeInstrument: 2, outcomeInstrument: 2, payee: "Shop", opOutcome: 10, opOutcomeInstrument: 1 });
-  assert.deepEqual(await env.call("zenmoney.sync"), counts({ hold: 1 }));
+  assert.deepEqual(await env.call("zenmoney.sync"), counts({ hold: 1, transfers: 0 }));
   const view = await env.call<View>("zenmoney.view");
   assert.deepEqual(view.accounts.map(row => [row.id, row.currency, row.digits, row.balanceMinor, row.mapped, row.suggestion]), [
     ["zm-bbva", "EUR", ["1332"], "183425", null, env.accounts.bbva],
@@ -79,10 +79,11 @@ test("сопоставление: подсказки, без сопоставл�
 
   // Confirmed in ZenMoney: the held operation arrives.
   env.zm.change("transaction", tx("2"), { hold: false });
-  assert.deepEqual(await env.call("zenmoney.sync"), counts({ created: 1 }));
+  // Small slice 16: the transfer proposed above (both sides of ZenMoney's one transfer) is confirmed by this sync.
+  assert.deepEqual(await env.call("zenmoney.sync"), counts({ created: 1, transfers: 1 }));
   assert.deepEqual(env.operations(env.accounts.bbva).map(row => row.id), [`zm:${tx("1")}`, `zm:${tx("2")}`, `zm:${tx("3")}:out`]);
   // A repeat changes nothing.
-  assert.deepEqual(await env.call("zenmoney.sync"), counts({}));
+  assert.deepEqual(await env.call("zenmoney.sync"), counts({ transfers: 0 }));
 });
 
 test("дубли: ZenMoney после выписки связывает, несколько кандидатов — «Требует решения»; выписка после ZenMoney — same", async t => {

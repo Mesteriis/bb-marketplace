@@ -14,7 +14,7 @@ test("OAuth: ключи в хранилище, адрес authorize со state, 
   const env = await zenmoneyServer(t);
   const before = await env.call<{ status: Record<string, unknown> }>("zenmoney.view");
   assert.deepEqual(before.status, { configured: false, connected: false, needsReconnect: false, running: false, redirectUri: redirect, callbackUri: redirect, redirectCustom: false,
-    lastSyncAt: null, lastError: null, synced: false, hold: 0, problems: [], method: null });
+    lastSyncAt: null, lastError: null, synced: false, hold: 0, lastTransfers: 0, problems: [], method: null });
   await assert.rejects(env.call("zenmoney.connect"), /Сначала сохраните ключ и секрет/u);
   await env.call("zenmoney.saveApp", { consumerKey: fakeApp.key, consumerSecret: fakeApp.secret });
   assert.deepEqual([...env.vault.secrets.keys()], ["ledger-zenmoney:v1:app"]);

@@ -7,8 +7,16 @@ import type { BankOperation, OperationKey } from "../../../core/reconciliation/c
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { accountTransfersTable, ownerAccountsTable } from "./schema.ts";
+import { dayState } from "../../../core/periods/gate.ts";
+import { stateSources } from "../periods/state-sources.ts";
 
-type Decision = { from: OperationKey; to: OperationKey; state: "confirmed" | "rejected"; manual: boolean; at: string };
+/**
+ * The author of a transfer the ZenMoney sync confirmed (small slice 16, the owner's decision of 09.12.2026): the stored row
+ * is the one a confirmation by hand writes, its author tells it apart (a base of an earlier build reads it unchanged).
+ */
+export const zenmoneyAuthor = "zenmoney:auto";
+
+type Decision = { from: OperationKey; to: OperationKey; state: "confirmed" | "rejected"; manual: boolean; at: string; automatic?: true };
 
 const operationOf = (row: Record<string, unknown>): BankOperation => ({
   account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor),
@@ -33,6 +41,7 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
       from: { account: String(row.from_account), id: String(row.from_id) },
       to: { account: String(row.to_account), id: String(row.to_id) },
       state: row.state as Decision["state"], manual: row.manual === 1, at: String(row.at),
+      ...row.author === zenmoneyAuthor ? { automatic: true as const } : {},
     }));
   }
 
@@ -91,9 +100,37 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
     });
   }
 
+  /**
+   * The pairs a sync confirms: suggested as both sides of one ZenMoney transfer (`proposed`), not rejected (a rejected pair
+   * is never suggested), sides of one currency with the same sum (another currency — an exchange — as one by one), neither
+   * side in a closed or filed period. Pairs suggested on other grounds stay for the owner.
+   */
+  function automatic(): TransferSuggestion[] {
+    const known = new Set(proposed().map(pair => pairRef(pair.from, pair.to)));
+    if (!known.size) return [];
+    const sources = stateSources(db);
+    return suggested().filter(pair => {
+      if (!known.has(pairRef(pair.from, pair.to))) return false;
+      const debit = operation.get(pair.from.account, pair.from.id);
+      const credit = operation.get(pair.to.account, pair.to.id);
+      if (!debit || !credit) return false;
+      if (debit.currency === credit.currency && BigInt(String(debit.minor)) !== -BigInt(String(credit.minor))) return false;
+      return dayState(sources, String(debit.date)) === "open" && dayState(sources, String(credit.date)) === "open";
+    });
+  }
+
   return {
     suggested,
     decided,
+    /** Confirms what `automatic` names, each by the owner's own path (`decide`); the count confirmed. */
+    confirmZenmoney(): number {
+      let count = 0;
+      for (const pair of automatic()) {
+        decide(zenmoneyAuthor, pair.from, pair.to, "confirmed", false);
+        count += 1;
+      }
+      return count;
+    },
     confirm: (author: string, from: OperationKey, to: OperationKey, manual = false) => decide(author, from, to, "confirmed", manual),
     reject: (author: string, from: OperationKey, to: OperationKey) => decide(author, from, to, "rejected", false),
   };
