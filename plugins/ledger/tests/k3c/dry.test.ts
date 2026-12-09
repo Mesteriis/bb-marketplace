@@ -82,3 +82,20 @@ test("писатель откатился — строки нет: правка 
   await assert.rejects(s.call("expenses.update", { projectId: "_general", expenseId: "x", clientId: null, expense: { ...purchase, projectId: "nowhere", id: "x", date: "2026-09-11" } }));
   assert.deepEqual(lines(s), []);
 });
+
+test("перевод между своими счетами в закрытом квартале — вне правила (меняет только личный бюджет): строки нет", async t => {
+  const s = await third(t);
+  const { id: personal } = await s.call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "personal", kind: "current",
+    currencies: ["EUR"], requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" } });
+  const csv = async (id: string, lines: string[]) => {
+    const content = ["id,date,amount,currency,description", ...lines].join("\n") + "\n";
+    await s.call("accounts.applyImport", { id, format: "csv", content, confirmation: (await s.call("accounts.previewImport", { id, format: "csv", content })).token });
+  };
+  await csv(s.account, ["a2,2026-09-12,-200.00,EUR,Перевод себе"]);
+  await csv(personal, ["p1,2026-09-13,200.00,EUR,Traspaso recibido"]);
+  await closeThird(s);
+  const { suggested } = await s.call("accounts.transfers");
+  assert.equal(suggested.length, 1);
+  await s.call("accounts.confirmTransfer", { from: suggested[0].from, to: suggested[0].to });
+  assert.deepEqual(lines(s), []);
+});

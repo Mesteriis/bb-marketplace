@@ -25,6 +25,8 @@ const whenFiled: Partial<Record<GateAction, "late" | "storno">> = { "expense.cre
 const quarterOf = (day: string) => Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1;
 const quarterEnd = (year: number, quarter: number) => new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+/** The gate's state of a day's quarter (for the writers outside the table that ask by a day: the year's decisions, the zone). */
+export const dayState = (sources: GateSources, day: string) => gateState(sources, Number(day.slice(0, 4)), quarterOf(day));
 const gateState = (sources: GateSources, year: number, quarter: number): GateState => {
   const own = levelStates(sources, year, quarter);
   // A model 100 in the archive closes the year as the owner's close does (the table's closed_year).

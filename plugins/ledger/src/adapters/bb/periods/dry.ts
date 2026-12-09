@@ -18,8 +18,10 @@ export const periodDryDdl = `
 const day = z.iso.date();
 export const dryLine = z.strictObject({
   id: z.string().min(1).max(100), at: z.iso.datetime(), action: z.string().min(1).max(40), document: z.string().min(1).max(1000), day,
-  period: z.string().min(1).max(40), state: z.enum(["closed", "filed", "closed_year"]), kind: z.enum(["refuse", "late", "storno"]),
+  period: z.string().min(1).max(40), state: z.enum(["closed", "filed", "closed_year", "invoiced"]), kind: z.enum(["refuse", "late", "storno"]),
   text: z.string().min(1).max(2000), path: z.string().min(1).max(100),
+  /** A rule the owner has not decided yet (questions 3, 5, 6 of §6.8): the line shows what it would catch. */
+  preliminary: z.literal(true).optional(),
 });
 export type DryLine = z.output<typeof dryLine>;
 
@@ -44,6 +46,18 @@ export function noteGate(db: ImportDatabase, action: GateAction, document: strin
     const insert = db.prepare(`INSERT INTO ${periodDryTable} (id, body) VALUES (?, ?)`);
     for (const line of lines) insert.run(line.id, JSON.stringify(line));
     return lines.length;
+  } catch {
+    return 0;
+  }
+}
+
+/** A line of a rule outside the table §6.4 (the owner's questions 3, 5, 6): written as is, in the writer's transaction. */
+export function noteLine(db: ImportDatabase, line: Omit<DryLine, "id" | "at" | "kind" | "preliminary">) {
+  try {
+    const own = dryLine.parse({ id: crypto.randomUUID(), at: new Date().toISOString(), kind: "refuse", preliminary: true, ...line });
+    db.exec(periodDryDdl);
+    db.prepare(`INSERT INTO ${periodDryTable} (id, body) VALUES (?, ?)`).run(own.id, JSON.stringify(own));
+    return 1;
   } catch {
     return 0;
   }
