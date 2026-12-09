@@ -92,10 +92,10 @@ test("не подтверждаются и остаются предложенн
 });
 
 // Probe 1 of the coordinator (copy of the live base): 103 of 115 transfers stayed proposed — personal rouble accounts in
-// quarters whose 303 and 130 are filed. A confirmed transfer changes the labels of personal operations, the reconciliation
-// queue and the quarter's package of the autónomo's settlement accounts — not 303, 130, the books, IRPF or a close's
-// snapshot. So a frozen period holds a pair only where one side is an account of the activity: purpose «business», an
-// autónomo settlement account, an account of the business card. A pair of personal accounts is confirmed.
+// quarters whose 303 and 130 are filed. A confirmed transfer changes the labels of personal operations (budget, forecast),
+// the reconciliation queue and what a package issued later lists — not 303, 130, the books, IRPF, «Периоды» or a close's
+// snapshot, for personal accounts and for the account of the activity alike (review of small slice 16, item 3). So no
+// period holds an automatic transfer; these literals compare the frozen answers before and after.
 const frozenAnswers = async (env: Env, year: number, quarter: number) => {
   const answers: unknown[] = [];
   answers.push(await env.call("spainTax.quarter", { year, quarter }));
@@ -129,7 +129,7 @@ async function ownAccounts(t: TestContext, now: string) {
   } };
 }
 
-test("поданный квартал: пары личных счетов (RUB и EUR) подтверждаются, ответы квартала и года до и после равны побайтно; пара со счётом деятельности — остаётся", async t => {
+test("поданный квартал: пары личных счетов (RUB и EUR) и пара со счётом деятельности подтверждаются; ответы квартала и года до и после равны побайтно", async t => {
   const { env, move, map } = await ownAccounts(t, "2026-12-09T10:00:00Z");
   move("1", "2026-08-10", 500, "zm-tb", "zm-kop", 2);
   move("2", "2026-08-11", 50, "zm-bbva", "zm-rev-eur", 3);
@@ -138,18 +138,18 @@ test("поданный квартал: пары личных счетов (RUB �
   const { recordFiling } = await import("../settlements/filing.ts");
   await recordFiling((method, input) => env.call(method, input ?? {}), "303", 2026, 3, "2026-10-15");
   const before = await frozenAnswers(env, 2026, 3);
-  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 2);
+  // Review of small slice 16, item 3: the pair with the account of the activity changes no frozen answer either — no period
+  // holds an automatic transfer.
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 3);
   const after = await env.call<Transfers>("accounts.transfers");
-  assert.deepEqual(after.suggested.map(row => row.from.id), [`zm:${tx("3")}:out`]);
-  assert.deepEqual(after.decided.map(row => [row.from.id, row.automatic]).sort(), [[`zm:${tx("1")}:out`, true], [`zm:${tx("2")}:out`, true]]);
+  assert.deepEqual(after.suggested, []);
+  assert.deepEqual(after.decided.map(row => [row.from.id, row.automatic]).sort(), [1, 2, 3].map(n => [`zm:${tx(String(n))}:out`, true]));
   assert.equal(await frozenAnswers(env, 2026, 3), before);
   const { dryLines } = await import("../../src/adapters/bb/periods/dry.ts");
   assert.deepEqual(dryLines(env.db as never), []);
-  // One by one the owner confirms the held pair as before (the gate does not stop a transfer between own accounts).
-  await env.call("accounts.confirmTransfer", { from: after.suggested[0]!.from, to: after.suggested[0]!.to });
 });
 
-test("закрытый квартал и закрытый год: пары личных счетов подтверждаются, ответы года равны; пара со счётом деятельности — остаётся", async t => {
+test("закрытый квартал и закрытый год: пары личных счетов и со счётом деятельности подтверждаются, ответы кварталов и года равны", async t => {
   const { env, move, map } = await ownAccounts(t, "2027-01-20T10:00:00Z");
   move("1", "2026-11-10", 900, "zm-kop", "zm-tb", 2);
   move("2", "2026-11-11", 40, "zm-rev-eur", "zm-bbva", 3);
@@ -160,9 +160,8 @@ test("закрытый квартал и закрытый год: пары ли�
   await env.call("periods.closeQuarter", { year: 2026, quarter: 2, confirmation: close.token });
   await env.call("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", closed: true });
   const before = [await frozenAnswers(env, 2026, 4), await frozenAnswers(env, 2026, 2)];
-  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 2);
-  const after = await env.call<Transfers>("accounts.transfers");
-  assert.deepEqual(after.suggested.map(row => row.from.id).sort(), [`zm:${tx("3")}:out`, `zm:${tx("4")}:out`]);
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 4);
+  assert.deepEqual((await env.call<Transfers>("accounts.transfers")).suggested, []);
   assert.deepEqual([await frozenAnswers(env, 2026, 4), await frozenAnswers(env, 2026, 2)], before);
 });
 
@@ -283,7 +282,7 @@ test("перевод 10,00 ₽ с карты на накопительный с�
   assert.deepEqual(await figures(), ["0", { minor: "0", count: 0 }, "0", null, "0"]);
 });
 
-test("поданный квартал: личный по назначению счёт, ставший счётом расчётов autónomo, — счёт деятельности: пара остаётся предложенной", async t => {
+test("поданный квартал: пара со счётом расчётов autónomo подтверждается, замороженные ответы равны", async t => {
   const { env, move, map } = await ownAccounts(t, "2026-12-09T10:00:00Z");
   for (const row of [{ kind: "business", id: "biz", name: "Синтетический предприниматель" }, { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент" },
     { kind: "contract", id: "deal", clientId: "client", reference: "A-1" }]) await env.call("registry.add", row);
@@ -293,8 +292,10 @@ test("поданный квартал: личный по назначению с
   await map();
   const { recordFiling } = await import("../settlements/filing.ts");
   await recordFiling((method, input) => env.call(method, input ?? {}), "303", 2026, 3, "2026-10-15");
-  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 1);
-  assert.deepEqual((await env.call<Transfers>("accounts.transfers")).suggested.map(row => row.from.id), [`zm:${tx("1")}:out`]);
+  const before = await frozenAnswers(env, 2026, 3);
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 2);
+  assert.deepEqual((await env.call<Transfers>("accounts.transfers")).suggested, []);
+  assert.equal(await frozenAnswers(env, 2026, 3), before);
 });
 
 // The property with frozen periods: a filed III quarter, transfers between personal accounts (roubles and euros) and with
@@ -338,8 +339,8 @@ test("свойство с поданным кварталом: автомати�
     for (const [method, input] of calculations) actual.push(names(single, await single.env.call(method, input)));
     ["таблица переводов", ...calculations.map(([method]) => method)].forEach((what, at) => assert.equal(actual[at], expected[at], `seed ${seed}: ${what}`));
   }
-  // The histories hold both: confirmed pairs and pairs the filed quarter holds (a side on the account of the activity).
-  assert.ok(confirmedSeen > 0 && heldSeen > 0, `подтверждено ${confirmedSeen}, удержано ${heldSeen}`);
+  // No period holds an automatic transfer (review of small slice 16, item 3): all are confirmed, in the quarter and out.
+  assert.ok(confirmedSeen > 0 && heldSeen === 0, `подтверждено ${confirmedSeen}, удержано ${heldSeen}`);
   t.diagnostic(`подтверждено ${confirmedSeen}, удержано ${heldSeen}`);
 });
 
