@@ -3,16 +3,18 @@
 // «отдельным платежом 28.10.2026» — 180,00 and −180,00 on 28.10.2026; no way — refused; an earlier mark without the
 // invoice — as «отдельным платежом»; the warning without an incoming payment of the client. Synthetic data only.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { recordFiling } from "../settlements/filing.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 import { legacyArchive, seedInvoices } from "../settlements/legacy-seed.ts";
 
 const key = { projectId: "_general", expenseId: "tool" };
 const warning = "отдельного поступления не видно: возможно, возмещение в составе счёта";
 
-async function stand(t: TestContext, receipts: { id: string; date: string; amount: string }[] = []) {
-  const s = await settlementStand(t, [{ id: "p1", date: "2026-10-28", amount: "1000.00" }, ...receipts], "2026-12-01T10:00:00Z");
+async function stand(t: TestContext, receipts: { id: string; date: string; amount: string }[] = [], now = "2026-12-01T10:00:00Z") {
+  const s = await settlementStand(t, [{ id: "p1", date: "2026-10-28", amount: "1000.00" }, ...receipts], now);
   const invoice = await s.issue("2026-10-27", [{ description: "Work October", minor: "100000" }], { period: "2026-10" });
   await s.pay("p1", [{ invoiceId: invoice.id, minor: "100000" }]);
   // A service from Ireland, reverse charge: the IRPF cost is the whole 180,00.
@@ -117,4 +119,101 @@ test("срез 19: прежняя отметка без поля и без сч�
     .run(JSON.stringify({ compensation: { state: "settled", clientId: "client", settledOn: "2026-10-28" } }), "_general", "tool");
   assert.equal(await s.answers(), marked);
   assert.equal((await s.row()).compensationNote, "отдельным платежом 28.10.2026 — расход уменьшен на 180,00 €");
+});
+
+test("срез 19, проверка 1: предупреждение — сомнение в отметке, не пропуск в расчёте: находка в квартале есть, «complete» и подпись обязательства не меняются", async t => {
+  const s = await stand(t);
+  // The activity starts with the quarter: no carry from an earlier 303 — the quarter is complete by itself.
+  (s.bb.storage.database() as any).prepare("INSERT INTO ledger_tax_planning_profiles (id, taxpayer_id, family, body) VALUES (?, ?, ?, ?)").run("irpf-1", "biz", "irpf",
+    JSON.stringify({ id: "irpf-1", taxpayerId: "biz", startsOn: "2026-10-01", endsBefore: null,
+      regime: { rule: "irpf-direct", territory: "common", method: "simplified", activity: "professional" },
+      verification: { checkedOn: "2026-10-01", gestor: "Синтетическая gestoría", reference: "Modelo 036" } }));
+  const quarter = async () => {
+    const view = await s.call("spainTax.quarter", { year: 2026, quarter: 4 });
+    const envelope = (await s.call("cashflow.view")).spain.envelopes.find((row: any) => row.id === "taxes");
+    return { complete: view.complete, issues: view.issues, line: envelope.lines.find((row: any) => row.label.startsWith("IVA 303"))?.label ?? null };
+  };
+  const before = await quarter();
+  assert.deepEqual(before, { complete: true, issues: [], line: "IVA 303 · IV квартал" });
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  const doubt = `Трата SYNTHCLOUD LTD от 12.10.2026 возмещена отдельным платежом 28.10.2026: ${warning}.`;
+  assert.deepEqual(await quarter(), { complete: true, issues: [doubt], line: "IVA 303 · IV квартал" });
+  // Any other finding still makes the estimate incomplete: an issued invoice of a month's calculation without its issue day.
+  const db = s.bb.storage.database() as any;
+  const calculation = { kind: "calculated_direct", month: "2026-11", contractId: "deal", versionId: "deal-v1", currency: "EUR", lines: [], compensations: [],
+    servicesMinor: "0", compensationMinor: "0", totalMinor: "0" };
+  db.prepare("INSERT INTO ledger_billing_versions VALUES (?, ?, ?, ?)").run("deal", "2026-11", 1, JSON.stringify({ contractId: "deal", month: "2026-11", version: 1,
+    calculation, digest: createHash("sha256").update(JSON.stringify(calculation)).digest("hex"), closedBy: "ledger-owner", closedAt: "2026-11-30T09:00:00.000Z",
+    confirmationId: null }));
+  db.prepare("INSERT INTO ledger_billing_documents VALUES (?, ?, ?, ?, ?, ?)").run("deal", "2026-11", 1, 1, JSON.stringify({ kind: "issued" }), Buffer.from("%PDF"));
+  assert.deepEqual(await quarter(), { complete: false,
+    issues: ["Счёт за 2026-11 по договору deal: нет суммы или даты выпуска.", doubt], line: "IVA 303 · IV квартал · оценка неполная" });
+});
+
+/** The stand of 20.01.2027 with the activity from 01.10.2026 (no carry): IV quarter 2026 complete, books posted. */
+async function lateStand(t: TestContext) {
+  const s = await stand(t, [], "2027-01-20T10:00:00Z");
+  (s.bb.storage.database() as any).prepare("INSERT INTO ledger_tax_planning_profiles (id, taxpayer_id, family, body) VALUES (?, ?, ?, ?)").run("irpf-1", "biz", "irpf",
+    JSON.stringify({ id: "irpf-1", taxpayerId: "biz", startsOn: "2026-10-01", endsBefore: null,
+      regime: { rule: "irpf-direct", territory: "common", method: "simplified", activity: "professional" },
+      verification: { checkedOn: "2026-10-01", gestor: "Синтетическая gestoría", reference: "Modelo 036" } }));
+  await s.received();
+  const q4 = async () => {
+    const view = await s.call("spainTax.quarter", { year: 2026, quarter: 4 });
+    return { composition: JSON.stringify([view.rows, view.boxes, view.resultMinor, view.form349]), complete: view.complete, issues: view.issues };
+  };
+  const dry = async () => (await s.call("periods.dry", { year: 2026, quarter: 4, after: null, limit: 20 })).lines.map((line: any) => line.text);
+  const deductions = async () => (await s.call("irpf.deductions", { year: 2026 })).quarters[3].expensesMinor;
+  return { ...s, q4, dry, deductions };
+}
+const doubt = `Трата SYNTHCLOUD LTD от 12.10.2026 возмещена отдельным платежом 28.10.2026: ${warning}.`;
+
+test("срез 19, проверка 1: предупреждение не находка стража «Периодов» и не мешает закрытию квартала", async t => {
+  const s = await lateStand(t);
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  await s.received();
+  assert.deepEqual((await s.q4()).issues, [doubt]);
+  assert.deepEqual(await s.call("periods.check"), { ok: true, findings: [] });
+  const preview = await s.call("periods.previewCloseQuarter", { year: 2026, quarter: 4 });
+  // The composition with the mark (IRPF deductions net 0) and no line about the doubt.
+  assert.deepEqual([preview.fixed, preview.warnings], [["Состав 303: продажи — 1, база 1 000,00 €, IVA 0,00 €; покупки — 1, база 180,00 €, IVA 37,80 €",
+    "Вычеты IRPF: строк 1 — 0,00 €", "Доход квартала (IRPF): строк 1 — 1 000,00 €"], []]);
+  assert.deepEqual(await s.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: preview.token }), { changed: true });
+  assert.deepEqual(await s.call("periods.check"), { ok: true, findings: [] });
+});
+
+// As it is now (2d431b07 + slice 19), named, not changed: a filed 303 shows the findings of its day; a quarter closed
+// without filing reads live.
+test("срез 19, проверка: поданный 303 — состав не меняется; предупреждение после подачи не появляется, бывшее на день подачи остаётся", async t => {
+  const s = await lateStand(t);
+  await recordFiling(s.call, "303", 2026, 4, "2027-01-20");
+  const filed = await s.q4();
+  assert.deepEqual([filed.complete, filed.issues, await s.deductions()], [true, [], "18000"]);
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  const marked = await s.q4();
+  assert.equal(marked.composition, filed.composition);
+  // No warning after the filing day; IRPF of the quarter (130 not filed here) takes the mark, the gate writes nothing.
+  assert.deepEqual([marked.complete, marked.issues, await s.deductions(), await s.dry()], [true, [], "0", []]);
+});
+
+test("срез 19, проверка: отметка до подачи — предупреждение в поданном 303 остаётся, как было на день подачи, даже после «Вернуть»", async t => {
+  const s = await lateStand(t);
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  await recordFiling(s.call, "303", 2026, 4, "2027-01-20");
+  assert.deepEqual((await s.q4()).issues, [doubt]);
+  await s.call("expenses.revertCompensation", key);
+  assert.deepEqual([(await s.q4()).issues, await s.deductions()], [[doubt], "18000"]);
+});
+
+test("срез 19, проверка: квартал закрыт без подачи — отметка после закрытия пишет «отказал бы», а предупреждение появляется в квартале (живое чтение)", async t => {
+  const s = await lateStand(t);
+  const preview = await s.call("periods.previewCloseQuarter", { year: 2026, quarter: 4 });
+  await s.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: preview.token });
+  const closed = await s.q4();
+  assert.deepEqual([closed.complete, closed.issues], [true, []]);
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  const marked = await s.q4();
+  assert.equal(marked.composition, closed.composition);
+  assert.deepEqual([marked.complete, marked.issues, await s.deductions(), await s.dry()], [true, [doubt], "0",
+    ["IV квартал 2026 закрыт владельцем 20.01.2027: отметка компенсации датой 12.10.2026 не меняет его. Переоткройте квартал в «Периодах» или запишите датой открытого периода (с 01.01.2027)."]]);
 });
