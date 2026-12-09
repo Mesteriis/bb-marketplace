@@ -133,10 +133,14 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
   }
 
   /** The ZenMoney account syncs with the bank (it has a syncID): small slice 14. */
+  const syncedOf = new Map<string, boolean>();
   function syncedAccount(zmAccount: string | undefined) {
     if (!zmAccount) return false;
-    const row = db.prepare(`SELECT json_array_length(json_extract(body, '$.syncID')) AS n FROM ${zmAccountsTable} WHERE id=?`).get(zmAccount);
-    return Number(row?.n ?? 0) > 0;
+    if (!syncedOf.has(zmAccount)) {
+      const row = db.prepare(`SELECT json_array_length(json_extract(body, '$.syncID')) AS n FROM ${zmAccountsTable} WHERE id=?`).get(zmAccount);
+      syncedOf.set(zmAccount, Number(row?.n ?? 0) > 0);
+    }
+    return syncedOf.get(zmAccount)!;
   }
 
   function insert(op: Stored) {
@@ -182,6 +186,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     const known = new Map(decisions().filter(row => ids.has(transactionOf(row.key))).map(row => [row.key, row]));
     const touched = new Set<string>();
     lastStatementDay.clear();
+    syncedOf.clear();
     const decide = (key: string, body: Body) => {
       touched.add(key);
       if (putDecision(key, body)) counts.decisions++;

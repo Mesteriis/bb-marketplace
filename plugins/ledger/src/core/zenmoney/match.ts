@@ -179,7 +179,9 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     if (sides.length === 1 && members.size === 1) {
       const side = sides[0]!;
       const row = [...members.values()][0]!;
-      if (side.synced === true && daysBetween(row.date, side.date) <= 1 && !otherPayee(side.text, row.description)) {
+      // A sure edge (alike descriptions) is taken below as before; only an unsure one asks whether the payee differs.
+      if (side.synced === true && daysBetween(row.date, side.date) <= 1 && !edges.get(side.key)![0]!.strong
+        && !otherPayee(side.text, row.description)) {
         pairs.set(side.key, row.id);
         paired.add(row.id);
         continue;
