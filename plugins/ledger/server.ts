@@ -116,11 +116,13 @@ export default function plugin(bb: BbPluginApi) {
   let followRegistry: (() => void) | undefined;
   // The account of a settlement key a write has just replaced (bound once the accounts open below).
   let retireReplaced: ((accountId: string) => void) | undefined;
+  // Ledger's zone follows the business card (bound below, once the registry is open).
+  let followZone: (() => void) | undefined;
   // The payslips not parsed yet are parsed and kept by the registry's writes and at the start (bound once payroll opens).
   let rememberPayslips: (() => Promise<void>) | undefined;
   const { registry, available: registryAvailable, registryDb } =
     registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"), { added: record => registryAdded?.(record),
-      changed: () => followRegistry?.(), replaced: accountId => retireReplaced?.(accountId),
+      changed: () => { followZone?.(); followRegistry?.(); }, replaced: accountId => retireReplaced?.(accountId),
       payslipUploaded: async () => { await rememberPayslips?.(); } });
   const accounting = accountingContext(registryDb, registry, actor);
   // New statement operations pass the owner's labelling rules right after the import (bound once personal opens below).
@@ -135,9 +137,17 @@ export default function plugin(bb: BbPluginApi) {
   const archive = createTaxArchiveStore(db);
   const billing = issuedBilling(openBillingStore(db), registry, actor, config, db);
 
-  const timeZone = ledgerTimeZone(registry, actor);
+  // The business card's zone (the fallback without one). Read again when the registry changes and after a restore (review
+  // of K3d-3): `today` and the days below read it at the moment they count, never the zone of the start.
+  let timeZone = ledgerTimeZone(registry, actor);
   // K3c-3: the day of a quarter's close in the period gate's texts — in this zone (the writers ask the gate without it).
   useLedgerZone(timeZone);
+  followZone = () => {
+    const zone = ledgerTimeZone(registry, actor);
+    if (zone === timeZone) return;
+    timeZone = zone;
+    useLedgerZone(zone);
+  };
   const resolveTarget = registryAvailable ? resolveLedgerTarget(registry, actor) : () => [];
   const jiraKeys = vaultJiraKeys(bb.sdk.plugins);
   const jiraRegistry = registryJiraView(registry, actor, registryAvailable);
@@ -504,6 +514,7 @@ export default function plugin(bb: BbPluginApi) {
     const steps: [string, () => unknown][] = [
       // The start's steps outside the periods first, as at the start: card numbers of the copy's operations masked, the
       // radar's note of the threads an older copy names.
+      ["пояс Ledger", () => followZone?.()],
       ["скрытие номеров карт в операциях", () => maskStoredCards(db, actor.id)],
       ["заметка радара о прежних тредах", () => openRadarStore(db).noteEarlierThreads()],
       ["входы закрытых лет IRPF", () => registryTransaction(db, () => irpf.fixClosedInputs())],
