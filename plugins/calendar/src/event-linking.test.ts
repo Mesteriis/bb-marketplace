@@ -351,3 +351,30 @@ it("неподтверждённые совпадения сохраняются
   const integration=createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>null,calendar:createMeetingEventWriter(async()=>({targets,complete:true}))});
   await integration.sync(); expect(await integration.listUncertainLinks()).toMatchObject([{meetingId:"mtg_synthetic",state:"uncertain"}]); db.close();
 });
+
+it("служба создаёт событие один раз после восстановления неполного поиска", async () => {
+  const db = new DatabaseSync(":memory:");
+  const calendar = {source:"eventkit" as const,accountId:"mac",calendarId:"cal",canRead:true,canWrite:true,name:"test"};
+  let available = false; let creates = 0;
+  const provider = {kind:"eventkit",findMeetingEvent:async()=>null,createMeetingEvent:async()=>{creates++; return {status:"created",event:{provider:"eventkit",accountId:"mac",calendarId:"cal",id:"created",title:"test",start:"2026-01-01T10:00:00Z",end:"2026-01-01T11:00:00Z",allDay:false}}}} as never;
+  const rpc = async ({method}: {method:string}) => method === "meetings.list" ? {meetings:[meeting()],nextBefore:null} : {meeting:meeting()};
+  const makeIntegration = () => createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>meetingCalendarId(calendar),calendar:createMeetingEventWriter(async()=>({targets:[{provider,calendar}],complete:available}))});
+  await makeIntegration().sync(); expect(creates).toBe(0);
+  available = true; const restarted = makeIntegration(); await restarted.sync(); await restarted.sync();
+  expect(creates).toBe(1); expect(await restarted.getLink("mtg_synthetic")).toMatchObject({state:"linked",eventId:"created"});
+  db.close();
+});
+
+it("неполный поиск после неопределённой отправки не разрешает повтор EventKit", async () => {
+  const db = new DatabaseSync(":memory:");
+  const calendar = {source:"eventkit" as const,accountId:"mac",calendarId:"cal",canRead:true,canWrite:true,name:"test"};
+  let complete = true; let creates = 0;
+  const provider = {kind:"eventkit",findMeetingEvent:async()=>null,createMeetingEvent:async()=>{creates++; throw new Error("ответ потерян");}} as never;
+  const rpc = async ({method}: {method:string}) => method === "meetings.list" ? {meetings:[meeting()],nextBefore:null} : {meeting:meeting()};
+  const integration = createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>meetingCalendarId(calendar),calendar:createMeetingEventWriter(async()=>({targets:[{provider,calendar}],complete}))});
+  await integration.sync(); expect(creates).toBe(1);
+  complete = false; await integration.sync();
+  complete = true; await integration.sync();
+  expect(creates).toBe(1); expect(await integration.getLink("mtg_synthetic")).toMatchObject({state:"uncertain",searchIncomplete:false});
+  db.close();
+});

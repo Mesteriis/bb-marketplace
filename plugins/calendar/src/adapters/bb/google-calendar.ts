@@ -63,18 +63,41 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
       if (!draft.idempotencyKey) throw new Error("An idempotency key is required to create an event");
       const eventId = `c${await deterministicEventId(draft.idempotencyKey)}`;
       const payload = toGoogle(draft);
+      const fingerprint = await deterministicEventId(JSON.stringify({ payload, sendUpdates: draft.mutation?.sendUpdates ?? "all" }));
       payload.id = eventId;
-      payload.extendedProperties = { ...payload.extendedProperties, private: { ...payload.extendedProperties?.private, calendarCreateKey: eventId } };
+      payload.extendedProperties = { ...payload.extendedProperties, private: { ...payload.extendedProperties?.private, calendarCreateKey: eventId, calendarCreateFingerprint: fingerprint } };
       const base = `/calendars/${encodeURIComponent(calendar.calendarId)}/events`;
       try { const created = await call(`${base}?sendUpdates=${draft.mutation?.sendUpdates ?? "all"}`, { method: "POST", body: JSON.stringify(payload) }); return fromGoogle(calendar.accountId, calendar.calendarId, created); }
       catch (error) {
         let existing: GoogleEvent;
         try { existing = await call(`${base}/${eventId}`); } catch { throw error; }
         if (existing.id !== eventId || existing.extendedProperties?.private?.calendarCreateKey !== eventId) throw new Error("Event id is already in use");
+        if (existing.extendedProperties?.private?.calendarCreateFingerprint !== fingerprint) throw new Error("The draft has changed since the first create attempt");
         return fromGoogle(calendar.accountId, calendar.calendarId, existing);
       }
     },
-    async updateEvent(calendar, event, changes) { const target = await mutationTarget(calendar, event, changes.mutation?.scope); const q = new URLSearchParams({ sendUpdates: changes.mutation?.sendUpdates ?? "all" }); const e = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(target.id)}?${q}`, { method: "PATCH", headers: { "If-Match": target.version }, body: JSON.stringify(toGoogle({ ...changes, allDay: changes.allDay ?? event.allDay, timeZone: changes.timeZone ?? event.timeZone })) }); return fromGoogle(calendar.accountId, calendar.calendarId, e); },
+    async updateEvent(calendar, event, changes) {
+      const target = await mutationTarget(calendar, event, changes.mutation?.scope);
+      const base = `/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(target.id)}`;
+      const payload = toGoogle({ ...changes, attendees: undefined, allDay: changes.allDay ?? event.allDay, timeZone: changes.timeZone ?? event.timeZone });
+      if (changes.attendees !== undefined) {
+        const current = await call(base);
+        if (current.etag !== target.version) throw new Error("Event has changed; reload before editing attendees");
+        if (current.attendeesOmitted || (current.attendees !== undefined && !Array.isArray(current.attendees))) throw new Error("Google returned an incomplete attendee list");
+        const attendees: GoogleEvent[] = current.attendees ?? [];
+        const normalize = (email: string) => email.trim().toLowerCase();
+        if (attendees.some((attendee) => typeof attendee.email !== "string" || !attendee.email.trim())) throw new Error("Google returned an incomplete attendee list");
+        const old = new Map(attendees.map((attendee) => [normalize(attendee.email), attendee]));
+        const requested = changes.attendees.map((attendee) => normalize(attendee.email));
+        if (old.size !== attendees.length || requested.some((email) => !email) || new Set(requested).size !== requested.length) throw new Error("Duplicate or invalid attendee");
+        if (old.size !== requested.length || requested.some((email) => !old.has(email))) {
+          payload.attendees = changes.attendees.map((attendee, index) => old.get(requested[index]) ?? { email: attendee.email.trim(), ...(attendee.name ? { displayName: attendee.name } : {}) });
+        }
+      }
+      const q = new URLSearchParams({ sendUpdates: changes.mutation?.sendUpdates ?? "all" });
+      const e = await call(`${base}?${q}`, { method: "PATCH", headers: { "If-Match": target.version }, body: JSON.stringify(payload) });
+      return fromGoogle(calendar.accountId, calendar.calendarId, e);
+    },
     async deleteEvent(calendar, event, mutation) { const target = await mutationTarget(calendar, event, mutation?.scope); const q = new URLSearchParams({ sendUpdates: mutation?.sendUpdates ?? "all" }); await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(target.id)}?${q}`, { method: "DELETE", headers: { "If-Match": target.version } }); },
     async findMeetingEvent(calendar, meetingId, signal) { const params = new URLSearchParams({ privateExtendedProperty: `meetingId=${meetingId}`, singleEvents: "true", showDeleted: "false" }); const matches = await allPages<GoogleEvent>(`/calendars/${encodeURIComponent(calendar.calendarId)}/events?${params}`, "items", signal); const active = matches.filter((e) => e.status !== "cancelled"); if (active.length > 1) throw new Error("Multiple events match the meeting"); return active.length ? fromGoogle(calendar.accountId, calendar.calendarId, active[0]) : null; },
     async createMeetingEvent(calendar, draft, signal) {

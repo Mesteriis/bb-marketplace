@@ -45,6 +45,7 @@ it("keeps distinct same-title events while hiding an unmatchable mirror when the
   const result = aggregateAgenda(events, [g, m], [{ left: g, right: m }], {}, [], [], [g, m]);
   expect(result.cards.map((card) => card.events[0].id)).toEqual(["1", "2"]);
   expect(result.unmatchedEvents.map((event) => event.id)).toEqual(["mac"]);
+  expect(result.unmatched.map((item) => item.status)).toEqual(["awaiting-mirror"]);
   const fallback = aggregateAgenda(events, [g, m], [{ left: g, right: m }], {}, [{ source: "google", message: "unavailable" }], [], [m]);
   expect(fallback.cards.map((card) => card.events[0].id)).toEqual(["mac"]);
 });

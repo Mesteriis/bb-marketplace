@@ -37,7 +37,11 @@ type Props = {
   onTranscript?: (
     meetingId: string,
   ) => Promise<Array<{ id: number; speaker: string; text: string }>>;
-  onTranscriptState?: (meetingId:string) => Promise<{state:'preparing'|'ready'|'error'|'unavailable';progress:number|null;error:string|null}>;
+  onTranscriptState?: (meetingId: string) => Promise<{
+    state: "preparing" | "ready" | "error" | "unavailable";
+    progress: number | null;
+    error: string | null;
+  }>;
   onGetSeries?: (
     calendar: CalendarRef,
     event: CalendarEvent,
@@ -117,6 +121,10 @@ export function CalendarPage({
   const transcriptRequest = useRef(0);
   const seriesRequest = useRef(0);
   const draftKey = useRef("");
+  const pendingDraft = useRef<EventDraft | null>(null);
+  const [lockedDraft, setLockedDraft] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [transcript, setTranscript] = useState<{
     event: CalendarEvent;
     lines: Array<{ id: number; speaker: string; text: string }>;
@@ -171,7 +179,11 @@ export function CalendarPage({
     setTranscriptStatus("");
   };
   const edit = (e: CalendarEvent | null) => {
-    if (!e) draftKey.current = crypto.randomUUID();
+    if (!e) {
+      draftKey.current = crypto.randomUUID();
+      pendingDraft.current = null;
+      setLockedDraft(false);
+    }
     setSelected(e);
     setTitle(e?.title ?? "");
     setStart(e ? inputTime(e.start, e.allDay) : `${dateKey(date)}T09:00`);
@@ -199,6 +211,7 @@ export function CalendarPage({
     setFailure("");
   };
   const save = async () => {
+    if (savingRef.current) return;
     const c = calendars.find((x) => key(x) === calendarId);
     if (!c) {
       setFailure("Выберите календарь");
@@ -218,30 +231,69 @@ export function CalendarPage({
     }
     const original = scope === "series" ? seriesEvent : selected;
     const unchanged = original && original.allDay === allDay;
-    const startUnchanged = unchanged && start === inputTime(original.start, allDay);
+    const startUnchanged =
+      unchanged && start === inputTime(original.start, allDay);
     const endUnchanged = unchanged && end === inputTime(original.end, allDay);
     const draft: EventDraft = {
       accountId: c.accountId,
       calendarId: c.calendarId,
       title,
-      start: startUnchanged ? original.start : allDay ? start.slice(0, 10) : new Date(start).toISOString(),
-      end: endUnchanged ? original.end : allDay ? end.slice(0, 10) : new Date(end).toISOString(),
+      start: startUnchanged
+        ? original.start
+        : allDay
+          ? start.slice(0, 10)
+          : new Date(start).toISOString(),
+      end: endUnchanged
+        ? original.end
+        : allDay
+          ? end.slice(0, 10)
+          : new Date(end).toISOString(),
       allDay,
-      timeZone: startUnchanged && endUnchanged ? original.timeZone : allDay
-        ? undefined
-        : Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timeZone:
+        startUnchanged && endUnchanged
+          ? original.timeZone
+          : allDay
+            ? undefined
+            : Intl.DateTimeFormat().resolvedOptions().timeZone,
       idempotencyKey: selected ? undefined : draftKey.current,
-      attendees: c.source === 'eventkit' ? undefined : guests
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((email) => ({ email })),
+      attendees:
+        c.source === "eventkit"
+          ? undefined
+          : guests
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((email) => ({ email })),
       mutation: {
         scope,
-        sendUpdates: c.source === 'eventkit' ? 'none' : notify,
+        sendUpdates: c.source === "eventkit" ? "none" : notify,
         originalStart: selected?.originalStart,
       },
     };
+    const normalizeGuests = (items: Array<{ email: string }> | undefined) =>
+      (items ?? [])
+        .map((item) => item.email.trim().toLowerCase())
+        .sort()
+        .join("\n");
+    const changes: Partial<EventDraft> = { mutation: draft.mutation };
+    if (original) {
+      if (title !== original.title) changes.title = title;
+      if (!startUnchanged || !endUnchanged || allDay !== original.allDay) {
+        if (!startUnchanged || allDay !== original.allDay)
+          changes.start = draft.start;
+        if (!endUnchanged || allDay !== original.allDay)
+          changes.end = draft.end;
+        changes.allDay = allDay;
+        changes.timeZone = draft.timeZone;
+      }
+      if (
+        c.source !== "eventkit" &&
+        normalizeGuests(draft.attendees) !== normalizeGuests(original.attendees)
+      )
+        changes.attendees = draft.attendees;
+    }
+    savingRef.current = true;
+    setSaving(true);
     try {
       if (selected) {
         if (scope === "series" && !seriesEvent)
@@ -249,13 +301,22 @@ export function CalendarPage({
         await onUpdate?.(
           c,
           scope === "series" ? seriesEvent! : selected,
-          draft,
+          changes,
         );
-      } else await onCreate?.(c, draft);
+      } else {
+        pendingDraft.current ??= draft;
+        await onCreate?.(c, pendingDraft.current);
+        pendingDraft.current = null;
+        setLockedDraft(false);
+      }
       setEditing(false);
       setSelected(null);
     } catch (e) {
+      if (!selected) setLockedDraft(true);
       setFailure(e instanceof Error ? e.message : "Не удалось сохранить");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
   return (
@@ -303,7 +364,11 @@ export function CalendarPage({
           </select>
         </label>
       )}
-      {onRequestMailAccess && <button onClick={onRequestMailAccess}>Запросить доступ к Google через Mail</button>}
+      {onRequestMailAccess && (
+        <button onClick={onRequestMailAccess}>
+          Запросить доступ к Google через Mail
+        </button>
+      )}
       {onOAuth && (
         <details>
           <summary>Отдельное подключение Google</summary>
@@ -476,7 +541,12 @@ export function CalendarPage({
               }).format(day)}
             </h2>
             {visible
-              .filter((e) => e.start.slice(0, 10) === dateKey(day))
+              .filter(
+                (e) =>
+                  (e.allDay
+                    ? e.start.slice(0, 10)
+                    : dateKey(new Date(e.start))) === dateKey(day),
+              )
               .sort((a, b) => a.start.localeCompare(b.start))
               .map((e) => (
                 <button
@@ -485,7 +555,12 @@ export function CalendarPage({
                   onClick={() => openEvent(e)}
                 >
                   <small>
-                    {e.allDay ? "Весь день" : e.start.slice(11, 16)}
+                    {e.allDay
+                      ? "Весь день"
+                      : new Intl.DateTimeFormat("ru-RU", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }).format(new Date(e.start))}
                   </small>
                   <br />
                   {e.title || "Без названия"}
@@ -627,16 +702,34 @@ export function CalendarPage({
                   setTranscript(null);
                   setTranscriptStatus("Загрузка транскрипта…");
                   try {
-                    const status = onTranscriptState ? await onTranscriptState(meetingId) : {state:'ready' as const,progress:null,error:null};
-                    if(request !== transcriptRequest.current) return;
-                    if(status.state !== 'ready') {
-                      setTranscriptStatus(status.state === 'preparing' ? `Транскрипт готовится${status.progress === null ? '' : `: ${Math.round(status.progress * 100)}%`}` : status.state === 'error' ? `Ошибка транскрипта: ${status.error ?? 'неизвестная ошибка'}` : 'Транскрипт недоступен');
+                    const status = onTranscriptState
+                      ? await onTranscriptState(meetingId)
+                      : {
+                          state: "ready" as const,
+                          progress: null,
+                          error: null,
+                        };
+                    if (request !== transcriptRequest.current) return;
+                    if (status.state !== "ready") {
+                      setTranscriptStatus(
+                        status.state === "preparing"
+                          ? `Транскрипт готовится${status.progress === null ? "" : `: ${Math.round(status.progress * 100)}%`}`
+                          : status.state === "error"
+                            ? `Ошибка транскрипта: ${status.error ?? "неизвестная ошибка"}`
+                            : "Транскрипт недоступен",
+                      );
                       return;
                     }
                     const lines = await onTranscript(meetingId);
-                    if (request === transcriptRequest.current) { setTranscript({ event, lines }); setTranscriptStatus(''); }
+                    if (request === transcriptRequest.current) {
+                      setTranscript({ event, lines });
+                      setTranscriptStatus("");
+                    }
                   } catch (e) {
-                    if (request === transcriptRequest.current) setTranscriptStatus(`Не удалось загрузить транскрипт: ${String(e)}`);
+                    if (request === transcriptRequest.current)
+                      setTranscriptStatus(
+                        `Не удалось загрузить транскрипт: ${String(e)}`,
+                      );
                   }
                 }}
               >
@@ -674,121 +767,164 @@ export function CalendarPage({
           className="rounded-lg border p-4"
         >
           <h2>{selected ? "Изменить событие" : "Новое событие"}</h2>
-          <label>
-            Название{" "}
-            <input value={title} onChange={(e) => setTitle(e.target.value)} />
-          </label>
-          <label>
-            {" "}
-            Календарь{" "}
-            <select
-              value={calendarId}
-              onChange={(e) => setCalendarId(e.target.value)}
-            >
-              {calendars
-                .filter((c) => c.canWrite)
-                .map((c) => (
-                  <option key={key(c)} value={key(c)}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            {" "}
-            Весь день{" "}
-            <input
-              type="checkbox"
-              checked={allDay}
-              onChange={(e) => setAllDay(e.target.checked)}
-            />
-          </label>
-          <label>
-            {" "}
-            Начало{" "}
-            <input
-              type={allDay ? "date" : "datetime-local"}
-              value={allDay ? start.slice(0, 10) : start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </label>
-          <label>
-            {" "}
-            Конец{" "}
-            <input
-              type={allDay ? "date" : "datetime-local"}
-              value={allDay ? end.slice(0, 10) : end}
-              onChange={(e) => setEnd(e.target.value)}
-            />
-          </label>
-          <label>
-            {" "}
-            Гости через запятую{" "}
-            <input disabled={calendars.find(c=>key(c)===calendarId)?.source === 'eventkit'} value={guests} onChange={(e) => setGuests(e.target.value)} />
-          </label>
-          <label>
-            {" "}
-            Уведомления{" "}
-            <select
-              disabled={calendars.find(c=>key(c)===calendarId)?.source === 'eventkit'}
-              value={notify}
-              onChange={(e) =>
-                setNotify(e.target.value as Mutation["sendUpdates"])
-              }
-            >
-              <option value="all">Всем</option>
-              <option value="externalOnly">Внешним гостям</option>
-              <option value="none">Не отправлять</option>
-            </select>
-          </label>
-          {selected?.originalStart && (
-            <label>
-              {" "}
-              Изменить{" "}
-              <select
-                value={scope}
-                onChange={(e) => {
-                  const value = e.target.value as Mutation["scope"];
-                  setScope(value);
-                  setSeriesEvent(null);
-                  const request = ++seriesRequest.current;
-                  if (value === "series" && selected && onGetSeries)
-                    void onGetSeries(refFor(selected)!, selected)
-                      .then((master) => {
-                        if (request !== seriesRequest.current) return;
-                        setSeriesEvent(master);
-                        setTitle(master.title);
-                        setStart(inputTime(master.start, master.allDay));
-                        setEnd(inputTime(master.end, master.allDay));
-                        setGuests(
-                          master.attendees?.map((a) => a.email).join(", ") ??
-                            "",
-                        );
-                        setAllDay(master.allDay);
-                      })
-                      .catch((e) => {
-                        if (request === seriesRequest.current)
-                          setFailure(String(e));
-                      });
-                }}
-              >
-                <option value="occurrence">Этот экземпляр</option>
-                <option
-                  value="series"
-                  disabled={selected?.provider !== "google" || !onGetSeries}
-                >
-                  Всю серию
-                </option>
-              </select>
-            </label>
-          )}
-          {scope === "series" && (
+          {lockedDraft && (
             <p>
-              {seriesEvent ? `Серия: ${seriesEvent.title}` : "Загрузка серии…"}
+              {calendars.find((c) => key(c) === calendarId)?.source ===
+              "eventkit"
+                ? "Результат создания не подтверждён. Повторный запрос ищет созданное событие; если оно не найдено, проверьте календарь Mac."
+                : "Результат создания не подтверждён. Повторите исходный запрос, чтобы найти событие."}
             </p>
           )}
-          <button onClick={() => void save()}>Сохранить</button>
-          <button onClick={() => setEditing(false)}>Отмена</button>
+          <fieldset disabled={lockedDraft || saving}>
+            <label>
+              Название{" "}
+              <input value={title} onChange={(e) => setTitle(e.target.value)} />
+            </label>
+            <label>
+              {" "}
+              Календарь{" "}
+              <select
+                value={calendarId}
+                disabled={!!selected}
+                onChange={(e) => setCalendarId(e.target.value)}
+              >
+                {calendars
+                  .filter((c) => c.canWrite)
+                  .map((c) => (
+                    <option key={key(c)} value={key(c)}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              {" "}
+              Весь день{" "}
+              <input
+                type="checkbox"
+                checked={allDay}
+                onChange={(e) => setAllDay(e.target.checked)}
+              />
+            </label>
+            <label>
+              {" "}
+              Начало{" "}
+              <input
+                type={allDay ? "date" : "datetime-local"}
+                value={allDay ? start.slice(0, 10) : start}
+                onChange={(e) => setStart(e.target.value)}
+              />
+            </label>
+            <label>
+              {" "}
+              Конец{" "}
+              <input
+                type={allDay ? "date" : "datetime-local"}
+                value={allDay ? end.slice(0, 10) : end}
+                onChange={(e) => setEnd(e.target.value)}
+              />
+            </label>
+            <label>
+              {" "}
+              Гости через запятую{" "}
+              <input
+                disabled={
+                  calendars.find((c) => key(c) === calendarId)?.source ===
+                  "eventkit"
+                }
+                value={guests}
+                onChange={(e) => setGuests(e.target.value)}
+              />
+            </label>
+            <label>
+              {" "}
+              Уведомления{" "}
+              <select
+                disabled={
+                  calendars.find((c) => key(c) === calendarId)?.source ===
+                  "eventkit"
+                }
+                value={notify}
+                onChange={(e) =>
+                  setNotify(e.target.value as Mutation["sendUpdates"])
+                }
+              >
+                <option value="all">Всем</option>
+                <option value="externalOnly">Внешним гостям</option>
+                <option value="none">Не отправлять</option>
+              </select>
+            </label>
+            {selected?.originalStart && (
+              <label>
+                {" "}
+                Изменить{" "}
+                <select
+                  value={scope}
+                  onChange={(e) => {
+                    const value = e.target.value as Mutation["scope"];
+                    setScope(value);
+                    setSeriesEvent(null);
+                    const request = ++seriesRequest.current;
+                    if (value === "series" && selected && onGetSeries)
+                      void onGetSeries(refFor(selected)!, selected)
+                        .then((master) => {
+                          if (request !== seriesRequest.current) return;
+                          setSeriesEvent(master);
+                          setTitle(master.title);
+                          setStart(inputTime(master.start, master.allDay));
+                          setEnd(inputTime(master.end, master.allDay));
+                          setGuests(
+                            master.attendees?.map((a) => a.email).join(", ") ??
+                              "",
+                          );
+                          setAllDay(master.allDay);
+                        })
+                        .catch((e) => {
+                          if (request === seriesRequest.current)
+                            setFailure(String(e));
+                        });
+                  }}
+                >
+                  <option value="occurrence">Этот экземпляр</option>
+                  <option
+                    value="series"
+                    disabled={selected?.provider !== "google" || !onGetSeries}
+                  >
+                    Всю серию
+                  </option>
+                </select>
+              </label>
+            )}
+            {scope === "series" && (
+              <p>
+                {seriesEvent
+                  ? `Серия: ${seriesEvent.title}`
+                  : "Загрузка серии…"}
+              </p>
+            )}
+          </fieldset>
+          <button disabled={saving} onClick={() => void save()}>
+            {lockedDraft ? "Повторить исходный запрос" : "Сохранить"}
+          </button>
+          <button
+            disabled={saving || lockedDraft}
+            onClick={() => setEditing(false)}
+          >
+            Отмена
+          </button>
+          {lockedDraft &&
+            calendars.find((c) => key(c) === calendarId)?.source ===
+              "eventkit" && (
+              <button
+                onClick={() => {
+                  pendingDraft.current = null;
+                  setLockedDraft(false);
+                  setEditing(false);
+                }}
+              >
+                Закрыть после проверки календаря
+              </button>
+            )}
         </section>
       )}
     </main>

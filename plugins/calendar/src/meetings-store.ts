@@ -1,4 +1,4 @@
-export type MeetingLink = { meetingId: string; calendarEventKey: string; calendarId: string; eventId: string | null; state: "pending" | "attempting" | "linked" | "uncertain"; updatedAt: number };
+export type MeetingLink = { meetingId: string; calendarEventKey: string; calendarId: string; eventId: string | null; state: "pending" | "attempting" | "linked" | "uncertain"; updatedAt: number; searchIncomplete?: boolean };
 
 /** Storage contract. Implementations must make claimIfAbsent atomic across concurrent workers. */
 export interface MeetingsStore {
@@ -32,26 +32,28 @@ export function createSqliteMeetingsStore(db: MeetingsDb): MeetingsStore {
       DROP TABLE calendar_meeting_links_old;
       COMMIT;`);
   }
+  const columns = db.prepare("PRAGMA table_info(calendar_meeting_links)").all() as Array<{name: string}>;
+  if (!columns.some(column => column.name === "search_incomplete")) db.exec("ALTER TABLE calendar_meeting_links ADD COLUMN search_incomplete INTEGER NOT NULL DEFAULT 0");
   const row = (value: unknown): MeetingLink | null => {
     if (!value || typeof value !== "object") return null;
-    const r = value as {meeting_id: string; calendar_event_key: string; calendar_id: string; event_id: string | null; state: MeetingLink["state"]; updated_at: number};
-    return {meetingId:r.meeting_id, calendarEventKey:r.calendar_event_key, calendarId:r.calendar_id, eventId:r.event_id, state:r.state, updatedAt:r.updated_at};
+    const r = value as {meeting_id: string; calendar_event_key: string; calendar_id: string; event_id: string | null; state: MeetingLink["state"]; updated_at: number; search_incomplete: number};
+    return {meetingId:r.meeting_id, calendarEventKey:r.calendar_event_key, calendarId:r.calendar_id, eventId:r.event_id, state:r.state, updatedAt:r.updated_at, searchIncomplete: r.search_incomplete === 1};
   };
   const select = db.prepare("SELECT * FROM calendar_meeting_links WHERE meeting_id = ?");
-  const save = db.prepare(`INSERT INTO calendar_meeting_links(meeting_id,calendar_event_key,calendar_id,event_id,state,updated_at)
-    VALUES(?,?,?,?,?,?) ON CONFLICT(meeting_id) DO UPDATE SET calendar_event_key=excluded.calendar_event_key,calendar_id=excluded.calendar_id,event_id=excluded.event_id,state=excluded.state,updated_at=excluded.updated_at`);
+  const save = db.prepare(`INSERT INTO calendar_meeting_links(meeting_id,calendar_event_key,calendar_id,event_id,state,updated_at,search_incomplete)
+    VALUES(?,?,?,?,?,?,?) ON CONFLICT(meeting_id) DO UPDATE SET calendar_event_key=excluded.calendar_event_key,calendar_id=excluded.calendar_id,event_id=excluded.event_id,state=excluded.state,updated_at=excluded.updated_at,search_incomplete=excluded.search_incomplete`);
   return {
     async get(id) { return row(select.get(id)); },
-    async claimIfAbsent(link) { return db.prepare(`INSERT INTO calendar_meeting_links(meeting_id,calendar_event_key,calendar_id,event_id,state,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`).run(link.meetingId,link.calendarEventKey,link.calendarId,link.eventId,link.state,link.updatedAt).changes === 1; },
+    async claimIfAbsent(link) { return db.prepare(`INSERT INTO calendar_meeting_links(meeting_id,calendar_event_key,calendar_id,event_id,state,updated_at,search_incomplete) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`).run(link.meetingId,link.calendarEventKey,link.calendarId,link.eventId,link.state,link.updatedAt,link.searchIncomplete ? 1 : 0).changes === 1; },
     async listUncertainLinks() { return db.prepare("SELECT * FROM calendar_meeting_links WHERE state IN ('uncertain','attempting') ORDER BY meeting_id").all().map(value => row(value)!); },
     async listLinksForEvent(calendarId, eventId) { return db.prepare("SELECT * FROM calendar_meeting_links WHERE calendar_id = ? AND event_id = ? ORDER BY meeting_id").all(calendarId, eventId).map(value => row(value)!); },
-    async updateIfUnchanged(expected, link) { return Number(db.prepare("UPDATE calendar_meeting_links SET calendar_event_key=?, calendar_id=?, event_id=?, state=?, updated_at=? WHERE meeting_id=? AND calendar_event_key=? AND calendar_id=? AND event_id IS ? AND state=? AND updated_at=?").run(link.calendarEventKey, link.calendarId, link.eventId, link.state, link.updatedAt, expected.meetingId, expected.calendarEventKey, expected.calendarId, expected.eventId, expected.state, expected.updatedAt).changes) === 1; },
-    async update(link) { save.run(link.meetingId,link.calendarEventKey,link.calendarId,link.eventId,link.state,link.updatedAt); },
+    async updateIfUnchanged(expected, link) { return Number(db.prepare("UPDATE calendar_meeting_links SET calendar_event_key=?, calendar_id=?, event_id=?, state=?, updated_at=?, search_incomplete=? WHERE meeting_id=? AND calendar_event_key=? AND calendar_id=? AND event_id IS ? AND state=? AND updated_at=? AND search_incomplete=?").run(link.calendarEventKey, link.calendarId, link.eventId, link.state, link.updatedAt, link.searchIncomplete ? 1 : 0, expected.meetingId, expected.calendarEventKey, expected.calendarId, expected.eventId, expected.state, expected.updatedAt, expected.searchIncomplete ? 1 : 0).changes) === 1; },
+    async update(link) { save.run(link.meetingId,link.calendarEventKey,link.calendarId,link.eventId,link.state,link.updatedAt,link.searchIncomplete ? 1 : 0); },
     async findByCalendarEventKey(key) {
       const found = db.prepare("SELECT * FROM calendar_meeting_links WHERE calendar_event_key = ?").get(key);
       return row(found);
     },
-    async resolve(id, resolution) { save.run(id,resolution.calendarEventKey,resolution.calendarId,resolution.eventId,resolution.eventId ? "linked" : "uncertain",Date.now()); },
+    async resolve(id, resolution) { save.run(id,resolution.calendarEventKey,resolution.calendarId,resolution.eventId,resolution.eventId ? "linked" : "uncertain",Date.now(),0); },
   };
 }
 
@@ -62,7 +64,7 @@ export function createMemoryMeetingsStore(): MeetingsStore {
     async claimIfAbsent(link) { if (rows.has(link.meetingId)) return false; rows.set(link.meetingId, link); return true; },
     async listUncertainLinks() { return [...rows.values()].filter(r => r.state === "uncertain" || r.state === "attempting"); },
     async listLinksForEvent(calendarId, eventId) { return [...rows.values()].filter(r => r.calendarId === calendarId && r.eventId === eventId).sort((a,b) => a.meetingId.localeCompare(b.meetingId)); },
-    async updateIfUnchanged(expected, link) { const current = rows.get(expected.meetingId); if (!current || Object.keys(expected).some(k => current[k as keyof MeetingLink] !== expected[k as keyof MeetingLink])) return false; rows.set(link.meetingId, link); return true; },
+    async updateIfUnchanged(expected, link) { const current = rows.get(expected.meetingId); if (!current || Object.keys(expected).some(k => k === "searchIncomplete" ? Boolean(current.searchIncomplete) !== Boolean(expected.searchIncomplete) : current[k as keyof MeetingLink] !== expected[k as keyof MeetingLink]) || Boolean(current.searchIncomplete) !== Boolean(expected.searchIncomplete)) return false; rows.set(link.meetingId, link); return true; },
     async update(link) { rows.set(link.meetingId, link); },
     async findByCalendarEventKey(key) { return [...rows.values()].find(row => row.calendarEventKey === key) ?? null; },
     async resolve(meetingId, resolution) { rows.set(meetingId, { meetingId, ...resolution, state: resolution.eventId ? "linked" : "uncertain", updatedAt: Date.now() }); },

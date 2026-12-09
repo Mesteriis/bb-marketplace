@@ -143,7 +143,14 @@ export const rpcContract = defineRpcContract({
       }),
     ),
   },
-  transcriptState: { input: z.object({id:z.string().min(1)}), output: z.object({state:z.enum(['preparing','ready','error','unavailable']),progress:z.number().nullable(),error:z.string().nullable()}) },
+  transcriptState: {
+    input: z.object({ id: z.string().min(1) }),
+    output: z.object({
+      state: z.enum(["preparing", "ready", "error", "unavailable"]),
+      progress: z.number().nullable(),
+      error: z.string().nullable(),
+    }),
+  },
   meetingCard: {
     input: z.object({ id: z.string().min(1) }),
     output: z.unknown(),
@@ -200,11 +207,19 @@ export const rpcContract = defineRpcContract({
   },
   calendarLinks: { input: z.null(), output: z.array(calendarLinkSchema) },
   saveCalendarLinks: { input: z.array(calendarLinkSchema), output: z.null() },
+  dismissedCalendarLinks: {
+    input: z.null(),
+    output: z.array(calendarLinkSchema),
+  },
+  saveDismissedCalendarLinks: {
+    input: z.array(calendarLinkSchema).max(1000),
+    output: z.null(),
+  },
   mailAccounts: {
     input: z.null(),
     output: z.array(z.object({ accountId: z.string() })),
   },
-  requestMailAccess: {input:z.null(),output:z.null()},
+  requestMailAccess: { input: z.null(), output: z.null() },
   hiddenCalendars: { input: z.null(), output: z.array(z.string()) },
   saveHiddenCalendars: {
     input: z.array(z.string()).max(1000),
@@ -246,7 +261,7 @@ export default async function register(bb: BbPluginApi): Promise<void> {
   const bridge = createEventKitHostBridge({
     helperPath: join(pluginRoot, "bin", "eventkit-helper"),
   });
-  const mac = createEventKitCalendarProvider(bridge);
+  const mac = createEventKitCalendarProvider(bridge, bb.storage.database());
   bb.onDispose(() => bridge.dispose());
   let providers: CalendarProvider[] = [];
   const refresh = async () => {
@@ -271,14 +286,31 @@ export default async function register(bb: BbPluginApi): Promise<void> {
   const getGoogle = () =>
     providers.find((provider) => provider.kind === "google");
   const targetSnapshot = async () => {
-    const pages = await Promise.allSettled(providers.map(async provider => {
-      if (provider.kind === 'eventkit' && (await bridge.status()).authorization !== 3) throw new Error('Доступ к календарю Mac отозван');
-      return (await provider.listCalendars()).map(calendar => ({provider, calendar}));
-    }));
-    return {targets:pages.flatMap(page=>page.status === 'fulfilled' ? page.value : []),complete:pages.every(page=>page.status === 'fulfilled')};
+    const pages = await Promise.allSettled(
+      providers.map(async (provider) => {
+        if (
+          provider.kind === "eventkit" &&
+          (await bridge.status()).authorization !== 3
+        )
+          throw new Error("Доступ к календарю Mac отозван");
+        return (await provider.listCalendars()).map((calendar) => ({
+          provider,
+          calendar,
+        }));
+      }),
+    );
+    return {
+      targets: pages.flatMap((page) =>
+        page.status === "fulfilled" ? page.value : [],
+      ),
+      complete: pages.every((page) => page.status === "fulfilled"),
+    };
   };
   const targets = async () => (await targetSnapshot()).targets;
-  const readCalendarLinks = async () => z.array(calendarLinkSchema).parse(await bb.storage.kv.get('calendar-links') ?? []);
+  const readCalendarLinks = async () =>
+    z
+      .array(calendarLinkSchema)
+      .parse((await bb.storage.kv.get("calendar-links")) ?? []);
   let meetings: ReturnType<typeof createMeetingsIntegration> | undefined;
   const getMeetings = () =>
     (meetings ??= createMeetingsIntegration({
@@ -418,7 +450,7 @@ export default async function register(bb: BbPluginApi): Promise<void> {
       return null;
     },
     transcript: ({ id }) => getMeetings().getTranscript(id),
-    transcriptState: ({id}) => getMeetings().getTranscriptState(id),
+    transcriptState: ({ id }) => getMeetings().getTranscriptState(id),
     meetingCard: ({ id }) => getMeetings().getCard(id),
     async resolveLink({ id, calendarEventKey, calendarId, eventId }) {
       const existing = await getMeetings().getLink(id);
@@ -472,6 +504,15 @@ export default async function register(bb: BbPluginApi): Promise<void> {
       await bb.storage.kv.set("calendar-links", links);
       return null;
     },
+    async dismissedCalendarLinks() {
+      return z
+        .array(calendarLinkSchema)
+        .parse((await bb.storage.kv.get("dismissed-calendar-links")) ?? []);
+    },
+    async saveDismissedCalendarLinks(links) {
+      await bb.storage.kv.set("dismissed-calendar-links", links);
+      return null;
+    },
     async mailAccounts() {
       const info = await bb.sdk.plugins.callRpc({
         pluginId: "makosh-mail",
@@ -488,7 +529,16 @@ export default async function register(bb: BbPluginApi): Promise<void> {
         .map(({ accountId }) => ({ accountId }));
     },
     async requestMailAccess() {
-      await bb.sdk.plugins.callRpc({pluginId:'makosh-mail',method:'plugin_access_request',input:{rights:['google.calendar'],reason:'Доступ к календарю Google для отображения и изменения событий.'},outputSchema:z.object({ok:z.boolean()})});
+      await bb.sdk.plugins.callRpc({
+        pluginId: "makosh-mail",
+        method: "plugin_access_request",
+        input: {
+          rights: ["google.calendar"],
+          reason:
+            "Доступ к календарю Google для отображения и изменения событий.",
+        },
+        outputSchema: z.object({ ok: z.literal(true) }),
+      });
       return null;
     },
     async hiddenCalendars() {

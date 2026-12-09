@@ -53,6 +53,8 @@ it("does not send a second invitation when a draft is retried after an uncertain
   await expect(provider.createEvent(calendar, draft)).rejects.toThrow();
   await expect(provider.createEvent(calendar, draft)).resolves.toMatchObject({ id: saved.id });
   expect(invitations).toBe(1);
+  await expect(provider.createEvent(calendar, { ...draft, title: "Changed" })).rejects.toThrow("draft has changed");
+  expect(invitations).toBe(1);
 });
 
 it("keeps all-day date encoding when only the end date changes", async () => {
@@ -61,6 +63,38 @@ it("keeps all-day date encoding when only the end date changes", async () => {
   const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
   await provider.updateEvent(calendar, { provider: "google", accountId: "acct", calendarId: "cal", id: "event", version: "v1", start: "2026-01-01", end: "2026-01-02", allDay: true, title: "A" }, { end: "2026-01-03" });
   expect(JSON.parse(request.mock.calls[0][1].body).end).toEqual({ date: "2026-01-03" });
+});
+
+it("does not send attendees when editing the title with the same guest emails", async () => {
+  const request = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ id: "event", etag: "v1", attendees: [{ email: "guest@example.invalid", responseStatus: "accepted", optional: true }] }))).mockResolvedValueOnce(new Response(JSON.stringify({ id: "event", start: { dateTime: "2026-01-01T10:00:00Z" }, end: { dateTime: "2026-01-01T11:00:00Z" } })));
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+  const event = { provider: "google" as const, accountId: "acct", calendarId: "cal", id: "event", version: "v1", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A", attendees: [{ email: "guest@example.invalid", responseStatus: "accepted" }] };
+  await provider.updateEvent(calendar, event, { title: "New", attendees: [{ email: "GUEST@example.invalid" }] });
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ summary: "New" });
+});
+
+it("preserves existing guest fields when changing the guest list", async () => {
+  const existing = { email: "guest@example.invalid", displayName: "Guest", responseStatus: "accepted", optional: true, additionalGuests: 2, comment: "note", resource: true, self: true };
+  const request = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ id: "event", etag: "v1", attendees: [existing, { email: "removed@example.invalid", responseStatus: "declined" }] }))).mockResolvedValueOnce(new Response(JSON.stringify({ id: "event", start: { dateTime: "2026-01-01T10:00:00Z" }, end: { dateTime: "2026-01-01T11:00:00Z" } })));
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+  const event = { provider: "google" as const, accountId: "acct", calendarId: "cal", id: "event", version: "v1", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A", attendees: [{ email: "guest@example.invalid" }, { email: "removed@example.invalid" }] };
+  await provider.updateEvent(calendar, event, { attendees: [{ email: "guest@example.invalid" }, { email: "new@example.invalid" }] });
+  expect(JSON.parse(request.mock.calls[1][1].body).attendees).toEqual([existing, { email: "new@example.invalid" }]);
+  expect(request.mock.calls[1][1].headers["If-Match"]).toBe("v1");
+});
+
+it.each([
+  [{ id: "event", etag: "changed", attendees: [] }, "changed"],
+  [{ id: "event", etag: "v1", attendeesOmitted: true, attendees: [] }, "incomplete"],
+])("refuses to patch when the original attendee snapshot is unsafe", async (snapshot, message) => {
+  const request = vi.fn().mockResolvedValue(new Response(JSON.stringify(snapshot)));
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+  const event = { provider: "google" as const, accountId: "acct", calendarId: "cal", id: "event", version: "v1", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A" };
+  await expect(provider.updateEvent(calendar, event, { attendees: [{ email: "guest@example.invalid" }] })).rejects.toThrow(message);
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("does not post or reconcile after cancellation while waiting for a token", async () => {

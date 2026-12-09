@@ -30,6 +30,7 @@ function CalendarPanel() {
     }>
   >([]);
   const [links, setLinks] = useState<CalendarLink[]>([]);
+  const [dismissedLinks, setDismissedLinks] = useState<CalendarLink[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [complete, setComplete] = useState<CalendarRef[]>([]);
   const [range, setRange] = useState(() => {
@@ -50,6 +51,7 @@ function CalendarPanel() {
       const result = await rpc.call("calendars");
       setCalendars(result.calendars);
       setLinks(await rpc.call("calendarLinks"));
+      setDismissedLinks(await rpc.call("dismissedCalendarLinks"));
       const selected = result.calendars.find(
         (c) =>
           JSON.stringify([c.source, c.accountId, c.calendarId]) ===
@@ -80,7 +82,10 @@ function CalendarPanel() {
       .then((links) => {
         if (active) setUncertain(links);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active)
+          setError("Не удалось загрузить неподтверждённые связи встреч");
+      });
     return () => {
       active = false;
     };
@@ -138,9 +143,19 @@ function CalendarPanel() {
     links,
     {},
     [],
-    [],
+    dismissedLinks,
     complete,
-    calendars.map(calendar => ({calendar,status: complete.some(c=>c.source===calendar.source && c.accountId===calendar.accountId && c.calendarId===calendar.calendarId) ? 'complete' as const : 'absent' as const})),
+    calendars.map((calendar) => ({
+      calendar,
+      status: complete.some(
+        (c) =>
+          c.source === calendar.source &&
+          c.accountId === calendar.accountId &&
+          c.calendarId === calendar.calendarId,
+      )
+        ? ("complete" as const)
+        : ("absent" as const),
+    })),
   );
   const display = agenda.cards.map((card) => {
     const base = card.displayEvent;
@@ -200,7 +215,16 @@ function CalendarPanel() {
             .then(setAccounts)
             .catch((e) => setError(String(e)));
         }}
-      onRequestMailAccess={() => { void rpc.call('requestMailAccess').then(()=>setError('Запрос отправлен в Mail. Подтвердите доступ и обновите список аккаунтов.')).catch(e=>setError(String(e))); }}
+        onRequestMailAccess={() => {
+          void rpc
+            .call("requestMailAccess")
+            .then(() =>
+              setError(
+                "Запрос отправлен в Mail. Подтвердите доступ и обновите список аккаунтов.",
+              ),
+            )
+            .catch((e) => setError(String(e)));
+        }}
         onAccount={(accountId) => {
           if (accountId)
             void rpc
@@ -236,7 +260,7 @@ function CalendarPanel() {
             .catch((e) => setError(String(e)));
         }}
         onTranscript={async (id) => rpc.call("transcript", { id })}
-      onTranscriptState={async (id) => rpc.call("transcriptState", { id })}
+        onTranscriptState={async (id) => rpc.call("transcriptState", { id })}
         onGetSeries={async (calendar, event) =>
           (await rpc.call("getSeries", { calendar, event })).event
         }
@@ -253,7 +277,78 @@ function CalendarPanel() {
           await load();
         }}
       />
-      {agenda.unmatched.length > 0 && <section><h2>Ожидают сверки зеркала</h2><p>Эти события сохранены для ручной связи со встречами.</p><ul>{agenda.unmatched.map(({event,status})=><li key={JSON.stringify([event.provider,event.accountId,event.calendarId,event.id,event.originalStart])}>{event.title || 'Без названия'} — {status === 'awaiting-mirror' ? 'ожидается зеркало' : status === 'snapshot-incomplete' ? 'неполная загрузка' : status === 'snapshot-absent' ? 'источник недоступен' : 'состояние источника неизвестно'}</li>)}</ul></section>}
+      {agenda.calendarCandidates.length > 0 && (
+        <section>
+          <h2>Возможные зеркала</h2>
+          <p>
+            Подтвердите связь только для календарей с одинаковыми событиями.
+          </p>
+          {agenda.calendarCandidates.map((pair) => {
+            const name = (ref: CalendarLink["left"]) =>
+              calendars.find(
+                (c) =>
+                  c.source === ref.source &&
+                  c.accountId === ref.accountId &&
+                  c.calendarId === ref.calendarId,
+              )?.name ?? ref.calendarId;
+            return (
+              <div key={JSON.stringify(pair)}>
+                {name(pair.left)} — {name(pair.right)}{" "}
+                <button
+                  onClick={() => {
+                    const next = [...links, pair];
+                    void rpc
+                      .call("saveCalendarLinks", next)
+                      .then(() => setLinks(next))
+                      .catch((e) => setError(String(e)));
+                  }}
+                >
+                  Связать
+                </button>{" "}
+                <button
+                  onClick={() => {
+                    const next = [...dismissedLinks, pair];
+                    void rpc
+                      .call("saveDismissedCalendarLinks", next)
+                      .then(() => setDismissedLinks(next))
+                      .catch((e) => setError(String(e)));
+                  }}
+                >
+                  Не предлагать
+                </button>
+              </div>
+            );
+          })}
+        </section>
+      )}
+      {agenda.unmatched.length > 0 && (
+        <section>
+          <h2>Ожидают сверки зеркала</h2>
+          <p>Эти события сохранены для ручной связи со встречами.</p>
+          <ul>
+            {agenda.unmatched.map(({ event, status }) => (
+              <li
+                key={JSON.stringify([
+                  event.provider,
+                  event.accountId,
+                  event.calendarId,
+                  event.id,
+                  event.originalStart,
+                ])}
+              >
+                {event.title || "Без названия"} —{" "}
+                {status === "awaiting-mirror"
+                  ? "ожидается зеркало"
+                  : status === "snapshot-incomplete"
+                    ? "неполная загрузка"
+                    : status === "snapshot-absent"
+                      ? "источник недоступен"
+                      : "состояние источника неизвестно"}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <UncertainLinks
         links={uncertain}
         events={events}

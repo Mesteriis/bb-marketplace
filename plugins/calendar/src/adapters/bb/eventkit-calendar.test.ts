@@ -36,4 +36,66 @@ describe("EventKit adapter", () => {
     expect(create).not.toHaveBeenCalled();
     expect(find).toHaveBeenCalledTimes(1);
   });
+  it("serializes concurrent creates with one stable key and rejects changed payload", async () => {
+    let finish!: (value: CalendarEvent) => void;
+    const create = vi.fn(() => new Promise<CalendarEvent>(resolve => { finish = resolve; }));
+    const bridge = { findMeetingEvent: vi.fn().mockResolvedValue(null), createEvent: create } as unknown as EventKitBridge;
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(":memory:");
+    const provider = createEventKitCalendarProvider(bridge, db as never);
+    const draft = { accountId:"mac", calendarId:"cal", title:"A", start:event.start, end:event.end, allDay:false, idempotencyKey:"draft-1" };
+    const first = provider.createEvent(calendar, draft);
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await expect(provider.createEvent(calendar, {...draft, title:"different"})).rejects.toThrow();
+    const second = provider.createEvent(calendar, draft);
+    finish(event);
+    expect(await first).toEqual(event);
+    expect(await second).toEqual(event);
+    expect(create).toHaveBeenCalledTimes(1);
+    db.close();
+  });
+  it("recovers after a lost response and refuses another payload after restart", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(":memory:");
+    let found: CalendarEvent | null = null;
+    const create = vi.fn(async () => { found = event; throw new Error("lost"); });
+    const bridge = { findMeetingEvent: vi.fn(async () => found), createEvent: create } as unknown as EventKitBridge;
+    const draft = {accountId:"mac", calendarId:"cal", title:"A", start:event.start, end:event.end, allDay:false, idempotencyKey:"same"};
+    expect(await createEventKitCalendarProvider(bridge, db as never).createEvent(calendar, draft)).toEqual(event);
+    expect(await createEventKitCalendarProvider(bridge, db as never).createEvent(calendar, draft)).toEqual(event);
+    await expect(createEventKitCalendarProvider(bridge, db as never).createEvent(calendar, {...draft, title:"other"})).rejects.toThrow("другого события");
+    expect(create).toHaveBeenCalledTimes(1);
+    db.close();
+  });
+  it("does not repeat an unresolved create", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(":memory:");
+    const create = vi.fn().mockRejectedValue(new Error("lost"));
+    const bridge = { findMeetingEvent: vi.fn().mockResolvedValue(null), createEvent: create } as unknown as EventKitBridge;
+    const draft = {accountId:"mac", calendarId:"cal", title:"A", start:event.start, end:event.end, allDay:false, idempotencyKey:"unresolved"};
+    await expect(createEventKitCalendarProvider(bridge, db as never).createEvent(calendar, draft)).rejects.toThrow("неизвестен");
+    await expect(createEventKitCalendarProvider(bridge, db as never).createEvent(calendar, draft)).rejects.toThrow("неизвестен");
+    expect(create).toHaveBeenCalledTimes(1);
+    db.close();
+  });
+  it("keeps an uncertain reservation after reopening the SQLite file", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const directory = mkdtempSync(join(tmpdir(), "eventkit-create-"));
+    const file = join(directory, "store.sqlite");
+    try {
+      const create = vi.fn().mockRejectedValue(new Error("lost"));
+      const bridge = { findMeetingEvent: vi.fn().mockResolvedValue(null), createEvent: create } as unknown as EventKitBridge;
+      const draft = {accountId:"mac", calendarId:"cal", title:"A", start:event.start, end:event.end, allDay:false, idempotencyKey:"restart"};
+      let db = new DatabaseSync(file);
+      await expect(createEventKitCalendarProvider(bridge, db as never).createEvent(calendar, draft)).rejects.toThrow("неизвестен");
+      db.close();
+      db = new DatabaseSync(file);
+      await expect(createEventKitCalendarProvider(bridge, db as never).createEvent(calendar, draft)).rejects.toThrow("неизвестен");
+      expect(create).toHaveBeenCalledTimes(1);
+      db.close();
+    } finally { rmSync(directory, {recursive:true, force:true}); }
+  });
 });

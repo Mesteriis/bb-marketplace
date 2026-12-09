@@ -15,6 +15,9 @@ describe.skipIf(process.platform !== "darwin")("EventKit native helper", () => {
       expect(reply).toMatchObject({ ok: true, id: "synthetic", result: { provider: "eventkit", title: "Synthetic", start: "1970-01-01T00:00:00Z", end: "1970-01-01T01:00:00Z" } });
       expect(Object.values(reply.result)).not.toContain(null);
       expect(reply.result).toMatchObject({ description: "Synthetic description", meetingId: "mtg_synthetic" });
+      const draft = JSON.parse(execFileSync(binary, ["--synthetic-draft"], { encoding: "utf8" }));
+      expect(draft.result).toMatchObject({ description: "Synthetic description" });
+      expect(draft.result).not.toHaveProperty("meetingId");
       for (const zone of ["UTC", "Europe/Madrid", "America/Los_Angeles"]) {
         const allDay = JSON.parse(execFileSync(binary, ["--synthetic-all-day"], { encoding: "utf8", env: { ...process.env, TZ: zone } }));
         expect(allDay.result).toMatchObject({ allDay: true, start: "1970-01-01", end: "1970-01-02", originalStart: "1970-01-01" });

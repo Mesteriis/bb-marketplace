@@ -67,7 +67,7 @@ func eventJSON(_ event: EKEvent) -> [String: Any] {
     if let zone = event.timeZone?.identifier { result["timeZone"] = zone }
     let (description, meetingId) = splitMarker(event.notes)
     if let description { result["description"] = description }
-    if let meetingId { result["meetingId"] = meetingId }
+    if let meetingId, !meetingId.hasPrefix("draft:") { result["meetingId"] = meetingId }
     if let location = event.location { result["location"] = location }
     if let url = event.url?.absoluteString { result["conferenceUrl"] = url }
     if let modified = event.lastModifiedDate { result["version"] = String(modified.timeIntervalSince1970) }
@@ -79,7 +79,8 @@ func event(_ id: String, _ input: [String: Any]) throws -> EKEvent {
     try validateGuests(input, updating: false)
     let item = EKEvent(eventStore: store); item.calendar = calendar
     item.title = input["title"] as? String ?? ""
-    item.notes = notesWithMarker(input["description"] as? String, input["meetingId"] as? String)
+    let marker = (input["meetingId"] as? String) ?? (input["idempotencyKey"] as? String).map { "draft:" + $0 }
+    item.notes = notesWithMarker(input["description"] as? String, marker)
     item.location = input["location"] as? String
     let allDay = input["allDay"] as? Bool ?? false
     guard let start = (input["start"] as? String).flatMap({ parseDate($0, allDay: allDay) }), let end = (input["end"] as? String).flatMap({ parseDate($0, allDay: allDay) }), end > start else { throw NSError(domain: "EventKitHelper", code: 400) }
@@ -87,11 +88,11 @@ func event(_ id: String, _ input: [String: Any]) throws -> EKEvent {
     if let url = input["conferenceUrl"] as? String { item.url = URL(string: url) }
     return item
 }
-if CommandLine.arguments.contains("--synthetic-serialization") || CommandLine.arguments.contains("--synthetic-all-day") {
+if CommandLine.arguments.contains("--synthetic-serialization") || CommandLine.arguments.contains("--synthetic-all-day") || CommandLine.arguments.contains("--synthetic-draft") {
     let sample = EKEvent(eventStore: store)
     sample.calendar = EKCalendar(for: .event, eventStore: store)
     sample.title = "Synthetic"
-    sample.notes = notesWithMarker("Synthetic description", "mtg_synthetic")
+    sample.notes = notesWithMarker("Synthetic description", CommandLine.arguments.contains("--synthetic-draft") ? "draft:test-key" : "mtg_synthetic")
     sample.isAllDay = CommandLine.arguments.contains("--synthetic-all-day")
     sample.startDate = sample.isAllDay ? parseDate("1970-01-01", allDay: true)! : Date(timeIntervalSince1970: 0)
     sample.endDate = sample.isAllDay ? parseDate("1970-01-02", allDay: true)! : Date(timeIntervalSince1970: 3600)

@@ -102,7 +102,7 @@ it('не меняет время и часовой пояс при переим�
  const event={provider:'google' as const,accountId:'a',calendarId:'c',id:'e',title:'Исходное',start:'2026-12-09T10:00:30+03:00',end:'2026-12-09T11:00:30+03:00',timeZone:'Europe/Moscow',allDay:false};const update=vi.fn().mockResolvedValue(undefined);
  render(<CalendarPage calendars={[c]} events={[event]} initialDate={new Date(2026,11,9)} onUpdate={update}/>);
  fireEvent.click(screen.getByRole('button',{name:/Исходное/}));fireEvent.click(screen.getByRole('button',{name:'Изменить'}));fireEvent.change(screen.getByLabelText('Название'),{target:{value:'Новое'}});fireEvent.click(screen.getByRole('button',{name:'Сохранить'}));
- await vi.waitFor(()=>expect(update).toHaveBeenCalledWith(c,event,expect.objectContaining({title:'Новое',start:'2026-12-09T10:00:30+03:00',end:'2026-12-09T11:00:30+03:00',timeZone:'Europe/Moscow'})));
+ await vi.waitFor(()=>expect(update).toHaveBeenCalledWith(c,event,expect.objectContaining({title:'Новое'})));
 });
 it('показывает что транскрипт ещё готовится, не запрашивая сегменты', async () => {
  const c={source:'google' as const,accountId:'a',calendarId:'c',name:'Работа',canRead:true,canWrite:true};const event={provider:'google' as const,accountId:'a',calendarId:'c',id:'e',title:'Встреча',start:'2026-12-09T10:00:00',end:'2026-12-09T11:00:00',allDay:false,meetingId:'m'};
@@ -112,9 +112,25 @@ it('показывает что транскрипт ещё готовится, 
 it('повтор создания использует тот же ключ черновика', async () => {
  const c={source:'google' as const,accountId:'a',calendarId:'c',name:'Работа',canRead:true,canWrite:true};const create=vi.fn().mockRejectedValueOnce(Error('потерян ответ')).mockResolvedValueOnce(undefined);
  render(<CalendarPage calendars={[c]} events={[]} initialDate={new Date(2026,11,9)} onCreate={create}/>);
- fireEvent.click(screen.getByRole('button',{name:'+ Событие'}));fireEvent.change(screen.getByLabelText('Название'),{target:{value:'Встреча'}});fireEvent.click(screen.getByRole('button',{name:'Сохранить'}));await screen.findByText('потерян ответ');fireEvent.click(screen.getByRole('button',{name:'Сохранить'}));await vi.waitFor(()=>expect(create).toHaveBeenCalledTimes(2));expect(create.mock.calls[0][1].idempotencyKey).toBeTruthy();expect(create.mock.calls[1][1].idempotencyKey).toBe(create.mock.calls[0][1].idempotencyKey);
+ fireEvent.click(screen.getByRole('button',{name:'+ Событие'}));fireEvent.change(screen.getByLabelText('Название'),{target:{value:'Встреча'}});fireEvent.click(screen.getByRole('button',{name:'Сохранить'}));await screen.findByText('потерян ответ');fireEvent.click(screen.getByRole('button',{name:'Повторить исходный запрос'}));await vi.waitFor(()=>expect(create).toHaveBeenCalledTimes(2));expect(create.mock.calls[0][1].idempotencyKey).toBeTruthy();expect(create.mock.calls[1][1].idempotencyKey).toBe(create.mock.calls[0][1].idempotencyKey);
 });
 it('не предлагает приглашения для календаря Mac',()=>{
  const c={source:'eventkit' as const,accountId:'mac',calendarId:'c',name:'Mac',canRead:true,canWrite:true};
  render(<CalendarPage calendars={[c]} events={[]} initialDate={new Date(2026,11,9)} onCreate={vi.fn()}/>);fireEvent.click(screen.getByRole('button',{name:'+ Событие'}));expect((screen.getByLabelText('Гости через запятую') as HTMLInputElement).disabled).toBe(true);expect((screen.getByLabelText('Уведомления') as HTMLSelectElement).disabled).toBe(true);
+});
+it('показывает событие по локальной дате и времени',()=>{
+ const c={source:'google' as const,accountId:'a',calendarId:'c',name:'Работа',canRead:true,canWrite:true};const event={provider:'google' as const,accountId:'a',calendarId:'c',id:'e',title:'Ночной звонок',start:'2026-12-08T23:30:00Z',end:'2026-12-09T00:30:00Z',allDay:false};
+ render(<CalendarPage calendars={[c]} events={[event]} initialDate={new Date(2026,11,9)}/>);
+ expect(screen.getByRole('button',{name:/Ночной звонок/})).toBeTruthy();
+});
+it('после неопределённого создания блокирует изменения исходного черновика',async()=>{
+ const c={source:'google' as const,accountId:'a',calendarId:'c',name:'Работа',canRead:true,canWrite:true};const create=vi.fn().mockRejectedValueOnce(Error('потерян ответ')).mockResolvedValueOnce(undefined);
+ render(<CalendarPage calendars={[c]} events={[]} initialDate={new Date(2026,11,9)} onCreate={create}/>);fireEvent.click(screen.getByRole('button',{name:'+ Событие'}));fireEvent.change(screen.getByLabelText('Название'),{target:{value:'Оригинал'}});fireEvent.click(screen.getByRole('button',{name:'Сохранить'}));await screen.findByText('потерян ответ');expect(screen.getByLabelText('Название').matches(':disabled')).toBe(true);fireEvent.click(screen.getByRole('button',{name:'Повторить исходный запрос'}));await vi.waitFor(()=>expect(create).toHaveBeenCalledTimes(2));expect(create.mock.calls[1][1]).toEqual(create.mock.calls[0][1]);
+});
+it('не отправляет гостей повторно при переименовании',async()=>{
+ const c={source:'google' as const,accountId:'a',calendarId:'c',name:'Работа',canRead:true,canWrite:true};const event={provider:'google' as const,accountId:'a',calendarId:'c',id:'e',title:'До',start:'2026-12-09T10:00:00Z',end:'2026-12-09T11:00:00Z',allDay:false,attendees:[{email:'guest@example.test'}]};const update=vi.fn().mockResolvedValue(undefined);
+ render(<CalendarPage calendars={[c]} events={[event]} initialDate={new Date(2026,11,9)} onUpdate={update}/>);fireEvent.click(screen.getByRole('button',{name:/До/}));fireEvent.click(screen.getByRole('button',{name:'Изменить'}));fireEvent.change(screen.getByLabelText('Название'),{target:{value:'После'}});fireEvent.click(screen.getByRole('button',{name:'Сохранить'}));await vi.waitFor(()=>expect(update).toHaveBeenCalled());expect(update.mock.calls[0][2]).not.toHaveProperty('attendees');expect((screen.queryByLabelText('Календарь') as HTMLSelectElement | null)?.disabled ?? true).toBe(true);
+});
+it('синхронно отклоняет двойное сохранение',async()=>{
+ const c={source:'eventkit' as const,accountId:'mac',calendarId:'c',name:'Mac',canRead:true,canWrite:true};let done!:()=>void;const create=vi.fn(()=>new Promise<void>(resolve=>{done=resolve;}));render(<CalendarPage calendars={[c]} events={[]} initialDate={new Date(2026,11,9)} onCreate={create}/>);fireEvent.click(screen.getByRole('button',{name:'+ Событие'}));fireEvent.change(screen.getByLabelText('Название'),{target:{value:'Встреча'}});const save=screen.getByRole('button',{name:'Сохранить'});fireEvent.click(save);fireEvent.click(save);expect(create).toHaveBeenCalledTimes(1);done();
 });

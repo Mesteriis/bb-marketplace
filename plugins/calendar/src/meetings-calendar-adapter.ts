@@ -9,7 +9,7 @@ export function meetingCalendarId(calendar: CalendarRef): string {
 
 /** Supplies calendars from the same source registry used by the UI. */
 export class MeetingSearchUncertain extends Error {
-  constructor(public readonly calendarId: string = "") { super("Meeting calendar search is incomplete or ambiguous"); }
+  constructor(public readonly calendarId: string = "", public readonly incomplete: boolean = false) { super("Meeting calendar search is incomplete or ambiguous"); }
 }
 export type MeetingTargets = { targets: MeetingCalendarTarget[]; complete: boolean };
 export function createMeetingEventWriter(targets: () => Promise<MeetingCalendarTarget[] | MeetingTargets>, links: () => Promise<CalendarLink[]> = async () => []): MeetingEventWriter {
@@ -32,7 +32,7 @@ export function createMeetingEventWriter(targets: () => Promise<MeetingCalendarT
       }));
       if (signal?.aborted) throw new Error("Meeting synchronization stopped");
       const matches = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
-      if (!complete || results.some(result => result.status === "rejected")) throw new MeetingSearchUncertain(matches[0] ? meetingCalendarId({source:matches[0].provider,accountId:matches[0].accountId,calendarId:matches[0].calendarId,canRead:true,canWrite:false,name:""}) : "");
+      if (!complete || results.some(result => result.status === "rejected")) throw new MeetingSearchUncertain(matches[0] ? meetingCalendarId({source:matches[0].provider,accountId:matches[0].accountId,calendarId:matches[0].calendarId,canRead:true,canWrite:false,name:""}) : "", true);
       if (!matches.length) return null;
       const groups = deduplicateEvents(matches, [], await links()).groups;
       if (groups.length !== 1 || new Set(matches.map(event => JSON.stringify([event.provider,event.accountId,event.calendarId]))).size !== matches.length) throw new MeetingSearchUncertain(meetingCalendarId({source:matches[0].provider,accountId:matches[0].accountId,calendarId:matches[0].calendarId,canRead:true,canWrite:false,name:""}));
