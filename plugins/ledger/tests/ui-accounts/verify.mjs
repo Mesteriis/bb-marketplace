@@ -93,7 +93,7 @@ test("банковские счета: список, карточка, рекв�
   assert.equal((await body.innerText()).includes(iban), false, "полный IBAN не должен быть виден в списке");
 
   async function shoot(name, root) {
-    for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
+    for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1280, "light"], [390, "light"], [390, "dark"]]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
       await page.waitForTimeout(150);
@@ -160,6 +160,14 @@ test("банковские счета: список, карточка, рекв�
   // Small slice 16: the card lists its decided transfers, who decided told apart (the sync's own say «автоматически»).
   await card.getByText("Решённые переводы: 1", { exact: true }).click();
   assert.deepEqual((await rowsOf(card.getByRole("table", { name: "Решённые переводы" }))).slice(1).map(row => row[2]), ["Подтверждён владельцем"]);
+  await shoot("decided-transfers", ".ledger-accounts");
+  // Review of small slice 16, item 4: a confirmed transfer goes back to the proposals; the owner confirms it again.
+  await card.getByRole("button", { name: "Вернуть в предложенные" }).click();
+  await card.getByRole("table", { name: "Предложенные переводы" }).waitFor();
+  assert.equal(await card.getByRole("table", { name: "Решённые переводы" }).count(), 0);
+  await shoot("transfer-returned", ".ledger-accounts");
+  await card.getByRole("button", { name: "Подтвердить" }).click();
+  await card.getByRole("table", { name: "Предложенные переводы" }).waitFor({ state: "detached" });
 
   // A Santander statement: the bank is told from the file; a broken chain of balances is refused with its row.
   await card.getByRole("button", { name: "← Все счета" }).click();

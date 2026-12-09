@@ -366,3 +366,32 @@ test("сбой на третьей паре: не подтверждено ни 
   assert.equal(confirmedCount(env), 3);
   assert.equal((await env.call<{ status: { transfersFailed: string | null } }>("zenmoney.view")).status.transfersFailed, null);
 });
+
+// Review of small slice 16, item 4: a way back. «Вернуть в предложенные» on a decided transfer (of any author): the pair is
+// proposed again; the sync does not confirm it by itself any more (as a pair the owner rejected); the owner confirms or
+// rejects it by hand.
+test("вернуть в предложенные: пара снова предложена, синхронизация её не трогает, владелец подтверждает или отклоняет вручную", async t => {
+  const env = await proposed(t, env => {
+    transfer(env, "1", "2026-11-05", 100);
+    transfer(env, "2", "2026-11-06", 50);
+  });
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 2);
+  const pair = (n: string) => ({ from: { account: env.accounts.bbva, id: `zm:${tx(n)}:out` }, to: { account: env.accounts.revolut, id: `zm:${tx(n)}:in` } });
+  assert.deepEqual(await env.call("accounts.returnTransfer", pair("1")), { returned: true });
+  assert.deepEqual(await env.call("accounts.returnTransfer", pair("2")), { returned: true });
+  let listed = await env.call<Transfers>("accounts.transfers");
+  assert.deepEqual(listed.suggested.map(row => row.from.id), [`zm:${tx("1")}:out`, `zm:${tx("2")}:out`]);
+  assert.deepEqual(listed.decided, []);
+  // The next sync leaves them proposed.
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 0);
+  assert.equal((await env.call<Transfers>("accounts.transfers")).suggested.length, 2);
+  // The owner confirms one by hand and rejects the other.
+  await env.call("accounts.confirmTransfer", pair("1"));
+  await env.call("accounts.rejectTransfer", pair("2"));
+  listed = await env.call<Transfers>("accounts.transfers");
+  assert.deepEqual(listed.suggested, []);
+  assert.deepEqual(listed.decided.map(row => [row.from.id, row.state, row.manual, row.automatic ?? false]).sort(),
+    [[`zm:${tx("1")}:out`, "confirmed", false, false], [`zm:${tx("2")}:out`, "rejected", false, false]]);
+  // A pair not decided cannot be returned.
+  await assert.rejects(env.call("accounts.returnTransfer", pair("2")), { message: "Перевод не подтверждён: возвращать нечего." });
+});

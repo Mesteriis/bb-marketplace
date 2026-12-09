@@ -34,8 +34,19 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   const operation = db.prepare(`SELECT o.* FROM ledger_bank_operations o JOIN ${ownerAccountsTable} a ON a.id=o.account
     WHERE o.account=? AND o.id=?`);
 
+  /**
+   * Pairs the owner returned to the proposals (review of small slice 16, item 4). Stored as a rejection by hand — a form
+   * an earlier build reads (it shows the pair rejected); a rejection of the owner's own is never by hand. Proposed again,
+   * never confirmed by the sync; the owner's next decision replaces it.
+   */
+  function returned(): Set<string> {
+    return new Set(db.prepare(`SELECT * FROM ${accountTransfersTable} WHERE state='rejected' AND manual=1`).all()
+      .map(row => pairRef({ account: String(row.from_account), id: String(row.from_id) }, { account: String(row.to_account), id: String(row.to_id) })));
+  }
+
   function decided(): Decision[] {
-    return db.prepare(`SELECT * FROM ${accountTransfersTable} ORDER BY at, from_account, from_id`).all().map(row => ({
+    return db.prepare(`SELECT * FROM ${accountTransfersTable} WHERE NOT (state='rejected' AND manual=1)
+      ORDER BY at, from_account, from_id`).all().map(row => ({
       from: { account: String(row.from_account), id: String(row.from_id) },
       to: { account: String(row.to_account), id: String(row.to_id) },
       state: row.state as Decision["state"], manual: row.manual === 1, at: String(row.at),
@@ -91,11 +102,9 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
           throw new AccountError("conflict", "Операция уже сверена или связана.");
         }
       }
-      // A link by hand replaces the owner's earlier rejection of the same pair.
-      if (manual) {
-        db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
-          AND state='rejected'`).run(from.account, from.id, to.account, to.id);
-      }
+      // A link by hand replaces the owner's earlier rejection of the same pair; any decision replaces a return.
+      db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
+        AND state='rejected' AND (manual=1 OR ?)`).run(from.account, from.id, to.account, to.id, manual ? 1 : 0);
       const at = new Date().toISOString();
       db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(from.account, from.id, to.account, to.id, state, manual ? 1 : 0, author, at);
@@ -114,8 +123,9 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   function automatic(): TransferSuggestion[] {
     const known = new Set(proposed().map(pair => pairRef(pair.from, pair.to)));
     if (!known.size) return [];
+    const back = returned();
     return suggested().filter(pair => {
-      if (!known.has(pairRef(pair.from, pair.to))) return false;
+      if (!known.has(pairRef(pair.from, pair.to)) || back.has(pairRef(pair.from, pair.to))) return false;
       const debit = operation.get(pair.from.account, pair.from.id);
       const credit = operation.get(pair.to.account, pair.to.id);
       if (!debit || !credit) return false;
@@ -142,5 +152,16 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
     },
     confirm: (author: string, from: OperationKey, to: OperationKey, manual = false) => decide(author, from, to, "confirmed", manual),
     reject: (author: string, from: OperationKey, to: OperationKey) => decide(author, from, to, "rejected", false),
+    /** «Вернуть в предложенные»: a confirmed transfer of any author goes back to the proposals, the sync leaves it there. */
+    returnToProposed(author: string, from: OperationKey, to: OperationKey) {
+      return registryTransaction(db, () => {
+        const found = db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
+          AND state='confirmed'`).run(from.account, from.id, to.account, to.id) as { changes?: number | bigint };
+        if (!Number(found.changes ?? 0)) throw new AccountError("conflict", "Перевод не подтверждён: возвращать нечего.");
+        db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, 'rejected', 1, ?, ?)`)
+          .run(from.account, from.id, to.account, to.id, author, new Date().toISOString());
+        return { returned: true as const };
+      });
+    },
   };
 }

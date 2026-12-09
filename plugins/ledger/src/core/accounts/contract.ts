@@ -77,6 +77,8 @@ export const accountsRpcSchemas = {
     input: z.strictObject({ from: operationKey, to: operationKey, manual: z.boolean().optional() }), output: transferRecord,
   },
   "accounts.rejectTransfer": { input: z.strictObject({ from: operationKey, to: operationKey }), output: transferRecord },
+  /** A confirmed transfer (the owner's or the ZenMoney sync's) back to the proposals; the sync does not confirm it again. */
+  "accounts.returnTransfer": { input: z.strictObject({ from: operationKey, to: operationKey }), output: z.strictObject({ returned: z.literal(true) }) },
   /** A pair the owner links by hand: a currency exchange (same account, another currency) or an unsuggested transfer. */
   "accounts.linkTransfer": { input: z.strictObject({ from: operationKey, to: operationKey }), output: transferRecord },
 };
