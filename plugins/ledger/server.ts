@@ -43,7 +43,11 @@ import { followJournal, moveJournal } from "./src/adapters/bb/periods/journal.ts
 import { registryTransaction } from "./src/adapters/bb/registry/migration.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
-import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
+import { registerTaxArchiveRoutes, type ArchivePrepare } from "./src/adapters/bb/tax-archive/routes.ts";
+import { asIfFiled } from "./src/adapters/bb/tax-archive/pending.ts";
+import { quarterCode } from "./src/adapters/bb/cashflow/source.ts";
+import { TaxArchiveError } from "./src/core/tax-archive/model.ts";
+import { dataVersion } from "./src/adapters/bb/data-version.ts";
 import { agentToolSelection } from "./src/adapters/bb/composition/agent-tools.ts";
 import { radarCalculations } from "./src/adapters/bb/radar/calculations.ts";
 import { openRadar } from "./src/adapters/bb/composition/radar.ts";
@@ -307,10 +311,11 @@ export default function plugin(bb: BbPluginApi) {
   });
   // «IRPF» opens below: a filed 130 or 100 closes its period and freezes the write-off decisions of its assets.
   let journalMoved: Promise<string | null> = Promise.resolve(null);
-  let archiveAdded: ((record: { kind: string; model?: string }, actorId: string) => void) | undefined;
+  let archiveAdded: ((record: { kind: string; model?: string }, actorId: string, prepared: unknown) => void) | undefined;
   let archiveSettled: ((record: { kind: string; model?: string }, actorId: string) => Promise<void>) | undefined;
-  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"),
-    async (record, actor) => archiveSettled?.(record, actor?.id ?? "owner"));
+  let archivePrepare: ArchivePrepare | undefined;
+  registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor, prepared) => archiveAdded?.(record, actor?.id ?? "owner", prepared),
+    async (record, actor) => archiveSettled?.(record, actor?.id ?? "owner"), input => archivePrepare?.(input) ?? Promise.resolve(null));
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive, settlements.post);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
@@ -397,13 +402,57 @@ export default function plugin(bb: BbPluginApi) {
     const review = openContractReview(bb, owner.scoped("registry"), { db, registry, actor, agentTools, authorize: resolveOwner("registry") });
     registryAdded = review.added;
   }
-  archiveAdded = (record, actorId) => {
+  // K3d-6a: a declaration and what it holds are one transaction. A step that fails leaves the archive without the
+  // declaration; the owner reads which step (the raw text goes to the log).
+  const archiveStep = <T>(model: string, name: string, run: () => T): T => {
+    try {
+      return run();
+    } catch (error) {
+      if (error instanceof TaxArchiveError) throw error;
+      bb.log.warn(`Архив AEAT: шаг «${name}» не выполнен: ${error instanceof Error ? error.message : String(error)}`);
+      throw new TaxArchiveError("conflict", `Декларация ${model} не сохранена в архив: шаг «${name}» не выполнен, ничего не записано. `
+        + "Загрузите её снова; если отказ повторится, причина записана в журнал Ledger.");
+    }
+  };
+  type ArchiveCount = { filed130: Awaited<ReturnType<typeof irpf.prepareFiled>>; lists: Awaited<ReturnType<typeof spainTax.prepareProvisional>> };
+  archivePrepare = async input => {
+    if (input.kind !== "declaration" || !["130", "303", "349"].includes(input.model)) return null;
+    const period = db.prepare("SELECT json_extract(body, '$.year') AS year, json_extract(body, '$.code') AS code FROM ledger_tax_archive WHERE id=? AND kind='period'")
+      .get(input.periodId);
+    // An unknown period: the archive refuses the record itself.
+    if (!period) return null;
+    await filedMigration;
+    const version = dataVersion(db);
+    const declaration = { id: input.id, model: input.model, year: Number(period.year), quarter: quarterCode(period.code) };
+    const steps = async (): Promise<ArchiveCount> => ({
+      filed130: input.model === "130" ? await archiveStepAsync(input.model, "строки поданной 130", () => irpf.prepareFiled()) : [],
+      lists: input.model === "303" || input.model === "349"
+        ? await archiveStepAsync(input.model, `предварительный список ${input.model}`, () => spainTax.prepareProvisional(input.id)) : [],
+    });
+    const prepared = await asIfFiled({ declaration, documentId: input.documentId }, steps);
+    // Named: the freshness check of the archive's count (a test's substituted source finds it by its name).
+    return { prepared, fresh: function archiveCountStands() { return dataVersion(db) === version; } };
+  };
+  const archiveStepAsync = async <T>(model: string, name: string, run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (error) {
+      return archiveStep(model, name, () => { throw error; });
+    }
+  };
+  archiveAdded = (record, actorId, prepared) => {
+    if (record.kind !== "declaration") return;
+    const model = record.model ?? "";
     // The earlier freezes the journal lacks enter it as the move first (the declaration itself is the owner's).
-    if (record.kind === "declaration") moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`]));
-    if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
+    moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`]));
+    if (model === "130" || model === "100") archiveStep(model, "заморозка списаний", () => irpf.freezeClosedPeriods(actorId));
     // K3b: the declaration (and the year it closes, the write-offs it freezes) enter the period journal in the archive's
     // own transaction.
-    if (record.kind === "declaration") followJournal(db, { actor: actorId, at: new Date().toISOString(), reason: null });
+    followJournal(db, { actor: actorId, at: new Date().toISOString(), reason: null });
+    // K3d-6a: what it holds, counted before, in the same transaction — journalled by «ledger» as before.
+    const counted = prepared as ArchiveCount | null;
+    if (counted?.filed130.length) archiveStep(model, "строки поданной 130", () => irpf.commitFiled(counted.filed130, "declaration"));
+    if (counted?.lists.length) archiveStep(model, `предварительный список ${model}`, () => spainTax.commitProvisional(counted.lists));
   };
   // After the archive's transaction, before the answer: a filed 130 or 303 keeps its quarter as counted now; a filed 100
   // keeps its year's estimate beside the inputs fixed in the transaction.
@@ -478,9 +527,7 @@ export default function plugin(bb: BbPluginApi) {
   archiveSettled = async (record, _actorId) => {
     await filedMigration;
     if (record.kind !== "declaration") return;
-    if (record.model === "130") await irpf.freezeFiled("declaration");
-    // A 303 or 349 entering the archive protects its quarter until the owner records the filing (review 4 of the K1 audit).
-    if (record.model === "303" || record.model === "349") await spainTax.provisionalFilings();
+    // K3d-6a: a 130 and a 303 or 349 wrote what they hold in the archive's transaction; a 100 keeps its year's estimate.
     if (record.model === "100") await irpf.fixClosedViews(actor);
   };
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,

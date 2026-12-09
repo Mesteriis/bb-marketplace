@@ -34,6 +34,7 @@ import type { ImportDatabase } from "../import.ts";
 import { journalWrite } from "../periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { writeCounted } from "../periods/counted-write.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
@@ -78,6 +79,8 @@ export type IrpfDeps = {
   family?: FamilyStatusReader & { save(author: string, value: FamilyStatus): boolean };
   /** What closed years were counted from; without it a closed year is counted from today's data (the old way). */
   closedYears?: ClosedYears;
+  /** The plugin's log: the raw text of a failure the owner reads in plain words. */
+  log?(text: string): void;
 };
 
 const dayText = (date: string) => date.split("-").reverse().join(".");
@@ -119,6 +122,30 @@ export function createIrpf(deps: IrpfDeps) {
   /** A writer's transaction that also enters its freezes in the period journal (K3b): the same transaction, the actor, now. */
   const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(db,
     () => journalWrite(db, { actor, at: new Date().toISOString(), reason }, run));
+
+  type FiledRows = { year: number; quarter: number; at: string; value: DeductionsView["rows"]; income: Awaited<ReturnType<typeof incomeOf>> }[];
+  /**
+   * Every 130 of the AEAT archive not fixed yet: its quarter's deduction rows and income as Ledger counts them now (a closing
+   * event: the declaration added, or the first start with this version). Reading only.
+   */
+  async function prepareFiled(): Promise<FiledRows> {
+    const filed = archiveDeclarations(db).filter(row => row.model === "130" && row.quarter !== null && !filedPeriods.get("130", row.year, row.quarter));
+    if (!filed.length) return [];
+    const at = new Date().toISOString();
+    const views = new Map<number, DeductionsView>();
+    for (const year of new Set(filed.map(row => row.year))) views.set(year, (await liveDeductionsOf(year)).view);
+    // K3b, discrepancy 9: the quarter's income fixed with its rows, as the target counts it now.
+    const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
+    for (const row of filed) incomes.set(`${row.year}:${row.quarter}`, await incomeOf(row.year, row.quarter!));
+    return filed.map(row => ({ year: row.year, quarter: row.quarter!, at, value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter),
+      income: incomes.get(`${row.year}:${row.quarter}`)! }));
+  }
+  /** Writes prepared rows, once each; inside the caller's transaction. How many were written. */
+  function commitFiled(rows: FiledRows, reason: "declaration" | "migration") {
+    return journalWrite(db, { actor: "ledger", at: new Date().toISOString(), reason: reason === "migration" ? "migration" : null },
+      () => rows.filter(row => filedPeriods.add({ model: "130", year: row.year, quarter: row.quarter, at: row.at, reason, value: row.value, income: row.income,
+        incomeReason: reason === "migration" ? "migration" : "declaration", incomeAt: row.at })).length);
+  }
 
   /** Writes the frozen decision into the assets of the closed periods; inside the caller's transaction. */
   function freezeNow(actor: string): string[] {
@@ -767,18 +794,13 @@ export function createIrpf(deps: IrpfDeps) {
      * event: the declaration added, or the first start with this version). Extends `freezeClosedPeriods` to the rows.
      */
     async freezeFiled(reason: "declaration" | "migration") {
-      const filed = archiveDeclarations(db).filter(row => row.model === "130" && row.quarter !== null && !filedPeriods.get("130", row.year, row.quarter));
-      if (!filed.length) return 0;
-      const at = new Date().toISOString();
-      const views = new Map<number, DeductionsView>();
-      for (const year of new Set(filed.map(row => row.year))) views.set(year, (await liveDeductionsOf(year)).view);
-      // K3b, discrepancy 9: the quarter's income fixed with its rows, as the target counts it now.
-      const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
-      for (const row of filed) incomes.set(`${row.year}:${row.quarter}`, await incomeOf(row.year, row.quarter!));
-      return journalled("ledger", () => filed.filter(row => filedPeriods.add({ model: "130", year: row.year, quarter: row.quarter!, at, reason,
-        value: views.get(row.year)!.rows.filter(item => item.quarter === row.quarter), income: incomes.get(`${row.year}:${row.quarter}`)!,
-        incomeReason: reason === "migration" ? "migration" : "declaration", incomeAt: at })).length, reason === "migration" ? "migration" : null);
+      // K3d-6a: written only while the data counted stands.
+      return writeCounted(db, prepareFiled, rows => rows.length ? commitFiled(rows, reason) : 0);
     },
+    /** K3d-6a: the rows of the filed 130 quarters the archive holds without them, counted now (reading only). */
+    prepareFiled,
+    /** K3d-6a: writes prepared rows inside the caller's transaction (the archive's), in the period journal by «ledger». */
+    commitFiled,
     /**
      * K3b, the move: a 130 filed before this version has its deduction rows but no income — fixed once, as Ledger counts the
      * income today (`migration`, said beside the target). How many were fixed.
@@ -839,13 +861,15 @@ export function createIrpf(deps: IrpfDeps) {
     },
     async fixFiledIncome() {
       // Review 1, item 8: a closed year keeps its filings as they were — the move, like the reading, leaves them alone.
-      const missing = filedPeriods.all("130").filter(row => !row.income && !frozenOf(row.year));
-      if (!missing.length) return 0;
-      const at = new Date().toISOString();
-      const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
-      for (const row of missing) incomes.set(`${row.year}:${row.quarter}`, await incomeOf(row.year, row.quarter));
-      return registryTransaction(db, () => missing.filter(row => filedPeriods.fixIncome(row.year, row.quarter, incomes.get(`${row.year}:${row.quarter}`)!,
-        "migration", at)).length);
+      const count = async () => {
+        const missing = filedPeriods.all("130").filter(row => !row.income && !frozenOf(row.year));
+        const incomes = new Map<string, Awaited<ReturnType<typeof incomeOf>>>();
+        for (const row of missing) incomes.set(`${row.year}:${row.quarter}`, await incomeOf(row.year, row.quarter));
+        return { missing, incomes, at: new Date().toISOString() };
+      };
+      // K3d-6a: written only while the data counted stands.
+      return writeCounted(db, count, ({ missing, incomes, at }) => missing.filter(row => filedPeriods.fixIncome(row.year, row.quarter,
+        incomes.get(`${row.year}:${row.quarter}`)!, "migration", at)).length);
     },
     /** Migration: every closed year without a record gets its inputs fixed (no estimate: it is counted from them). */
     fixClosedInputs() {
@@ -923,9 +947,18 @@ export function createIrpf(deps: IrpfDeps) {
         }
         // «Год закрыт» is a closing event: assets in a conflict of versions are frozen by the table — said back; what the
         // year is counted from is fixed.
-        // The year's row first (K3d-2: the closed date reads it), then the write-offs it freezes.
-        const closing = Boolean(settings.closed) && fixInputs(settings.year, "closed");
-        const warnings = settings.closed ? freezeNow(actor.id) : [];
+        // The year's row first (K3d-2: the closed date reads it), then the write-offs it freezes. A failure rolls both back
+        // with the flag; the owner reads what is not done, the raw text goes to the log (review of K3d-2, 3).
+        let closing = false;
+        let warnings: string[] = [];
+        try {
+          closing = Boolean(settings.closed) && fixInputs(settings.year, "closed");
+          warnings = settings.closed ? freezeNow(actor.id) : [];
+        } catch (error) {
+          deps.log?.(`IRPF: закрытие ${settings.year} года не выполнено: ${error instanceof Error ? error.message : String(error)}`);
+          throw new IrpfError("conflict", `${settings.year} год не закрыт: фиксация года и заморозка списаний не выполнены, ничего не записано. `
+            + "Повторите закрытие; если отказ повторится, причина записана в журнал Ledger.");
+        }
         return { settings, changed, warnings, closing };
       });
       if (result.closing) await fixView(actor, settings.year);
