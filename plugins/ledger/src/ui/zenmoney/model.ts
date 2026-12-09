@@ -9,11 +9,12 @@ export const decisionKinds: Record<ZenmoneyView["decisions"][number]["kind"], st
   problem: "Не перенесена", missing: "В выписке нет",
 };
 
-export function connectionState(status: ZenmoneyView["status"]): { text: string; tone?: "success" | "warning" | "error" } {
+export function connectionState(status: ZenmoneyView["status"]): { text: string; tone?: "success" | "warning" | "error"; note?: string } {
   if (status.needsReconnect) return { text: status.method === "token" ? "Нужен новый токен" : "Нужно переподключить", tone: "error" };
+  // The way goes under the value: a long value runs into the label on a narrow screen.
   if (status.connected) {
-    const way = status.method === "token" ? " · готовый токен" : status.method === "oauth" ? " · приложение" : "";
-    return { text: `Подключено${way}`, tone: "success" };
+    const note = status.method === "token" ? "Готовый токен" : status.method === "oauth" ? "Приложение ZenMoney" : undefined;
+    return { text: "Подключено", tone: "success", ...note ? { note } : {} };
   }
   if (status.configured) return { text: "Ключи сохранены, не подключено", tone: "warning" };
   return { text: "Не настроено" };

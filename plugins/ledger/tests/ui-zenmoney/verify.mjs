@@ -132,7 +132,8 @@ test("ZenMoney: подключение, сопоставление, синхро
   assert.equal(answer.status, 200);
   assert.match(await answer.text(), /ZenMoney подключён/u);
   await openSection();
-  assert.equal(await metric("Подключение"), "Подключено · приложение");
+  assert.equal(await metric("Подключение"), "Подключено");
+  await body.getByRole("region", { name: "Состояние ZenMoney" }).getByText("Приложение ZenMoney", { exact: true }).waitFor();
 
   // The first sync: accounts and tags, nothing in Ledger until mapped.
   await tab("Подключение").click();
@@ -231,7 +232,8 @@ test("ZenMoney: подключение, сопоставление, синхро
   const again = await page.evaluate(() => globalThis.__bbOpened.at(-1));
   assert.equal((await harness.behavior.fetchHttp("GET", `/zenmoney/callback${zm.authorize(again).search}`)).status, 200);
   await openSection();
-  assert.equal(await metric("Подключение"), "Подключено · приложение");
+  assert.equal(await metric("Подключение"), "Подключено");
+  await body.getByRole("region", { name: "Состояние ZenMoney" }).getByText("Приложение ZenMoney", { exact: true }).waitFor();
   await tab("Подключение").click();
   await body.getByRole("button", { name: "Синхронизировать сейчас" }).click();
   await body.getByText(/^Готово: /u).waitFor();
@@ -304,7 +306,8 @@ test("ZenMoney: подключение готовым токеном, спосо
   await field.fill(personal);
   await body.getByRole("button", { name: "Подключить токеном", exact: true }).click();
   // Connected, the screen opens «Счета» as after the consent page; «Подключение» names the way and the field is empty.
-  await state.getByText("Подключено · готовый токен", { exact: true }).waitFor();
+  await state.getByText("Подключено", { exact: true }).waitFor();
+  await state.getByText("Готовый токен", { exact: true }).waitFor();
   await body.getByRole("tab", { name: /^Подключение/u }).click();
   await body.getByText("Сейчас подключено этим способом; новый токен заменит прежний.", { exact: false }).waitFor();
   assert.equal(await field.inputValue(), "");

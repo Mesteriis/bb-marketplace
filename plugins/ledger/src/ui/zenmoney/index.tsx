@@ -51,7 +51,7 @@ export function ZenmoneyScreen(props: ZenmoneyScreenProps) {
     <p className="ledger-zenmoney-note">Основной источник новых операций банков. Ledger только читает ZenMoney: ничего не
       записывает и не меняет там; выписки остаются для истории и проверки.</p>
     <Metrics label="Состояние ZenMoney" items={[
-      { id: "state", label: "Подключение", value: state.text, ...(state.tone ? { tone: state.tone } : {}) },
+      { id: "state", label: "Подключение", value: state.text, ...(state.tone ? { tone: state.tone } : {}), ...(state.note ? { note: state.note } : {}) },
       { id: "synced", label: "Последняя синхронизация", value: view.status.running ? "Идёт…" : syncedAt(view.status.lastSyncAt) },
       { id: "accounts", label: "Сопоставлено счетов", value: `${mapped} из ${view.accounts.length}` },
       { id: "decisions", label: "Требует решения", value: String(view.decisions.length), ...(view.decisions.length ? { tone: "warning" as const } : {}),
