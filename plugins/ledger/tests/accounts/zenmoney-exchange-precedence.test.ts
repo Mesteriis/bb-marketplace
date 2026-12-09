@@ -172,6 +172,25 @@ test("ревью 16.2: автоподтверждённый перевод EUR �
   assert.deepEqual(await exchangeES(env), { currency: "EUR", outMinor: "0", inMinor: "50000", count: 1 });
 });
 
+test("ревью 16.2: правило разметило поступление при импорте, перевод EUR → EUR подтверждён, владелец меняет правило на «обмен» — перевод остаётся переводом", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-09T10:00:00Z") });
+  const env = await zenmoneyServer(t);
+  const rule = randomUUID();
+  const body = { match: { kind: "contains", text: "Ayuda familiar" }, sign: "credit" };
+  await env.call("personal.createRule", { id: rule, ...body, action: { sphere: "personal" } });
+  env.zm.transaction({ id: tx("7"), date: "2026-11-21", outcome: 300, outcomeAccount: "zm-rev-eur", outcomeInstrument: 3,
+    income: 300, incomeAccount: "zm-bbva", incomeInstrument: 3, payee: "Ayuda familiar" });
+  await env.connect();
+  await env.call("zenmoney.sync");
+  await env.call("zenmoney.map", { zmAccount: "zm-rev-eur", account: env.accounts.revolut });
+  await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 1);
+  // The rule's own label stays on the side; changed to «обмен», it is relabelled — the transfer in one currency stays one.
+  await env.call("personal.updateRule", { id: rule, ...body, action: { sphere: "exchange" } });
+  assert.deepEqual(await spheres(env), [["out", "transfer"], [":in", "transfer"]].sort());
+  assert.deepEqual(await exchangeES(env), none);
+});
+
 test("ревью 16.2, п. 2: сторона перевода, ставшая обменом, несёт признак transferSide; строки без него — как раньше", async t => {
   const env = await confirmed(t, "");
   const rows = async () => (await env.call<{ rows: Record<string, unknown>[] }>("personal.operations", {})).rows

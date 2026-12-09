@@ -86,11 +86,15 @@ export function createPersonal(deps: {
       account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor),
       currency: String(row.currency), description: String(row.description),
     })).filter(row => views.has(row.account) && !hidden.has(keyOf(row.account, row.id)));
-    // Each side of a confirmed transfer and whether the owner confirmed or linked it (`true`) or the sync did (16.2, probe 1).
-    const transfers = new Map<string, boolean>(tableExists(db, "ledger_account_transfers")
-      ? db.prepare("SELECT from_account, from_id, to_account, to_id, author FROM ledger_account_transfers WHERE state='confirmed'").all()
+    // Each side of a confirmed transfer: whether the owner confirmed or linked it (16.2, probe 1) and whether its sides are in
+    // two currencies (review of 16.2, item 1) — what a rule «обмен» may reach.
+    const transfers = new Map<string, { byOwner: boolean; mixed: boolean }>(tableExists(db, "ledger_account_transfers")
+      ? db.prepare(`SELECT t.from_account, t.from_id, t.to_account, t.to_id, t.author, f.currency AS from_currency, c.currency AS to_currency
+          FROM ledger_account_transfers t
+          LEFT JOIN ledger_bank_operations f ON f.account=t.from_account AND f.id=t.from_id
+          LEFT JOIN ledger_bank_operations c ON c.account=t.to_account AND c.id=t.to_id WHERE t.state='confirmed'`).all()
         .flatMap(row => [keyOf(String(row.from_account), String(row.from_id)), keyOf(String(row.to_account), String(row.to_id))]
-          .map(key => [key, row.author !== zenmoneyAuthor] as const))
+          .map(key => [key, { byOwner: row.author !== zenmoneyAuthor, mixed: row.from_currency !== row.to_currency }] as const))
       : []);
     const payments = new Map<string, { archive: string; year: number; number: number | string }>(
       db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number FROM ledger_bank_payments p WHERE ${legacyStandingSql(db, "p")}`).all()
@@ -127,7 +131,8 @@ export function createPersonal(deps: {
     const view = known.views.get(operation.account) as AccountView;
     const stored = known.labels.get(key);
     const label = effectiveLabel({
-      minor: operation.minor, purpose: view.purpose, transfer: known.transfers.has(key), transferByOwner: known.transfers.get(key) === true,
+      minor: operation.minor, purpose: view.purpose, transfer: known.transfers.has(key), transferByOwner: known.transfers.get(key)?.byOwner === true,
+      transferMixed: known.transfers.get(key)?.mixed === true,
       clientPayment: known.payments.has(key), salary: salary.has(key),
       owner: stored?.owner ?? null, rule: stored?.rule ?? null, hint: hintFor(known, key, operation.minor),
       taxPayment: regionOf(view.country) === "ES" && isAeatTaxPayment(operation.description),
@@ -137,6 +142,7 @@ export function createPersonal(deps: {
       ...operation, accountTitle: accountTitle(view), region: regionOf(view.country), ...label,
       ruleId: label.source === "rule" ? stored?.rule?.ruleId ?? null : null,
       invoice: known.payments.get(key) ?? null, expense: known.expenses.get(key) ?? null, subscription: null,
+      ...known.transfers.has(key) && label.sphere !== "transfer" ? { transferSide: true as const } : {},
     };
   }
 
@@ -211,7 +217,7 @@ export function createPersonal(deps: {
       const strong = strength(operation, key, known, salary);
       // Small slice 16.2: a rule «обмен» reaches a transfer the sync confirmed — the exchange outranks it; one the owner
       // confirmed or linked stays out of its reach (probe 1).
-      if ((strong === "transfer" && (label?.sphere !== "exchange" || known.transfers.get(key) === true)) || (strong && strong !== "transfer" && (label?.category ?? null) === null)) {
+      if ((strong === "transfer" && (label?.sphere !== "exchange" || known.transfers.get(key)?.byOwner !== false || known.transfers.get(key)?.mixed !== true)) || (strong && strong !== "transfer" && (label?.category ?? null) === null)) {
         excluded.set(strong, (excluded.get(strong) ?? 0) + 1);
         continue;
       }

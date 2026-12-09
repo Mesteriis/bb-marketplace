@@ -164,7 +164,9 @@ function OperationsTable(props: Props & { page: OperationsPage; catalog: readonl
   if (!page.rows.length) return <EmptyState>Операций по этим условиям нет.</EmptyState>;
   const rows = page.rows.map(row => {
     const key = keyOf(row);
-    const editable = row.sphere !== "transfer";
+    // A side of a confirmed transfer (small slice 16.2): no batch label; its own panel offers «Обмен» and its reset.
+    const transferRow = row.sphere === "transfer" || row.transferSide === true;
+    const editable = !transferRow;
     return {
       id: key, muted: row.sphere === "transfer" || row.sphere === "excluded",
       cells: {
@@ -182,10 +184,11 @@ function OperationsTable(props: Props & { page: OperationsPage; catalog: readonl
         sphere: <span className="ledger-personal-lines ledger-personal-words"><span>{sphereLabels[row.sphere]}</span>
           <span className="ledger-personal-muted">{sourceLabels[row.source]}</span></span>,
         category: <span className="ledger-personal-words">{categoryName(catalog, row.category)}</span>,
-        action: editable ? <Button rank="quiet" className="ledger-personal-nowrap" aria-expanded={open === key}
-          aria-label={`Разметить операцию ${formatDay(row.date)} ${row.description}`} onClick={() => setOpen(key)}>Разметить</Button> : null,
+        action: <Button rank="quiet" className="ledger-personal-nowrap" aria-expanded={open === key}
+          aria-label={`Разметить операцию ${formatDay(row.date)} ${row.description}`} onClick={() => setOpen(key)}>Разметить</Button>,
       },
-      detail: open === key ? <OperationPanel {...props} row={row} close={() => setOpen(key)} /> : undefined,
+      detail: open === key ? transferRow ? <TransferPanel {...props} row={row} close={() => setOpen(key)} />
+        : <OperationPanel {...props} row={row} close={() => setOpen(key)} /> : undefined,
     };
   });
   return <>
@@ -196,6 +199,34 @@ function OperationsTable(props: Props & { page: OperationsPage; catalog: readonl
       <Button rank="quiet" disabled={page.page + 1 >= page.pages} onClick={() => setFilter({ ...filter, page: page.page + 1 })}>Вперёд →</Button>
     </nav>
   </>;
+}
+
+/**
+ * A side of a confirmed transfer (small slice 16.2): neither income nor spending, so no sphere or category of its own — the
+ * owner may say it is a currency exchange («Обмен», no category sent), and take that back («Сбросить»).
+ */
+function TransferPanel(props: Props & { row: PersonalOperation; close(): void }) {
+  const { row, label } = props;
+  const action = useAction();
+  const key = { account: row.account, id: row.id };
+  const owned = row.sphere === "exchange" && row.source === "owner";
+  return <div className="ledger-personal-panel" role="group" aria-label="Разметка стороны перевода">
+    <p className="ledger-personal-full">{row.description}</p>
+    <p className="ledger-personal-muted">{row.sphere === "exchange"
+      ? `Сторона перевода между своими счетами, отмечена как обмен валюты${owned ? " владельцем" : " правилом"}.`
+      : "Перевод между своими счетами: не доход и не расход. Если это обмен валюты, отметьте его — он войдёт в обмен месяца."}</p>
+    <div className="ledger-personal-actions">
+      {row.sphere !== "exchange" && <Button rank="primary" disabled={action.busy} onClick={() => action.run(async () => {
+        await label([key], { sphere: "exchange" });
+        props.close();
+      })}>Обмен</Button>}
+      {owned && <Button disabled={action.busy} onClick={() => action.run(async () => {
+        await label([key], { clear: true });
+        props.close();
+      })}>Сбросить</Button>}
+    </div>
+    {action.feedback}
+  </div>;
 }
 
 function OperationPanel(props: Props & { row: PersonalOperation; catalog: readonly Category[]; close(): void }) {
