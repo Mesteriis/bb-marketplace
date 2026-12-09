@@ -38,7 +38,7 @@ import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
 import type { IrpfStore } from "./store.ts";
 import { sha256 } from "../mactower-snapshot.ts";
-import { closedYearRules, type ClosedYear, type ClosedYears } from "./closed-years.ts";
+import { closedYearRows, closedYearRules, type ClosedYear, type ClosedYears } from "./closed-years.ts";
 import { taxJournalDetail } from "../registry/journal-privacy.ts";
 import { openFiledPeriods } from "../spain-tax/filed-periods.ts";
 import { buildBooks } from "../../../core/books/build.ts";
@@ -89,8 +89,7 @@ export function createIrpf(deps: IrpfDeps) {
   const rules = (): LowValueRule[] => [...lawRules, ...store.rules.all()]
     .sort((a, b) => effectiveFrom(a).localeCompare(effectiveFrom(b)) || a.from.localeCompare(b.from) || a.id.localeCompare(b.id));
   /** The last day of the closed periods: filed 130 and 100 of the AEAT archive, years the owner closed. */
-  const closed = () => thresholdClosed({ archive: archiveDeclarations(db),
-    closedYears: store.years.all().flatMap(row => row.closed ? [{ year: row.year }] : []) });
+  const closed = () => thresholdClosed({ archive: archiveDeclarations(db), closedYears: closedYearRows(db) });
 
   /** The first day an owner's version may start without closed periods: the start of the activity, or this year. */
   const floor = () => taxRegime(db, deps.today()).startsOn ?? `${deps.today().slice(0, 4)}-01-01`;
@@ -400,8 +399,8 @@ export function createIrpf(deps: IrpfDeps) {
   const input = () => cashflowInput(deps.cashflow);
 
   /** A year is closed by the owner («год закрыт») or by its model 100 filed in the AEAT archive. */
-  const locked = (year: number) => Boolean(settingsFor(store.years.all(), year).closed)
-    || archiveDeclarations(db).some(row => row.model === "100" && row.year === year);
+  // K3d-2: the row the owner's closing or a filed model 100 writes — the same function «Периоды» read.
+  const locked = (year: number) => closedYearRows(db).some(row => row.year === year);
   /** What a closed year was counted from; `null` — open (or no record kept). */
   const frozenOf = (year: number) => locked(year) ? deps.closedYears?.get(year) ?? null : null;
   /** Years closed with an earlier version: counted by the rules they were closed with, never by a later one. */
@@ -444,8 +443,7 @@ export function createIrpf(deps: IrpfDeps) {
    * that (they follow the closed date). What a filing holds stays.
    */
   function reopenRelease(year: number) {
-    const through = thresholdClosed({ archive: archiveDeclarations(db),
-      closedYears: store.years.all().flatMap(row => row.closed && row.year !== year ? [{ year: row.year }] : []) });
+    const through = thresholdClosed({ archive: archiveDeclarations(db), closedYears: closedYearRows(db).filter(row => row.year !== year) });
     const assets = store.assets.all().filter(asset => asset.writeOff && (!through || asset.inServiceOn > through));
     const day = (date: string) => date.split("-").reverse().join(".");
     const named = assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`);
@@ -925,8 +923,9 @@ export function createIrpf(deps: IrpfDeps) {
         }
         // «Год закрыт» is a closing event: assets in a conflict of versions are frozen by the table — said back; what the
         // year is counted from is fixed.
-        const warnings = settings.closed ? freezeNow(actor.id) : [];
+        // The year's row first (K3d-2: the closed date reads it), then the write-offs it freezes.
         const closing = Boolean(settings.closed) && fixInputs(settings.year, "closed");
+        const warnings = settings.closed ? freezeNow(actor.id) : [];
         return { settings, changed, warnings, closing };
       });
       if (result.closing) await fixView(actor, settings.year);
