@@ -6,6 +6,8 @@ import type { BankOperation, OperationKey } from "../reconciliation/csv.ts";
 export const transferWindowDays = 3;
 export type TransferSuggestion = {
   from: OperationKey; to: OperationKey; minor: string; currency: string; fromDate: string; toDate: string;
+  /** Why the ZenMoney sync leaves this pair to the owner, when it is known (small slice 16.1). */
+  held?: string;
 };
 
 export const operationRef = ({ account, id }: OperationKey) => `${account}\u0000${id}`;

@@ -120,30 +120,59 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
    * IRPF, «Периоды», a close's snapshot), for personal accounts and the account of the activity alike. Pairs suggested on
    * other grounds stay for the owner.
    */
-  function automatic(): TransferSuggestion[] {
-    const known = new Set(proposed().map(pair => pairRef(pair.from, pair.to)));
-    if (!known.size) return [];
+  /**
+   * Why the sync leaves a suggested pair of one ZenMoney transfer to the owner, when the database alone tells it (the
+   * account card says it, review 2 of small slice 16); `null` — it confirms it unless a side is «обмен» by the labels.
+   */
+  function heldBy(): (pair: TransferSuggestion) => string | null {
     const back = returned();
-    return suggested().filter(pair => {
-      if (!known.has(pairRef(pair.from, pair.to)) || back.has(pairRef(pair.from, pair.to))) return false;
+    const countries = new Map(db.prepare(`SELECT id, json_extract(body, '$.country') AS country FROM ${ownerAccountsTable}`).all()
+      .map(row => [String(row.id), String(row.country)]));
+    return pair => {
+      if (back.has(pairRef(pair.from, pair.to))) return "Возвращена владельцем: синхронизация её не подтвердит.";
       const debit = operation.get(pair.from.account, pair.from.id);
       const credit = operation.get(pair.to.account, pair.to.id);
-      if (!debit || !credit) return false;
-      return debit.currency !== credit.currency || BigInt(String(debit.minor)) === -BigInt(String(credit.minor));
-    });
+      if (!debit || !credit) return "Операция не найдена.";
+      // Small slice 16.1: two currencies on accounts of two countries («рубли ушли, евро пришли») — an exchange.
+      if (debit.currency !== credit.currency && countries.get(pair.from.account) !== countries.get(pair.to.account)) {
+        return "Обмен: разные валюты на счетах разных стран — решите сами.";
+      }
+      if (debit.currency === credit.currency && BigInt(String(debit.minor)) !== -BigInt(String(credit.minor))) {
+        return "Суммы сторон разошлись — проверьте и решите сами.";
+      }
+      return null;
+    };
+  }
+
+  function automatic(exchange: (key: OperationKey) => boolean = () => false): TransferSuggestion[] {
+    const known = new Set(proposed().map(pair => pairRef(pair.from, pair.to)));
+    if (!known.size) return [];
+    const held = heldBy();
+    // Small slice 16.1: a side the owner's labels make «обмен» (the owner, a rule, a deal) — the owner's to decide.
+    return suggested().filter(pair => known.has(pairRef(pair.from, pair.to)) && held(pair) === null
+      && !exchange(pair.from) && !exchange(pair.to));
   }
 
   return {
     suggested,
+    /** Suggested pairs with the reason the sync leaves one of one ZenMoney transfer, when the database tells it. */
+    suggestedWithReasons(): (TransferSuggestion & { held?: string })[] {
+      const known = new Set(proposed().map(pair => pairRef(pair.from, pair.to)));
+      const held = heldBy();
+      return suggested().map(pair => {
+        const reason = known.has(pairRef(pair.from, pair.to)) ? held(pair) : null;
+        return reason ? { ...pair, held: reason } : pair;
+      });
+    },
     decided,
     /**
      * Confirms what `automatic` names, each by the owner's own path (`decideIn`), all in one transaction: all or none
      * (review of small slice 16). The count confirmed; a failure throws with nothing written.
      */
-    confirmZenmoney(): number {
+    confirmZenmoney(exchange?: (key: OperationKey) => boolean): number {
       return registryTransaction(db, () => {
         let count = 0;
-        for (const pair of automatic()) {
+        for (const pair of automatic(exchange)) {
           decideIn(zenmoneyAuthor, pair.from, pair.to, "confirmed", false);
           count += 1;
         }

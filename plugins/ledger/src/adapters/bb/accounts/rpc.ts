@@ -53,7 +53,7 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       return {
         account, balances: own?.accounts[0]?.rows ?? [], settlements: settlementsOf(id),
         operations: rows.slice(0, pageSize), more: rows.length > pageSize,
-        transfers: transfers.suggested().filter(involves(id)), decided: transfers.decided().filter(involves(id)),
+        transfers: transfers.suggestedWithReasons().filter(involves(id)), decided: transfers.decided().filter(involves(id)),
       };
     }),
     "accounts.create": input => run(actor => store.create(actor, input as Omit<AccountInput, "id">)),

@@ -15,6 +15,8 @@ export const countryBalances = z.strictObject({
 const operation = operationKey.extend({ date: z.iso.date(), minor: signedMinor, currency: accountCurrency, description: z.string() });
 export const transferSuggestion = z.strictObject({
   from: operationKey, to: operationKey, minor, currency: accountCurrency, fromDate: z.iso.date(), toDate: z.iso.date(),
+  /** Why the ZenMoney sync leaves this pair of one ZenMoney transfer to the owner (small slice 16.1). */
+  held: z.string().max(200).optional(),
 });
 const transferRecord = z.strictObject({
   from: operationKey, to: operationKey, state: z.enum(["confirmed", "rejected"]), manual: z.boolean(), at: z.iso.datetime(),
