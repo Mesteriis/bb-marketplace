@@ -844,3 +844,21 @@ K3a поведение не меняет; решения входят в K3b (1,
   перезапуска, а перезапуск не пишет ни строки. Там же проверены повтор и отказ шага.
 - `tests/k3d/restore-gap.test.ts` — литералы согласия сразу после восстановления.
 
+#### Тесты-описи читателей по срезам (находка 3 проверки ходов 1–2)
+
+Тест каждого читателя пишется раньше среза, который этого читателя переводит.
+
+| Читатель | Тест-опись | Срез |
+|---|---|---|
+| F3 `filedModels` и ветка архива без предварительного списка | `readers.test.ts` (тест 1), `archive-gap.test.ts` | K3d-7; зазор — K3d-6 |
+| зазор: список 303 не записан после транзакции архива | `archive-gap.test.ts` | K3d-6 меняет осознанно |
+| `closed()`, `closedThrough` | `readers.test.ts` (тест 3), `closed-date.test.ts` | K3d-1 (сделан), K3d-3 |
+| `locked()`, `frozenOf`, отказы года | `readers.test.ts` (тест 6), `readers-irpf-void.test.ts` | K3d-2 |
+| `declared130` | `readers-irpf-void.test.ts` | K3d-3 |
+| `requireVoidDay`: разрешение и отказ по архиву | `readers.test.ts` (тесты 2, 8), `readers-irpf-void.test.ts` | K3d-7 |
+| `filedParts`, `closesToSupersede`, `closePreview` | тесты K3c-3.1; литерал `closePreview` по архиву — до K3d-4 | K3d-4 |
+| `booksOf` против `countExtras` | до K3d-5 | K3d-5 (С1 — отдельно) |
+| цель 130 (`core/cashflow/tax.ts`) | до K3d-5 | K3d-5 |
+| проводка книг (`core/books/post.ts`, `build.ts`) | до K3d-5 | K3d-5 |
+| пакет квартала (`composition/financials.ts`) | до K3d-5 | K3d-5 |
+| расчёт месяца и наличные | до отказов K3c-4 | С2, С4 (не K3d) |
