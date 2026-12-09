@@ -33,3 +33,20 @@ test("выбор расчётного счёта договора: накопи�
   assert.deepEqual(settlementChoices([view("Копилка", "savings"), view("Т-Банк", "current"), view("Старый", "current", { archived: true, closedOn: "2026-01-01" })] as never)
     .map(row => row.id), ["Т-Банк"]);
 });
+
+// Second turn of small slice 14: the screen offering no savings account is no guard — a key typed by hand, by an agent or
+// by an import reaches the server. It refuses both fields with a plain sentence.
+test("сервер: накопительный счёт не становится расчётным счётом договора и счётом в карточке предпринимателя", { timeout: 60_000 }, async t => {
+  const { settlementStand } = await import("../settlements/fixture.ts");
+  const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+  const savings = await stand.call<{ id: string; kind: string }>("accounts.create",
+    { bank: "BBVA ahorro", country: "ES", purpose: "business", businessId: "biz", kind: "savings", currencies: ["EUR"] });
+  assert.equal(savings.kind, "savings");
+  const before = await stand.call("registry.settlementForContract", { clientId: "client", contractId: "deal" });
+  await assert.rejects(stand.call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR",
+    accountId: savings.id }), { message: "Накопительный счёт ведётся без реквизитов: расчётным счётом договора он быть не может. Выберите текущий счёт." });
+  assert.deepEqual(await stand.call("registry.settlementForContract", { clientId: "client", contractId: "deal" }), before);
+  const business = (await stand.call<{ items: Record<string, unknown>[] }>("registry.list", { kind: "business" })).items[0]!;
+  await assert.rejects(stand.call("registry.update", { record: { ...business, card: { legalStatus: "Autónomo", accounts: [{ id: savings.id, primary: true }] } },
+    expected: business }), { message: "Счёт 1 карточки — накопительный: он ведётся без реквизитов, в карточку его не привязать. Привяжите текущий счёт SEPA." });
+});
