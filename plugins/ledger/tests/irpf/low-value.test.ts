@@ -47,7 +47,7 @@ test("лимит 25 000 € в год: сверх лимита — по табл
 });
 
 test("закрытый период: поданная 130 за 3T 2026 — версию с 2026-06-01 не сохранить без «применить с даты» ≥ 01.10.2026", () => {
-  const closed = thresholdClosed({ archive: [{ model: "130", year: 2026, quarter: 3 }, { model: "303", year: 2026, quarter: 4 }], closedYears: [] });
+  const closed = thresholdClosed({ filings: [{ model: "130", year: 2026, quarter: 3 }, { model: "303", year: 2026, quarter: 4 }], archive: [], closedYears: [] });
   assert.equal(closed, "2026-09-30");
   const early: LowValueRule = { ...owner600, from: "2026-06-01" };
   assert.deepEqual(checkRule(early, closed, null), { ok: false, firstOpenDay: "2026-10-01",
@@ -60,8 +60,8 @@ test("закрытый период: поданная 130 за 3T 2026 — ве�
   assert.equal(ruleOn([...lawRules, applied], "2026-08-01").unitLimitMinor, "30000");
   assert.equal(ruleOn([...lawRules, applied], "2026-10-01").unitLimitMinor, "60000");
   // A filed 100 or a year the owner closed closes the whole year.
-  assert.equal(thresholdClosed({ archive: [{ model: "100", year: 2025, quarter: null }], closedYears: [{ year: 2026 }] }), "2026-12-31");
-  assert.equal(thresholdClosed({ archive: [], closedYears: [] }), null);
+  assert.equal(thresholdClosed({ filings: [], archive: [{ model: "100", year: 2025, quarter: null }], closedYears: [{ year: 2026 }] }), "2026-12-31");
+  assert.equal(thresholdClosed({ filings: [], archive: [], closedYears: [] }), null);
 });
 
 test("снимок решения: средство закрытого периода хранит «сразу / по таблице» и не меняется от любых версий", () => {

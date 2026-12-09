@@ -10,6 +10,12 @@ const pending = new AsyncLocalStorage<Coming>();
 /** Runs `count` as if `declaration` (with its archive document) were in the archive. */
 export const asIfFiled = <T>(coming: Coming, count: () => Promise<T>) => pending.run(coming, count);
 
+/**
+ * K3d-3: runs `write` inside the declaration's own transaction as if what it holds were written already — the write-offs
+ * it freezes read the closed date with its quarter, though its rows come later in the same transaction.
+ */
+export const whileFiling = <T>(declaration: ArchiveDeclaration, write: () => T) => pending.run({ declaration, documentId: "" }, write);
+
 /** The declaration counted as filed in this async context, if any. */
 export const pendingDeclaration = () => pending.getStore()?.declaration ?? null;
 

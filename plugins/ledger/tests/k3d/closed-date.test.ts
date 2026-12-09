@@ -42,3 +42,17 @@ test("K3d-1: закрытая дата `irpf.rules` и единого состо
   await s.call("irpf.reopenYear", { year: 2026, confirmation: reopen.token });
   assert.deepEqual(await both(), ["2026-06-30", "2026-06-30"], "год переоткрыт");
 });
+
+test("K3d-3, проверка: 130 в архиве, а строк поданной 130 нет (упавший перенос) — закрытая дата IRPF и «Периодов» одна", async t => {
+  const s = await settlementStand(t, [], "2026-07-10T10:00:00Z");
+  const db = s.bb.storage.database() as unknown as ImportDatabase & { exec(sql: string): void };
+  await s.call("taxArchive.add", { kind: "period", id: "p2T", taxpayerId: "biz", year: 2026, code: "2T" });
+  await s.call("taxArchive.add", { kind: "document", id: "f2T", periodId: "p2T", name: "130-2T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
+  await s.call("taxArchive.add", { kind: "declaration", id: "d2T", periodId: "p2T", model: "130", formVersion: "2026", documentId: "f2T", filingYear: 2026,
+    filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  db.exec("DELETE FROM ledger_filed_periods WHERE id LIKE '130:%'");
+  assert.deepEqual([(await s.call("irpf.rules")).closedThrough, thresholdClosed(stateSources(db))], [null, null]);
+  // Today's answer of a write into that quarter: the asset passes — the hold proposed in spec §7.3 is not built (no silent fix).
+  assert.equal((await s.call("irpf.saveAsset", { id: null, title: "Монитор (синтетика)", group: "information", inServiceOn: "2026-05-10", isNew: true, source: null,
+    costMinor: "25000" })).asset.inServiceOn, "2026-05-10");
+});

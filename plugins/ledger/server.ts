@@ -44,7 +44,8 @@ import { registryTransaction } from "./src/adapters/bb/registry/migration.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes, type ArchivePrepare } from "./src/adapters/bb/tax-archive/routes.ts";
-import { asIfFiled } from "./src/adapters/bb/tax-archive/pending.ts";
+import { asIfFiled, whileFiling } from "./src/adapters/bb/tax-archive/pending.ts";
+import type { ArchiveDeclaration } from "./src/core/cashflow/view.ts";
 import { quarterCode } from "./src/adapters/bb/cashflow/source.ts";
 import { TaxArchiveError } from "./src/core/tax-archive/model.ts";
 import { dataVersion } from "./src/adapters/bb/data-version.ts";
@@ -115,11 +116,13 @@ export default function plugin(bb: BbPluginApi) {
   let followRegistry: (() => void) | undefined;
   // The account of a settlement key a write has just replaced (bound once the accounts open below).
   let retireReplaced: ((accountId: string) => void) | undefined;
+  // Ledger's zone follows the business card (bound below, once the registry is open).
+  let followZone: (() => void) | undefined;
   // The payslips not parsed yet are parsed and kept by the registry's writes and at the start (bound once payroll opens).
   let rememberPayslips: (() => Promise<void>) | undefined;
   const { registry, available: registryAvailable, registryDb } =
     registerRegistryRoutes(owner.scoped("registry"), resolveOwner("registry"), { added: record => registryAdded?.(record),
-      changed: () => followRegistry?.(), replaced: accountId => retireReplaced?.(accountId),
+      changed: () => { followZone?.(); followRegistry?.(); }, replaced: accountId => retireReplaced?.(accountId),
       payslipUploaded: async () => { await rememberPayslips?.(); } });
   const accounting = accountingContext(registryDb, registry, actor);
   // New statement operations pass the owner's labelling rules right after the import (bound once personal opens below).
@@ -134,9 +137,17 @@ export default function plugin(bb: BbPluginApi) {
   const archive = createTaxArchiveStore(db);
   const billing = issuedBilling(openBillingStore(db), registry, actor, config, db);
 
-  const timeZone = ledgerTimeZone(registry, actor);
+  // The business card's zone (the fallback without one). Read again when the registry changes and after a restore (review
+  // of K3d-3): `today` and the days below read it at the moment they count, never the zone of the start.
+  let timeZone = ledgerTimeZone(registry, actor);
   // K3c-3: the day of a quarter's close in the period gate's texts — in this zone (the writers ask the gate without it).
   useLedgerZone(timeZone);
+  followZone = () => {
+    const zone = ledgerTimeZone(registry, actor);
+    if (zone === timeZone) return;
+    timeZone = zone;
+    useLedgerZone(zone);
+  };
   const resolveTarget = registryAvailable ? resolveLedgerTarget(registry, actor) : () => [];
   const jiraKeys = vaultJiraKeys(bb.sdk.plugins);
   const jiraRegistry = registryJiraView(registry, actor, registryAvailable);
@@ -428,7 +439,8 @@ export default function plugin(bb: BbPluginApi) {
         + "Загрузите её снова; если отказ повторится, причина записана в журнал Ledger.");
     }
   };
-  type ArchiveCount = { filed130: Awaited<ReturnType<typeof irpf.prepareFiled>>; lists: Awaited<ReturnType<typeof spainTax.prepareProvisional>> };
+  type ArchiveCount = { declaration: ArchiveDeclaration; filed130: Awaited<ReturnType<typeof irpf.prepareFiled>>;
+    lists: Awaited<ReturnType<typeof spainTax.prepareProvisional>> };
   archivePrepare = async input => {
     if (input.kind !== "declaration" || !["130", "303", "349"].includes(input.model)) return null;
     const period = db.prepare("SELECT json_extract(body, '$.year') AS year, json_extract(body, '$.code') AS code FROM ledger_tax_archive WHERE id=? AND kind='period'")
@@ -439,6 +451,7 @@ export default function plugin(bb: BbPluginApi) {
     const version = dataVersion(db);
     const declaration = { id: input.id, model: input.model, year: Number(period.year), quarter: quarterCode(period.code) };
     const steps = async (): Promise<ArchiveCount> => ({
+      declaration,
       filed130: input.model === "130" ? await archiveStepAsync(input.model, "строки поданной 130", () => irpf.prepareFiled()) : [],
       lists: input.model === "303" || input.model === "349"
         ? await archiveStepAsync(input.model, `предварительный список ${input.model}`, () => spainTax.prepareProvisional(input.id)) : [],
@@ -458,13 +471,16 @@ export default function plugin(bb: BbPluginApi) {
     if (record.kind !== "declaration") return;
     const model = record.model ?? "";
     // The earlier freezes the journal lacks enter it as the move first (the declaration itself is the owner's).
-    moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`]));
-    if (model === "130" || model === "100") archiveStep(model, "заморозка списаний", () => irpf.freezeClosedPeriods(actorId));
+    archiveStep(model, "журнал периода", () => moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`])));
+    // K3d-3: a 130's quarter is filed by its rows, written later in this transaction — the write-offs it freezes read the
+    // closed date with it.
+    const counted = prepared as ArchiveCount | null;
+    if (model === "130" || model === "100") archiveStep(model, "заморозка списаний", () => counted
+      ? whileFiling(counted.declaration, () => irpf.freezeClosedPeriods(actorId)) : irpf.freezeClosedPeriods(actorId));
     // K3b: the declaration (and the year it closes, the write-offs it freezes) enter the period journal in the archive's
     // own transaction.
-    followJournal(db, { actor: actorId, at: new Date().toISOString(), reason: null });
+    archiveStep(model, "журнал периода", () => followJournal(db, { actor: actorId, at: new Date().toISOString(), reason: null }));
     // K3d-6a: what it holds, counted before, in the same transaction — journalled by «ledger» as before.
-    const counted = prepared as ArchiveCount | null;
     if (counted?.filed130.length) archiveStep(model, "строки поданной 130", () => irpf.commitFiled(counted.filed130, "declaration"));
     if (counted?.lists.length) archiveStep(model, `предварительный список ${model}`, () => spainTax.commitProvisional(counted.lists));
   };
@@ -511,6 +527,7 @@ export default function plugin(bb: BbPluginApi) {
     const steps: [string, () => unknown][] = [
       // The start's steps outside the periods first, as at the start: card numbers of the copy's operations masked, the
       // radar's note of the threads an older copy names.
+      ["пояс Ledger", () => followZone?.()],
       ["скрытие номеров карт в операциях", () => maskStoredCards(db, actor.id)],
       ["заметка радара о прежних тредах", () => openRadarStore(db).noteEarlierThreads()],
       ["входы закрытых лет IRPF", () => registryTransaction(db, () => irpf.fixClosedInputs())],
@@ -542,7 +559,18 @@ export default function plugin(bb: BbPluginApi) {
     await filedMigration;
     if (record.kind !== "declaration") return;
     // K3d-6a: a 130 and a 303 or 349 wrote what they hold in the archive's transaction; a 100 keeps its year's estimate.
-    if (record.model === "100") await irpf.fixClosedViews(actor);
+    if (record.model !== "100") return;
+    try {
+      await irpf.fixClosedViews(actor);
+    } catch (error) {
+      // The declaration, the year's row and the frozen write-offs are in (its transaction); only the year's view is left —
+      // the next reading of the year counts it (review of K3d-6a, 2).
+      bb.log.warn(`Архив AEAT: расчёт года по декларации 100 не досчитан: ${error instanceof Error ? error.message : String(error)}`);
+      const year = db.prepare("SELECT json_extract(per.body, '$.year') AS year FROM ledger_tax_archive d JOIN ledger_tax_archive per ON per.id = d.period_id WHERE d.id=?")
+        .get((record as { id?: string }).id ?? "")?.year;
+      throw new TaxArchiveError("conflict", `Декларация 100 сохранена, ${String(year)} год закрыт; расчёт года не досчитан — он будет досчитан при открытии годового расчёта IRPF. `
+        + "Причина записана в журнал Ledger.");
+    }
   };
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
