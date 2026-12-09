@@ -542,7 +542,12 @@ export default function plugin(bb: BbPluginApi) {
     payslips: () => payroll.payslipPayable(actor) }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => { followRegistry?.(); labelNew?.(); }, resolveActor: requireArchive,
-    session: () => owner.token(), sessionAlive: token => permittedSession(token), confirmTransfers: () => transfers.confirmZenmoney(),
+    session: () => owner.token(), sessionAlive: token => permittedSession(token), confirmTransfers: async () => {
+      // Small slice 16.1: the effective sphere of every operation, as «Личные финансы» count it (the owner's labels, the
+      // rules, later the exchange deals): a side that is «обмен» keeps its pair for the owner.
+      const exchange = new Set((await personal.all()).filter(row => row.sphere === "exchange").map(row => `${row.account}\u0000${row.id}`));
+      return transfers.confirmZenmoney(key => exchange.has(`${key.account}\u0000${key.id}`));
+    },
   }).personal;
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });

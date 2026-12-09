@@ -29,7 +29,7 @@ export function zenmoneyRedirectUri(pluginId: string, base = process.env.BB_SERV
 export function registerZenmoneyScreen(bb: BbPluginApi, deps: {
   db: ImportDatabase; opened: ReturnType<typeof openZenmoney>; accounts(): AccountView[]; stored(): void; resolveActor: () => Actor; session: () => string | undefined; sessionAlive(token: string): boolean;
   /** The sync's confirmation of transfers ZenMoney knows (small slice 16). */
-  confirmTransfers?(): number;
+  confirmTransfers?(): number | Promise<number>;
 }) {
   const { store, ledger } = deps.opened;
   const personal = openPersonalStore(deps.db);
