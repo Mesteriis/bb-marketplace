@@ -4,6 +4,7 @@
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
 import { pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
 import { documentFreezes, documentYears } from "./documents.ts";
+import { moneyText } from "../../../core/money.ts";
 import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { createHash } from "node:crypto";
@@ -46,11 +47,10 @@ export class PeriodsError extends Error {
   }
 }
 
-const money = (minor: string, currency: string) => currency === "EUR" ? euro(minor) : `${euro(minor).slice(0, -2)} ${currency}`;
 /** «Не проведено в книгах: 05.12.2026 · Счёт DEAL/2026/1 · Клиент · 1 210,00 €». */
 const pendingText = (row: { title: string; on: string; name?: string; counterparty?: string | null; amount?: { minor: string; currency: string } | null }) =>
   `Не проведено в книгах: ${[row.on.split("-").reverse().join("."), row.name ?? row.title, ...row.name && row.counterparty && !row.name.includes(row.counterparty) ? [row.counterparty] : [],
-    ...row.amount ? [money(row.amount.minor, row.amount.currency)] : []].join(" · ")}`;
+    ...row.amount ? [moneyText(row.amount.minor, row.amount.currency)] : []].join(" · ")}`;
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const qTitle = (year: number, quarter: number) => periodName(`${year}-Q${quarter}`);
 
@@ -105,6 +105,18 @@ export function createPeriods(deps: PeriodsDeps) {
         const value = BigInt(item.differenceMinor);
         changed.push({ kind: "after_filing", year, quarter: item.quarter, month: null, document: null,
           text: `После подачи 130 за ${romanQuarter[item.quarter - 1]} квартал ${year}: доход ${value < 0n ? "−" : "+"}${euro((value < 0n ? -value : value).toString())}` });
+      }
+    }
+    // A filed 130's income fixed at the move, not at the filing (a filing before K3b; a year closed and reopened gets it at
+    // the next start): said beside its quarter, as «Движение денег» says it for its own year (K3 tails). An empty one — none.
+    if (tableExists(db, filedPeriodsTable)) {
+      for (const row of db.prepare(`SELECT json_extract(body, '$.year') AS year, json_extract(body, '$.quarter') AS quarter, json_extract(body, '$.incomeAt') AS at
+        FROM ${filedPeriodsTable} WHERE id LIKE '130:%' AND json_extract(body, '$.incomeReason') = 'migration' AND json_array_length(body, '$.income') > 0 ORDER BY id`).all()) {
+        const year = Number(row.year);
+        const quarter = Number(row.quarter);
+        const day = civilDay(new Date(String(row.at)), deps.timeZone ?? "Europe/Madrid").split("-").reverse().join(".");
+        changed.push({ kind: "after_filing", year, quarter, month: null, document: null,
+          text: `Доход 130 за ${romanQuarter[quarter - 1]} квартал ${year} зафиксирован при обновлении Ledger ${day} по данным на ту дату, а не на дату подачи — сверьте с поданной формой.` });
       }
     }
     // A closed year whose snapshot holds its view: what today's rules would give (reading it writes nothing).

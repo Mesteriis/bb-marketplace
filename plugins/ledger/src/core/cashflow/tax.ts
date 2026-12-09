@@ -651,7 +651,8 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     const quarter = Number(key.split(":")[1]);
     const difference = total(income.filter(row => quarterKeyOf(row.date) === key)) - total(snapshot.rows);
     if (difference !== 0n) afterFiling.push({ quarter, minor: difference.toString(), kind: "income" });
-    if (snapshot.reason === "migration") notes.push(`Доход 130 за ${romanQuarter[quarter - 1]} квартал зафиксирован при обновлении Ledger ${snapshot.at.slice(0, 10).split("-").reverse().join(".")} по данным на ту дату, а не на дату подачи — сверьте с поданной формой.`);
+    // An empty snapshot (a zero quarter) has nothing to check against the form: no mark (K3 tails).
+    if (snapshot.reason === "migration" && snapshot.rows.length) notes.push(`Доход 130 за ${romanQuarter[quarter - 1]} квартал зафиксирован при обновлении Ledger ${snapshot.at.slice(0, 10).split("-").reverse().join(".")} по данным на ту дату, а не на дату подачи — сверьте с поданной формой.`);
   }
   // What the books' reconciliation reads (small slice 8, review 1): the calculation's own sum, every row it counts — its
   // explanation «поданная 130…» is counted from the same rows; the screen shows a moved document once (`shown`).

@@ -20,7 +20,7 @@ import { registerRussiaTax } from "../russia-tax/rpc.ts";
 import { createRussiaTax, type RussiaTaxDeps } from "../russia-tax/service.ts";
 
 export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & { spainTax: SpainTax;
-  payroll: RussiaTaxDeps["payroll"]; actor: Actor; schedule(name: string, cron: string, run: () => Promise<void>): void }, resolveActor: () => Actor) {
+  payroll: RussiaTaxDeps["payroll"]; actor: Actor; schedule(name: string, cron: string, run: () => Promise<void>): void; timeZone?: string }, resolveActor: () => Actor) {
   const marks = openExpenseMarks(deps.db);
   const residence = openSpainTaxStore(deps.db).residence;
   // The global fetch is read at call time: tests replace it.
@@ -55,7 +55,7 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
   // The first run after the install (and after every start) fills the history, then the days it does not cover, by itself,
   // never in the way of the start.
   void history.run().catch(() => null).then(() => refresher.run()).catch(() => undefined);
-  const irpf = createIrpf({ db: deps.db, store, today: deps.today, newId: () => crypto.randomUUID(),
+  const irpf = createIrpf({ db: deps.db, store, today: deps.today, newId: () => crypto.randomUUID(), timeZone: deps.timeZone,
     compensations: () => {
       const read = marks.reader();
       return key => read.view(key).compensation;

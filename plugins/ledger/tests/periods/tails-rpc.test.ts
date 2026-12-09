@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { settlementStand } from "../settlements/fixture.ts";
+import { rectify } from "../settlements/filing.ts";
 
 const level = (view: any, year: number, quarter?: number, month?: string) => {
   const own = view.years.find((row: any) => row.year === year);
@@ -27,9 +28,11 @@ test("frozen: счёт III (F3), проведённые книги (F12), рез
       directDebitDueOn: null, deadlineSource: null },
   ]) await stand.call("taxArchive.add", record);
   await stand.call("spainTax.recordFiled", { declarationId: "d303", resultMinor: "21000", pendingMinor: "0", outcome: "pay" });
-  const db = stand.bb.storage.database() as any;
-  db.prepare("INSERT INTO ledger_cash_counts (wallet, on_date, minor, body, author, at) VALUES ('cash-eur', '2026-11-15', '5000', ?, 'owner', '2026-11-15T18:00:00.000Z')")
-    .run(JSON.stringify({ currency: "EUR" }));
+  // A cash count by the owner's action: a wallet EUR counted on 15.11 (nothing in it).
+  const wallet = await stand.call("accounts.create", { bank: "Наличные EUR", country: "ES", purpose: "personal", kind: "cash", currencies: ["EUR"] });
+  const counted = { wallet: wallet.id, on: "2026-11-15", minor: "0" };
+  const preview = await stand.call("accounts.previewCashCount", counted);
+  await stand.call("accounts.applyCashCount", { ...counted, confirmation: preview.token, lines: [] });
   const view = await stand.call("periods.view");
   assert.deepEqual(level(view, 2026, 3).frozen.filter((row: any) => ["invoices", "books", "filing_result"].includes(row.kind)), [
     { kind: "invoices", label: "Счета выставлены: 1 — номер, строки и стороны не правятся; исправление — новым документом", on: "2026-08-05" },
@@ -48,4 +51,22 @@ test("первый год ленты по документам: счёт 2025 б
   const stand = await settlementStand(t, [], "2026-02-05T10:00:00Z");
   await stand.issue("2025-11-05", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
   assert.deepEqual((await stand.call("periods.view")).years.map((row: any) => row.year), [2026, 2025]);
+});
+
+test("непроведённое исправление счёта III от 10.12 (130 III подана) — в III квартале, не в декабре", async t => {
+  const stand = await settlementStand(t, [], "2026-08-05T10:00:00Z");
+  const third = await stand.issue("2026-08-05", [{ description: "Работы", minor: "100000", vat: "domestic" }]);
+  await stand.travel("2026-10-15");
+  for (const record of [{ kind: "period", id: "p3", taxpayerId: "biz", year: 2026, code: "3T" },
+    { kind: "document", id: "f3", periodId: "p3", name: "130-3T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: "2026-10-15" },
+    { kind: "declaration", id: "d3", periodId: "p3", model: "130", formVersion: "2026", documentId: "f3", filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null }])
+    await stand.call("taxArchive.add", record);
+  await stand.travel("2026-12-10");
+  await rectify(stand, third.id, "2026-12-10", "-10000");
+  const view = await stand.call("periods.view");
+  const texts = (rows: any[]) => rows.filter((row: any) => row.kind === "books_pending").map((row: any) => row.text);
+  // −100,00 and 21 % of IVA: −121,00 €.
+  assert.deepEqual(texts(level(view, 2026, 3).changed), ["Не проведено в книгах: 10.12.2026 · Счёт DEAL/2026/R/1 · Синтетический клиент · −121,00 €"]);
+  assert.deepEqual(texts(level(view, 2026, 3, "2026-08").changed), ["Не проведено в книгах: 05.08.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €"]);
+  assert.deepEqual(texts(level(view, 2026, 4, "2026-12").changed), []);
 });
