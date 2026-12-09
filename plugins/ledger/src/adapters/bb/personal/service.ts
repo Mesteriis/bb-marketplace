@@ -106,8 +106,11 @@ export function createPersonal(deps: {
           { projectId: String(row.project_id), expenseId: String(row.expense_id) }])
       : []);
     const byKey = new Map(operations.map(row => [keyOf(row.account, row.id), row]));
+    // Operations of exchange deals (small slice 18): «Обмен валюты» from the deal.
+    const deals = new Set(tableExists(db, "ledger_exchange_deal_operations")
+      ? db.prepare("SELECT account, id FROM ledger_exchange_deal_operations").all().map(row => keyOf(String(row.account), String(row.id))) : []);
     const types = new Map<string, CategoryType>(categories().map(row => [row.id, row.type]));
-    return { views, operations, byKey, transfers, payments, expenses, labels: labelsNow(), types,
+    return { views, operations, byKey, transfers, payments, expenses, deals, labels: labelsNow(), types,
       hints: deps.zenmoney?.hints() ?? new Map<string, string>() };
   }
   type Facts = ReturnType<typeof facts>;
@@ -128,7 +131,7 @@ export function createPersonal(deps: {
       clientPayment: known.payments.has(key), salary: salary.has(key),
       owner: stored?.owner ?? null, rule: stored?.rule ?? null, hint: hintFor(known, key, operation.minor),
       taxPayment: regionOf(view.country) === "ES" && isAeatTaxPayment(operation.description),
-      expense: known.expenses.has(key),
+      expense: known.expenses.has(key), exchange: known.deals.has(key),
     });
     return {
       ...operation, accountTitle: accountTitle(view), region: regionOf(view.country), ...label,
@@ -285,6 +288,8 @@ export function createPersonal(deps: {
   return {
     /** Every operation of the owner's accounts with its labels: what the subscriptions are found in. */
     all: async () => (await allRows()).rows,
+    /** The same labels now, without the payroll's salary (a write step that cannot wait for the payslips). */
+    labelled: () => { const known = facts(); return known.operations.map(row => rowOf(row, known, new Set<string>())); },
 
     /** For the import hook: after the import has committed, in its own transaction. */
     labelNew: () => registryTransaction(db, sweep),
@@ -329,6 +334,15 @@ export function createPersonal(deps: {
           // Small slice 16.2: a confirmed transfer takes «обмен» (and the owner's reset of it) only.
           if (known.transfers.has(id) && !(input.clear || (input.sphere === "exchange" && input.category === undefined && input.reason === undefined))) {
             throw new PersonalError("conflict", "Перевод между своими счетами не размечается: он не доход и не расход.");
+          }
+          // An operation of an exchange deal keeps «обмен» (review of small slice 18, item 6): another sphere would take
+          // half of the deal out of the month's exchange. Nothing of a batch is applied; the refusal names the operation.
+          if (!input.clear && input.sphere !== undefined && input.sphere !== "exchange" && known.deals.has(id)) {
+            const minor = operation.minor.replace(/^-/u, "").padStart(3, "0");
+            const named = `${operation.date.split("-").reverse().join(".")} · ${operation.minor.startsWith("-") ? "-" : ""}${minor.slice(0, -2)},${minor.slice(-2)} `
+              + `${operation.currency} · ${operation.description}`;
+            throw new PersonalError("conflict", `${unique.length > 1 ? `Операция ${named} в сделке обмена` : "Операция в сделке обмена"}: `
+              + "сначала отмените сделку или уберите её из сделки.");
           }
           const stored = known.labels.get(id) ?? { account: key.account, id: key.id, rule: null, owner: null };
           let owner: OwnerLabel | null = null;

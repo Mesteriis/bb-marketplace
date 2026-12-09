@@ -22,6 +22,10 @@ export type ForecastDeps = {
   /** «Взаиморасчёты не сверены…» while the register waits for the owner's correction. */
   settlementWarning?(): string | null;
   payslips(): Promise<PayslipFigure[]>;
+  /** Expected credits of exchange deals not yet closed (small slice 18): the month's exchange where there are any. */
+  exchangeExpected?(): { region: "ES" | "RU"; month: string; minor: string; currency: string; account: string }[];
+  /** Credits that closed an expected credit of a deal of an earlier month (keys `JSON.stringify([account, id])`). */
+  exchangeClosedLater?(): ReadonlySet<string>;
 };
 
 const regions = ["ES", "RU"] as const;
@@ -78,7 +82,10 @@ export function createForecast(deps: ForecastDeps) {
     const inputs = forecastMonths({ today: plan.today, region, operations: plan.operations, categories: plan.categories, mandatoryRefs: plan.refs,
       waitingRefs: plan.waitingRefs, limits: plan.limits, mandatory: new Map(months.map((month, index) => [month, mandatory[index][region]])),
       receipts: region === "ES" ? deps.invoices() : [], payslips: region === "RU" ? data.payslips : [],
-      ...region === "ES" && data.past ? { pastTaxes: data.past } : {} });
+      ...region === "ES" && data.past ? { pastTaxes: data.past } : {},
+      // The region's own currency only, as every exchange line of the forecast.
+      exchangeExpected: (deps.exchangeExpected?.() ?? []).filter(row => row.region === region && row.currency === (region === "ES" ? "EUR" : "RUB")),
+      exchangeClosedLater: deps.exchangeClosedLater?.() });
     const plans: GoalPlan[] = own.filter(row => row.state !== "reached" && row.contribution && row.contribution.minor !== "0")
       .map(row => ({ id: row.id, title: row.title, minor: row.contribution!.minor, lastMonth: row.deadline ? row.deadline.slice(0, 7) : null,
         leftMinor: row.leftMinor, savedMinor: row.savedMinor }));

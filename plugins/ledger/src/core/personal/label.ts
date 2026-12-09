@@ -22,7 +22,7 @@ export const ownerLabel = z.strictObject({
 });
 export type OwnerLabel = z.output<typeof ownerLabel>;
 export type RuleLabel = { sphere: SettableSphere | null; category: string | null; ruleId: string; reason?: string | null };
-export type LabelSource = "transfer" | "owner" | "rule" | "zenmoney" | "default";
+export type LabelSource = "transfer" | "owner" | "exchange" | "rule" | "zenmoney" | "default";
 export type EffectiveLabel = { sphere: Sphere; category: string | null; reason: string | null; source: LabelSource };
 
 export function effectiveLabel(input: {
@@ -37,6 +37,8 @@ export function effectiveLabel(input: {
   taxPayment?: boolean;
   /** Linked to a Ledger expense («Потрачено»): what the reconciliation decided, as a client's payment or a payslip. */
   expense?: boolean;
+  /** An operation of an exchange deal (small slice 18): «Обмен валюты» unless the owner set its sphere. */
+  exchange?: boolean;
 }): EffectiveLabel {
   if (input.transfer) {
     const byOwner = input.owner?.sphere === "exchange";
@@ -63,5 +65,10 @@ export function effectiveLabel(input: {
     : rule ? "rule" : hint ? "zenmoney" : "default";
   // The reason comes from whoever set «Не учитывать»: the owner's own, or the rule's.
   const reason = sphere !== "excluded" ? null : owner?.sphere === "excluded" ? owner.reason ?? null : rule?.reason ?? null;
+  // A deal's operation is an exchange (a statement's credit closing an expected one, whatever a rule or a ZenMoney hint
+  // said of it). Above it (review of small slice 18, item 5): a confirmed transfer (returned first), the owner's own
+  // sphere, and the reconciliations — a client's payment, a payslip's salary, a Ledger expense; a label already «обмен»
+  // stays as it was.
+  if (input.exchange && owner?.sphere === undefined && !strong && sphere !== "exchange") return { sphere: "exchange", category: null, reason: null, source: "exchange" };
   return { sphere, category, reason, source };
 }

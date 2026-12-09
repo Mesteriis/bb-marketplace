@@ -7,6 +7,8 @@ import { registerBudget } from "../budget/rpc.ts";
 import { createBudget } from "../budget/service.ts";
 import { openBudgetStore } from "../budget/store.ts";
 import { openExchanges, registerExchanges } from "../personal/exchange.ts";
+import { openExchangeDeals, registerExchangeDeals } from "../personal/exchange-deals.ts";
+import { personalJournalTable } from "../personal/schema.ts";
 import { budgetTaxes, type BudgetTaxDeps } from "../budget/taxes.ts";
 import { cashflowState } from "../cashflow/rpc.ts";
 import { openTaxLinks } from "../taxes/links.ts";
@@ -29,6 +31,8 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   cashflow?: BudgetTaxDeps["cashflow"];
   /** «К выплате» of the payslips by month, parsed as a read parses: never the cache straight (it is not in backups). */
   payslips(): Promise<PayslipFigure[]>;
+  /** Both sides of the transfers suggested now: no credit of an exchange deal (small slice 18). */
+  transferSides?(): ReadonlySet<string>;
 }, resolveActor: () => Actor) {
   const cash = openCash({ db: deps.db, accounts: deps.accounts, personal: deps.personal });
   const taxDeps = { db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
@@ -36,6 +40,9 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
     taxLinks: () => openTaxLinks(deps.db).all() };
   const taxes = budgetTaxes({ ...taxDeps, cashflow: deps.cashflow });
   const exchanges = openExchanges(deps.db, deps.personal);
+  const exchangeDeals = openExchangeDeals(deps.db, { personal: deps.personal, accounts: deps.accounts, transferSides: deps.transferSides,
+    journal: (actor, action, detail) => deps.db.prepare(`INSERT INTO ${personalJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
+      .run(actor, new Date().toISOString(), action, JSON.stringify(detail)) });
   const budget = createBudget({ db: deps.db, store: openBudgetStore(deps.db), cash, today: deps.today, personal: deps.personal,
     subscriptions: deps.subscriptions, accounts: deps.accounts, taxes, exchanges });
   // The owner's word on a tax that «требует сверки»: checked against the distribution «Обзор» and the budget read now.
@@ -54,13 +61,15 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   };
   registerBudget(bb, { budget, cash, taxWord, resolveActor });
   registerExchanges(bb, exchanges, resolveActor);
+  registerExchangeDeals(bb, exchangeDeals, resolveActor);
   const goals = createGoals({ db: deps.db, store: openGoalStore(deps.db), today: deps.today, accounts: deps.accounts,
     cushionBase: () => budget.cushionBase() });
   registerGoals(bb, goals, resolveActor);
   const forecast = createForecast({ today: deps.today, budget, goals, accounts: deps.accounts, taxes,
     invoices: () => [...expectedInvoices(deps.db, deps.today()), ...foreignExpectedInvoices(deps.db, deps.today())]
       .sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label)), payslips: deps.payslips,
-    settlementWarning: () => settlementWarning(deps.db) });
+    settlementWarning: () => settlementWarning(deps.db), exchangeExpected: () => exchangeDeals.expected(),
+    exchangeClosedLater: () => exchangeDeals.closedLater() });
   registerForecast(bb, forecast, resolveActor);
-  return { budget, cash, goals, forecast };
+  return { budget, cash, goals, forecast, exchangeDeals };
 }
