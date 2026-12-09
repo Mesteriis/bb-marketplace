@@ -5,7 +5,7 @@ import { addDays } from "../subscriptions/dates.ts";
 import type { BalanceLine } from "./contract.ts";
 
 export type CashAccount = {
-  id: string; title: string; country: string; kind: "current" | "credit" | "cash"; purpose: "personal" | "business" | "employment";
+  id: string; title: string; country: string; kind: "current" | "credit" | "cash" | "savings"; purpose: "personal" | "business" | "employment";
   currencies: readonly string[]; closedOn?: string; archived: boolean;
 };
 export type CashBalance = { account: string; currency: string; product: string; on: string; minor: string };

@@ -57,7 +57,14 @@ const credit = z.strictObject({
 });
 export const accountPurpose = z.enum(["personal", "business", "employment"]);
 /** `cash` — a wallet of banknotes: no requisites, one currency, its balance comes from the owner's counts. */
+/** The kinds a stored account has (build 0580be3b reads exactly these). */
 export const accountKind = z.enum(["current", "credit", "cash"]);
+/**
+ * The kinds the owner sees and chooses (small slice 14): a savings account is kept open without requisites. It is stored
+ * as a current account without requisites — a form the earlier build reads — and shown as «savings» again (`kindOf`).
+ */
+export const accountViewKind = z.enum(["current", "credit", "cash", "savings"]);
+export type AccountViewKind = z.output<typeof accountViewKind>;
 
 const fields = z.strictObject({
   id: accountKey, bank: text, holder: text.optional(), country: z.string().regex(/^[A-Z]{2}$/), purpose: accountPurpose,
@@ -98,8 +105,17 @@ function consistent(value: Fields, context: z.RefinementCtx) {
 /** A stored account. Accounts carried over from earlier versions may lack the holder and requisites. */
 export const ownerAccount = fields.superRefine(consistent);
 export type OwnerAccount = z.output<typeof ownerAccount>;
-/** What the owner enters: an open account needs its holder and full requisites, a closed one may keep only history. */
-export const accountInput = fields.superRefine(consistent).superRefine((value, context) => {
+/**
+ * What the owner enters: an open account needs its holder and full requisites, a closed one may keep only history; a
+ * savings account needs neither (small slice 14) and takes no credit. The result is stored as `storedOf` gives it.
+ */
+export const accountInput = fields.extend({ kind: accountViewKind }).superRefine((value, context) => {
+  if (value.kind === "savings") {
+    if (value.credit) context.addIssue({ code: "custom", path: ["credit"], message: "Договор и лимит бывают только у кредитного счёта." });
+    if (value.requisites) context.addIssue({ code: "custom", path: ["requisites"], message: "Накопительный счёт ведётся без реквизитов." });
+    return;
+  }
+  consistent(value as Fields, context);
   if (value.closedOn || value.kind === "cash") return;
   if (!value.requisites) context.addIssue({ code: "custom", path: ["requisites"], message: "Для открытого счёта нужны полные реквизиты." });
   if (!value.holder) context.addIssue({ code: "custom", path: ["holder"], message: "Укажите получателя, как в банке." });
@@ -118,12 +134,24 @@ export function maskOf(account: Pick<OwnerAccount, "requisites">) {
 
 export const accountView = z.strictObject({
   id: accountKey, bank: text, holder: text.optional(), country: z.string(), purpose: accountPurpose,
-  businessId: recordId.optional(), openedOn: z.iso.date().optional(), closedOn: z.iso.date().optional(), kind: accountKind,
+  businessId: recordId.optional(), openedOn: z.iso.date().optional(), closedOn: z.iso.date().optional(), kind: accountViewKind,
   currencies: accountCurrency.array(), origin: accountOrigin, scheme: z.enum(["sepa", "ru"]).nullable(),
   mask: z.string().nullable(), complete: z.boolean(), archived: z.boolean(),
   credit: z.strictObject({ limitMinor: minor, contractMask: z.string() }).nullable(),
 });
 export type AccountView = z.output<typeof accountView>;
+
+/**
+ * The kind the owner sees: an open current account the owner made without requisites can only be a savings one (an open
+ * current account needs them); a closed one shows as current. Accounts carried over keep their kind.
+ */
+export function kindOf(account: Pick<OwnerAccount, "kind" | "requisites" | "credit" | "closedOn">, origin: AccountOrigin): AccountViewKind {
+  return origin === "owner" && account.kind === "current" && !account.requisites && !account.credit && !account.closedOn ? "savings" : account.kind;
+}
+/** The stored form of what the owner entered: a savings account is a current one without requisites. */
+export function storedOf<T extends { kind: AccountViewKind }>(value: T): Omit<T, "kind"> & { kind: z.output<typeof accountKind> } {
+  return { ...value, kind: value.kind === "savings" ? "current" : value.kind };
+}
 
 /** «BBVA •• 1332»: the bank and the masked number, or the bank alone. */
 export const accountTitle = (account: Pick<AccountView, "bank" | "mask">) =>
@@ -133,7 +161,7 @@ export const accountTitle = (account: Pick<AccountView, "bank" | "mask">) =>
 export function viewOf(account: OwnerAccount, origin: AccountOrigin): AccountView {
   const { requisites: own, credit: loan, archived, ...open } = account;
   return {
-    ...open, origin, archived: Boolean(archived), scheme: own?.scheme ?? null, mask: maskOf(account), complete: Boolean(own),
+    ...open, kind: kindOf(account, origin), origin, archived: Boolean(archived), scheme: own?.scheme ?? null, mask: maskOf(account), complete: Boolean(own),
     credit: loan ? { limitMinor: loan.limitMinor, contractMask: lastFour(loan.contractNumber) } : null,
   };
 }
