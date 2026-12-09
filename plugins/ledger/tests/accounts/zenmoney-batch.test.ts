@@ -383,8 +383,10 @@ test("вернуть в предложенные: пара снова предл
   let listed = await env.call<Transfers>("accounts.transfers");
   assert.deepEqual(listed.suggested.map(row => row.from.id), [`zm:${tx("1")}:out`, `zm:${tx("2")}:out`]);
   assert.deepEqual(listed.decided, []);
-  // The next sync leaves them proposed.
+  // The next sync leaves them proposed; the card says why.
   assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 0);
+  assert.deepEqual((await env.call<{ transfers: { held?: string }[] }>("accounts.get", { id: env.accounts.bbva })).transfers.map(row => row.held),
+    ["Возвращена владельцем: синхронизация её не подтвердит.", "Возвращена владельцем: синхронизация её не подтвердит."]);
   assert.equal((await env.call<Transfers>("accounts.transfers")).suggested.length, 2);
   // The owner confirms one by hand and rejects the other.
   await env.call("accounts.confirmTransfer", pair("1"));

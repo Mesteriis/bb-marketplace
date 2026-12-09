@@ -331,6 +331,7 @@ function Transfers({ account, transfers, decideTransfer, note, clearNote }: Acco
     ]} groups={[{ id: "transfers", rows: transfers.map(pair => ({ id: `${pair.from.account}/${pair.from.id}`, cells: {
       from: side(pair.from, pair.fromDate), to: side(pair.to, pair.toDate), amount: amount(pair.minor, pair.currency),
       action: <span className="ledger-bank-actions ledger-account-row-actions">
+        {pair.held && <span className="ledger-account-muted">{pair.held}</span>}
         <Button rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
           clearNote();
           await decideTransfer(pair, true);

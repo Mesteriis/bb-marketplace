@@ -67,6 +67,9 @@ test("тот же обмен без разметки: разные валюты 
   await map(env);
   assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 0);
   assert.deepEqual((await env.call<Transfers>("accounts.transfers")).suggested.map(row => [row.from.id, row.to.id]), [[`zm:${tx("1")}:out`, `zm:${tx("1")}:in`]]);
+  // The account card says why the sync left it (review 2 of small slice 16, a reason known cheaply).
+  const card = await env.call<{ transfers: { held?: string }[] }>("accounts.get", { id: env.accounts.bbva });
+  assert.deepEqual(card.transfers.map(row => row.held), ["Обмен: разные валюты на счетах разных стран — решите сами."]);
 });
 
 // The property «what the sync confirms = the owner's singles» on a history with such a pair: the sync confirms the
