@@ -5,6 +5,7 @@
 // period journal does not get them (it holds the freezes of periods). Reading only; a missing table is no data.
 import type { PeriodSources } from "../../../core/periods/state.ts";
 import { dayText, euro } from "../../../core/spain-tax/text.ts";
+import { civilDay } from "../../../core/time/calendar.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import { currentFreezes } from "./journal.ts";
@@ -15,7 +16,9 @@ const quarterOf = (day: string) => Math.floor((Number(day.slice(5, 7)) - 1) / 3)
 const later = (a: string | null, b: string) => a && a > b ? a : b;
 
 /** The freezes of documents and dates by their period. */
-export function documentFreezes(db: ImportDatabase): Document[] {
+export function documentFreezes(db: ImportDatabase, timeZone: string): Document[] {
+  // A moment's day in Ledger's time zone, as every day of Ledger (the review of 6217464e); the stored days are days already.
+  const dayOf = (at: unknown) => civilDay(new Date(String(at)), timeZone);
   const result: Document[] = [];
   const byQuarter = new Map<string, { year: number; quarter: number; count: number; on: string | null }>();
   const count = (map: typeof byQuarter, day: string, on: string) => {
@@ -38,7 +41,7 @@ export function documentFreezes(db: ImportDatabase): Document[] {
       const declaration = declarations.get(String(row.id));
       if (!declaration || row.result === null || row.result === undefined) continue;
       result.push({ kind: "filing_result", year: declaration.year, quarter: declaration.model === "100" ? null : declaration.quarter, month: null,
-        label: `Модель ${declaration.model}: результат подачи внесён — ${euro(String(row.result))}`, on: String(row.at).slice(0, 10) });
+        label: `Модель ${declaration.model}: результат подачи внесён — ${euro(String(row.result))}`, on: dayOf(row.at) });
     }
   }
   // F12: the entries posted to the books of a quarter.
@@ -47,7 +50,7 @@ export function documentFreezes(db: ImportDatabase): Document[] {
     for (const row of db.prepare("SELECT json_extract(body, '$.period.year') AS year, json_extract(body, '$.period.quarter') AS quarter, at FROM ledger_books_entries").all()) {
       const key = `${Number(row.year)}:${Number(row.quarter)}`;
       const own = books.get(key) ?? { year: Number(row.year), quarter: Number(row.quarter), count: 0, on: null };
-      books.set(key, { ...own, count: own.count + 1, on: later(own.on, String(row.at).slice(0, 10)) });
+      books.set(key, { ...own, count: own.count + 1, on: later(own.on, dayOf(row.at)) });
     }
     for (const row of [...books.values()].sort((a, b) => a.year - b.year || a.quarter - b.quarter)) result.push({ kind: "books", year: row.year, quarter: row.quarter,
       month: null, label: `Книги: проведено записей ${row.count}`, on: row.on });

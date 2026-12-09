@@ -47,10 +47,12 @@ export class PeriodsError extends Error {
   }
 }
 
+/** A sum and its sign never broken across lines (the review of 6217464e: «€» alone at 390): no-break spaces, as the screen's money. */
+const unbroken = (text: string) => text.replace(/ /gu, "\u00a0");
 /** «Не проведено в книгах: 05.12.2026 · Счёт DEAL/2026/1 · Клиент · 1 210,00 €». */
 const pendingText = (row: { title: string; on: string; name?: string; counterparty?: string | null; amount?: { minor: string; currency: string } | null }) =>
   `Не проведено в книгах: ${[row.on.split("-").reverse().join("."), row.name ?? row.title, ...row.name && row.counterparty && !row.name.includes(row.counterparty) ? [row.counterparty] : [],
-    ...row.amount ? [moneyText(row.amount.minor, row.amount.currency)] : []].join(" · ")}`;
+    ...row.amount ? [unbroken(moneyText(row.amount.minor, row.amount.currency))] : []].join(" · ")}`;
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const qTitle = (year: number, quarter: number) => periodName(`${year}-Q${quarter}`);
 
@@ -171,7 +173,7 @@ export function createPeriods(deps: PeriodsDeps) {
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
     return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers,
       // K3 tails: the freezes of documents and dates; the years with documents start the ribbon too.
-      documents: documentFreezes(db), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
+      documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
   }
 
   /** «договор «DEAL-1» (Клиент)» as the registry names it; an id the registry does not hold stays as it is. */

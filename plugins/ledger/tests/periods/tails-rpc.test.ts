@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { settlementStand } from "../settlements/fixture.ts";
 import { rectify } from "../settlements/filing.ts";
+import { documentFreezes } from "../../src/adapters/bb/periods/documents.ts";
 
 const level = (view: any, year: number, quarter?: number, month?: string) => {
   const own = view.years.find((row: any) => row.year === year);
@@ -66,7 +67,27 @@ test("непроведённое исправление счёта III от 10.1
   const view = await stand.call("periods.view");
   const texts = (rows: any[]) => rows.filter((row: any) => row.kind === "books_pending").map((row: any) => row.text);
   // −100,00 and 21 % of IVA: −121,00 €.
-  assert.deepEqual(texts(level(view, 2026, 3).changed), ["Не проведено в книгах: 10.12.2026 · Счёт DEAL/2026/R/1 · Синтетический клиент · −121,00 €"]);
-  assert.deepEqual(texts(level(view, 2026, 3, "2026-08").changed), ["Не проведено в книгах: 05.08.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €"]);
+  assert.deepEqual(texts(level(view, 2026, 3).changed), ["Не проведено в книгах: 10.12.2026 · Счёт DEAL/2026/R/1 · Синтетический клиент · −121,00 €"]);
+  assert.deepEqual(texts(level(view, 2026, 3, "2026-08").changed), ["Не проведено в книгах: 05.08.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €"]);
   assert.deepEqual(texts(level(view, 2026, 4, "2026-12").changed), []);
+});
+
+test("день результата подачи (F9) и проведения книг (F12) — по поясу Ledger: запись 20.10 в 22:23 UTC по Мадриду уже 21.10", async t => {
+  // The stand opens at 22:20 UTC of 20.10; the owner's session (five minutes) lives through the record at 22:23.
+  const stand = await settlementStand(t, [], "2026-10-20T22:20:00Z");
+  await stand.issue("2026-08-05", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
+  for (const record of [
+    { kind: "period", id: "p3", taxpayerId: "biz", year: 2026, code: "3T" },
+    { kind: "document", id: "f3", periodId: "p3", name: "303-3T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: "2026-10-20" },
+    { kind: "declaration", id: "d303", periodId: "p3", model: "303", formVersion: "2026", documentId: "f3", filingYear: 2026, filingDueOn: null,
+      directDebitDueOn: null, deadlineSource: null },
+  ]) await stand.call("taxArchive.add", record);
+  t.mock.timers.setTime(Date.parse("2026-10-20T22:23:00Z"));
+  await stand.call("spainTax.recordFiled", { declarationId: "d303", resultMinor: "21000", pendingMinor: "0", outcome: "pay" });
+  await stand.call("books.post");
+  const days = (rows: readonly { kind: string; on: string | null }[]) => rows.filter(row => row.kind === "filing_result" || row.kind === "books").map(row => [row.kind, row.on]);
+  // Europe/Madrid in October is UTC+2: 22:23 UTC is 00:23 of 21.10.
+  assert.deepEqual(days(documentFreezes(stand.bb.storage.database() as any, "Europe/Madrid")), [["filing_result", "2026-10-21"], ["books", "2026-10-21"]]);
+  // The screen by Ledger's own zone (the stand's: no zone on the card — Europe/Moscow, 01:23 of 21.10).
+  assert.deepEqual(days(level(await stand.call("periods.view"), 2026, 3).frozen), [["filing_result", "2026-10-21"], ["books", "2026-10-21"]]);
 });

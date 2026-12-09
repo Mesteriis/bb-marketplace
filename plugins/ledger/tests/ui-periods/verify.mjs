@@ -75,7 +75,22 @@ try {
   assert.equal(await months.getByText("Своих заморозок нет: подан вместе с кварталом", { exact: true }).count(), 3);
   const january = yearBlock.getByRole("region", { name: `Изменено после заморозки: январь ${year}` });
   await january.getByRole("heading", { name: `январь ${year}: изменено после заморозки` }).waitFor();
-  assert.equal(await january.getByRole("listitem").first().textContent().then(text => text.startsWith(`Не проведено в книгах: 05.01.${year} · Счёт DEAL/${year}/1 · Синтетический клиент · 1 210,00 €`)), true);
+  // Review of 6217464e: at 390 the sum and its sign stay on one line (no-break spaces).
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await january.getByRole("listitem").first().evaluate(item => {
+    const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent.indexOf("1\u00a0210,00\u00a0€");
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + "1\u00a0210,00\u00a0€".length);
+      return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+    }
+    return 0;
+  }), 1);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  assert.equal(await january.getByRole("listitem").first().textContent().then(text => text.startsWith(`Не проведено в книгах: 05.01.${year} · Счёт DEAL/${year}/1 · Синтетический клиент · 1 210,00 €`)), true);
   // The second, 130 in the archive: a purchase after it — a change with the way to «IRPF».
   await yearBlock.locator("summary", { hasText: new RegExp(`^II квартал ${year} · Подан · изменено после заморозки: \\d+$`, "u") }).click();
   const changes = yearBlock.getByRole("list", { name: `Изменено после заморозки: II квартал ${year}` });
