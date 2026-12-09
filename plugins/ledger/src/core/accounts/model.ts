@@ -142,11 +142,14 @@ export const accountView = z.strictObject({
 export type AccountView = z.output<typeof accountView>;
 
 /**
- * The kind the owner sees: an open current account the owner made without requisites can only be a savings one (an open
- * current account needs them); a closed one shows as current. Accounts carried over keep their kind.
+ * The kind the owner sees. An open current account the owner made without requisites can only be a savings one (an open
+ * current account needs them). A closed one is stored as a closed current account without requisites is, by earlier builds
+ * too: it is savings only when the account journal says the owner made or saved it so (`savings` — review of small slice
+ * 16). Accounts carried over keep their kind.
  */
-export function kindOf(account: Pick<OwnerAccount, "kind" | "requisites" | "credit" | "closedOn">, origin: AccountOrigin): AccountViewKind {
-  return origin === "owner" && account.kind === "current" && !account.requisites && !account.credit && !account.closedOn ? "savings" : account.kind;
+export function kindOf(account: Pick<OwnerAccount, "kind" | "requisites" | "credit" | "closedOn">, origin: AccountOrigin, savings = false): AccountViewKind {
+  return origin === "owner" && account.kind === "current" && !account.requisites && !account.credit && (!account.closedOn || savings)
+    ? "savings" : account.kind;
 }
 /** The stored form of what the owner entered: a savings account is a current one without requisites. */
 export function storedOf<T extends { kind: AccountViewKind }>(value: T): Omit<T, "kind"> & { kind: z.output<typeof accountKind> } {
@@ -158,10 +161,10 @@ export const accountTitle = (account: Pick<AccountView, "bank" | "mask">) =>
   account.mask ? `${account.bank} ${account.mask}` : account.bank;
 
 /** The masked view: no full number, BIC, tax codes or contract number. */
-export function viewOf(account: OwnerAccount, origin: AccountOrigin): AccountView {
+export function viewOf(account: OwnerAccount, origin: AccountOrigin, savings = false): AccountView {
   const { requisites: own, credit: loan, archived, ...open } = account;
   return {
-    ...open, kind: kindOf(account, origin), origin, archived: Boolean(archived), scheme: own?.scheme ?? null, mask: maskOf(account), complete: Boolean(own),
+    ...open, kind: kindOf(account, origin, savings), origin, archived: Boolean(archived), scheme: own?.scheme ?? null, mask: maskOf(account), complete: Boolean(own),
     credit: loan ? { limitMinor: loan.limitMinor, contractMask: lastFour(loan.contractNumber) } : null,
   };
 }

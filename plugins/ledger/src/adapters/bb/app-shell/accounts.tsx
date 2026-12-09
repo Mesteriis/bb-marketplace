@@ -97,6 +97,10 @@ function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProp
       await call(confirm ? "accounts.confirmTransfer" : "accounts.rejectTransfer", { from: pair.from, to: pair.to });
       await refresh();
     },
+    async returnTransfer(row) {
+      await explained(call("accounts.returnTransfer", { from: row.from, to: row.to }));
+      await refresh();
+    },
   };
   return <AccountsScreen {...props} />;
 }

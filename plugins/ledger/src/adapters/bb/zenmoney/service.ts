@@ -18,12 +18,21 @@ import { ZenmoneyVaultUnavailable } from "./vault.ts";
 type Category = { id: string; name: string; type: "expense" | "income"; hidden: boolean };
 const keyOf = (account: string, id: string) => JSON.stringify([account, id]);
 const transactionOf = (key: string) => key.replace(/:(out|in)$/u, "");
+/** The journal's actor of what the sync does by itself (no owner's session behind a scheduled sync). */
+const syncActor = "zenmoney:auto";
+/** A fixed text: never a database's or ZenMoney's message on the screen. */
+const transfersFailedText = "Переводы ZenMoney не подтверждены: запись отказала. Повтор — со следующей синхронизацией.";
 
 export function createZenmoneyService(deps: {
   db: ImportDatabase; store: ZenmoneyStore; ledger: ZenmoneyLedger; connection: ZenmoneyConnection; transport: ZenmoneyTransport;
   accounts(): AccountView[]; categories(): Category[];
   /** After operations were added: label them with the owner's rules. */
   stored(): void;
+  /**
+   * After a sync's matching: confirm the transfers both sides of one ZenMoney transfer make (small slice 16, the owner's
+   * decision of 09.12.2026); the count. `zenmoney.map` does not call it — only the sync, scheduled or by hand.
+   */
+  confirmTransfers?(): number;
   now?: () => number; warn?(message: string): void;
 }) {
   const { db, store, ledger, connection, transport } = deps;
@@ -45,6 +54,19 @@ export function createZenmoneyService(deps: {
     return counts;
   }
 
+  /**
+   * The sync's confirmations, all or none: a failure leaves the operations taken over, confirms nothing and is named to the
+   * owner (the journal entry of the sync, its line on the screen); the next sync tries again.
+   */
+  function confirmed(): { count: number; failed?: string } {
+    try {
+      return { count: deps.confirmTransfers?.() ?? 0 };
+    } catch (error) {
+      deps.warn?.(`Переводы ZenMoney не подтверждены: ${error instanceof Error ? error.message : String(error)}`);
+      return { count: 0, failed: transfersFailedText };
+    }
+  }
+
   async function syncOnce(): Promise<ApplyCounts> {
     const state = store.state();
     if (state.needsReconnect) throw new ZenmoneyStateError(state.lastError ?? "Нужно переподключить ZenMoney.");
@@ -64,8 +86,12 @@ export function createZenmoneyService(deps: {
       if (!parsed) throw new ZenmoneyError("invalid");
       store.saveDiff(parsed.diff, parsed.rejected);
       const counts = await applied();
-      store.setState({ lastSyncAt: new Date(now()).toISOString(), lastError: null });
-      return counts;
+      const transfers = confirmed();
+      const at = new Date(now()).toISOString();
+      store.setState({ lastSyncAt: at, lastError: null });
+      // The journal names the count or the failure; its time is the sync's own, so the screen tells the last sync's.
+      if (transfers.count || transfers.failed) store.record(syncActor, "confirmTransfers", { count: transfers.count, ...transfers.failed ? { failed: transfers.failed } : {} }, at);
+      return { ...counts, transfers: transfers.count };
     } catch (error) {
       const known = error instanceof ZenmoneyError || error instanceof ZenmoneyStateError || error instanceof ZenmoneyVaultUnavailable;
       store.setState({ lastError: known ? error.message : "Синхронизация ZenMoney не выполнена." });
@@ -132,6 +158,8 @@ export function createZenmoneyService(deps: {
           redirectUri: connection.redirectUri(), callbackUri: connection.callbackUri,
           redirectCustom: state.redirectUri !== null, lastSyncAt: state.lastSyncAt, lastError: state.lastError, synced: state.serverTimestamp > 0,
           hold: store.transactions().filter(tx => tx.hold === true && !tx.deleted).length,
+          lastTransfers: store.confirmedAt(state.lastSyncAt).count,
+          transfersFailed: store.confirmedAt(state.lastSyncAt).failed,
           problems: state.problems.map(row => row.text),
         },
         accounts: store.accounts().map(account => {

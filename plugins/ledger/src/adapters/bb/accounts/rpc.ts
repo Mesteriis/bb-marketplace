@@ -78,5 +78,6 @@ export function registerAccounts(bb: BbPluginApi, deps: {
     "accounts.rejectTransfer": ({ from, to }) => run(actor => {
       return transfers.reject(actor.id, from, to);
     }),
+    "accounts.returnTransfer": ({ from, to }) => run(actor => transfers.returnToProposed(actor.id, from, to)),
   });
 }
