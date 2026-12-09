@@ -2,8 +2,18 @@
 // account a ZenMoney account most likely is.
 import { namesPayee, payeeWords as words } from "../text/payee.ts";
 const dayMs = 86_400_000;
+// A date's day number, parsed once: a run of one sum compares every operation with every row of its window (small slice 14).
+const dayNumbers = new Map<string, number>();
+const dayNumber = (date: string) => {
+  let day = dayNumbers.get(date);
+  if (day === undefined) {
+    day = Date.parse(`${date}T00:00:00Z`) / dayMs;
+    dayNumbers.set(date, day);
+  }
+  return day;
+};
 /** Days from `from` to `to`: positive when `to` is later. */
-const offset = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / dayMs;
+const offset = (from: string, to: string) => dayNumber(to) - dayNumber(from);
 const daysBetween = (a: string, b: string) => Math.abs(offset(a, b));
 
 /**
@@ -83,7 +93,29 @@ export function similarDescription(zenmoney: string, statement: string) {
   return !ours.kinds.size || !theirs.kinds.size || [...ours.kinds].some(kind => theirs.kinds.has(kind));
 }
 
-export type ZenmoneySide = { key: string; date: string; minor: string; currency: string; text: string };
+const scripts = (text: string) => new Set([...text.matchAll(/\p{Script=Cyrillic}|\p{Script=Latin}/gu)]
+  .map(match => /\p{Script=Cyrillic}/u.test(match[0]) ? "cyrillic" : "latin"));
+/**
+ * The two descriptions say a different payee (small slice 14): both name one, they are written in a shared alphabet and
+ * are not alike, or they name different kinds of place. Descriptions in different alphabets (ZenMoney in Russian, the
+ * bank's statement in English) or a nameless side say nothing either way.
+ */
+export function otherPayee(zenmoney: string, statement: string) {
+  if (!namesPayee(zenmoney) || !namesPayee(statement)) return false;
+  const ours = words(zenmoney);
+  const theirs = words(statement);
+  if (ours.kinds.size && theirs.kinds.size && ![...ours.kinds].some(kind => theirs.kinds.has(kind))) return true;
+  const theirScripts = scripts(statement);
+  // «й» is «y» here: the shared transliteration drops its mark first («Вайлдберриз» → vaildberriz, the bank writes Vayldberriz).
+  const fold = (text: string) => text.replace(/й/gu, "y").replace(/Й/gu, "Y");
+  return [...scripts(zenmoney)].some(script => theirScripts.has(script)) && !similarDescription(fold(zenmoney), fold(statement));
+}
+
+export type ZenmoneySide = {
+  key: string; date: string; minor: string; currency: string; text: string;
+  /** The ZenMoney account is synced with the bank (it has a syncID): small slice 14. */
+  synced?: boolean;
+};
 
 /**
  * A transfer between the owner's accounts (its sides are `<id>:out` / `<id>:in`) or an operation nothing names (no word but
@@ -109,15 +141,27 @@ export type StatementRow = { id: string; date: string; minor: string; currency: 
  * alike. Candidates form groups (a run of equal purchases, a metro ride a day): a group with as many rows as operations,
  * sure pair by pair in date order, is paired one to one; otherwise only a sure candidate that is the only one on both
  * sides is paired, the nearest day first. Any operation left with candidates is a doubt for the owner.
+ *
+ * On an account ZenMoney syncs with the bank (small slice 14) a run of one sum pairs day by day when no day has fewer rows
+ * than operations, otherwise by the one best order-keeping alignment; see `dayPairs`.
  */
+/**
+ * The comparisons pairing made (rows looked at in operations' windows, cells of alignments): what the load test bounds,
+ * since it does not depend on how busy the machine is (small slice 14).
+ */
+export const pairingWork = { compared: 0 };
+
 export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly StatementRow[]) {
   const buckets = new Map<string, StatementRow[]>();
   for (const row of rows) {
     const bucket = `${row.minor}\u0000${row.currency}`;
-    buckets.set(bucket, [...buckets.get(bucket) ?? [], row]);
+    const list = buckets.get(bucket);
+    if (list) list.push(row);
+    else buckets.set(bucket, [row]);
   }
-  const edges = new Map<string, { row: StatementRow; strong: boolean }[]>();
-  const strongBy = new Map<string, string[]>();
+  // Rows by day, so an operation looks only at its window.
+  for (const list of buckets.values()) list.sort((a, b) => dayNumber(a.date) - dayNumber(b.date));
+  const edges = new Map<string, Edge[]>();
   // Groups: union-find over operation keys and row ids («z:» and «r:» prefixes keep them apart).
   const parent = new Map<string, string>();
   const find = (node: string): string => {
@@ -129,14 +173,23 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
   const join = (a: string, b: string) => parent.set(find(a), find(b));
   for (const side of zenmoney) {
     parent.set(`z:${side.key}`, `z:${side.key}`);
-    const found = [];
-    for (const row of buckets.get(`${side.minor}\u0000${side.currency}`) ?? []) {
+    const found: Edge[] = [];
+    const list = buckets.get(`${side.minor}\u0000${side.currency}`) ?? [];
+    const first = dayNumber(side.date) - statementWindow.before;
+    let low = 0;
+    for (let high = list.length; low < high;) {
+      const middle = (low + high) >> 1;
+      if (dayNumber(list[middle]!.date) < first) low = middle + 1;
+      else high = middle;
+    }
+    for (let at = low; at < list.length && offset(side.date, list[at]!.date) <= statementWindow.after; at += 1) {
+      const row = list[at]!;
+      pairingWork.compared += 1;
       if (!inWindow(side.date, row.date)) continue;
       const strong = plainSide(side) ? plainWindow(side, row.date) : similarDescription(side.text, row.description);
       found.push({ row, strong });
       if (!parent.has(`r:${row.id}`)) parent.set(`r:${row.id}`, `r:${row.id}`);
       join(`z:${side.key}`, `r:${row.id}`);
-      if (strong) strongBy.set(row.id, [...strongBy.get(row.id) ?? [], side.key]);
     }
     edges.set(side.key, found);
   }
@@ -151,39 +204,70 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
   const byDate = <T extends { date: string }>(key: (item: T) => string) => (a: T, b: T) => a.date.localeCompare(b.date) || key(a).localeCompare(key(b));
   const pairs = new Map<string, string>();
   const paired = new Set<string>();
+  const take = (key: string, rowId: string) => {
+    pairs.set(key, rowId);
+    paired.add(rowId);
+  };
   for (const { sides, rows: members } of groups.values()) {
     if (!members.size) continue;
+    // Small slice 14: on an account ZenMoney syncs with the bank, an operation and a row that are each other's only candidate
+    // in the whole window, the same day or a day apart, are a pair whatever their descriptions (a bank may write in another
+    // language). A hand-kept account keeps the question.
+    if (sides.length === 1 && members.size === 1) {
+      const side = sides[0]!;
+      const row = [...members.values()][0]!;
+      // A sure edge (alike descriptions) is taken below as before; only an unsure one asks whether the payee differs.
+      if (side.synced === true && daysBetween(row.date, side.date) <= 1 && !edges.get(side.key)![0]!.strong
+        && !otherPayee(side.text, row.description)) {
+        take(side.key, row.id);
+        continue;
+      }
+    }
     const ordered = [...sides].sort(byDate(side => side.key));
     const lined = [...members.values()].sort(byDate(row => row.id));
     if (!ordered.some(plainSide) && ordered.length === lined.length && ordered.every((side, index) =>
       edges.get(side.key)!.some(edge => edge.strong && edge.row.id === lined[index].id))) {
-      ordered.forEach((side, index) => {
-        pairs.set(side.key, lined[index].id);
-        paired.add(lined[index].id);
-      });
+      ordered.forEach((side, index) => take(side.key, lined[index].id));
       continue;
     }
-    // Unequal counts, named operations: the pairs every best alignment in date order shares (review 1 of small slice 13) —
-    // an earlier purchase takes an earlier posting, the most pairs first, then the least days apart in total.
-    const named = ordered.filter(side => !plainSide(side));
-    for (const [key, rowId] of sureAlignment(named, lined, edges)) {
-      pairs.set(key, rowId);
-      paired.add(rowId);
+    // A run: two operations and two rows at least (one of either is item 1's case above, or a question).
+    const synced = ordered.length > 1 && lined.length > 1 && ordered.every(side => side.synced === true);
+    if (synced) {
+      const byDay = dayPairs(ordered, lined, edges);
+      if (byDay) {
+        for (const [key, rowId] of byDay) take(key, rowId);
+        continue;
+      }
     }
+    // Unequal counts, named operations: the pairs every best alignment in date order shares (review 1 of small slice 13) —
+    // an earlier purchase takes an earlier posting, the most pairs first, then the least days apart in total. On a synced
+    // account every operation of the run takes part (small slice 14), over its sure candidates and the ones a day apart
+    // whose descriptions say no other payee.
+    const aligned = synced
+      ? sureAlignment(ordered, lined, edges, (side, edge) => edge.strong
+        || (daysBetween(edge.row.date, side.date) <= 1 && !otherPayee(side.text, edge.row.description)))
+      : sureAlignment(ordered.filter(side => !plainSide(side)), lined, edges, (_, edge) => edge.strong);
+    for (const [key, rowId] of aligned) take(key, rowId);
     // Plain operations: the only free candidate in the window on both sides, the nearest day first.
+    const claimers = new Map<string, string[]>();
+    for (const side of ordered) {
+      for (const { row } of edges.get(side.key)!) {
+        const list = claimers.get(row.id);
+        if (list) list.push(side.key);
+        else claimers.set(row.id, [side.key]);
+      }
+    }
     for (let distance = 0; distance <= Math.max(statementWindow.before, statementWindow.after); distance += 1) {
       for (let changed = true; changed;) {
         changed = false;
-        const sides = ordered.filter(side => plainSide(side) && !pairs.has(side.key));
-        for (const side of sides) {
+        const plain = ordered.filter(side => plainSide(side) && !pairs.has(side.key));
+        for (const side of plain) {
           const choice = edges.get(side.key)!.filter(item => item.strong && !paired.has(item.row.id)
             && daysBetween(item.row.date, side.date) === distance);
           if (pairs.has(side.key) || choice.length !== 1) continue;
           if (edges.get(side.key)!.filter(item => plainWindow(side, item.row.date) && !paired.has(item.row.id)).length !== 1
-            || ordered.some(other => other !== side && !pairs.has(other.key)
-              && edges.get(other.key)!.some(item => item.row.id === choice[0].row.id))) continue;
-          pairs.set(side.key, choice[0].row.id);
-          paired.add(choice[0].row.id);
+            || claimers.get(choice[0].row.id)!.some(other => other !== side.key && !pairs.has(other))) continue;
+          take(side.key, choice[0].row.id);
           changed = true;
         }
       }
@@ -202,49 +286,101 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
   return { pairs, doubts };
 }
 
+type Edge = { row: StatementRow; strong: boolean };
+const payeeText = (side: ZenmoneySide) => plainSide(side) ? "" : spaced(side.text);
+
 /**
- * Pairs every best order-keeping alignment of operations and rows shares: the most pairs over sure edges, then the least
+ * A run of one sum on a synced account (small slice 14) when every day has as many operations as rows: each day pairs in a
+ * stable order (operation key against row id). A day may have more rows than operations if its rows read alike. A day
+ * stays a question when its operations name different payees and its rows read differently too — there is something to
+ * mix up — or when a pair's descriptions say another payee. Null when a day has fewer rows than operations.
+ */
+function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, Edge[]>) {
+  const days = new Map<string, { sides: ZenmoneySide[]; rows: StatementRow[] }>();
+  const day = (date: string) => {
+    let found = days.get(date);
+    if (!found) days.set(date, found = { sides: [], rows: [] });
+    return found;
+  };
+  for (const side of sides) day(side.date).sides.push(side);
+  for (const row of rows) day(row.date).rows.push(row);
+  if ([...days.values()].some(item => item.sides.length > item.rows.length)) return null;
+  const pairs = new Map<string, string>();
+  for (const item of days.values()) {
+    if (!item.sides.length) continue;
+    const rowsDiffer = new Set(item.rows.map(row => spaced(row.description))).size > 1;
+    // More rows than operations on a day (the rest of the day's operations come in another batch or a later sync): only
+    // rows that read alike leave nothing to choose between.
+    if (item.rows.length > item.sides.length && rowsDiffer) continue;
+    if (rowsDiffer && new Set(item.sides.map(payeeText)).size > 1) continue;
+    const fits = item.sides.every((side, index) => {
+      const row = item.rows[index]!;
+      return edges.get(side.key)!.some(edge => edge.row.id === row.id && edge.strong) || !otherPayee(side.text, row.description);
+    });
+    if (fits) item.sides.forEach((side, index) => pairs.set(side.key, item.rows[index]!.id));
+  }
+  return pairs;
+}
+
+/** The largest run the alignment compares (operations × rows): beyond it the run stays questions, memory stays bounded. */
+const alignmentCells = 4_000_000;
+
+/**
+ * Pairs every best order-keeping alignment of operations and rows shares: the most pairs over accepted edges, then the least
  * days apart in total. An operation two best alignments pair differently, or one of them leaves alone, stays unpaired.
  */
-function sureAlignment(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, { row: StatementRow; strong: boolean }[]>) {
+function sureAlignment(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, Edge[]>,
+  accept: (side: ZenmoneySide, edge: Edge) => boolean) {
+  const sure = new Map<string, string>();
   const n = sides.length;
   const m = rows.length;
+  if (!n || !m || n * m > alignmentCells) return sure;
+  pairingWork.compared += 2 * n * m;
   const index = new Map(rows.map((row, at) => [row.id, at]));
   const big = 1_000_000;
-  const weight = (i: number, j: number) => {
-    const edge = edges.get(sides[i]!.key)!.find(item => item.strong && index.get(item.row.id) === j);
-    return edge ? big - daysBetween(edge.row.date, sides[i]!.date) : null;
-  };
-  const w = Array.from({ length: n }, (_, i) => Array.from({ length: m }, (_, j) => weight(i, j)));
-  // forward[i][j]: the best score of the first i operations against the first j rows; backward[i][j]: of the rest.
-  const forward = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  const w = sides.map(side => {
+    const weights = new Map<number, number>();
+    for (const edge of edges.get(side.key)!) {
+      const j = index.get(edge.row.id);
+      if (j !== undefined && accept(side, edge)) weights.set(j, big - daysBetween(edge.row.date, side.date));
+    }
+    return weights;
+  });
+  const width = m + 1;
+  // forward[i][j]: the best score of the first i operations against the first j rows; backward[i][j]: of the rest (kept
+  // one line at a time, as each operation is checked).
+  const forward = new Float64Array((n + 1) * width);
   for (let i = 0; i <= n; i += 1) for (let j = 0; j <= m; j += 1) {
     if (!i && !j) continue;
     let best = -Infinity;
-    if (i) best = Math.max(best, forward[i - 1]![j]!);
-    if (j) best = Math.max(best, forward[i]![j - 1]!);
-    if (i && j && w[i - 1]![j - 1] !== null) best = Math.max(best, forward[i - 1]![j - 1]! + w[i - 1]![j - 1]!);
-    forward[i]![j] = best;
+    if (i) best = Math.max(best, forward[(i - 1) * width + j]!);
+    if (j) best = Math.max(best, forward[i * width + j - 1]!);
+    const weight = i && j ? w[i - 1]!.get(j - 1) : undefined;
+    if (weight !== undefined) best = Math.max(best, forward[(i - 1) * width + j - 1]! + weight);
+    forward[i * width + j] = best;
   }
-  const backward = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n; i >= 0; i -= 1) for (let j = m; j >= 0; j -= 1) {
-    if (i === n && j === m) continue;
-    let best = -Infinity;
-    if (i < n) best = Math.max(best, backward[i + 1]![j]!);
-    if (j < m) best = Math.max(best, backward[i]![j + 1]!);
-    if (i < n && j < m && w[i]![j] !== null) best = Math.max(best, backward[i + 1]![j + 1]! + w[i]![j]!);
-    backward[i]![j] = best;
-  }
-  const best = forward[n]![m]!;
-  const sure = new Map<string, string>();
-  for (let i = 0; i < n; i += 1) {
+  const best = forward[n * width + m]!;
+  let next = new Float64Array(width);
+  for (let j = m - 1; j >= 0; j -= 1) next[j] = next[j + 1]!;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    // `next` is backward[i + 1]: check operation i, then compute backward[i].
     const used: number[] = [];
     let alone = false;
     for (let j = 0; j <= m; j += 1) {
-      if (forward[i]![j]! + backward[i + 1]![j]! === best) alone = true;
-      if (j < m && w[i]![j] !== null && forward[i]![j]! + w[i]![j]! + backward[i + 1]![j + 1]! === best) used.push(j);
+      if (forward[i * width + j]! + next[j]! === best) alone = true;
+      const weight = w[i]!.get(j);
+      if (j < m && weight !== undefined && forward[i * width + j]! + weight + next[j + 1]! === best) used.push(j);
     }
     if (!alone && used.length === 1) sure.set(sides[i]!.key, rows[used[0]!]!.id);
+    const line = new Float64Array(width);
+    line[m] = next[m]!;
+    for (let j = m - 1; j >= 0; j -= 1) {
+      let value = Math.max(next[j]!, line[j + 1]!);
+      const weight = w[i]!.get(j);
+      if (weight !== undefined) value = Math.max(value, next[j + 1]! + weight);
+      line[j] = value;
+    }
+    next = line;
   }
   return sure;
 }

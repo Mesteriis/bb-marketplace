@@ -208,6 +208,16 @@ test("банковские счета: список, карточка, рекв�
   await shoot("create", ".ledger-accounts");
   await create.getByRole("button", { name: "Добавить счёт" }).click();
   await create.getByText("Неверный IBAN: контрольные разряды не сходятся.", { exact: true }).waitFor();
+  // Small slice 14: a savings account — chosen in the form, no holder or requisites, kept open; never a settlement choice.
+  await create.getByRole("combobox", { name: "Вид счёта" }).selectOption("savings");
+  assert.equal(await create.getByRole("textbox", { name: "IBAN" }).count(), 0);
+  await create.getByText(/^Накопительный счёт ведётся без реквизитов/u).waitFor();
+  await create.getByRole("textbox", { name: "Банк", exact: true }).fill("Т-Банк копилка");
+  await create.getByRole("combobox", { name: "Страна" }).selectOption("RU");
+  await create.getByRole("textbox", { name: "Валюты" }).fill("RUB");
+  await shoot("create-savings", ".ledger-accounts");
+  await create.getByRole("button", { name: "Добавить счёт" }).click();
+  await body.getByText("Т-Банк копилка", { exact: true }).first().waitFor();
 
   // The contract's settlement account is one of the owner's accounts.
   await nav.getByRole("button", { name: "Клиенты", exact: true }).click();

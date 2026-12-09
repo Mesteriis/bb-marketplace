@@ -13,6 +13,7 @@ import { redactJournals } from "./journal-privacy.ts";
 import { createRegistryStore } from "./store.ts";
 import { cardFile } from "./card-export.ts";
 import { cardAccounts } from "./card-accounts.ts";
+import { savingsAccount } from "../accounts/store.ts";
 import { UnprintableError } from "../billing/pdf.ts";
 import { cardRefusal, type CardRecord } from "../../../core/registry/card.ts";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
@@ -137,6 +138,10 @@ export function registerRegistryRoutes(bb: BbPluginApi, resolveActor: ResolveReg
     "registry.rateOn": (input, context) => run(context, actor => registry.rateOn(actor, input)),
     "registry.setSettlement": (input, context) => run(context, actor => {
       const before = registry.settlementForContract(actor, input)?.accountId ?? null;
+      // The screen offers no savings account; a key typed by hand, by an agent or an import reaches here (small slice 14).
+      if (savingsAccount(registryDb, input.accountId)) {
+        throw new RegistryError("invalid", "Накопительный счёт ведётся без реквизитов: расчётным счётом договора он быть не может. Выберите текущий счёт.");
+      }
       const value = changed(registry.setSettlement(actor, input));
       if (before !== null && before !== value.accountId) hooks.replaced?.(before);
       return value;

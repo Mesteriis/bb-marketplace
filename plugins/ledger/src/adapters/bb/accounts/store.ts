@@ -1,7 +1,7 @@
 // The owner's accounts in the Ledger database, and their migration from settlement keys of earlier versions.
 import { randomUUID } from "node:crypto";
 import {
-  AccountError, accountInput, accountTitle, ownerAccount, transferText, viewOf,
+  AccountError, accountInput, accountTitle, kindOf, ownerAccount, storedOf, transferText, viewOf,
   type AccountInput, type AccountOrigin, type AccountView, type OwnerAccount,
 } from "../../../core/accounts/model.ts";
 import { compactIban } from "../../../core/accounts/checks.ts";
@@ -18,6 +18,18 @@ type Stored = { account: OwnerAccount; origin: AccountOrigin };
 type Candidate = { currencies: Set<string>; contour?: "autonomo" | "employment"; clientId?: string; current?: boolean };
 
 const parseJson = (value: unknown) => JSON.parse(String(value)) as Record<string, unknown>;
+
+/**
+ * Whether `id` is the owner's savings account (small slice 14): kept without requisites, so a registry write that needs
+ * them (a contract's settlement, the business card's accounts) refuses it. Reads only; no table — no account.
+ */
+export function savingsAccount(db: ImportDatabase, id: string) {
+  if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(ownerAccountsTable)) return false;
+  const row = db.prepare(`SELECT origin, body, requisites FROM ${ownerAccountsTable} WHERE id=?`).get(id);
+  if (!row) return false;
+  const parsed = ownerAccount.safeParse({ ...parseJson(row.body), ...row.requisites === null ? {} : parseJson(row.requisites) });
+  return parsed.success && kindOf(parsed.data, row.origin as AccountOrigin) === "savings";
+}
 
 export function openAccountStore(db: ImportDatabase) {
   db.exec(accountTablesDdl);
@@ -230,10 +242,11 @@ export function openAccountStore(db: ImportDatabase) {
       : [];
   }
 
-  function parseInput(value: unknown, strict: boolean) {
+  function parseInput(value: unknown, strict: boolean): OwnerAccount {
     const parsed = (strict ? accountInput : ownerAccount).safeParse(value);
     if (!parsed.success) throw new AccountError("invalid", parsed.error.issues[0]?.message ?? "Некорректные данные счёта.");
-    return parsed.data;
+    // A savings account is stored as a current one without requisites (small slice 14).
+    return ownerAccount.parse(storedOf(parsed.data));
   }
 
   return {
