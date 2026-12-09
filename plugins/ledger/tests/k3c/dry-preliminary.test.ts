@@ -28,6 +28,9 @@ test("вопрос 5: перезакрытие месяца, уже выстав
   assert.equal(closed.version, 2);
   assert.deepEqual(lines(s), [["billing.reclose", "2026-11-01", "ноябрь 2026", "invoiced", "Исправление счёта", true,
     "Расчёт месяца ноябрь 2026 по договору deal уже в выставленном счёте: перезакрытие пишет версию 2, а счёт остаётся на прежней. K3c отказал бы — счёт исправляется rectificativa. Правило предварительное: ждёт решения владельца."]]);
+  // K3c-1 review, item 7: the mark reaches the screen — the line stands at IV quarter with «правило предварительное».
+  const page = await s.call("periods.dry", { year: 2026, quarter: 4, offset: 0, limit: 50 });
+  assert.deepEqual([page.total, page.lines.map((row: any) => [row.action, row.path, row.preliminary ?? null])], [1, [["billing.reclose", "Исправление счёта", true]]]);
 });
 
 test("вопрос 3: критерий дохода года, в котором III квартал закрыт без подачи, — сохранён, строка «отказал бы» предварительная; без закрытого квартала — нет", async t => {
@@ -53,6 +56,8 @@ test("вопрос 6: пояс Europe/Moscow → UTC переносит запи
     address: "Calle Sintética 1, 46001 València", timeZone: "UTC" });
   assert.deepEqual(lines(s), [["business.timezone", "2026-10-01", "2026 год", "closed", "Решение владельца", true,
     "Смена часового пояса Europe/Moscow → UTC переносит 1 запись времени в другой месяц закрытого или поданного периода (первая: 01.10.2026 → 30.09.2026). K3c отказал бы. Правило предварительное: ждёт решения владельца."]]);
+  const page = await s.call("periods.dry", { year: 2026, quarter: null, offset: 0, limit: 50 });
+  assert.deepEqual([page.total, page.lines.map((row: any) => [row.action, row.path, row.preliminary ?? null])], [1, [["business.timezone", "Решение владельца", true]]]);
 });
 
 test("«Периоды»: строки «отказал бы» у своего периода — квартала по дню, года по периоду года; счётчик", async t => {
