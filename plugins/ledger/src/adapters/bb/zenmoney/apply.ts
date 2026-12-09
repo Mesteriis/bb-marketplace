@@ -116,11 +116,17 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
    * Statement rows are the account's operations ZenMoney did not make (`zm:…`); a cash wallet has none (its operations are
    * the owner's own).
    */
+  /** The statement's last day by account, read once per pass of the sync (statement rows do not change during it). */
+  const lastStatementDay = new Map<string, string | null>();
   function covered(op: { account: string; date: string }) {
     const wallet = tableExists(db, "ledger_owner_accounts") && db.prepare(`SELECT 1 FROM ledger_owner_accounts
       WHERE id=? AND json_extract(body, '$.kind')='cash'`).get(op.account);
     if (wallet) return false;
-    const last = db.prepare("SELECT max(date) AS last FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'zm:%'").get(op.account)?.last;
+    if (!lastStatementDay.has(op.account)) {
+      const value = db.prepare("SELECT max(date) AS last FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'zm:%'").get(op.account)?.last;
+      lastStatementDay.set(op.account, typeof value === "string" ? value : null);
+    }
+    const last = lastStatementDay.get(op.account);
     if (typeof last !== "string") return false;
     const edge = new Date(Date.parse(`${op.date}T00:00:00Z`) + statementWindow.after * 86_400_000).toISOString().slice(0, 10);
     return last > edge;
@@ -161,6 +167,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     }
     const known = new Map(decisions().filter(row => ids.has(transactionOf(row.key))).map(row => [row.key, row]));
     const touched = new Set<string>();
+    lastStatementDay.clear();
     const decide = (key: string, body: Body) => {
       touched.add(key);
       if (putDecision(key, body)) counts.decisions++;
