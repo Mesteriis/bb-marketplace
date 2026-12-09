@@ -33,6 +33,8 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   payslips(): Promise<PayslipFigure[]>;
   /** Both sides of the transfers suggested now: no credit of an exchange deal (small slice 18). */
   transferSides?(): ReadonlySet<string>;
+  /** Small slice 16.2: both sides of every confirmed transfer — no exchange deal takes them. */
+  confirmedSides?(): ReadonlySet<string>;
 }, resolveActor: () => Actor) {
   const cash = openCash({ db: deps.db, accounts: deps.accounts, personal: deps.personal });
   const taxDeps = { db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
@@ -40,7 +42,7 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
     taxLinks: () => openTaxLinks(deps.db).all() };
   const taxes = budgetTaxes({ ...taxDeps, cashflow: deps.cashflow });
   const exchanges = openExchanges(deps.db, deps.personal);
-  const exchangeDeals = openExchangeDeals(deps.db, { personal: deps.personal, accounts: deps.accounts, transferSides: deps.transferSides,
+  const exchangeDeals = openExchangeDeals(deps.db, { personal: deps.personal, accounts: deps.accounts, transferSides: deps.transferSides, confirmedSides: deps.confirmedSides,
     journal: (actor, action, detail) => deps.db.prepare(`INSERT INTO ${personalJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
       .run(actor, new Date().toISOString(), action, JSON.stringify(detail)) });
   const budget = createBudget({ db: deps.db, store: openBudgetStore(deps.db), cash, today: deps.today, personal: deps.personal,

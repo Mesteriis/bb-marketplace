@@ -65,6 +65,11 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
   accounts: { views(): AccountView[] };
   /** Both sides of every transfer between the owner's accounts suggested now (keys «account\u0000id»). */
   transferSides?(): ReadonlySet<string>;
+  /**
+   * Both sides of every confirmed transfer (small slice 16.2): one the owner labelled «обмен» is an exchange in the sphere,
+   * but no deal takes it — not offered, not accepted, not closing an expected credit.
+   */
+  confirmedSides?(): ReadonlySet<string>;
   journal(actor: string, action: string, detail: unknown): void;
 }) {
   db.exec(exchangeDealTablesDdl);
@@ -96,7 +101,8 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
   }
   /** The credits that may close an expected one: `closingCandidates` over the transfers and salary accounts known now. */
   function candidatesFrom(rows: readonly PersonalOperation[]): CandidateOperation[] {
-    return closingCandidates(rows, { transfers: deps.transferSides?.() ?? new Set<string>(), salary: salaryAccounts() });
+    const confirmed = deps.confirmedSides?.() ?? new Set<string>();
+    return closingCandidates(rows, { transfers: new Set([...deps.transferSides?.() ?? [], ...confirmed]), salary: salaryAccounts() });
   }
   /** The last day of the account's statement rows (not brought by ZenMoney): how far the statement covers. */
   function lastStatementDay(account: string) {
@@ -263,10 +269,12 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
 
     async create(actor: Actor, input: { debits: Key[]; credits: Key[]; expected: { account: string; minor: string }[] }) {
       const facts = await read();
+      const confirmed = deps.confirmedSides?.() ?? new Set<string>();
       const known = (row: Key) => {
         const operation = facts.rows.get(keyOf(row.account, row.id));
         if (!operation) throw new ExchangeDealError("not_found", "Операция счёта владельца не найдена.");
         if (operation.sphere !== "exchange") throw new ExchangeDealError("conflict", "Сначала отметьте операции сделки как «Обмен валюты».");
+        if (confirmed.has(keyOf(row.account, row.id))) throw new ExchangeDealError("conflict", "Сторона перевода между своими счетами в сделку не берётся.");
         return operation;
       };
       const debits = input.debits.map(known);
@@ -362,8 +370,10 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
       const facts = await read();
       const from = facts.rows.get(keyOf(debit.account, debit.id));
       if (!from) throw new ExchangeDealError("not_found", "Операция счёта владельца не найдена.");
+      const confirmed = deps.confirmedSides?.() ?? new Set<string>();
       return { items: facts.labelled.filter(row => row.sphere === "exchange" && !row.minor.startsWith("-") && row.minor !== "0"
-        && row.currency !== from.currency && inWindow(from.date, row.date) && !facts.held.has(keyOf(row.account, row.id)))
+        && row.currency !== from.currency && inWindow(from.date, row.date) && !facts.held.has(keyOf(row.account, row.id))
+        && !confirmed.has(keyOf(row.account, row.id)))
         .map(row => ({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description }))
         .sort((a, b) => a.date.localeCompare(b.date) || a.account.localeCompare(b.account) || a.id.localeCompare(b.id)) };
     },

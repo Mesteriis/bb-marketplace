@@ -81,8 +81,9 @@ export const ecbRunsDdl = `
 /** The runs' journal: the last twenty kept; the latest one's coverage is where the history stands. */
 export function openEcbRuns(db: ImportDatabase) {
   const has = () => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(ecbRunsTable));
-  const all = (): EcbRun[] => has() ? db.prepare(`SELECT body FROM ${ecbRunsTable}`).all()
-    .flatMap(row => ecbRun.safeParse(JSON.parse(String(row.body))).data ?? []).sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id)) : [];
+  // Ties of the start (the same instant) go by the order of recording, the rowid — not by the random id (review of 16.2).
+  const all = (): EcbRun[] => has() ? db.prepare(`SELECT body FROM ${ecbRunsTable} ORDER BY rowid`).all()
+    .flatMap(row => ecbRun.safeParse(JSON.parse(String(row.body))).data ?? []).sort((a, b) => a.startedAt.localeCompare(b.startedAt)) : [];
   return {
     all,
     last: (): EcbRun | null => all().at(-1) ?? null,

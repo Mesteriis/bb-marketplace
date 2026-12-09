@@ -1,5 +1,6 @@
 // Transfers between the owner's accounts: suggested pairs, and the owner's confirmed or rejected decisions.
 import { AccountError } from "../../../core/accounts/model.ts";
+import { exchangeHold } from "../../../core/accounts/transfer-hold.ts";
 import { settlementLinkedKeys } from "../settlements/linked.ts";
 import { legacyStandingSql } from "../settlements/legacy.ts";
 import { operationRef, pairRef, suggestTransfers, type TransferSuggestion } from "../../../core/accounts/transfers.ts";
@@ -136,16 +137,17 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   function heldBy(): (pair: TransferSuggestion) => string | null {
     const back = returned();
     const countries = new Map(db.prepare(`SELECT id, json_extract(body, '$.country') AS country FROM ${ownerAccountsTable}`).all()
-      .map(row => [String(row.id), String(row.country)]));
+      .map(row => [String(row.id), typeof row.country === "string" && row.country ? row.country : undefined]));
     return pair => {
       if (back.has(pairRef(pair.from, pair.to))) return "Возвращена владельцем: синхронизация её не подтвердит.";
       const debit = operation.get(pair.from.account, pair.from.id);
       const credit = operation.get(pair.to.account, pair.to.id);
       if (!debit || !credit) return "Операция не найдена.";
-      // Small slice 16.1: two currencies on accounts of two countries («рубли ушли, евро пришли») — an exchange.
-      if (debit.currency !== credit.currency && countries.get(pair.from.account) !== countries.get(pair.to.account)) {
-        return "Обмен: разные валюты на счетах разных стран — решите сами.";
-      }
+      // Small slice 16.1: two currencies on accounts of two countries («рубли ушли, евро пришли») — an exchange; 16.2: or
+      // on an account that names no country.
+      const exchange = exchangeHold({ currency: String(debit.currency), country: countries.get(pair.from.account) },
+        { currency: String(credit.currency), country: countries.get(pair.to.account) });
+      if (exchange) return exchange;
       if (debit.currency === credit.currency && BigInt(String(debit.minor)) !== -BigInt(String(credit.minor))) {
         return "Суммы сторон разошлись — проверьте и решите сами.";
       }
@@ -164,15 +166,25 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
 
   return {
     suggested,
-    /** Suggested pairs with the reason the sync leaves one of one ZenMoney transfer, when the database tells it. */
-    suggestedWithReasons(): (TransferSuggestion & { held?: string })[] {
+    /**
+     * Suggested pairs with the reason the sync leaves one of one ZenMoney transfer. `exchange` — the sides «обмен» by the
+     * owner's labels (16.2, item 3): asked only when a pair the database alone does not hold is there, so a card without
+     * such a pair never counts the spheres.
+     */
+    async suggestedWithReasons(exchange?: () => Promise<(key: OperationKey) => boolean>): Promise<(TransferSuggestion & { held?: string })[]> {
       const known = new Set(proposed().map(pair => pairRef(pair.from, pair.to)));
       const held = heldBy();
-      return suggested().map(pair => {
-        const reason = known.has(pairRef(pair.from, pair.to)) ? held(pair) : null;
-        return reason ? { ...pair, held: reason } : pair;
+      const rows = suggested().map(pair => ({ pair, reason: known.has(pairRef(pair.from, pair.to)) ? held(pair) : null }));
+      const open = rows.some(row => known.has(pairRef(row.pair.from, row.pair.to)) && row.reason === null);
+      const labelled = open && exchange ? await exchange() : null;
+      return rows.map(({ pair, reason }) => {
+        const why = reason ?? (labelled && known.has(pairRef(pair.from, pair.to)) && (labelled(pair.from) || labelled(pair.to))
+          ? "Размечена как обмен — решите сами." : null);
+        return why ? { ...pair, held: why } : pair;
       });
     },
+    /** A pair of one ZenMoney transfer the sync would confirm, before the owner's labels are asked (16.2, item 5). */
+    pendingZenmoney: () => automatic().length > 0,
     decided,
     /**
      * Confirms what `automatic` names, each by the owner's own path (`decideIn`), all in one transaction: all or none
@@ -202,4 +214,15 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
       });
     },
   };
+}
+
+/**
+ * The sync's confirmation (small slices 16.1–16.2): the spheres of the operations are counted only when a pair is there to
+ * confirm — a sync without one asks nothing of «Личные финансы».
+ */
+export async function confirmByLabels(transfers: { pendingZenmoney(): boolean; confirmZenmoney(exchange: (key: OperationKey) => boolean): number },
+  exchangeSides: () => Promise<ReadonlySet<string>>): Promise<number> {
+  if (!transfers.pendingZenmoney()) return 0;
+  const exchange = await exchangeSides();
+  return transfers.confirmZenmoney(key => exchange.has(`${key.account}\u0000${key.id}`));
 }

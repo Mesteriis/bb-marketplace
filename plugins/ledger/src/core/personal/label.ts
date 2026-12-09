@@ -1,5 +1,8 @@
 // The sphere and category of one operation: a confirmed transfer, then the owner, then a rule, then a ZenMoney tag hint,
-// then the defaults.
+// then the defaults. Small slice 16.2: «обмен» outranks a confirmed transfer — both count nowhere, the exchange shows
+// apart. The owner's «обмен» outranks a transfer of any author; a rule's only one the sync confirmed in two currencies
+// (probe 1: a text rule is wider than the owner's decision, a transfer the owner confirmed stays one; review of 16.2: a
+// transfer in one currency stays one). Any other label stays below it.
 import { z } from "zod";
 import { categoryId } from "./categories.ts";
 
@@ -27,6 +30,11 @@ export function effectiveLabel(input: {
   minor: string; purpose: "personal" | "business" | "employment";
   transfer: boolean; clientPayment: boolean; salary: boolean;
   owner: OwnerLabel | null; rule: RuleLabel | null;
+  /** The confirmed transfer was confirmed or linked by the owner, not by the sync: a rule's «обмен» does not reach it. */
+  transferByOwner?: boolean;
+  /** The confirmed transfer's sides are in two currencies: only then a rule's «обмен» reaches one the sync confirmed (review
+   * of 16.2, item 1 — a rule on euro credits must not make an exchange of a transfer EUR → EUR). */
+  transferMixed?: boolean;
   /** The category a ZenMoney tag suggests; below the rules, above the defaults. */
   hint?: string | null;
   /** «Pago de impuestos» on a Spanish account: by default a tax of the autónomo, whatever account paid it. */
@@ -36,7 +44,12 @@ export function effectiveLabel(input: {
   /** An operation of an exchange deal (small slice 18): «Обмен валюты» unless the owner set its sphere. */
   exchange?: boolean;
 }): EffectiveLabel {
-  if (input.transfer) return { sphere: "transfer", category: null, reason: null, source: "transfer" };
+  if (input.transfer) {
+    const byOwner = input.owner?.sphere === "exchange";
+    const byRule = input.owner?.sphere === undefined && input.rule?.sphere === "exchange" && !input.transferByOwner && input.transferMixed === true;
+    return byOwner || byRule ? effectiveLabel({ ...input, transfer: false })
+      : { sphere: "transfer", category: null, reason: null, source: "transfer" };
+  }
   const incoming = !input.minor.startsWith("-") && input.minor !== "0";
   const fallback: { sphere: SettableSphere; category: string | null } = incoming && input.clientPayment
     ? { sphere: "business", category: "income-clients" }

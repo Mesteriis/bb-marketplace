@@ -21,6 +21,9 @@ export const personalOperation = operationKey.extend({
   expense: z.strictObject({ projectId: z.string(), expenseId: z.string() }).nullable(),
   /** The subscription this debit belongs to (part 4); null when none. */
   subscription: z.strictObject({ id: z.string(), title: z.string() }).nullable(),
+  /** A side of a confirmed transfer that is an exchange by a label (small slice 16.2): the screen offers «Обмен» and its
+   *  reset only. Absent on every other row (a transfer shown as one says so by its sphere). */
+  transferSide: z.literal(true).optional(),
 });
 export type PersonalOperation = z.output<typeof personalOperation>;
 

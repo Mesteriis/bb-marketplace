@@ -5,6 +5,7 @@ import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
 import { AccountError, type AccountInput } from "../../../core/accounts/model.ts";
 import { ReconciliationError } from "../../../core/reconciliation/payment.ts";
 import type { Actor } from "../../../core/registry/model.ts";
+import type { OperationKey } from "../../../core/reconciliation/csv.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { createAccountImport } from "./import.ts";
 import type { AccountStore } from "./store.ts";
@@ -15,6 +16,8 @@ const pageSize = 200;
 export function registerAccounts(bb: BbPluginApi, deps: {
   db: ImportDatabase; store: AccountStore; imports: ReturnType<typeof createAccountImport>;
   transfers: ReturnType<typeof openTransfers>; resolveActor: () => Actor;
+  /** Small slice 16.2: the sides «обмен» by the owner's labels, asked only for a pair the database alone does not hold. */
+  exchange?(): Promise<(key: OperationKey) => boolean>;
   /** After an import has committed: the new operations' labels and accounts follow it (small slice 12), not a read. */
   stored?(): void;
 }) {
@@ -42,7 +45,7 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       // Archived accounts (only in replaced settlement history) keep no balances.
       return { accounts, balances: balanceSummary(accounts.filter(account => !account.archived), store.balances()), problems };
     }),
-    "accounts.get": ({ id }) => run(() => {
+    "accounts.get": ({ id }) => run(async () => {
       const account = store.view(id);
       const rows = db.prepare(`SELECT account, id, date, minor, currency, description FROM ledger_bank_operations
         WHERE account=? ORDER BY date DESC, id DESC LIMIT ?`).all(id, pageSize + 1).map(row => ({
@@ -53,7 +56,7 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       return {
         account, balances: own?.accounts[0]?.rows ?? [], settlements: settlementsOf(id),
         operations: rows.slice(0, pageSize), more: rows.length > pageSize,
-        transfers: transfers.suggestedWithReasons().filter(involves(id)), decided: transfers.decided().filter(involves(id)),
+        transfers: (await transfers.suggestedWithReasons(deps.exchange)).filter(involves(id)), decided: transfers.decided().filter(involves(id)),
       };
     }),
     "accounts.create": input => run(actor => store.create(actor, input as Omit<AccountInput, "id">)),

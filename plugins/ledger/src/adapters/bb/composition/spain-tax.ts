@@ -20,11 +20,12 @@ export function openSpainTaxRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, 
   const refresher = ecbHistoryRefresher({ db: deps.db, currencies: () => historyCurrencies(deps.db), read: url => readEcbAnswer(() => fetch, { url }),
     today: deps.today, now: () => new Date(), pause: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), newId: () => crypto.randomUUID(),
     transaction: run => registryTransaction(deps.db, run) });
-  // Small slice 15: after a successful load (scheduled, by the button, at the start), the invoices marked «ждёт
-  // официального курса» take theirs — those only.
+  // Small slice 15: after a load (scheduled, by the button, at the start), the invoices marked «ждёт официального курса»
+  // take theirs — those only, each when the history covers its currency and day, whatever another currency's failure (review
+  // of small slice 15, A): a currency the load failed for is not covered further, its invoices wait.
   const load = async (trigger: "auto" | "button") => {
     const run = await refresher.run(trigger);
-    if (run && !run.error) registryTransaction(deps.db, () => fillWaitingRates(deps.db, deps.today()));
+    if (run) registryTransaction(deps.db, () => fillWaitingRates(deps.db, deps.today()));
     return run;
   };
   registerSpainTax(bb, spainTax, resolveActor, { status: () => ecbHistoryView(deps.db, historyCurrencies(deps.db), deps.today()),

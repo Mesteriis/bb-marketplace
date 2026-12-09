@@ -26,7 +26,7 @@ import { createReconciliation } from "./src/adapters/bb/reconciliation/service.t
 import { openAccountStore } from "./src/adapters/bb/accounts/store.ts";
 import { createAccountImport } from "./src/adapters/bb/accounts/import.ts";
 import { registerAccounts } from "./src/adapters/bb/accounts/rpc.ts";
-import { openTransfers } from "./src/adapters/bb/accounts/transfers.ts";
+import { confirmByLabels, openTransfers } from "./src/adapters/bb/accounts/transfers.ts";
 import { maskStoredCards } from "./src/adapters/bb/accounts/mask-migration.ts";
 import { openRadarStore } from "./src/adapters/bb/radar/store.ts";
 import { openPersonal, registerPersonalRpc } from "./src/adapters/bb/composition/personal.ts";
@@ -350,6 +350,10 @@ export default function plugin(bb: BbPluginApi) {
   const transfers = openTransfers(db, () => zenmoney.ledger.transferPairs());
   registerAccounts(owner.scoped("archive"), {
     db, store: accounts, transfers, resolveActor: requireArchive,
+    exchange: async () => {
+      const sides = await exchangeSides();
+      return key => sides.has(`${key.account}\u0000${key.id}`);
+    },
     imports: createAccountImport({ store: accounts, bank, accounting }), stored: () => { followRegistry?.(); labelNew?.(); },
   });
   let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
@@ -362,6 +366,13 @@ export default function plugin(bb: BbPluginApi) {
   // Expected exchange credits close right after new operations are stored (small slice 18), bound once the budget opens.
   let settleExchanges: (() => void) | undefined;
   labelNew = () => { personal.labelNew(); settleExchanges?.(); };
+  /**
+   * Small slices 16.1–16.2: the operations «обмен» by the owner's labels, as «Личные финансы» count them. A sync asks it
+   * after `labelNew` (the rules' labels, then the deals closed), so the confirmation sees the deals' spheres too.
+   */
+  async function exchangeSides(): Promise<ReadonlySet<string>> {
+    return new Set((await personal.all()).filter(row => row.sphere === "exchange").map(row => `${row.account}\u0000${row.id}`));
+  }
   registerPersonalRpc(owner.scoped("archive"), personal, requireArchive);
   const subscriptions = openSubscriptions(db, { personal, accounts, today: () => civilDay(new Date(), timeZone),
     waiting: () => zenmoneyHints?.waiting() ?? new Set() });
@@ -542,7 +553,9 @@ export default function plugin(bb: BbPluginApi) {
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow,
     payslips: () => payroll.payslipPayable(actor),
-    transferSides: () => new Set(transfers.suggested().flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])) },
+    transferSides: () => new Set(transfers.suggested().flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])),
+    confirmedSides: () => new Set(transfers.decided().filter(pair => pair.state === "confirmed")
+      .flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])) },
     requireArchive);
   settleExchanges = () => { budgetParts.exchangeDeals.settle(); };
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
@@ -550,8 +563,7 @@ export default function plugin(bb: BbPluginApi) {
     session: () => owner.token(), sessionAlive: token => permittedSession(token), confirmTransfers: async () => {
       // Small slice 16.1: the effective sphere of every operation, as «Личные финансы» count it (the owner's labels, the
       // rules, later the exchange deals): a side that is «обмен» keeps its pair for the owner.
-      const exchange = new Set((await personal.all()).filter(row => row.sphere === "exchange").map(row => `${row.account}\u0000${row.id}`));
-      return transfers.confirmZenmoney(key => exchange.has(`${key.account}\u0000${key.id}`));
+      return confirmByLabels(transfers, exchangeSides);
     },
   }).personal;
   const backup = backupHost(bb, db);
