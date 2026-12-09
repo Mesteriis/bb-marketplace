@@ -110,8 +110,11 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
       if (!store.find(value.projectId, value.id) && store.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
       const before = store.find(value.projectId, value.id);
       const saved = store.save(value);
-      // K3c-1, dry mode: a new expense is a create; an existing one an edit of the day it had and the day it gets.
-      noteGate(db, before ? "expense.edit" : "expense.create", `expense:${value.projectId}:${value.id}`, [before?.date, value.date]);
+      // K3c-1, dry mode: a new expense is a create; an existing one an edit of the day it had and the day it gets — when
+      // the save changes it (a repeat changes nothing).
+      if (JSON.stringify(before) !== JSON.stringify(store.find(value.projectId, value.id))) {
+        noteGate(db, before ? "expense.edit" : "expense.create", `expense:${value.projectId}:${value.id}`, [before?.date, value.date]);
+      }
       return saved;
     },
     async expense_list({ projectId, after }, context) {

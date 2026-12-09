@@ -61,9 +61,10 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
         if (error instanceof CompensationError) refuse("conflict", error.message);
         throw error;
       }
+      const was = JSON.stringify(marks.stored(key));
       marks.save(key, next);
-      // K3c-1, dry mode: a mark that would change a closed period's IRPF or IVA leaves a line «отказал бы».
-      noteGate(db, "expense.marks", `expense:${key.projectId}:${key.expenseId}`, [expenses.find(key.projectId, key.expenseId)?.date]);
+      // K3c-1, dry mode: a mark that would change a closed period's IRPF or IVA leaves a line «отказал бы» — when it changed.
+      if (JSON.stringify(marks.stored(key)) !== was) noteGate(db, "expense.marks", `expense:${key.projectId}:${key.expenseId}`, [expenses.find(key.projectId, key.expenseId)?.date]);
       return current(key);
     });
   }
@@ -153,8 +154,9 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       const before = current(key);
       if (value.id !== key.expenseId) refuse("invalid", "Идентификатор траты не меняется.");
       if (before.locked) refuse("conflict", lockedMessage);
-      // K3c-1, dry mode: the day it had and the day it gets.
-      noteGate(db, "expense.edit", `expense:${key.projectId}:${key.expenseId}`, [expenses.find(key.projectId, key.expenseId)?.date, value.date]);
+      // K3c-1, dry mode: the day it had and the day it gets — when the edit changes the expense (a repeat changes nothing).
+      const was = expenses.find(key.projectId, key.expenseId);
+      if (JSON.stringify(was) !== JSON.stringify({ ...was, ...value })) noteGate(db, "expense.edit", `expense:${key.projectId}:${key.expenseId}`, [was?.date, value.date]);
       if (value.projectId === key.projectId) {
         expenses.save(value);
       } else {

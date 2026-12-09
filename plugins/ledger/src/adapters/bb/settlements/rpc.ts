@@ -1,6 +1,7 @@
 // The owner's RPC of the invoice document and the settlements register (`invoices.*`, `settlements.*`). Reads never
 // write; every write is idempotent by the request's id and takes its preview's token.
 import { noteGate } from "../periods/dry.ts";
+import { settlementRepairsTable } from "./schema.ts";
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { advanceOf, balancesOf, invoiceRestOf, turnoverOf } from "../../../core/settlements/balance.ts";
 import { settlementSchemas } from "../../../core/settlements/contract.ts";
@@ -129,9 +130,11 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     "settlements.repair": ({ requestId, on, confirmation }) => run(() => {
       requireRepairDay(on, today());
       return registryTransaction(db, () => {
+        // K3c-1, dry mode: a correction dated in a closed period, in the correction's transaction — once: a repeat of the
+        // request returns the correction already made and writes nothing.
+        const repeat = Boolean(db.prepare(`SELECT 1 FROM ${settlementRepairsTable} WHERE id=?`).get(requestId));
         const result = applyRepair(db, { requestId, on, token: confirmation, actor: resolveActor().id, at: new Date().toISOString() });
-        // K3c-1, dry mode: a correction dated in a closed period, in the correction's transaction.
-        noteGate(db, "payment.date", `repair:${requestId}`, [on]);
+        if (!repeat) noteGate(db, "payment.date", `repair:${requestId}`, [on]);
         return result;
       });
     }),
