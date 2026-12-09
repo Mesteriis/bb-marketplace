@@ -41,11 +41,13 @@ function write(db: ImportDatabase, lines: readonly DryLine[]) {
  * The gate asked in dry mode for each day the write touches (an edit: the old day and the new one): a line for each that
  * K3c would not let through as it is. Never throws — the dry mode changes no write.
  */
-export function noteGate(db: ImportDatabase, action: GateAction, document: string, days: readonly (string | null | undefined)[]) {
+export function noteGate(db: ImportDatabase, action: GateAction, document: string, days: readonly (string | null | undefined)[],
+  /** K3c-7: what the writer knows of the write that the rule asks (a payment of an invoice in another currency outside the EU). */
+  detail: { fxIncome?: boolean } = {}) {
   try {
     const own = [...new Set(days.filter((item): item is string => typeof item === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(item)))];
     if (!own.length) return 0;
-    const sources = stateSources(db);
+    const sources = { ...stateSources(db), ...detail };
     return write(db, own.flatMap(item => {
       const verdict = periodGate(sources, item, action);
       return verdict.kind === "allow" ? [] : [line(action, document, item, verdict)];
