@@ -40,6 +40,8 @@ export type VatSale = {
   rate?: "21" | "10" | "4";
   /** Another currency: the owner's rate at the devengo day (fx income, slice 3); absent — «нужна сумма в EUR». */
   fx?: { rate: string; on: string; source: string; direction?: RateDirection };
+  /** No rate yet: what Ledger says of it — waiting for the day's official rate, or why none was put in (small slice 15). */
+  fxNote?: string;
   /** A voided sale of a filed earlier quarter: the quarter it corrects and the base declared there. */
   rectifies?: { year: number; quarter: number; declaredMinor: string };
   /** Counts in this model only: a void placed apart for 303 and 349 when only one of them was filed. */
@@ -127,7 +129,8 @@ function saleRow(sale: VatSale): VatRow {
   if (sale.currency !== "EUR") {
     // Outside the EU with the owner's rate at devengo (art. 79.Once LIVA by analogy, PBA 77): the base of box 120 in EUR. Any other case —
     // or no rate — stays as before: the sum in EUR is wanted.
-    if (!sale.fx || treatment.kind !== "non_eu") return { ...base, treatment: "foreign_currency", note: `Счёт в ${sale.currency}: нужна сумма в EUR.` };
+    if (!sale.fx || treatment.kind !== "non_eu") return { ...base, treatment: "foreign_currency",
+      note: `Счёт в ${sale.currency}: нужна сумма в EUR.${!sale.fx && sale.fxNote ? ` ${sale.fxNote}` : ""}` };
     return { ...base, treatment: "non_eu", baseMinor: saleEuro(sale.minor, sale.fx), boxes: ["120"],
       note: `No sujeta: ст. 69 LIVA. ${rateNote(sale.fx, sale.currency)}` };
   }

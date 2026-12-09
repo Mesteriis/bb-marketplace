@@ -29,6 +29,7 @@ import { writeCounted } from "../periods/counted-write.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
+import { autoRateNotes } from "./auto-rate.ts";
 import { readSaleRates, saveSaleRate } from "./sale-rates.ts";
 import { openEcbRates, openEcbRuns, readEcbAnswer } from "./ecb-rates.ts";
 import { ecbRateRequest, parseEcbCsv, proposeEcbRate } from "../../../core/spain-tax/ecb-rate.ts";
@@ -881,6 +882,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
     },
     /** The owner's rates of invoices in another currency, by invoice. */
     saleRates: () => [...readSaleRates(db)].map(([invoiceId, rate]) => ({ invoiceId, ...rate })).sort((a, b) => a.invoiceId.localeCompare(b.invoiceId)),
+    /** Small slice 15: the mark «ждёт официального курса» or why no rate was put in by itself, by invoice. */
+    autoRateNotes: () => [...autoRateNotes(db)].map(([invoiceId, note]) => ({ invoiceId, note })).sort((a, b) => a.invoiceId.localeCompare(b.invoiceId)),
     /**
      * The ECB's reference rate offered for an invoice in another currency (ECB rate slice): the quote of the operation's
      * day, or the last working day's before it. The day's quote kept already — no network; otherwise one request (the
