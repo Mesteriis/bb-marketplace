@@ -1,6 +1,7 @@
 // «IRPF» over the plugin's stores: the deductions of a year from the purchases «Налоги Испании» reads, the fixed assets,
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { noteGate, noteLine } from "../periods/dry.ts";
 import { stateSources } from "../periods/state-sources.ts";
 import { dayState } from "../../../core/periods/gate.ts";
@@ -47,6 +48,9 @@ import { filingFor, type FamilyStatus, type FamilyStatusReader, type FilingKind 
 /** The note of a year the tax target does not cover: its figures are empty, not counted (the radar reads it so). */
 export const noTargetNote = (year: number) => `Нет данных ${year} года для налоговой цели.`;
 
+/** K3c-7 review: the assets a preview reads with their write-offs taken off (never stored). */
+const releasedAssets = new AsyncLocalStorage<ReadonlySet<string>>();
+
 export class IrpfError extends Error {
   readonly code: "not_found" | "invalid" | "conflict";
 
@@ -89,8 +93,27 @@ export function createIrpf(deps: IrpfDeps) {
   /** The first day an owner's version may start without closed periods: the start of the activity, or this year. */
   const floor = () => taxRegime(db, deps.today()).startsOn ?? `${deps.today().slice(0, 4)}-01-01`;
 
-  /** The assets as reads count them: those of closed periods by their frozen decision (in memory — reads write nothing). */
-  const assetsForReading = () => freezeClosed(store.assets.all(), rules(), closed(), deps.today());
+  /** The assets as reads count them: those of closed periods by their frozen decision (in memory — reads write nothing).
+   * K3c-7 review: a preview of «Снять остатки закрытия года» reads them with those write-offs taken off. */
+  const assetsForReading = () => {
+    const off = releasedAssets.getStore();
+    const assets = store.assets.all().map(asset => {
+      if (!off?.has(asset.id)) return asset;
+      const { writeOff: _frozen, ...open } = asset;
+      return open;
+    });
+    return freezeClosed(assets, rules(), closed(), deps.today());
+  };
+  /**
+   * K3c-7 review: the write-offs of a reopened year no closing keeps any more — left by a build before K3c-7 (its reopening
+   * kept them). Never taken off by itself: the guard names them, the owner's action takes them off.
+   */
+  const leftoversOf = (year: number) => {
+    const through = closed();
+    return settingsFor(store.years.all(), year).closed ? [] : store.assets.all()
+      .filter(asset => asset.writeOff && asset.inServiceOn.startsWith(`${year}-`) && (!through || asset.inServiceOn > through))
+      .sort((a, b) => a.inServiceOn.localeCompare(b.inServiceOn) || a.title.localeCompare(b.title));
+  };
 
   /** A writer's transaction that also enters its freezes in the period journal (K3b): the same transaction, the actor, now. */
   const journalled = <T>(actor: string, run: () => T, reason: string | null = null): T => registryTransaction(db,
@@ -183,6 +206,8 @@ export function createIrpf(deps: IrpfDeps) {
 
   /** What the tax target subtracts (this year and the one before, for its carry-over) and the owner's advance rates. */
   async function targetExtras(cash: CashflowInput): Promise<Extras> {
+    // K3c-7 review: a preview with write-offs taken off counts apart and never fills the cache.
+    if (releasedAssets.getStore()) return countExtras(cash);
     if (cached && cached.version === version() && cached.today === cash.today) return cached.value;
     const value = await countExtras(cash);
     cached = { version: version(), today: cash.today, value };
@@ -249,7 +274,14 @@ export function createIrpf(deps: IrpfDeps) {
    * a filed 130 quarter keep what was fixed.
    */
   async function booksOf(today: string): Promise<BooksIrpf> {
-    const sources = readBookSources(db, store, await deps.spainTax.bookContext(), today);
+    // K3c-7 review: a preview of «Снять остатки закрытия года» reads the books' assets with those write-offs taken off too.
+    const off = releasedAssets.getStore();
+    const reading = off ? { ...store, assets: { ...store.assets, all: () => store.assets.all().map(asset => {
+      if (!off.has(asset.id)) return asset;
+      const { writeOff: _frozen, ...open } = asset;
+      return open;
+    }) } } : store;
+    const sources = readBookSources(db, reading, await deps.spainTax.bookContext(), today);
     const { lines, running } = buildBooks(sources);
     const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
     return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears, criterionNotes: criterionChangeNotes(sources),
@@ -736,26 +768,38 @@ export function createIrpf(deps: IrpfDeps) {
      * K3b, the move: a 130 filed before this version has its deduction rows but no income — fixed once, as Ledger counts the
      * income today (`migration`, said beside the target). How many were fixed.
      */
-    /**
-     * K3c-7, the move at the start: a write-off frozen although no closing keeps its day any more — a year reopened by a
-     * build before K3c-7 (or reopened and closed again there) — is taken off, as the reopening takes it off now, named in
-     * the period journal. A second start finds none. How many.
-     */
-    releaseOpenWriteOffs() {
-      const through = closed();
-      const assets = store.assets.all().filter(asset => asset.writeOff && (!through || asset.inServiceOn > through));
-      if (!assets.length) return 0;
+    /** K3c-7 review: «Снять остатки закрытия года» — what it takes off and the figures before and after (reading only). */
+    async previewReleaseLeftovers(actor: Actor, year: number) {
+      const assets = leftoversOf(year);
+      if (!assets.length) throw new IrpfError("invalid", `Остатков закрытия ${year} года нет: снимать нечего.`);
+      const read = async () => [(await this.deductions(year)).totalMinor, (await this.deductions(year + 1)).totalMinor, (await this.annual(actor, year)).expensesMinor];
+      const before = await read();
+      const after = await releasedAssets.run(new Set(assets.map(asset => asset.id)), read);
       const day = (date: string) => date.split("-").reverse().join(".");
-      const reason = `Снято при обновлении Ledger: ${assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`).join("; ")} — год открыт, `
-        + `${assets.length > 1 ? "их даты" : "его дату"} поданная 130 не держит.`;
-      return journalled("ledger", () => {
+      const names = [`Вычеты ${year} года`, `Вычеты ${year + 1} года`, `Расходы модели 100 за ${year}`];
+      const figures = names.map((name, index) => `${name}: ${euro(before[index])} → ${euro(after[index])}`);
+      return {
+        title: `Снять остатки закрытия ${year} года`,
+        assets: assets.map(asset => `«${asset.title}» от ${day(asset.inServiceOn)}: списание ${asset.writeOff!.method === "free" ? "сразу" : "по таблице"} ${euro(asset.costMinor)} — снимается`),
+        figures,
+        note: "Год переоткрыт прежней сборкой, а эти списания остались зафиксированными, хотя поданная 130 их даты не держит. После снятия они считаются по действующим правилам порога.",
+        reason: `Сняты остатки закрытия ${year} года: ${assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`).join("; ")}. ${figures[0]}.`,
+        token: sha256(JSON.stringify({ kind: "release-leftovers-v1", year, assets: assets.map(asset => asset.id), before, after })),
+      };
+    },
+    /** The owner's action: only with the preview's token; the write-offs taken off and named in the period journal. */
+    async releaseLeftovers(actor: Actor, year: number, confirmation: string) {
+      const preview = await this.previewReleaseLeftovers(actor, year);
+      if (preview.token !== confirmation) throw new IrpfError("conflict", "Предпросмотр снятия остатков устарел: посмотрите его снова.");
+      return journalled(actor.id, () => {
+        const assets = leftoversOf(year);
         for (const asset of assets) {
           const { writeOff: _frozen, ...open } = asset;
           store.assets.save(open);
         }
-        store.record("ledger", "irpf.releaseWriteOffs", { assets: assets.map(asset => asset.id), closedThrough: through });
-        return assets.length;
-      }, reason);
+        store.record(actor.id, "irpf.releaseLeftovers", { year, assets: assets.map(asset => asset.id) });
+        return { changed: assets.length > 0 };
+      }, preview.reason);
     },
     /** K3c-3: a quarter's income as the target counts it now — what a filing of 130 fixes, and a closing without filing. */
     quarterIncome(year: number, quarter: number) {

@@ -64,5 +64,9 @@ export const periodsRpcSchemas = {
   /** «Переоткрыть» a quarter closed without filing; a filed one is refused with its way out (rectificativa). */
   "periods.previewReopenQuarter": { input: quarterInput, output: z.strictObject({ text: z.string(), token: z.hash("sha256") }) },
   /** The reason is checked by the service (500 characters, said with the length), not by the wire schema. */
+  /** K3c-7 review: «Снять остатки закрытия года» — the write-offs a year reopened by a build before kept, and the figures. */
+  "periods.previewReleaseYear": { input: z.strictObject({ year: z.int().min(2000).max(2100) }), output: z.strictObject({ title: z.string(), assets: z.string().array(),
+    figures: z.string().array(), note: z.string(), token: z.hash("sha256") }) },
+  "periods.releaseYear": { input: z.strictObject({ year: z.int().min(2000).max(2100), confirmation: z.hash("sha256") }), output: z.strictObject({ changed: z.boolean() }) },
   "periods.reopenQuarter": { input: quarterInput.extend({ reason: z.string().max(10_000), confirmation: z.hash("sha256") }), output: z.strictObject({ changed: z.boolean() }) },
 } as const;

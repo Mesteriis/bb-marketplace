@@ -372,6 +372,8 @@ export default function plugin(bb: BbPluginApi) {
   const periods = createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
     quarterIncome: (year, quarter) => irpf.quarterIncome(year, quarter),
+    // K3c-7 review: the owner's «Снять остатки закрытия года» (a year reopened by a build before) — preview and action.
+    leftovers: { preview: (who, year) => irpf.previewReleaseLeftovers(who, year), release: (who, year, confirmation) => irpf.releaseLeftovers(who, year, confirmation) },
     pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved, incomeAfterFiling: year => irpf.incomeAfterFiling(year),
     // The work of a month: the time the month's calculation counts, by the calendar's own rule (K3b, the probe).
     work: () => contractWork(time.store, resolveTarget, timeZone) });
@@ -419,12 +421,6 @@ export default function plugin(bb: BbPluginApi) {
   // after the filed quarters are fixed (a second start finds nothing to add). «Периоды» waits for it; a refusal is logged
   // and said by its guard, never swallowed.
   journalMoved = filedMigration.then(() => {
-    // K3c-7: a write-off left frozen in a reopened year by a build before is taken off first, named in the journal.
-    try {
-      irpf.releaseOpenWriteOffs();
-    } catch (error) {
-      bb.log.warn(`Списания переоткрытого года не сняты при запуске: ${error instanceof Error ? error.name : "ошибка"}.`);
-    }
     try {
       registryTransaction(db, () => followJournal(db, { actor: "ledger", at: new Date().toISOString(), reason: "migration" }));
       return null;
@@ -445,12 +441,6 @@ export default function plugin(bb: BbPluginApi) {
   // K3c-3.1: a copy restored into this running profile gets the closing snapshots as the start writes them; reads wait for it.
   const fixAfterRestore = () => {
     journalMoved = journalMoved.then(async moved => {
-      // K3c-7: a copy of a build before may hold write-offs a reopened year left frozen — taken off as at the start.
-      try {
-        irpf.releaseOpenWriteOffs();
-      } catch (error) {
-        bb.log.warn(`Списания переоткрытого года не сняты после восстановления: ${error instanceof Error ? error.name : "ошибка"}.`);
-      }
       try {
         await periods.fixCloseSnapshots();
       } catch (error) {

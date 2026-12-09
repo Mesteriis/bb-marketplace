@@ -31,6 +31,11 @@ export type PeriodsDeps = {
   timeZone?: string;
   quarter(year: number, quarter: number): Promise<VatQuarterView>;
   deductions(year: number): Promise<{ rows?: DeductionsView["rows"]; afterFiling?: readonly { quarter: number; id: string; title: string; differenceMinor: string }[] }>;
+  /** K3c-7 review: «Снять остатки закрытия года» — the IRPF's preview (figures before and after) and the owner's action. */
+  leftovers?: {
+    preview(actor: Actor, year: number): Promise<{ title: string; assets: string[]; figures: string[]; note: string; token: string }>;
+    release(actor: Actor, year: number, confirmation: string): Promise<{ changed: boolean }>;
+  };
   /** K3c-3: the quarter's IRPF income as the target counts it now (what a filing of 130 fixes). */
   quarterIncome?(year: number, quarter: number): Promise<readonly IncomeRow[]>;
   annual(actor: Actor, year: number): Promise<{ notes: readonly string[] }>;
@@ -44,6 +49,17 @@ export type PeriodsDeps = {
   /** The start's move into the journal: `null` when done, otherwise why not. A read waits for it, never writes itself. */
   moved?(): Promise<string | null>;
 };
+
+/** An IRPF refusal of an action started on «Периоды» (its code and words), said as this screen's own. */
+async function asPeriods<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (error instanceof Error && (code === "invalid" || code === "conflict")) throw new PeriodsError(code, error.message);
+    throw error;
+  }
+}
 
 /** A refused action of «Периоды», said to the owner. */
 export class PeriodsError extends Error {
@@ -177,7 +193,7 @@ export function createPeriods(deps: PeriodsDeps) {
         ON b.contract_id IS NOT NULL AND b.scope='meeting' AND b.subject=r.meeting_id`).all()) work.push({ month: monthOf(Number(row.at)), contract: String(row.contract) });
     }
     const { entries, active, last, quarterCloses } = state;
-    const leftovers: { year: number; quarters: number[]; writeOffs: number }[] = [];
+    const leftovers: { year: number; quarters: number[]; writeOffs: number; names: string[] }[] = [];
     for (const [key, entry] of last) {
       if (!key.startsWith("closed_year:") || entry.action !== "reopened") continue;
       const year = Number(entry.period);
@@ -187,9 +203,14 @@ export function createPeriods(deps: PeriodsDeps) {
       const through = thresholdClosed({ archive, closedYears });
       const dayOf = (key: string) => tableExists(db, "ledger_irpf_assets") ? db.prepare("SELECT json_extract(body, '$.inServiceOn') AS day FROM ledger_irpf_assets WHERE id = ?")
         .get(key.slice("write_off:".length))?.day : undefined;
-      const writeOffs = [...active].filter(item => item.startsWith("write_off:") && last.get(item)!.period === String(year))
-        .filter(item => { const day = dayOf(item); return typeof day !== "string" || !through || day > through; }).length;
-      if (writeOffs) leftovers.push({ year, quarters: [], writeOffs });
+      const own = [...active].filter(item => item.startsWith("write_off:") && last.get(item)!.period === String(year))
+        .filter(item => { const day = dayOf(item); return typeof day !== "string" || !through || day > through; });
+      const names = own.map(item => {
+        const row = tableExists(db, "ledger_irpf_assets") ? db.prepare("SELECT json_extract(body, '$.title') AS title, json_extract(body, '$.inServiceOn') AS day FROM ledger_irpf_assets WHERE id = ?")
+          .get(item.slice("write_off:".length)) : undefined;
+        return row ? `«${String(row.title)}» от ${String(row.day).split("-").reverse().join(".")}` : item;
+      }).sort((a, b) => a.slice(a.lastIndexOf(" ") + 1).split(".").reverse().join("").localeCompare(b.slice(b.lastIndexOf(" ") + 1).split(".").reverse().join("")));
+      if (own.length) leftovers.push({ year, quarters: [], writeOffs: own.length, names });
     }
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
     return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers,
@@ -324,6 +345,15 @@ export function createPeriods(deps: PeriodsDeps) {
       });
     },
     previewReopenQuarter: reopenPreview,
+    async previewReleaseYear(actor: Actor, year: number) {
+      if (!deps.leftovers) throw new PeriodsError("invalid", "Снятие остатков закрытия года недоступно.");
+      const { title, assets, figures, note, token } = await asPeriods(() => deps.leftovers!.preview(actor, year));
+      return { title, assets, figures, note, token };
+    },
+    async releaseYear(actor: Actor, year: number, confirmation: string) {
+      if (!deps.leftovers) throw new PeriodsError("invalid", "Снятие остатков закрытия года недоступно.");
+      return asPeriods(() => deps.leftovers!.release(actor, year, confirmation));
+    },
     async reopenQuarter(actor: Actor, year: number, quarter: number, reason: string, confirmation: string) {
       const why = reason.trim();
       if (!why) throw new PeriodsError("invalid", "Укажите причину переоткрытия.");

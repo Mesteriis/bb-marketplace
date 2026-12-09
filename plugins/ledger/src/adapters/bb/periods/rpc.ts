@@ -22,6 +22,8 @@ export function registerPeriods(bb: BbPluginApi, periods: PeriodsService, resolv
     "periods.previewCloseQuarter": ({ year, quarter }) => run(() => periods.previewCloseQuarter(year, quarter)),
     "periods.closeQuarter": ({ year, quarter, confirmation }) => run(actor => periods.closeQuarter(actor, year, quarter, confirmation)),
     "periods.previewReopenQuarter": ({ year, quarter }) => run(() => periods.previewReopenQuarter(year, quarter)),
+    "periods.previewReleaseYear": ({ year }) => run(actor => periods.previewReleaseYear(actor, year)),
+    "periods.releaseYear": ({ year, confirmation }) => run(actor => periods.releaseYear(actor, year, confirmation)),
     "periods.reopenQuarter": ({ year, quarter, reason, confirmation }) => run(actor => periods.reopenQuarter(actor, year, quarter, reason, confirmation)),
   });
 }
