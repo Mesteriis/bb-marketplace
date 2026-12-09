@@ -212,12 +212,8 @@ export function registerBackupRoutes({
       const snapshot = await withKey(key => readSnapshot(snapshotId, key, signal));
       const target = await selected();
       if (!alreadyRestored(target)) {
-        try {
-          await restoreWithReceipt(target, snapshotId, snapshot);
-        } catch (error) {
-          // A parallel write from another connection may have completed this exact restore.
-          if (restoredSnapshot(target.db, targetId) !== snapshotId) throw error;
-        }
+        // A parallel restore of this exact copy is its success; any other failure is the owner's (`restoreWithReceipt`).
+        await restoreWithReceipt(target, snapshotId, snapshot);
       }
       record(`restore:${targetId}:${snapshotId}`, "Отдельная копия восстановлена", snapshotId);
       return { targetId };

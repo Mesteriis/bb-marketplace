@@ -131,13 +131,11 @@ test("K3d-R, путь владельца: восстановление с экр
   const separate = await setup(t);
   const profile = separate.bb.storage.database() as unknown as Db & ImportDatabase;
   const target = { id: "11111111-1111-4111-8111-111111111111", label: "Отдельный профиль Ledger", db: profile, occupied: false };
-  // As the route does (`backup-host/index.ts`, `backup.restore`): a failure after the receipt is taken for a parallel restore.
-  // Today the receipt is inserted at every COMMIT of the restore: its second transaction (the first labels) fails on the
-  // receipt's key and rolls back, the journal's move after it does not run, the route answers success.
-  const failure = await restoreWithReceipt(target, "snapshot-k3dr", copy).then(() => null, (error: Error) => error.message);
-  assert.equal(failure, "UNIQUE constraint failed: ledger_backup_restore_receipt.singleton");
+  // As the route does (`backup-host/index.ts`, `backup.restore`): the receipt once, the restore's own transactions all run
+  // (the journal's move is in); the start's steps are the separate profile's start.
+  await restoreWithReceipt(target, "snapshot-k3dr", copy);
   assert.deepEqual([count(profile, "ledger_tax_archive"), count(profile, "ledger_irpf_closed_years"), count(profile, "ledger_filed_periods"),
-    count(profile, "ledger_period_journal")], [6, 0, 0, 0]);
+    count(profile, "ledger_period_journal")], [6, 0, 0, 2]);
   const started = await restart(separate, t);
   // The running profile's way (K3d-R): the steps before the restore answers.
   const running = await restored(t, copy);
