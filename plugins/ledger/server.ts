@@ -553,7 +553,9 @@ export default function plugin(bb: BbPluginApi) {
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow,
     payslips: () => payroll.payslipPayable(actor),
-    transferSides: () => new Set(transfers.suggested().flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])) },
+    transferSides: () => new Set(transfers.suggested().flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])),
+    confirmedSides: () => new Set(transfers.decided().filter(pair => pair.state === "confirmed")
+      .flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])) },
     requireArchive);
   settleExchanges = () => { budgetParts.exchangeDeals.settle(); };
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
