@@ -25,6 +25,7 @@ import { invoiceFilesTable, invoiceRectificationsTable, invoicesTable, invoiceVo
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import { quantityRefusal } from "../../../core/invoices/line-quantity.ts";
+import { rateOnIssue } from "../spain-tax/auto-rate.ts";
 
 const dayText = (day: string) => day.split("-").reverse().join(".");
 /** The last day of a quarter. */
@@ -352,6 +353,9 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         postSettlements(db, now());
         // K1c: the printed invoice is made now, in the issue's transaction: if it cannot be made, nothing is issued.
         prints.ensure(manualInvoiceId(id));
+        // Small slice 15: an invoice in another currency takes the ECB's official rate by itself (from the history at
+        // hand), or is marked «ждёт официального курса» — in the issue's transaction.
+        if (issued.fields.currency !== "EUR") rateOnIssue(db, manualInvoiceId(id), ledgerDay(now()));
         return view(issued);
       });
     },
