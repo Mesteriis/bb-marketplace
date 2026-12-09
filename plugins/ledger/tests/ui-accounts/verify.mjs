@@ -212,6 +212,8 @@ test("банковские счета: список, карточка, рекв�
   await create.getByRole("combobox", { name: "Вид счёта" }).selectOption("savings");
   assert.equal(await create.getByRole("textbox", { name: "IBAN" }).count(), 0);
   await create.getByText(/^Накопительный счёт ведётся без реквизитов/u).waitFor();
+  // Review of small slice 14, item 2: the IBAN field is gone, and so is the alert about it.
+  assert.equal(await create.getByText("Неверный IBAN: контрольные разряды не сходятся.", { exact: true }).count(), 0);
   await create.getByRole("textbox", { name: "Банк", exact: true }).fill("Т-Банк копилка");
   await create.getByRole("combobox", { name: "Страна" }).selectOption("RU");
   await create.getByRole("textbox", { name: "Валюты" }).fill("RUB");
