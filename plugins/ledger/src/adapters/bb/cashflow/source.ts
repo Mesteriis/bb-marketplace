@@ -10,6 +10,7 @@ import { profile } from "../../../core/tax-planning/model.ts";
 import { periodFor } from "../../../core/tax-forecast/calendar.ts";
 import type { VatEntry } from "../../../core/tax-forecast/index.ts";
 import { spainFiledTable } from "../spain-tax/schema.ts";
+import { pendingDeclaration } from "../tax-archive/pending.ts";
 import type { ImportDatabase } from "../import.ts";
 import type { Personal } from "../personal/service.ts";
 import type { Subscriptions } from "../subscriptions/service.ts";
@@ -50,10 +51,17 @@ export function archivePayments(db: ImportDatabase): ArchivePayment[] {
   }));
 }
 
-const quarterCode = (code: unknown) => /^[1-4]T$/u.test(String(code)) ? Number(String(code)[0]) : null;
+export const quarterCode = (code: unknown) => /^[1-4]T$/u.test(String(code)) ? Number(String(code)[0]) : null;
 
 /** Declarations of the AEAT archive with their model and the quarter of their period: a filed 130 outranks the estimate. */
 export function archiveDeclarations(db: ImportDatabase): ArchiveDeclaration[] {
+  // K3d-6a: a declaration about to enter the archive, counted as filed before its transaction (`asIfFiled`) — the last one.
+  const coming = pendingDeclaration();
+  const stored = storedDeclarations(db);
+  return coming && !stored.some(row => row.id === coming.id) ? [...stored, coming] : stored;
+}
+
+function storedDeclarations(db: ImportDatabase): ArchiveDeclaration[] {
   if (!tableExists(db, "ledger_tax_archive")) return [];
   // The result the owner entered from the filed form («Налоги Испании» → результат подачи): the filed sum, apart from payments.
   const filed = tableExists(db, spainFiledTable);

@@ -39,3 +39,14 @@ test("K3d-2: IRPF и «Периоды» согласны о закрытом г�
   assert.deepEqual(await both(2025), ["2025-12-31", "closed_year", "2025-12-31"], "закрыт поданной 100");
   assert.equal(await change(2025), "2025 год закрыт: решения года (подача, удержания, ставка, Россия) не меняется. Исправить — «Открыть год заново» в «IRPF» → «Решения года».");
 });
+
+test("закрытие года не выполнено (проверка K3d-2, 3): владелец читает понятный отказ, флаг и строка года не записаны", async t => {
+  const s = await settlementStand(t, [], "2027-01-20T10:00:00Z");
+  const db = s.bb.storage.database() as unknown as ImportDatabase & { exec(sql: string): void };
+  db.exec(`CREATE TABLE IF NOT EXISTS ledger_irpf_closed_years (year INTEGER PRIMARY KEY NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), at TEXT NOT NULL) STRICT;
+    CREATE TRIGGER k3d_close_fault BEFORE INSERT ON ledger_irpf_closed_years BEGIN SELECT RAISE(ABORT, 'synthetic fault'); END`);
+  await assert.rejects(s.call("irpf.saveSettings", { ...defaultSettings(2026), closed: true }),
+    { message: "2026 год не закрыт: фиксация года и заморозка списаний не выполнены, ничего не записано. Повторите закрытие; если отказ повторится, причина записана в журнал Ledger." });
+  assert.deepEqual([(await s.call("irpf.settings", { year: 2026 })).closed ?? false, db.prepare("SELECT count(*) AS n FROM ledger_irpf_closed_years").get()!.n,
+    levelStates(stateSources(db), 2026, 4).year], [false, 0, "open"]);
+});

@@ -24,13 +24,21 @@ export const taxArchiveRpcContract = defineRpcContract({
 
 export type ResolveTaxArchiveActor = (context: ExperimentalPluginRpcHandlerContext) => Actor | null;
 
-/** Told after a record is added: a filed 130 or 100 closes its period for «IRPF». */
-export type ArchiveAdded = (record: z.output<typeof archiveRecord>, actor: Actor | null) => void;
+/** Told after a record is added, inside its transaction: a filed 130 or 100 closes its period for «IRPF»; `prepared` — what
+ * `ArchivePrepare` counted for it, written in the same transaction (K3d-6a). */
+export type ArchiveAdded = (record: z.output<typeof archiveRecord>, actor: Actor | null, prepared: unknown) => void;
+
+/**
+ * K3d-6a: counted before a record is added — what it holds that the archive's transaction writes with it. `fresh()` tells
+ * the count still stands (no write since it): the record is added right after it is asked, or counted again.
+ */
+export type ArchivePrepare = (input: z.output<typeof archiveInput>) => Promise<{ prepared: unknown; fresh(): boolean } | null>;
 
 /** Awaited after a record is added and committed: a filed quarter or year has its figures fixed. */
 export type ArchiveSettled = (record: z.output<typeof archiveRecord>, actor: Actor | null) => Promise<void>;
 
-export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveTaxArchiveActor, added?: ArchiveAdded, settled?: ArchiveSettled): void {
+export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveTaxArchiveActor, added?: ArchiveAdded, settled?: ArchiveSettled,
+  prepare?: ArchivePrepare): void {
   const storage = bb.storage.database();
   const db: ImportDatabase = {
     exec: sql => storage.exec(sql),
@@ -38,6 +46,15 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
   };
   migrateTaxArchive(db);
   const archive = createTaxArchiveStore(db);
+
+  async function refusing<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof TaxArchiveError) throw new experimental_PluginRpcRefusal({ code: error.code, message: error.message });
+      throw error;
+    }
+  }
 
   function run<T>(context: ExperimentalPluginRpcHandlerContext, handler: (actor: Actor | null) => T): T {
     try {
@@ -53,9 +70,13 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
   bb.rpc.register(taxArchiveRpcContract, {
     "taxArchive.add": async (input, context) => {
       let done: { record: z.output<typeof archiveRecord>; actor: Actor | null } | null = null;
+      // K3d-6a: what the record holds, counted before its transaction; counted again when a write came in between.
+      let counted = prepare ? await refusing(() => prepare(input)) : null;
+      for (let again = 0; counted && !counted.fresh() && again < 3; again++) counted = await refusing(() => prepare!(input));
+      if (counted && !counted.fresh()) throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Декларация не сохранена в архив: данные менялись во время её загрузки, ничего не записано. Загрузите её снова." });
       const result = run(context, actor => archive.add(actor, input, record => {
         done = { record, actor };
-        added?.(record, actor);
+        added?.(record, actor, counted?.prepared ?? null);
       }));
       const after = done as { record: z.output<typeof archiveRecord>; actor: Actor | null } | null;
       if (after && settled) await settled(after.record, after.actor);

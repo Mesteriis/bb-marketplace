@@ -165,6 +165,10 @@ test("банковские счета: список, карточка, рекв�
   await card.getByRole("button", { name: "Вернуть в предложенные" }).click();
   await card.getByRole("table", { name: "Предложенные переводы" }).waitFor();
   assert.equal(await card.getByRole("table", { name: "Решённые переводы" }).count(), 0);
+  // Review 2 of small slice 16: the message stays, the focus goes to the proposals' heading.
+  await card.getByText("Перевод возвращён в предложенные: синхронизация его не подтвердит, решите сами.", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Переводы между своими счетами");
+  assert.equal(await card.getByText("Перевод подтверждён.", { exact: true }).count(), 0);
   await shoot("transfer-returned", ".ledger-accounts");
   await card.getByRole("button", { name: "Подтвердить" }).click();
   await card.getByRole("table", { name: "Предложенные переводы" }).waitFor({ state: "detached" });

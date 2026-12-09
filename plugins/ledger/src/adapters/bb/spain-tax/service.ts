@@ -24,6 +24,8 @@ import { irpfOutsideVatReason } from "../../../core/irpf/scope.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import { journalWrite } from "../periods/journal.ts";
+import { pendingDocument } from "../tax-archive/pending.ts";
+import { writeCounted } from "../periods/counted-write.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { readInvoiceCatalog } from "../invoices/catalog.ts";
 import { saleRate, type SaleRate } from "../../../core/spain-tax/sale-rate.ts";
@@ -266,9 +268,46 @@ export function createSpainTax(deps: SpainTaxDeps) {
   const filedPeriods = openFiledPeriods(db);
   /** The day the archive document of a declaration carries; `null` — none known. */
   function documentDay(declarationId: string): string | null {
-    const row = db.prepare(`SELECT json_extract(doc.body, '$.issuedOn') AS day FROM ledger_tax_archive d
+    // K3d-6a: a declaration counted before its transaction — its document is in the archive already.
+    const coming = pendingDocument(declarationId);
+    const row = coming ? db.prepare("SELECT json_extract(body, '$.issuedOn') AS day FROM ledger_tax_archive WHERE id=?").get(coming)
+      : db.prepare(`SELECT json_extract(doc.body, '$.issuedOn') AS day FROM ledger_tax_archive d
       JOIN ledger_tax_archive doc ON doc.id = json_extract(d.body, '$.documentId') WHERE d.id=?`).get(declarationId);
     return typeof row?.day === "string" ? row.day : null;
+  }
+  const waitingDeclarations = () => archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
+    .sort((a, b) => a.year - b.year || a.quarter! - b.quarter!);
+  type ProvisionalList = { period: { model: Model; year: number; quarter: number }; record: Omit<Parameters<typeof filedPeriods.add>[0], "value">;
+    value: unknown; documents: number; declarationId: string };
+  /**
+   * A declaration of 303 or 349 in the AEAT archive whose filing is not recorded (review 4 of the K1 audit): the quarter's
+   * documents at this moment are its provisional list, the archive document's day its day (reading only; `only` — one
+   * declaration).
+   */
+  async function prepareProvisional(only: string): Promise<ProvisionalList[]> {
+    const lists: ProvisionalList[] = [];
+    for (const row of waitingDeclarations().filter(item => item.id === only)) {
+      const period = { model: row.model as Model, year: row.year, quarter: row.quarter! };
+      const ctx = await current();
+      if (ctx.filings.some(filing => samePeriod(filing, period))) continue;
+      const day = documentDay(row.id);
+      const end = lastDay(`${period.year}-${String(period.quarter * 3).padStart(2, "0")}`);
+      const documents = candidates(ctx, period.model, period.year, period.quarter).map(document => document.key).sort();
+      const record = { ...period, at: new Date().toISOString(), reason: "declaration" as const,
+        filedOn: day !== null && day > end ? day : null, documents, provisional: true as const };
+      const extra: Filing = { ...period, documents: new Set(documents), record: { ...record, value: null }, derived: false, provisional: true, view: null as never };
+      const view = liveQuarterFrom(context(await input_(), [extra]), period.year, period.quarter);
+      lists.push({ period, record, value: period.model === "303" ? view : view.form349, documents: documents.length, declarationId: row.id });
+    }
+    return lists;
+  }
+  /** Writes prepared lists, once each; inside the caller's transaction. How many were written. */
+  function commitProvisional(lists: readonly ProvisionalList[], reason: "migration" | null = null) {
+    return journalWrite(db, { actor: "ledger", at: new Date().toISOString(), reason }, () => lists.filter(list => {
+      if (!filedPeriods.add({ ...list.record, value: list.value } as Parameters<typeof filedPeriods.add>[0])) return false;
+      store.record("ledger", "provisionalFiling", { ...list.period, filedOn: list.record.filedOn, documents: list.documents, declarationId: list.declarationId });
+      return true;
+    }).length);
   }
   /** The documents a filing of the quarter holds, by the day on the form; refused when it is recorded or not possible. */
   /** Every document a quarter's filing of the model can hold, as Ledger places it in `ctx`, by its own day. */
@@ -776,28 +815,18 @@ export function createSpainTax(deps: SpainTaxDeps) {
      */
     /** `migration` — at the start: the lists enter the period journal as the move (K3b). */
     async provisionalFilings(reason: "migration" | null = null) {
-      const waiting = archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
-        .sort((a, b) => a.year - b.year || a.quarter! - b.quarter!);
+      // One quarter at a time, each counted after the lists before it are written (as since review 4 of the K1 audit).
       let written = 0;
-      for (const row of waiting) {
-        const period = { model: row.model as Model, year: row.year, quarter: row.quarter! };
-        const ctx = await current();
-        if (ctx.filings.some(filing => samePeriod(filing, period))) continue;
-        const day = documentDay(row.id);
-        const end = lastDay(`${period.year}-${String(period.quarter * 3).padStart(2, "0")}`);
-        const documents = candidates(ctx, period.model, period.year, period.quarter).map(document => document.key).sort();
-        const record = { ...period, at: new Date().toISOString(), reason: "declaration" as const, value: null,
-          filedOn: day !== null && day > end ? day : null, documents, provisional: true as const };
-        const extra: Filing = { ...period, documents: new Set(documents), record, derived: false, provisional: true, view: null as never };
-        const view = liveQuarterFrom(context(await input_(), [extra]), period.year, period.quarter);
-        journalled("ledger", () => {
-          if (!filedPeriods.add({ ...record, value: period.model === "303" ? view : view.form349 })) return;
-          store.record("ledger", "provisionalFiling", { ...period, filedOn: record.filedOn, documents: documents.length, declarationId: row.id });
-          written++;
-        }, reason);
+      for (const id of waitingDeclarations().map(row => row.id)) {
+        // K3d-6a: written only while the data counted stands.
+        written += await writeCounted(db, () => prepareProvisional(id), lists => commitProvisional(lists, reason));
       }
       return written;
     },
+    /** K3d-6a: the provisional list a declaration of 303/349 about to enter the archive holds (reading only). */
+    prepareProvisional,
+    /** K3d-6a: writes the prepared lists inside the caller's transaction (the archive's), in the period journal by «ledger». */
+    commitProvisional,
     /** Suppliers the invoice does not decide: debits without a Ledger expense, expenses of unknown regime. */
     async suppliers(year: number): Promise<SupplierView[]> {
       const ctx = await current();

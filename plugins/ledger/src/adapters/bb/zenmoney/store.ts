@@ -109,10 +109,25 @@ export function openZenmoneyStore(db: ImportDatabase) {
         .run(actor, at, action, JSON.stringify(detail));
     },
     /** The transfers the sync of `lastSyncAt` confirmed, or its failure: its journal entry has that very time (small slice 16). */
+    /**
+     * The sync's failure to confirm its transfers: one entry while the same failure repeats sync after sync (`repeats`,
+     * `lastAt` — the last sync's time); another reason, or a sync between them that did not fail so, starts a new one.
+     */
+    recordTransfersFailure(actor: string, failed: string, at: string, previous: string | null) {
+      const last = db.prepare(`SELECT sequence, at, detail FROM ${zmJournalTable} WHERE action='confirmTransfers' ORDER BY sequence DESC LIMIT 1`).get();
+      const detail = last ? JSON.parse(String(last.detail)) as { failed?: string; repeats?: number; lastAt?: string } : null;
+      if (last && detail?.failed === failed && previous !== null && (detail.lastAt ?? String(last.at)) === previous) {
+        db.prepare(`UPDATE ${zmJournalTable} SET detail=? WHERE sequence=?`)
+          .run(JSON.stringify({ ...detail, repeats: (detail.repeats ?? 1) + 1, lastAt: at }), last.sequence as number);
+        return;
+      }
+      db.prepare(`INSERT INTO ${zmJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
+        .run(actor, at, "confirmTransfers", JSON.stringify({ count: 0, failed, repeats: 1, lastAt: at }));
+    },
     confirmedAt(at: string | null): { count: number; failed: string | null } {
       if (at === null) return { count: 0, failed: null };
       const row = db.prepare(`SELECT json_extract(detail, '$.count') AS count, json_extract(detail, '$.failed') AS failed FROM ${zmJournalTable}
-        WHERE action='confirmTransfers' AND at=? ORDER BY sequence DESC LIMIT 1`).get(at);
+        WHERE action='confirmTransfers' AND (at=? OR json_extract(detail, '$.lastAt')=?) ORDER BY sequence DESC LIMIT 1`).get(at, at);
       return { count: typeof row?.count === "number" ? row.count : 0, failed: typeof row?.failed === "string" ? row.failed : null };
     },
   };
