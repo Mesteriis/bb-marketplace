@@ -47,7 +47,9 @@ test("K3a: год 2025 закрыт моделью 100 — год, кварта�
   assert.deepEqual(view.years.map(row => [row.year, row.state]), [[2026, "open"], [2025, "closed_year"]]);
   const y2025 = view.years[1];
   assert.ok(y2025.quarters.every(q => q.state === "closed_year" && q.months.every(m => m.state === "closed_year")));
-  assert.deepEqual(y2025.frozen.map(f => f.label), ["Год закрыт: модель 100 в архиве AEAT", "Модель 100 в архиве AEAT"]);
+  // K3 tails: the threshold's versions closed through the year's end (F11), said among its freezes.
+  assert.deepEqual(y2025.frozen.map(f => f.label), ["Год закрыт: модель 100 в архиве AEAT", "Модель 100 в архиве AEAT",
+    "Правила порога escaso valor: даты по 31.12.2025 закрыты — новая версия начинается позже"]);
   assert.deepEqual(y2025.changed, [{ kind: "rule", text: "По действующему правилу было бы 1 000,00 €.", document: null }]);
   assert.deepEqual(view.years[0].quarters[2].changed.map(c => c.document), ["purchase:a"]);
   assert.deepEqual(view.years[0].quarters[3].months[1].changed.map(c => c.document), ["sale:x"]);

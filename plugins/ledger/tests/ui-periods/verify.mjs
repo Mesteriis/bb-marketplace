@@ -71,6 +71,11 @@ try {
   await first.getByText(`Модель 303: подача записана · 15.04.${year}`, { exact: true }).waitFor();
   const months = yearBlock.getByRole("list", { name: `Месяцы: I квартал ${year}` });
   assert.equal(await months.getByText("Подан", { exact: true }).count(), 3);
+  // K3 tails (K3a review, finding 5): a month of a filed quarter says why it is filed; a pending document stands under its month.
+  assert.equal(await months.getByText("Своих заморозок нет: подан вместе с кварталом", { exact: true }).count(), 3);
+  const january = yearBlock.getByRole("region", { name: `Изменено после заморозки: январь ${year}` });
+  await january.getByRole("heading", { name: `январь ${year}: изменено после заморозки` }).waitFor();
+  assert.equal(await january.getByRole("listitem").first().textContent().then(text => text.startsWith(`Не проведено в книгах: 05.01.${year} · Счёт DEAL/${year}/1 · Синтетический клиент · 1 210,00 €`)), true);
   // The second, 130 in the archive: a purchase after it — a change with the way to «IRPF».
   await yearBlock.locator("summary", { hasText: new RegExp(`^II квартал ${year} · Подан · изменено после заморозки: \\d+$`, "u") }).click();
   const changes = yearBlock.getByRole("list", { name: `Изменено после заморозки: II квартал ${year}` });

@@ -20,7 +20,9 @@ test("K3a: 303 IV 2026 записана владельцем без деклар
   const view = await stand.call("periods.view");
   const q4 = view.years.find((row: any) => row.year === 2026).quarters.find((row: any) => row.quarter === 4);
   assert.deepEqual([q4.state, q4.months.map((row: any) => row.state), q4.frozen], ["filed", ["filed", "filed", "filed"],
-    [{ kind: "filing", label: "Модель 303: подача записана", on: "2027-01-20" }]]);
+    [{ kind: "filing", label: "Модель 303: подача записана", on: "2027-01-20" },
+      // K3 tails: the quarter's issued invoice (F3).
+      { kind: "invoices", label: "Счета выставлены: 1 — номер, строки и стороны не правятся; исправление — новым документом", on: "2026-12-05" }]]);
   assert.deepEqual(await stand.call("periods.check"), { ok: false, findings: [{ period: "IV квартал 2026",
     text: "Подача 303 за IV квартал 2026 записана, а декларации в архиве AEAT нет: дата закрытия (выпуск исправлений, правила) её не видит." }] });
 });

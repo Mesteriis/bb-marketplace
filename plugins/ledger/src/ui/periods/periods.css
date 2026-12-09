@@ -10,3 +10,5 @@
 .ledger-periods-dialog-body { display: grid; gap: var(--ledger-gap, 12px); min-inline-size: 0; max-block-size: min(60dvh, calc(100dvh - 200px));
   overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
 .ledger-periods-dialog-body:focus-visible { outline: 2px solid var(--ledger-focus, Highlight); outline-offset: 2px; }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-month { display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; }
+:where(.ledger-shell, .ledger-theme) .ledger-periods-month h3 { margin: 0; font-size: var(--ledger-text, 13px); font-weight: 600; }

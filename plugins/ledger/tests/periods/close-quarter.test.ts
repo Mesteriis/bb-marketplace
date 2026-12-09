@@ -41,8 +41,11 @@ test("«Закрыть квартал без подачи»: preview — что 
   await assert.rejects(stand.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: "0".repeat(64) }), { code: "conflict" });
   assert.deepEqual(await stand.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: preview.token }), { changed: true });
   const q4 = quarterOf(await stand.call("periods.view"), 2026, 4);
-  assert.deepEqual([q4.state, q4.frozen.at(-1), q4.months.map((row: any) => [row.month, row.state])], ["closed",
-    { kind: "quarter_close", label: "Квартал закрыт без подачи", on: "2026-12-05" }, [["2026-10", "closed"], ["2026-11", "closed"], ["2026-12", "closed"]]]);
+  // K3 tails: the quarter's issued invoice (F3) is told after the close, among the freezes of documents.
+  assert.deepEqual([q4.state, q4.frozen, q4.months.map((row: any) => [row.month, row.state])], ["closed",
+    [{ kind: "quarter_close", label: "Квартал закрыт без подачи", on: "2026-12-05" },
+      { kind: "invoices", label: "Счета выставлены: 1 — номер, строки и стороны не правятся; исправление — новым документом", on: "2026-12-05" }],
+    [["2026-10", "closed"], ["2026-11", "closed"], ["2026-12", "closed"]]]);
   assert.deepEqual(q4.journal.map((row: any) => [row.action, row.label, row.reason, row.actor, row.at]),
     [["closed", "Квартал закрыт без подачи", null, "ledger-owner", "2026-12-05T10:00:00.000Z"]]);
   const entry = journal(stand).at(-1);

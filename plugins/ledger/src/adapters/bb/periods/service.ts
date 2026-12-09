@@ -2,7 +2,8 @@
 // §1): the month's calculation closed (F1), the filed 130/303/349 and their rectificativas (F6–F8), the AEAT archive (F10),
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
-import { periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
+import { pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
+import { documentFreezes, documentYears } from "./documents.ts";
 import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { createHash } from "node:crypto";
@@ -113,11 +114,14 @@ export function createPeriods(deps: PeriodsDeps) {
       }
     }
     // Each document told apart by the rule of the closing dialog (day · document · counterparty · sum), in the order of the days.
-    for (const row of [...await deps.pendingDocuments()].sort((a, b) => a.on.localeCompare(b.on))) {
+    // In the period of its placement (K3a review, finding 4): its month when its day is in that quarter, else the quarter's level.
+    const pending = [...await deps.pendingDocuments()].sort((a, b) => a.on.localeCompare(b.on));
+    for (const row of pending) {
+      const month = pendingMonth(row);
+      const span = month ? [month] : [1, 2, 3].map(index => `${row.period.year}-${String(row.period.quarter * 3 - 3 + index).padStart(2, "0")}`);
       if (!closedYears.some(item => item.year === row.period.year) && !filed.some(item => item.model !== "349" && item.year === row.period.year && item.quarter === row.period.quarter)
-        && !months.some(item => item.month === row.on.slice(0, 7))) continue;
-      changed.push({ kind: "books_pending", year: row.period.year, quarter: row.period.quarter, month: row.on.slice(0, 7), document: row.document,
-        text: pendingText(row) });
+        && !months.some(item => span.includes(item.month))) continue;
+      changed.push({ kind: "books_pending", year: row.period.year, quarter: row.period.quarter, month, document: row.document, text: pendingText(row) });
     }
     // K3b: the work of each month, the quarters closed without filing, the journal by period, a reopened year's leftovers.
     // The work of a month (consequence A): the work time the month's calculation of the contract counts — imported Jira
@@ -153,7 +157,9 @@ export function createPeriods(deps: PeriodsDeps) {
       if (quarters.length || writeOffs) leftovers.push({ year, quarters, writeOffs });
     }
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
-    return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers };
+    return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers,
+      // K3 tails: the freezes of documents and dates; the years with documents start the ribbon too.
+      documents: documentFreezes(db), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
   }
 
   /** «договор «DEAL-1» (Клиент)» as the registry names it; an id the registry does not hold stays as it is. */
