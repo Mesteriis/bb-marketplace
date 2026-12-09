@@ -52,14 +52,17 @@ function vatChanges(live: VatQuarterView, fixed: VatQuarterView, at: string): { 
 }
 
 /** «Изменено после закрытия» of a quarter: one line per row both ways, then the income's difference. */
-export function afterClose(year: number, quarter: number, fixed: CloseComposition & { at: string }, live: CloseComposition) {
+export function afterClose(year: number, quarter: number, fixed: CloseComposition & { at: string }, live: CloseComposition,
+  /** K3c-3.1: the parts a filing replaced since — compared with the filing («После подачи»), not with the closing. */
+  replaced: { vat: boolean; irpf: boolean } = { vat: false, irpf: false }) {
   const head = `После закрытия ${romanQuarter[quarter - 1]} квартала ${year}`;
-  const { of303, of349 } = vatChanges(live.vat, fixed.vat, fixed.at);
-  const income = sum(live.income.map(row => BigInt(row.minor))) - sum(fixed.income.map(row => BigInt(row.minor)));
+  const { of303, of349 } = replaced.vat ? { of303: [], of349: [] } : vatChanges(live.vat, fixed.vat, fixed.at);
+  const income = replaced.irpf ? 0n : sum(live.income.map(row => BigInt(row.minor))) - sum(fixed.income.map(row => BigInt(row.minor)));
   return [
     ...of303.map(row => ({ document: `${row.kind}:${row.id}`, text: `${head} — 303: ${row.title} — база ${euro(row.baseMinor)}, IVA ${euro(row.vatMinor)}` })),
     ...of349.map(row => ({ document: `${row.kind}:${row.id}`, text: `${head} — 349: ${row.title} — база ${euro(row.baseMinor)}` })),
-    ...deductionChanges(live.deductions, fixed.deductions, quarter).map(row => ({ document: row.id, text: `${head} — IRPF: ${row.title} — ${euro(row.differenceMinor)}` })),
+    ...(replaced.irpf ? [] : deductionChanges(live.deductions, fixed.deductions, quarter))
+      .map(row => ({ document: row.id, text: `${head} — IRPF: ${row.title} — ${euro(row.differenceMinor)}` })),
     ...income !== 0n ? [{ document: null, text: `${head}: доход ${signed(income)}` }] : [],
   ];
 }

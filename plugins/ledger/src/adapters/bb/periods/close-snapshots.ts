@@ -65,9 +65,17 @@ export function openCloseSnapshots(db: ImportDatabase) {
   };
 }
 
+/** The parts of a closing a filing replaces (K3c-3.1): 303 or 349 — its IVA part, 130 — its IRPF part (deductions and income). */
+export function filedParts(db: ImportDatabase, year: number, quarter: number) {
+  const filed = openFiledPeriods(db);
+  return { vat: Boolean(filed.get("303", year, quarter) || filed.get("349", year, quarter)), irpf: Boolean(filed.get("130", year, quarter)) };
+}
+const partLabels = { vat: "Квартал закрыт без подачи: часть IVA (303, 349) заменена подачей", irpf: "Квартал закрыт без подачи: часть IRPF (130) заменена подачей" };
+
 /**
- * A quarter closed without filing and filed since (303 or 130, a provisional list too — what refuses its closing): the
- * close is superseded by the filing, with what changed between them (`null` — nothing). Entries for the caller's journal.
+ * A quarter closed without filing and filed since: each filed part of its snapshot is superseded by the filing — `close:Y:Q:vat`
+ * by 303 or 349, `close:Y:Q:irpf` by 130 — with what changed between them (`null` — nothing, or nothing to compare); the part
+ * not filed keeps being compared with the snapshot. Both filed — the close itself is superseded. Entries for the caller's journal.
  */
 export function closesToSupersede(db: ImportDatabase, journal: readonly JournalEntry[], active: ReadonlySet<string>, last: ReadonlyMap<string, JournalEntry>,
   context: { actor: string; at: string; newId(): string }): JournalEntry[] {
@@ -78,16 +86,26 @@ export function closesToSupersede(db: ImportDatabase, journal: readonly JournalE
     const own = /^close:(\d{4}):([1-4])$/u.exec(key);
     if (!own) continue;
     const [year, quarter] = [Number(own[1]), Number(own[2])];
-    const [vat, irpf] = [filed.get("303", year, quarter), filed.get("130", year, quarter)];
-    if (!vat && !irpf) continue;
+    const parts = filedParts(db, year, quarter);
+    if (!parts.vat && !parts.irpf) continue;
     const was = last.get(key)!;
+    // The parts already superseded since this closing.
+    let since = 0;
+    journal.forEach((entry, index) => { if (entry.key === key && entry.action === "closed") since = index; });
+    const done = (part: "vat" | "irpf") => journal.slice(since).some(entry => entry.key === `${key}:${part}`);
     const snapshot = snapshots.current(journal, key);
-    const reason = snapshot ? supersedeReason(snapshot, {
-      ...vat ? { vat: vat.value as VatQuarterView } : {},
-      ...irpf ? { deductions: irpf.value as CloseComposition["deductions"], ...irpf.income ? { income: irpf.income } : {} } : {},
-    }, quarter) : null;
-    result.push({ id: context.newId(), key, level: was.level, period: was.period, action: "superseded", actor: context.actor, at: context.at, reason,
-      ref: was.ref, label: was.label });
+    const [vat, irpf] = [filed.get("303", year, quarter), filed.get("130", year, quarter)];
+    const reasons = {
+      vat: snapshot && vat ? supersedeReason(snapshot, { vat: vat.value as VatQuarterView }, quarter) : null,
+      irpf: snapshot && irpf ? supersedeReason(snapshot, { deductions: irpf.value as CloseComposition["deductions"], ...irpf.income ? { income: irpf.income } : {} }, quarter) : null,
+    };
+    for (const part of ["vat", "irpf"] as const) {
+      if (!parts[part] || done(part)) continue;
+      result.push({ id: context.newId(), key: `${key}:${part}`, level: was.level, period: was.period, action: "superseded", actor: context.actor, at: context.at,
+        reason: reasons[part], ref: was.ref, label: partLabels[part] });
+    }
+    if (parts.vat && parts.irpf) result.push({ id: context.newId(), key, level: was.level, period: was.period, action: "superseded", actor: context.actor,
+      at: context.at, reason: null, ref: was.ref, label: was.label });
   }
   return result;
 }
