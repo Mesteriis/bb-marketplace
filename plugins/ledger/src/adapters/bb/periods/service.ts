@@ -23,7 +23,7 @@ import { filings } from "../spain-tax/placed-sales.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { DeductionsView } from "../../../core/irpf/contract.ts";
 import { afterClose, compositionText, migrationText, type CloseComposition, type IncomeRow } from "../../../core/periods/close-snapshot.ts";
-import { closeSnapshotsTable, filedParts, openCloseSnapshots } from "./close-snapshots.ts";
+import { closeSnapshotsTable, closesInForce, filedParts, openCloseSnapshots } from "./close-snapshots.ts";
 
 export type PeriodsDeps = {
   db: ImportDatabase; today(): string; actor: Actor;
@@ -133,7 +133,10 @@ export function createPeriods(deps: PeriodsDeps) {
     }
     // K3c-3: a quarter closed without filing — its composition now against its snapshot, both ways; a snapshot fixed at the
     // update said with its day.
-    for (const close of activeCloses()) {
+    // K3c-7: every closing in force (not reopened), superseded whole or not — its parts not filed are still compared.
+    const journalNow = openPeriodJournal(db).all();
+    const snapshots = openCloseSnapshots(db);
+    for (const close of closesInForce(journalNow).map(row => ({ ...row, snapshot: snapshots.current(journalNow, row.key) }))) {
       if (!close.snapshot || closedYears.some(row => row.year === close.year)) continue;
       for (const line of afterClose(close.year, close.quarter, close.snapshot, await composition(close.year, close.quarter), filedParts(db, close.year, close.quarter))) {
         changed.push({ kind: "after_close", year: close.year, quarter: close.quarter, month: null, ...line });

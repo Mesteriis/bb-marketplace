@@ -44,7 +44,7 @@ test("п. 1: закрыт → подана 303 — часть IVA заменен
   await recordFiling(s.call, "303", 2026, 3, "2026-10-05");
   await buy(s, "late", "2026-09-10");
   assert.deepEqual(await afterClose(s), ["После закрытия III квартала 2026 — IRPF: Synthtools SL — 200,00 €"]);
-  assert.deepEqual(journal(s), [["close:2026:3", "closed", null], ["close:2026:3:vat", "superseded", null]]);
+  assert.deepEqual(journal(s), [["close:2026:3", "closed", null], ["close:2026:3:303", "superseded", null]]);
 });
 
 test("п. 1: закрыт → 130 в архиве — часть IRPF заменена, поздняя покупка видна по 303", async t => {
@@ -52,7 +52,7 @@ test("п. 1: закрыт → 130 в архиве — часть IRPF замен
   await archive130(s);
   await buy(s, "late", "2026-09-10");
   assert.deepEqual(await afterClose(s), ["После закрытия III квартала 2026 — 303: Synthtools SL — база 200,00 €, IVA 42,00 €"]);
-  assert.deepEqual(journal(s), [["close:2026:3", "closed", null], ["close:2026:3:irpf", "superseded", null]]);
+  assert.deepEqual(journal(s), [["close:2026:3", "closed", null], ["close:2026:3:130", "superseded", null]]);
 });
 
 test("п. 1: поданы обе — снимок закрытия заменён целиком: строк нет, закрытие снято", async t => {
@@ -61,7 +61,7 @@ test("п. 1: поданы обе — снимок закрытия заменё�
   await archive130(s);
   await buy(s, "late", "2026-09-10");
   assert.deepEqual(await afterClose(s), []);
-  assert.deepEqual(journal(s), [["close:2026:3", "closed", null], ["close:2026:3:vat", "superseded", null], ["close:2026:3:irpf", "superseded", null],
+  assert.deepEqual(journal(s), [["close:2026:3", "closed", null], ["close:2026:3:303", "superseded", null], ["close:2026:3:130", "superseded", null],
     ["close:2026:3", "superseded", null]]);
 });
 
