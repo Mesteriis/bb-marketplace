@@ -554,7 +554,7 @@ it("повтор создания использует тот же ключ че
   const create = vi
     .fn()
     .mockRejectedValueOnce(Error("потерян ответ"))
-    .mockResolvedValueOnce(undefined);
+    .mockResolvedValueOnce({status:"created"});
   render(
     <CalendarPage
       calendars={[c]}
@@ -643,7 +643,7 @@ it("после неопределённого создания блокируе�
   const create = vi
     .fn()
     .mockRejectedValueOnce(Error("потерян ответ"))
-    .mockResolvedValueOnce(undefined);
+    .mockResolvedValueOnce({status:"created"});
   render(
     <CalendarPage
       calendars={[c]}
@@ -722,8 +722,8 @@ it("синхронно отклоняет двойное сохранение", 
   let done!: () => void;
   const create = vi.fn(
     () =>
-      new Promise<void>((resolve) => {
-        done = resolve;
+      new Promise<{status:"created"}>((resolve) => {
+        done = () => resolve({status:"created"});
       }),
   );
   render(

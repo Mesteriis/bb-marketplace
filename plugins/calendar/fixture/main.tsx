@@ -24,6 +24,12 @@ const event = {
   accountId: "example",
   calendarId: "work",
   id: "1",
+  recurringEventId: 'series',
+  originalStart: '2026-12-09T10:00:00',
+  version: 'occurrence-v1',
+  canEditEvent: true,
+  canAddGuests: true,
+  canRemoveGuests: true,
   title: "Планирование проекта",
   start: "2026-12-09T10:00:00",
   end: "2026-12-09T11:00:00",
@@ -47,7 +53,8 @@ createRoot(document.getElementById("root")!).render(
       onSkip={() => {}}
       onLinkCalendars={() => {}}
       onMeetingCalendar={() => {}}
-      onCreate={async () => {}}
+      onCreate={async (_calendar,draft) => draft.attendees?.some(a=>a.email === 'bad') ? ({status:'rejected',reason:'invalid'}) : ({ status: "created" })}
+      onGetSeries={async () => { await new Promise(resolve=>setTimeout(resolve,2000)); return {...event,id:'series',recurringEventId:undefined,originalStart:undefined,version:'series-v1'}; }}
       onUpdate={async () => {}}
       onDelete={async () => {}}
       onLink={() => {}}

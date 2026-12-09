@@ -37,6 +37,7 @@ export type EventDraft = Omit<CalendarEvent, "provider" | "id" | "version" | "ac
   idempotencyKey?: string;
   mutation?: { scope: "occurrence" | "series"; originalStart?: string; sendUpdates: "all" | "externalOnly" | "none" };
 };
+export type CalendarCreateOutcome = { status: "created"; event: CalendarEvent } | { status: "rejected"; reason: "invalid" | "forbidden" } | { status: "uncertain" };
 export type CalendarProvider = {
   readonly kind: ProviderKind;
   listCalendars(): Promise<CalendarRef[]>;
@@ -44,6 +45,7 @@ export type CalendarProvider = {
   getEvent?(calendar: CalendarRef, eventId: string, signal?: AbortSignal): Promise<CalendarEvent | null>;
   getSeries?(calendar: CalendarRef, event: CalendarEvent): Promise<CalendarEvent>;
   createEvent(calendar: CalendarRef, draft: EventDraft): Promise<CalendarEvent>;
+  createEventOutcome?(calendar: CalendarRef, draft: EventDraft): Promise<CalendarCreateOutcome>;
   updateEvent(calendar: CalendarRef, event: CalendarEvent, changes: Partial<EventDraft>): Promise<CalendarEvent>;
   deleteEvent(calendar: CalendarRef, event: CalendarEvent, mutation?: EventDraft["mutation"]): Promise<void>;
   findMeetingEvent?(calendar: CalendarRef, meetingId: string, signal?: AbortSignal): Promise<CalendarEvent | null>;

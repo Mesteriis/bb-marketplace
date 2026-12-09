@@ -128,3 +128,24 @@ it("сервер не доверяет поддельному праву уда�
     expect(request.mock.calls.every(([, init]) => !init || init.method !== "PATCH")).toBe(true);
   } finally { vi.unstubAllGlobals(); db.close(); }
 });
+
+it("передаёт подтверждённый Google 400 как типизированный отказ через обычный RPC", async () => {
+  let handlers: Record<string, (input: unknown, ctx: unknown) => any> = {};
+  const callRpc = vi.fn(async (args: { method: string }) => args.method === "plugin_access_info" ? { grants: [{ right: "google.calendar", accountId: "acct" }] } : { accessToken: "synthetic", expiresAt: "2099-01-01T00:00:00Z", scope: "https://www.googleapis.com/auth/calendar" });
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes("calendarList")) return new Response(JSON.stringify({ items: [{ id: "cal", summary: "Calendar", accessRole: "writer" }] }));
+    return new Response(null, { status: init?.method === "POST" ? 400 : 404 });
+  });
+  vi.stubGlobal("fetch", request);
+  const data = new Map<string, unknown>();
+  const db = new DatabaseSync(":memory:");
+  const settings = { get: async () => ({ googleAccountId: "acct", googleAuthSource: "mail", meetingCalendar: "", firstRun: false, macEnabled: false }), onChange: vi.fn(), experimental_set: vi.fn() };
+  const bb = { storage: { database: () => db, kv: { get: async (key: string) => data.get(key), set: async (key: string, value: unknown) => { data.set(key, value); }, delete: async (key: string) => { data.delete(key); } } }, settings: { define: () => settings }, rpc: { register: (_c: unknown, h: typeof handlers) => { handlers = h; } }, background: { service: vi.fn() }, onDispose: vi.fn(), sdk: { plugins: { callRpc } } };
+  try {
+    await plugin(bb as never);
+    const calendar = { source: "google", accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+    const draft = { accountId: "acct", calendarId: "cal", idempotencyKey: "draft", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A", attendees: [{ email: "bad@example.invalid" }] };
+    await expect(handlers.create({ calendar, draft }, { experimental_caller: { kind: "client" } })).resolves.toEqual({ status: "rejected", reason: "invalid" });
+    expect(data.size).toBe(0);
+  } finally { vi.unstubAllGlobals(); db.close(); }
+});

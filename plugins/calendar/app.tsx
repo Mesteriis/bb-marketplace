@@ -265,8 +265,9 @@ function CalendarPanel() {
           (await rpc.call("getSeries", { calendar, event })).event
         }
         onCreate={async (calendar, draft) => {
-          await rpc.call("create", { calendar, draft });
-          await load();
+          const outcome = await rpc.call("create", { calendar, draft });
+          if (outcome.status === 'created') await load();
+          return outcome;
         }}
         onUpdate={async (calendar, event, changes) => {
           await rpc.call("update", { calendar, event, changes });

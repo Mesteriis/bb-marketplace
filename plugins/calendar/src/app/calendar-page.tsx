@@ -11,6 +11,7 @@ type ScreenEvent = CalendarEvent & {
   writeTarget?: CalendarEvent | null;
 };
 type Mutation = NonNullable<EventDraft["mutation"]>;
+type CreateOutcome = { status: 'created' } | { status: 'rejected'; reason: 'invalid' | 'forbidden' } | { status: 'uncertain' };
 type EditorFields = { title: string; start: string; end: string; guests: string; allDay: boolean };
 type Props = {
   calendars?: CalendarRef[];
@@ -23,7 +24,7 @@ type Props = {
   onRequestMailAccess?: () => void;
   onSkip?: () => void;
   onSelectCalendar?: (calendar: CalendarRef, selected: boolean) => void;
-  onCreate?: (calendar: CalendarRef, draft: EventDraft) => Promise<void>;
+  onCreate?: (calendar: CalendarRef, draft: EventDraft) => Promise<CreateOutcome>;
   onUpdate?: (
     calendar: CalendarRef,
     event: CalendarEvent,
@@ -135,6 +136,8 @@ export function CalendarPage({
   const editorFields = useRef<Partial<Record<Mutation['scope'], EditorFields>>>({});
   const editorScope = useRef<Mutation['scope']>('occurrence');
   const masterRef = useRef<CalendarEvent | null>(null);
+  const editorReady = useRef(false);
+  const [seriesError, setSeriesError] = useState(false);
   const [title, setTitle] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -150,6 +153,9 @@ export function CalendarPage({
   const [lockedDraft, setLockedDraft] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  useEffect(() => {
+    editorReady.current = editing && (scope === 'occurrence' || (seriesEvent !== null && seriesEvent === masterRef.current));
+  }, [editing, scope, seriesEvent]);
   const [transcript, setTranscript] = useState<{
     event: CalendarEvent;
     lines: Array<{ id: number; speaker: string; text: string }>;
@@ -219,6 +225,8 @@ export function CalendarPage({
     if (!calendar) { setFailure('Календарь недоступен'); return; }
     const snapshot = e ? structuredClone(e) : null;
     editorRevision.current++;
+    editorReady.current = false;
+    setSeriesError(false);
     editorTarget.current = {event: snapshot, calendar: structuredClone(calendar)};
     editorFields.current = {};
     if (snapshot) editorFields.current.occurrence = fieldsFor(snapshot);
@@ -257,7 +265,7 @@ export function CalendarPage({
     setFailure("");
   };
   const save = async () => {
-    if (savingRef.current) return;
+    if (savingRef.current || !editorReady.current) return;
     const target = editorTarget.current;
     const c = target?.event ? target.calendar : calendars.find((x) => key(x) === calendarId);
     if (!c) {
@@ -360,7 +368,16 @@ export function CalendarPage({
         await onUpdate?.(c, original!, changes);
       } else {
         pendingDraft.current ??= draft;
-        await onCreate?.(c, pendingDraft.current);
+        if (!onCreate) throw new Error('Создание недоступно');
+        const outcome = await onCreate(c, pendingDraft.current);
+        if (outcome.status === 'uncertain') { setLockedDraft(true); setFailure('Результат создания не подтверждён'); return; }
+        if (outcome.status === 'rejected') {
+          pendingDraft.current = null;
+          setLockedDraft(false);
+          draftKey.current = crypto.randomUUID();
+          setFailure(outcome.reason === 'invalid' ? 'Проверьте поля и гостей: событие не создано.' : 'Нет разрешения создать событие. Проверьте доступ.');
+          return;
+        }
         pendingDraft.current = null;
         setLockedDraft(false);
       }
@@ -831,6 +848,7 @@ export function CalendarPage({
             </p>
           )}
           <fieldset disabled={lockedDraft || saving}>
+            <fieldset disabled={scope === 'series' && !seriesEvent}>
             <label>
               Название{" "}
               <input disabled={!!(editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event) && !mayEditEvent((editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event)!)} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -924,6 +942,7 @@ export function CalendarPage({
                 <option value="none">Не отправлять</option>
               </select>
             </label>
+            </fieldset>
             {selected?.originalStart && (
               <label>
                 {" "}
@@ -932,6 +951,8 @@ export function CalendarPage({
                   value={scope}
                   onChange={(e) => {
                     const value = e.target.value as Mutation["scope"];
+                    editorReady.current = false;
+                    setSeriesError(false);
                     editorFields.current[editorScope.current] = {title, start, end, guests, allDay};
                     editorScope.current = value;
                     setScope(value);
@@ -960,8 +981,10 @@ export function CalendarPage({
                           applyFields(editorFields.current.series);
                         })
                         .catch((e) => {
-                          if (request === seriesRequest.current && revision === editorRevision.current)
+                          if (request === seriesRequest.current && revision === editorRevision.current) {
+                            setSeriesError(true);
                             setFailure(String(e));
+                          }
                         });
                   }}
                 >
@@ -979,11 +1002,11 @@ export function CalendarPage({
               <p>
                 {seriesEvent
                   ? `Серия: ${seriesEvent.title}`
-                  : "Загрузка серии…"}
+                  : seriesError ? "Не удалось загрузить серию. Выберите экземпляр или отмените редактирование." : "Загрузка серии…"}
               </p>
             )}
           </fieldset>
-          <button disabled={saving} onClick={() => void save()}>
+          <button disabled={saving || (scope === 'series' && !seriesEvent)} onClick={() => void save()}>
             {lockedDraft ? "Повторить исходный запрос" : "Сохранить"}
           </button>
           <button

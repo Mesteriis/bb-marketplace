@@ -1,6 +1,11 @@
 import { expect, it, vi } from "vitest";
 import { createGoogleCalendarProvider } from "./google-calendar.ts";
 
+function attemptStore() {
+  const data = new Map<string, "pending">();
+  return { get: async (key: string) => data.get(key), set: async (key: string) => { data.set(key, "pending"); }, clear: async (key: string) => { data.delete(key); } };
+}
+
 it("keeps the master version loaded for editing and reports a later conflict", async () => {
   const masterPayload = { id: "master", etag: "master-version", organizer: { self: true }, summary: "Series", start: { dateTime: "2026-01-01T10:00:00Z" }, end: { dateTime: "2026-01-01T11:00:00Z" } };
   const request = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(masterPayload))).mockResolvedValueOnce(new Response(JSON.stringify(masterPayload))).mockResolvedValueOnce(new Response(null, { status: 412 }));
@@ -21,6 +26,73 @@ it("lists every calendar page using the selected account", async () => {
   expect(calendars.map((item) => [item.accountId, item.calendarId, item.canWrite])).toEqual([["selected", "first", true], ["selected", "second", false]]);
   expect(String(request.mock.calls[0][0])).toContain("maxResults=250");
   expect(String(request.mock.calls[1][0])).toContain("pageToken=next");
+});
+
+it.each([
+  [400, 404, "rejected"], [422, 410, "rejected"], [403, 404, "rejected"],
+  [409, 404, "uncertain"], [500, 404, "uncertain"], [400, 500, "uncertain"],
+])("classifies POST %i and lookup %i without guessing", async (postStatus, lookupStatus, expected) => {
+  const store = new Map<string, "pending">();
+  const createAttempts = { get: async (key: string) => store.get(key), set: async (key: string) => { store.set(key, "pending"); }, clear: async (key: string) => { store.delete(key); } };
+  const request = vi.fn().mockResolvedValueOnce(new Response(null, { status: postStatus })).mockResolvedValueOnce(new Response(null, { status: lookupStatus }));
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, createAttempts, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+  const draft = { accountId: "acct", calendarId: "cal", idempotencyKey: "draft", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A" };
+  expect((await provider.createEventOutcome!(calendar, draft)).status).toBe(expected);
+  expect(store.size).toBe(expected === "uncertain" ? 1 : 0);
+});
+
+it("keeps a previous uncertain attempt pending after restart without another POST", async () => {
+  const store = new Map<string, "pending">();
+  const createAttempts = { get: async (key: string) => store.get(key), set: async (key: string) => { store.set(key, "pending"); }, clear: async (key: string) => { store.delete(key); } };
+  const request = vi.fn().mockRejectedValueOnce(new Error("timeout")).mockRejectedValueOnce(new Error("lookup failed")).mockResolvedValueOnce(new Response(null, { status: 404 }));
+  const deps = { accountId: "acct", fetch: request as never, createAttempts, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) };
+  const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+  const draft = { accountId: "acct", calendarId: "cal", idempotencyKey: "draft", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A" };
+  expect((await createGoogleCalendarProvider(deps).createEventOutcome!(calendar, draft)).status).toBe("uncertain");
+  expect((await createGoogleCalendarProvider(deps).createEventOutcome!(calendar, draft)).status).toBe("uncertain");
+  expect(request.mock.calls.filter((call: any[]) => call[1]?.method === "POST")).toHaveLength(1);
+});
+
+it("serializes parallel create requests for the same draft before the journal read", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const createAttempts = { get: async () => { await gate; return undefined; }, set: async () => {}, clear: async () => {} };
+  const request = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 400 }));
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, createAttempts, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+  const draft = { accountId: "acct", calendarId: "cal", idempotencyKey: "parallel", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A" };
+  const first = provider.createEventOutcome!(calendar, draft);
+  await expect(provider.createEventOutcome!(calendar, draft)).resolves.toEqual({ status: "uncertain" });
+  release(); await first;
+  expect(request.mock.calls.filter((call: any[]) => call[1]?.method === "POST")).toHaveLength(1);
+});
+
+it("resolves a lost create response from the matching saved event", async () => {
+  const store = new Map<string, "pending">();
+  const createAttempts = { get: async (key: string) => store.get(key), set: async (key: string) => { store.set(key, "pending"); }, clear: async (key: string) => { store.delete(key); } };
+  let saved: any;
+  const request = vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "POST") { saved = JSON.parse(String(init.body)); throw new Error("lost response"); }
+    return new Response(JSON.stringify(saved));
+  });
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, createAttempts, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+  const draft = { accountId: "acct", calendarId: "cal", idempotencyKey: "draft", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A" };
+  expect(await provider.createEventOutcome!(calendar, draft)).toMatchObject({ status: "created", event: { id: saved.id } });
+  expect(store.size).toBe(1);
+  expect(await provider.createEventOutcome!(calendar, draft)).toMatchObject({ status: "created", event: { id: saved.id } });
+  expect(request.mock.calls.filter((call) => call[1]?.method === "POST")).toHaveLength(1);
+});
+
+it("does not contact Google if the durable attempt journal is unavailable", async () => {
+  const request = vi.fn();
+  const createAttempts = { get: async () => { throw new Error("storage offline"); }, set: async () => {}, clear: async () => {} };
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, createAttempts, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
+  const draft = { accountId: "acct", calendarId: "cal", idempotencyKey: "draft", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A" };
+  await expect(provider.createEventOutcome!(calendar, draft)).resolves.toEqual({ status: "uncertain" });
+  expect(request).not.toHaveBeenCalled();
 });
 
 it.each([404, 410, 403, 500])("gets exactly one Google event and handles HTTP %i", async (status) => {
@@ -91,7 +163,7 @@ it("reconciles an uncertain create with guests using one stable event id", async
     if (init?.method === "POST") { posts++; saved = JSON.parse(String(init.body)); throw new Error("connection lost after insert"); }
     return new Response(JSON.stringify({ ...saved, start: { dateTime: "2026-01-01T10:00:00Z" }, end: { dateTime: "2026-01-01T11:00:00Z" } }));
   });
-  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, createAttempts: attemptStore(), vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
   const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
   const event = await provider.createEvent(calendar, { accountId: "acct", calendarId: "cal", idempotencyKey: "draft-123", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A", attendees: [{ email: "guest@example.invalid" }] });
   expect(event.id).toBe(saved.id);
@@ -110,13 +182,13 @@ it("does not send a second invitation when a draft is retried after an uncertain
     if (++lookup === 1) throw new Error("lookup unavailable");
     return new Response(JSON.stringify(saved));
   });
-  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
+  const provider = createGoogleCalendarProvider({ accountId: "acct", fetch: request as never, createAttempts: attemptStore(), vaultToken: async () => ({ accessToken: "synthetic", expiresAt: Date.now() + 600000 }) });
   const calendar = { source: "google" as const, accountId: "acct", calendarId: "cal", canRead: true, canWrite: true, name: "Calendar" };
   const draft = { accountId: "acct", calendarId: "cal", idempotencyKey: "same-draft", start: "2026-01-01T10:00:00Z", end: "2026-01-01T11:00:00Z", allDay: false, title: "A", attendees: [{ email: "guest@example.invalid" }] };
   await expect(provider.createEvent(calendar, draft)).rejects.toThrow();
   await expect(provider.createEvent(calendar, draft)).resolves.toMatchObject({ id: saved.id });
   expect(invitations).toBe(1);
-  await expect(provider.createEvent(calendar, { ...draft, title: "Changed" })).rejects.toThrow("draft has changed");
+  await expect(provider.createEvent(calendar, { ...draft, title: "Changed" })).rejects.toThrow("uncertain");
   expect(invitations).toBe(1);
 });
 

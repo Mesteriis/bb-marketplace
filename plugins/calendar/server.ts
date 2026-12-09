@@ -114,7 +114,11 @@ export const rpcContract = defineRpcContract({
   },
   create: {
     input: z.object({ calendar: calendarSchema, draft: draftSchema }),
-    output: z.object({ event: eventSchema }),
+    output: z.discriminatedUnion('status', [
+      z.object({status:z.literal('created'),event:eventSchema}),
+      z.object({status:z.literal('rejected'),reason:z.enum(['invalid','forbidden'])}),
+      z.object({status:z.literal('uncertain')}),
+    ]),
   },
   update: {
     input: z.object({
@@ -275,6 +279,11 @@ export default async function register(bb: BbPluginApi): Promise<void> {
       ? [
           createGoogleCalendarProvider({
             accountId: googleAccountId,
+            createAttempts: {
+              get: (key) => bb.storage.kv.get<'pending'>(key),
+              set: (key) => bb.storage.kv.set(key, 'pending'),
+              clear: (key) => bb.storage.kv.delete(key),
+            },
             ...(googleAuthSource === "vault"
               ? { vaultToken: auth.vaultToken }
               : { mailToken: auth.mailToken, checkMailGrant: auth.checkMailGrant }),
@@ -436,7 +445,9 @@ export default async function register(bb: BbPluginApi): Promise<void> {
     },
     async create({ calendar: ref, draft }) {
       const { provider, actual } = await writable(ref);
-      return { event: await provider.createEvent(actual, draft as EventDraft) };
+      if (provider.createEventOutcome) return provider.createEventOutcome(actual, draft as EventDraft);
+      try { return {status:'created' as const,event:await provider.createEvent(actual,draft as EventDraft)}; }
+      catch { return {status:'uncertain' as const}; }
     },
     async update({ calendar: ref, event, changes }) {
       const { provider, actual } = await writable(ref, event);

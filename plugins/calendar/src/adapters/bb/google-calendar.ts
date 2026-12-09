@@ -1,15 +1,17 @@
-import type { CalendarEvent, CalendarProvider, CalendarRef, EventDraft } from "../../core/calendar-provider.ts";
+import type { CalendarCreateOutcome, CalendarEvent, CalendarProvider, CalendarRef, EventDraft } from "../../core/calendar-provider.ts";
 
 type GoogleEvent = Record<string, any>;
 type GoogleCalendar = Record<string, any>;
 class GoogleRequestError extends Error { constructor(readonly status: number) { super(`Google Calendar request failed (${status})`); } }
 type Token = { accessToken: string; expiresAt?: number };
+const activeCreates = new Set<string>();
 export type GoogleCalendarDependencies = {
   accountId: string;
   fetch?: typeof fetch;
   mailToken?: (accountId: string, right: "google.calendar") => Promise<{ accessToken: string; expiresAt: number } | null>;
   checkMailGrant?: (accountId: string) => Promise<boolean>;
   vaultToken?: (accountId: string) => Promise<{ accessToken: string; expiresAt: number } | null>;
+  createAttempts?: { get(key: string): Promise<"pending" | undefined>; set(key: string): Promise<void>; clear(key: string): Promise<void> };
 };
 const api = "https://www.googleapis.com/calendar/v3";
 function permissions(event: GoogleEvent) {
@@ -70,22 +72,51 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
     async getEvent(calendar, eventId, signal) { try { const result = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(eventId)}`, { signal }); return fromGoogle(calendar.accountId, calendar.calendarId, result); } catch (error) { if (error instanceof GoogleRequestError && (error.status === 404 || error.status === 410)) return null; throw error; } },
     async getSeries(calendar, event) { if (!event.recurringEventId) throw new Error("Event is not an occurrence"); const master = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(event.recurringEventId)}`); if (!master.etag) throw new Error("Series version unavailable"); return fromGoogle(calendar.accountId, calendar.calendarId, master); },
     async listEvents(calendar, range) { const params = new URLSearchParams({ singleEvents: "true", showDeleted: "false" }); if (range?.from) params.set("timeMin", range.from); if (range?.to) params.set("timeMax", range.to); const events = await allPages<GoogleEvent>(`/calendars/${encodeURIComponent(calendar.calendarId)}/events?${params}`, "items"); return events.filter((e) => e.status !== "cancelled").map((e) => fromGoogle(calendar.accountId, calendar.calendarId, e)); },
+    async createEventOutcome(calendar, draft): Promise<CalendarCreateOutcome> {
+      const key = draft.idempotencyKey;
+      if (!key || key.length > 200 || !deps.createAttempts || calendar.accountId !== deps.accountId || draft.accountId !== calendar.accountId || draft.calendarId !== calendar.calendarId) return { status: "uncertain" };
+      const lock = JSON.stringify([deps.accountId, calendar.calendarId, key]);
+      if (activeCreates.has(lock)) return { status: "uncertain" };
+      activeCreates.add(lock);
+      try {
+        const journalKey = `calendar-create:${await deterministicEventId(lock)}`;
+        const eventId = `c${await deterministicEventId(key)}`;
+        const payload = toGoogle(draft);
+        const fingerprint = await deterministicEventId(JSON.stringify({ payload, sendUpdates: draft.mutation?.sendUpdates ?? "all" }));
+        payload.id = eventId;
+        payload.extendedProperties = { ...payload.extendedProperties, private: { ...payload.extendedProperties?.private, calendarCreateKey: eventId, calendarCreateFingerprint: fingerprint } };
+        const base = `/calendars/${encodeURIComponent(calendar.calendarId)}/events`;
+        const pending = await deps.createAttempts.get(journalKey);
+        if (pending !== undefined && pending !== "pending") return { status: "uncertain" };
+        let postError: unknown;
+        if (!pending) {
+          await deps.createAttempts.set(journalKey);
+          try {
+            const created = await call(`${base}?sendUpdates=${draft.mutation?.sendUpdates ?? "all"}`, { method: "POST", body: JSON.stringify(payload) });
+            if (created.id !== eventId || created.extendedProperties?.private?.calendarCreateKey !== eventId || created.extendedProperties?.private?.calendarCreateFingerprint !== fingerprint) throw new Error("Unverifiable create response");
+            const event = fromGoogle(calendar.accountId, calendar.calendarId, created);
+            return { status: "created", event };
+          } catch (error) { postError = error; }
+        }
+        try {
+          const existing = await call(`${base}/${eventId}`);
+          if (existing.id !== eventId || existing.extendedProperties?.private?.calendarCreateKey !== eventId || existing.extendedProperties?.private?.calendarCreateFingerprint !== fingerprint) return { status: "uncertain" };
+          const event = fromGoogle(calendar.accountId, calendar.calendarId, existing);
+          return { status: "created", event };
+        } catch (lookupError) {
+          if (!pending && lookupError instanceof GoogleRequestError && (lookupError.status === 404 || lookupError.status === 410) && postError instanceof GoogleRequestError && [400, 401, 403, 422].includes(postError.status)) {
+            await deps.createAttempts.clear(journalKey);
+            return { status: "rejected", reason: postError.status === 401 || postError.status === 403 ? "forbidden" : "invalid" };
+          }
+          return { status: "uncertain" };
+        }
+      } catch { return { status: "uncertain" }; }
+      finally { activeCreates.delete(lock); }
+    },
     async createEvent(calendar, draft) {
-      if (!draft.idempotencyKey) throw new Error("An idempotency key is required to create an event");
-      const eventId = `c${await deterministicEventId(draft.idempotencyKey)}`;
-      const payload = toGoogle(draft);
-      const fingerprint = await deterministicEventId(JSON.stringify({ payload, sendUpdates: draft.mutation?.sendUpdates ?? "all" }));
-      payload.id = eventId;
-      payload.extendedProperties = { ...payload.extendedProperties, private: { ...payload.extendedProperties?.private, calendarCreateKey: eventId, calendarCreateFingerprint: fingerprint } };
-      const base = `/calendars/${encodeURIComponent(calendar.calendarId)}/events`;
-      try { const created = await call(`${base}?sendUpdates=${draft.mutation?.sendUpdates ?? "all"}`, { method: "POST", body: JSON.stringify(payload) }); return fromGoogle(calendar.accountId, calendar.calendarId, created); }
-      catch (error) {
-        let existing: GoogleEvent;
-        try { existing = await call(`${base}/${eventId}`); } catch { throw error; }
-        if (existing.id !== eventId || existing.extendedProperties?.private?.calendarCreateKey !== eventId) throw new Error("Event id is already in use");
-        if (existing.extendedProperties?.private?.calendarCreateFingerprint !== fingerprint) throw new Error("The draft has changed since the first create attempt");
-        return fromGoogle(calendar.accountId, calendar.calendarId, existing);
-      }
+      const outcome = await this.createEventOutcome!(calendar, draft);
+      if (outcome.status === "created") return outcome.event;
+      throw new Error(outcome.status === "rejected" ? `Event creation rejected (${outcome.reason})` : "Event creation outcome is uncertain");
     },
     async updateEvent(calendar, event, changes) {
       const target = await mutationTarget(calendar, event, changes.mutation?.scope);
