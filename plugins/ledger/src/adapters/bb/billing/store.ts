@@ -1,4 +1,7 @@
 import { followJournal, moveJournal } from "../periods/journal.ts";
+import { noteGate, noteLine } from "../periods/dry.ts";
+import { monthsWords } from "../../../core/periods/journal.ts";
+import { monthInvoiced } from "./month-state.ts";
 import { expenseClaim } from "./compensations.ts";
 import { calculationTotal, issuanceChannel } from "../../../core/billing/calculation.ts";
 import { randomUUID } from "node:crypto";
@@ -130,6 +133,10 @@ export function openBillingStore(db: ImportDatabase) {
         // K3b: the earlier freezes the journal lacks enter it as the move first; then this version in the owner's name.
         moveJournal(db);
         insert.run(next.contractId, next.month, next.version, JSON.stringify(next));
+        // K3c-1, dry mode (the owner's question 5, preliminary): a month already in an issued invoice closed again.
+        if (previous && monthInvoiced(db, next.contractId, next.month)) noteLine(db, { action: "billing.reclose", document: `billing:${next.contractId}:${next.month}`,
+          day: `${next.month}-01`, period: monthsWords([next.month]), state: "invoiced", path: "Исправление счёта",
+          text: `Расчёт месяца ${monthsWords([next.month])} по договору ${next.contractId} уже в выставленном счёте: перезакрытие пишет версию ${next.version}, а счёт остаётся на прежней. K3c отказал бы — счёт исправляется rectificativa. Правило предварительное: ждёт решения владельца.` });
         // K3b: the month's calculation closed enters the period journal in the same transaction.
         followJournal(db, { actor: next.closedBy, at: next.closedAt, reason: null });
         return next;
@@ -168,6 +175,8 @@ export function openBillingStore(db: ImportDatabase) {
             if (error instanceof SettlementError) throw new BillingError(error.code === "invalid" ? "invalid" : "conflict", error.message);
             throw error;
           }
+          // K3c-1, dry mode, in the attach's transaction.
+          noteGate(db, "invoice.issue", `billing:${value.contractId}:${input.month}`, [value.issuedOn]);
         }
         // With a code: the series' counter, in this transaction; the document says the series gave it.
         let fromSeries = issued?.numbered === "series";

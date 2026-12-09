@@ -1,4 +1,4 @@
-import { periodsRpcSchemas as schemas } from "../../../core/periods/contract.ts";
+import { dryPage, periodsRpcSchemas as schemas } from "../../../core/periods/contract.ts";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { PeriodsScreen, type PeriodActions } from "../../../ui/periods/index.tsx";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -21,5 +21,8 @@ function PeriodsData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navig
     previewReopen: async (year, quarter) => schemas["periods.previewReopenQuarter"].output.parse(await call("periods.previewReopenQuarter", { year, quarter })),
     reopen: async (year, quarter, reason, confirmation) => { await call("periods.reopenQuarter", { year, quarter, reason, confirmation }); await refresh(); },
   };
-  return <PeriodsScreen view={view} check={check} actions={actions} open={section => navigate(section as Parameters<typeof navigate>[0])} />;
+  // K3c-1: a period's lines «отказал бы» beyond the latest, in portions.
+  const loadDry = async (year: number, quarter: number | null, offset: number) =>
+    schemas["periods.dry"].output.parse(await call("periods.dry", { year, quarter, offset, limit: dryPage }));
+  return <PeriodsScreen view={view} check={check} actions={actions} loadDry={loadDry} open={section => navigate(section as Parameters<typeof navigate>[0])} />;
 }

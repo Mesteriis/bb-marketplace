@@ -2,8 +2,10 @@
 // §1): the month's calculation closed (F1), the filed 130/303/349 and their rectificativas (F6–F8), the AEAT archive (F10),
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
-import { pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
+import { dryOfPeriod, pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
 import { documentFreezes, documentYears } from "./documents.ts";
+import { stateSources } from "./state-sources.ts";
+import { dryLines } from "./dry.ts";
 import { moneyText } from "../../../core/money.ts";
 import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
@@ -60,6 +62,8 @@ const tableExists = (db: ImportDatabase, name: string) => Boolean(db.prepare("SE
 const dayOf = (iso: string) => iso.slice(0, 10);
 
 export function createPeriods(deps: PeriodsDeps) {
+  const dryViews = () => dryLines(deps.db).map(({ at, day, action, text, path, preliminary, period }) =>
+    ({ at, day, action, text, path, period, ...preliminary ? { preliminary } : {} }));
   const { db } = deps;
   async function sources(): Promise<PeriodSources> {
     const today = deps.today();
@@ -73,25 +77,9 @@ export function createPeriods(deps: PeriodsDeps) {
         for (const row of monthStates(db, contract)) months.push({ month: row.month, contract, state: row.state, closedOn: closedAt.get(`${contract}\u0000${row.month}`) ?? null });
       }
     }
-    const closedYears: PeriodSources["closedYears"][number][] = [];
-    const withView = new Set<number>();
-    if (tableExists(db, closedYearsTable)) {
-      for (const row of db.prepare(`SELECT year, at, json_extract(body, '$.reason') AS reason, json_type(body, '$.view') AS view FROM ${closedYearsTable} ORDER BY year`).all()) {
-        const reason = String(row.reason);
-        closedYears.push({ year: Number(row.year), reason: reason === "filed_100" || reason === "migration" ? reason : "closed", on: dayOf(String(row.at)) });
-        if (row.view === "object") withView.add(Number(row.year));
-      }
-    }
-    const filed: PeriodSources["filings"][number][] = filings(db).map(row => ({ model: row.model, year: row.year, quarter: row.quarter, provisional: row.provisional,
-      on: row.record.filedOn ?? dayOf(row.record.at), amendments: row.amendments?.length ?? 0 }));
-    if (tableExists(db, filedPeriodsTable)) {
-      for (const row of db.prepare(`SELECT json_extract(body, '$.year') AS year, json_extract(body, '$.quarter') AS quarter, at FROM ${filedPeriodsTable} WHERE id LIKE '130:%' ORDER BY id`).all()) {
-        filed.push({ model: "130", year: Number(row.year), quarter: Number(row.quarter), provisional: false, on: dayOf(String(row.at)), amendments: 0 });
-      }
-    }
-    const models = new Set(["130", "303", "349", "100"] as const);
-    const archive: PeriodSources["archive"][number][] = archiveDeclarations(db).flatMap(row => models.has(row.model as "100")
-      ? [{ model: row.model as "130" | "303" | "349" | "100", year: row.year, quarter: row.model === "100" ? null : row.quarter }] : []);
+    // The freezes of periods: one reading with the writers' period gate (K3c-1).
+    const state = stateSources(db);
+    const { closedYears, withView, filings: filed, archive } = state;
     const changed: PeriodSources["changed"][number][] = [];
     for (const row of filed.filter(item => item.model === "303")) {
       const view = await deps.quarter(row.year, row.quarter);
@@ -153,14 +141,7 @@ export function createPeriods(deps: PeriodsDeps) {
       for (const row of db.prepare(`SELECT r.started_at AS at, b.contract_id AS contract FROM ledger_meeting_recordings r JOIN ledger_meeting_bindings b
         ON b.contract_id IS NOT NULL AND b.scope='meeting' AND b.subject=r.meeting_id`).all()) work.push({ month: monthOf(Number(row.at)), contract: String(row.contract) });
     }
-    const entries = openPeriodJournal(db).all();
-    const active = activeKeys(entries);
-    const last = new Map<string, JournalEntry>();
-    for (const entry of entries) last.set(entry.key, entry);
-    const quarterCloses = [...active].filter(nativeKey).map(key => {
-      const [, year, quarter] = key.split(":");
-      return { year: Number(year), quarter: Number(quarter), on: last.get(key)!.at.slice(0, 10) };
-    });
+    const { entries, active, last, quarterCloses } = state;
     const leftovers: { year: number; quarters: number[]; writeOffs: number }[] = [];
     for (const [key, entry] of last) {
       if (!key.startsWith("closed_year:") || entry.action !== "reopened") continue;
@@ -173,7 +154,9 @@ export function createPeriods(deps: PeriodsDeps) {
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
     return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers,
       // K3 tails: the freezes of documents and dates; the years with documents start the ribbon too.
-      documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
+      documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"),
+      // K3c-1: the lines «отказал бы» of the dry mode, shown at their period; nothing is refused.
+      dry: dryViews(), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
   }
 
   /** «договор «DEAL-1» (Клиент)» as the registry names it; an id the registry does not hold stays as it is. */
@@ -235,6 +218,11 @@ export function createPeriods(deps: PeriodsDeps) {
     return { text: `${name} снова откроется: закрытие без подачи снимается, запись остаётся в журнале периода.`, token: reopenToken(year, quarter, entry.id) };
   }
   return {
+    /** K3c-1: a period's lines «отказал бы» in portions, newest first (the view carries only the latest). */
+    dry(year: number, quarter: number | null, offset: number, limit: number) {
+      const own = dryOfPeriod(dryViews(), year, quarter);
+      return { lines: own.slice(offset, offset + limit), total: own.length };
+    },
     async view() {
       await deps.moved?.();
       return periodStates(await sources());

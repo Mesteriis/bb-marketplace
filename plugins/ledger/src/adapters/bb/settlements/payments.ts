@@ -1,6 +1,7 @@
 // Payments over invoices: one receipt spread over a contract's open invoices (the rest is the client's advance), the
 // unlink as a reversal, the advance set off against an invoice. Every write takes the token of its preview and posts the
 // register in the same transaction; a repeat of a request id returns what it wrote.
+import { noteGate } from "../periods/dry.ts";
 import { isDeepStrictEqual } from "node:util";
 import { advanceOf, invoiceRestOf } from "../../../core/settlements/balance.ts";
 import {
@@ -181,6 +182,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр отвязки устарел.");
         const record = legacyUnlink.parse({ id: requestId, on, reason: reason.trim(), token, recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${legacyUnlinksTable} (account, id, body) VALUES (?, ?, ?)`).run(account, id, JSON.stringify(record));
+        noteGate(db, "payment.date", `bank:${account}:${id}`, [on]);
         postSettlements(db, now());
         return record;
       });
@@ -213,6 +215,8 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
           ...plan.bank ? { bank: plan.bank } : {}, token, recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${settlementPaymentsTable} (id, account, operation_id, body) VALUES (?, ?, ?, ?)`)
           .run(record.id, record.account, record.operationId, JSON.stringify(record));
+        // K3c-1, dry mode: a receipt of a closed period bound now — K3c's late entry or refusal by its day.
+        noteGate(db, "payment.bind", `payment:${record.id}`, [record.date]);
         postSettlements(db, now());
         // K1b: a receipt at each invoice it pays (`<invoice>/<k>`), with the invoice's rest after it.
         documents.receipts(actor, record.id, invoiceId => invoiceRestOf(storedMoves(db, { invoiceId }), invoiceId).toString(), randomUUID);
@@ -234,6 +238,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр отвязки устарел.");
         const record = paymentUnlink.parse({ id: requestId, paymentId, on, reason: reason.trim(), token, recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${paymentUnlinksTable} (id, payment_id, body) VALUES (?, ?, ?)`).run(record.id, record.paymentId, JSON.stringify(record));
+        noteGate(db, "payment.date", `payment:${record.paymentId}`, [on]);
         postSettlements(db, now());
         return record;
       });
@@ -257,6 +262,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
         const record = advanceOffset.parse({ id: requestId, ...scope, currency: plan.currency, invoiceId, minor, on, token,
           recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${advanceOffsetsTable} (id, body) VALUES (?, ?)`).run(record.id, JSON.stringify(record));
+        noteGate(db, "payment.date", `invoice:${invoiceId}`, [on]);
         postSettlements(db, now());
         return record;
       });

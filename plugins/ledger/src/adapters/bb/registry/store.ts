@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { noteZoneChange } from "../periods/dry-zone.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
 import {
@@ -279,6 +280,11 @@ export function createRegistryStore(db: ImportDatabase, checkCard: CardCheck = (
         db.prepare("UPDATE ledger_registry_records SET body=? WHERE kind=? AND id=?")
           .run(JSON.stringify(input), input.kind, input.id);
         journal(author, "update", input, before);
+        // K3c-1, dry mode: a business's new zone moves recorded moments between months (Ledger's default zone without one).
+        if (input.kind === "business" && before.kind === "business") {
+          const zone = (record: { timeZone?: string }) => record.timeZone ?? "Europe/Moscow";
+          noteZoneChange(db, `business:${input.id}`, zone(before as { timeZone?: string }), zone(input as { timeZone?: string }));
+        }
         return input;
       });
     },

@@ -13,6 +13,8 @@ import { expensePlaceExists, missingPlaceMessage } from "../expenses/place.ts";
 import type { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { compensationTaxDay } from "../../../core/periods/gate.ts";
+import { noteExpenseEdit, noteGate } from "../periods/dry.ts";
 
 type Key = { projectId: string; expenseId: string };
 
@@ -61,7 +63,12 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
         throw error;
       }
       marks.save(key, next);
-      return current(key);
+      // K3c-1, dry mode: a mark that changes the IRPF of a day leaves a line «отказал бы» for a closed one — the day it
+      // touched and the day it touches; a mark without a tax footprint (due, in an invoice, the spent debit) leaves none.
+      const after = current(key);
+      const [was, now] = [compensationTaxDay(before.compensation, before.expense.date), compensationTaxDay(after.compensation, after.expense.date)];
+      if (was !== now) noteGate(db, "expense.marks", `expense:${key.projectId}:${key.expenseId}`, [was, now]);
+      return after;
     });
   }
 
@@ -141,6 +148,7 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       // Its own project first: a repeat there is «уже существует», whatever twin another project holds.
       if (!expenses.find(value.projectId, value.id) && expenses.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
       if (!expenses.create(value)) refuse("conflict", "Расход с таким идентификатором уже существует.");
+      noteGate(db, "expense.create", `expense:${value.projectId}:${value.id}`, [value.date]);
       const key = { projectId: value.projectId, expenseId: value.id };
       applyClient(key, clientId);
       return current(key);
@@ -149,6 +157,9 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       const before = current(key);
       if (value.id !== key.expenseId) refuse("invalid", "Идентификатор траты не меняется.");
       if (before.locked) refuse("conflict", lockedMessage);
+      // K3c-1, dry mode: the day it had and the day it gets — when the edit changes the expense (a repeat changes nothing).
+      const was = expenses.find(key.projectId, key.expenseId);
+      if (JSON.stringify(was) !== JSON.stringify({ ...was, ...value })) noteExpenseEdit(db, `expense:${key.projectId}:${key.expenseId}`, was?.date, value.date);
       if (value.projectId === key.projectId) {
         expenses.save(value);
       } else {

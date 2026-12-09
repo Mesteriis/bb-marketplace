@@ -1,6 +1,9 @@
 // «IRPF» over the plugin's stores: the deductions of a year from the purchases «Налоги Испании» reads, the fixed assets,
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
+import { noteGate, noteLine } from "../periods/dry.ts";
+import { stateSources } from "../periods/state-sources.ts";
+import { dayState } from "../../../core/periods/gate.ts";
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
 import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
@@ -499,6 +502,8 @@ export function createIrpf(deps: IrpfDeps) {
         const asset: FixedAsset = { ...built, addedAt: previous?.addedAt ?? new Date().toISOString() };
         const changed = store.assets.save(asset);
         if (changed) store.record(actor.id, "irpf.saveAsset", asset);
+        // K3c-1, dry mode: a quarter closed without filing is no closed period here yet — the line says K3c would refuse.
+        if (changed) noteGate(db, "asset.save", `asset:${asset.id}`, [asset.inServiceOn, previous?.inServiceOn, ...expenseDays]);
         return { asset, changed };
       });
     },
@@ -512,6 +517,7 @@ export function createIrpf(deps: IrpfDeps) {
         for (const date of expenseDays) refuseClosedExpense(date);
         const removed = store.assets.remove(id);
         if (removed) store.record(actor.id, "irpf.removeAsset", { id });
+        if (removed) noteGate(db, "asset.save", `asset:${id}`, [previous?.inServiceOn, ...expenseDays]);
         return { removed };
       });
     },
@@ -617,6 +623,7 @@ export function createIrpf(deps: IrpfDeps) {
           const rule: LowValueRule = { id: deps.newId(), ...input };
           store.rules.save(rule);
           store.record(actor.id, "irpf.saveRule", rule);
+          noteGate(db, "rule.save", `rule:${rule.id}`, [rule.appliedFrom ?? rule.from]);
           result = { rule, changed: true };
         }
         within?.(result);
@@ -669,6 +676,7 @@ export function createIrpf(deps: IrpfDeps) {
         if (!check.ok) throw new IrpfError("invalid", `Версия действует в закрытом периоде или раньше начала деятельности: её нельзя убрать. ${check.reason}`);
         store.rules.remove(id);
         store.record(actor.id, "irpf.removeRule", { id });
+        noteGate(db, "rule.save", `rule:${id}`, [own.appliedFrom ?? own.from]);
         return { removed: true };
       });
     },
@@ -779,8 +787,21 @@ export function createIrpf(deps: IrpfDeps) {
           return { settings, changed: false, warnings: [] as string[], closing: false };
         }
         const previous = store.years.all().find(row => row.year === settings.year) ?? null;
+        const { stored: _was, ...before } = settingsFor(store.years.all(), settings.year);
         const changed = store.years.save(settings);
         if (changed) store.record(actor.id, "irpf.saveSettings", taxJournalDetail("irpf.saveSettings", previous, settings));
+        // K3c-1, dry mode (the owner's question 3, preliminary): the year's decisions changed while a quarter of it is
+        // closed or filed — the criterion, the advance rate, the withholdings, Russia.
+        const decisions = (own: Partial<IrpfYearSettings>) => JSON.stringify([own.incomeCriterion ?? null, own.advanceRatePercent ?? null,
+          own.withholdingMinor ?? null, own.withholdingQuartersMinor ?? null, own.foreign ?? null]);
+        if (changed && decisions(before) !== decisions(settings)) {
+          const sources = stateSources(db);
+          const held = [1, 2, 3, 4].map(quarter => ({ quarter, state: dayState(sources, `${settings.year}-${String(quarter * 3 - 2).padStart(2, "0")}-01`) }))
+            .filter(row => row.state === "closed" || row.state === "filed");
+          if (held.length) noteLine(db, { action: "year.settings", document: `irpf:${settings.year}`, day: `${settings.year}-01-01`, period: `${settings.year} год`,
+            state: held.some(row => row.state === "filed") ? "filed" : "closed", path: "Решение бухгалтера",
+            text: `В ${settings.year} году ${held.map(row => `${["I", "II", "III", "IV"][row.quarter - 1]} квартал ${row.state === "filed" ? "подан" : "закрыт"}`).join(", ")}: смена критерия дохода, ставки аванса, удержаний или решения о России задним числом меняет его. K3c отказал бы. Правило предварительное: ждёт решения владельца.` });
+        }
         // «Год закрыт» is a closing event: assets in a conflict of versions are frozen by the table — said back; what the
         // year is counted from is fixed.
         const warnings = settings.closed ? freezeNow(actor.id) : [];

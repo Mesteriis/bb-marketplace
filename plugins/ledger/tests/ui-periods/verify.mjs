@@ -49,6 +49,21 @@ await stand.call("expenses.create", { clientId: null, expense: { projectId: "_ge
   date: `${year}-09-20`, minor: "12100", currency: "EUR", basis: "Servicio (sintético)", vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } } });
 await stand.call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "long", regime: "es_vat", supplierName: longSupplier, country: "ES",
   vatNumber: null, reference: "SL-2026-000000000000000000042" });
+// K3c-1 review, item 6: 120 lines «отказал бы» in the first quarter (synthetic, straight into the table): the quarter shows
+// its count and the 10 latest; the rest comes in portions of 50 by «Показать все».
+{
+  const { periodDryDdl, periodDryTable } = await import("../../src/adapters/bb/periods/dry.ts");
+  const db = stand.bb.storage.database();
+  db.exec(periodDryDdl);
+  const insert = db.prepare(`INSERT INTO ${periodDryTable} (id, body) VALUES (?, ?)`);
+  for (let n = 1; n <= 120; n++) {
+    const line = { id: `synthetic-${n}`, at: `${year}-04-20T10:${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}.000Z`,
+      action: "expense.edit", document: `expense:_general:s${n}`, day: `${year}-02-10`, period: `I квартал ${year}`, state: "filed", kind: "storno",
+      text: `Синтетика ${n}: I квартал ${year} подан (303): правка расхода датой 10.02.${year} не меняет его — исправление сторно в открытом периоде со ссылкой на документ.`,
+      path: "Сторно" };
+    insert.run(line.id, JSON.stringify(line));
+  }
+}
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const errors = [];
 try {
@@ -66,7 +81,47 @@ try {
   const yearBlock = screen.getByRole("region", { name: `${year} год` });
   await yearBlock.getByRole("heading", { name: `${year} год Открыт` }).waitFor();
   // The first quarter, filed by 303: its months filed, the freeze named.
-  await yearBlock.locator("summary", { hasText: new RegExp(`^I квартал ${year} · Подан`, "u") }).click();
+  await yearBlock.locator("summary", { hasText: new RegExp(`^I квартал ${year} · Подан.* · K3c отказал бы: 120$`, "u") }).click();
+  const firstWould = yearBlock.getByLabel(`K3c отказал бы: I квартал ${year}`, { exact: true }).first();
+  const firstRows = firstWould.getByRole("listitem");
+  assert.equal(await firstWould.locator("p").textContent(),
+    "K3c отказал бы: 120, показаны последние 10. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
+  assert.equal(await firstRows.count(), 10);
+  assert.ok((await firstRows.first().textContent()).startsWith("Синтетика 120: "));
+  assert.ok((await firstRows.last().textContent()).startsWith("Синтетика 111: "));
+  const firstQuarter = yearBlock.locator("details").filter({ has: page.locator("summary", { hasText: new RegExp(`^I квартал ${year} · `, "u") }) });
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      const box = await firstWould.evaluate(element => Math.round(element.getBoundingClientRect().height));
+      // 10 lines, not 120: the block stays short (measured at 390: see the report).
+      assert.ok(box < 2600, `${width}, ${colorScheme}: ${box}px`);
+      console.log(`ui-periods: 120 строк, блок «K3c отказал бы» ${width} ${colorScheme}: ${box}px`);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 0, `горизонтальная прокрутка ${overflow}px на ${width}, ${colorScheme}`);
+      await firstQuarter.screenshot({ path: resolve(shots, `periods-dry-120-${width}-${colorScheme}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  // «Показать все» loads the next portions of 50 by keyboard; the focus stays on it, then moves to the count.
+  const more = firstWould.getByRole("button", { name: "Показать все: ещё 110" });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await firstWould.getByRole("button", { name: "Показать все: ещё 60" }).waitFor();
+  assert.equal(await firstRows.count(), 60);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Показать все: ещё 60");
+  await page.keyboard.press("Enter");
+  await firstWould.getByRole("button", { name: "Показать все: ещё 10" }).waitFor();
+  await page.keyboard.press("Enter");
+  await firstWould.getByRole("button", { name: /^Показать все/u }).waitFor({ state: "detached" });
+  assert.equal(await firstRows.count(), 120);
+  assert.ok((await firstRows.last().textContent()).startsWith("Синтетика 1: "));
+  assert.equal(new Set(await firstRows.allTextContents()).size, 120);
+  assert.equal(await firstWould.locator("p").textContent(),
+    "K3c отказал бы: 120. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "P");
   const first = yearBlock.getByRole("list", { name: `Заморозки: I квартал ${year}` });
   await first.getByText(`Модель 303: подача записана · 15.04.${year}`, { exact: true }).waitFor();
   const months = yearBlock.getByRole("list", { name: `Месяцы: I квартал ${year}` });
@@ -92,7 +147,17 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   assert.equal(await january.getByRole("listitem").first().textContent().then(text => text.startsWith(`Не проведено в книгах: 05.01.${year} · Счёт DEAL/${year}/1 · Синтетический клиент · 1 210,00 €`)), true);
   // The second, 130 in the archive: a purchase after it — a change with the way to «IRPF».
-  await yearBlock.locator("summary", { hasText: new RegExp(`^II квартал ${year} · Подан · изменено после заморозки: \\d+$`, "u") }).click();
+  // K3c-1: the purchase entered after the filing and its classification — two lines «отказал бы» of the dry mode.
+  await yearBlock.locator("summary", { hasText: new RegExp(`^II квартал ${year} · Подан · изменено после заморозки: \\d+ · K3c отказал бы: 2$`, "u") }).click();
+  assert.equal(await screen.getByLabel("K3c (сухой режим)", { exact: true }).textContent(),
+    "K3c отказал бы: 122. Сейчас ничего не запрещается — строки ниже у своих периодов.");
+  const would = yearBlock.getByLabel(`K3c отказал бы: II квартал ${year}`, { exact: true }).first();
+  assert.equal(await would.locator("p").textContent(), "K3c отказал бы: 2. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
+  const wouldTexts = await would.getByRole("listitem").allTextContents();
+  assert.equal(wouldTexts.length, 2);
+  // Newest first (K3c-1 review, item 6).
+  assert.ok(wouldTexts[1].startsWith(`II квартал ${year} подан (130): расход датой 20.05.${year} записывается поздней записью в открытом периоде`), wouldTexts[1]);
+  assert.ok(wouldTexts[0].startsWith(`II квартал ${year} подан (130): классификация счёта расхода датой 20.05.${year} не меняет его — исправление сторно`), wouldTexts[0]);
   const changes = yearBlock.getByRole("list", { name: `Изменено после заморозки: II квартал ${year}` });
   await changes.getByText(`После подачи 130 за II квартал ${year}: Synthtools SL — 200,00 €`, { exact: true }).waitFor();
   await changes.getByRole("button", { name: "Открыть раздел документа late" }).click();
