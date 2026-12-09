@@ -75,6 +75,20 @@ test("K3d-6a, проверка 2: вид года для 100 не досчита
     CREATE TRIGGER k3d_view BEFORE UPDATE ON ledger_irpf_closed_years BEGIN SELECT RAISE(ABORT, 'synthetic fault'); END`);
   await assert.rejects(s.call("taxArchive.add", { kind: "declaration", id: "dY", periodId: "pY", model: "100", formVersion: "2025", documentId: "fY", filingYear: 2026,
     filingDueOn: null, directDebitDueOn: null, deadlineSource: null }),
-    { message: "Декларация 100 сохранена, 2025 год закрыт; расчёт года не досчитан — он будет досчитан при открытии годового расчёта IRPF. Причина записана в журнал Ledger." });
+    { code: "conflict", message: "Декларация 100 сохранена, 2025 год закрыт; расчёт года не досчитан — он будет досчитан при открытии годового расчёта IRPF. Причина записана в журнал Ledger." });
   assert.deepEqual([declarations(db), db.prepare("SELECT count(*) AS n FROM ledger_irpf_closed_years").get()!.n], [["dY"], 1]);
+});
+
+test("K3d-6a, проверка K3d-3 (N05): перенос журнала упал до записи декларации — владелец видит шаг «журнал периода», декларации нет", async t => {
+  const s = await settlementStand(t, [], "2026-07-10T10:00:00Z");
+  const db = s.bb.storage.database() as unknown as Db;
+  await period(s, "1T", "303");
+  await declare(s, "1T", "303");
+  // The journal lost its entries (a profile of an earlier build): the next declaration moves them first — and that fails.
+  db.exec("DELETE FROM ledger_period_journal");
+  db.exec("CREATE TRIGGER k3d_move BEFORE INSERT ON ledger_period_journal BEGIN SELECT RAISE(ABORT, 'synthetic fault'); END");
+  await period(s, "2T", "130");
+  await assert.rejects(declare(s, "2T", "130"),
+    { message: "Декларация 130 не сохранена в архив: шаг «журнал периода» не выполнен, ничего не записано. Загрузите её снова; если отказ повторится, причина записана в журнал Ledger." });
+  assert.deepEqual(declarations(db), ["d1T"]);
 });
