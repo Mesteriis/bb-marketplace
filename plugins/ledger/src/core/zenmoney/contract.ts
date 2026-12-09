@@ -6,6 +6,8 @@ const signedMinor = z.string().regex(/^-?(0|[1-9][0-9]*)$/u);
 const counts = z.strictObject({
   created: z.int().nonnegative(), linked: z.int().nonnegative(), updated: z.int().nonnegative(), deleted: z.int().nonnegative(),
   decisions: z.int().nonnegative(), problems: z.int().nonnegative(), hold: z.int().nonnegative(),
+  /** A sync's answer: transfers between own accounts it confirmed (small slice 16). */
+  transfers: z.int().nonnegative().optional(),
 });
 const operation = z.strictObject({ id: z.string(), date: z.iso.date(), minor: signedMinor, currency: z.string(), description: z.string() });
 
@@ -17,6 +19,10 @@ export const zenmoneyView = z.strictObject({
     /** The return address ZenMoney sends the browser to (as registered); `callbackUri` — Ledger's own route behind it. */
     redirectUri: z.string(), callbackUri: z.string(), redirectCustom: z.boolean(), lastSyncAt: z.iso.datetime().nullable(), lastError: z.string().nullable(), synced: z.boolean(),
     hold: z.int().nonnegative(),
+    /** Transfers between own accounts the last sync confirmed (small slice 16). */
+    lastTransfers: z.int().nonnegative(),
+    /** The last sync could not confirm its transfers (all or none): the reason, for the owner. */
+    transfersFailed: z.string().nullable(),
     /** Records ZenMoney sent that did not pass the checks, with the reason («операция <id>: дата 2026-02-30»). */
     problems: z.array(z.string()),
   }),

@@ -104,9 +104,16 @@ export function openZenmoneyStore(db: ImportDatabase) {
         .run(tag, category);
     },
     /** Actions only: never a key, a token or a ZenMoney answer. */
-    record(actor: string, action: string, detail: Record<string, unknown>) {
+    record(actor: string, action: string, detail: Record<string, unknown>, at = new Date().toISOString()) {
       db.prepare(`INSERT INTO ${zmJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
-        .run(actor, new Date().toISOString(), action, JSON.stringify(detail));
+        .run(actor, at, action, JSON.stringify(detail));
+    },
+    /** The transfers the sync of `lastSyncAt` confirmed, or its failure: its journal entry has that very time (small slice 16). */
+    confirmedAt(at: string | null): { count: number; failed: string | null } {
+      if (at === null) return { count: 0, failed: null };
+      const row = db.prepare(`SELECT json_extract(detail, '$.count') AS count, json_extract(detail, '$.failed') AS failed FROM ${zmJournalTable}
+        WHERE action='confirmTransfers' AND at=? ORDER BY sequence DESC LIMIT 1`).get(at);
+      return { count: typeof row?.count === "number" ? row.count : 0, failed: typeof row?.failed === "string" ? row.failed : null };
     },
   };
 }

@@ -16,7 +16,8 @@ import { Notice } from "../kit/notice.tsx";
 import { amount } from "../kit/money.ts";
 import { AccountForm, type AccountPayload } from "./account-form.tsx";
 import {
-  accountNumber, accountTitle, balanceText, countryName, formatLabels, kindLabels, purposeLabels, type BalanceRow,
+  accountNumber, accountTitle, balanceText, countryName, decisionText, formatLabels, kindLabels, purposeLabels, type BalanceRow,
+  type TransferDecision,
 } from "./model.ts";
 import "./accounts.css";
 
@@ -28,7 +29,10 @@ export type AccountCard = {
   settlements: readonly { clientId: string; contractId: string; contour: "autonomo" | "employment" }[];
   operations: readonly (Key & { date: string; minor: string; currency: string; description: string })[];
   more: boolean; transfers: readonly TransferSuggestion[];
+  /** The account's decided transfers: the owner's, or the ZenMoney sync's (`automatic`, small slice 16). */
+  decided?: readonly TransferDecision[];
 };
+
 export type AccountStatement = { format: StatementFormat; content: string };
 export type ImportPreview = { counts: { insert: number; same: number; conflict: number; pending?: number }; conflicts: readonly string[];
   token: string; format: StatementFormat; operations: number; skipped: Readonly<Record<string, number>> };
@@ -48,6 +52,8 @@ export interface AccountsScreenProps {
   previewImport(id: string, statement: AccountStatement): Promise<ImportPreview>;
   applyImport(id: string, statement: AccountStatement, token: string): Promise<void>;
   decideTransfer(pair: TransferSuggestion, confirm: boolean): Promise<void>;
+  /** A confirmed transfer back to the proposals (small slice 16): the sync leaves it there for the owner. */
+  returnTransfer(row: TransferDecision): Promise<void>;
   /** Links a debit and a credit by hand, e.g. a currency exchange within the account. */
   linkTransfer(from: Key, to: Key): Promise<void>;
   today: string;
@@ -186,6 +192,7 @@ function CardBody(props: AccountsScreenProps & { value: AccountCard }) {
     {panel === "close" && <CloseForm {...props} account={account} done={() => setPanel(undefined)} />}
     {panel === "import" && <StatementImport {...props} account={account} done={() => setPanel(undefined)} />}
     <Transfers {...props} account={account} transfers={value.transfers} />
+    <DecidedTransfers account={account} decided={value.decided ?? []} returnTransfer={props.returnTransfer} />
     <ManualLink {...props} account={account} operations={value.operations} />
     <h2 className="ledger-account-title">Операции</h2>
     {value.operations.length
@@ -324,6 +331,27 @@ function Transfers({ account, transfers, decideTransfer }: AccountsScreenProps &
     } })) }]} />
     {action.feedback}
   </section>;
+}
+
+/** The account's decided transfers, folded: who decided and when; a confirmed one goes back to the proposals. */
+function DecidedTransfers({ account, decided, returnTransfer }: { account: AccountView; decided: readonly TransferDecision[];
+  returnTransfer(row: TransferDecision): Promise<void> }) {
+  const action = useAction();
+  if (!decided.length) return null;
+  const side = (key: Key) => key.account === account.id ? "этот счёт" : key.account;
+  return <Disclosure label={`Решённые переводы: ${decided.length}`}>
+    <DataTable label="Решённые переводы" columns={[
+      { key: "from", label: "Списание" }, { key: "to", label: "Поступление" }, { key: "decision", label: "Решение" }, { key: "at", label: "Когда" },
+      { key: "action", label: "Действия", align: "end" },
+    ]} groups={[{ id: "decided", rows: decided.map(row => ({ id: `${row.from.account}/${row.from.id}/${row.to.account}/${row.to.id}`, cells: {
+      from: side(row.from), to: side(row.to), decision: decisionText(row), at: formatDay(row.at.slice(0, 10)),
+      action: row.state === "confirmed" ? <Button rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
+        await returnTransfer(row);
+        return "Перевод возвращён в предложенные: синхронизация его не подтвердит, решите сами.";
+      })}>Вернуть в предложенные</Button> : null,
+    } })) }]} />
+    {action.feedback}
+  </Disclosure>;
 }
 
 /** A currency exchange (or another own transfer the screen did not suggest) linked by hand within this account. */

@@ -75,7 +75,11 @@ export function AccountForm({ initial, save, cancel }: {
         <Field label="Назначение">{control => <select {...control} name="purpose" required defaultValue={initial?.purpose ?? "personal"}>
           {Object.entries(purposeLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>}</Field>
-        <Field label="Вид счёта">{control => <select {...control} value={kind} onChange={event => setKind(event.currentTarget.value)}>
+        <Field label="Вид счёта">{control => <select {...control} value={kind} onChange={event => {
+          setKind(event.currentTarget.value);
+          // Another kind asks for other fields: an error about a field it may no longer show goes (review of small slice 14).
+          action.clear();
+        }}>
           {/* A wallet is opened from «Бюджет»: it has no requisites to enter here. */}
           {Object.entries(kindLabels).filter(([id]) => id !== "cash").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>}</Field>

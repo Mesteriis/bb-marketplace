@@ -60,3 +60,17 @@ export function settlementChoices(accounts: readonly AccountView[]) {
     .map(account => ({ id: account.id, label: `${accountTitle(account)} · ${account.currencies.join(", ")}`, closed: Boolean(account.closedOn) }))
     .sort((a, b) => a.label.localeCompare(b.label, "ru"));
 }
+
+/** A decided transfer as the account card lists it (small slice 16). */
+export type TransferDecision = {
+  from: { account: string; id: string }; to: { account: string; id: string }; state: "confirmed" | "rejected"; manual: boolean; at: string;
+  /** Confirmed by the ZenMoney sync: both sides of one ZenMoney transfer. */
+  automatic?: true;
+};
+
+/** Who decided a transfer, as the card says it: the ZenMoney sync's confirmation is told apart from the owner's. */
+export function decisionText(row: TransferDecision) {
+  if (row.state === "rejected") return "Отклонён владельцем";
+  if (row.automatic) return "Подтверждён автоматически по операции ZenMoney";
+  return row.manual ? "Связан владельцем вручную" : "Подтверждён владельцем";
+}

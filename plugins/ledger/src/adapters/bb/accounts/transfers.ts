@@ -8,7 +8,13 @@ import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { accountTransfersTable, ownerAccountsTable } from "./schema.ts";
 
-type Decision = { from: OperationKey; to: OperationKey; state: "confirmed" | "rejected"; manual: boolean; at: string };
+/**
+ * The author of a transfer the ZenMoney sync confirmed (small slice 16, the owner's decision of 09.12.2026): the stored row
+ * is the one a confirmation by hand writes, its author tells it apart (a base of an earlier build reads it unchanged).
+ */
+export const zenmoneyAuthor = "zenmoney:auto";
+
+type Decision = { from: OperationKey; to: OperationKey; state: "confirmed" | "rejected"; manual: boolean; at: string; automatic?: true };
 
 const operationOf = (row: Record<string, unknown>): BankOperation => ({
   account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor),
@@ -28,11 +34,23 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   const operation = db.prepare(`SELECT o.* FROM ledger_bank_operations o JOIN ${ownerAccountsTable} a ON a.id=o.account
     WHERE o.account=? AND o.id=?`);
 
+  /**
+   * Pairs the owner returned to the proposals (review of small slice 16, item 4). Stored as a rejection by hand — a form
+   * an earlier build reads (it shows the pair rejected); a rejection of the owner's own is never by hand. Proposed again,
+   * never confirmed by the sync; the owner's next decision replaces it.
+   */
+  function returned(): Set<string> {
+    return new Set(db.prepare(`SELECT * FROM ${accountTransfersTable} WHERE state='rejected' AND manual=1`).all()
+      .map(row => pairRef({ account: String(row.from_account), id: String(row.from_id) }, { account: String(row.to_account), id: String(row.to_id) })));
+  }
+
   function decided(): Decision[] {
-    return db.prepare(`SELECT * FROM ${accountTransfersTable} ORDER BY at, from_account, from_id`).all().map(row => ({
+    return db.prepare(`SELECT * FROM ${accountTransfersTable} WHERE NOT (state='rejected' AND manual=1)
+      ORDER BY at, from_account, from_id`).all().map(row => ({
       from: { account: String(row.from_account), id: String(row.from_id) },
       to: { account: String(row.to_account), id: String(row.to_id) },
       state: row.state as Decision["state"], manual: row.manual === 1, at: String(row.at),
+      ...row.author === zenmoneyAuthor ? { automatic: true as const } : {},
     }));
   }
 
@@ -56,7 +74,12 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   }
 
   function decide(author: string, from: OperationKey, to: OperationKey, state: Decision["state"], manual: boolean): Decision {
-    return registryTransaction(db, () => {
+    return registryTransaction(db, () => decideIn(author, from, to, state, manual));
+  }
+
+  /** One decision inside the caller's transaction. */
+  function decideIn(author: string, from: OperationKey, to: OperationKey, state: Decision["state"], manual: boolean): Decision {
+    {
       // A repeated decision (e.g. after a lost answer) returns the one already stored.
       const prior = decided().find(row => same(row.from, from) && same(row.to, to) && row.state === state);
       if (prior) return prior;
@@ -79,22 +102,66 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
           throw new AccountError("conflict", "Операция уже сверена или связана.");
         }
       }
-      // A link by hand replaces the owner's earlier rejection of the same pair.
-      if (manual) {
-        db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
-          AND state='rejected'`).run(from.account, from.id, to.account, to.id);
-      }
+      // A link by hand replaces the owner's earlier rejection of the same pair; any decision replaces a return.
+      db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
+        AND state='rejected' AND (manual=1 OR ?)`).run(from.account, from.id, to.account, to.id, manual ? 1 : 0);
       const at = new Date().toISOString();
       db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(from.account, from.id, to.account, to.id, state, manual ? 1 : 0, author, at);
       return { from, to, state, manual, at };
+    }
+  }
+
+  /**
+   * The pairs a sync confirms: suggested as both sides of one ZenMoney transfer (`proposed`), not rejected (a rejected pair
+   * is never suggested), sides of one currency with the same sum (another currency — an exchange — as one by one). No
+   * period holds one (review of small slice 16, item 3): a confirmed transfer changes the personal labels, the
+   * reconciliation queue and a package issued later — no answer a closed or filed period freezes (303, 130, the books,
+   * IRPF, «Периоды», a close's snapshot), for personal accounts and the account of the activity alike. Pairs suggested on
+   * other grounds stay for the owner.
+   */
+  function automatic(): TransferSuggestion[] {
+    const known = new Set(proposed().map(pair => pairRef(pair.from, pair.to)));
+    if (!known.size) return [];
+    const back = returned();
+    return suggested().filter(pair => {
+      if (!known.has(pairRef(pair.from, pair.to)) || back.has(pairRef(pair.from, pair.to))) return false;
+      const debit = operation.get(pair.from.account, pair.from.id);
+      const credit = operation.get(pair.to.account, pair.to.id);
+      if (!debit || !credit) return false;
+      return debit.currency !== credit.currency || BigInt(String(debit.minor)) === -BigInt(String(credit.minor));
     });
   }
 
   return {
     suggested,
     decided,
+    /**
+     * Confirms what `automatic` names, each by the owner's own path (`decideIn`), all in one transaction: all or none
+     * (review of small slice 16). The count confirmed; a failure throws with nothing written.
+     */
+    confirmZenmoney(): number {
+      return registryTransaction(db, () => {
+        let count = 0;
+        for (const pair of automatic()) {
+          decideIn(zenmoneyAuthor, pair.from, pair.to, "confirmed", false);
+          count += 1;
+        }
+        return count;
+      });
+    },
     confirm: (author: string, from: OperationKey, to: OperationKey, manual = false) => decide(author, from, to, "confirmed", manual),
     reject: (author: string, from: OperationKey, to: OperationKey) => decide(author, from, to, "rejected", false),
+    /** «Вернуть в предложенные»: a confirmed transfer of any author goes back to the proposals, the sync leaves it there. */
+    returnToProposed(author: string, from: OperationKey, to: OperationKey) {
+      return registryTransaction(db, () => {
+        const found = db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
+          AND state='confirmed'`).run(from.account, from.id, to.account, to.id) as { changes?: number | bigint };
+        if (!Number(found.changes ?? 0)) throw new AccountError("conflict", "Перевод не подтверждён: возвращать нечего.");
+        db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, 'rejected', 1, ?, ?)`)
+          .run(from.account, from.id, to.account, to.id, author, new Date().toISOString());
+        return { returned: true as const };
+      });
+    },
   };
 }

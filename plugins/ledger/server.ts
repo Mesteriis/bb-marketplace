@@ -342,8 +342,9 @@ export default function plugin(bb: BbPluginApi) {
   } catch (error) {
     bb.log.warn(`Счета владельца не перенесены: ${error instanceof Error ? error.message : String(error)}`);
   }
+  const transfers = openTransfers(db, () => zenmoney.ledger.transferPairs());
   registerAccounts(owner.scoped("archive"), {
-    db, store: accounts, transfers: openTransfers(db, () => zenmoney.ledger.transferPairs()), resolveActor: requireArchive,
+    db, store: accounts, transfers, resolveActor: requireArchive,
     imports: createAccountImport({ store: accounts, bank, accounting }), stored: () => { followRegistry?.(); labelNew?.(); },
   });
   let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
@@ -494,7 +495,7 @@ export default function plugin(bb: BbPluginApi) {
     payslips: () => payroll.payslipPayable(actor) }, requireArchive);
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => { followRegistry?.(); labelNew?.(); }, resolveActor: requireArchive,
-    session: () => owner.token(), sessionAlive: token => permittedSession(token),
+    session: () => owner.token(), sessionAlive: token => permittedSession(token), confirmTransfers: () => transfers.confirmZenmoney(),
   }).personal;
   const backup = backupHost(bb, db);
   registerBackupRoutes({ owner, access, actor, ...backup });
