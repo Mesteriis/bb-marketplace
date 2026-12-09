@@ -28,7 +28,7 @@ export function restoredSnapshot(db: ImportDatabase, id: string): unknown {
 
 export function restoreWithReceipt(target: BackupTarget, snapshotId: string, snapshot: Parameters<typeof restore>[1]) {
   const { db, id } = target;
-  restore({
+  return restore({
     prepare: sql => db.prepare(sql),
     exec(sql) {
       // The accepted restore primitive owns the write transaction. Commit the receipt with the data.

@@ -2,6 +2,7 @@
 // (which the host provides to every plugin, as before) still reads a statement PDF; unpdf is inside dist/server.js
 // and the PDF reader child is dist/server.js itself. Run after `npm run build`:
 // node --test tests/payroll/dist.mjs
+import "../support/no-network.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";

@@ -213,7 +213,7 @@ export function registerBackupRoutes({
       const target = await selected();
       if (!alreadyRestored(target)) {
         try {
-          restoreWithReceipt(target, snapshotId, snapshot);
+          await restoreWithReceipt(target, snapshotId, snapshot);
         } catch (error) {
           // A parallel write from another connection may have completed this exact restore.
           if (restoredSnapshot(target.db, targetId) !== snapshotId) throw error;

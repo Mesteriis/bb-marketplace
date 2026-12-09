@@ -2,6 +2,7 @@
 // load both sources say so; «Обновить» loads the ECB's five years of USD (the contract's currency) while the Bank of Russia
 // answers 503 every time: its row says the error, the ECB's row is loaded, the button is back. At 1280 and 390, light and
 // dark, without horizontal scroll and page errors. Synthetic data; only currency codes and dates go out.
+import "../support/no-network.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
