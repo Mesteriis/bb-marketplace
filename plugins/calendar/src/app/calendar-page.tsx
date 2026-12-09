@@ -1,0 +1,796 @@
+import { useEffect, useRef, useState } from "react";
+import type {
+  CalendarEvent,
+  CalendarRef,
+  EventDraft,
+} from "../core/calendar-provider";
+
+type ScreenEvent = CalendarEvent & {
+  meetingIds?: string[];
+  alternatives?: CalendarEvent[];
+  writeTarget?: CalendarEvent | null;
+};
+type Mutation = NonNullable<EventDraft["mutation"]>;
+type Props = {
+  calendars?: CalendarRef[];
+  events?: ScreenEvent[];
+  firstRun?: boolean;
+  initialDate?: Date;
+  error?: string | null;
+  onConnectMac?: () => void;
+  onConnectGoogle?: () => void;
+  onRequestMailAccess?: () => void;
+  onSkip?: () => void;
+  onSelectCalendar?: (calendar: CalendarRef, selected: boolean) => void;
+  onCreate?: (calendar: CalendarRef, draft: EventDraft) => Promise<void>;
+  onUpdate?: (
+    calendar: CalendarRef,
+    event: CalendarEvent,
+    draft: Partial<EventDraft>,
+  ) => Promise<void>;
+  onDelete?: (
+    calendar: CalendarRef,
+    event: CalendarEvent,
+    mutation: Mutation,
+  ) => Promise<void>;
+  onLink?: (event: CalendarEvent) => void;
+  onTranscript?: (
+    meetingId: string,
+  ) => Promise<Array<{ id: number; speaker: string; text: string }>>;
+  onTranscriptState?: (meetingId:string) => Promise<{state:'preparing'|'ready'|'error'|'unavailable';progress:number|null;error:string|null}>;
+  onGetSeries?: (
+    calendar: CalendarRef,
+    event: CalendarEvent,
+  ) => Promise<CalendarEvent>;
+  onMeetingCalendar?: (calendar: CalendarRef | null) => void;
+  meetingCalendar?: string;
+  onOAuth?: (input: {
+    accountId: string;
+    clientId: string;
+    clientSecret: string;
+  }) => Promise<void>;
+  accounts?: Array<{ accountId: string }>;
+  onAccount?: (id: string) => void;
+  onLinkCalendars?: (left: CalendarRef, right: CalendarRef) => void;
+  hiddenCalendarKeys?: string[];
+  onRange?: (from: string, to: string) => void;
+};
+const key = (c: CalendarRef) => `${c.source}:${c.accountId}:${c.calendarId}`;
+const dateKey = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const addDays = (d: Date, n: number) => {
+  const result = new Date(d);
+  result.setDate(result.getDate() + n);
+  return result;
+};
+const inputTime = (value: string, allDay: boolean) => {
+  if (allDay) return value.slice(0, 10);
+  const date = new Date(value);
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${dateKey(date)}T${hours}:${minutes}`;
+};
+export function CalendarPage({
+  calendars = [],
+  events = [],
+  firstRun = false,
+  initialDate,
+  error,
+  onConnectMac,
+  onConnectGoogle,
+  onRequestMailAccess,
+  onSkip,
+  onSelectCalendar,
+  onCreate,
+  onUpdate,
+  onDelete,
+  onLink,
+  onTranscript,
+  onTranscriptState,
+  onMeetingCalendar,
+  meetingCalendar = "",
+  onOAuth,
+  accounts = [],
+  onAccount,
+  onGetSeries,
+  onLinkCalendars,
+  hiddenCalendarKeys,
+  onRange,
+}: Props) {
+  const [date, setDate] = useState(initialDate ?? new Date());
+  const [view, setView] = useState<"day" | "week">("day");
+  const [hidden, setHidden] = useState<string[]>(hiddenCalendarKeys ?? []);
+  useEffect(() => {
+    if (hiddenCalendarKeys) setHidden(hiddenCalendarKeys);
+  }, [hiddenCalendarKeys]);
+  const [selected, setSelected] = useState<ScreenEvent | null>(null);
+  const [seriesEvent, setSeriesEvent] = useState<CalendarEvent | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [guests, setGuests] = useState("");
+  const [allDay, setAllDay] = useState(false);
+  const [calendarId, setCalendarId] = useState("");
+  const [scope, setScope] = useState<Mutation["scope"]>("occurrence");
+  const [notify, setNotify] = useState<Mutation["sendUpdates"]>("all");
+  const transcriptRequest = useRef(0);
+  const seriesRequest = useRef(0);
+  const draftKey = useRef("");
+  const [transcript, setTranscript] = useState<{
+    event: CalendarEvent;
+    lines: Array<{ id: number; speaker: string; text: string }>;
+  } | null>(null);
+  const [failure, setFailure] = useState("");
+  const [transcriptStatus, setTranscriptStatus] = useState("");
+  const [email, setEmail] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [left, setLeft] = useState("");
+  const [right, setRight] = useState("");
+  const days =
+    view === "week"
+      ? Array.from({ length: 7 }, (_, i) =>
+          addDays(date, i - ((date.getDay() + 6) % 7)),
+        )
+      : [date];
+  useEffect(() => {
+    const start = new Date(days[0]);
+    start.setHours(0, 0, 0, 0);
+    const end = addDays(start, days.length);
+    onRange?.(start.toISOString(), end.toISOString());
+  }, [date.getTime(), view, onRange]);
+  const visible = events.filter(
+    (e) => !hidden.includes(`${e.provider}:${e.accountId}:${e.calendarId}`),
+  );
+  const next = [...visible]
+    .filter((e) => Date.parse(e.end) >= Date.now())
+    .sort((a, b) => a.start.localeCompare(b.start))[0];
+  const refFor = (e: CalendarEvent) =>
+    calendars.find(
+      (c) =>
+        c.source === e.provider &&
+        c.accountId === e.accountId &&
+        c.calendarId === e.calendarId,
+    );
+  const openEvent = (e: ScreenEvent) => {
+    transcriptRequest.current++;
+    seriesRequest.current++;
+    setScope("occurrence");
+    setSeriesEvent(null);
+    setSelected(
+      e.writeTarget
+        ? {
+            ...e.writeTarget,
+            alternatives: e.alternatives,
+            meetingIds: e.meetingIds,
+          }
+        : e,
+    );
+    setTranscript(null);
+    setTranscriptStatus("");
+  };
+  const edit = (e: CalendarEvent | null) => {
+    if (!e) draftKey.current = crypto.randomUUID();
+    setSelected(e);
+    setTitle(e?.title ?? "");
+    setStart(e ? inputTime(e.start, e.allDay) : `${dateKey(date)}T09:00`);
+    setEnd(e ? inputTime(e.end, e.allDay) : `${dateKey(date)}T10:00`);
+    setGuests(e?.attendees?.map((a) => a.email).join(", ") ?? "");
+    setAllDay(e?.allDay ?? false);
+    setCalendarId(
+      e
+        ? key(refFor(e)!)
+        : key(
+            calendars.find((c) => c.canWrite) ?? {
+              source: "google",
+              accountId: "",
+              calendarId: "",
+              name: "",
+              canRead: false,
+              canWrite: false,
+            },
+          ),
+    );
+    seriesRequest.current++;
+    setSeriesEvent(null);
+    setScope("occurrence");
+    setEditing(true);
+    setFailure("");
+  };
+  const save = async () => {
+    const c = calendars.find((x) => key(x) === calendarId);
+    if (!c) {
+      setFailure("Выберите календарь");
+      return;
+    }
+    if (
+      !title.trim() ||
+      !start ||
+      !end ||
+      (!allDay &&
+        (!Number.isFinite(Date.parse(start)) ||
+          !Number.isFinite(Date.parse(end)))) ||
+      end <= start
+    ) {
+      setFailure("Укажите название и корректное время окончания");
+      return;
+    }
+    const original = scope === "series" ? seriesEvent : selected;
+    const unchanged = original && original.allDay === allDay;
+    const startUnchanged = unchanged && start === inputTime(original.start, allDay);
+    const endUnchanged = unchanged && end === inputTime(original.end, allDay);
+    const draft: EventDraft = {
+      accountId: c.accountId,
+      calendarId: c.calendarId,
+      title,
+      start: startUnchanged ? original.start : allDay ? start.slice(0, 10) : new Date(start).toISOString(),
+      end: endUnchanged ? original.end : allDay ? end.slice(0, 10) : new Date(end).toISOString(),
+      allDay,
+      timeZone: startUnchanged && endUnchanged ? original.timeZone : allDay
+        ? undefined
+        : Intl.DateTimeFormat().resolvedOptions().timeZone,
+      idempotencyKey: selected ? undefined : draftKey.current,
+      attendees: c.source === 'eventkit' ? undefined : guests
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((email) => ({ email })),
+      mutation: {
+        scope,
+        sendUpdates: c.source === 'eventkit' ? 'none' : notify,
+        originalStart: selected?.originalStart,
+      },
+    };
+    try {
+      if (selected) {
+        if (scope === "series" && !seriesEvent)
+          throw new Error("Сначала загрузите серию");
+        await onUpdate?.(
+          c,
+          scope === "series" ? seriesEvent! : selected,
+          draft,
+        );
+      } else await onCreate?.(c, draft);
+      setEditing(false);
+      setSelected(null);
+    } catch (e) {
+      setFailure(e instanceof Error ? e.message : "Не удалось сохранить");
+    }
+  };
+  return (
+    <main className="p-6 text-foreground">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Календарь</h1>
+          <p className="text-sm text-muted-foreground">
+            Ваши встречи и события
+          </p>
+        </div>
+        <button
+          onClick={() => edit(null)}
+          disabled={!onCreate || !calendars.some((c) => c.canWrite)}
+        >
+          + Событие
+        </button>
+      </header>
+      {firstRun && (
+        <section
+          aria-label="Первый запуск"
+          className="my-5 rounded-lg border p-4"
+        >
+          <h2>Подключите календарь</h2>
+          <p>Выберите источники событий или настройте их позже.</p>
+          <button onClick={onConnectMac} disabled={!onConnectMac}>
+            Подключить Mac
+          </button>{" "}
+          <button onClick={onConnectGoogle} disabled={!onConnectGoogle}>
+            Подключить Google
+          </button>{" "}
+          <button onClick={onSkip}>Пропустить</button>
+        </section>
+      )}
+      {onAccount && (
+        <label>
+          Аккаунт Google из Mail{" "}
+          <select defaultValue="" onChange={(e) => onAccount(e.target.value)}>
+            <option value="">Выберите аккаунт</option>
+            {accounts.map((a) => (
+              <option key={a.accountId} value={a.accountId}>
+                {a.accountId}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {onRequestMailAccess && <button onClick={onRequestMailAccess}>Запросить доступ к Google через Mail</button>}
+      {onOAuth && (
+        <details>
+          <summary>Отдельное подключение Google</summary>
+          <label>
+            Адрес Google{" "}
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <label>
+            Client ID{" "}
+            <input
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+            />
+          </label>
+          <label>
+            Client Secret{" "}
+            <input
+              type="password"
+              value={clientSecret}
+              onChange={(e) => setClientSecret(e.target.value)}
+            />
+          </label>
+          <button
+            onClick={() => {
+              const input = { accountId: email, clientId, clientSecret };
+              setClientSecret("");
+              void onOAuth(input).catch((e) =>
+                setFailure(
+                  e instanceof Error
+                    ? e.message
+                    : "Не удалось подключить Google",
+                ),
+              );
+            }}
+          >
+            Начать OAuth
+          </button>
+        </details>
+      )}
+      {(error || failure) && <p role="alert">{error || failure}</p>}
+      <div className="my-5 flex flex-wrap gap-2">
+        <button onClick={() => setDate(new Date())}>Сегодня</button>
+        <button
+          aria-label="Назад"
+          onClick={() => setDate(addDays(date, view === "week" ? -7 : -1))}
+        >
+          ←
+        </button>
+        <button
+          aria-label="Вперёд"
+          onClick={() => setDate(addDays(date, view === "week" ? 7 : 1))}
+        >
+          →
+        </button>
+        <strong>
+          {new Intl.DateTimeFormat("ru-RU", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          }).format(date)}
+        </strong>
+        <button aria-pressed={view === "day"} onClick={() => setView("day")}>
+          День
+        </button>
+        <button aria-pressed={view === "week"} onClick={() => setView("week")}>
+          Неделя
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2" aria-label="Календари">
+        {calendars.map((c) => (
+          <label key={key(c)}>
+            <input
+              type="checkbox"
+              checked={!hidden.includes(key(c))}
+              onChange={(e) => {
+                setHidden(
+                  e.target.checked
+                    ? hidden.filter((x) => x !== key(c))
+                    : [...hidden, key(c)],
+                );
+                onSelectCalendar?.(c, e.target.checked);
+              }}
+            />{" "}
+            {c.name}
+          </label>
+        ))}
+      </div>
+      {onLinkCalendars && (
+        <details open>
+          <summary>Связать зеркала календарей</summary>
+          <label>
+            Первый календарь{" "}
+            <select value={left} onChange={(e) => setLeft(e.target.value)}>
+              <option value="">Выберите</option>
+              {calendars.map((c) => (
+                <option key={key(c)} value={key(c)}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Второй календарь{" "}
+            <select value={right} onChange={(e) => setRight(e.target.value)}>
+              <option value="">Выберите</option>
+              {calendars.map((c) => (
+                <option key={key(c)} value={key(c)}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            disabled={!left || !right || left === right}
+            onClick={() => {
+              const a = calendars.find((c) => key(c) === left);
+              const b = calendars.find((c) => key(c) === right);
+              if (a && b) onLinkCalendars(a, b);
+            }}
+          >
+            Связать календари
+          </button>
+        </details>
+      )}
+      {onMeetingCalendar && (
+        <label>
+          Календарь для внеплановых встреч{" "}
+          <select
+            value={meetingCalendar}
+            onChange={(e) =>
+              onMeetingCalendar(
+                calendars.find((c) => key(c) === e.target.value) ?? null,
+              )
+            }
+          >
+            <option value="">Не создавать события</option>
+            {calendars
+              .filter((c) => c.canWrite)
+              .map((c) => (
+                <option key={key(c)} value={key(c)}>
+                  {c.name}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
+      {next && (
+        <p className="my-4 text-sm">
+          Ближайшая встреча:{" "}
+          <button onClick={() => openEvent(next)}>
+            {next.title || "Без названия"}
+          </button>
+        </p>
+      )}
+      <div
+        className="grid gap-3 my-5"
+        style={{ gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))" }}
+      >
+        {days.map((day) => (
+          <section key={dateKey(day)} className="rounded-lg border p-3">
+            <h2 className="font-semibold">
+              {new Intl.DateTimeFormat("ru-RU", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+              }).format(day)}
+            </h2>
+            {visible
+              .filter((e) => e.start.slice(0, 10) === dateKey(day))
+              .sort((a, b) => a.start.localeCompare(b.start))
+              .map((e) => (
+                <button
+                  className="mt-3 block w-full rounded border p-3 text-left"
+                  key={`${e.provider}:${e.calendarId}:${e.id}:${e.originalStart}`}
+                  onClick={() => openEvent(e)}
+                >
+                  <small>
+                    {e.allDay ? "Весь день" : e.start.slice(11, 16)}
+                  </small>
+                  <br />
+                  {e.title || "Без названия"}
+                </button>
+              ))}
+          </section>
+        ))}
+      </div>
+      {selected && !editing && (
+        <aside aria-label="Карточка события" className="rounded-lg border p-4">
+          <h2>{selected.title}</h2>
+          {selected.alternatives && selected.alternatives.length > 1 && (
+            <label>
+              Источник записи{" "}
+              <select
+                value={`${selected.provider}:${selected.accountId}:${selected.calendarId}:${selected.id}`}
+                onChange={(e) => {
+                  const target = selected.alternatives?.find(
+                    (x) =>
+                      `${x.provider}:${x.accountId}:${x.calendarId}:${x.id}` ===
+                      e.target.value,
+                  );
+                  if (target) {
+                    transcriptRequest.current++;
+                    seriesRequest.current++;
+                    setTranscript(null);
+                    setSeriesEvent(null);
+                    setScope("occurrence");
+                    setSelected({
+                      ...target,
+                      alternatives: selected.alternatives,
+                      meetingIds: selected.meetingIds,
+                    });
+                  }
+                }}
+              >
+                {selected.alternatives
+                  .filter((e) => refFor(e)?.canWrite)
+                  .map((e) => (
+                    <option
+                      key={`${e.provider}:${e.accountId}:${e.calendarId}:${e.id}`}
+                      value={`${e.provider}:${e.accountId}:${e.calendarId}:${e.id}`}
+                    >
+                      {refFor(e)?.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          <p>
+            {selected.start} — {selected.end}
+          </p>
+          <p>{selected.location}</p>
+          <p>{selected.description}</p>
+          {selected.attendees?.map((a) => (
+            <p key={a.email}>{a.name || a.email}</p>
+          ))}
+          {selected.conferenceUrl && (
+            <a href={selected.conferenceUrl}>Открыть встречу</a>
+          )}{" "}
+          {refFor(selected)?.canWrite && onUpdate && (
+            <button onClick={() => edit(selected)}>Изменить</button>
+          )}{" "}
+          {refFor(selected)?.canWrite && onDelete && (
+            <>
+              {selected.recurringEventId && (
+                <label>
+                  Область удаления{" "}
+                  <select
+                    value={scope}
+                    onChange={(e) => {
+                      const value = e.target.value as Mutation["scope"];
+                      setScope(value);
+                      setSeriesEvent(null);
+                      const request = ++seriesRequest.current;
+                      if (value === "series" && onGetSeries)
+                        void onGetSeries(refFor(selected)!, selected)
+                          .then((master) => {
+                            if (request === seriesRequest.current)
+                              setSeriesEvent(master);
+                          })
+                          .catch((e) => {
+                            if (request === seriesRequest.current)
+                              setFailure(String(e));
+                          });
+                    }}
+                  >
+                    <option value="occurrence">Этот экземпляр</option>
+                    <option
+                      value="series"
+                      disabled={selected.provider !== "google" || !onGetSeries}
+                    >
+                      Вся серия
+                    </option>
+                  </select>
+                </label>
+              )}
+              {scope === "series" && seriesEvent && (
+                <p>Серия готова к удалению</p>
+              )}
+              <button
+                disabled={scope === "series" && !seriesEvent}
+                onClick={async () => {
+                  try {
+                    await onDelete(
+                      refFor(selected)!,
+                      scope === "series" ? seriesEvent! : selected,
+                      {
+                        scope,
+                        sendUpdates: notify,
+                        originalStart: selected.originalStart,
+                      },
+                    );
+                    setSelected(null);
+                  } catch (e) {
+                    setFailure(String(e));
+                  }
+                }}
+              >
+                Удалить
+              </button>
+            </>
+          )}{" "}
+          {onLink && (
+            <button onClick={() => onLink(selected)}>Связать вручную</button>
+          )}{" "}
+          {onTranscript &&
+            [
+              ...new Set([
+                ...(selected.meetingIds ?? []),
+                ...(selected.meetingId ? [selected.meetingId] : []),
+              ]),
+            ].map((meetingId, i, all) => (
+              <button
+                key={meetingId}
+                onClick={async () => {
+                  const event = selected;
+                  const request = ++transcriptRequest.current;
+                  setTranscript(null);
+                  setTranscriptStatus("Загрузка транскрипта…");
+                  try {
+                    const status = onTranscriptState ? await onTranscriptState(meetingId) : {state:'ready' as const,progress:null,error:null};
+                    if(request !== transcriptRequest.current) return;
+                    if(status.state !== 'ready') {
+                      setTranscriptStatus(status.state === 'preparing' ? `Транскрипт готовится${status.progress === null ? '' : `: ${Math.round(status.progress * 100)}%`}` : status.state === 'error' ? `Ошибка транскрипта: ${status.error ?? 'неизвестная ошибка'}` : 'Транскрипт недоступен');
+                      return;
+                    }
+                    const lines = await onTranscript(meetingId);
+                    if (request === transcriptRequest.current) { setTranscript({ event, lines }); setTranscriptStatus(''); }
+                  } catch (e) {
+                    if (request === transcriptRequest.current) setTranscriptStatus(`Не удалось загрузить транскрипт: ${String(e)}`);
+                  }
+                }}
+              >
+                {all.length === 1
+                  ? "Показать транскрипт"
+                  : `Транскрипт встречи ${i + 1}`}
+              </button>
+            ))}
+          {transcriptStatus && <p role="status">{transcriptStatus}</p>}
+          <button
+            onClick={() => {
+              transcriptRequest.current++;
+              seriesRequest.current++;
+              setSelected(null);
+            }}
+          >
+            Закрыть
+          </button>
+          {transcript?.event === selected && (
+            <section>
+              <h3>Транскрипт</h3>
+              {transcript.lines.map((s) => (
+                <p key={s.id}>
+                  <strong>{s.speaker}</strong> {s.text}
+                </p>
+              ))}
+            </section>
+          )}
+        </aside>
+      )}
+      {editing && (
+        <section
+          role="dialog"
+          aria-label="Редактор события"
+          className="rounded-lg border p-4"
+        >
+          <h2>{selected ? "Изменить событие" : "Новое событие"}</h2>
+          <label>
+            Название{" "}
+            <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <label>
+            {" "}
+            Календарь{" "}
+            <select
+              value={calendarId}
+              onChange={(e) => setCalendarId(e.target.value)}
+            >
+              {calendars
+                .filter((c) => c.canWrite)
+                .map((c) => (
+                  <option key={key(c)} value={key(c)}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            {" "}
+            Весь день{" "}
+            <input
+              type="checkbox"
+              checked={allDay}
+              onChange={(e) => setAllDay(e.target.checked)}
+            />
+          </label>
+          <label>
+            {" "}
+            Начало{" "}
+            <input
+              type={allDay ? "date" : "datetime-local"}
+              value={allDay ? start.slice(0, 10) : start}
+              onChange={(e) => setStart(e.target.value)}
+            />
+          </label>
+          <label>
+            {" "}
+            Конец{" "}
+            <input
+              type={allDay ? "date" : "datetime-local"}
+              value={allDay ? end.slice(0, 10) : end}
+              onChange={(e) => setEnd(e.target.value)}
+            />
+          </label>
+          <label>
+            {" "}
+            Гости через запятую{" "}
+            <input disabled={calendars.find(c=>key(c)===calendarId)?.source === 'eventkit'} value={guests} onChange={(e) => setGuests(e.target.value)} />
+          </label>
+          <label>
+            {" "}
+            Уведомления{" "}
+            <select
+              disabled={calendars.find(c=>key(c)===calendarId)?.source === 'eventkit'}
+              value={notify}
+              onChange={(e) =>
+                setNotify(e.target.value as Mutation["sendUpdates"])
+              }
+            >
+              <option value="all">Всем</option>
+              <option value="externalOnly">Внешним гостям</option>
+              <option value="none">Не отправлять</option>
+            </select>
+          </label>
+          {selected?.originalStart && (
+            <label>
+              {" "}
+              Изменить{" "}
+              <select
+                value={scope}
+                onChange={(e) => {
+                  const value = e.target.value as Mutation["scope"];
+                  setScope(value);
+                  setSeriesEvent(null);
+                  const request = ++seriesRequest.current;
+                  if (value === "series" && selected && onGetSeries)
+                    void onGetSeries(refFor(selected)!, selected)
+                      .then((master) => {
+                        if (request !== seriesRequest.current) return;
+                        setSeriesEvent(master);
+                        setTitle(master.title);
+                        setStart(inputTime(master.start, master.allDay));
+                        setEnd(inputTime(master.end, master.allDay));
+                        setGuests(
+                          master.attendees?.map((a) => a.email).join(", ") ??
+                            "",
+                        );
+                        setAllDay(master.allDay);
+                      })
+                      .catch((e) => {
+                        if (request === seriesRequest.current)
+                          setFailure(String(e));
+                      });
+                }}
+              >
+                <option value="occurrence">Этот экземпляр</option>
+                <option
+                  value="series"
+                  disabled={selected?.provider !== "google" || !onGetSeries}
+                >
+                  Всю серию
+                </option>
+              </select>
+            </label>
+          )}
+          {scope === "series" && (
+            <p>
+              {seriesEvent ? `Серия: ${seriesEvent.title}` : "Загрузка серии…"}
+            </p>
+          )}
+          <button onClick={() => void save()}>Сохранить</button>
+          <button onClick={() => setEditing(false)}>Отмена</button>
+        </section>
+      )}
+    </main>
+  );
+}

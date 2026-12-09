@@ -1,0 +1,93 @@
+import type { CalendarEvent, CalendarProvider, CalendarRef, EventDraft } from "../../core/calendar-provider.ts";
+
+type GoogleEvent = Record<string, any>;
+type GoogleCalendar = Record<string, any>;
+type Token = { accessToken: string; expiresAt?: number };
+export type GoogleCalendarDependencies = {
+  accountId: string;
+  fetch?: typeof fetch;
+  mailToken?: (accountId: string, right: "google.calendar") => Promise<{ accessToken: string; expiresAt: number } | null>;
+  vaultToken?: (accountId: string) => Promise<{ accessToken: string; expiresAt: number } | null>;
+};
+const api = "https://www.googleapis.com/calendar/v3";
+function safeDate(value: any): string { return value?.dateTime ?? value?.date ?? ""; }
+function fromGoogle(accountId: string, calendarId: string, e: GoogleEvent): CalendarEvent {
+  return { provider: "google", accountId, calendarId, id: e.id, iCalUID: e.iCalUID, recurringEventId: e.recurringEventId, originalStart: e.originalStartTime ? safeDate(e.originalStartTime) : undefined,
+    start: safeDate(e.start), end: safeDate(e.end), allDay: Boolean(e.start?.date), timeZone: e.start?.timeZone, title: e.summary ?? "",
+    description: e.description, location: e.location, attendees: e.attendees?.map((a: any) => ({ email: a.email, name: a.displayName, responseStatus: a.responseStatus, organizer: a.organizer })),
+    recurrence: e.recurrence, conferenceUrl: e.hangoutLink, meetingId: e.extendedProperties?.private?.meetingId, version: e.etag, accessRole: e.accessRole };
+}
+function toGoogle(e: Partial<EventDraft>): GoogleEvent {
+  const date = (value: string, allDay: boolean, zone?: string) => allDay ? { date: value.slice(0, 10) } : { dateTime: value, ...(zone ? { timeZone: zone } : {}) };
+  return { ...(e.title !== undefined ? { summary: e.title } : {}), ...(e.description !== undefined ? { description: e.description } : {}),
+    ...(e.location !== undefined ? { location: e.location } : {}), ...(e.start ? { start: date(e.start, Boolean(e.allDay), e.timeZone) } : {}),
+    ...(e.end ? { end: date(e.end, Boolean(e.allDay), e.timeZone) } : {}), ...(e.attendees ? { attendees: e.attendees.map((a) => ({ email: a.email, displayName: a.name })) } : {}),
+    ...(e.recurrence ? { recurrence: e.recurrence } : {}), ...(e.meetingId ? { extendedProperties: { private: { meetingId: e.meetingId } } } : {}) };
+}
+export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): CalendarProvider {
+  const request = deps.fetch ?? fetch;
+  let token: Token | null = null;
+  async function accessToken(): Promise<string> {
+    if (token && (!token.expiresAt || token.expiresAt > Date.now() + 30_000)) return token.accessToken;
+    const mail = await deps.mailToken?.(deps.accountId, "google.calendar");
+    if (mail) { token = mail; return mail.accessToken; }
+    const fallback = await deps.vaultToken?.(deps.accountId);
+    if (!fallback?.accessToken) throw new Error("Google Calendar authentication is not configured");
+    token = fallback; return fallback.accessToken;
+  }
+  async function call(path: string, init?: RequestInit): Promise<any> {
+    init?.signal?.throwIfAborted();
+    const token = await accessToken();
+    init?.signal?.throwIfAborted();
+    const response = await request(`${api}${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...init?.headers } });
+    if (!response.ok) throw new Error(`Google Calendar request failed (${response.status})`);
+    return response.status === 204 ? null : response.json();
+  }
+  async function allPages<T>(path: string, field: string, signal?: AbortSignal): Promise<T[]> {
+    const items: T[] = []; let pageToken: string | undefined;
+    do { const page = await call(`${path}${path.includes("?") ? "&" : "?"}maxResults=${path.startsWith("/users/me/calendarList") ? "250" : "2500"}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`, { signal });
+      items.push(...(page[field] ?? [])); pageToken = page.nextPageToken; } while (pageToken);
+    return items;
+  }
+  async function mutationTarget(calendar: CalendarRef, event: CalendarEvent, scope?: "occurrence" | "series") {
+    if (event.recurringEventId && !scope) throw new Error("Choose occurrence or series");
+    if (scope === "series" && event.recurringEventId) throw new Error("Load the series before editing it");
+    if (!event.version) throw new Error("Event version unavailable");
+    return { id: event.id, version: event.version };
+  }
+  return { kind: "google",
+    async listCalendars() { const calendars = await allPages<GoogleCalendar>("/users/me/calendarList", "items"); return calendars.map((c) => ({ source: "google", accountId: deps.accountId, calendarId: c.id, name: c.summary ?? c.id, primary: c.primary, canRead: true, canWrite: c.accessRole === "owner" || c.accessRole === "writer" })); },
+    async getSeries(calendar, event) { if (!event.recurringEventId) throw new Error("Event is not an occurrence"); const master = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(event.recurringEventId)}`); if (!master.etag) throw new Error("Series version unavailable"); return fromGoogle(calendar.accountId, calendar.calendarId, master); },
+    async listEvents(calendar, range) { const params = new URLSearchParams({ singleEvents: "true", showDeleted: "false" }); if (range?.from) params.set("timeMin", range.from); if (range?.to) params.set("timeMax", range.to); const events = await allPages<GoogleEvent>(`/calendars/${encodeURIComponent(calendar.calendarId)}/events?${params}`, "items"); return events.filter((e) => e.status !== "cancelled").map((e) => fromGoogle(calendar.accountId, calendar.calendarId, e)); },
+    async createEvent(calendar, draft) {
+      if (!draft.idempotencyKey) throw new Error("An idempotency key is required to create an event");
+      const eventId = `c${await deterministicEventId(draft.idempotencyKey)}`;
+      const payload = toGoogle(draft);
+      payload.id = eventId;
+      payload.extendedProperties = { ...payload.extendedProperties, private: { ...payload.extendedProperties?.private, calendarCreateKey: eventId } };
+      const base = `/calendars/${encodeURIComponent(calendar.calendarId)}/events`;
+      try { const created = await call(`${base}?sendUpdates=${draft.mutation?.sendUpdates ?? "all"}`, { method: "POST", body: JSON.stringify(payload) }); return fromGoogle(calendar.accountId, calendar.calendarId, created); }
+      catch (error) {
+        let existing: GoogleEvent;
+        try { existing = await call(`${base}/${eventId}`); } catch { throw error; }
+        if (existing.id !== eventId || existing.extendedProperties?.private?.calendarCreateKey !== eventId) throw new Error("Event id is already in use");
+        return fromGoogle(calendar.accountId, calendar.calendarId, existing);
+      }
+    },
+    async updateEvent(calendar, event, changes) { const target = await mutationTarget(calendar, event, changes.mutation?.scope); const q = new URLSearchParams({ sendUpdates: changes.mutation?.sendUpdates ?? "all" }); const e = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(target.id)}?${q}`, { method: "PATCH", headers: { "If-Match": target.version }, body: JSON.stringify(toGoogle({ ...changes, allDay: changes.allDay ?? event.allDay, timeZone: changes.timeZone ?? event.timeZone })) }); return fromGoogle(calendar.accountId, calendar.calendarId, e); },
+    async deleteEvent(calendar, event, mutation) { const target = await mutationTarget(calendar, event, mutation?.scope); const q = new URLSearchParams({ sendUpdates: mutation?.sendUpdates ?? "all" }); await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(target.id)}?${q}`, { method: "DELETE", headers: { "If-Match": target.version } }); },
+    async findMeetingEvent(calendar, meetingId, signal) { const params = new URLSearchParams({ privateExtendedProperty: `meetingId=${meetingId}`, singleEvents: "true", showDeleted: "false" }); const matches = await allPages<GoogleEvent>(`/calendars/${encodeURIComponent(calendar.calendarId)}/events?${params}`, "items", signal); const active = matches.filter((e) => e.status !== "cancelled"); if (active.length > 1) throw new Error("Multiple events match the meeting"); return active.length ? fromGoogle(calendar.accountId, calendar.calendarId, active[0]) : null; },
+    async createMeetingEvent(calendar, draft, signal) {
+      const eventId = `m${await deterministicEventId(draft.idempotencyKey ?? draft.meetingId)}`;
+      signal?.throwIfAborted();
+      try { const created = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events?sendUpdates=${draft.mutation?.sendUpdates ?? "all"}`, { method: "POST", signal, body: JSON.stringify({ ...toGoogle(draft), id: eventId }) }); return { event: fromGoogle(calendar.accountId, calendar.calendarId, created), status: "created" }; }
+      catch (error) { signal?.throwIfAborted(); try { const existing = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${eventId}`, { signal }); return { event: fromGoogle(calendar.accountId, calendar.calendarId, existing), status: "already_exists" }; }
+        catch { signal?.throwIfAborted(); return { event: { ...draft, provider: "google", id: eventId, accountId: calendar.accountId, calendarId: calendar.calendarId }, status: "uncertain" }; } }
+    },
+  };
+}
+
+async function deterministicEventId(key: string): Promise<string> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
