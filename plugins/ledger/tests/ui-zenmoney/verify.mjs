@@ -185,7 +185,10 @@ test("ZenMoney: подключение, сопоставление, синхро
   zm.change("transaction", tx("6"), { hold: false });
   await tab("Подключение").click();
   await body.getByRole("button", { name: "Синхронизировать сейчас" }).click();
-  await body.getByText("Готово: новых операций 1, связано с выпиской 0, обновлено 1, удалено 1, требует решения 1.").waitFor();
+  // Small slice 16: the transfer of operation 5 (BBVA → Revolut EUR, both mapped now) is confirmed by this sync itself.
+  await body.getByText("Готово: новых операций 1, связано с выпиской 0, обновлено 1, удалено 1, требует решения 1, подтверждено переводов 1.").waitFor();
+  await body.getByRole("region", { name: "Состояние ZenMoney" }).getByText("подтверждено переводов: 1", { exact: true }).waitFor();
+  await shoot("transfers-confirmed");
   assert.deepEqual(operations(ids.bbva).map(row => row.slice(0, 2)), [
     ["s1", "-1250"], ["s2", "-420"], ["s3", "-420"], [`zm:${tx("3")}`, "-3250"], [`zm:${tx("5")}:out`, "-10000"], [`zm:${tx("6")}`, "-330"],
   ]);
@@ -199,12 +202,14 @@ test("ZenMoney: подключение, сопоставление, синхро
   await tab("Счета").click();
   await accounts.getByLabel("Счёт Ledger для «Revolut EUR»").selectOption({ label: "Openbank •• 7892" });
   const moving = accounts.getByRole("group", { name: "Смена счёта для «Revolut EUR»" });
-  await moving.getByText("Новый счёт: Openbank •• 7892. Перенести уже перенесённые операции: 1.").waitFor();
+  // Small slice 16: operation 5's side here is a transfer the sync confirmed — a confirmed transfer stays where it is (as
+  // one the owner confirmed did before): nothing taken over is left to move.
+  await moving.getByText("Новый счёт: Openbank •• 7892. Перенести уже перенесённые операции: 0; 1 связаны со сверкой, переводом или выпиской и останутся.").waitFor();
   await shoot("move");
   await moving.getByRole("button", { name: "Перенести и сопоставить" }).click();
   await body.getByText(/^Готово: /u).waitFor();
-  assert.deepEqual(operations(ids.spare).map(row => row[0]), [`zm:${tx("5")}:in`]);
-  assert.deepEqual(operations(ids.revolut), []);
+  assert.deepEqual(operations(ids.spare), []);
+  assert.deepEqual(operations(ids.revolut).map(row => row[0]), [`zm:${tx("5")}:in`]);
 
   // Tag hints: starting matches by name; the owner adds one.
   await tab("Теги").click();

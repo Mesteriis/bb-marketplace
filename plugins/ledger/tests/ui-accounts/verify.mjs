@@ -157,6 +157,9 @@ test("банковские счета: список, карточка, рекв�
   await card.getByRole("button", { name: "Подтвердить" }).click();
   // A confirmed pair leaves the suggestions: the section disappears with its last pair.
   await card.getByRole("table", { name: "Предложенные переводы" }).waitFor({ state: "detached" });
+  // Small slice 16: the card lists its decided transfers, who decided told apart (the sync's own say «автоматически»).
+  await card.getByText("Решённые переводы: 1", { exact: true }).click();
+  assert.deepEqual((await rowsOf(card.getByRole("table", { name: "Решённые переводы" }))).slice(1).map(row => row[2]), ["Подтверждён владельцем"]);
 
   // A Santander statement: the bank is told from the file; a broken chain of balances is refused with its row.
   await card.getByRole("button", { name: "← Все счета" }).click();

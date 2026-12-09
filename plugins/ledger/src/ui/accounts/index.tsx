@@ -16,7 +16,8 @@ import { Notice } from "../kit/notice.tsx";
 import { amount } from "../kit/money.ts";
 import { AccountForm, type AccountPayload } from "./account-form.tsx";
 import {
-  accountNumber, accountTitle, balanceText, countryName, formatLabels, kindLabels, purposeLabels, type BalanceRow,
+  accountNumber, accountTitle, balanceText, countryName, decisionText, formatLabels, kindLabels, purposeLabels, type BalanceRow,
+  type TransferDecision,
 } from "./model.ts";
 import "./accounts.css";
 
@@ -31,7 +32,7 @@ export type AccountCard = {
   /** The account's decided transfers: the owner's, or the ZenMoney sync's (`automatic`, small slice 16). */
   decided?: readonly TransferDecision[];
 };
-export type TransferDecision = { from: Key; to: Key; state: "confirmed" | "rejected"; manual: boolean; at: string; automatic?: true };
+
 export type AccountStatement = { format: StatementFormat; content: string };
 export type ImportPreview = { counts: { insert: number; same: number; conflict: number; pending?: number }; conflicts: readonly string[];
   token: string; format: StatementFormat; operations: number; skipped: Readonly<Record<string, number>> };
@@ -328,13 +329,6 @@ function Transfers({ account, transfers, decideTransfer }: AccountsScreenProps &
     } })) }]} />
     {action.feedback}
   </section>;
-}
-
-/** Who decided a transfer, as the card says it: the ZenMoney sync's confirmation is told apart from the owner's. */
-export function decisionText(row: TransferDecision) {
-  if (row.state === "rejected") return "Отклонён владельцем";
-  if (row.automatic) return "Подтверждён автоматически по операции ZenMoney";
-  return row.manual ? "Связан владельцем вручную" : "Подтверждён владельцем";
 }
 
 /** The account's decided transfers, folded: who decided and when. */
