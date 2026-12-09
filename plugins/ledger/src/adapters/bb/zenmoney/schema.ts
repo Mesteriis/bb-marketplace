@@ -80,12 +80,7 @@ export const decisionBody = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("deleted"), account: z.string(), id: z.string() }),
   /** Ledger cannot take the operation over as it is; `changed` is ZenMoney's stamp, a dismissal holds until it changes. */
   z.strictObject({ kind: z.literal("problem"), reason: z.string().max(500), account: z.string().nullable(), changed: z.number().int(),
-    dismissed: z.boolean().optional(),
-    /**
-     * Small slice 13: «в выписке нет» — the statement already covers the day and holds no pair; `planned` is what «создать»
-     * takes over. A dismissal («не брать») holds until ZenMoney changes the operation.
-     */
-    missing: z.literal(true).optional(), planned: plannedOperation.optional() }),
+    dismissed: z.boolean().optional() }),
 ]);
 export const stateValues = z.strictObject({
   serverTimestamp: z.int().nonnegative(), configured: z.boolean(), connected: z.boolean(), needsReconnect: z.boolean(),
@@ -94,13 +89,11 @@ export const stateValues = z.strictObject({
   problems: z.array(z.strictObject({ key: z.string().max(200), text: z.string().max(300) })).max(50),
   /** The return address as registered with ZenMoney (not a secret); `null` — Ledger's own callback route. */
   redirectUri: z.string().max(500).nullable(),
-  /** How the token in the Vault came (small slice 13): the owner's application, a ready personal token, or none. */
-  method: z.enum(["oauth", "token"]).nullable(),
 });
 export type ZenmoneyState = z.output<typeof stateValues>;
 export const stateDefaults: ZenmoneyState = {
   serverTimestamp: 0, configured: false, connected: false, needsReconnect: false, lastSyncAt: null, lastError: null, problems: [],
-  redirectUri: null, method: null,
+  redirectUri: null,
 };
 
 /** Backup check: every stored body reads as what it claims to be. */

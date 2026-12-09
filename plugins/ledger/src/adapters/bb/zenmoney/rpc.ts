@@ -30,7 +30,10 @@ export function registerZenmoney(bb: BbPluginApi, deps: {
     }
   }
   bb.rpc.register(defineRpcContract(zenmoneyRpcSchemas), {
-    "zenmoney.view": () => run(() => service.view()),
+    "zenmoney.view": () => run(async () => {
+      const view = service.view();
+      return { ...view, status: { ...view.status, method: await connection.method() } };
+    }),
     "zenmoney.saveApp": ({ consumerKey, consumerSecret }) => run(async actor => {
       await connection.saveApp(actor.id, consumerKey, consumerSecret);
       return { configured: true as const };

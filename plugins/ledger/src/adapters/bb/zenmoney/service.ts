@@ -1,4 +1,5 @@
 // The ZenMoney screen's server side: one sync at a time, the owner's mappings, decisions and tag categories.
+import { missingReason } from "./apply.ts";
 import { accountTitle, AccountError, type AccountView } from "../../../core/accounts/model.ts";
 import { diffRequest, parseDiff } from "../../../core/zenmoney/api.ts";
 import type { ZenmoneyView } from "../../../core/zenmoney/contract.ts";
@@ -126,7 +127,8 @@ export function createZenmoneyService(deps: {
       return {
         status: {
           configured: state.configured, connected: state.connected, needsReconnect: state.needsReconnect, running: running !== undefined,
-          method: state.method,
+          // Filled from the Vault by the RPC (`connection.method`): the state row has no such field.
+          method: null,
           redirectUri: connection.redirectUri(), callbackUri: connection.callbackUri,
           redirectCustom: state.redirectUri !== null, lastSyncAt: state.lastSyncAt, lastError: state.lastError, synced: state.serverTimestamp > 0,
           hold: store.transactions().filter(tx => tx.hold === true && !tx.deleted).length,
@@ -147,13 +149,14 @@ export function createZenmoneyService(deps: {
         ledgerAccounts: views.map(view => ({ id: view.id, title: accountTitle(view), currencies: view.currencies, closed: Boolean(view.closedOn) })),
         decisions: ledger.decisions().map(decision => {
           const account = decision.kind === "duplicate" ? decision.planned.account : decision.account;
-          const source = decision.kind === "deleted" ? undefined : decision.kind === "problem" ? decision.planned : decision.planned;
-          const planned = !source || (decision.kind === "problem" && !decision.missing) ? null : (({ id, date, minor, currency, description }) =>
-            ({ id, date, minor, currency, description }))(source);
+          const missing = decision.kind === "problem" && decision.reason === missingReason;
+          const source = decision.kind === "deleted" ? null : decision.kind === "problem" ? missing ? ledger.plannedOf(decision.key) : null
+            : decision.planned;
+          const planned = source ? (({ id, date, minor, currency, description }) => ({ id, date, minor, currency, description }))(source) : null;
           const current = decision.kind === "changed" || decision.kind === "deleted" ? operationOf(decision.account, decision.id)
             : decision.kind === "duplicate" && decision.existing ? operationOf(decision.planned.account, decision.planned.id) : null;
           return {
-            key: decision.key, kind: decision.kind === "problem" && decision.missing ? "missing" as const : decision.kind, account, accountTitle: account === null ? null : titles.get(account) ?? account,
+            key: decision.key, kind: missing ? "missing" as const : decision.kind, account, accountTitle: account === null ? null : titles.get(account) ?? account,
             reason: decision.kind === "problem" ? decision.reason : null, planned: decision.kind === "duplicate" && decision.existing ? null : planned,
             current,
             candidates: decision.kind === "duplicate" ? decision.candidates.flatMap(id => (decision.existing

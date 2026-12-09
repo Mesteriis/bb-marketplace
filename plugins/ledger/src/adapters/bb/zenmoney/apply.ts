@@ -144,13 +144,27 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     db.prepare("DELETE FROM ledger_bank_operations WHERE account=? AND id=?").run(account, id);
   }
 
-  /** One batch: its own decisions and links, read fresh (the owner may act between batches). */
-  function batch(transactions: readonly ZmTransaction[], accounts: ReadonlyMap<string, LedgerAccountInfo>, counts: ApplyCounts) {
-    const context = {
+  function planContext() {
+    return {
       instruments: store.instruments(),
       accounts: new Map(store.accounts().map(row => [row.id, { type: row.type, instrument: row.instrument }])),
       mapping: new Map([...store.mappings()].map(([zm, row]) => [zm, row.account])),
     };
+  }
+  /**
+   * The operation a question «в выписке нет» stands for, planned again from the stored ZenMoney transaction: the question
+   * keeps the earlier problem's form only (build 83de1809 reads its body strictly), no planned operation.
+   */
+  function plannedOf(key: string): PlannedOperation | null {
+    const tx = store.transactions().find(row => row.id === transactionOf(key));
+    if (!tx) return null;
+    const plan = planTransaction(tx, planContext());
+    return plan.kind === "ops" ? plan.ops.find(op => op.key === key) ?? null : null;
+  }
+
+  /** One batch: its own decisions and links, read fresh (the owner may act between batches). */
+  function batch(transactions: readonly ZmTransaction[], accounts: ReadonlyMap<string, LedgerAccountInfo>, counts: ApplyCounts) {
+    const context = planContext();
     const ids = new Set(transactions.map(tx => tx.id));
     const changedOf = new Map(transactions.map(tx => [tx.id, tx.changed]));
     const byTransaction = new Map<string, Link[]>();
@@ -172,8 +186,8 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     function missing(op: PlannedOperation, changed: number) {
       touched.add(op.key);
       const prior = known.get(op.key);
-      if (prior?.kind === "problem" && prior.missing && prior.changed === changed) return;
-      putDecision(op.key, { kind: "problem", reason: missingReason, account: op.account, changed, missing: true, planned: op });
+      if (prior?.kind === "problem" && prior.reason === missingReason && prior.changed === changed) return;
+      putDecision(op.key, { kind: "problem", reason: missingReason, account: op.account, changed });
       counts.decisions++;
     }
     function problem(key: string, reason: string, account: string | null, changed: number) {
@@ -399,6 +413,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       return next;
     },
     links,
+    plannedOf,
     /** Open decisions; a problem the owner dismissed is not shown again until ZenMoney changes the operation. */
     decisions: () => decisions().filter(row => !(row.kind === "problem" && row.dismissed)),
     /** Operations ZenMoney deleted that stay for their references: out of the personal operations and totals. */
@@ -556,9 +571,9 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
           if (link) putLink({ ...link, applied: decision.planned });
         } else if (decision.kind === "problem") {
           // «В выписке нет»: «создать» takes the operation over as ZenMoney has it.
-          if (decision.missing && decision.planned && action === "separate") {
-            const { planned } = decision;
-            if (operation.get(planned.account, planned.id)) return null;
+          if (decision.reason === missingReason && action === "separate") {
+            const planned = plannedOf(key);
+            if (!planned || operation.get(planned.account, planned.id)) return null;
             insert(planned);
             putLink({ key, account: planned.account, id: planned.id, origin: "zenmoney", state: "active", applied: planned });
             dropDecision(key);

@@ -33,6 +33,9 @@ const page = (title: string, text: string, status: number) => new Response(
 const refused = () => page("Подключить ZenMoney не удалось", "Ссылка устарела или уже использована. Вернитесь в Ledger и нажмите «Подключить ZenMoney» ещё раз.", 400);
 const failed = () => page("Подключить ZenMoney не удалось", "ZenMoney не выдал доступ. Вернитесь в Ledger и попробуйте ещё раз.", 502);
 
+/** A ready personal token: no refresh token and no expiry (as `connectToken` keeps it); otherwise the OAuth flow's. */
+const wayOf = (token: ZenmoneyToken) => token.refresh === null && token.expiresAt === null ? "token" as const : "oauth" as const;
+
 export function createZenmoneyConnection(deps: {
   /** Ledger's own callback route: the default return address. */
   store: ZenmoneyStore; vault: ZenmoneyVault; transport: ZenmoneyTransport; redirectUri: string;
@@ -56,7 +59,7 @@ export function createZenmoneyConnection(deps: {
 
   async function refresh(current: ZenmoneyToken): Promise<ZenmoneyToken> {
     // A ready personal token has nothing to refresh with: the owner pastes a new one.
-    if (store.state().method === "token") {
+    if (wayOf(current) === "token") {
       store.setState({ needsReconnect: true, lastError: newTokenMessage });
       throw new ZenmoneyStateError(newTokenMessage);
     }
@@ -81,6 +84,18 @@ export function createZenmoneyConnection(deps: {
   }
 
   return {
+    /**
+     * How Ledger is connected, read from the Vault's token (the state row keeps no new field — build 83de1809 reads it
+     * strictly): a ready personal token has neither a refresh token nor an expiry. `null` — no token, or the Vault is shut.
+     */
+    async method(): Promise<"oauth" | "token" | null> {
+      try {
+        const current = await vault.token();
+        return current ? wayOf(current) : null;
+      } catch {
+        return null;
+      }
+    },
     callbackUri: deps.redirectUri,
     redirectUri,
     /** The address as registered with ZenMoney, or `null` for Ledger's own route. */
@@ -123,7 +138,7 @@ export function createZenmoneyConnection(deps: {
         if (!app) return failed();
         const token = tokenOf(await transport.token(tokenForm({ clientId: app.key, clientSecret: app.secret, code, redirectUri: entry.redirectUri })), null);
         await vault.putToken(token);
-        store.setState({ connected: true, needsReconnect: false, lastError: null, method: "oauth" });
+        store.setState({ connected: true, needsReconnect: false, lastError: null });
         store.record("ledger-owner", "connected", {});
         return page("ZenMoney подключён", "Вернитесь в Ledger: синхронизация доступна в разделе «ZenMoney».", 200);
       } catch (error) {
@@ -145,13 +160,13 @@ export function createZenmoneyConnection(deps: {
       }
       pending.clear();
       await vault.putToken({ access, refresh: null, expiresAt: null });
-      store.setState({ connected: true, needsReconnect: false, lastError: null, method: "token" });
+      store.setState({ connected: true, needsReconnect: false, lastError: null });
       store.record(actor, "connectToken", {});
     },
     async disconnect(actor: string) {
       pending.clear();
       await vault.removeToken();
-      store.setState({ connected: false, needsReconnect: false, method: null });
+      store.setState({ connected: false, needsReconnect: false });
       store.record(actor, "disconnect", {});
     },
     /** A token valid for ten more minutes at least; `force` after ZenMoney refused the current one. */
