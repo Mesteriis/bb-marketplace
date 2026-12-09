@@ -82,3 +82,24 @@ test("страж: остаток, который подача не держит 
   assert.deepEqual((await s.call("periods.check")).findings, [{ period: "2026",
     text: "Год 2026 переоткрыт, а списание средств (1) осталось зафиксированным, хотя поданная 130 его дату не держит: закройте и снова откройте год — переоткрытие снимет его." }]);
 });
+
+test("запуск снимает остаток прежней сборки (списание открытого года, которое подача не держит), называя это в журнале; страж чист", async t => {
+  const plugin = (await import("../../server.ts")).default;
+  const s = await closedYear(t);
+  await reopen(s);
+  const row = db(s).prepare("SELECT id, body FROM ledger_irpf_assets WHERE json_extract(body, '$.inServiceOn') = '2026-10-05'").get();
+  const body = JSON.parse(String(row.body));
+  db(s).prepare("UPDATE ledger_irpf_assets SET body = ? WHERE id = ?").run(JSON.stringify({ ...body, writeOff: { method: "free", unitLimitMinor: "30000",
+    ruleFrom: "2015-01-01", source: "LIS", frozenOn: "2027-01-20" } }), row.id);
+  const started = await (s as any).harness.lifecycle.reload((next: any) => plugin(next));
+  t.after(() => started.harness.lifecycle.dispose());
+  const token = (await (await started.harness.behavior.fetchHttp("POST", "/owner/unlock", {
+    headers: { authorization: `Bearer ${"A".repeat(43)}`, "content-type": "application/json" }, body: "{}" })).json()).token;
+  assert.deepEqual(await started.harness.behavior.callRpc("periods.check", { token }), { ok: true, findings: [] });
+  const own = started.bb.storage.database() as any;
+  assert.deepEqual(own.prepare("SELECT json_extract(body, '$.inServiceOn') AS day, json_extract(body, '$.writeOff.method') AS method FROM ledger_irpf_assets ORDER BY day").all()
+    .map((item: any) => [item.day, item.method ?? null]), [["2026-05-10", "free"], ["2026-10-05", null]]);
+  const last = JSON.parse(String(own.prepare("SELECT body FROM ledger_period_journal WHERE key = ? ORDER BY sequence DESC LIMIT 1").get(`write_off:${row.id}`).body));
+  assert.deepEqual([last.action, last.reason], ["superseded",
+    "Снято при обновлении Ledger: списание средства «Монитор A (синтетика)» от 05.10.2026 — год открыт, его дату поданная 130 не держит."]);
+});

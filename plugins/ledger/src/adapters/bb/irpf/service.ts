@@ -736,6 +736,27 @@ export function createIrpf(deps: IrpfDeps) {
      * K3b, the move: a 130 filed before this version has its deduction rows but no income — fixed once, as Ledger counts the
      * income today (`migration`, said beside the target). How many were fixed.
      */
+    /**
+     * K3c-7, the move at the start: a write-off frozen although no closing keeps its day any more — a year reopened by a
+     * build before K3c-7 (or reopened and closed again there) — is taken off, as the reopening takes it off now, named in
+     * the period journal. A second start finds none. How many.
+     */
+    releaseOpenWriteOffs() {
+      const through = closed();
+      const assets = store.assets.all().filter(asset => asset.writeOff && (!through || asset.inServiceOn > through));
+      if (!assets.length) return 0;
+      const day = (date: string) => date.split("-").reverse().join(".");
+      const reason = `Снято при обновлении Ledger: ${assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`).join("; ")} — год открыт, `
+        + `${assets.length > 1 ? "их даты" : "его дату"} поданная 130 не держит.`;
+      return journalled("ledger", () => {
+        for (const asset of assets) {
+          const { writeOff: _frozen, ...open } = asset;
+          store.assets.save(open);
+        }
+        store.record("ledger", "irpf.releaseWriteOffs", { assets: assets.map(asset => asset.id), closedThrough: through });
+        return assets.length;
+      }, reason);
+    },
     /** K3c-3: a quarter's income as the target counts it now — what a filing of 130 fixes, and a closing without filing. */
     quarterIncome(year: number, quarter: number) {
       return incomeOf(year, quarter);
