@@ -28,7 +28,20 @@ export function savingsAccount(db: ImportDatabase, id: string) {
   const row = db.prepare(`SELECT origin, body, requisites FROM ${ownerAccountsTable} WHERE id=?`).get(id);
   if (!row) return false;
   const parsed = ownerAccount.safeParse({ ...parseJson(row.body), ...row.requisites === null ? {} : parseJson(row.requisites) });
-  return parsed.success && kindOf(parsed.data, row.origin as AccountOrigin) === "savings";
+  return parsed.success && kindOf(parsed.data, row.origin as AccountOrigin, savingsMarked(db).has(id)) === "savings";
+}
+
+/**
+ * Accounts the owner last made, saved or closed as savings, by the account journal (review of small slice 16): what tells a
+ * closed savings account from a closed current one without requisites — their stored form is the same, so that build
+ * b8b826ae reads both. The journal is in the backups; an earlier build ignores it.
+ */
+export function savingsMarked(db: ImportDatabase): Set<string> {
+  if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(ownerAccountJournalTable)) return new Set();
+  const last = new Map<string, unknown>();
+  for (const row of db.prepare(`SELECT account, json_extract(view, '$.kind') AS kind FROM ${ownerAccountJournalTable}
+    WHERE action IN ('create', 'update', 'close') ORDER BY sequence`).all()) last.set(String(row.account), row.kind);
+  return new Set([...last].filter(([, kind]) => kind === "savings").map(([id]) => id));
 }
 
 export function openAccountStore(db: ImportDatabase) {
@@ -256,13 +269,14 @@ export function openAccountStore(db: ImportDatabase) {
     problems: () => problems,
     find,
     views(): AccountView[] {
+      const marked = savingsMarked(db);
       return db.prepare(`SELECT * FROM ${ownerAccountsTable}
         ORDER BY json_extract(body, '$.closedOn') IS NOT NULL, json_extract(body, '$.bank'), id`).all().map(decode)
-        .map(({ account, origin }) => viewOf(account, origin));
+        .map(({ account, origin }) => viewOf(account, origin, marked.has(account.id)));
     },
     view(id: string) {
       const { account, origin } = require(id);
-      return viewOf(account, origin);
+      return viewOf(account, origin, savingsMarked(db).has(id));
     },
     create(actor: Actor, input: Omit<AccountInput, "id">) {
       return registryTransaction(db, () => {
@@ -274,7 +288,7 @@ export function openAccountStore(db: ImportDatabase) {
         if (twin) throw new AccountError("conflict", `Счёт с этим номером уже есть: ${accountTitle(viewOf(twin.account, twin.origin))}.`);
         if (sameWallet(account)) throw new AccountError("conflict", `Кошелёк ${account.currencies[0]} в этой стране уже есть.`);
         write(account, "owner");
-        const view = viewOf(account, "owner");
+        const view = viewOf(account, "owner", input.kind === "savings");
         journal(actor, "create", view, null);
         return view;
       });
@@ -313,8 +327,8 @@ export function openAccountStore(db: ImportDatabase) {
         const dropped = currenciesInUse(account.id).filter(currency => !account.currencies.includes(currency));
         if (dropped.length) throw new AccountError("conflict", `У счёта есть операции в валюте ${dropped.join(", ")}.`);
         write(account, stored.origin);
-        const view = viewOf(account, stored.origin);
-        journal(actor, "update", view, viewOf(stored.account, stored.origin));
+        const view = viewOf(account, stored.origin, value.kind === "savings");
+        journal(actor, "update", view, viewOf(stored.account, stored.origin, savingsMarked(db).has(stored.account.id)));
         return view;
       });
     },
@@ -323,8 +337,10 @@ export function openAccountStore(db: ImportDatabase) {
         const stored = require(id);
         if (stored.account.closedOn) throw new AccountError("conflict", "Счёт уже закрыт.");
         const account = parseInput({ ...stored.account, closedOn }, false);
+        // A savings account stays savings when closed: the journal entry of the close says so.
+        const savings = kindOf(stored.account, stored.origin, savingsMarked(db).has(id)) === "savings";
         write(account, stored.origin);
-        const view = viewOf(account, stored.origin);
+        const view = viewOf(account, stored.origin, savings);
         journal(actor, "close", view);
         return view;
       });
