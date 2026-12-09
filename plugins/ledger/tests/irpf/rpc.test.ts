@@ -130,7 +130,7 @@ test("irpf: возмещение — по отметке компенсации 
     date: "2026-10-10", minor: "4000", currency: "EUR", basis: "Licencia (sintética)" } });
   const tool = async () => (await call<DeductionsView>("irpf.deductions", { year: 2026 })).rows.find(row => row.id === "tool")!;
   assert.deepEqual([(await tool()).irpfMinor, (await tool()).reimbursed], ["4000", true]);
-  await call("expenses.settleCompensation", { ...key, on: "2026-10-20" });
+  await call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-20" });
   assert.deepEqual([(await tool()).irpfMinor, (await tool()).note?.includes("Компенсировано клиентом 20.10.2026 вне счёта: нетто 0")], ["0", true]);
 });
 

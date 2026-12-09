@@ -1,5 +1,6 @@
 import "../support/no-network.ts";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -83,12 +84,25 @@ for (const value of [seeded("other-paid", "Учебный перевод", "2026
   await call("expense_save", value);
   await call("expenses.requestCompensation", { projectId: "second-test", expenseId: value.id, clientId: "client-m" });
 }
-await call("expenses.settleCompensation", { projectId: "second-test", expenseId: "other-paid", on: "2026-11-20" });
+await call("expenses.settleCompensation", { projectId: "second-test", expenseId: "other-paid", way: "separate", on: "2026-11-20" });
 openBillingStore(hostDb);
-const claim = (month, expenseId) => JSON.stringify({ calculation: { compensations: [{ projectId: "second-test", expenseId }] } });
+// Calculations and the issued invoice as Ledger stores them (small slice 19: the invoice catalog reads them for the
+// choice «в составе счёта»).
+const sha = value => createHash("sha256").update(value).digest("hex");
+const claim = (month, expenseId) => {
+  const expense = { billed: seeded("billed", "Учебная поездка", "2026-11-10", "45000"), paid: seeded("paid", "Учебный хостинг", "2026-11-05", "24000") }[expenseId];
+  const calculation = { kind: "calculated_direct", month, contractId: "deal", versionId: "deal-v1", currency: "EUR", lines: [],
+    compensations: [{ projectId: "second-test", expenseId, eurMinor: expense.minor, basis: expense.basis, expense, originals: [] }],
+    servicesMinor: "0", compensationMinor: expense.minor, totalMinor: expense.minor };
+  return JSON.stringify({ contractId: "deal", month, version: 1, calculation, digest: sha(JSON.stringify(calculation)), closedBy: "ledger-owner",
+    closedAt: `${month}-28T09:00:00.000Z`, confirmationId: null });
+};
 hostDb.prepare("INSERT INTO ledger_billing_versions VALUES (?, ?, ?, ?)").run("deal", "2026-11", 1, claim("2026-11", "billed"));
 hostDb.prepare("INSERT INTO ledger_billing_versions VALUES (?, ?, ?, ?)").run("deal", "2026-10", 1, claim("2026-10", "paid"));
-hostDb.prepare("INSERT INTO ledger_billing_documents VALUES (?, ?, ?, ?, ?, ?)").run("deal", "2026-10", 1, 1, JSON.stringify({ kind: "issued" }), Buffer.from("%PDF"));
+const pdf = Buffer.from("%PDF");
+hostDb.prepare("INSERT INTO ledger_billing_documents VALUES (?, ?, ?, ?, ?, ?)").run("deal", "2026-10", 1, 1, JSON.stringify({ contractId: "deal",
+  month: "2026-10", version: 1, kind: "issued", name: "invoice-3.pdf", number: "3", issuedOn: "2026-10-31", channel: "Электронная почта", reference: "REF-3",
+  revision: 1, sha256: sha(pdf), bytes: pdf.length, recordedBy: "ledger-owner", recordedAt: "2026-10-31T10:00:00.000Z" }), pdf);
 hostDb.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)").run("bank", "in-1", "2026-11-20", "24000", "EUR", "Учебное поступление");
 hostDb.prepare("INSERT INTO ledger_bank_payments VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run("bank", "in-1", "test", 2026, "3", "24000", "0", "t",
   JSON.stringify({ balance: { remainingMinor: "0" }, issued: { contractId: "deal", month: "2026-10", version: 1, revision: 1, sha256: "0".repeat(64) } }));
@@ -204,12 +218,12 @@ try {
   assert.deepEqual([...archive.readOriginals(projectId)].find(item => item.provenance.kind === "telegram")?.provenance,
     { kind: "telegram", chatId: "-123", messageId: "42", verification: "manual" });
 
-  // Every screen state in both themes at 1440 and 390 px, without horizontal scrolling.
+  // Every screen state in both themes at 1440, 1280 and 390 px, without horizontal scrolling.
   const nb = "\u00a0";
   async function shot(name, target = page) {
     for (const colorScheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme });
-      for (const width of [1440, 390]) {
+      for (const width of [1440, 1280, 390]) {
         await page.setViewportSize({ width, height: 900 });
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           `Горизонтальная прокрутка: ${name}, ${width}, ${colorScheme}`);
@@ -239,16 +253,42 @@ try {
   await manualRow.getByRole("button", { name: "Компенсировано", exact: true }).click();
   const settleForm = page.getByRole("form", { name: "Компенсировано: Учебная связь" });
   assert.equal(await settleForm.getByLabel("Дата возмещения", { exact: true }).inputValue(), "03.12.2026");
+  // Small slice 19: the way is the owner's — nothing chosen at first, and the form does not go without it.
+  const inInvoice = settleForm.getByRole("radio", { name: /^В составе счёта клиенту/ });
+  const separate = settleForm.getByRole("radio", { name: /^Отдельным платежом/ });
+  assert.deepEqual([await inInvoice.isChecked(), await separate.isChecked()], [false, false]);
   await shot("settle-form");
+  await settleForm.getByRole("button", { name: "Отметить компенсированной" }).click();
+  assert.equal(await inInvoice.evaluate(input => input.validity.valueMissing), true);
+  assert.equal(await settleForm.isVisible(), true);
+  assert.equal(await page.getByText("Трата отмечена компенсированной.", { exact: true }).count(), 0);
+  // «В составе счёта»: the client's invoices; each says what it means for the tax.
+  await inInvoice.check();
+  const invoiceSelect = settleForm.getByLabel("Счёт клиенту", { exact: true });
+  // The expense is of 12.11.2026: the October invoice is offered, not chosen for the owner (nothing paid that day, none from November on).
+  assert.deepEqual([await invoiceSelect.locator("option").allTextContents(), await invoiceSelect.inputValue()],
+    [["Выберите счёт", "№ 3 за 10.2026 · не оплачен"], ""]);
+  assert.equal(await settleForm.getByRole("button", { name: "Отметить компенсированной" }).isDisabled(), true);
+  await shot("settle-invoice");
+  await separate.check();
+  await settleForm.getByText(`Расход уменьшится в день возмещения на 39,90${nb}€.`, { exact: true }).waitFor();
+  // The incoming operations within a week of the day: 20.11 for 21.11, none for 30.11.
+  const receipts = settleForm.getByLabel("Входящая операция банка (необязательно)", { exact: true });
+  await settleForm.getByLabel("Дата возмещения", { exact: true }).fill("2026-11-21");
+  await settleForm.getByLabel("Дата возмещения", { exact: true }).blur();
+  assert.deepEqual(await receipts.locator("option").allTextContents(), ["Без операции", `20.11.2026 · 240,00${nb}€ · Учебное поступление`]);
   await settleForm.getByLabel("Дата возмещения", { exact: true }).fill("2026-11-30");
+  await settleForm.getByLabel("Дата возмещения", { exact: true }).blur();
+  assert.deepEqual(await receipts.locator("option").allTextContents(), ["Без операции"]);
+  await shot("settle-separate");
   await settleForm.getByRole("button", { name: "Отметить компенсированной" }).click();
   await shown("Трата отмечена компенсированной.");
   assert.deepEqual(await Promise.all(["Тестовый поставщик", "Учебная связь", "Учебная поездка", "Учебный хостинг", "Учебная канцелярия"]
     .map(async text => (await cellsOf(row(text))).slice(3))), [
     ["✓", "✓Открыть", "К компенсацииКлиент К"],
-    ["✓", "нет", "Компенсировано 30.11.2026Клиент К"],
+    ["✓", "нет", `Компенсировано 30.11.2026Клиент Котдельным платежом 30.11.2026 — расход уменьшен на 39,90 €отдельного поступления не видно: возможно, возмещение в составе счёта`],
     ["✓", "нет", "В счёте за ноябрь 2026Клиент К"],
-    ["✓", "нет", "Компенсировано 20.11.2026Клиент К · оплата счёта по сверке"],
+    ["✓", "нет", "Компенсировано 20.11.2026Клиент К · оплата счёта по сверкев счёте № 3 за 10.2026 — расход вычитается, возмещение в доходе счёта"],
     ["✓", "нет", "Не нужна"],
   ]);
   const actionsOf = async text => row(text).locator("td").last().getByRole("button").allTextContents();
@@ -487,7 +527,7 @@ try {
   await shown("Расход сохранён.");
   assert.deepEqual((await call("expense_list", { projectId })).map(item => item.currency).sort(), ["EUR", "USD"]);
   assert.deepEqual(errors, []);
-  console.log("PASS Chromium: отметки трат и компенсация без чека (к компенсации, компенсировано, вернуть, фильтр, перенос в общие), обязательная причина расхождения, расход, ручной оригинал, поиск Mail/Telegram и отказ доступа, повтор CSV, конфликт, частичная оплата с комиссией, общие расходы и редактируемый IVA, ширины 1440/390 в светлой и тёмной темах.");
+  console.log("PASS Chromium: отметки трат и компенсация без чека (к компенсации, компенсировано, вернуть, фильтр, перенос в общие), обязательная причина расхождения, расход, ручной оригинал, поиск Mail/Telegram и отказ доступа, повтор CSV, конфликт, частичная оплата с комиссией, общие расходы и редактируемый IVA, способ возмещения («в составе счёта» или «отдельным платежом», без выбора по умолчанию), ширины 1440/1280/390 в светлой и тёмной темах.");
 } finally {
   await browser.close();
   db.close();

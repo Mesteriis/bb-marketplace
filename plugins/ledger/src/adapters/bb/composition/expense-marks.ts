@@ -3,10 +3,12 @@ import { z } from "zod";
 import { billingChoice, key as billingKey } from "../../../core/billing/contracts.ts";
 import {
   CompensationError, closeCandidates, compensationTotals, requestCompensation, revertCompensation, settleCompensation, withdrawCompensation,
-  type BankLink,
+  wayMissingMessage, type BankLink, type InvoiceLink,
 } from "../../../core/expenses/compensation.ts";
+import { compensationNote, separateWarning } from "../../../core/expenses/compensation-way.ts";
 import { duplicateExpenseMessage, generalExpenseProject, type Expense, type Original } from "../../../core/expenses/contracts.ts";
 import { expenseMarkSchemas, type ExpenseLedgerRow } from "../../../core/expenses/marks-contract.ts";
+import { compensationWayContext, type CompensationWayContext } from "../expenses/compensation-way.ts";
 import { openExpenseMarks, type StoredMarks } from "../expenses/marks.ts";
 import { moveExpense } from "../expenses/move.ts";
 import { expensePlaceExists, missingPlaceMessage } from "../expenses/place.ts";
@@ -33,9 +35,19 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
   const operation = { get: (account: string, id: string) =>
     db.prepare("SELECT minor FROM ledger_bank_operations WHERE account=? AND id=?").get(account, id) };
 
-  function row(value: Expense, originals: readonly Original[], read = marks.reader()): ExpenseLedgerRow {
+  function row(value: Expense, originals: readonly Original[], read = marks.reader(), way: CompensationWayContext = compensationWayContext(db, true)): ExpenseLedgerRow {
     const { stored, compensation, locked } = read.view({ projectId: value.projectId, expenseId: value.id });
-    return { expense: value, originals: [...originals], spent: stored.spent ?? null, compensation, locked };
+    const settled = compensation.state === "settled" ? compensation : null;
+    return { expense: value, originals: [...originals], spent: stored.spent ?? null, compensation, locked,
+      compensationNote: compensationNote(compensation, value, settled?.invoice ? way.numberOf(settled.clientId, settled.invoice) : null),
+      compensationWarning: settled ? separateWarning(compensation, way.paymentsOf(settled.clientId)) : null };
+  }
+
+  /** «В составе счёта»: an invoice of the expense's client, as the catalog has it (Ledger's or the archive's). */
+  function requireInvoice(clientId: string, link: InvoiceLink) {
+    if (!compensationWayContext(db).invoicesOf(clientId).some(row => row.contractId === link.contractId && row.month === link.month)) {
+      refuse("not_found", "Счёт клиенту за этот месяц не найден: выберите счёт договора этого клиента.");
+    }
   }
 
   function current(key: Key) {
@@ -75,8 +87,9 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
   function ledger() {
     const originals = expenses.allOriginals();
     const read = marks.reader();
+    const way = compensationWayContext(db, true);
     return expenses.all().map(value => row(value, originals.filter(item =>
-      item.projectId === value.projectId && item.expenseId === value.id), read));
+      item.projectId === value.projectId && item.expenseId === value.id), read, way));
   }
 
   /** What the month close of a contract offers: its client's expenses «к компенсации» dated up to the month's end. */
@@ -133,10 +146,23 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
     }),
     "expenses.withdrawCompensation": key => change(key, (now, stored) =>
       withCompensation(stored, withdrawCompensation(now.compensation))),
-    "expenses.settleCompensation": ({ on, invoice, receipt, ...key }) => change(key, (now, stored) => {
-      if (receipt) requireOperation(receipt, "credit");
-      return withCompensation(stored, settleCompensation(now.compensation, { on, invoice, receipt }));
-    }),
+    "expenses.settleCompensation": ({ way, on, invoice, receipt, ...key }) => {
+      // Small slice 19: no way, no mark — never «вне счёта» by default.
+      if (!way) refuse("invalid", wayMissingMessage);
+      return change(key, (now, stored) => {
+        if (receipt) requireOperation(receipt, "credit");
+        if (way === "invoice" && invoice && now.compensation.state !== "none") requireInvoice(now.compensation.clientId, invoice);
+        return withCompensation(stored, settleCompensation(now.compensation, { way, on, invoice, receipt }));
+      });
+    },
+    "expenses.compensationChoices": key => {
+      const { compensation: now, expense: value } = current(key);
+      const receipts = db.prepare(`SELECT account, id, date, minor, currency, description FROM ledger_bank_operations
+          WHERE currency=? AND date>=? AND CAST(minor AS INTEGER) > 0 ORDER BY date DESC, account, id LIMIT 200`).all(value.currency, value.date)
+        .map(row => ({ account: String(row.account), operationId: String(row.id), date: String(row.date), minor: String(row.minor),
+          currency: String(row.currency), description: String(row.description) }));
+      return { invoices: now.state === "none" ? [] : compensationWayContext(db).invoicesOf(now.clientId), receipts };
+    },
     "expenses.revertCompensation": key => change(key, (now, stored) =>
       withCompensation(stored, revertCompensation(now.compensation))),
     "expenses.linkSpent": ({ spent, ...key }) => change(key, (_, stored) => {

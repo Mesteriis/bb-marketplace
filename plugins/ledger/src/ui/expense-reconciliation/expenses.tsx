@@ -1,9 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { generalExpenseProject, type Expense, type Original } from "../../core/expenses/contracts.ts";
 import type { CompensationTotal, ExpenseLedgerRow } from "../../core/expenses/marks-contract.ts";
 import { Button } from "../kit/button.tsx";
 import { DataTable, type TableRow } from "../kit/data-table.tsx";
-import { DateField } from "../kit/date-field.tsx";
 import { monthTitle } from "../kit/dates.ts";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
@@ -12,6 +11,7 @@ import { Tabs } from "../kit/tabs.tsx";
 import { dataValue, rows, useAction, type Rows } from "./controls.ts";
 import { ExpenseForm } from "./expense-form.tsx";
 import { compensationLines, expenseTotals, ledgerRows, savedMonth, type Client, type ExpenseRow } from "./expense-rows.ts";
+import { SettleForm, type SettleChoices, type SettleInput } from "./settle-form.tsx";
 
 export type ExpenseKey = { projectId: string; expenseId: string };
 
@@ -39,7 +39,10 @@ export interface ExpensesProps {
   createExpense: (value: Expense, clientId: string | null) => Promise<void>;
   updateExpense: (key: ExpenseKey, value: Expense, clientId: string | null | undefined) => Promise<void>;
   requestCompensation: (key: ExpenseKey, clientId: string) => Promise<void>;
-  settleCompensation: (key: ExpenseKey, on: string) => Promise<void>;
+  /** «Компенсировано» in the way the owner names (small slice 19). */
+  settleCompensation: (key: ExpenseKey, input: SettleInput) => Promise<void>;
+  /** The client's invoices and the incoming operations the form offers. */
+  compensationChoices: (key: ExpenseKey) => Promise<SettleChoices>;
   revertCompensation: (key: ExpenseKey) => Promise<void>;
   /** Moves the table to the month of an expense saved with another month's date, with the notice to show there. */
   showMonth?: (month: string, notice: string) => void;
@@ -78,8 +81,20 @@ export function Expenses(props: ExpensesProps) {
   const place = tab === "all" ? (props.generalAllowed ? generalExpenseProject : projects[0]?.id ?? generalExpenseProject) : tab;
   const toggle = (id: string, kind: "request" | "settle" | "edit") =>
     setOpen(current => current?.id === id && current.kind === kind ? undefined : { id, kind });
+  // One loader per expense while the screen lives: the form reads its choices once when it opens.
+  const loaders = useRef(new Map<string, () => Promise<SettleChoices>>());
+  const choices = (key: ExpenseKey) => {
+    const id = JSON.stringify([key.projectId, key.expenseId]);
+    let load = loaders.current.get(id);
+    if (!load) {
+      load = () => props.compensationChoices(key);
+      loaders.current.set(id, load);
+    }
+    return load;
+  };
   const run = (work: () => Promise<void>, done: string) => void action.run(async () => {
     await work();
+    loaders.current.clear();
     setOpen(undefined);
     return done;
   });
@@ -117,23 +132,23 @@ export function Expenses(props: ExpensesProps) {
         void action.run(async () => text);
         return "";
       }} onCancel={() => setOpen(undefined)} />;
-    return <form className="ledger-expense-check" aria-label={`${open.kind === "settle" ? "Компенсировано" : "К компенсации"}: ${row.supplier}`}
+    if (open.kind === "settle") return <SettleForm key={row.id} row={row.source} today={props.today} busy={action.busy}
+      loadChoices={choices(key)} onCancel={() => setOpen(undefined)}
+      submit={input => run(() => props.settleCompensation(key, input), "Трата отмечена компенсированной.")} />;
+    return <form className="ledger-expense-check" aria-label={`К компенсации: ${row.supplier}`}
       onSubmit={event => {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
-        if (open.kind === "settle") run(() => props.settleCompensation(key, dataValue(values, "on")), "Трата отмечена компенсированной.");
-        else run(() => props.requestCompensation(key, dataValue(values, "client")), "Трата отмечена к компенсации.");
+        run(() => props.requestCompensation(key, dataValue(values, "client")), "Трата отмечена к компенсации.");
       }}>
       <fieldset disabled={action.busy}>
         <FieldGrid>
-          {open.kind === "settle"
-            ? <Field label="Дата возмещения">{control => <DateField {...control} name="on" required defaultValue={props.today} />}</Field>
-            : <Field label="Компенсирует клиент">{control => <select {...control} name="client" required defaultValue={clients[0]?.id}>
-              {clients.map(client => <option key={client.id} value={client.id}>{client.name}</option>)}
-            </select>}</Field>}
+          <Field label="Компенсирует клиент">{control => <select {...control} name="client" required defaultValue={clients[0]?.id}>
+            {clients.map(client => <option key={client.id} value={client.id}>{client.name}</option>)}
+          </select>}</Field>
         </FieldGrid>
         <div className="ledger-expense-actions">
-          <Button rank="secondary" type="submit">{open.kind === "settle" ? "Отметить компенсированной" : "Отметить к компенсации"}</Button>
+          <Button rank="secondary" type="submit">Отметить к компенсации</Button>
           <Button rank="quiet" onClick={() => setOpen(undefined)}>Отменить</Button>
         </div>
       </fieldset>
@@ -162,6 +177,8 @@ export function Expenses(props: ExpensesProps) {
         : <span className="ledger-expense-supplier">
           <span><span className="ledger-badge" {...row.compensation.tone ? { "data-tone": row.compensation.tone } : {}}>{row.compensation.label}</span></span>
           <small>{[row.compensation.client, row.compensation.note].filter(Boolean).join(" · ")}</small>
+          {row.compensation.tax && <small>{row.compensation.tax}</small>}
+          {row.compensation.warning && <small className="ledger-expense-warning">{row.compensation.warning}</small>}
         </span>,
       action: actionsOf(row),
     },

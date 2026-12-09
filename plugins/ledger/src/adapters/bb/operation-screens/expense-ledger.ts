@@ -2,6 +2,7 @@ import { createElement as h, useCallback, useEffect, useRef, useState } from "re
 import type { Expense, Original } from "../../../core/expenses/contracts.ts";
 import { expenseMarkSchemas, type CompensationTotal, type ExpenseLedgerRow } from "../../../core/expenses/marks-contract.ts";
 import { Expenses, type ExpenseKey, type Rows } from "../../../ui/expense-reconciliation/index.ts";
+import type { SettleInput } from "../../../ui/expense-reconciliation/settle-form.tsx";
 import { LedgerClientError } from "../client/errors.ts";
 import { createExpenseReads, downloadOriginal } from "./expenses.ts";
 import type { OperationCall } from "./session.ts";
@@ -69,7 +70,9 @@ export function ExpenseLedger(props: ExpenseLedgerProps) {
     updateExpense: (key: ExpenseKey, value: Expense, clientId: string | null | undefined) =>
       after(() => rpc("expenses.update", { ...key, expense: value, ...clientId === undefined ? {} : { clientId } })),
     requestCompensation: (key: ExpenseKey, clientId: string) => after(() => rpc("expenses.requestCompensation", { ...key, clientId })),
-    settleCompensation: (key: ExpenseKey, on: string) => after(() => rpc("expenses.settleCompensation", { ...key, on })),
+    settleCompensation: (key: ExpenseKey, input: SettleInput) => after(() => rpc("expenses.settleCompensation", { ...key, ...input })),
+    compensationChoices: async (key: ExpenseKey) =>
+      expenseMarkSchemas["expenses.compensationChoices"].output.parse(await call("expenses", "expenses.compensationChoices", key)),
     revertCompensation: (key: ExpenseKey) => after(async () => {
       if (!current(key)) throw new LedgerClientError("invalid_response");
       await rpc("expenses.revertCompensation", key);

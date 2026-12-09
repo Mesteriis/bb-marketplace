@@ -1,0 +1,120 @@
+// Small slice 19 through the plugin's RPC: an expense of 180,00 € on 12.10.2026 the client reimburses, the contract's
+// invoice for 10.2026 paid on 28.10.2026. «В составе счёта» — the expense deducted in full, no line of reimbursement;
+// «отдельным платежом 28.10.2026» — 180,00 and −180,00 on 28.10.2026; no way — refused; an earlier mark without the
+// invoice — as «отдельным платежом»; the warning without an incoming payment of the client. Synthetic data only.
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
+import { settlementStand } from "../settlements/fixture.ts";
+import { legacyArchive, seedInvoices } from "../settlements/legacy-seed.ts";
+
+const key = { projectId: "_general", expenseId: "tool" };
+const warning = "отдельного поступления не видно: возможно, возмещение в составе счёта";
+
+async function stand(t: TestContext, receipts: { id: string; date: string; amount: string }[] = []) {
+  const s = await settlementStand(t, [{ id: "p1", date: "2026-10-28", amount: "1000.00" }, ...receipts], "2026-12-01T10:00:00Z");
+  const invoice = await s.issue("2026-10-27", [{ description: "Work October", minor: "100000" }], { period: "2026-10" });
+  await s.pay("p1", [{ invoiceId: invoice.id, minor: "100000" }]);
+  // A service from Ireland, reverse charge: the IRPF cost is the whole 180,00.
+  await s.call("expenses.create", { clientId: "client", expense: { projectId: "_general", id: "tool", supplier: "SYNTHCLOUD LTD", category: "other",
+    date: "2026-10-12", minor: "18000", currency: "EUR", basis: "Cloud (sintética)", vat: { baseMinor: "18000", rate: "0", vatMinor: "0" } } });
+  await s.call("spainTax.classifyInvoice", { ...key, regime: "eu_reverse", supplierName: "Synthcloud Ltd", country: "IE", vatNumber: "IE9999999W", reference: "SC-1" });
+  const received = async () => {
+    await s.call("books.post");
+    return (await s.call("books.view", { book: "received", year: 2026, quarter: 4 })).entries
+      .filter((row: any) => !row.reverses).map((row: any) => [row.document, row.operationOn, row.irpf?.minor ?? null]);
+  };
+  const deduction = async () => (await s.call("irpf.deductions", { year: 2026 })).rows.filter((row: any) => row.expense?.expenseId === "tool")
+    .map((row: any) => [row.date, row.irpfMinor]);
+  const row = async () => (await s.call("expenses.compensationLedger", { year: 2026 })).rows.find((item: any) => item.expense.id === "tool");
+  const issues = async () => (await s.call("spainTax.quarter", { year: 2026, quarter: 4 })).issues.filter((text: string) => text.startsWith("Трата "));
+  // The tax answers: 303 of the quarter, IRPF of the year (model 100 with 130's estimates), the deductions' figures, the book.
+  const answers = async () => JSON.stringify(await Promise.all([s.call("spainTax.quarter", { year: 2026, quarter: 4 }), s.call("irpf.annual", { year: 2026 }),
+    s.call("irpf.deductions", { year: 2026 }).then((view: any) => [view.quarters, view.expensesMinor, view.totalMinor,
+      view.rows.map((row: any) => [row.id, row.date, row.irpfMinor])]), received()]));
+  return { ...s, invoice, received, deduction, row, issues, answers };
+}
+
+test("срез 19: «в составе счёта» — в вычетах 180,00, строки возмещения нет, чистый доход квартала от отметки не меняется", async t => {
+  const s = await stand(t);
+  assert.deepEqual(await s.call("expenses.compensationChoices", key),
+    { invoices: [{ contractId: "deal", month: "2026-10", number: "DEAL/2026/1", source: "manual", paidOn: "2026-10-28" }],
+      receipts: [{ account: s.account, operationId: "p1", date: "2026-10-28", minor: "100000", currency: "EUR", description: "Synthetic client payment" }] });
+  const before = await s.answers();
+  const marked = await s.call("expenses.settleCompensation", { ...key, way: "invoice", on: "2026-10-28", invoice: { contractId: "deal", month: "2026-10" } });
+  assert.deepEqual([marked.compensation, marked.compensationNote, marked.compensationWarning], [
+    { state: "settled", clientId: "client", settledOn: "2026-10-28", invoice: { contractId: "deal", month: "2026-10" }, automatic: false },
+    "в счёте № DEAL/2026/1 за 10.2026 — расход вычитается, возмещение в доходе счёта", null]);
+  assert.deepEqual(await s.deduction(), [["2026-10-12", "18000"]]);
+  assert.equal((await s.call("irpf.deductions", { year: 2026 })).rows[0].note,
+    "В счёте клиенту: брутто — расход вычитается, возмещение — доход по оплате счёта (ждёт PBA).");
+  assert.deepEqual(await s.received(), [["purchase:tool", "2026-10-12", "18000"]]);
+  assert.equal(await s.answers(), before);
+  assert.deepEqual(await s.issues(), []);
+  // Another way: «Вернуть» and mark again, as before.
+  assert.deepEqual((await s.call("expenses.revertCompensation", key)).compensation, { state: "due", clientId: "client" });
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  assert.deepEqual(await s.received(), [["purchase:tool", "2026-10-12", "18000"], ["compensation:purchase:tool", "2026-10-28", "-18000"]]);
+});
+
+test("срез 19: «отдельным платежом 28.10.2026» — 180,00 и −180,00 на 28.10.2026; без входящего платежа клиента — предупреждение в строке и в квартале", async t => {
+  const s = await stand(t, [{ id: "p2", date: "2026-10-29", amount: "180.00" }]);
+  const marked = await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  assert.deepEqual([marked.compensation, marked.compensationNote, marked.compensationWarning], [
+    { state: "settled", clientId: "client", settledOn: "2026-10-28", automatic: false },
+    "отдельным платежом 28.10.2026 — расход уменьшен на 180,00 €", warning]);
+  assert.deepEqual(await s.received(), [["purchase:tool", "2026-10-12", "18000"], ["compensation:purchase:tool", "2026-10-28", "-18000"]]);
+  assert.deepEqual(await s.deduction(), [["2026-10-12", "0"]]);
+  assert.deepEqual(await s.issues(), [`Трата SYNTHCLOUD LTD от 12.10.2026 возмещена отдельным платежом 28.10.2026: ${warning}.`]);
+  // Reads write nothing.
+  const db = s.bb.storage.database() as any;
+  const changes = () => Number(db.prepare("SELECT total_changes() AS n").get().n);
+  const at = changes();
+  await s.row();
+  await s.call("spainTax.quarter", { year: 2026, quarter: 4 });
+  await s.call("expenses.compensationChoices", key);
+  assert.equal(changes(), at);
+  // The incoming operation named: no warning.
+  await s.call("expenses.revertCompensation", key);
+  const named = await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-29", receipt: { account: s.account, operationId: "p2" } });
+  assert.deepEqual([named.compensation.receipt, named.compensationWarning], [{ account: s.account, operationId: "p2" }, null]);
+  await s.call("expenses.revertCompensation", key);
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  // The client's 180,00 € of 29.10.2026 linked as its money beyond invoices: no warning anywhere.
+  await s.pay("p2", []);
+  assert.equal((await s.row()).compensationWarning, null);
+  assert.deepEqual(await s.issues(), []);
+});
+
+test("срез 19: отметка без способа — отказ словами; «в счёте» — только счёт этого клиента; архивный счёт выбирается наравне", async t => {
+  const s = await stand(t);
+  await assert.rejects(s.call("expenses.settleCompensation", { ...key, on: "2026-10-28" }),
+    { code: "invalid", message: "Выберите, как возмещена трата: «В составе счёта клиенту» или «Отдельным платежом»." });
+  await assert.rejects(s.call("expenses.settleCompensation", { ...key, way: "invoice", on: "2026-10-28", invoice: { contractId: "deal", month: "2026-07" } }),
+    { code: "not_found", message: "Счёт клиенту за этот месяц не найден: выберите счёт договора этого клиента." });
+  assert.equal((await s.row()).compensation.state, "due");
+  // An invoice carried over from the archive (one line, no breakdown): offered and accepted as Ledger's own.
+  await s.call("registry.update", { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, importedArchive: legacyArchive });
+  seedInvoices(s.bb.storage.database() as unknown as ImportDatabase, "deal", s.account, "mactower", { issued: [], imported: [{ number: 9, period: "2026-09", minor: "90000" }], payments: [] });
+  assert.deepEqual((await s.call("expenses.compensationChoices", key)).invoices.map((row: any) => [row.month, row.number, row.source, row.paidOn]),
+    [["2026-09", "9", "imported", null], ["2026-10", "DEAL/2026/1", "manual", "2026-10-28"]]);
+  const marked = await s.call("expenses.settleCompensation", { ...key, way: "invoice", on: "2026-10-28", invoice: { contractId: "deal", month: "2026-09" } });
+  assert.equal(marked.compensationNote, "в счёте № 9 за 09.2026 — расход вычитается, возмещение в доходе счёта");
+  assert.deepEqual(await s.received(), [["purchase:tool", "2026-10-12", "18000"]]);
+});
+
+test("срез 19: прежняя отметка без поля и без счёта читается как «отдельным платежом», ответы те же, хранится так же", async t => {
+  const s = await stand(t);
+  const db = s.bb.storage.database() as any;
+  const body = () => db.prepare("SELECT body FROM ledger_expense_marks WHERE project_id=? AND expense_id=?").get("_general", "tool")?.body;
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-10-28" });
+  const marked = await s.answers();
+  const stored = body();
+  assert.equal(stored, JSON.stringify({ compensation: { state: "settled", clientId: "client", settledOn: "2026-10-28" } }));
+  await s.call("expenses.revertCompensation", key);
+  // The body an earlier build wrote for «Компенсировано» on 28.10.2026, put back as it was.
+  db.prepare("UPDATE ledger_expense_marks SET body=? WHERE project_id=? AND expense_id=?")
+    .run(JSON.stringify({ compensation: { state: "settled", clientId: "client", settledOn: "2026-10-28" } }), "_general", "tool");
+  assert.equal(await s.answers(), marked);
+  assert.equal((await s.row()).compensationNote, "отдельным платежом 28.10.2026 — расход уменьшен на 180,00 €");
+});

@@ -36,7 +36,7 @@ test("130 III квартала подана; компенсация 11.12 вне
   const row = async () => (await call<DeductionsView>("irpf.deductions", { year: 2026 })).rows.find(item => item.id === "tool")!;
   assert.equal((await row()).irpfMinor, "10000");
   await file(call, "130");
-  await call("expenses.settleCompensation", { projectId: "project-p", expenseId: "tool", on: "2026-12-11" });
+  await call("expenses.settleCompensation", { projectId: "project-p", expenseId: "tool", way: "separate", on: "2026-12-11" });
   const view = await call<DeductionsView>("irpf.deductions", { year: 2026 });
   assert.equal(view.rows.find(item => item.id === "tool")!.irpfMinor, "10000");
   assert.equal(view.quarters[2].expensesMinor, "10000");

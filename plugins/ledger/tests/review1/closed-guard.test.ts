@@ -56,7 +56,7 @@ for (const migrated of [false, true]) {
     await call("spainTax.classifyInvoice", { projectId: "project-p", expenseId: "tool", regime: "eu_charged", supplierName: "Synthtools", country: "IE",
       vatNumber: null, reference: "ST-1" });
     await call("expenses.create", { clientId: null, expense: expense("late", "2026-11-20") });
-    await call("expenses.settleCompensation", { projectId: "project-p", expenseId: "tool", on: "2027-01-05" });
+    await call("expenses.settleCompensation", { projectId: "project-p", expenseId: "tool", way: "separate", on: "2027-01-05" });
     await call("taxArchive.add", { kind: "period", id: "per-0a", taxpayerId: "tp", year: 2026, code: "0A" });
     assert.equal(await figures(call), before);
   });
@@ -74,7 +74,7 @@ test("контроль: те же допустимые записи на отк�
   for (const [method, input] of [
     ["spainTax.classifyInvoice", { projectId: "project-p", expenseId: "tool", regime: "eu_charged", supplierName: "Synthtools", country: "IE", vatNumber: null, reference: "ST-1" }],
     ["expenses.create", { clientId: null, expense: expense("late", "2026-11-20") }],
-    ["expenses.settleCompensation", { projectId: "project-p", expenseId: "tool", on: "2026-12-05" }],
+    ["expenses.settleCompensation", { projectId: "project-p", expenseId: "tool", way: "separate", on: "2026-12-05" }],
   ] as const) {
     const before = await deductions();
     await call(method, input);
