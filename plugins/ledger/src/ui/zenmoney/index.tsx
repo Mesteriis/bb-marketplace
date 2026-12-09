@@ -12,6 +12,8 @@ import "./zenmoney.css";
 
 export type SyncCounts = {
   created: number; linked: number; updated: number; deleted: number; decisions: number; problems: number; hold: number;
+  /** A sync's answer: transfers it confirmed by itself (small slice 16). */
+  transfers?: number;
 };
 
 export interface ZenmoneyScreenProps {
@@ -52,7 +54,9 @@ export function ZenmoneyScreen(props: ZenmoneyScreenProps) {
       записывает и не меняет там; выписки остаются для истории и проверки.</p>
     <Metrics label="Состояние ZenMoney" items={[
       { id: "state", label: "Подключение", value: state.text, ...(state.tone ? { tone: state.tone } : {}), ...(state.note ? { note: state.note } : {}) },
-      { id: "synced", label: "Последняя синхронизация", value: view.status.running ? "Идёт…" : syncedAt(view.status.lastSyncAt) },
+      { id: "synced", label: "Последняя синхронизация", value: view.status.running ? "Идёт…" : syncedAt(view.status.lastSyncAt),
+        // Small slice 16: what the last sync confirmed by itself (both sides of one ZenMoney transfer).
+        ...(view.status.lastTransfers ? { note: `подтверждено переводов: ${view.status.lastTransfers}` } : {}) },
       { id: "accounts", label: "Сопоставлено счетов", value: `${mapped} из ${view.accounts.length}` },
       { id: "decisions", label: "Требует решения", value: String(view.decisions.length), ...(view.decisions.length ? { tone: "warning" as const } : {}),
         ...(view.status.hold ? { note: `Ожидают подтверждения в ZenMoney: ${view.status.hold}` } : {}) },
@@ -89,5 +93,6 @@ export function syncSummary(counts: SyncCounts) {
   if (counts.decisions) parts.push(`требует решения ${counts.decisions}`);
   if (counts.problems) parts.push(`не перенесено ${counts.problems}`);
   if (counts.hold) parts.push(`ожидают подтверждения ${counts.hold}`);
+  if (counts.transfers) parts.push(`подтверждено переводов ${counts.transfers}`);
   return `Готово: ${parts.join(", ")}.`;
 }
