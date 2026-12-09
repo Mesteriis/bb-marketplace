@@ -142,11 +142,12 @@ export const accountView = z.strictObject({
 export type AccountView = z.output<typeof accountView>;
 
 /**
- * The kind the owner sees: an open current account the owner made without requisites can only be a savings one (an open
- * current account needs them); a closed one shows as current. Accounts carried over keep their kind.
+ * The kind the owner sees: a current account the owner made without requisites can only be a savings one — an open current
+ * account needs them, and closing one keeps them — whether open or closed (review of small slice 14: a closed savings
+ * account showed as current and could not be reopened as shown). Accounts carried over keep their kind.
  */
-export function kindOf(account: Pick<OwnerAccount, "kind" | "requisites" | "credit" | "closedOn">, origin: AccountOrigin): AccountViewKind {
-  return origin === "owner" && account.kind === "current" && !account.requisites && !account.credit && !account.closedOn ? "savings" : account.kind;
+export function kindOf(account: Pick<OwnerAccount, "kind" | "requisites" | "credit">, origin: AccountOrigin): AccountViewKind {
+  return origin === "owner" && account.kind === "current" && !account.requisites && !account.credit ? "savings" : account.kind;
 }
 /** The stored form of what the owner entered: a savings account is a current one without requisites. */
 export function storedOf<T extends { kind: AccountViewKind }>(value: T): Omit<T, "kind"> & { kind: z.output<typeof accountKind> } {
