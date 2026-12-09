@@ -20,15 +20,20 @@ export type AutoRateFacts = {
   quotes: readonly EcbQuote[];
   /** What the period gate says of an invoice's rate on its devengo day: `null` — open. */
   frozen: string | null;
+  /** The period is closed by the owner only: a reopen lets the rate in at the next load (review of small slice 15, B). */
+  reopens?: boolean;
 };
-export type AutoRate = { kind: "set"; rate: FxRate } | { kind: "wait" } | { kind: "skip"; reason: string };
+/** `frozen` — skipped for the invoice's period, looked at again after a load. */
+export type AutoRate = { kind: "set"; rate: FxRate } | { kind: "wait" } | { kind: "skip"; reason: string; frozen?: true };
 
 export function autoSaleRate(facts: AutoRateFacts): AutoRate {
   if (facts.contour === "employment") return { kind: "skip", reason: "Счёт российского контура: курс ЕЦБ сам не подставляется." };
   if (facts.unpublished) return { kind: "skip", reason: `ЕЦБ не публикует курс ${facts.currency}: курс вводится вручную.` };
   const request = ecbRateRequest(facts.currency, facts.devengo, facts.today);
   if ("error" in request) return { kind: "skip", reason: request.error };
-  if (facts.frozen) return { kind: "skip", reason: `${facts.frozen} Предложение курса ЕЦБ — в карточке счёта.` };
+  if (facts.frozen) return { kind: "skip", reason: `${facts.frozen} ${facts.reopens
+    ? "После переоткрытия квартала курс подставится сам при следующей загрузке курсов."
+    : "Курс можно сохранить вручную в карточке счёта."}`, frozen: true };
   // The day is known when the history asked it (a holiday has no quote and never will); otherwise the rate waits.
   const covered = facts.coverage && facts.coverage.from <= request.from && facts.coverage.through >= facts.devengo;
   if (!covered) return { kind: "wait" };

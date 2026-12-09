@@ -36,7 +36,7 @@ function decide(db: ImportDatabase, invoiceId: string, today: string): AutoRate 
     coverage: last?.coverage[invoice.currency] ?? null,
     unpublished: last?.unpublished?.[invoice.currency] !== undefined,
     quotes: openEcbRates(db).quotes(invoice.currency, shift(devengo, -ecbWindowDays), devengo),
-    frozen: verdict.kind === "allow" ? null : verdict.text,
+    frozen: verdict.kind === "allow" ? null : verdict.text, reopens: verdict.state === "closed",
   });
 }
 
@@ -51,7 +51,8 @@ function apply(db: ImportDatabase, invoiceId: string, decided: AutoRate) {
     const rate = { invoiceId, ...decided.rate };
     if (saveSaleRate(db, rate)) record(db, actions.set, rate);
   } else if (decided.kind === "wait") record(db, actions.wait, { invoiceId });
-  else record(db, actions.skip, { invoiceId, reason: decided.reason });
+  // `frozen` — skipped for its period: looked at again after each load (review of small slice 15, B).
+  else record(db, actions.skip, { invoiceId, reason: decided.reason, ...decided.frozen ? { frozen: true } : {} });
 }
 
 /** At the issue of an invoice in another currency, inside the issue's transaction: the rate, the mark or the reason. */
@@ -62,29 +63,31 @@ export function rateOnIssue(db: ImportDatabase, invoiceId: string, today: string
 }
 
 /** The last word of the journal on each invoice's rate by itself: waiting, put in, or why not. */
-export function autoRateStates(db: ImportDatabase): Map<string, { action: string; reason?: string }> {
-  const states = new Map<string, { action: string; reason?: string }>();
+export function autoRateStates(db: ImportDatabase): Map<string, { action: string; reason?: string; frozen?: true }> {
+  const states = new Map<string, { action: string; reason?: string; frozen?: true }>();
   if (!has(db, spainJournalTable)) return states;
   for (const row of db.prepare(`SELECT action, detail FROM ${spainJournalTable} WHERE action IN (?, ?, ?) ORDER BY sequence`)
     .all(actions.set, actions.wait, actions.skip)) {
-    const detail = JSON.parse(String(row.detail)) as { invoiceId?: string; reason?: string };
-    if (typeof detail.invoiceId === "string") states.set(detail.invoiceId, { action: String(row.action), ...detail.reason ? { reason: detail.reason } : {} });
+    const detail = JSON.parse(String(row.detail)) as { invoiceId?: string; reason?: string; frozen?: unknown };
+    if (typeof detail.invoiceId === "string") states.set(detail.invoiceId, { action: String(row.action), ...detail.reason ? { reason: detail.reason } : {},
+      ...detail.frozen === true ? { frozen: true as const } : {} });
   }
   return states;
 }
 
-/** Invoices marked «ждёт официального курса» that have no rate yet. */
-export function waitingInvoices(db: ImportDatabase): string[] {
-  const rates = readSaleRates(db);
-  return [...autoRateStates(db)].filter(([id, state]) => state.action === actions.wait && !rates.has(id)).map(([id]) => id);
-}
-
-/** After a successful load of the ECB rates, in its own transaction: only the invoices marked as waiting. The count put in. */
+/**
+ * After a load of the ECB rates, in its own transaction: the invoices marked as waiting, and those skipped for their
+ * period (a reopened quarter lets the rate in; still frozen — nothing written again). Each takes its rate when the history
+ * covers its currency and day, whatever happened to another currency (review of small slice 15, A). The count put in.
+ */
 export function fillWaitingRates(db: ImportDatabase, today: string): number {
+  const rates = readSaleRates(db);
   let count = 0;
-  for (const invoiceId of waitingInvoices(db)) {
+  for (const [invoiceId, state] of autoRateStates(db)) {
+    if (rates.has(invoiceId)) continue;
+    if (state.action !== actions.wait && !(state.action === actions.skip && state.frozen)) continue;
     const decided = decide(db, invoiceId, today);
-    if (!decided || decided.kind === "wait") continue;
+    if (!decided || decided.kind === "wait" && state.action === actions.wait || decided.kind === "skip" && state.action === actions.skip && decided.reason === state.reason) continue;
     apply(db, invoiceId, decided);
     if (decided.kind === "set") count += 1;
   }

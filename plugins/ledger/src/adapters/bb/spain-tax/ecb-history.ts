@@ -107,7 +107,12 @@ export function ecbHistoryRefresher(deps: { db: ImportDatabase; currencies(): st
 
   async function perform(trigger: "auto" | "button"): Promise<EcbRun | null> {
     today = deps.today();
-    if (trigger === "auto" && loaded(today)) return null;
+    // A currency the history has never asked (a new contract's, review of small slice 15) is asked by the next scheduled run,
+    // not the next day's.
+    const known = runs.last();
+    const fresh = deps.currencies().some(currency => !known?.coverage[currency] && known?.answered?.[currency] === undefined
+      && known?.unpublished?.[currency] !== today);
+    if (trigger === "auto" && loaded(today) && !fresh) return null;
     const until = ecbPublished(deps.now(), today) ? today : shift(today, -1);
     const startedAt = deps.now().toISOString();
     const last = runs.last();

@@ -24,8 +24,11 @@ test("не подставляется: российский контур, вал
   const rub = autoSaleRate({ ...usd, currency: "RUB", quotes: [] });
   assert.equal(rub.kind, "skip");
   assert.match((rub as { reason: string }).reason, /RUB/u);
-  assert.deepEqual(autoSaleRate({ ...usd, frozen: "IV квартал 2026 закрыт владельцем 20.11.2026: курс счёта датой 31.10.2026 не меняет его." }),
-    { kind: "skip", reason: "IV квартал 2026 закрыт владельцем 20.11.2026: курс счёта датой 31.10.2026 не меняет его. Предложение курса ЕЦБ — в карточке счёта." });
+  // Review of small slice 15, B: a quarter closed by the owner lets the rate in after a reopen; a filed one does not.
+  assert.deepEqual(autoSaleRate({ ...usd, frozen: "IV квартал 2026 закрыт владельцем 20.11.2026: курс счёта датой 31.10.2026 не меняет его.", reopens: true }),
+    { kind: "skip", frozen: true, reason: "IV квартал 2026 закрыт владельцем 20.11.2026: курс счёта датой 31.10.2026 не меняет его. После переоткрытия квартала курс подставится сам при следующей загрузке курсов." });
+  assert.deepEqual(autoSaleRate({ ...usd, frozen: "IV квартал 2026 подан (303): курс счёта датой 31.10.2026 не меняет его — поданное исправляется rectificativa." }),
+    { kind: "skip", frozen: true, reason: "IV квартал 2026 подан (303): курс счёта датой 31.10.2026 не меняет его — поданное исправляется rectificativa. Курс можно сохранить вручную в карточке счёта." });
 });
 
 test("за порогом в 14 дней — не подставлен, причина от предложения курса", () => {
