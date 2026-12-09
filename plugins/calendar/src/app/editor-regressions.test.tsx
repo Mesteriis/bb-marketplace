@@ -48,3 +48,9 @@ it('не принимает пустой all-day интервал после р�
 it('не принимает master другой серии или календаря',async()=>{
  const occurrence={...a,recurringEventId:'master',originalStart:a.start};const update=vi.fn().mockResolvedValue(undefined);render(<CalendarPage calendars={[c]} events={[occurrence]} initialDate={new Date(2025,0,9)} onUpdate={update} onGetSeries={async()=>({...a,id:'wrong',version:'other'})}/>);click(/Первое/);click('Изменить');fireEvent.change(screen.getByLabelText('Изменить'),{target:{value:'series'}});expect(await screen.findByText(/Серия не соответствует событию/)).toBeTruthy();click('Сохранить');expect(update).not.toHaveBeenCalled();
 });
+it('приглашённый без прав не получает кнопку редактирования по ответу Google',async()=>{
+ const {createGoogleCalendarProvider}=await import('../adapters/bb/google-calendar');
+ const event={id:'e',etag:'v1',summary:'Чужая встреча',start:{dateTime:a.start},end:{dateTime:a.end},organizer:{self:false,email:'organizer@example.test'},guestsCanInviteOthers:false,guestsCanModify:false,attendees:[{email:'a@example.test',self:true}]};
+ const fetcher=vi.fn(async()=>new Response(JSON.stringify({items:[event]}),{status:200,headers:{'content-type':'application/json'}}));
+ const provider=createGoogleCalendarProvider({accountId:'a',mailToken:async()=>({accessToken:'synthetic',expiresAt:Date.now()+60000}),checkMailGrant:async()=>true,fetch:fetcher});const [result]=await provider.listEvents(c);expect(result).toMatchObject({canEditEvent:false,canAddGuests:false,canRemoveGuests:false});render(<CalendarPage calendars={[c]} events={[result]} initialDate={new Date(2025,0,9)} onUpdate={vi.fn()} onDelete={vi.fn()}/>);click(/Чужая встреча/);expect(screen.queryByRole('button',{name:'Изменить'})).toBeNull();expect(screen.queryByRole('button',{name:'Удалить'})).toBeNull();
+});

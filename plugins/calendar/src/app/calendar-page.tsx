@@ -89,6 +89,10 @@ const occursOn = (event: CalendarEvent, day: Date) => {
   const end = addDays(start, 1);
   return Date.parse(event.start) < end.getTime() && Date.parse(event.end) > start.getTime();
 };
+const validateSeries = (occurrence: CalendarEvent, master: CalendarEvent) => {
+  if (!occurrence.recurringEventId || master.id !== occurrence.recurringEventId || master.provider !== occurrence.provider || master.accountId !== occurrence.accountId || master.calendarId !== occurrence.calendarId || master.recurringEventId || !master.version) throw new Error('Серия не соответствует событию или не имеет версии');
+  return master;
+};
 export function CalendarPage({
   calendars = [],
   events = [],
@@ -691,7 +695,7 @@ export function CalendarPage({
                         void onGetSeries(refFor(selected)!, selected)
                           .then((master) => {
                             if (request === seriesRequest.current)
-                              setSeriesEvent(master);
+                              setSeriesEvent(validateSeries(selected, master));
                           })
                           .catch((e) => {
                             if (request === seriesRequest.current)
@@ -949,7 +953,7 @@ export function CalendarPage({
                       void onGetSeries(target.calendar, target.event)
                         .then((master) => {
                           if (request !== seriesRequest.current || revision !== editorRevision.current || !editingRef.current || editorScope.current !== 'series') return;
-                          const snapshot = structuredClone(master);
+                          const snapshot = structuredClone(validateSeries(target.event!, master));
                           masterRef.current = snapshot;
                           editorFields.current.series = fieldsFor(snapshot);
                           setSeriesEvent(snapshot);
