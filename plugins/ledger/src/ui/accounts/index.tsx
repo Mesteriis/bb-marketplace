@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CountryBalances } from "../../core/accounts/balances.ts";
 import type { StatementFormat } from "../../core/accounts/contract.ts";
 import type { AccountView } from "../../core/accounts/model.ts";
@@ -155,6 +155,9 @@ function CardBody(props: AccountsScreenProps & { value: AccountCard }) {
   const { value } = props;
   const { account } = value;
   const [panel, setPanel] = useState<Panel>();
+  // What «Вернуть в предложенные» said: the row and its block go, the message stays with the proposals (review 2 of small
+  // slice 16), and the focus moves there.
+  const [transferNote, setTransferNote] = useState<string>();
   const toggle = (next: Panel) => setPanel(current => current === next ? undefined : next);
   const facts: [string, string][] = [
     ["Счёт", accountNumber(account)],
@@ -191,8 +194,8 @@ function CardBody(props: AccountsScreenProps & { value: AccountCard }) {
     }} />}
     {panel === "close" && <CloseForm {...props} account={account} done={() => setPanel(undefined)} />}
     {panel === "import" && <StatementImport {...props} account={account} done={() => setPanel(undefined)} />}
-    <Transfers {...props} account={account} transfers={value.transfers} />
-    <DecidedTransfers account={account} decided={value.decided ?? []} returnTransfer={props.returnTransfer} />
+    <Transfers {...props} account={account} transfers={value.transfers} note={transferNote} clearNote={() => setTransferNote(undefined)} />
+    <DecidedTransfers account={account} decided={value.decided ?? []} returnTransfer={props.returnTransfer} onReturned={setTransferNote} />
     <ManualLink {...props} account={account} operations={value.operations} />
     <h2 className="ledger-account-title">Операции</h2>
     {value.operations.length
@@ -306,12 +309,21 @@ function StatementImport({ account, readStatement, previewImport, applyImport, d
   </form>;
 }
 
-function Transfers({ account, transfers, decideTransfer }: AccountsScreenProps & { account: AccountView; transfers: readonly TransferSuggestion[] }) {
+function Transfers({ account, transfers, decideTransfer, note, clearNote }: AccountsScreenProps & { account: AccountView;
+  transfers: readonly TransferSuggestion[]; note?: string; clearNote(): void }) {
   const action = useAction();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!note) return;
+    // The block stays mounted while empty: an earlier decision's message goes with the new one.
+    action.clear();
+    heading.current?.focus();
+  }, [note]);
   if (!transfers.length) return null;
   const side = (key: Key, date: string) => `${key.account === account.id ? "этот счёт" : key.account} · ${formatDay(date)}`;
   return <section aria-label="Предложенные переводы" className="ledger-account-requisites">
-    <h2 className="ledger-account-title">Переводы между своими счетами</h2>
+    <h2 className="ledger-account-title" ref={heading} tabIndex={-1}>Переводы между своими счетами</h2>
+    {note && <p className="ledger-feedback" role="status">{note}</p>}
     <p className="ledger-account-muted">Подтверждённый перевод не доход и не расход и не ждёт сверки.</p>
     <DataTable label="Предложенные переводы" columns={[
       { key: "from", label: "Списание" }, { key: "to", label: "Поступление" }, { key: "amount", label: "Сумма", align: "end" },
@@ -320,10 +332,12 @@ function Transfers({ account, transfers, decideTransfer }: AccountsScreenProps &
       from: side(pair.from, pair.fromDate), to: side(pair.to, pair.toDate), amount: amount(pair.minor, pair.currency),
       action: <span className="ledger-bank-actions ledger-account-row-actions">
         <Button rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
+          clearNote();
           await decideTransfer(pair, true);
           return "Перевод подтверждён.";
         })}>Подтвердить</Button>
         <Button rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
+          clearNote();
           await decideTransfer(pair, false);
           return "Пара отклонена.";
         })}>Отклонить</Button>
@@ -334,8 +348,8 @@ function Transfers({ account, transfers, decideTransfer }: AccountsScreenProps &
 }
 
 /** The account's decided transfers, folded: who decided and when; a confirmed one goes back to the proposals. */
-function DecidedTransfers({ account, decided, returnTransfer }: { account: AccountView; decided: readonly TransferDecision[];
-  returnTransfer(row: TransferDecision): Promise<void> }) {
+function DecidedTransfers({ account, decided, returnTransfer, onReturned }: { account: AccountView; decided: readonly TransferDecision[];
+  returnTransfer(row: TransferDecision): Promise<void>; onReturned(text: string): void }) {
   const action = useAction();
   if (!decided.length) return null;
   const side = (key: Key) => key.account === account.id ? "этот счёт" : key.account;
@@ -347,7 +361,7 @@ function DecidedTransfers({ account, decided, returnTransfer }: { account: Accou
       from: side(row.from), to: side(row.to), decision: decisionText(row), at: formatDay(row.at.slice(0, 10)),
       action: row.state === "confirmed" ? <Button rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
         await returnTransfer(row);
-        return "Перевод возвращён в предложенные: синхронизация его не подтвердит, решите сами.";
+        onReturned("Перевод возвращён в предложенные: синхронизация его не подтвердит, решите сами.");
       })}>Вернуть в предложенные</Button> : null,
     } })) }]} />
     {action.feedback}
