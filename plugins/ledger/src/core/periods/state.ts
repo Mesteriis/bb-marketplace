@@ -29,7 +29,25 @@ export type PeriodSources = {
   journal?: readonly (JournalLine & { period: string })[];
   /** K3b: reopened years whose freezes stay (discrepancy 6): the filed 130's quarters and the frozen write-offs. */
   leftovers?: readonly { year: number; quarters: readonly number[]; writeOffs: number }[];
+  /** K3 tails: the freezes of documents and dates by their level (a year, a quarter, a month); they raise no state. */
+  documents?: readonly { kind: "invoices" | "filing_result" | "write_off" | "books" | "cash_count"; year: number; quarter: number | null; month: string | null;
+    label: string; on: string | null }[];
+  /** K3 tails: the years with documents (invoices, payments, purchases): the ribbon starts at the first of them too. */
+  documentYears?: readonly number[];
 };
+
+/** A pending document's month: the month of its day when that day is in the period of its placement, else the quarter's level. */
+export function pendingMonth(row: { on: string; period: { year: number; quarter: number } }) {
+  const month = row.on.slice(0, 7);
+  return Number(month.slice(0, 4)) === row.period.year && quarterOf(month) === row.period.quarter ? month : null;
+}
+
+const quarterEnd = (year: number, quarter: number) => `${year}-${String(quarter * 3).padStart(2, "0")}-${quarter === 1 || quarter === 4 ? "31" : "30"}`;
+/** F11: the last closed day for the threshold's versions — a filed 130's quarter, a filed 100 or a closed year (`closedThrough`). */
+function thresholdClosed(sources: PeriodSources) {
+  return [...sources.archive.flatMap(row => row.model === "130" && row.quarter ? [quarterEnd(row.year, row.quarter)] : row.model === "100" ? [`${row.year}-12-31`] : []),
+    ...sources.closedYears.map(row => `${row.year}-12-31`)].sort().at(-1) ?? null;
+}
 
 const order: readonly PeriodState[] = ["open", "closed", "filed", "closed_year"];
 const highest = (...states: PeriodState[]) => states.reduce((a, b) => order.indexOf(b) > order.indexOf(a) ? b : a, "open" as PeriodState);
@@ -59,9 +77,14 @@ export function periodStates(sources: PeriodSources): PeriodsView {
   const today = sources.today;
   const thisYear = Number(today.slice(0, 4));
   const years = [thisYear, ...sources.months.map(row => Number(row.month.slice(0, 4))), ...sources.closedYears.map(row => row.year),
-    ...sources.filings.map(row => row.year), ...sources.archive.map(row => row.year)];
+    ...sources.filings.map(row => row.year), ...sources.archive.map(row => row.year), ...sources.documentYears ?? []];
   const first = Math.min(...years);
   const result: PeriodsView["years"] = [];
+  const documents = sources.documents ?? [];
+  const placed = (kind: "year" | "quarter" | "month", year: number, quarter: number | null, month: string | null): Freeze[] => documents
+    .filter(row => row.year === year && (kind === "year" ? row.quarter === null : kind === "quarter" ? row.quarter === quarter && row.month === null : row.month === month))
+    .map(({ kind: what, label, on }) => ({ kind: what, label, on }));
+  const threshold = thresholdClosed(sources);
   for (let year = thisYear; year >= first; year--) {
     const closed = sources.closedYears.find(row => row.year === year);
     const yearFrozen: Freeze[] = [
@@ -70,7 +93,11 @@ export function periodStates(sources: PeriodSources): PeriodsView {
       ...sources.archive.some(row => row.model === "100" && row.year === year) ? [{ kind: "archive" as const, label: "Модель 100 в архиве AEAT", on: null }] : [],
     ];
     const leftover = sources.leftovers?.find(row => row.year === year);
+    // The state by the year's own freezes of the period (a closed year, a model 100): the documents' freezes raise none.
     const yearState = closed ? "closed_year" : yearFrozen.length ? "filed" : "open";
+    yearFrozen.push(...placed("year", year, null, null));
+    if (threshold && threshold >= `${year}-01-01`) yearFrozen.push({ kind: "low_value", on: null,
+      label: `Правила порога escaso valor: даты по ${dayText(threshold < `${year}-12-31` ? threshold : `${year}-12-31`)} закрыты — новая версия начинается позже` });
     const quarters: PeriodsView["years"][number]["quarters"] = [];
     for (let quarter = 4; quarter >= 1; quarter--) {
       const own = sources.filings.filter(row => row.year === year && row.quarter === quarter);
@@ -81,6 +108,7 @@ export function periodStates(sources: PeriodSources): PeriodsView {
       ];
       const close = sources.quarterCloses?.find(row => row.year === year && row.quarter === quarter);
       if (close) quarterFrozen.push({ kind: "quarter_close", label: "Квартал закрыт без подачи", on: close.on });
+      quarterFrozen.push(...placed("quarter", year, quarter, null));
       const quarterState = highest(yearState, own.some(row => row.model !== "349") ? "filed" : "open", close ? "closed" : "open");
       const late = afterClose(sources, year, quarter);
       const months: PeriodsView["years"][number]["quarters"][number]["months"] = [];
@@ -88,8 +116,9 @@ export function periodStates(sources: PeriodSources): PeriodsView {
         const month = `${year}-${String(quarter * 3 - index).padStart(2, "0")}`;
         if (month.slice(0, 7) > today.slice(0, 7)) continue;
         const rows = sources.months.filter(row => row.month === month);
-        const frozen: Freeze[] = rows.map(row => ({ kind: "month_close" as const,
-          label: `Расчёт месяца закрыт · ${row.contract}${row.state === "issued" ? " · счёт выставлен" : row.state === "draft" ? " · черновик счёта" : ""}`, on: row.closedOn }));
+        const frozen: Freeze[] = rows.map((row): Freeze => ({ kind: "month_close" as const,
+          label: `Расчёт месяца закрыт · ${row.contract}${row.state === "issued" ? " · счёт выставлен" : row.state === "draft" ? " · черновик счёта" : ""}`, on: row.closedOn }))
+          .concat(placed("month", year, quarter, month));
         // Decision 1: a month is closed when every contract with work in it closed its calculation.
         const closedContracts = new Set(rows.map(row => row.contract));
         const worked = new Set([...closedContracts, ...(sources.work ?? []).filter(row => row.month === month).map(row => row.contract)]);

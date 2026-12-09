@@ -9,7 +9,9 @@ export type PeriodState = z.output<typeof periodState>;
 
 /** One freeze holding the period: what, from which store, since when; `provisional` — a list the owner did not confirm. */
 export const freeze = z.strictObject({
-  kind: z.enum(["month_close", "filing", "archive", "closed_year", "quarter_close"]),
+  /** K3 tails: the freezes of documents and dates — an issued invoice (F3), a filing's result (F9), a write-off and the
+   *  threshold's closed dates (F11), the posted books (F12), a cash count; they raise no state. */
+  kind: z.enum(["month_close", "filing", "archive", "closed_year", "quarter_close", "invoices", "filing_result", "write_off", "low_value", "books", "cash_count"]),
   label: z.string(), on: day.nullable(), provisional: z.literal(true).optional(),
 });
 /** What changed after the freeze: «после подачи», «по действующему правилу было бы», a document the books have not posted. */

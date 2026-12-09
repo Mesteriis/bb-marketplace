@@ -26,6 +26,7 @@ import { archiveDeclarations, cashflowInput, taxRegime, type CashflowSourceDeps 
 import type { CompensationMark } from "../../../core/expenses/compensation.ts";
 import type { ImportDatabase } from "../import.ts";
 import { journalWrite } from "../periods/journal.ts";
+import { civilDay } from "../../../core/time/calendar.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { SpainTax } from "../spain-tax/service.ts";
 import type { SpainTaxStore } from "../spain-tax/store.ts";
@@ -54,6 +55,8 @@ export class IrpfError extends Error {
 
 export type IrpfDeps = {
   db: ImportDatabase; store: IrpfStore; today(): string; newId(): string;
+  /** Ledger's time zone: the day of a moment it shows (the snapshot's day of the move). */
+  timeZone?: string;
   /** Tax residence lives with «Налоги Испании» (slice A laid the table). */
   residence: SpainTaxStore["residence"];
   spainTax: Pick<SpainTax, "purchases" | "bookContext">;
@@ -280,7 +283,8 @@ export function createIrpf(deps: IrpfDeps) {
       advanceRates: rates, incomeRecognition: await recognitionOf(cash), books: await booksOf(cash.today),
       // K3b: the filed 130 quarters' income as filed (a closed year counts from its own snapshot).
       filedIncome: new Map(filedPeriods.all("130").filter(row => row.income && !frozenOf(row.year)).map(row => [`${row.year}:${row.quarter}`,
-        { rows: row.income!, reason: row.incomeReason ?? "declaration", at: row.incomeAt ?? row.at }] as const)),
+        // The day of the snapshot in Ledger's time zone, as every day of Ledger (K3 tails): never the UTC one.
+        { rows: row.income!, reason: row.incomeReason ?? "declaration", at: civilDay(new Date(row.incomeAt ?? row.at), deps.timeZone ?? "Europe/Madrid") }] as const)),
       // Model 130 casillas 06 and 13 as the owner entered them.
       advanceFacts: new Map(store.years.all().map(row => [row.year, {
         ...row.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},

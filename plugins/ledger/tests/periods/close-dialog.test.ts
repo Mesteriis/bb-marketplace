@@ -20,9 +20,9 @@ test("preview закрытия: документы одного контраге
   const preview = await stand.call("periods.previewCloseQuarter", { year: 2026, quarter: 4 });
   // 21 % of IVA on each: 1 000,00 + 210,00; 2 500,00 + 525,00.
   assert.deepEqual(preview.warnings.filter((line: string) => line.startsWith("Не проведено")), [
-    "Не проведено в книгах: 05.10.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €",
-    "Не проведено в книгах: 20.11.2026 · Счёт DEAL/2026/2 · Синтетический клиент · 3 025,00 €",
-    "Не проведено в книгах: 03.12.2026 · Счёт DEAL/2026/3 · Синтетический клиент · 1 210,00 €",
+    "Не проведено в книгах: 05.10.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €",
+    "Не проведено в книгах: 20.11.2026 · Счёт DEAL/2026/2 · Синтетический клиент · 3 025,00 €",
+    "Не проведено в книгах: 03.12.2026 · Счёт DEAL/2026/3 · Синтетический клиент · 1 210,00 €",
   ]);
   // An outdated composition is refused: a fourth document after the preview.
   await stand.issue("2026-12-03", [{ description: "Работы (синтетика)", minor: "5000", vat: "domestic" }]);
@@ -61,5 +61,5 @@ test("экран «Периоды»: «изменено после заморо�
   const q4 = (await stand.call("periods.view")).years.find((row: any) => row.year === 2026).quarters.find((row: any) => row.quarter === 4);
   const november = q4.months.find((row: any) => row.month === "2026-11");
   assert.deepEqual(november.changed.filter((row: any) => row.kind === "books_pending").map((row: any) => row.text),
-    ["Не проведено в книгах: 25.11.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €"]);
+    ["Не проведено в книгах: 25.11.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €"]);
 });
