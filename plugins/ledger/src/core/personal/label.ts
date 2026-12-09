@@ -1,5 +1,6 @@
 // The sphere and category of one operation: a confirmed transfer, then the owner, then a rule, then a ZenMoney tag hint,
-// then the defaults.
+// then the defaults. Small slice 16.2: «обмен» by the owner or a rule outranks a confirmed transfer — both count nowhere,
+// the exchange shows apart; any other label of a transfer stays below it.
 import { z } from "zod";
 import { categoryId } from "./categories.ts";
 
@@ -34,7 +35,11 @@ export function effectiveLabel(input: {
   /** Linked to a Ledger expense («Потрачено»): what the reconciliation decided, as a client's payment or a payslip. */
   expense?: boolean;
 }): EffectiveLabel {
-  if (input.transfer) return { sphere: "transfer", category: null, reason: null, source: "transfer" };
+  if (input.transfer) {
+    const own = effectiveLabel({ ...input, transfer: false });
+    return own.sphere === "exchange" && (own.source === "owner" || own.source === "rule") ? own
+      : { sphere: "transfer", category: null, reason: null, source: "transfer" };
+  }
   const incoming = !input.minor.startsWith("-") && input.minor !== "0";
   const fallback: { sphere: SettableSphere; category: string | null } = incoming && input.clientPayment
     ? { sphere: "business", category: "income-clients" }

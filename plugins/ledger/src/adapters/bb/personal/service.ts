@@ -203,7 +203,8 @@ export function createPersonal(deps: {
       if (!stored || match(operation)?.id !== id) continue;
       // A reconciliation keeps the sphere only: a rule that sets a category still labels the operation (as before F1).
       const strong = strength(operation, key, known, salary);
-      if (strong === "transfer" || (strong && (label?.category ?? null) === null)) {
+      // Small slice 16.2: a rule «обмен» reaches a confirmed transfer — the exchange outranks it.
+      if ((strong === "transfer" && label?.sphere !== "exchange") || (strong && strong !== "transfer" && (label?.category ?? null) === null)) {
         excluded.set(strong, (excluded.get(strong) ?? 0) + 1);
         continue;
       }
@@ -321,7 +322,8 @@ export function createPersonal(deps: {
           const id = keyOf(key.account, key.id);
           const operation = byKey.get(id);
           if (!operation) throw new PersonalError("not_found", "Операция счёта владельца не найдена.");
-          if (known.transfers.has(id)) {
+          // Small slice 16.2: a confirmed transfer takes «обмен» (and the owner's reset of it) only.
+          if (known.transfers.has(id) && !(input.clear || (input.sphere === "exchange" && input.category === undefined && input.reason === undefined))) {
             throw new PersonalError("conflict", "Перевод между своими счетами не размечается: он не доход и не расход.");
           }
           const stored = known.labels.get(id) ?? { account: key.account, id: key.id, rule: null, owner: null };
