@@ -1,5 +1,5 @@
 // Words and figures of the «Банковские счета» screen, kept apart from the markup.
-import type { AccountView } from "../../core/accounts/model.ts";
+import { accountTitle, type AccountView } from "../../core/accounts/model.ts";
 import type { CountryBalances } from "../../core/accounts/balances.ts";
 import type { StatementFormat } from "../../core/accounts/contract.ts";
 import { formatDay } from "../kit/dates.ts";
@@ -14,7 +14,9 @@ export const countryChoices = Object.entries(countries).map(([id, label]) => ({ 
 export const purposeLabels: Record<AccountView["purpose"], string> = {
   personal: "Личный", business: "Предпринимательский", employment: "Трудовой",
 };
-export const kindLabels: Record<AccountView["kind"], string> = { current: "Текущий", credit: "Кредитная карта", cash: "Наличные (кошелёк)" };
+export const kindLabels: Record<AccountView["kind"], string> = {
+  current: "Текущий", credit: "Кредитная карта", cash: "Наличные (кошелёк)", savings: "Накопительный (без реквизитов)",
+};
 
 /** «•• 1332», or what is missing for an account carried over without requisites. */
 export const accountNumber = (account: Pick<AccountView, "mask" | "complete">) =>
@@ -48,3 +50,13 @@ export const formatLabels: Record<StatementFormat, string> = {
 /** Comma- or space-separated currency codes, upper-cased and unique. */
 export const parseCurrencies = (text: string) =>
   [...new Set(text.split(/[\s,;]+/).map(code => code.trim().toUpperCase()).filter(Boolean))];
+
+/**
+ * The owner's accounts a contract may settle on: not archived, and no savings account (small slice 14 — it is kept without
+ * requisites and is paid into from the owner's own accounts only).
+ */
+export function settlementChoices(accounts: readonly AccountView[]) {
+  return accounts.filter(account => !account.archived && account.kind !== "savings")
+    .map(account => ({ id: account.id, label: `${accountTitle(account)} · ${account.currencies.join(", ")}`, closed: Boolean(account.closedOn) }))
+    .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+}

@@ -35,6 +35,8 @@ export function AccountForm({ initial, save, cancel }: {
   const [currencies, setCurrencies] = useState((initial?.currencies ?? ["EUR"]).join(", "));
   const [replace, setReplace] = useState(!initial || !initial.complete);
   const listed = parseCurrencies(currencies);
+  // A savings account (small slice 14) is kept without requisites: no holder or requisites to enter.
+  const savings = kind === "savings";
   const known = countryChoices.some(choice => choice.id === initial?.country);
   return <form className="ledger-bank-import ledger-account-form" aria-label={initial ? "Изменение счёта" : "Новый счёт"} onSubmit={event => {
     event.preventDefault();
@@ -46,17 +48,17 @@ export function AccountForm({ initial, save, cancel }: {
         ...(initial?.businessId ? { businessId: initial.businessId } : {}),
         ...(initial?.closedOn ? { closedOn: initial.closedOn } : {}),
       };
-      if (replace) {
+      if (!savings && replace) {
         payload.requisites = requisitesOf(data, scheme, listed);
         if (kind === "credit") {
           payload.credit = { contractNumber: dataValue(data, "contractNumber"), limitMinor: minorUnits(dataValue(data, "limit"), 2, 20),
             topUp: { account: dataValue(data, "topUpAccount"), purpose: dataValue(data, "topUpPurpose") } };
         }
-      } else payload.keepRequisites = true;
+      } else if (!savings) payload.keepRequisites = true;
       // The server's own check refuses the same; here the owner learns which field is wrong.
       const { keepRequisites: _, ...draft } = payload;
-      const checked = (replace ? accountInput : ownerAccount).safeParse({ ...draft, id: initial?.id ?? "acct-new",
-        ...(replace ? {} : { kind: "current", credit: undefined }) });
+      const checked = (replace || savings ? accountInput : ownerAccount).safeParse({ ...draft, id: initial?.id ?? "acct-new",
+        ...(replace || savings ? {} : { kind: "current", credit: undefined }) });
       if (!checked.success) throw new Error(checked.error.issues[0]?.message ?? "Проверьте поля счёта.");
       await save(payload);
     });
@@ -64,7 +66,7 @@ export function AccountForm({ initial, save, cancel }: {
     <fieldset disabled={action.busy}>
       <FieldGrid>
         <Field label="Банк">{control => <input {...control} name="bank" required maxLength={500} defaultValue={initial?.bank} />}</Field>
-        <Field label="Получатель, как в банке">{control => <input {...control} name="holder" maxLength={500} required={replace}
+        <Field label="Получатель, как в банке">{control => <input {...control} name="holder" maxLength={500} required={replace && !savings}
           defaultValue={initial?.holder} />}</Field>
         <Field label="Страна">{control => <select {...control} name="country" required defaultValue={initial?.country ?? "ES"}>
           {countryChoices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
@@ -81,12 +83,14 @@ export function AccountForm({ initial, save, cancel }: {
           pattern="\s*[A-Za-z]{3}(\s*[,; ]\s*[A-Za-z]{3})*\s*" onChange={event => setCurrencies(event.currentTarget.value)} />}</Field>
         <Field label="Открыт">{control => <DateField {...control} name="openedOn" defaultValue={initial?.openedOn} />}</Field>
       </FieldGrid>
-      {initial && <div className="ledger-bank-actions">
+      {savings && <p className="ledger-bank-note">Накопительный счёт ведётся без реквизитов: его не предлагают для расчётов
+        договора и для реквизитов в счёте, он не печатается в документах.</p>}
+      {initial && !savings && <div className="ledger-bank-actions">
         <Button rank="quiet" aria-pressed={replace} onClick={() => setReplace(value => !value)}>
           {replace ? (initial.complete ? "Оставить прежние реквизиты" : "Сохранить без реквизитов")
             : (initial.complete ? "Заменить реквизиты" : "Заполнить реквизиты")}</Button>
       </div>}
-      {replace && <>
+      {replace && !savings && <>
         <FieldGrid>
           <Field label="Реквизиты">{control => <select {...control} value={scheme} onChange={event => setScheme(event.currentTarget.value)}>
             <option value="sepa">IBAN и BIC (SEPA)</option>

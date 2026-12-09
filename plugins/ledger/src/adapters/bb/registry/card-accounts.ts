@@ -5,6 +5,7 @@ import type { CardBank } from "../../../core/registry/card.ts";
 import { openAccountStore } from "../accounts/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { RegistryError } from "../../../core/registry/model.ts";
+import { kindOf } from "../../../core/accounts/model.ts";
 
 export type CardAccountOption = { id: string; label: string; currency: string };
 
@@ -14,9 +15,13 @@ export function cardAccounts(db: ImportDatabase) {
   const exists = () => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_owner_accounts'").get());
   /** Why an account may not stand in the business's card: «gone», or the rest of the sentence at the write and at the export. */
   const fit = (businessId: string, id: string): "gone" | { write: string; export: string } | null => {
-    const account = exists() ? openAccountStore(db).find(id)?.account : undefined;
-    if (!account) return "gone";
+    const stored = exists() ? openAccountStore(db).find(id) : null;
+    const account = stored?.account;
+    if (!stored || !account) return "gone";
     const fix = "Уберите его из карточки или привяжите открытый счёт.";
+    // Small slice 14: a savings account is kept without requisites; said as such, not as «без IBAN».
+    if (kindOf(account, stored.origin) === "savings") return { write: "— накопительный: он ведётся без реквизитов, в карточку его не привязать. Привяжите текущий счёт SEPA.",
+      export: `— накопительный: он ведётся без реквизитов, в выгрузку не попадёт. ${fix}` };
     if (account.purpose !== "business") return { write: "— не счёт для бизнеса: к карточке предпринимателя привязываются только его счета для бизнеса.",
       export: `— не счёт для бизнеса: в выгрузку его реквизиты не попадут. ${fix}` };
     if (account.businessId && account.businessId !== businessId) return { write: "принадлежит другому предпринимателю.",
