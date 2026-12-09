@@ -342,3 +342,26 @@ test("свойство с поданным кварталом: автомати�
   assert.ok(confirmedSeen > 0 && heldSeen > 0, `подтверждено ${confirmedSeen}, удержано ${heldSeen}`);
   t.diagnostic(`подтверждено ${confirmedSeen}, удержано ${heldSeen}`);
 });
+
+// Review of small slice 16, item 2: the sync's confirmations are all or none. A failure on the third pair leaves none
+// confirmed, the answer says 0, the journal names the failure with the sync's time, the ZenMoney screen shows it; the next
+// sync confirms them all.
+test("сбой на третьей паре: не подтверждено ни одной, ответ 0, сбой в журнале и в строке последней синхронизации; следующая — все", async t => {
+  const env = await proposed(t, env => {
+    transfer(env, "1", "2026-11-05", 100);
+    transfer(env, "2", "2026-11-06", 50);
+    transfer(env, "3", "2026-11-07", 25);
+  });
+  env.db.exec(`CREATE TEMP TRIGGER zm_refuse_transfer BEFORE INSERT ON ledger_account_transfers WHEN NEW.from_id = 'zm:${tx("3")}:out'
+    BEGIN SELECT RAISE(ABORT, 'synthetic refusal'); END`);
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 0);
+  assert.equal(confirmedCount(env), 0);
+  const failed = env.db.prepare("SELECT detail FROM ledger_zenmoney_journal WHERE action='confirmTransfers' ORDER BY sequence").all().map(row => JSON.parse(String(row.detail)));
+  assert.deepEqual(failed, [{ count: 0, failed: "Переводы ZenMoney не подтверждены: запись отказала. Повтор — со следующей синхронизацией." }]);
+  const view = await env.call<{ status: { lastTransfers: number; transfersFailed: string | null } }>("zenmoney.view");
+  assert.deepEqual([view.status.lastTransfers, view.status.transfersFailed], [0, "Переводы ZenMoney не подтверждены: запись отказала. Повтор — со следующей синхронизацией."]);
+  env.db.exec("DROP TRIGGER zm_refuse_transfer");
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 3);
+  assert.equal(confirmedCount(env), 3);
+  assert.equal((await env.call<{ status: { transfersFailed: string | null } }>("zenmoney.view")).status.transfersFailed, null);
+});

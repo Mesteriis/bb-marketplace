@@ -21,6 +21,8 @@ export const zenmoneyView = z.strictObject({
     hold: z.int().nonnegative(),
     /** Transfers between own accounts the last sync confirmed (small slice 16). */
     lastTransfers: z.int().nonnegative(),
+    /** The last sync could not confirm its transfers (all or none): the reason, for the owner. */
+    transfersFailed: z.string().nullable(),
     /** Records ZenMoney sent that did not pass the checks, with the reason («операция <id>: дата 2026-02-30»). */
     problems: z.array(z.string()),
   }),

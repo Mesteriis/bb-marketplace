@@ -66,6 +66,7 @@ export function ZenmoneyScreen(props: ZenmoneyScreenProps) {
         операции и сопоставления сохранены. Вставьте новый токен на вкладке «Подключение».</Notice>
       : <Notice tone="error" label="Нужно переподключить ZenMoney">ZenMoney не продлил доступ. Синхронизация
       остановлена, полученные операции и сопоставления сохранены. Нажмите «Подключить ZenMoney» на вкладке «Подключение».</Notice>)}
+    {view.status.transfersFailed && <Notice tone="warning" label="Переводы не подтверждены">{view.status.transfersFailed}</Notice>}
     {!view.status.needsReconnect && view.status.lastError && <Notice tone="warning" label="Последняя синхронизация не удалась">
       {view.status.lastError} Повтор — по расписанию раз в час или кнопкой «Синхронизировать сейчас».</Notice>}
     {view.status.problems.length > 0 && <Notice tone="warning" label={`Пропущено записей ZenMoney: ${view.status.problems.length}`}>

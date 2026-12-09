@@ -65,7 +65,12 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   }
 
   function decide(author: string, from: OperationKey, to: OperationKey, state: Decision["state"], manual: boolean): Decision {
-    return registryTransaction(db, () => {
+    return registryTransaction(db, () => decideIn(author, from, to, state, manual));
+  }
+
+  /** One decision inside the caller's transaction. */
+  function decideIn(author: string, from: OperationKey, to: OperationKey, state: Decision["state"], manual: boolean): Decision {
+    {
       // A repeated decision (e.g. after a lost answer) returns the one already stored.
       const prior = decided().find(row => same(row.from, from) && same(row.to, to) && row.state === state);
       if (prior) return prior;
@@ -97,7 +102,7 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
       db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(from.account, from.id, to.account, to.id, state, manual ? 1 : 0, author, at);
       return { from, to, state, manual, at };
-    });
+    }
   }
 
   /**
@@ -143,14 +148,19 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
   return {
     suggested,
     decided,
-    /** Confirms what `automatic` names, each by the owner's own path (`decide`); the count confirmed. */
+    /**
+     * Confirms what `automatic` names, each by the owner's own path (`decideIn`), all in one transaction: all or none
+     * (review of small slice 16). The count confirmed; a failure throws with nothing written.
+     */
     confirmZenmoney(): number {
-      let count = 0;
-      for (const pair of automatic()) {
-        decide(zenmoneyAuthor, pair.from, pair.to, "confirmed", false);
-        count += 1;
-      }
-      return count;
+      return registryTransaction(db, () => {
+        let count = 0;
+        for (const pair of automatic()) {
+          decideIn(zenmoneyAuthor, pair.from, pair.to, "confirmed", false);
+          count += 1;
+        }
+        return count;
+      });
     },
     confirm: (author: string, from: OperationKey, to: OperationKey, manual = false) => decide(author, from, to, "confirmed", manual),
     reject: (author: string, from: OperationKey, to: OperationKey) => decide(author, from, to, "rejected", false),
