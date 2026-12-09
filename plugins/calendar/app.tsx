@@ -363,6 +363,7 @@ function CalendarPanel() {
                 event.calendarId,
               ]),
               eventId: event.id,
+              originalStart: event.originalStart ?? null,
             })
             .then(async () => {
               setUncertain(await rpc.call("uncertainLinks"));

@@ -29,6 +29,9 @@ export type CalendarEvent = {
   meetingId?: string;
   version?: string;
   accessRole?: string;
+  canEditEvent?: boolean;
+  canAddGuests?: boolean;
+  canRemoveGuests?: boolean;
 };
 export type EventDraft = Omit<CalendarEvent, "provider" | "id" | "version" | "accessRole"> & {
   idempotencyKey?: string;
@@ -38,6 +41,7 @@ export type CalendarProvider = {
   readonly kind: ProviderKind;
   listCalendars(): Promise<CalendarRef[]>;
   listEvents(calendar: CalendarRef, range?: { from?: string; to?: string }): Promise<CalendarEvent[]>;
+  getEvent?(calendar: CalendarRef, eventId: string, signal?: AbortSignal): Promise<CalendarEvent | null>;
   getSeries?(calendar: CalendarRef, event: CalendarEvent): Promise<CalendarEvent>;
   createEvent(calendar: CalendarRef, draft: EventDraft): Promise<CalendarEvent>;
   updateEvent(calendar: CalendarRef, event: CalendarEvent, changes: Partial<EventDraft>): Promise<CalendarEvent>;

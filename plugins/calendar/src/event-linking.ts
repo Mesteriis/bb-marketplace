@@ -2,7 +2,7 @@ import type { MeetingDetail } from "./meetings-client.js";
 import { MeetingSearchUncertain } from "./meetings-calendar-adapter.js";
 import type { MeetingsStore } from "./meetings-store.js";
 
-export type MeetingCalendarEvent = { id: string; calendarId: string; calendarEventKey: string; start: number; end: number; title: string; guests: string[]; notify: false };
+export type MeetingCalendarEvent = { id: string; calendarId: string; calendarEventKey: string; originalStart?: string | null; start: number; end: number; title: string; guests: string[]; notify: false };
 export interface MeetingEventWriter {
   findByCalendarEventKey(key: string, signal?: AbortSignal): Promise<MeetingCalendarEvent | null>;
   canRetryCreate?(calendarId: string): Promise<boolean>;
@@ -13,7 +13,10 @@ export interface MeetingsReconciliation { store: MeetingsStore; calendar: Meetin
 
 /** Call once a meeting is terminal; re-runs reconcile by its stable event key. */
 export async function reconcileMeeting(meeting: MeetingDetail, deps: MeetingsReconciliation): Promise<"ignored" | "linked" | "uncertain" | "needs-calendar"> {
-  if (meeting.status !== "done" || meeting.endedAt === null) return "ignored";
+  const isCall = meeting.source === "local"
+    ? meeting.platform === "local" && !!meeting.url?.startsWith("local://") && meeting.url.length > "local://".length
+    : ["agent", "cli", "ui", "calendar"].includes(meeting.source ?? "") && ["zoom", "meet", "telemost", "jitsi"].includes(meeting.platform ?? "");
+  if (meeting.status !== "done" || meeting.endedAt === null || !isCall) return "ignored";
   let linked = await deps.store.get(meeting.id);
   const key = linked?.calendarEventKey ?? meeting.calendarEventKey ?? `meeting:${meeting.id}`;
   const stopped = () => deps.signal?.aborted || deps.isStopped?.();
@@ -31,12 +34,16 @@ export async function reconcileMeeting(meeting: MeetingDetail, deps: MeetingsRec
     }
     if (stopped()) return status();
     if (found) {
-      if (linked) await deps.store.updateIfUnchanged(linked, {...linked, calendarId: found.calendarId, eventId: found.id, state: "linked", searchIncomplete: false, updatedAt: (deps.now ?? Date.now)()});
-      else await deps.store.claimIfAbsent({...claimFor(meeting, key, found.calendarId, deps), eventId: found.id, state: "linked"});
+      if (linked) await deps.store.updateIfUnchanged(linked, {...linked, calendarId: found.calendarId, eventId: found.id, originalStart: found.originalStart ?? null, state: "linked", searchIncomplete: false, updatedAt: (deps.now ?? Date.now)()});
+      else await deps.store.claimIfAbsent({...claimFor(meeting, key, found.calendarId, deps), eventId: found.id, originalStart: found.originalStart ?? null, state: "linked"});
       return status();
     }
   }
-  if (meeting.calendarEventKey && (!linked || linked.searchIncomplete)) return "uncertain";
+  if (meeting.calendarEventKey && !linked) {
+    await deps.store.claimIfAbsent({...claimFor(meeting, key, "", deps), state: "uncertain"});
+    return status();
+  }
+  if (meeting.calendarEventKey && linked?.searchIncomplete) return "uncertain";
   if (linked?.state === "uncertain") {
     if (!linked.searchIncomplete) return "uncertain";
     const calendarId = await deps.chooseCalendar(meeting);
@@ -62,7 +69,7 @@ export async function reconcileMeeting(meeting: MeetingDetail, deps: MeetingsRec
   }
   try {
     const created = await deps.calendar.create(event, { idempotencyKey: key, notify: false, isStopped: deps.isStopped, signal: deps.signal, ownsAttempt: async () => { const current = await deps.store.get(meeting.id); return !!current && current.state === "attempting" && current.updatedAt === attempting.updatedAt && current.calendarEventKey === attempting.calendarEventKey && current.calendarId === attempting.calendarId && current.eventId === attempting.eventId; } });
-    await deps.store.updateIfUnchanged(attempting, {...attempting, calendarId: created.calendarId, eventId: created.id, state: "linked", searchIncomplete: false, updatedAt: (deps.now ?? Date.now)()});
+    await deps.store.updateIfUnchanged(attempting, {...attempting, calendarId: created.calendarId, eventId: created.id, originalStart: created.originalStart ?? null, state: "linked", searchIncomplete: false, updatedAt: (deps.now ?? Date.now)()});
   } catch {
     await deps.store.updateIfUnchanged(attempting, {...attempting, state: "uncertain", updatedAt: (deps.now ?? Date.now)()});
   }

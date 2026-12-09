@@ -2,20 +2,28 @@ import type { CalendarEvent, CalendarProvider, CalendarRef, EventDraft } from ".
 
 type GoogleEvent = Record<string, any>;
 type GoogleCalendar = Record<string, any>;
+class GoogleRequestError extends Error { constructor(readonly status: number) { super(`Google Calendar request failed (${status})`); } }
 type Token = { accessToken: string; expiresAt?: number };
 export type GoogleCalendarDependencies = {
   accountId: string;
   fetch?: typeof fetch;
   mailToken?: (accountId: string, right: "google.calendar") => Promise<{ accessToken: string; expiresAt: number } | null>;
+  checkMailGrant?: (accountId: string) => Promise<boolean>;
   vaultToken?: (accountId: string) => Promise<{ accessToken: string; expiresAt: number } | null>;
 };
 const api = "https://www.googleapis.com/calendar/v3";
+function permissions(event: GoogleEvent) {
+  const organizer = event.organizer?.self === true;
+  const guest = event.attendees?.some((a: GoogleEvent) => a.self === true) === true;
+  const editable = !event.locked && (organizer || (guest && event.guestsCanModify === true));
+  return { canEditEvent: editable, canAddGuests: editable || (!event.locked && guest && event.guestsCanInviteOthers !== false), canRemoveGuests: editable };
+}
 function safeDate(value: any): string { return value?.dateTime ?? value?.date ?? ""; }
 function fromGoogle(accountId: string, calendarId: string, e: GoogleEvent): CalendarEvent {
   return { provider: "google", accountId, calendarId, id: e.id, iCalUID: e.iCalUID, recurringEventId: e.recurringEventId, originalStart: e.originalStartTime ? safeDate(e.originalStartTime) : undefined,
     start: safeDate(e.start), end: safeDate(e.end), allDay: Boolean(e.start?.date), timeZone: e.start?.timeZone, title: e.summary ?? "",
     description: e.description, location: e.location, attendees: e.attendees?.map((a: any) => ({ email: a.email, name: a.displayName, responseStatus: a.responseStatus, organizer: a.organizer })),
-    recurrence: e.recurrence, conferenceUrl: e.hangoutLink, meetingId: e.extendedProperties?.private?.meetingId, version: e.etag, accessRole: e.accessRole };
+    recurrence: e.recurrence, conferenceUrl: e.hangoutLink, meetingId: e.extendedProperties?.private?.meetingId, version: e.etag, accessRole: e.accessRole, ...permissions(e) };
 }
 function toGoogle(e: Partial<EventDraft>): GoogleEvent {
   const date = (value: string, allDay: boolean, zone?: string) => allDay ? { date: value.slice(0, 10) } : { dateTime: value, ...(zone ? { timeZone: zone } : {}) };
@@ -37,10 +45,12 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
   }
   async function call(path: string, init?: RequestInit): Promise<any> {
     init?.signal?.throwIfAborted();
-    const token = await accessToken();
+    if (deps.mailToken && (!deps.checkMailGrant || !(await deps.checkMailGrant(deps.accountId)))) { token = null; throw new Error("Google Calendar Mail grant is not available"); }
+    const access = await accessToken();
     init?.signal?.throwIfAborted();
-    const response = await request(`${api}${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...init?.headers } });
-    if (!response.ok) throw new Error(`Google Calendar request failed (${response.status})`);
+    if (deps.mailToken && (!deps.checkMailGrant || !(await deps.checkMailGrant(deps.accountId)))) throw new Error("Google Calendar Mail grant is not available");
+    const response = await request(`${api}${path}`, { ...init, headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json", ...init?.headers } });
+    if (!response.ok) throw new GoogleRequestError(response.status);
     return response.status === 204 ? null : response.json();
   }
   async function allPages<T>(path: string, field: string, signal?: AbortSignal): Promise<T[]> {
@@ -57,6 +67,7 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
   }
   return { kind: "google",
     async listCalendars() { const calendars = await allPages<GoogleCalendar>("/users/me/calendarList", "items"); return calendars.map((c) => ({ source: "google", accountId: deps.accountId, calendarId: c.id, name: c.summary ?? c.id, primary: c.primary, canRead: true, canWrite: c.accessRole === "owner" || c.accessRole === "writer" })); },
+    async getEvent(calendar, eventId, signal) { try { const result = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(eventId)}`, { signal }); return fromGoogle(calendar.accountId, calendar.calendarId, result); } catch (error) { if (error instanceof GoogleRequestError && (error.status === 404 || error.status === 410)) return null; throw error; } },
     async getSeries(calendar, event) { if (!event.recurringEventId) throw new Error("Event is not an occurrence"); const master = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(event.recurringEventId)}`); if (!master.etag) throw new Error("Series version unavailable"); return fromGoogle(calendar.accountId, calendar.calendarId, master); },
     async listEvents(calendar, range) { const params = new URLSearchParams({ singleEvents: "true", showDeleted: "false" }); if (range?.from) params.set("timeMin", range.from); if (range?.to) params.set("timeMax", range.to); const events = await allPages<GoogleEvent>(`/calendars/${encodeURIComponent(calendar.calendarId)}/events?${params}`, "items"); return events.filter((e) => e.status !== "cancelled").map((e) => fromGoogle(calendar.accountId, calendar.calendarId, e)); },
     async createEvent(calendar, draft) {
@@ -80,9 +91,15 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
       const target = await mutationTarget(calendar, event, changes.mutation?.scope);
       const base = `/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(target.id)}`;
       const payload = toGoogle({ ...changes, attendees: undefined, allDay: changes.allDay ?? event.allDay, timeZone: changes.timeZone ?? event.timeZone });
+      const current = await call(base);
+      if (current.etag !== target.version) throw new Error("Event has changed; reload before editing");
+      const rights = permissions(current);
+      const remote = fromGoogle(calendar.accountId, calendar.calendarId, current);
+      const sameTime = (a: string, b: string) => a === b || (Number.isFinite(Date.parse(a)) && Date.parse(a) === Date.parse(b));
+      const fieldChanged = (changes.title !== undefined && changes.title !== remote.title) || (changes.description !== undefined && changes.description !== (remote.description ?? "")) || (changes.location !== undefined && changes.location !== (remote.location ?? "")) || (changes.start !== undefined && !sameTime(changes.start, remote.start)) || (changes.end !== undefined && !sameTime(changes.end, remote.end)) || (changes.allDay !== undefined && changes.allDay !== remote.allDay) || (changes.timeZone !== undefined && changes.timeZone !== remote.timeZone) || changes.recurrence !== undefined;
+      if (fieldChanged && !rights.canEditEvent) throw new Error("Missing permission to edit event");
+      if (!rights.canEditEvent) for (const key of ["summary", "description", "location", "start", "end", "recurrence"]) delete payload[key];
       if (changes.attendees !== undefined) {
-        const current = await call(base);
-        if (current.etag !== target.version) throw new Error("Event has changed; reload before editing attendees");
         if (current.attendeesOmitted || (current.attendees !== undefined && !Array.isArray(current.attendees))) throw new Error("Google returned an incomplete attendee list");
         const attendees: GoogleEvent[] = current.attendees ?? [];
         const normalize = (email: string) => email.trim().toLowerCase();
@@ -90,7 +107,10 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
         const old = new Map(attendees.map((attendee) => [normalize(attendee.email), attendee]));
         const requested = changes.attendees.map((attendee) => normalize(attendee.email));
         if (old.size !== attendees.length || requested.some((email) => !email) || new Set(requested).size !== requested.length) throw new Error("Duplicate or invalid attendee");
-        if (old.size !== requested.length || requested.some((email) => !old.has(email))) {
+        const adding = requested.some((email) => !old.has(email));
+        const removing = [...old.keys()].some((email) => !requested.includes(email));
+        if ((adding && !rights.canAddGuests) || (removing && !rights.canRemoveGuests)) throw new Error("Missing permission to change guests");
+        if (adding || removing) {
           payload.attendees = changes.attendees.map((attendee, index) => old.get(requested[index]) ?? { email: attendee.email.trim(), ...(attendee.name ? { displayName: attendee.name } : {}) });
         }
       }
@@ -98,7 +118,7 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
       const e = await call(`${base}?${q}`, { method: "PATCH", headers: { "If-Match": target.version }, body: JSON.stringify(payload) });
       return fromGoogle(calendar.accountId, calendar.calendarId, e);
     },
-    async deleteEvent(calendar, event, mutation) { const target = await mutationTarget(calendar, event, mutation?.scope); const q = new URLSearchParams({ sendUpdates: mutation?.sendUpdates ?? "all" }); await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(target.id)}?${q}`, { method: "DELETE", headers: { "If-Match": target.version } }); },
+    async deleteEvent(calendar, event, mutation) { const target = await mutationTarget(calendar, event, mutation?.scope); const base = `/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(target.id)}`; const current = await call(base); if (current.etag !== target.version) throw new Error("Event has changed; reload before deleting"); if (!permissions(current).canEditEvent) throw new Error("Missing permission to delete event"); const q = new URLSearchParams({ sendUpdates: mutation?.sendUpdates ?? "all" }); await call(`${base}?${q}`, { method: "DELETE", headers: { "If-Match": target.version } }); },
     async findMeetingEvent(calendar, meetingId, signal) { const params = new URLSearchParams({ privateExtendedProperty: `meetingId=${meetingId}`, singleEvents: "true", showDeleted: "false" }); const matches = await allPages<GoogleEvent>(`/calendars/${encodeURIComponent(calendar.calendarId)}/events?${params}`, "items", signal); const active = matches.filter((e) => e.status !== "cancelled"); if (active.length > 1) throw new Error("Multiple events match the meeting"); return active.length ? fromGoogle(calendar.accountId, calendar.calendarId, active[0]) : null; },
     async createMeetingEvent(calendar, draft, signal) {
       const eventId = `m${await deterministicEventId(draft.idempotencyKey ?? draft.meetingId)}`;

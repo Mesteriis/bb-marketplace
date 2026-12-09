@@ -15,6 +15,10 @@ export function createAuthorizationRequest(accountId: string, clientId: string, 
 
 export function createGoogleAuth(callRpc: CallRpc, request: typeof fetch = fetch) {
   return {
+    async checkMailGrant(accountId: string) {
+      const info = await callRpc({ pluginId: "makosh-mail", method: "plugin_access_info", input: {}, outputSchema: z.object({ grants: z.array(z.object({ right: z.string(), accountId: z.string() })) }) });
+      return info.grants.some((grant) => grant.accountId === accountId && grant.right === "google.calendar");
+    },
     async mailToken(accountId: string, right: "google.calendar") {
       const token = await callRpc({ pluginId: "makosh-mail", method: "plugin_google_token", input: { accountId, right }, outputSchema: tokenSchema });
       const expiresAt = Date.parse(token.expiresAt);

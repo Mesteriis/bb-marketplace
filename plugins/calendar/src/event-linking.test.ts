@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reconcileMeeting } from "./event-linking.js";
+import { attachMeetingLinks } from "./meeting-event-links.js";
 import { createMemoryMeetingsStore } from "./meetings-store.js";
 import type { MeetingDetail } from "./meetings-client.js";
 import type { MeetingCalendarEvent } from "./event-linking.js";
@@ -13,7 +14,7 @@ import { createEventKitCalendarProvider } from "./adapters/bb/eventkit-calendar.
 import { createGoogleCalendarProvider } from "./adapters/bb/google-calendar.js";
 import { createMeetingEventWriter, meetingCalendarId } from "./meetings-calendar-adapter.js";
 
-const meeting = (patch: Partial<MeetingDetail> = {}): MeetingDetail => ({ id: "mtg_synthetic", title: "Синтетический звонок", status: "done", calendarEventKey: null, createdAt: 1, startedAt: 1000, recordingStartedAt: 2000, endedAt: 8000, durationSec: 6, participants: [], summaryMd: null, speakerNames: {}, maxDurationMinutes: 60, ...patch });
+const meeting = (patch: Partial<MeetingDetail> = {}): MeetingDetail => ({ id: "mtg_synthetic", title: "Синтетический звонок", source: "agent", platform: "zoom", status: "done", calendarEventKey: null, createdAt: 1, startedAt: 1000, recordingStartedAt: 2000, endedAt: 8000, durationSec: 6, participants: [], summaryMd: null, speakerNames: {}, maxDurationMinutes: 60, ...patch });
 
 describe("meeting event reconciliation", () => {
   it("links a scheduled event without a default calendar", async () => {
@@ -377,4 +378,77 @@ it("неполный поиск после неопределённой отпр
   complete = true; await integration.sync();
   expect(creates).toBe(1); expect(await integration.getLink("mtg_synthetic")).toMatchObject({state:"uncertain",searchIncomplete:false});
   db.close();
+});
+
+it("ключ gcal с двоеточиями связывает результат Meetings с карточкой конкретного повтора", async () => {
+  const db = new DatabaseSync(":memory:");
+  const calendar={source:"google" as const,accountId:"account",calendarId:"cal:one",canRead:true,canWrite:true,name:"test"};
+  const event={provider:"google" as const,accountId:"account",calendarId:"cal:one",id:"event:one",originalStart:"2026-01-01T10:00:00Z",recurringEventId:"series",title:"Звонок",start:"2026-01-01T10:00:00Z",end:"2026-01-01T11:00:00Z",allDay:false};
+  const provider={kind:"google",getEvent:async()=>event} as never;
+  const rpc=async ({method}:{method:string})=>method === "meetings.list" ? {meetings:[meeting()],nextBefore:null} : {meeting:meeting({source:"calendar",platform:"meet",calendarEventKey:"gcal:cal:one:event:one"})};
+  const integration=createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>null,calendar:createMeetingEventWriter(async()=>[{provider,calendar}])});
+  await integration.sync();
+  const cards=await attachMeetingLinks([event,{...event,originalStart:"2026-01-08T10:00:00Z"}],integration.listLinksForEvent);
+  expect(cards.map(card=>card.meetingIds)).toEqual([["mtg_synthetic"],[]]); db.close();
+});
+
+it.each([{source:"import",platform:"local"},{source:"local",platform:"local"},{source:"agent",platform:"mock"}])("не создаёт событие для источника $source и платформы $platform", async ({source,platform}) => {
+  const db=new DatabaseSync(":memory:"); const create=vi.fn();
+  const rpc=async ({method}:{method:string})=>method === "meetings.list" ? {meetings:[meeting()],nextBefore:null} : {meeting:meeting({source,platform})};
+  const integration=createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>"cal",calendar:{findByCalendarEventKey:async()=>null,create,update:vi.fn()}});
+  await integration.sync(); expect(create).not.toHaveBeenCalled(); expect(await integration.getLink("mtg_synthetic")).toBeNull(); db.close();
+});
+
+it("создаёт событие для локальной записи, запущенной детектором звонков Meetings", async () => {
+  const db=new DatabaseSync(":memory:"); let creates=0;
+  const rpc=async ({method}:{method:string})=>method === "meetings.list" ? {meetings:[meeting()],nextBefore:null} : {meeting:meeting({source:"local",platform:"local",url:"local://zoom"})};
+  const integration=createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>"cal",calendar:{findByCalendarEventKey:async()=>null,create:async e=>{creates++;return {...e,id:"local-event"}},update:vi.fn()}});
+  await integration.sync(); expect(creates).toBe(1); expect(await integration.getLink("mtg_synthetic")).toMatchObject({state:"linked",eventId:"local-event"}); db.close();
+});
+
+it("не выбирает произвольно при неоднозначном gcal ключе с двоеточиями", async () => {
+  const db=new DatabaseSync(":memory:");
+  const a={source:"google" as const,accountId:"g",calendarId:"cal:x",canRead:true,canWrite:true,name:"A"};
+  const b={...a,calendarId:"cal",name:"B"};
+  const event=(c:typeof a,id:string)=>({provider:"google" as const,accountId:"g",calendarId:c.calendarId,id,iCalUID:"same",title:"call",start:"2026-01-01T10:00:00Z",end:"2026-01-01T11:00:00Z",allDay:false});
+  const targets=[{calendar:a,provider:{getEvent:async()=>event(a,"y")} as never},{calendar:b,provider:{getEvent:async()=>event(b,"x:y")} as never}];
+  const rpc=async ({method}:{method:string})=>method === "meetings.list" ? {meetings:[meeting()],nextBefore:null} : {meeting:meeting({source:"calendar",platform:"meet",calendarEventKey:"gcal:cal:x:y"})};
+  const integration=createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>null,calendar:createMeetingEventWriter(async()=>targets,async()=>[{left:a,right:b}])});
+  await integration.sync(); expect(await integration.getLink("mtg_synthetic")).toMatchObject({state:"uncertain",eventId:null}); db.close();
+});
+
+it("несопоставленный gcal ключ сохраняется для ручного выбора", async () => {
+  const db=new DatabaseSync(":memory:");
+  const rpc=async ({method}:{method:string})=>method === "meetings.list" ? {meetings:[meeting()],nextBefore:null} : {meeting:meeting({source:"calendar",platform:"meet",calendarEventKey:"gcal:c:missing"})};
+  const integration=createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>null,calendar:createMeetingEventWriter(async()=>[])});
+  await integration.sync(); expect(await integration.listUncertainLinks()).toMatchObject([{meetingId:"mtg_synthetic",state:"uncertain",eventId:null}]); db.close();
+});
+
+it("ручная связь сохраняет конкретное вхождение Mac и не прикрепляется к соседнему", async () => {
+  const db=new DatabaseSync(":memory:");
+  const rpc=async ()=>({meetings:[],nextBefore:null});
+  const integration=createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>null,calendar:{findByCalendarEventKey:async()=>null,create:vi.fn(),update:vi.fn()}});
+  const event={provider:"eventkit" as const,accountId:"mac",calendarId:"work",id:"shared",originalStart:"2026-01-01T10:00:00Z",start:"2026-01-01T10:00:00Z",end:"2026-01-01T11:00:00Z",allDay:false,title:"call"};
+  await integration.resolve("meeting",{calendarEventKey:"key",calendarId:'["eventkit","mac","work"]',eventId:"shared",originalStart:"2026-01-01T11:00:00+01:00"});
+  const cards=await attachMeetingLinks([event,{...event,originalStart:"2026-01-08T10:00:00Z"}],integration.listLinksForEvent);
+  expect(cards.map(card=>card.meetingIds)).toEqual([["meeting"],[]]); db.close();
+});
+
+it("старая связь без даты не присваивается повторяющимся событиям", async () => {
+  const db=new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE calendar_meeting_links (meeting_id TEXT PRIMARY KEY, calendar_event_key TEXT NOT NULL, calendar_id TEXT NOT NULL, event_id TEXT, state TEXT NOT NULL CHECK(state IN ('pending','attempting','linked','uncertain')), updated_at INTEGER NOT NULL); INSERT INTO calendar_meeting_links VALUES ('m','key','cal','event','linked',1)");
+  const store=createSqliteMeetingsStore(db as never);
+  expect(await store.listLinksForEvent("cal","event","2026-01-01T10:00:00Z")).toEqual([]);
+  expect(await store.listLinksForEvent("cal","event",null)).toMatchObject([{meetingId:"m"}]); db.close();
+});
+
+it("gcal ключ ищет конкретный Google event без разворачивания серий", async () => {
+  const db=new DatabaseSync(":memory:");
+  const calendar={source:"google" as const,accountId:"account",calendarId:"c:with:colon",canRead:true,canWrite:true,name:"test"};
+  const event={provider:"google" as const,accountId:"account",calendarId:calendar.calendarId,id:"event:with:colon",title:"call",start:"2026-01-01T10:00:00Z",end:"2026-01-01T11:00:00Z",allDay:false};
+  const listEvents=vi.fn(async()=>{throw new Error("must not list");});
+  const getEvent=vi.fn(async (_calendar:unknown,id:string)=>id === "event:with:colon" ? event : null);
+  const rpc=async ({method}:{method:string})=>method === "meetings.list" ? {meetings:[meeting()],nextBefore:null} : {meeting:meeting({source:"calendar",platform:"meet",calendarEventKey:"gcal:c:with:colon:event:with:colon"})};
+  const integration=createMeetingsIntegration({bb:{storage:{database:()=>db},sdk:{plugins:{callRpc:rpc}}} as never,everyMs:1,schedule:()=>()=>{},onError:vi.fn(),chooseCalendar:async()=>null,calendar:createMeetingEventWriter(async()=>[{provider:{kind:"google",getEvent,listEvents} as never,calendar}])});
+  await integration.sync(); expect(await integration.getLink("mtg_synthetic")).toMatchObject({state:"linked",eventId:"event:with:colon"}); expect(listEvents).not.toHaveBeenCalled(); db.close();
 });

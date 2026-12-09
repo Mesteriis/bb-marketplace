@@ -39,7 +39,7 @@ it("переходит к событию и показывает транскр�
       ]}
       events={[
         {
-          provider: "google",
+          provider: "google", canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
           accountId: "a",
           calendarId: "c",
           id: "e",
@@ -126,7 +126,7 @@ it("не показывает поздний транскрипт другого
     canWrite: true,
   };
   const base = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "c",
     start: "2026-12-09T10:00:00",
@@ -169,7 +169,7 @@ it("позволяет выбрать источник записи объеди
     canWrite: true,
   };
   const event = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "g",
     id: "g1",
@@ -252,7 +252,7 @@ it("показывает последний выбранный транскри�
     canWrite: true,
   };
   const event = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "c",
     id: "e",
@@ -290,7 +290,7 @@ it("передаёт master при редактировании всей сер�
     canWrite: true,
   };
   const instance = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "c",
     id: "i",
@@ -346,7 +346,7 @@ it("при удалении серии использует версию master"
     canWrite: true,
   };
   const instance = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "c",
     id: "i",
@@ -408,7 +408,7 @@ it("показывает одно событие зеркал и изменяе�
     canWrite: true,
   };
   const a = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "g",
     calendarId: "g",
     id: "g1",
@@ -470,7 +470,7 @@ it("не меняет время и часовой пояс при переим�
     canWrite: true,
   };
   const event = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "c",
     id: "e",
@@ -513,7 +513,7 @@ it("показывает что транскрипт ещё готовится, 
     canWrite: true,
   };
   const event = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "c",
     id: "e",
@@ -613,7 +613,7 @@ it("показывает событие по локальной дате и вр
     canWrite: true,
   };
   const event = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "c",
     id: "e",
@@ -675,7 +675,7 @@ it("не отправляет гостей повторно при переим�
     canWrite: true,
   };
   const event = {
-    provider: "google" as const,
+    provider: "google" as const, canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "a",
     calendarId: "c",
     id: "e",

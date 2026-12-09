@@ -4,6 +4,7 @@ export async function attachMeetingLinks(
   find: (
     calendarId: string,
     eventId: string,
+    originalStart: string | null,
   ) => Promise<Array<{ meetingId: string }>>,
 ) {
   return Promise.all(
@@ -13,6 +14,7 @@ export async function attachMeetingLinks(
         await find(
           JSON.stringify([event.provider, event.accountId, event.calendarId]),
           event.id,
+          event.originalStart ?? null,
         )
       ).map((link) => link.meetingId),
     })),

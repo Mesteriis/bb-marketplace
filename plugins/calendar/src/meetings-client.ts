@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const meetingSummarySchema = z.object({ id: z.string(), title: z.string(), status: z.string(), createdAt: z.number(), startedAt: z.number().nullable(), recordingStartedAt: z.number().nullable(), endedAt: z.number().nullable(), durationSec: z.number() }).passthrough();
+const meetingSummarySchema = z.object({ id: z.string(), title: z.string(), status: z.string(), source: z.string().optional(), platform: z.string().optional(), url: z.string().optional(), createdAt: z.number(), startedAt: z.number().nullable(), recordingStartedAt: z.number().nullable(), endedAt: z.number().nullable(), durationSec: z.number() }).passthrough();
 const segmentSchema = z.object({ id: z.number().int(), start: z.number(), end: z.number(), speakerKey: z.string(), speaker: z.string(), source: z.string(), text: z.string() }).strict();
 const listSchema = z.object({ meetings: z.array(meetingSummarySchema), nextBefore: z.number().nullable() });
 const getSchema = z.object({ meeting: meetingSummarySchema.extend({ calendarEventKey: z.string().nullable(), participants: z.array(z.string()), summaryMd: z.string().nullable(), speakerNames: z.record(z.string(), z.string()), transcriptStatus: z.enum(["none", "live", "finalizing", "done", "failed"]).optional(), transcriptProgress: z.number().nullable().optional(), transcriptError: z.string().nullable().optional(), maxDurationMinutes: z.number() }).passthrough() });

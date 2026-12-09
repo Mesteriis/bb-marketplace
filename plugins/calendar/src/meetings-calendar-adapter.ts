@@ -14,7 +14,7 @@ export class MeetingSearchUncertain extends Error {
 export type MeetingTargets = { targets: MeetingCalendarTarget[]; complete: boolean };
 export function createMeetingEventWriter(targets: () => Promise<MeetingCalendarTarget[] | MeetingTargets>, links: () => Promise<CalendarLink[]> = async () => []): MeetingEventWriter {
   const load = async (): Promise<MeetingTargets> => { const result = await targets(); return Array.isArray(result) ? {targets: result, complete: true} : result; };
-  const convert = (event: CalendarEvent, key: string): MeetingCalendarEvent => ({ id: event.id, calendarId: meetingCalendarId({ source: event.provider, accountId: event.accountId, calendarId: event.calendarId, canRead: true, canWrite: true, name: "" }), calendarEventKey: key, start: Date.parse(event.start), end: Date.parse(event.end), title: event.title, guests: [], notify: false });
+  const convert = (event: CalendarEvent, key: string): MeetingCalendarEvent => ({ id: event.id, calendarId: meetingCalendarId({ source: event.provider, accountId: event.accountId, calendarId: event.calendarId, canRead: true, canWrite: true, name: "" }), calendarEventKey: key, originalStart: event.originalStart ?? null, start: Date.parse(event.start), end: Date.parse(event.end), title: event.title, guests: [], notify: false });
   return {
     async findByCalendarEventKey(key, signal) {
       const {targets: available, complete} = await load();
@@ -23,6 +23,14 @@ export function createMeetingEventWriter(targets: () => Promise<MeetingCalendarT
           if (!provider.findMeetingEvent) throw new Error("Meeting lookup unsupported");
           const event = await provider.findMeetingEvent(calendar, key.slice(8), signal);
           return event ? [event] : [];
+        }
+        if (key.startsWith("gcal:")) {
+          const prefix = `gcal:${calendar.calendarId}:`;
+          if (calendar.source !== "google" || !key.startsWith(prefix)) return [];
+          const eventId = key.slice(prefix.length);
+          if (!eventId || !provider.getEvent) throw new Error("Google event lookup unavailable");
+          const event = await provider.getEvent(calendar, eventId, signal);
+          return event && `gcal:${calendar.calendarId}:${event.id}` === key ? [event] : [];
         }
         const events = await provider.listEvents(calendar);
         return events.filter(event => {
@@ -34,6 +42,7 @@ export function createMeetingEventWriter(targets: () => Promise<MeetingCalendarT
       const matches = results.flatMap(result => result.status === "fulfilled" ? result.value : []);
       if (!complete || results.some(result => result.status === "rejected")) throw new MeetingSearchUncertain(matches[0] ? meetingCalendarId({source:matches[0].provider,accountId:matches[0].accountId,calendarId:matches[0].calendarId,canRead:true,canWrite:false,name:""}) : "", true);
       if (!matches.length) return null;
+      if (key.startsWith("gcal:") && matches.length > 1) throw new MeetingSearchUncertain();
       const groups = deduplicateEvents(matches, [], await links()).groups;
       if (groups.length !== 1 || new Set(matches.map(event => JSON.stringify([event.provider,event.accountId,event.calendarId]))).size !== matches.length) throw new MeetingSearchUncertain(meetingCalendarId({source:matches[0].provider,accountId:matches[0].accountId,calendarId:matches[0].calendarId,canRead:true,canWrite:false,name:""}));
       matches.sort((a,b) => (a.provider === "google" ? 0 : 1) - (b.provider === "google" ? 0 : 1) || JSON.stringify([a.provider,a.accountId,a.calendarId,a.id]).localeCompare(JSON.stringify([b.provider,b.accountId,b.calendarId,b.id])));

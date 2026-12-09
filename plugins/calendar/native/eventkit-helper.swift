@@ -63,7 +63,7 @@ func eventJSON(_ event: EKEvent) -> [String: Any] {
             "end": formatter.string(from: event.endDate), "allDay": allDay, "title": event.title ?? ""]
     // External identifier is only a candidate; calendar links must be confirmed separately.
     if let external = event.calendarItemExternalIdentifier, !external.isEmpty { result["iCalUID"] = external }
-    if let original = event.occurrenceDate { result["originalStart"] = formatter.string(from: original) }
+    if (event.hasRecurrenceRules || event.isDetached), let original = event.occurrenceDate { result["originalStart"] = formatter.string(from: original) }
     if let zone = event.timeZone?.identifier { result["timeZone"] = zone }
     let (description, meetingId) = splitMarker(event.notes)
     if let description { result["description"] = description }
@@ -88,12 +88,39 @@ func event(_ id: String, _ input: [String: Any]) throws -> EKEvent {
     if let url = input["conferenceUrl"] as? String { item.url = URL(string: url) }
     return item
 }
+func matchesOccurrence(eventId: String?, targetId: String, hasRule: Bool, detached: Bool, allDay: Bool, targetAllDay: Bool, occurrence: Date?, targetDate: Date, original: String) -> Bool {
+    guard eventId == targetId, (hasRule || detached), allDay == targetAllDay, let occurrence else { return false }
+    if allDay { let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withFullDate]; formatter.timeZone = .current; return formatter.string(from: occurrence) == original }
+    return abs(occurrence.timeIntervalSince(targetDate)) < 0.001
+}
+func selectedEvent(_ input: [String: Any], original: String?) throws -> EKEvent {
+    guard let eventId = input["eventId"] as? String, let calendarId = input["calendarId"] as? String,
+          let calendar = store.calendars(for: .event).first(where: { $0.calendarIdentifier == calendarId }) else { throw NSError(domain: "EventKitHelper", code: 404) }
+    guard let original else {
+        guard let item = store.event(withIdentifier: eventId), item.calendar.calendarIdentifier == calendarId,
+              !item.hasRecurrenceRules && !item.isDetached else { throw NSError(domain: "EventKitHelper", code: 409) }
+        return item
+    }
+    let allDay = original.count == 10
+    guard let date = parseDate(original, allDay: allDay) else { throw NSError(domain: "EventKitHelper", code: 400) }
+    let cal = Calendar(identifier: .gregorian)
+    guard let from = cal.date(byAdding: .year, value: -4, to: date), let to = cal.date(byAdding: .year, value: 4, to: date) else { throw NSError(domain: "EventKitHelper", code: 400) }
+    var matches: [String: EKEvent] = [:]
+    for (start, end) in try dateWindows(from: from, to: to) {
+        for item in store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: [calendar])) {
+            if matchesOccurrence(eventId: item.eventIdentifier, targetId: eventId, hasRule: item.hasRecurrenceRules, detached: item.isDetached, allDay: item.isAllDay, targetAllDay: allDay, occurrence: item.occurrenceDate, targetDate: date, original: original) { matches[(item.eventIdentifier ?? "") + "#" + String(item.startDate.timeIntervalSince1970)] = item }
+        }
+    }
+    guard matches.count == 1, let match = matches.values.first else { throw NSError(domain: "EventKitHelper", code: 409) }
+    return match
+}
 if CommandLine.arguments.contains("--synthetic-serialization") || CommandLine.arguments.contains("--synthetic-all-day") || CommandLine.arguments.contains("--synthetic-draft") {
     let sample = EKEvent(eventStore: store)
     sample.calendar = EKCalendar(for: .event, eventStore: store)
     sample.title = "Synthetic"
     sample.notes = notesWithMarker("Synthetic description", CommandLine.arguments.contains("--synthetic-draft") ? "draft:test-key" : "mtg_synthetic")
     sample.isAllDay = CommandLine.arguments.contains("--synthetic-all-day")
+    if sample.isAllDay { sample.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: nil)) }
     sample.startDate = sample.isAllDay ? parseDate("1970-01-01", allDay: true)! : Date(timeIntervalSince1970: 0)
     sample.endDate = sample.isAllDay ? parseDate("1970-01-02", allDay: true)! : Date(timeIntervalSince1970: 3600)
     reply("synthetic", eventJSON(sample))
@@ -107,6 +134,13 @@ if CommandLine.arguments.contains("--synthetic-dates") {
     let guestsRejected = (try? validateGuests(["attendees": []], updating:true)) == nil
     reply("synthetic", ["fractional": parseDate("1970-01-01T00:00:00.123Z")!.timeIntervalSince1970, "offset": parseDate("1970-01-01T01:00:00.123+01:00")!.timeIntervalSince1970, "plain": parseDate("1970-01-01T00:00:00Z")!.timeIntervalSince1970, "invalidRejected": invalidRejected, "reversedRejected": reversedRejected, "windows": windows.map { [ISO8601DateFormatter().string(from: $0.0), ISO8601DateFormatter().string(from: $0.1)] }, "guestsRejected": guestsRejected])
     exit(0)
+}
+if CommandLine.arguments.contains("--synthetic-occurrence") {
+    let target = parseDate("2026-01-10T09:00:00Z")!
+    let moved = matchesOccurrence(eventId:"id", targetId:"id", hasRule:false, detached:true, allDay:false, targetAllDay:false, occurrence:target, targetDate:target, original:"2026-01-10T09:00:00Z")
+    let wrong = matchesOccurrence(eventId:"id", targetId:"id", hasRule:true, detached:false, allDay:false, targetAllDay:false, occurrence:target.addingTimeInterval(86400), targetDate:target, original:"2026-01-10T09:00:00Z")
+    let single = matchesOccurrence(eventId:"id", targetId:"id", hasRule:false, detached:false, allDay:false, targetAllDay:false, occurrence:target, targetDate:target, original:"2026-01-10T09:00:00Z")
+    reply("synthetic", ["moved":moved, "wrong":wrong, "single":single]); exit(0)
 }
 while let line = readLine() {
     guard let data = line.data(using: .utf8), let input = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -150,7 +184,7 @@ while let line = readLine() {
         case "createEvent":
             let item = try event(id, input); try store.save(item, span: .thisEvent, commit: true); reply(id, eventJSON(item))
         case "updateEvent":
-            guard let eventId = input["eventId"] as? String, let current = store.event(withIdentifier: eventId) else { throw NSError(domain: "EventKitHelper", code: 404) }
+            let current = try selectedEvent(input, original: input["originalStart"] as? String)
             if let version = input["expectedVersion"] as? String, version != String(current.lastModifiedDate?.timeIntervalSince1970 ?? 0) { throw NSError(domain: "EventKitHelper", code: 409) }
             guard current.calendar.calendarIdentifier == input["calendarId"] as? String else { throw NSError(domain: "EventKitHelper", code: 404) }
             let mutation = input["mutation"] as? [String: Any]
@@ -176,7 +210,7 @@ while let line = readLine() {
             guard current.endDate > current.startDate else { throw NSError(domain: "EventKitHelper", code: 400) }
             try store.save(current, span: .thisEvent, commit: true); reply(id, eventJSON(current))
         case "deleteEvent":
-            guard let eventId = input["eventId"] as? String, let current = store.event(withIdentifier: eventId) else { throw NSError(domain: "EventKitHelper", code: 404) }
+            let current = try selectedEvent(input, original: (input["mutation"] as? [String: Any])?["originalStart"] as? String)
             if let version = input["expectedVersion"] as? String, version != String(current.lastModifiedDate?.timeIntervalSince1970 ?? 0) { throw NSError(domain: "EventKitHelper", code: 409) }
             guard current.calendar.calendarIdentifier == input["calendarId"] as? String else { throw NSError(domain: "EventKitHelper", code: 404) }
             let mutation = input["mutation"] as? [String: Any]

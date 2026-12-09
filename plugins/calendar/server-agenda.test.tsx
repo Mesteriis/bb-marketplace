@@ -22,7 +22,7 @@ const fixtures = vi.hoisted(() => {
     canWrite: true,
   };
   const a = {
-    provider: "google",
+    provider: "google", canEditEvent: true, canAddGuests: true, canRemoveGuests: true,
     accountId: "g",
     calendarId: "g",
     id: "g1",
@@ -41,7 +41,8 @@ const fixtures = vi.hoisted(() => {
     id: "m1",
   };
   const update = vi.fn(async (_c: unknown, e: unknown) => e);
-  return { g, m, a, b, update };
+  const listLinks = vi.fn(async (..._args: unknown[]) => []);
+  return { g, m, a, b, update, listLinks };
 });
 vi.mock("./src/adapters/bb/google-calendar.ts", () => ({
   createGoogleCalendarProvider: () => ({
@@ -67,7 +68,7 @@ vi.mock("./src/adapters/bb/eventkit-calendar.ts", () => ({
   }),
 }));
 vi.mock("./src/meetings-integration.ts", () => ({
-  createMeetingsIntegration: () => ({ listLinksForEvent: async () => [] }),
+  createMeetingsIntegration: () => ({ listLinksForEvent: fixtures.listLinks }),
 }));
 import plugin from "./server";
 afterEach(() => {
@@ -119,6 +120,7 @@ it.skipIf(process.platform !== "darwin")(
         ),
       ),
     );
+    expect(fixtures.listLinks).toHaveBeenCalledWith(JSON.stringify(["eventkit","m","m"]),"m1","2026-12-09T10:00:00Z");
     const result = aggregateAgenda(
       pages.flatMap((p) => p.events),
       calendars,

@@ -11,6 +11,7 @@ type ScreenEvent = CalendarEvent & {
   writeTarget?: CalendarEvent | null;
 };
 type Mutation = NonNullable<EventDraft["mutation"]>;
+type EditorFields = { title: string; start: string; end: string; guests: string; allDay: boolean };
 type Props = {
   calendars?: CalendarRef[];
   events?: ScreenEvent[];
@@ -67,6 +68,10 @@ const addDays = (d: Date, n: number) => {
   result.setDate(result.getDate() + n);
   return result;
 };
+const nextDate = (value: string) => {
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  return dateKey(new Date(year, month - 1, day + 1, 12));
+};
 const inputTime = (value: string, allDay: boolean) => {
   if (allDay) return value.slice(0, 10);
   const date = new Date(value);
@@ -120,6 +125,12 @@ export function CalendarPage({
   const [selected, setSelected] = useState<ScreenEvent | null>(null);
   const [seriesEvent, setSeriesEvent] = useState<CalendarEvent | null>(null);
   const [editing, setEditing] = useState(false);
+  const editingRef = useRef(false);
+  const editorRevision = useRef(0);
+  const editorTarget = useRef<{ event: CalendarEvent | null; calendar: CalendarRef | null } | null>(null);
+  const editorFields = useRef<Partial<Record<Mutation['scope'], EditorFields>>>({});
+  const editorScope = useRef<Mutation['scope']>('occurrence');
+  const masterRef = useRef<CalendarEvent | null>(null);
   const [title, setTitle] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -171,7 +182,17 @@ export function CalendarPage({
         c.accountId === e.accountId &&
         c.calendarId === e.calendarId,
     );
+  const mayEditEvent = (event: CalendarEvent) => event.provider === 'eventkit' || event.canEditEvent === true;
+  const mayEditGuests = (event: CalendarEvent) => event.provider === 'google' && (event.canAddGuests === true || event.canRemoveGuests === true);
+  const fieldsFor = (event: CalendarEvent): EditorFields => ({
+    title: event.title, start: inputTime(event.start, event.allDay), end: inputTime(event.end, event.allDay),
+    guests: event.attendees?.map((a) => a.email).join(', ') ?? '', allDay: event.allDay,
+  });
+  const applyFields = (fields: EditorFields) => {
+    setTitle(fields.title); setStart(fields.start); setEnd(fields.end); setGuests(fields.guests); setAllDay(fields.allDay);
+  };
   const openEvent = (e: ScreenEvent) => {
+    if (editingRef.current) return;
     transcriptRequest.current++;
     seriesRequest.current++;
     setScope("occurrence");
@@ -189,12 +210,23 @@ export function CalendarPage({
     setTranscriptStatus("");
   };
   const edit = (e: CalendarEvent | null) => {
+    if (editingRef.current || savingRef.current) return;
+    const calendar = e ? refFor(e) : calendars.find((c) => c.canWrite);
+    if (!calendar) { setFailure('Календарь недоступен'); return; }
+    const snapshot = e ? structuredClone(e) : null;
+    editorRevision.current++;
+    editorTarget.current = {event: snapshot, calendar: structuredClone(calendar)};
+    editorFields.current = {};
+    if (snapshot) editorFields.current.occurrence = fieldsFor(snapshot);
+    editorScope.current = 'occurrence';
+    masterRef.current = null;
+    editingRef.current = true;
     if (!e) {
       draftKey.current = crypto.randomUUID();
       pendingDraft.current = null;
       setLockedDraft(false);
     }
-    setSelected(e);
+    setSelected(snapshot);
     setTitle(e?.title ?? "");
     setStart(e ? inputTime(e.start, e.allDay) : `${dateKey(date)}T09:00`);
     setEnd(e ? inputTime(e.end, e.allDay) : `${dateKey(date)}T10:00`);
@@ -222,11 +254,14 @@ export function CalendarPage({
   };
   const save = async () => {
     if (savingRef.current) return;
-    const c = calendars.find((x) => key(x) === calendarId);
+    const target = editorTarget.current;
+    const c = target?.event ? target.calendar : calendars.find((x) => key(x) === calendarId);
     if (!c) {
       setFailure("Выберите календарь");
       return;
     }
+    const normalizedStart = allDay ? start.slice(0, 10) : start;
+    const normalizedEnd = allDay ? end.slice(0, 10) : end;
     if (
       !title.trim() ||
       !start ||
@@ -234,12 +269,14 @@ export function CalendarPage({
       (!allDay &&
         (!Number.isFinite(Date.parse(start)) ||
           !Number.isFinite(Date.parse(end)))) ||
-      end <= start
+      normalizedEnd <= normalizedStart
     ) {
       setFailure("Укажите название и корректное время окончания");
       return;
     }
-    const original = scope === "series" ? seriesEvent : selected;
+    const activeScope = editorScope.current;
+    const original = activeScope === "series" ? masterRef.current : target?.event;
+    if (target?.event && !original) { setFailure('Сначала загрузите серию'); return; }
     const unchanged = original && original.allDay === allDay;
     const startUnchanged =
       unchanged && start === inputTime(original.start, allDay);
@@ -265,7 +302,7 @@ export function CalendarPage({
           : allDay
             ? undefined
             : Intl.DateTimeFormat().resolvedOptions().timeZone,
-      idempotencyKey: selected ? undefined : draftKey.current,
+      idempotencyKey: target?.event ? undefined : draftKey.current,
       attendees:
         c.source === "eventkit"
           ? undefined
@@ -275,9 +312,9 @@ export function CalendarPage({
               .filter(Boolean)
               .map((email) => ({ email })),
       mutation: {
-        scope,
+        scope: activeScope,
         sendUpdates: c.source === "eventkit" ? "none" : notify,
-        originalStart: selected?.originalStart,
+        originalStart: target?.event?.originalStart,
       },
     };
     const normalizeGuests = (items: Array<{ email: string }> | undefined) =>
@@ -287,6 +324,9 @@ export function CalendarPage({
         .join("\n");
     const changes: Partial<EventDraft> = { mutation: draft.mutation };
     if (original) {
+      if (!mayEditEvent(original) && (title !== original.title || !startUnchanged || !endUnchanged || allDay !== original.allDay)) {
+        setFailure('Нет права изменять событие'); return;
+      }
       if (title !== original.title) changes.title = title;
       if (!startUnchanged || !endUnchanged || allDay !== original.allDay) {
         if (!startUnchanged || allDay !== original.allDay)
@@ -299,20 +339,21 @@ export function CalendarPage({
       if (
         c.source !== "eventkit" &&
         normalizeGuests(draft.attendees) !== normalizeGuests(original.attendees)
-      )
+      ) {
+        const old = new Set((original.attendees ?? []).map(a => a.email.trim().toLowerCase()));
+        const next = new Set((draft.attendees ?? []).map(a => a.email.trim().toLowerCase()));
+        if ([...old].some(email => !next.has(email)) && original.canRemoveGuests !== true) { setFailure('Нет права удалять гостей'); return; }
+        if ([...next].some(email => !old.has(email)) && original.canAddGuests !== true) { setFailure('Нет права добавлять гостей'); return; }
         changes.attendees = draft.attendees;
+      }
     }
     savingRef.current = true;
     setSaving(true);
     try {
-      if (selected) {
-        if (scope === "series" && !seriesEvent)
+      if (target?.event) {
+        if (activeScope === "series" && !masterRef.current)
           throw new Error("Сначала загрузите серию");
-        await onUpdate?.(
-          c,
-          scope === "series" ? seriesEvent! : selected,
-          changes,
-        );
+        await onUpdate?.(c, original!, changes);
       } else {
         pendingDraft.current ??= draft;
         await onCreate?.(c, pendingDraft.current);
@@ -320,9 +361,12 @@ export function CalendarPage({
         setLockedDraft(false);
       }
       setEditing(false);
+      editingRef.current = false;
+      editorRevision.current++;
+      editorTarget.current = null;
       setSelected(null);
     } catch (e) {
-      if (!selected) setLockedDraft(true);
+      if (!target?.event) setLockedDraft(true);
       setFailure(e instanceof Error ? e.message : "Не удалось сохранить");
     } finally {
       savingRef.current = false;
@@ -340,7 +384,7 @@ export function CalendarPage({
         </div>
         <button
           onClick={() => edit(null)}
-          disabled={!onCreate || !calendars.some((c) => c.canWrite)}
+          disabled={editing || saving || !onCreate || !calendars.some((c) => c.canWrite)}
         >
           + Событие
         </button>
@@ -361,6 +405,7 @@ export function CalendarPage({
           <button onClick={onSkip}>Пропустить</button>
         </section>
       )}
+      {!firstRun && (onConnectMac || onConnectGoogle) && <section aria-label="Источники календаря"><h2>Источники календаря</h2>{onConnectMac && <button onClick={onConnectMac}>Подключить Mac</button>}{onConnectGoogle && <button onClick={onConnectGoogle}>Обновить аккаунты Google из Mail</button>}</section>}
       {onAccount && (
         <label>
           Аккаунт Google из Mail{" "}
@@ -532,7 +577,7 @@ export function CalendarPage({
       {next && (
         <p className="my-4 text-sm">
           Ближайшая встреча:{" "}
-          <button onClick={() => openEvent(next)}>
+          <button disabled={editing} onClick={() => openEvent(next)}>
             {next.title || "Без названия"}
           </button>
         </p>
@@ -556,6 +601,7 @@ export function CalendarPage({
               .map((e) => (
                 <button
                   className="mt-3 block w-full rounded border p-3 text-left"
+                  disabled={editing}
                   key={`${e.provider}:${e.calendarId}:${e.id}:${e.originalStart}`}
                   onClick={() => openEvent(e)}
                 >
@@ -626,10 +672,10 @@ export function CalendarPage({
           {selected.conferenceUrl && (
             <a href={selected.conferenceUrl}>Открыть встречу</a>
           )}{" "}
-          {refFor(selected)?.canWrite && onUpdate && (
+          {refFor(selected)?.canWrite && (mayEditEvent(selected) || mayEditGuests(selected)) && onUpdate && (
             <button onClick={() => edit(selected)}>Изменить</button>
           )}{" "}
-          {refFor(selected)?.canWrite && onDelete && (
+          {refFor(selected)?.canWrite && mayEditEvent(selected) && onDelete && (
             <>
               {selected.recurringEventId && (
                 <label>
@@ -783,7 +829,7 @@ export function CalendarPage({
           <fieldset disabled={lockedDraft || saving}>
             <label>
               Название{" "}
-              <input value={title} onChange={(e) => setTitle(e.target.value)} />
+              <input disabled={!!(editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event) && !mayEditEvent((editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event)!)} value={title} onChange={(e) => setTitle(e.target.value)} />
             </label>
             <label>
               {" "}
@@ -807,8 +853,22 @@ export function CalendarPage({
               Весь день{" "}
               <input
                 type="checkbox"
+                disabled={!!(editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event) && !mayEditEvent((editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event)!)}
                 checked={allDay}
-                onChange={(e) => setAllDay(e.target.checked)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  if (checked && start && end) {
+                    const startDate = start.slice(0, 10);
+                    const endDate = end.slice(0, 10);
+                    setStart(startDate);
+                    setEnd(endDate <= startDate || (end.length > 10 && end.slice(11, 16) !== '00:00') ? nextDate(endDate < startDate ? startDate : endDate) : endDate);
+                  } else if (!checked && start && end) {
+                    const lastDate = end.slice(0,10) === nextDate(start) ? start.slice(0,10) : end.slice(0,10);
+                    setStart(`${start.slice(0,10)}T09:00`);
+                    setEnd(`${lastDate}T10:00`);
+                  }
+                  setAllDay(checked);
+                }}
               />
             </label>
             <label>
@@ -816,6 +876,7 @@ export function CalendarPage({
               Начало{" "}
               <input
                 type={allDay ? "date" : "datetime-local"}
+                disabled={!!(editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event) && !mayEditEvent((editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event)!)}
                 value={allDay ? start.slice(0, 10) : start}
                 onChange={(e) => setStart(e.target.value)}
               />
@@ -825,6 +886,7 @@ export function CalendarPage({
               Конец{" "}
               <input
                 type={allDay ? "date" : "datetime-local"}
+                disabled={!!(editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event) && !mayEditEvent((editorScope.current === 'series' ? masterRef.current : editorTarget.current?.event)!)}
                 value={allDay ? end.slice(0, 10) : end}
                 onChange={(e) => setEnd(e.target.value)}
               />
@@ -834,8 +896,7 @@ export function CalendarPage({
               Гости через запятую{" "}
               <input
                 disabled={
-                  calendars.find((c) => key(c) === calendarId)?.source ===
-                  "eventkit"
+                  calendars.find((c) => key(c) === calendarId)?.source === "eventkit" || (!!editorTarget.current?.event && !mayEditGuests((editorScope.current === 'series' ? masterRef.current : editorTarget.current.event) ?? editorTarget.current.event))
                 }
                 value={guests}
                 onChange={(e) => setGuests(e.target.value)}
@@ -867,25 +928,35 @@ export function CalendarPage({
                   value={scope}
                   onChange={(e) => {
                     const value = e.target.value as Mutation["scope"];
+                    editorFields.current[editorScope.current] = {title, start, end, guests, allDay};
+                    editorScope.current = value;
                     setScope(value);
                     setSeriesEvent(null);
                     const request = ++seriesRequest.current;
-                    if (value === "series" && selected && onGetSeries)
-                      void onGetSeries(refFor(selected)!, selected)
+                    const revision = editorRevision.current;
+                    const target = editorTarget.current;
+                    if (value === 'occurrence') {
+                      const fields = editorFields.current.occurrence;
+                      if (fields) applyFields(fields);
+                      return;
+                    }
+                    if (masterRef.current && editorFields.current.series) {
+                      setSeriesEvent(masterRef.current);
+                      applyFields(editorFields.current.series);
+                      return;
+                    }
+                    if (value === "series" && target?.event && target.calendar && onGetSeries)
+                      void onGetSeries(target.calendar, target.event)
                         .then((master) => {
-                          if (request !== seriesRequest.current) return;
-                          setSeriesEvent(master);
-                          setTitle(master.title);
-                          setStart(inputTime(master.start, master.allDay));
-                          setEnd(inputTime(master.end, master.allDay));
-                          setGuests(
-                            master.attendees?.map((a) => a.email).join(", ") ??
-                              "",
-                          );
-                          setAllDay(master.allDay);
+                          if (request !== seriesRequest.current || revision !== editorRevision.current || !editingRef.current || editorScope.current !== 'series') return;
+                          const snapshot = structuredClone(master);
+                          masterRef.current = snapshot;
+                          editorFields.current.series = fieldsFor(snapshot);
+                          setSeriesEvent(snapshot);
+                          applyFields(editorFields.current.series);
                         })
                         .catch((e) => {
-                          if (request === seriesRequest.current)
+                          if (request === seriesRequest.current && revision === editorRevision.current)
                             setFailure(String(e));
                         });
                   }}
@@ -893,7 +964,7 @@ export function CalendarPage({
                   <option value="occurrence">Этот экземпляр</option>
                   <option
                     value="series"
-                    disabled={selected?.provider !== "google" || !onGetSeries}
+                    disabled={selected?.provider !== "google" || !onGetSeries || !mayEditEvent(selected)}
                   >
                     Всю серию
                   </option>
@@ -913,7 +984,7 @@ export function CalendarPage({
           </button>
           <button
             disabled={saving || lockedDraft}
-            onClick={() => setEditing(false)}
+            onClick={() => { editingRef.current = false; editorRevision.current++; seriesRequest.current++; editorTarget.current = null; setEditing(false); }}
           >
             Отмена
           </button>
@@ -924,6 +995,7 @@ export function CalendarPage({
                 onClick={() => {
                   pendingDraft.current = null;
                   setLockedDraft(false);
+                  editingRef.current = false; editorRevision.current++; seriesRequest.current++; editorTarget.current = null;
                   setEditing(false);
                 }}
               >

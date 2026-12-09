@@ -66,6 +66,9 @@ const eventSchema = z.object({
   meetingId: z.string().optional(),
   version: z.string().optional(),
   accessRole: z.string().optional(),
+  canEditEvent: z.boolean().optional(),
+  canAddGuests: z.boolean().optional(),
+  canRemoveGuests: z.boolean().optional(),
 });
 const draftSchema = eventSchema
   .omit({ provider: true, id: true, version: true, accessRole: true })
@@ -161,6 +164,7 @@ export const rpcContract = defineRpcContract({
       calendarEventKey: z.string().min(1),
       calendarId: z.string().min(1),
       eventId: z.string().nullable(),
+      originalStart: z.string().nullable().optional(),
     }),
     output: z.null(),
   },
@@ -273,7 +277,7 @@ export default async function register(bb: BbPluginApi): Promise<void> {
             accountId: googleAccountId,
             ...(googleAuthSource === "vault"
               ? { vaultToken: auth.vaultToken }
-              : { mailToken: auth.mailToken }),
+              : { mailToken: auth.mailToken, checkMailGrant: auth.checkMailGrant }),
           }),
         ]
       : [];
@@ -420,7 +424,7 @@ export default async function register(bb: BbPluginApi): Promise<void> {
       return {
         events: await attachMeetingLinks(
           await provider.listEvents(actual, { from, to }),
-          (id, eventId) => getMeetings().listLinksForEvent(id, eventId),
+          (id, eventId, originalStart) => getMeetings().listLinksForEvent(id, eventId, originalStart),
         ),
       };
     },
@@ -452,7 +456,7 @@ export default async function register(bb: BbPluginApi): Promise<void> {
     transcript: ({ id }) => getMeetings().getTranscript(id),
     transcriptState: ({ id }) => getMeetings().getTranscriptState(id),
     meetingCard: ({ id }) => getMeetings().getCard(id),
-    async resolveLink({ id, calendarEventKey, calendarId, eventId }) {
+    async resolveLink({ id, calendarEventKey, calendarId, eventId, originalStart }) {
       const existing = await getMeetings().getLink(id);
       if (
         !existing ||
@@ -472,6 +476,7 @@ export default async function register(bb: BbPluginApi): Promise<void> {
         calendarEventKey,
         calendarId,
         eventId,
+        originalStart: originalStart ?? null,
       });
       return null;
     },
