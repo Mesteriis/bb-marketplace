@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pairStatements } from "../../src/core/zenmoney/match.ts";
+import { planTransaction, type PlanContext } from "../../src/core/zenmoney/plan.ts";
 
 const zm = (key: string, date: string, minor = "-1250", text = "Mercadona") => ({ key, date, minor, currency: "EUR", text });
 const row = (id: string, date: string, minor = "-1250", description = "MERCADONA SINTESIS · Pago con tarjeta") =>
@@ -51,4 +52,26 @@ test("перевод между своими счетами и безымянн�
   // Two nameless operations of the same day and sum, two rows: not paired by order — a question.
   assert.deepEqual(result(pairStatements([nameless, { ...nameless, key: "n2" }], [cash("c1"), cash("c2")])),
     { pairs: {}, doubts: { n1: ["c1", "c2"], n2: ["c1", "c2"] } });
+});
+
+// Coordinator's probe, class 1: ZenMoney names an operation by its comment too. The text compared with the statement is
+// everything that names it — payee, original payee, comment; an operation is nameless only without any of them.
+test("проба, класс 1: комментарий называет операцию — приход без получателя (+3 дня) и перевод от человека (день 0) связываются", () => {
+  const context: PlanContext = { instruments: new Map([[3, "EUR"]]), accounts: new Map([["zm-bbva", { type: "ccard", instrument: 3 }]]),
+    mapping: new Map([["zm-bbva", "acct-bbva"]]) };
+  const tx = { id: "11111111-1111-4111-8111-111111111111", changed: 1, deleted: false, hold: null, date: "2026-11-08", income: 3, outcome: 0,
+    incomeAccount: "zm-bbva", outcomeAccount: "zm-bbva", incomeInstrument: 3, outcomeInstrument: 3, tag: null, payee: null, originalPayee: null,
+    comment: "BONIFICACION PACK VIAJES", opIncome: null, opIncomeInstrument: null, opOutcome: null, opOutcomeInstrument: null };
+  const side = (plan: ReturnType<typeof planTransaction>) => {
+    assert.equal(plan.kind, "ops");
+    const op = (plan as { ops: { key: string; date: string; minor: string; currency: string; match: string }[] }).ops[0]!;
+    return { key: op.key, date: op.date, minor: op.minor, currency: op.currency, text: op.match };
+  };
+  const bonus = side(planTransaction(tx, context));
+  assert.deepEqual(result(pairStatements([bonus], [{ id: "b", date: "2026-11-11", minor: "300", currency: "EUR",
+    description: "Abono bonificación pack viajes · Otros · BONIFICACION PACK VIAJES" }])), { pairs: { [tx.id]: "b" }, doubts: {} });
+  const family = side(planTransaction({ ...tx, date: "2026-11-20", income: 310, payee: "Ivan Ejemplo", originalPayee: "IVAN EJEMPLO",
+    comment: "ayuda familiar" }, context));
+  assert.deepEqual(result(pairStatements([family], [{ id: "f", date: "2026-11-20", minor: "31000", currency: "EUR",
+    description: "Transferencia recibida · Ayuda familiar · ayuda familiar" }])), { pairs: { [tx.id]: "f" }, doubts: {} });
 });

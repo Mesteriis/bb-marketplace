@@ -15,7 +15,7 @@ export type PlannedOperation = {
   key: string; account: string; id: string; date: string; minor: string; currency: string; description: string; tags: string[];
   /** The ZenMoney account of this side: a later mapping change leaves operations already taken over where they are. */
   zmAccount: string;
-  /** Payee words ZenMoney knows, compared with statement descriptions. */
+  /** Words ZenMoney names the operation by (payee, original payee, comment), compared with statement descriptions. */
   match: string;
 };
 /** `hold`: waits for confirmation, nothing changes; `problem`: Ledger cannot take it over as it is, the owner sees why. */
@@ -40,7 +40,8 @@ export function planTransaction(tx: ZmTransaction, context: PlanContext): Plan {
   const income = context.instruments.get(tx.incomeInstrument);
   const outcome = context.instruments.get(tx.outcomeInstrument);
   const tags = tx.tag ?? [];
-  const match = [tx.payee, tx.originalPayee].filter(Boolean).join(" ");
+  // Everything ZenMoney names the operation by (small slice 13): payee, original payee and comment.
+  const match = [tx.payee, tx.originalPayee, tx.comment].map(value => value?.trim() ?? "").filter(Boolean).join(" ");
   const operation = (key: string, zmAccount: string, account: string, minor: string, currency: string, description: string): PlannedOperation =>
     ({ key, account, id: `zm:${key}`, date: tx.date, minor, currency, description, tags, zmAccount, match });
   const unknown = (): Plan => ({ kind: "problem",

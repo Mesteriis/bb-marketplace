@@ -78,7 +78,8 @@ test("план: расход, доход, перевод, hold, удаление
   assert.equal(planned.kind === "ops" && planned.ops[0].minor, "150000");
   assert.deepEqual(planTransaction({ ...income, payee: null }, context),
     { kind: "ops", ops: [{ key: base.id, account: "acct-bbva", id: `zm:${base.id}`, date: "2026-11-03", minor: "150000", currency: "EUR",
-      description: "Nómina · ноябрь", tags: ["t1"], zmAccount: "zm-bbva", match: "Nómina" }] });
+      // Small slice 13: the comment names the operation too (was «Nómina»).
+      description: "Nómina · ноябрь", tags: ["t1"], zmAccount: "zm-bbva", match: "Nómina ноябрь" }] });
   const transfer = { ...base, income: 100, outcome: 100, incomeAccount: "zm-rev", tag: null, payee: null, originalPayee: null };
   assert.deepEqual(planTransaction(transfer, context), { kind: "ops", ops: [
     { key: `${base.id}:out`, account: "acct-bbva", id: `zm:${base.id}:out`, date: "2026-11-03", minor: "-10000", currency: "EUR",
