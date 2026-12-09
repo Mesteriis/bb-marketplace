@@ -145,6 +145,42 @@ test("проба 1: метка владельца «обмен» на перев
   assert.deepEqual((await env.call<Budget>("budget.month", { month: "2026-11" })).ES.exchange, { currency: "EUR", outMinor: "10000", inMinor: "0", count: 1 });
 });
 
+// Review of 16.2 (`review-small-16-2.md`, item 1): a rule «обмен» on credits in euros («Sent from revolut», «Ayuda
+// familiar») must not make an exchange of a transfer EUR → EUR the sync confirmed. A rule outranks an automatic transfer
+// only when the pair's sides are in two currencies; the owner's own «обмен» outranks any.
+test("ревью 16.2: автоподтверждённый перевод EUR → EUR, правило «обмен» на поступления — остаётся переводом, обмен месяца прежний, предпросмотр его исключает", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-09T10:00:00Z") });
+  const env = await zenmoneyServer(t);
+  await env.connect();
+  await env.call("zenmoney.sync");
+  env.zm.transaction({ id: tx("7"), date: "2026-11-21", outcome: 500, outcomeAccount: "zm-rev-eur", outcomeInstrument: 3,
+    income: 500, incomeAccount: "zm-bbva", incomeInstrument: 3, payee: "Sent from revolut" });
+  await env.call("zenmoney.sync");
+  await env.call("zenmoney.map", { zmAccount: "zm-rev-eur", account: env.accounts.revolut });
+  await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 1);
+  const rule = randomUUID();
+  await env.call("personal.createRule", { id: rule, match: { kind: "contains", text: "Sent from revolut" }, sign: "credit", action: { sphere: "exchange" } });
+  const shown = await env.call<{ token: string; count: number; excluded: unknown[] }>("personal.previewRule", { id: rule });
+  assert.deepEqual([shown.count, shown.excluded], [0, [{ reason: "transfer", count: 1 }]]);
+  await env.call("personal.applyRule", { id: rule, confirmation: shown.token });
+  assert.deepEqual(await spheres(env), [["out", "transfer"], [":in", "transfer"]].sort());
+  assert.deepEqual(await exchangeES(env), none);
+  // The owner's own «обмен» still outranks it.
+  await env.call("personal.label", { operations: [{ account: env.accounts.bbva, id: `zm:${tx("7")}:in` }], sphere: "exchange" });
+  assert.deepEqual(await spheres(env), [["out", "transfer"], [":in", "exchange"]].sort());
+  assert.deepEqual(await exchangeES(env), { currency: "EUR", outMinor: "0", inMinor: "50000", count: 1 });
+});
+
+test("ревью 16.2, п. 2: сторона перевода, ставшая обменом, несёт признак transferSide; строки без него — как раньше", async t => {
+  const env = await confirmed(t, "");
+  const rows = async () => (await env.call<{ rows: Record<string, unknown>[] }>("personal.operations", {})).rows
+    .filter(row => String(row.id).startsWith(`zm:${tx("7")}`)).map(row => [String(row.id).slice(-3), row.sphere, row.transferSide ?? null]).sort();
+  assert.deepEqual(await rows(), [["out", "transfer", null], [":in", "transfer", null]].sort());
+  await env.call("personal.label", { operations: [out(env)], sphere: "exchange" });
+  assert.deepEqual(await rows(), [["out", "exchange", true], [":in", "transfer", null]].sort());
+});
+
 test("перевод без метки — перевод, как раньше: обмена месяца нет, правило с другой сферой перевод не трогает", async t => {
   const env = await confirmed(t);
   const rule = randomUUID();
