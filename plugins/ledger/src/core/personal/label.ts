@@ -1,6 +1,7 @@
 // The sphere and category of one operation: a confirmed transfer, then the owner, then a rule, then a ZenMoney tag hint,
-// then the defaults. Small slice 16.2: «обмен» by the owner or a rule outranks a confirmed transfer — both count nowhere,
-// the exchange shows apart; any other label of a transfer stays below it.
+// then the defaults. Small slice 16.2: «обмен» outranks a confirmed transfer — both count nowhere, the exchange shows
+// apart. The owner's «обмен» outranks a transfer of any author; a rule's only one the sync confirmed (probe 1: a text
+// rule is wider than the owner's decision, a transfer the owner confirmed stays one). Any other label stays below it.
 import { z } from "zod";
 import { categoryId } from "./categories.ts";
 
@@ -28,6 +29,8 @@ export function effectiveLabel(input: {
   minor: string; purpose: "personal" | "business" | "employment";
   transfer: boolean; clientPayment: boolean; salary: boolean;
   owner: OwnerLabel | null; rule: RuleLabel | null;
+  /** The confirmed transfer was confirmed or linked by the owner, not by the sync: a rule's «обмен» does not reach it. */
+  transferByOwner?: boolean;
   /** The category a ZenMoney tag suggests; below the rules, above the defaults. */
   hint?: string | null;
   /** «Pago de impuestos» on a Spanish account: by default a tax of the autónomo, whatever account paid it. */
@@ -36,8 +39,9 @@ export function effectiveLabel(input: {
   expense?: boolean;
 }): EffectiveLabel {
   if (input.transfer) {
-    const own = effectiveLabel({ ...input, transfer: false });
-    return own.sphere === "exchange" && (own.source === "owner" || own.source === "rule") ? own
+    const byOwner = input.owner?.sphere === "exchange";
+    const byRule = input.owner?.sphere === undefined && input.rule?.sphere === "exchange" && !input.transferByOwner;
+    return byOwner || byRule ? effectiveLabel({ ...input, transfer: false })
       : { sphere: "transfer", category: null, reason: null, source: "transfer" };
   }
   const incoming = !input.minor.startsWith("-") && input.minor !== "0";
