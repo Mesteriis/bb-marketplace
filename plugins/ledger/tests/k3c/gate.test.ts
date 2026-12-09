@@ -3,7 +3,7 @@
 // a late entry, a storno — with the text naming the closed date and the way out. Literals by hand, every cell.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compensationTaxDay, expenseEdit, periodGate, type GateAction } from "../../src/core/periods/gate.ts";
+import { compensationTaxDay, expenseEditVerdict, periodGate, type GateAction } from "../../src/core/periods/gate.ts";
 import type { PeriodSources } from "../../src/core/periods/state.ts";
 
 type Sources = Pick<PeriodSources, "closedYears" | "filings" | "archive" | "quarterCloses">;
@@ -30,7 +30,8 @@ test("матрица §6.4: открыт / закрыт без подачи / п
     "expense.classify": ["allow", "refuse", "storno", "refuse"],
     "expense.marks": ["allow", "refuse", "refuse", "refuse"],
     "asset.save": ["allow", "refuse", "refuse", "refuse"],
-    "invoice.issue": ["allow", "refuse", "refuse", "refuse"],
+    // K3c-3: II has only 130 filed — it does not hold invoices (F3: 303 and 349), the issue is open there.
+    "invoice.issue": ["allow", "refuse", "allow", "refuse"],
     "invoice.rate": ["allow", "refuse", "refuse", "refuse"],
     "payment.bind": ["allow", "refuse", "late", "refuse"],
     "payment.date": ["allow", "refuse", "refuse", "refuse"],
@@ -55,8 +56,9 @@ test("тексты: закрытая дата, первый открытый д�
     text: "2025 год закрыт: курс счёта датой 01.06.2025 не меняет его. Откройте год заново в «IRPF»." });
   assert.deepEqual(periodGate(world, "2024-03-01", "invoice.rate"), { state: "closed_year", kind: "refuse", period: "2024 год", path: "Complementaria",
     text: "Модель 100 за 2024 подана: курс счёта датой 01.03.2024 не меняет её — исправление поданной декларации (complementaria) делается вне Ledger." });
+  // K3c-3: a payment is held by 130; I 2026 has only 303 — open for it, the first open day is 01.01.2026.
   assert.deepEqual(periodGate(world, "2024-03-01", "payment.date"), { state: "closed_year", kind: "refuse", period: "2024 год", path: "Датой открытого периода",
-    text: "Модель 100 за 2024 подана: отвязка или зачёт датой 01.03.2024 не меняет её — датируйте не раньше 01.10.2026." });
+    text: "Модель 100 за 2024 подана: отвязка или зачёт датой 01.03.2024 не меняет её — датируйте не раньше 01.01.2026." });
   assert.deepEqual(periodGate(world, "2026-11-10", "expense.edit"), { state: "open", kind: "allow", period: "IV квартал 2026", path: null, text: null });
 });
 
@@ -82,7 +84,7 @@ test("проверка K3c-1, п. 1: отвязка, зачёт, исправл�
 
 test("проверка K3c-1, п. 2: выпуск счёта датой поданного квартала — текстом прежнего запрета F3; средство и правило порога в поданном 130 — текстом F11", () => {
   assert.deepEqual(periodGate(world, "2026-02-03", "invoice.issue"), { state: "filed", kind: "refuse", period: "I квартал 2026", path: "Датой открытого периода",
-    text: "I квартал 2026 подан (303): счёт выпускается датой открытого периода — не раньше 01.10.2026." });
+    text: "I квартал 2026 подан (303): счёт выпускается датой открытого периода — не раньше 01.04.2026." });
   assert.deepEqual(periodGate(world, "2026-08-14", "invoice.issue"), { state: "closed", kind: "refuse", period: "III квартал 2026", path: "Датой открытого периода",
     text: "III квартал 2026 закрыт владельцем 05.10.2026: счёт выпускается датой открытого периода — не раньше 01.10.2026, или переоткройте квартал в «Периодах»." });
   // F11 closes the dates through the latest filed 130 (II: 30.06.2026): its own words.
@@ -101,19 +103,20 @@ test("проверка K3c-1, п. 3: перенос даты расхода — 
 });
 
 test("проверка K3c-1, п. 3: писатель расхода — перенос даты (старый и новый день) или правка без переноса; строки по четырём случаям", () => {
+  // K3c-3 (review r2): one verdict per action.
   const lines = (was: string, day: string) => {
-    const { action, days } = expenseEdit(was, day);
-    return days.map(item => periodGate(world, item, action)).filter(row => row.kind !== "allow").map(row => `${row.kind} ${row.path} ${row.period}`);
+    const found = expenseEditVerdict(world, was, day);
+    return found ? [`${found.verdict.kind} ${found.verdict.path} ${found.verdict.period}`] : [];
   };
   assert.deepEqual(lines("2026-05-20", "2026-11-10"), ["refuse Сторно и новая запись II квартал 2026"]);
   assert.deepEqual(lines("2026-11-10", "2026-05-20"), ["refuse Сторно и новая запись II квартал 2026"]);
-  assert.deepEqual(lines("2026-05-20", "2026-05-25"), ["refuse Сторно и новая запись II квартал 2026", "refuse Сторно и новая запись II квартал 2026"]);
+  assert.deepEqual(lines("2026-05-20", "2026-05-25"), ["refuse Сторно и новая запись II квартал 2026"]);
   assert.deepEqual(lines("2026-11-10", "2026-11-12"), []);
   // From a quarter closed without filing (III) into the open IV: refused, the way out is to reopen.
   assert.deepEqual(lines("2026-08-14", "2026-11-10"), ["refuse Переоткрыть квартал III квартал 2026"]);
   // The sum, the share or the supplier changed, the day did not: a storno, not a refusal.
   assert.deepEqual(lines("2026-05-20", "2026-05-20"), ["storno Сторно II квартал 2026"]);
-  assert.deepEqual(expenseEdit(undefined, "2026-05-20"), { action: "expense.edit", days: ["2026-05-20"] });
+  assert.equal(expenseEditVerdict(world, undefined, "2026-05-20")?.action, "expense.edit");
 });
 
 test("проверка K3c-1, п. 4: день, чей IRPF меняет отметка компенсации — только «компенсировано вне счёта»", () => {

@@ -3,7 +3,7 @@
 // way out. Nothing is refused: the write goes on as before, its answer and its errors unchanged. Append only; the line is
 // written in the writer's own transaction (a rolled-back write leaves none) and never fails the writer. Reads write nothing.
 import { z } from "zod";
-import { expenseEdit, periodGate, type GateAction } from "../../../core/periods/gate.ts";
+import { expenseEditVerdict, periodGate, type GateAction, type GateVerdict } from "../../../core/periods/gate.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
 import { stateSources } from "./state-sources.ts";
@@ -27,6 +27,16 @@ export type DryLine = z.output<typeof dryLine>;
 
 const has = (db: ImportDatabase) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(periodDryTable));
 
+const line = (action: GateAction, document: string, day: string, verdict: GateVerdict) => dryLine.parse({ id: crypto.randomUUID(), at: new Date().toISOString(),
+  action, document, day, period: verdict.period, state: verdict.state, kind: verdict.kind, text: verdict.text, path: verdict.path });
+function write(db: ImportDatabase, lines: readonly DryLine[]) {
+  if (!lines.length) return 0;
+  db.exec(periodDryDdl);
+  const insert = db.prepare(`INSERT INTO ${periodDryTable} (id, body) VALUES (?, ?)`);
+  for (const own of lines) insert.run(own.id, JSON.stringify(own));
+  return lines.length;
+}
+
 /**
  * The gate asked in dry mode for each day the write touches (an edit: the old day and the new one): a line for each that
  * K3c would not let through as it is. Never throws — the dry mode changes no write.
@@ -36,16 +46,10 @@ export function noteGate(db: ImportDatabase, action: GateAction, document: strin
     const own = [...new Set(days.filter((item): item is string => typeof item === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(item)))];
     if (!own.length) return 0;
     const sources = stateSources(db);
-    const lines = own.flatMap(item => {
+    return write(db, own.flatMap(item => {
       const verdict = periodGate(sources, item, action);
-      return verdict.kind === "allow" ? [] : [dryLine.parse({ id: crypto.randomUUID(), at: new Date().toISOString(), action, document, day: item,
-        period: verdict.period, state: verdict.state, kind: verdict.kind, text: verdict.text, path: verdict.path })];
-    });
-    if (!lines.length) return 0;
-    db.exec(periodDryDdl);
-    const insert = db.prepare(`INSERT INTO ${periodDryTable} (id, body) VALUES (?, ?)`);
-    for (const line of lines) insert.run(line.id, JSON.stringify(line));
-    return lines.length;
+      return verdict.kind === "allow" ? [] : [line(action, document, item, verdict)];
+    }));
   } catch {
     return 0;
   }
@@ -53,8 +57,12 @@ export function noteGate(db: ImportDatabase, action: GateAction, document: strin
 
 /** An expense's edit: a move of its date is asked for the old day and the new, any other edit for its day. */
 export function noteExpenseEdit(db: ImportDatabase, document: string, was: string | null | undefined, day: string) {
-  const { action, days } = expenseEdit(was, day);
-  return noteGate(db, action, document, days);
+  try {
+    const found = expenseEditVerdict(stateSources(db), was, day);
+    return found ? write(db, [line(found.action, document, found.day, found.verdict)]) : 0;
+  } catch {
+    return 0;
+  }
 }
 
 /** A line of a rule outside the table §6.4 (the owner's questions 3, 5, 6): written as is, in the writer's transaction. */

@@ -36,6 +36,7 @@ import { openIrpfRpc } from "./src/adapters/bb/composition/irpf.ts";
 import { openBooksRpc } from "./src/adapters/bb/composition/books.ts";
 import { registerPeriods } from "./src/adapters/bb/periods/rpc.ts";
 import { createPeriods } from "./src/adapters/bb/periods/service.ts";
+import { useLedgerZone } from "./src/adapters/bb/periods/state-sources.ts";
 import { followJournal, moveJournal } from "./src/adapters/bb/periods/journal.ts";
 import { registryTransaction } from "./src/adapters/bb/registry/migration.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
@@ -128,6 +129,8 @@ export default function plugin(bb: BbPluginApi) {
   const billing = issuedBilling(openBillingStore(db), registry, actor, config, db);
 
   const timeZone = ledgerTimeZone(registry, actor);
+  // K3c-3: the day of a quarter's close in the period gate's texts — in this zone (the writers ask the gate without it).
+  useLedgerZone(timeZone);
   const resolveTarget = registryAvailable ? resolveLedgerTarget(registry, actor) : () => [];
   const jiraKeys = vaultJiraKeys(bb.sdk.plugins);
   const jiraRegistry = registryJiraView(registry, actor, registryAvailable);
