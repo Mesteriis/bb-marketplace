@@ -307,6 +307,51 @@ try {
       await afterCloseList.screenshot({ path: resolve(shots, `periods-after-close-${width}-${colorScheme}.png`) });
     }
   }
+  // K3c-3 (review r2): the two preliminary rules by their real writers, seen on the screen with «правило предварительное».
+  // (1) The month before today closed, invoiced, then closed again with more work — «перезакрытие выставленного месяца».
+  const prev = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+  for (const row of [
+    { kind: "contractVersion", id: "deal-v1", contractId: "deal", version: 1, startsOn: `${prev}-01`, source: "Синтетические условия" },
+    { kind: "project", id: "proj", clientId: "client", name: "Синтетический проект" },
+    { kind: "rate", id: "rate", contractId: "deal", projectId: "proj", minor: "585468", currency: "EUR", unit: "hour", source: "Синтетическая ставка",
+      startsOn: `${prev}-01`, endsBefore: null },
+  ]) await stand.call("registry.add", row);
+  const { createTimeStore } = await import("../../src/adapters/bb/time/store.ts");
+  const time = createTimeStore(stand.bb.storage.database());
+  const entry = (id, startedAt) => time.insert({ id, source: "manual", sourceId: null, state: "submitted", remoteId: null,
+    target: { projectId: "proj", contractId: "deal", taskId: "task", jira: null }, startedAt, seconds: 3600, comment: "" });
+  entry("w1", `${prev}-12T08:00:00Z`);
+  const monthPreview = await stand.call("billing.preview", { contractId: "deal", month: prev, compensations: [] });
+  await stand.call("billing.close", { contractId: "deal", month: prev, compensations: [], expectedVersion: 0, expectedDigest: monthPreview.digest });
+  const { randomUUID } = await import("node:crypto");
+  const monthDraft = await stand.call("invoices.draftFromMonth", { requestId: randomUUID(), contractId: "deal", month: prev });
+  const draftId = monthDraft.id.slice("manual:".length);
+  await stand.call("invoices.updateDraft", { id: draftId, expectedRevision: 1, fields: { clientId: "client", contractId: "deal", issuedOn: today, period: prev,
+    currency: "EUR", note: "", lines: monthDraft.lines.map(line => ({ kind: line.kind, description: line.description, minor: line.minor, vat: "client",
+      ...line.calculation ? { calculation: line.calculation } : {} })) } });
+  await stand.call("invoices.issue", { id: draftId, confirmation: (await stand.call("invoices.previewIssue", { id: draftId })).token });
+  entry("w2", `${prev}-20T08:00:00Z`);
+  const reclose = await stand.call("billing.preview", { contractId: "deal", month: prev, compensations: [] });
+  await stand.call("billing.close", { contractId: "deal", month: prev, compensations: [], expectedVersion: 1, expectedDigest: reclose.digest });
+  // (2) The business's time zone changed: an entry of 31.03 22:30 UTC (01.04 in Moscow) moves to March — a month of a filed quarter.
+  entry("w-edge", `${year}-03-31T22:30:00Z`);
+  await stand.call("registry.update", { kind: "business", id: "biz", name: "Синтетический предприниматель", taxId: "X1234567L",
+    address: "Calle Sintética 1, 46001 València", timeZone: "UTC" });
+  await mount();
+  const yearOf = page.getByRole("region", { name: "Периоды" }).getByRole("region", { name: `${Number(prev.slice(0, 4))} год` });
+  const zoneLine = page.getByRole("region", { name: "Периоды" }).getByRole("region", { name: `${year} год` })
+    .getByRole("list", { name: `K3c отказал бы: ${year} год`, exact: true }).getByRole("listitem").filter({ hasText: "Смена часового пояса Europe/Moscow → UTC" });
+  assert.ok((await zoneLine.textContent()).includes("путь: Решение владельца · правило предварительное"), await zoneLine.textContent());
+  const prevQuarter = `${["I", "II", "III", "IV"][Math.floor((Number(prev.slice(5, 7)) - 1) / 3)]} квартал ${prev.slice(0, 4)}`;
+  await yearOf.locator("summary", { hasText: new RegExp(`^${prevQuarter} · `, "u") }).first().click();
+  const recloseLine = yearOf.getByRole("list", { name: `K3c отказал бы: ${prevQuarter}`, exact: true }).getByRole("listitem")
+    .filter({ hasText: "уже в выставленном счёте: перезакрытие пишет версию 2" });
+  assert.ok((await recloseLine.textContent()).includes("путь: Исправление счёта · правило предварительное"), await recloseLine.textContent());
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await zoneLine.screenshot({ path: resolve(shots, `periods-preliminary-zone-${width}.png`) });
+    await recloseLine.screenshot({ path: resolve(shots, `periods-preliminary-reclose-${width}.png`) });
+  }
   assert.deepEqual(errors, []);
   console.log("ui-periods: ok");
 } catch (error) {
