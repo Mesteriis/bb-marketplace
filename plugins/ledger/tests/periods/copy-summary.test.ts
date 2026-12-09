@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { summarizePeriods } from "./copy-summary.ts";
 
-const none = { frozen: [], changed: [] };
+const none = { frozen: [], changed: [], journal: [] };
 const change = (text: string) => ({ kind: "after_filing" as const, text, document: null });
 
 test("periods.view summary: years, quarters and months by state, changes counted with the first lines", () => {
@@ -11,13 +11,13 @@ test("periods.view summary: years, quarters and months by state, changes counted
     today: "2026-12-08",
     years: [
       { year: 2026, state: "open", ...none, quarters: [
-        { quarter: 3, state: "filed", frozen: [], changed: [change("A"), change("B")], months: [
-          { month: "2026-07", state: "closed", ...none },
-          { month: "2026-08", state: "filed", frozen: [], changed: [change("C")] },
+        { quarter: 3, state: "filed", frozen: [], journal: [], changed: [change("A"), change("B")], months: [
+          { month: "2026-07", state: "closed", ...none, contracts: null },
+          { month: "2026-08", state: "filed", frozen: [], journal: [], contracts: null, changed: [change("C")] },
         ] },
-        { quarter: 4, state: "open", ...none, months: [{ month: "2026-10", state: "open", ...none }] },
+        { quarter: 4, state: "open", ...none, months: [{ month: "2026-10", state: "open", ...none, contracts: null }] },
       ] },
-      { year: 2025, state: "closed_year", frozen: [], changed: [change("D")], quarters: [] },
+      { year: 2025, state: "closed_year", frozen: [], journal: [], changed: [change("D")], quarters: [] },
     ],
   }, 3);
   assert.deepEqual(summary, {

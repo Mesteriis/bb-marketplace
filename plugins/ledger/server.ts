@@ -36,6 +36,8 @@ import { openIrpfRpc } from "./src/adapters/bb/composition/irpf.ts";
 import { openBooksRpc } from "./src/adapters/bb/composition/books.ts";
 import { registerPeriods } from "./src/adapters/bb/periods/rpc.ts";
 import { createPeriods } from "./src/adapters/bb/periods/service.ts";
+import { followJournal, moveJournal } from "./src/adapters/bb/periods/journal.ts";
+import { registryTransaction } from "./src/adapters/bb/registry/migration.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes } from "./src/adapters/bb/tax-archive/routes.ts";
@@ -62,6 +64,7 @@ import { createTaxArchiveStore } from "./src/adapters/bb/tax-archive/store.ts";
 import { registerTaxPlanningRoutes } from "./src/adapters/bb/tax-planning/routes.ts";
 import { createTimeStore } from "./src/adapters/bb/time/store.ts";
 import { registerTimeRpc } from "./src/adapters/bb/time/rpc.ts";
+import { contractWork } from "./src/adapters/bb/time/work.ts";
 import { calendarSnapshotSchedule, registerMeetingRpc } from "./src/adapters/bb/meetings/rpc.ts";
 import { meetingsSource, MeetingsUnavailable } from "./src/adapters/bb/meetings/source.ts";
 import { createJiraGateway } from "./src/adapters/bb/jira/gateway.ts";
@@ -133,7 +136,7 @@ export default function plugin(bb: BbPluginApi) {
     registry: jiraRegistry, keys: jiraKeys, file: config.jira, timeZone,
     warn: message => bb.log.warn(message),
   });
-  registerTimeRpc(owner.scoped("time", "time.calendar"), {
+  const time = registerTimeRpc(owner.scoped("time", "time.calendar"), {
     timeZone,
     resolve(query) {
       requireTime();
@@ -298,10 +301,11 @@ export default function plugin(bb: BbPluginApi) {
     agentTools,
   });
   // «IRPF» opens below: a filed 130 or 100 closes its period and freezes the write-off decisions of its assets.
+  let journalMoved: Promise<string | null> = Promise.resolve(null);
   let archiveAdded: ((record: { kind: string; model?: string }, actorId: string) => void) | undefined;
-  let archiveSettled: ((record: { kind: string; model?: string }) => Promise<void>) | undefined;
+  let archiveSettled: ((record: { kind: string; model?: string }, actorId: string) => Promise<void>) | undefined;
   registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor) => archiveAdded?.(record, actor?.id ?? "owner"),
-    async record => archiveSettled?.(record));
+    async (record, actor) => archiveSettled?.(record, actor?.id ?? "owner"));
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive, settlements.post);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
@@ -361,9 +365,11 @@ export default function plugin(bb: BbPluginApi) {
   const books = openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, irpf, actor }, requireArchive);
   // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
-  registerPeriods(owner.scoped("archive"), createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor,
+  registerPeriods(owner.scoped("archive"), createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
-    pendingDocuments: () => books.pendingDocuments() }), requireArchive);
+    pendingDocuments: () => books.pendingDocuments(), moved: () => journalMoved, incomeAfterFiling: year => irpf.incomeAfterFiling(year),
+    // The work of a month: the time the month's calculation counts, by the calendar's own rule (K3b, the probe).
+    work: () => contractWork(time.store, resolveTarget, timeZone) }), requireArchive);
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
     previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),
@@ -383,20 +389,39 @@ export default function plugin(bb: BbPluginApi) {
     registryAdded = review.added;
   }
   archiveAdded = (record, actorId) => {
+    // The earlier freezes the journal lacks enter it as the move first (the declaration itself is the owner's).
+    if (record.kind === "declaration") moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`]));
     if (record.kind === "declaration" && (record.model === "130" || record.model === "100")) irpf.freezeClosedPeriods(actorId);
+    // K3b: the declaration (and the year it closes, the write-offs it freezes) enter the period journal in the archive's
+    // own transaction.
+    if (record.kind === "declaration") followJournal(db, { actor: actorId, at: new Date().toISOString(), reason: null });
   };
   // After the archive's transaction, before the answer: a filed 130 or 303 keeps its quarter as counted now; a filed 100
   // keeps its year's estimate beside the inputs fixed in the transaction.
   // Quarters and years filed before this version: fixed with what the data says at this start, before any new filing.
   const filedMigration = (async () => {
     await irpf.freezeFiled("migration");
+    // K3b: a 130 filed before the income snapshot gets it once, as Ledger counts the income at this start.
+    await irpf.fixFiledIncome();
     // 303 and 349: a quarter is filed by the filing the owner records (review 3 of the K1 audit); quarters fixed before
     // keep their record. A declaration in the archive without either gets its provisional list (review 4).
-    await spainTax.provisionalFilings();
+    await spainTax.provisionalFilings("migration");
     // Years closed before: their estimate fixed from the inputs fixed at this start.
     await irpf.fixClosedViews(actor);
   })().catch(error => bb.log.warn(`Поданные кварталы не зафиксированы при запуске: ${error instanceof Error ? error.name : "ошибка"}.`));
-  archiveSettled = async record => {
+  // K3b: the freezes kept before the period journal enter it once, dated by their own records — a named write of the start,
+  // after the filed quarters are fixed (a second start finds nothing to add). «Периоды» waits for it; a refusal is logged
+  // and said by its guard, never swallowed.
+  journalMoved = filedMigration.then(() => {
+    try {
+      registryTransaction(db, () => followJournal(db, { actor: "ledger", at: new Date().toISOString(), reason: "migration" }));
+      return null;
+    } catch (error) {
+      bb.log.warn(`Журнал периода не заполнен при запуске: ${error instanceof Error ? error.name : "ошибка"}.`);
+      return "failed";
+    }
+  });
+  archiveSettled = async (record, _actorId) => {
     await filedMigration;
     if (record.kind !== "declaration") return;
     if (record.model === "130") await irpf.freezeFiled("declaration");

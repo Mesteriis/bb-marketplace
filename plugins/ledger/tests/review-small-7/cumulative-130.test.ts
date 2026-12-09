@@ -74,9 +74,11 @@ test("доход III, полученный и привязанный после 
   await fileThird(s);
   assert.deepEqual(await quarters(s), [[3, "121600", "121600"], [4, null, "11600"]]);
   await s.pay("r3", [{ invoiceId: late.id, minor: "12100" }]);
-  // Income is never frozen by a filing: 20 % × 90 % × 100,00 = 18,00 more in IV, before the slice as after. III keeps its
-  // filed 1 216,00; its estimate shows the income as it is now (20 % × 95 % × 6 500,00 = 1 235,00), as before.
-  assert.deepEqual(await quarters(s), [[3, "121600", "123500"], [4, null, "13400"]]);
+  // 20 % × 90 % × 100,00 = 18,00 more in IV, before the slice as after (art. 110.1.a RIRPF). III keeps its filed 1 216,00;
+  // K3b (discrepancy 9): its estimate counts the income the filing fixed — 1 216,00, no longer 1 235,00 (20 % × 95 % ×
+  // 6 500,00) — and the late income is said «после подачи» (tests/periods/income-snapshot.test.ts).
+  assert.deepEqual(await quarters(s), [[3, "121600", "121600"], [4, null, "13400"]]);
+  assert.deepEqual((await s.call("cashflow.view")).taxTarget.afterFiling, [{ quarter: 3, minor: "10000", kind: "income" }]);
 });
 
 test("закрытый год не меняется: покупка 2026, внесённая после закрытия, — модель 100 и вычеты 2026 прежние", async t => {

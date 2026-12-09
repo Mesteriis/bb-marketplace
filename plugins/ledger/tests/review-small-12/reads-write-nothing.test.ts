@@ -10,6 +10,9 @@ import { settlementStand } from "../settlements/fixture.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { payslipPdf } from "../payroll/payslip-fixture.ts";
 import { setup } from "../server/fixture.ts";
+import { readFileSync } from "node:fs";
+import { decode, restore } from "../../src/adapters/bb/backup/snapshot.ts";
+import plugin from "../../server.ts";
 
 type Db = { prepare(sql: string): { all(...args: unknown[]): Record<string, unknown>[]; run(...args: unknown[]): unknown } };
 const snapshot = (db: Db) => Object.fromEntries(db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all()
@@ -218,4 +221,36 @@ test("чтения без входа у проверяющего: баланс �
     ["export.listQuarters", "ответ"], ["export.quarterReadiness", "ответ"], ["taxPlanning.compare", "отказ: Версия прогноза не найдена."]]);
   const after = snapshot(db);
   for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась при чтении`);
+});
+
+// K3b: the start's named writes include the move of the freezes into the period journal. On a profile of 5d1ee926 (its copy,
+// journal undone) the first start writes the journal; the second start and the calculations' reads after it write nothing.
+test("старт: перенос заморозок в журнал периода — названная запись первого старта; второй старт и чтения после него не пишут ни строки", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-02-01T10:00:00Z") });
+  const settle = () => new Promise(resolve => setTimeout(resolve, 300));
+  const host = await setup(t);
+  const fresh = host.bb.storage.database() as unknown as Db & { exec(sql: string): void };
+  restore(fresh as never, decode(readFileSync(new URL("../periods/fixtures/snapshot-5d1ee926.json", import.meta.url))));
+  fresh.prepare("DELETE FROM ledger_period_journal").run();
+  const first = await host.harness.lifecycle.reload(next => plugin(next));
+  t.after(() => first.harness.lifecycle.dispose());
+  await settle();
+  const moved = first.bb.storage.database() as unknown as Db;
+  assert.equal(moved.prepare("SELECT count(*) AS n FROM ledger_period_journal WHERE json_extract(body, '$.reason')='migration'").all()[0]?.n, 8);
+  const before = snapshot(moved);
+  const second = await first.harness.lifecycle.reload(next => plugin(next));
+  t.after(() => second.harness.lifecycle.dispose());
+  await settle();
+  const response = await second.harness.behavior.fetchHttp("POST", "/owner/unlock", {
+    headers: { authorization: `Bearer ${"A".repeat(43)}`, "content-type": "application/json" }, body: "{}" });
+  const { token } = await response.json() as { token: string };
+  for (const [method, input] of [["periods.view", {}], ["periods.check", {}], ["irpf.annual", { year: 2026 }], ["irpf.deductions", { year: 2026 }],
+    ["spainTax.quarter", { year: 2026, quarter: 4 }], ["books.reconcile", {}], ["cashflow.view", {}], ["budget.month", { month: "2027-01" }],
+    ["russiaTax.rates", {}], ["spainTax.saleRates", {}]] as const) {
+    const answer = await second.harness.behavior.callRpc(method, { token, ...input });
+    assert.deepEqual(await second.harness.behavior.callRpc(method, { token, ...input }), answer, `второй ответ ${method} отличается от первого`);
+  }
+  const after = snapshot(second.bb.storage.database() as unknown as Db);
+  assert.deepEqual(Object.keys(after), Object.keys(before), "старт или чтение создали или удалили таблицы");
+  for (const name of Object.keys(before)) assert.equal(after[name], before[name], `таблица ${name} изменилась`);
 });

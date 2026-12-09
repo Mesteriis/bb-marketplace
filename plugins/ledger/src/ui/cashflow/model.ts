@@ -86,7 +86,9 @@ export function quarterRows(year: number, quarters: readonly TaxTarget["quarters
 const romans = ["I", "II", "III", "IV"] as const;
 /** One quiet line per filed quarter whose costs changed after its filing: the open quarter's estimate counts them. */
 export function afterFilingText(target: Pick<TaxTarget, "afterFiling">) {
-  return (target.afterFiling ?? []).map(row =>
+  return (target.afterFiling ?? []).map(row => row.kind === "income"
+    // K3b: the income of a filed quarter against its snapshot, both ways.
+    ? `После подачи 130 за ${romans[row.quarter - 1]} квартал: доход ${row.minor.startsWith("-") ? "−" : "+"}${amount(row.minor.replace(/^-/u, ""), "EUR")}`
     // Taken out or moved (a negative sum) — «изменённые» (small slice 8, item 5).
-    `Оценка учитывает расходы, ${row.minor.startsWith("-") ? "изменённые" : "внесённые"} после подачи 130 за ${romans[row.quarter - 1]} квартал: ${amount(row.minor, "EUR")}`);
+    : `Оценка учитывает расходы, ${row.minor.startsWith("-") ? "изменённые" : "внесённые"} после подачи 130 за ${romans[row.quarter - 1]} квартал: ${amount(row.minor, "EUR")}`);
 }

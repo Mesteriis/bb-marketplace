@@ -1,9 +1,7 @@
 // What the «Книги» screen says of an entry (K2a): the document of the row, the section that opens it, the marks.
-import type { BookEntry, BookPeriod } from "../../core/books/model.ts";
+import { documentName, type BookEntry, type BookPeriod } from "../../core/books/model.ts";
 import { romanQuarter } from "../../core/spain-tax/text.ts";
 
-const kinds: Record<string, string> = { sale: "Счёт", purchase: "Покупка", income: "Поступление", expense: "Расход", asset: "Амортизация", cost: "Расход вне IVA",
-  compensation: "Возмещение", suplido: "Суплидо" };
 const sections = { sale: "invoices", purchase: "expenses", expense: "expenses", income: "bank", asset: "irpf", cost: "personal", compensation: "expenses", suplido: "invoices" } as const;
 /** The section's title as the menu names it: the row opens that section, not the document itself. */
 export const sectionNames: Record<string, string> = { invoices: "Счета", expenses: "Расходы и компенсации", bank: "Банковская сверка", irpf: "IRPF", personal: "Личные финансы", spainTax: "Налоги Испании" };
@@ -12,8 +10,7 @@ const kindOf = (entry: BookEntry) => entry.document.slice(0, entry.document.inde
 
 /** «Счёт DEAL/2026/1», «Поступление · Synthetic client payment». */
 export function entryDocument(entry: BookEntry) {
-  const kind = kinds[kindOf(entry)] ?? "Документ";
-  return entry.number ? `${kind} ${entry.number}` : `${kind} · ${entry.title}`;
+  return documentName(entry);
 }
 
 /** The section of Ledger where the source document is. */
