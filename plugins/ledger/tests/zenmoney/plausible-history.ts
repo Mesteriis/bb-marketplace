@@ -1,8 +1,9 @@
 // Small slice 17, item 3: histories with plausible sums whose truth is known. Twenty payees, each with its ZenMoney
 // category (tag); most sums carry kopecks and differ, a few payees charge a fixed price (the metro, a subscription, a
 // coffee) that repeats within a day and across payees. Some banks write a payee's name in Latin letters, others only «Card
-// payment» — there nothing tells two equal sums apart but the day. Each statement row knows the ZenMoney operation it is, or
-// none. Synthetic data only.
+// payment» — there nothing tells two equal sums apart but the day. A share of ZenMoney's operations names nobody («Оплата
+// 05.11»: a payment the owner did not fill in; review of small slice 17, item 1). Each statement row knows the ZenMoney
+// operation it is, or none. Synthetic data only.
 import type { StatementRow, ZenmoneySide } from "../../src/core/zenmoney/match.ts";
 import { generator } from "./truth-history.ts";
 
@@ -54,7 +55,10 @@ export function plausibleHistory(seed: number): PlausibleHistory {
     const date = day(random.int(28));
     const minor = sumOf(payee);
     const key = `z${n}`;
-    sides.push({ key, date, minor, currency: "RUB", text: payee.zenmoney, synced, tags: [payee.tag] });
+    // About one in seven named by nobody in ZenMoney: its category is still the payee's (the owner tagged it).
+    const nameless = random.next() < 0.15;
+    const text = nameless ? `Оплата ${date.slice(8)}.${date.slice(5, 7)}` : payee.zenmoney;
+    sides.push({ key, date, minor, currency: "RUB", text, synced, tags: [payee.tag] });
     tag.set(key, payee.tag);
     const description = payee.bank ?? "Card payment RU";
     own.set(key, description);

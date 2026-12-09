@@ -246,11 +246,16 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     // an earlier purchase takes an earlier posting, the most pairs first, then the least days apart in total. On a synced
     // account every operation of the run takes part (small slice 14), over its sure candidates and the ones a day apart
     // whose descriptions say no other payee.
+    // Small slice 17's guard takes away only what the alignment would have set by the day alone: the weak edges still compete
+    // (review of small slice 17, item 1) — dropping them before the alignment would leave a rival's row free and make another
+    // operation's pair the only one. So the guard never sets a pair 2d431b07 did not: a sure pair by alike descriptions and a
+    // single candidate stay as they were.
+    const weak = (key: string, rowId: string) => !edges.get(key)!.some(edge => edge.row.id === rowId && edge.strong);
     const aligned = synced
       ? sureAlignment(ordered, lined, edges, (side, edge) => edge.strong
-        || (sameCategory && daysBetween(edge.row.date, side.date) <= 1 && !otherPayee(side.text, edge.row.description)))
+        || (daysBetween(edge.row.date, side.date) <= 1 && !otherPayee(side.text, edge.row.description)))
       : sureAlignment(ordered.filter(side => !plainSide(side)), lined, edges, (_, edge) => edge.strong);
-    for (const [key, rowId] of aligned) take(key, rowId);
+    for (const [key, rowId] of aligned) if (sameCategory || !synced || !weak(key, rowId)) take(key, rowId);
     // Plain operations: the only free candidate in the window on both sides, the nearest day first.
     const claimers = new Map<string, string[]>();
     for (const side of ordered) {

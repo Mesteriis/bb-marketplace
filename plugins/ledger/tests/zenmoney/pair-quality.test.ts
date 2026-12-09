@@ -93,3 +93,44 @@ test("п. 2 через сервер: две покупки одной суммы
     assert.deepEqual([counts.created, counts.linked, counts.decisions], expected);
   }
 });
+
+// Review of small slice 17, item 1: the guard dropped the named competitor's weak edges in the alignment, and the nameless
+// operation's pair became the only one though the categories differ. Its competitor's weak edges still compete: a question
+// for both, as on 2d431b07.
+test("проверка 17, п. 1: безымянная «Оплата 05.11» (g) и «Аптека Ригла» (p), строки «Card payment RU» 05.11 и 09.11 — вопрос по обеим", () => {
+  const nameless = { ...side("a", "2026-11-05", "Оплата 05.11", ["g"]) };
+  const named = side("b", "2026-11-05", "Аптека Ригла", ["p"]);
+  const result = pairStatements([nameless, named], [row("r1", "2026-11-05"), row("r2", "2026-11-09")]);
+  assert.deepEqual([...result.pairs], []);
+  // As 2d431b07 answers it: both operations ask about both rows.
+  assert.deepEqual([...result.doubts].map(([key, ids]) => [key, ids]).sort(), [["a", ["r1", "r2"]], ["b", ["r1", "r2"]]]);
+});
+
+// Review of small slice 17, item 3: tags compared as a set — the same tags in another order are one category.
+test("проверка 17, п. 3: те же теги в другом порядке — одна категория, пары по дню", () => {
+  const rows = [row("r1", "2026-11-05"), row("r2", "2026-11-05")];
+  const same = pairStatements([side("a", "2026-11-05", "Пятёрочка", ["groceries", "food"]), side("b", "2026-11-05", "Перекрёсток", ["food", "groceries"])], rows);
+  assert.deepEqual([...same.pairs].sort(), [["a", "r1"], ["b", "r2"]]);
+});
+
+// Review of small slice 17, item 2: the path «statement after the operations» (`apply.ts`, statement rows matched with the
+// operations ZenMoney brought before) passes the tags too.
+test("проверка 17, п. 2 через сервер: покупки с разными тегами пришли синхронизацией, выписка с двумя «Card payment» импортирована позже — 2 вопроса", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-09T10:00:00Z") });
+  const env = await zenmoneyServer(t);
+  await env.connect();
+  await env.call("zenmoney.sync");
+  await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
+  const buy = { outcome: 4.99, income: 0, incomeAccount: "zm-bbva", outcomeAccount: "zm-bbva", incomeInstrument: 3, outcomeInstrument: 3, date: "2026-11-05" };
+  env.zm.transaction({ ...buy, id: tx("21"), payee: "Mercadona", tag: ["t-groceries"] });
+  env.zm.transaction({ ...buy, id: tx("22"), payee: "Farmacia Sintética", tag: ["t-pharmacy"] });
+  const synced = await env.call<{ created: number; linked: number; decisions: number }>("zenmoney.sync");
+  assert.deepEqual([synced.created, synced.linked, synced.decisions], [2, 0, 0]);
+  const content = ["id,date,amount,currency,description", "b1,2026-11-05,-4.99,EUR,Card payment", "b2,2026-11-05,-4.99,EUR,Card payment"].join("\n");
+  const plan = await env.call<any>("accounts.previewImport", { id: env.accounts.bbva, format: "csv", content });
+  await env.call("accounts.applyImport", { id: env.accounts.bbva, format: "csv", content, confirmation: plan.token });
+  const view = await env.call<{ decisions: { kind: string }[] }>("zenmoney.view");
+  assert.equal(view.decisions.length, 2);
+  // Neither row went in as a pair of an operation: both wait for the owner.
+  assert.equal(env.db.prepare("SELECT count(*) AS n FROM ledger_zenmoney_twins").get()!.n, 0);
+});
