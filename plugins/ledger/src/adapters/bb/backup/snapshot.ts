@@ -40,6 +40,7 @@ import { cbrEurTables, verifyCbrEurRows } from "../russia-tax/cbr-store.ts";
 import { ecbRateTables, ecbRunTables, verifyEcbRateRows, verifyEcbRunRows } from "../spain-tax/ecb-rates.ts";
 import { cbrHistoryTables, verifyCbrHistoryRows } from "../russia-tax/cbr-history.ts";
 import { followJournal, periodJournalTables, verifyPeriodJournalRows } from "../periods/journal.ts";
+import { periodDryTables, verifyPeriodDryRows } from "../periods/dry.ts";
 import { storedMoves, postSettlements } from "../settlements/register.ts";
 import { randomUUID } from "node:crypto";
 import { openInvoiceDocuments } from "../invoices/documents.ts";
@@ -121,7 +122,9 @@ const beforeCbrHistory = [...beforeEcbRuns, ...ecbRunTables] as const;
 const beforePeriodJournal = [...beforeCbrHistory, ...cbrHistoryTables] as const;
 // The period journal (K3b) came after the rates history; a copy made before restores without it, and the move after the
 // restore writes it from the copy's freezes once.
-const tables = [...beforePeriodJournal, ...periodJournalTables] as const;
+const beforePeriodDry = [...beforePeriodJournal, ...periodJournalTables] as const;
+// The lines «отказал бы» of K3c's dry mode came after the period journal; a copy made before restores without them.
+const tables = [...beforePeriodDry, ...periodDryTables] as const;
 
 /**
  * The snapshot's tables as groups in the order they shipped: each prefix of the groups is the layout of an earlier release,
@@ -133,10 +136,10 @@ export const snapshotGroups: readonly (readonly string[])[] = [previousTables, [
   [...cashTables, ...budgetTables, ...exchangeTables], [...goalTables, ...familyTables], radarWatchTables, radarOpportunityTables,
   [...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables], taxLinksTables,
   [...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables], contractReviewTables, booksTables, contractActionTables,
-  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables, periodJournalTables];
+  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables, periodJournalTables, periodDryTables];
 export const snapshotTables: readonly string[] = tables;
 /** Every layout a copy may come in: this release's and each earlier one's (the longest first). */
-const acceptedLayouts = [tables, beforePeriodJournal, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
+const acceptedLayouts = [tables, beforePeriodDry, beforePeriodJournal, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
   beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney,
   beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables] as const;
 export const snapshotAcceptedLayouts: readonly (readonly string[])[] = acceptedLayouts;
@@ -279,6 +282,7 @@ function verify(db: ImportDatabase) {
   verifyEcbRunRows(db);
   verifyCbrHistoryRows(db);
   verifyPeriodJournalRows(db);
+  verifyPeriodDryRows(db);
   verifyAccountRows(db, row => {
     try {
       const secret = row.requisites === null ? {} : JSON.parse(String(row.requisites));
@@ -420,7 +424,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           saleRateTables.some(table => table === row.tbl_name) || cbrEurTables.some(table => table === row.tbl_name) ||
           ecbRateTables.some(table => table === row.tbl_name) || ecbRunTables.some(table => table === row.tbl_name) ||
           cbrHistoryTables.some(table => table === row.tbl_name) || periodJournalTables.some(table => table === row.tbl_name) ||
-          meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
+          periodDryTables.some(table => table === row.tbl_name) || meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }
     const restoredLayout = schema(target);

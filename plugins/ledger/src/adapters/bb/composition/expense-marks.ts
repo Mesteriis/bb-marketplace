@@ -13,6 +13,7 @@ import { expensePlaceExists, missingPlaceMessage } from "../expenses/place.ts";
 import type { openExpenseStore } from "../expenses/store.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
+import { noteGate } from "../periods/dry.ts";
 
 type Key = { projectId: string; expenseId: string };
 
@@ -61,6 +62,8 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
         throw error;
       }
       marks.save(key, next);
+      // K3c-1, dry mode: a mark that would change a closed period's IRPF or IVA leaves a line «отказал бы».
+      noteGate(db, "expense.marks", `expense:${key.projectId}:${key.expenseId}`, [expenses.find(key.projectId, key.expenseId)?.date]);
       return current(key);
     });
   }
@@ -141,6 +144,7 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       // Its own project first: a repeat there is «уже существует», whatever twin another project holds.
       if (!expenses.find(value.projectId, value.id) && expenses.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
       if (!expenses.create(value)) refuse("conflict", "Расход с таким идентификатором уже существует.");
+      noteGate(db, "expense.create", `expense:${value.projectId}:${value.id}`, [value.date]);
       const key = { projectId: value.projectId, expenseId: value.id };
       applyClient(key, clientId);
       return current(key);
@@ -149,6 +153,8 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       const before = current(key);
       if (value.id !== key.expenseId) refuse("invalid", "Идентификатор траты не меняется.");
       if (before.locked) refuse("conflict", lockedMessage);
+      // K3c-1, dry mode: the day it had and the day it gets.
+      noteGate(db, "expense.edit", `expense:${key.projectId}:${key.expenseId}`, [expenses.find(key.projectId, key.expenseId)?.date, value.date]);
       if (value.projectId === key.projectId) {
         expenses.save(value);
       } else {

@@ -1,5 +1,6 @@
 // Manual invoices: a draft the owner edits, issued once with a preview token, voided only by a separate voiding
 // document. Issuing and voiding post the settlements register in the same transaction.
+import { noteGate } from "../periods/dry.ts";
 import { isDeepStrictEqual } from "node:util";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { requireIssueDay as requireSharedIssueDay, requireOperationDay } from "./issue-day.ts";
@@ -338,6 +339,8 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
         const year = Number(invoice.fields.issuedOn.slice(0, 4));
         requireIssueDay(invoice.fields.contractId, invoice.fields.issuedOn);
         requireOperationDay(db, invoice.fields.operationOn);
+        // K3c-1, dry mode: a quarter closed without filing or a closed year is no refusal yet — the line says K3c's.
+        noteGate(db, "invoice.issue", `invoice:${manualInvoiceId(id)}`, [invoice.fields.issuedOn, invoice.fields.operationOn]);
         const number = series.take(invoice.fields.contractId, year);
         // The IVA of each line is fixed now: a later change of the client's type does not touch an issued invoice.
         // The parties are fixed now too (K1 audit): the forms and the IVA quarters read them, never the registry later.

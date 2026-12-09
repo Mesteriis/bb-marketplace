@@ -1,5 +1,6 @@
 // The owner's RPC of the invoice document and the settlements register (`invoices.*`, `settlements.*`). Reads never
 // write; every write is idempotent by the request's id and takes its preview's token.
+import { noteGate } from "../periods/dry.ts";
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { advanceOf, balancesOf, invoiceRestOf, turnoverOf } from "../../../core/settlements/balance.ts";
 import { settlementSchemas } from "../../../core/settlements/contract.ts";
@@ -127,7 +128,12 @@ export function registerSettlementRpc(bb: BbPluginApi, deps: {
     }),
     "settlements.repair": ({ requestId, on, confirmation }) => run(() => {
       requireRepairDay(on, today());
-      return registryTransaction(db, () => applyRepair(db, { requestId, on, token: confirmation, actor: resolveActor().id, at: new Date().toISOString() }));
+      return registryTransaction(db, () => {
+        const result = applyRepair(db, { requestId, on, token: confirmation, actor: resolveActor().id, at: new Date().toISOString() });
+        // K3c-1, dry mode: a correction dated in a closed period, in the correction's transaction.
+        noteGate(db, "payment.date", `repair:${requestId}`, [on]);
+        return result;
+      });
     }),
     "settlements.previewNumber": input => run(() => {
       const on = today();

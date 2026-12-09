@@ -73,6 +73,20 @@ function afterClose(sources: PeriodSources, year: number, quarter: number) {
     .map(row => ({ month: row.month, text: `Расчёт месяца ${row.month} (${row.contract}) закрыт ${dayText(row.closedOn!)} — после закрытия ${qName(year, quarter)} ${dayText(close.on)}.` }));
 }
 
+/**
+ * The state of a year and of its quarter by the freezes of periods only — the one rule of the screen and of the period
+ * gate (K3c): a closed year; a model 100 in the archive (the year filed); a filed 303 or 130, a provisional list too
+ * (349 alone files nothing); a quarter closed without filing by the owner. The states of documents never count here.
+ */
+export function levelStates(sources: Pick<PeriodSources, "closedYears" | "filings" | "archive" | "quarterCloses">, year: number, quarter: number) {
+  const closedYear = sources.closedYears.find(row => row.year === year) ?? null;
+  const filed100 = sources.archive.some(row => row.model === "100" && row.year === year);
+  const yearState: PeriodState = closedYear ? "closed_year" : filed100 ? "filed" : "open";
+  const filed = sources.filings.filter(row => row.year === year && row.quarter === quarter && row.model !== "349");
+  const close = sources.quarterCloses?.find(row => row.year === year && row.quarter === quarter) ?? null;
+  return { year: yearState, quarter: highest(yearState, filed.length ? "filed" : "open", close ? "closed" : "open"), closedYear, filed100, filed, close };
+}
+
 export function periodStates(sources: PeriodSources): PeriodsView {
   const today = sources.today;
   const thisYear = Number(today.slice(0, 4));
@@ -94,7 +108,7 @@ export function periodStates(sources: PeriodSources): PeriodsView {
     ];
     const leftover = sources.leftovers?.find(row => row.year === year);
     // The state by the year's own freezes of the period (a closed year, a model 100): the documents' freezes raise none.
-    const yearState = closed ? "closed_year" : yearFrozen.length ? "filed" : "open";
+    const yearState = levelStates(sources, year, 1).year;
     yearFrozen.push(...placed("year", year, null, null));
     if (threshold && threshold >= `${year}-01-01`) yearFrozen.push({ kind: "low_value", on: null,
       label: `Правила порога escaso valor: даты по ${dayText(threshold < `${year}-12-31` ? threshold : `${year}-12-31`)} закрыты — новая версия начинается позже` });
@@ -109,7 +123,7 @@ export function periodStates(sources: PeriodSources): PeriodsView {
       const close = sources.quarterCloses?.find(row => row.year === year && row.quarter === quarter);
       if (close) quarterFrozen.push({ kind: "quarter_close", label: "Квартал закрыт без подачи", on: close.on });
       quarterFrozen.push(...placed("quarter", year, quarter, null));
-      const quarterState = highest(yearState, own.some(row => row.model !== "349") ? "filed" : "open", close ? "closed" : "open");
+      const quarterState = levelStates(sources, year, quarter).quarter;
       const late = afterClose(sources, year, quarter);
       const months: PeriodsView["years"][number]["quarters"][number]["months"] = [];
       for (let index = 2; index >= 0; index--) {

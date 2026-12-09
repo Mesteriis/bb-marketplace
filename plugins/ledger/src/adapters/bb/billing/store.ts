@@ -1,4 +1,5 @@
 import { followJournal, moveJournal } from "../periods/journal.ts";
+import { noteGate } from "../periods/dry.ts";
 import { expenseClaim } from "./compensations.ts";
 import { calculationTotal, issuanceChannel } from "../../../core/billing/calculation.ts";
 import { randomUUID } from "node:crypto";
@@ -168,6 +169,8 @@ export function openBillingStore(db: ImportDatabase) {
             if (error instanceof SettlementError) throw new BillingError(error.code === "invalid" ? "invalid" : "conflict", error.message);
             throw error;
           }
+          // K3c-1, dry mode, in the attach's transaction.
+          noteGate(db, "invoice.issue", `billing:${value.contractId}:${input.month}`, [value.issuedOn]);
         }
         // With a code: the series' counter, in this transaction; the document says the series gave it.
         let fromSeries = issued?.numbered === "series";

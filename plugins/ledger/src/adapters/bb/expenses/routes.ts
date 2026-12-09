@@ -7,6 +7,8 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { createMailSource } from "./mail-source.ts";
 import { decodeOriginal } from "./original-format.ts";
 import { openExpenseStore } from "./store.ts";
+import { noteGate } from "../periods/dry.ts";
+import type { ImportDatabase } from "../import.ts";
 import { missingPlaceMessage } from "./place.ts";
 import { createTelegramSource, type AuthorizeTelegramThread } from "./telegram-source.ts";
 import type { AgentToolSelection } from "../composition/agent-tools.ts";
@@ -44,6 +46,7 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
   locked?: (key: { projectId: string; expenseId: string }) => boolean;
 }) {
   const store = openExpenseStore(bb.storage.database());
+  const db = bb.storage.database() as unknown as ImportDatabase;
   const mail = createMailSource(bb.sdk.plugins);
   const telegram = createTelegramSource(bb, options?.authorizeTelegramThread, options?.agentTools);
 
@@ -92,7 +95,9 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
       if (options?.placeExists && !options.placeExists(value.projectId)) refuse("not_found", missingPlaceMessage);
       // Its own project first: a repeat there is «уже существует», whatever twin another project holds.
       if (!store.find(value.projectId, value.id) && store.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
-      return store.create(value) ?? refuse("conflict", "Расход с таким идентификатором уже существует.");
+      const created = store.create(value) ?? refuse("conflict", "Расход с таким идентификатором уже существует.");
+      noteGate(db, "expense.create", `expense:${value.projectId}:${value.id}`, [value.date]);
+      return created;
     },
     async expense_save(value, context) {
       await check("expense_save", value.projectId, context);
@@ -103,7 +108,11 @@ export function registerExpenseRoutes(bb: BbPluginApi, authorize: Authorize, opt
       // A new expense under an id another project has would be a second expense, not a move; an existing one (a twin of
       // an earlier version included) stays editable in its own project.
       if (!store.find(value.projectId, value.id) && store.elsewhere(value.projectId, value.id)) refuse("conflict", duplicateExpenseMessage(value.id));
-      return store.save(value);
+      const before = store.find(value.projectId, value.id);
+      const saved = store.save(value);
+      // K3c-1, dry mode: a new expense is a create; an existing one an edit of the day it had and the day it gets.
+      noteGate(db, before ? "expense.edit" : "expense.create", `expense:${value.projectId}:${value.id}`, [before?.date, value.date]);
+      return saved;
     },
     async expense_list({ projectId, after }, context) {
       await check("expense_list", projectId, context);

@@ -1,6 +1,7 @@
 // «IRPF» over the plugin's stores: the deductions of a year from the purchases «Налоги Испании» reads, the fixed assets,
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
+import { noteGate } from "../periods/dry.ts";
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
 import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
@@ -499,6 +500,8 @@ export function createIrpf(deps: IrpfDeps) {
         const asset: FixedAsset = { ...built, addedAt: previous?.addedAt ?? new Date().toISOString() };
         const changed = store.assets.save(asset);
         if (changed) store.record(actor.id, "irpf.saveAsset", asset);
+        // K3c-1, dry mode: a quarter closed without filing is no closed period here yet — the line says K3c would refuse.
+        if (changed) noteGate(db, "asset.save", `asset:${asset.id}`, [asset.inServiceOn, previous?.inServiceOn, ...expenseDays]);
         return { asset, changed };
       });
     },
@@ -512,6 +515,7 @@ export function createIrpf(deps: IrpfDeps) {
         for (const date of expenseDays) refuseClosedExpense(date);
         const removed = store.assets.remove(id);
         if (removed) store.record(actor.id, "irpf.removeAsset", { id });
+        if (removed) noteGate(db, "asset.save", `asset:${id}`, [previous?.inServiceOn, ...expenseDays]);
         return { removed };
       });
     },
@@ -617,6 +621,7 @@ export function createIrpf(deps: IrpfDeps) {
           const rule: LowValueRule = { id: deps.newId(), ...input };
           store.rules.save(rule);
           store.record(actor.id, "irpf.saveRule", rule);
+          noteGate(db, "rule.save", `rule:${rule.id}`, [rule.appliedFrom ?? rule.from]);
           result = { rule, changed: true };
         }
         within?.(result);
@@ -669,6 +674,7 @@ export function createIrpf(deps: IrpfDeps) {
         if (!check.ok) throw new IrpfError("invalid", `Версия действует в закрытом периоде или раньше начала деятельности: её нельзя убрать. ${check.reason}`);
         store.rules.remove(id);
         store.record(actor.id, "irpf.removeRule", { id });
+        noteGate(db, "rule.save", `rule:${id}`, [own.appliedFrom ?? own.from]);
         return { removed: true };
       });
     },

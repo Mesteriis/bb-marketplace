@@ -4,6 +4,7 @@
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
 import { pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
 import { documentFreezes, documentYears } from "./documents.ts";
+import { stateSources } from "./state-sources.ts";
 import { moneyText } from "../../../core/money.ts";
 import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
@@ -73,25 +74,9 @@ export function createPeriods(deps: PeriodsDeps) {
         for (const row of monthStates(db, contract)) months.push({ month: row.month, contract, state: row.state, closedOn: closedAt.get(`${contract}\u0000${row.month}`) ?? null });
       }
     }
-    const closedYears: PeriodSources["closedYears"][number][] = [];
-    const withView = new Set<number>();
-    if (tableExists(db, closedYearsTable)) {
-      for (const row of db.prepare(`SELECT year, at, json_extract(body, '$.reason') AS reason, json_type(body, '$.view') AS view FROM ${closedYearsTable} ORDER BY year`).all()) {
-        const reason = String(row.reason);
-        closedYears.push({ year: Number(row.year), reason: reason === "filed_100" || reason === "migration" ? reason : "closed", on: dayOf(String(row.at)) });
-        if (row.view === "object") withView.add(Number(row.year));
-      }
-    }
-    const filed: PeriodSources["filings"][number][] = filings(db).map(row => ({ model: row.model, year: row.year, quarter: row.quarter, provisional: row.provisional,
-      on: row.record.filedOn ?? dayOf(row.record.at), amendments: row.amendments?.length ?? 0 }));
-    if (tableExists(db, filedPeriodsTable)) {
-      for (const row of db.prepare(`SELECT json_extract(body, '$.year') AS year, json_extract(body, '$.quarter') AS quarter, at FROM ${filedPeriodsTable} WHERE id LIKE '130:%' ORDER BY id`).all()) {
-        filed.push({ model: "130", year: Number(row.year), quarter: Number(row.quarter), provisional: false, on: dayOf(String(row.at)), amendments: 0 });
-      }
-    }
-    const models = new Set(["130", "303", "349", "100"] as const);
-    const archive: PeriodSources["archive"][number][] = archiveDeclarations(db).flatMap(row => models.has(row.model as "100")
-      ? [{ model: row.model as "130" | "303" | "349" | "100", year: row.year, quarter: row.model === "100" ? null : row.quarter }] : []);
+    // The freezes of periods: one reading with the writers' period gate (K3c-1).
+    const state = stateSources(db);
+    const { closedYears, withView, filings: filed, archive } = state;
     const changed: PeriodSources["changed"][number][] = [];
     for (const row of filed.filter(item => item.model === "303")) {
       const view = await deps.quarter(row.year, row.quarter);
@@ -153,14 +138,7 @@ export function createPeriods(deps: PeriodsDeps) {
       for (const row of db.prepare(`SELECT r.started_at AS at, b.contract_id AS contract FROM ledger_meeting_recordings r JOIN ledger_meeting_bindings b
         ON b.contract_id IS NOT NULL AND b.scope='meeting' AND b.subject=r.meeting_id`).all()) work.push({ month: monthOf(Number(row.at)), contract: String(row.contract) });
     }
-    const entries = openPeriodJournal(db).all();
-    const active = activeKeys(entries);
-    const last = new Map<string, JournalEntry>();
-    for (const entry of entries) last.set(entry.key, entry);
-    const quarterCloses = [...active].filter(nativeKey).map(key => {
-      const [, year, quarter] = key.split(":");
-      return { year: Number(year), quarter: Number(quarter), on: last.get(key)!.at.slice(0, 10) };
-    });
+    const { entries, active, last, quarterCloses } = state;
     const leftovers: { year: number; quarters: number[]; writeOffs: number }[] = [];
     for (const [key, entry] of last) {
       if (!key.startsWith("closed_year:") || entry.action !== "reopened") continue;

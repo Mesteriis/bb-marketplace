@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 // «Налоги Испании» over the plugin's stores: the autónomo's debits with their Ledger expenses, the invoices to clients,
 // the filed declarations of the AEAT archive and the owner's word, counted by `src/core/spain-tax`. Read mostly; the
 // owner's word is written idempotently and journalled.
+import { noteGate } from "../periods/dry.ts";
 import { dataVersion } from "../data-version.ts";
 import { calculationTotal } from "../../../core/billing/calculation.ts";
 import { yearTaxTarget } from "../../../core/cashflow/tax.ts";
@@ -839,10 +840,13 @@ export function createSpainTax(deps: SpainTaxDeps) {
     },
     classifyInvoice(actor: Actor, value: InvoiceDecision) {
       const decision = invoiceDecision.parse(value);
-      if (!deps.expenses.find(decision.projectId, decision.expenseId)) throw new SpainTaxError("not_found", "Расход не найден.");
+      const expense = deps.expenses.find(decision.projectId, decision.expenseId);
+      if (!expense) throw new SpainTaxError("not_found", "Расход не найден.");
       return registryTransaction(db, () => {
         const changed = store.invoices.save(decision);
         if (changed) store.record(actor.id, "classifyInvoice", decision);
+        // K3c-1, dry mode: a changed classification of an expense of a closed period leaves a line «отказал бы».
+        if (changed) noteGate(db, "expense.classify", `expense:${decision.projectId}:${decision.expenseId}`, [expense.date]);
         return { decision, changed };
       });
     },
@@ -885,6 +889,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       return registryTransaction(db, () => {
         const changed = saveSaleRate(db, rate);
         if (changed) store.record(actor.id, "setSaleRate", rate);
+        if (changed) noteGate(db, "invoice.rate", `invoice:${rate.invoiceId}`, [invoice.operationOn ?? invoice.issuedOn]);
         return { rate, changed };
       });
     },
