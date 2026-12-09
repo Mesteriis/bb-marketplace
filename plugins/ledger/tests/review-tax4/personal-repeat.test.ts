@@ -8,7 +8,8 @@ import { LedgerClientError } from "../../src/adapters/bb/client/errors.ts";
 const operation = { account: "acc", id: "op-1", date: "2026-11-03", minor: "-4500", currency: "EUR" } as never;
 const expense = { projectId: "_general", id: "bank-0123456789abcdef01234567", supplier: "Synthshop", category: "other", date: "2026-11-03",
   minor: "4500", currency: "EUR", basis: "Чек" } as never;
-const row = (projectId: string) => ({ expense: { ...(expense as object), projectId }, originals: [], spent: null, compensation: { state: "none" }, locked: false });
+const row = (projectId: string) => ({ expense: { ...(expense as object), projectId }, originals: [], spent: null, compensation: { state: "none" }, locked: false,
+  compensationNote: null, compensationWarning: null });
 
 function fake(where: string | null) {
   const calls: [string, any][] = [];

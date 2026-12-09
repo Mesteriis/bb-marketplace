@@ -12,9 +12,9 @@ const invoice = { contractId: "contract-k", month: "2026-10" } as const;
 test("компенсация: «к компенсации» требует только клиента и ставится трате без оригинала и выписки", () => {
   assert.deepEqual(requestCompensation(none, "client-k"), { state: "due", clientId: "client-k" });
   assert.deepEqual(requestCompensation(due, "client-m"), { state: "due", clientId: "client-m" });
-  assert.deepEqual(settleCompensation(due, { on: "2026-11-02" }),
+  assert.deepEqual(settleCompensation(due, { way: "separate", on: "2026-11-02" }),
     { state: "settled", clientId: "client-k", settledOn: "2026-11-02" });
-  assert.deepEqual(settleCompensation(due, { on: "2026-11-02", receipt: { account: "acc", operationId: "op-1" } }),
+  assert.deepEqual(settleCompensation(due, { way: "separate", on: "2026-11-02", receipt: { account: "acc", operationId: "op-1" } }),
     { state: "settled", clientId: "client-k", settledOn: "2026-11-02", receipt: { account: "acc", operationId: "op-1" } });
 });
 
@@ -40,7 +40,7 @@ test("компенсация: «Вернуть» снимает один шаг,
   assert.throws(() => withdrawCompensation(invoiced), CompensationError);
   assert.throws(() => revertCompensation({ ...settled, invoice, automatic: true }),
     { message: "Компенсация подтверждена оплатой счёта по сверке." });
-  assert.throws(() => settleCompensation(none, { on: "2026-11-05" }), { message: "Сначала отметьте трату к компенсации." });
+  assert.throws(() => settleCompensation(none, { way: "separate", on: "2026-11-05" }), { message: "Сначала отметьте трату к компенсации." });
   assert.throws(() => requestCompensation(invoiced, "client-m"), CompensationError);
 });
 
@@ -48,7 +48,7 @@ test("итоги: общая трата 180,00 € клиенту К — к ко
   const item = (compensation: CompensationMark) => ({ minor: "18000", currency: "EUR", compensation });
   assert.deepEqual(compensationTotals([item(due)], 2026),
     [{ clientId: "client-k", currency: "EUR", dueMinor: "18000", settledMinor: "0" }]);
-  const settled = settleCompensation(due, { on: "2026-11-30" });
+  const settled = settleCompensation(due, { way: "separate", on: "2026-11-30" });
   assert.deepEqual(compensationTotals([item(effectiveCompensation(settled, null))], 2026),
     [{ clientId: "client-k", currency: "EUR", dueMinor: "0", settledMinor: "18000" }]);
   assert.deepEqual(compensationTotals([item(effectiveCompensation(settled, null))], 2025), []);

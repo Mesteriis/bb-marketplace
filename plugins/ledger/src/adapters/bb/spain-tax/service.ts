@@ -50,6 +50,7 @@ import { openTaxLinks } from "../taxes/links.ts";
 import { applyFiledVat } from "../../../core/spain-tax/filed-period.ts";
 import type { BookLine } from "../../../core/books/model.ts";
 import type { BookContext } from "../books/sources.ts";
+import { separateFindings } from "../expenses/compensation-way.ts";
 import { vatOfBooks, type BookVat } from "../../../core/books/vat.ts";
 
 /** The record books' lines of a context's documents (K2b, stage 2): `buildBooks(readBookSources(…))`, bound by the composition. */
@@ -467,9 +468,13 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const held = heldInto(ctx, year, quarter);
     const problems = [...ctx.problems, ...excess, ...ctx.quarterNotes.filter(note => note.year === year && note.quarter === quarter).map(note => note.text),
       ...held.map(group => group.text)];
+    // Small slice 19: a doubt about the owner's explicit mark («отдельным платежом», no client payment in sight) — said
+    // among the findings, but the quarter is counted in full by that mark: it never makes the estimate incomplete.
+    const doubts = separateFindings(db, deps.expenses.all(), year, quarter);
     const monthly = monthly349(ctx, year, quarter);
     const counted = ctx.by349.size ? { ...view, form349: form349Of(rows349(ctx, view, year, quarter)) } : view;
-    const withProblems = problems.length ? { ...counted, complete: false, issues: [...counted.issues, ...problems] } : counted;
+    const withProblems = problems.length ? { ...counted, complete: false, issues: [...counted.issues, ...problems, ...doubts] }
+      : doubts.length ? { ...counted, issues: [...counted.issues, ...doubts] } : counted;
     const withMonthly = monthly ? { ...withProblems, issues: [...withProblems.issues, monthly] } : withProblems;
     // K2b, stage 2: what of a quarter reading the books the calculation still counts on its own (named, not switched).
     const parts = books ? [...ctx.by349.size ? ["form349_placement" as const] : [], ...monthly ? ["monthly349" as const] : [], ...held.length ? ["held" as const] : []] : [];

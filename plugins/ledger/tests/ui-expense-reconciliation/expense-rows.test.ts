@@ -10,17 +10,21 @@ const expense = (projectId: string, id: string, date: string, minor: string, cur
 const original = { id: "a".repeat(64), projectId: "p", expenseId: "e1", kind: "invoice", name: "invoice.pdf", format: "application/pdf",
   size: 3, sha256: "a".repeat(64), provenance: { kind: "manual", verification: "manual" } } as const;
 const invoice = { contractId: "deal", month: "2026-10" } as const;
+const plain = { compensationNote: null, compensationWarning: null };
 const rows: ExpenseLedgerRow[] = [
   { expense: expense("p", "e1", "2026-11-03", "12100"), originals: [original], spent: { account: "bank", operationId: "op" },
-    compensation: { state: "none" }, locked: false },
+    compensation: { state: "none" }, locked: false, ...plain },
   { expense: expense("_general", "e2", "2026-11-20", "990000", "RUB"), originals: [], spent: null,
-    compensation: { state: "due", clientId: "k" }, locked: false },
+    compensation: { state: "due", clientId: "k" }, locked: false, ...plain },
   { expense: expense("p", "e3", "2026-10-21", "45000"), originals: [], spent: null,
-    compensation: { state: "invoiced", clientId: "k", invoice }, locked: true },
+    compensation: { state: "invoiced", clientId: "k", invoice }, locked: true, ...plain },
   { expense: expense("_general", "e4", "2026-11-21", "18000"), originals: [], spent: null,
-    compensation: { state: "settled", clientId: "k", settledOn: "2026-11-25", automatic: false }, locked: false },
+    compensation: { state: "settled", clientId: "k", settledOn: "2026-11-25", automatic: false }, locked: false,
+    compensationNote: "отдельным платежом 25.11.2026 — расход уменьшен на 180,00 €",
+    compensationWarning: "отдельного поступления не видно: возможно, возмещение в составе счёта" },
   { expense: expense("q", "e5", "2026-09-02", "24000"), originals: [], spent: null,
-    compensation: { state: "settled", clientId: "m", settledOn: "2026-11-25", invoice, automatic: true }, locked: true },
+    compensation: { state: "settled", clientId: "m", settledOn: "2026-11-25", invoice, automatic: true }, locked: true,
+    compensationNote: "в счёте № DEAL/2026/10 за 10.2026 — расход вычитается, возмещение в доходе счёта", compensationWarning: null },
 ];
 const clients = [{ id: "k", name: "Клиент К" }, { id: "m", name: "Клиент М" }];
 
@@ -46,6 +50,15 @@ test("вкладки и фильтр «К компенсации»: ждущие
   const automatic = ledgerRows({ rows, tab: "q", dueOnly: false, month: "2026-09", clients });
   assert.deepEqual(automatic.map(row => [row.compensation.label, row.compensation.note, row.actions]),
     [["Компенсировано 25.11.2026", "оплата счёта по сверке", []]]);
+});
+
+test("срез 19: в строке траты — как учтено возмещение и, если видно, предупреждение", () => {
+  const table = ledgerRows({ rows, tab: "all", dueOnly: false, month: "2026-11", clients });
+  assert.deepEqual(table.filter(row => row.compensation.state === "settled").map(row => [row.id, row.compensation.tax, row.compensation.warning]),
+    [["e4", "отдельным платежом 25.11.2026 — расход уменьшен на 180,00 €", "отдельного поступления не видно: возможно, возмещение в составе счёта"]]);
+  const automatic = ledgerRows({ rows, tab: "q", dueOnly: false, month: "2026-09", clients });
+  assert.deepEqual(automatic.map(row => [row.compensation.tax, row.compensation.warning ?? null]),
+    [["в счёте № DEAL/2026/10 за 10.2026 — расход вычитается, возмещение в доходе счёта", null]]);
 });
 
 test("итог над таблицей: по клиентам, валюты раздельно", () => {

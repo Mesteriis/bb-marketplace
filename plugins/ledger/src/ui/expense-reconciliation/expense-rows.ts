@@ -32,7 +32,11 @@ export interface ExpenseRow {
   /** «Инвойс»: any original of the expense; the first one opens. */
   invoice: boolean;
   original?: Original;
-  compensation: { state: ExpenseLedgerRow["compensation"]["state"]; label: string; client: string; tone?: "success" | "warning"; note?: string };
+  compensation: { state: ExpenseLedgerRow["compensation"]["state"]; label: string; client: string; tone?: "success" | "warning"; note?: string;
+    /** A settled mark: how the reimbursement counts and what it means for the tax (small slice 19). */
+    tax?: string;
+    /** «Отдельным платежом» with no incoming payment of the client in sight. */
+    warning?: string };
   actions: RowAction[];
 }
 
@@ -47,7 +51,8 @@ function compensationCell(row: ExpenseLedgerRow, clients: readonly Client[]): Ex
     case "due": return { state: "due", label: "К компенсации", client, tone: "warning" };
     case "invoiced": return { state: "invoiced", label: `В счёте за ${lower(monthTitle(mark.invoice.month))}`, client };
     case "settled": return { state: "settled", label: `Компенсировано ${formatDay(mark.settledOn)}`, client, tone: "success",
-      ...mark.automatic ? { note: "оплата счёта по сверке" } : {} };
+      ...mark.automatic ? { note: "оплата счёта по сверке" } : {}, ...row.compensationNote ? { tax: row.compensationNote } : {},
+      ...row.compensationWarning ? { warning: row.compensationWarning } : {} };
   }
 }
 

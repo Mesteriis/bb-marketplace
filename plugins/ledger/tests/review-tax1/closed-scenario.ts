@@ -21,7 +21,7 @@ export async function closedScenario(t: unknown, { setup, connect, restart }: He
   await call("expenses.create", { clientId: "client-k", expense: { projectId: "project-p", id: "trip", supplier: "SYNTHRAIL SA", category: "other",
     date: "2026-10-05", minor: "6050", currency: "EUR", basis: "Billete (sintético)", vat: vat("5000") } });
   // Reimbursed by the client next year, outside an invoice.
-  await call("expenses.settleCompensation", { projectId: "project-p", expenseId: "trip", on: "2027-01-05" });
+  await call("expenses.settleCompensation", { projectId: "project-p", expenseId: "trip", way: "separate", on: "2027-01-05" });
   // A supplier of the EU classified, no invoice in Ledger: the reverse charge of the III quarter.
   const { id } = await call<{ id: string }>("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current",
     currencies: ["EUR"], requisites: sepa });

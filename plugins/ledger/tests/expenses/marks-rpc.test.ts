@@ -57,7 +57,7 @@ test("общая трата 180,00 € к компенсации клиенту 
   const marked = await call("expenses.requestCompensation", { ...key, clientId: "client-k" }) as Row;
   assert.deepEqual(marked.compensation, { state: "due", clientId: "client-k" });
   assert.deepEqual((await ledger()).totals, [{ clientId: "client-k", currency: "EUR", dueMinor: "18000", settledMinor: "0" }]);
-  await call("expenses.settleCompensation", { ...key, on: "2026-11-20" });
+  await call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-11-20" });
   assert.deepEqual((await ledger()).totals, [{ clientId: "client-k", currency: "EUR", dueMinor: "0", settledMinor: "18000" }]);
   assert.deepEqual((await ledger(2027)).totals, []);
   await assert.rejects(call("expenses.requestCompensation", { ...key, clientId: "missing" }), { code: "not_found" });
@@ -71,13 +71,13 @@ test("трата без оригинала и без связи с выписк�
   assert.deepEqual({ spent: plain?.spent, originals: plain?.originals, compensation: plain?.compensation, locked: plain?.locked },
     { spent: null, originals: [], compensation: { state: "none" }, locked: false });
   await call("expenses.requestCompensation", { ...key, clientId: "client-k" });
-  const settled = await call("expenses.settleCompensation", { ...key, on: "2026-11-20" }) as Row;
+  const settled = await call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-11-20" }) as Row;
   assert.deepEqual(settled.compensation,
     { state: "settled", clientId: "client-k", settledOn: "2026-11-20", automatic: false });
   assert.deepEqual((await call("expenses.revertCompensation", key) as Row).compensation, { state: "due", clientId: "client-k" });
-  await assert.rejects(call("expenses.settleCompensation", { ...key, on: "2026-11-20",
+  await assert.rejects(call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-11-20",
     receipt: { account: "bank", operationId: "debit-1" } }), { code: "invalid" });
-  const linked = await call("expenses.settleCompensation", { ...key, on: "2026-11-20",
+  const linked = await call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-11-20",
     receipt: { account: "bank", operationId: "credit-1" } }) as Row;
   assert.deepEqual(linked.compensation, { state: "settled", clientId: "client-k", settledOn: "2026-11-20",
     receipt: { account: "bank", operationId: "credit-1" }, automatic: false });
@@ -187,7 +187,7 @@ test("создание и изменение траты вместе с клие
   assert.deepEqual(created.compensation, { state: "due", clientId: "client-k" });
   await assert.rejects(call("expenses.create", { expense: general, clientId: null }), { code: "conflict" });
   const key = { projectId: general.projectId, expenseId: general.id };
-  await call("expenses.settleCompensation", { ...key, on: "2026-11-20" });
+  await call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-11-20" });
   await call("registry.add", { kind: "client", id: "client-m", businessId: "business", name: "Клиент М" });
   await assert.rejects(call("expenses.update", { ...key, expense: { ...general, supplier: "Другой" }, clientId: "client-m" }),
     { code: "conflict", message: "Компенсированную трату нельзя передать другому клиенту." });

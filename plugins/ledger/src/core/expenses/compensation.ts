@@ -14,6 +14,15 @@ const settledFields = {
   clientId: id, settledOn: z.iso.date(), invoice: invoiceLink.optional(), receipt: bankLink.optional(),
 };
 
+/**
+ * How the client reimbursed an expense (small slice 19), chosen by the owner every time: «в составе счёта клиенту» or
+ * «отдельным платежом». It is not stored apart: a settled mark with `invoice` is «в счёте», one without is «отдельным
+ * платежом» — the meaning earlier marks already have, so they read as before and an earlier build reads the new ones.
+ */
+export const compensationWay = z.enum(["invoice", "separate"]);
+export type CompensationWay = z.infer<typeof compensationWay>;
+export const wayMissingMessage = "Выберите, как возмещена трата: «В составе счёта клиенту» или «Отдельным платежом».";
+
 /** What the owner sets. «В счёте» is never stored: it follows from a confirmed calculation. */
 export const storedCompensation = z.discriminatedUnion("state", [
   noneMark, dueMark, z.strictObject({ state: z.literal("settled"), ...settledFields }),
@@ -65,13 +74,25 @@ export function withdrawCompensation(current: CompensationMark): StoredCompensat
   return { state: "none" };
 }
 
-/** «Компенсировано» by the owner, on a day, with an optional invoice or incoming payment. */
+/**
+ * «Компенсировано» by the owner, on a day, in the way the owner names: in an invoice to the client (which one), or by a
+ * separate payment (with an optional incoming operation). No way — no mark.
+ */
 export function settleCompensation(current: CompensationMark, input: {
-  on: string; invoice?: InvoiceLink; receipt?: BankLink;
+  way: CompensationWay; on: string; invoice?: InvoiceLink; receipt?: BankLink;
 }): StoredCompensation {
   if (current.state === "none") refuse("Сначала отметьте трату к компенсации.");
   if (current.state === "settled") refuse("Трата уже компенсирована.");
-  const invoice = input.invoice ?? (current.state === "invoiced" ? current.invoice : undefined);
+  if (!compensationWay.safeParse(input.way).success) refuse(wayMissingMessage);
+  const held = current.state === "invoiced" ? current.invoice : undefined;
+  if (input.way === "separate") {
+    if (input.invoice) refuse("Отдельным платежом — без счёта клиенту.");
+    if (held) refuse(`Трата вошла в счёт за ${held.month.slice(5, 7)}.${held.month.slice(0, 4)}: возмещение — в составе счёта.`);
+  } else {
+    if (input.receipt) refuse("Входящая операция банка указывается только для возмещения отдельным платежом.");
+    if (!input.invoice && !held) refuse("Выберите счёт клиенту, в составе которого возмещена трата.");
+  }
+  const invoice = input.invoice ?? held;
   return storedCompensation.parse({
     state: "settled", clientId: current.clientId, settledOn: input.on,
     ...invoice ? { invoice } : {}, ...input.receipt ? { receipt: input.receipt } : {},

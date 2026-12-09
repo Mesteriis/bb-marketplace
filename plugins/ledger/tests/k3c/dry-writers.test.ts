@@ -146,7 +146,7 @@ test("проверка K3c-1, п. 4: отметка без налогового 
   await s.call("expenses.withdrawCompensation", key);
   assert.deepEqual(actions(s), ["expense.create 2026-09-10"]);
   await s.call("expenses.requestCompensation", { ...key, clientId: "client" });
-  await s.call("expenses.settleCompensation", { ...key, on: "2026-11-20" });
+  await s.call("expenses.settleCompensation", { ...key, way: "separate", on: "2026-11-20" });
   assert.deepEqual(actions(s), ["expense.create 2026-09-10", "expense.marks 2026-09-10"]);
 });
 
