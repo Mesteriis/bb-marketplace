@@ -24,13 +24,17 @@ export const change = z.strictObject({
 export const journalLine = z.strictObject({ action: z.enum(["closed", "filed", "closed_year", "reopened", "superseded"]), label: z.string(), actor: z.string(),
   at: z.iso.datetime(), reason: z.string().nullable() });
 const node = { state: periodState, frozen: freeze.array(), changed: change.array(), journal: journalLine.array() };
+/** K3c-1, dry mode: what K3c would have refused at a write of this period — nothing is refused now. */
+export const dryView = z.strictObject({ at: z.iso.datetime(), day, action: z.string(), text: z.string(), path: z.string(),
+  preliminary: z.literal(true).optional() });
+export type DryView = z.output<typeof dryView>;
 export const monthView = z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/u), ...node,
   /** Contracts with work in the month (time, meetings, a calculation version) and how many closed theirs (K3b, decision 1);
    *  `null` — no work. */
   contracts: z.strictObject({ closed: z.int().min(0), total: z.int().min(1) }).nullable() });
-export const quarterView = z.strictObject({ quarter: z.int().min(1).max(4), ...node, months: monthView.array() });
-export const yearView = z.strictObject({ year: z.int(), ...node, quarters: quarterView.array() });
-export const periodsView = z.strictObject({ today: day, years: yearView.array() });
+export const quarterView = z.strictObject({ quarter: z.int().min(1).max(4), ...node, months: monthView.array(), dry: dryView.array() });
+export const yearView = z.strictObject({ year: z.int(), ...node, quarters: quarterView.array(), dry: dryView.array() });
+export const periodsView = z.strictObject({ today: day, years: yearView.array(), dryCount: z.int().min(0) });
 export type PeriodsView = z.output<typeof periodsView>;
 export type Freeze = z.output<typeof freeze>;
 export type Change = z.output<typeof change>;

@@ -5,6 +5,7 @@
 import { pendingMonth, periodChecks, periodStates, type PeriodSources } from "../../../core/periods/state.ts";
 import { documentFreezes, documentYears } from "./documents.ts";
 import { stateSources } from "./state-sources.ts";
+import { dryLines } from "./dry.ts";
 import { moneyText } from "../../../core/money.ts";
 import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
@@ -151,7 +152,9 @@ export function createPeriods(deps: PeriodsDeps) {
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
     return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers,
       // K3 tails: the freezes of documents and dates; the years with documents start the ribbon too.
-      documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
+      documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"),
+      // K3c-1: the lines «отказал бы» of the dry mode, shown at their period; nothing is refused.
+      dry: dryLines(db).map(({ at, day, action, text, path, preliminary, period }) => ({ at, day, action, text, path, period, ...preliminary ? { preliminary } : {} })), documentYears: [...documentYears(db), ...pending.map(row => row.period.year)] };
   }
 
   /** «договор «DEAL-1» (Клиент)» as the registry names it; an id the registry does not hold stays as it is. */

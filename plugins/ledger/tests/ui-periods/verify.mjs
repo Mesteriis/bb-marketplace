@@ -92,7 +92,16 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   assert.equal(await january.getByRole("listitem").first().textContent().then(text => text.startsWith(`Не проведено в книгах: 05.01.${year} · Счёт DEAL/${year}/1 · Синтетический клиент · 1 210,00 €`)), true);
   // The second, 130 in the archive: a purchase after it — a change with the way to «IRPF».
-  await yearBlock.locator("summary", { hasText: new RegExp(`^II квартал ${year} · Подан · изменено после заморозки: \\d+$`, "u") }).click();
+  // K3c-1: the purchase entered after the filing and its classification — two lines «отказал бы» of the dry mode.
+  await yearBlock.locator("summary", { hasText: new RegExp(`^II квартал ${year} · Подан · изменено после заморозки: \\d+ · K3c отказал бы: 2$`, "u") }).click();
+  assert.equal(await screen.getByLabel("K3c (сухой режим)", { exact: true }).textContent(),
+    "K3c отказал бы: 2. Сейчас ничего не запрещается — строки ниже у своих периодов.");
+  const would = yearBlock.getByLabel(`K3c отказал бы: II квартал ${year}`, { exact: true }).first();
+  assert.equal(await would.locator("p").textContent(), "K3c отказал бы: 2. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.");
+  const wouldTexts = await would.getByRole("listitem").allTextContents();
+  assert.equal(wouldTexts.length, 2);
+  assert.ok(wouldTexts[0].startsWith(`II квартал ${year} подан (130): расход датой 20.05.${year} записывается поздней записью в открытом периоде`), wouldTexts[0]);
+  assert.ok(wouldTexts[1].startsWith(`II квартал ${year} подан (130): классификация счёта расхода датой 20.05.${year} не меняет его — исправление сторно`), wouldTexts[1]);
   const changes = yearBlock.getByRole("list", { name: `Изменено после заморозки: II квартал ${year}` });
   await changes.getByText(`После подачи 130 за II квартал ${year}: Synthtools SL — 200,00 €`, { exact: true }).waitFor();
   await changes.getByRole("button", { name: "Открыть раздел документа late" }).click();

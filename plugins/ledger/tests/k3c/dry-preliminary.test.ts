@@ -54,3 +54,18 @@ test("вопрос 6: пояс Europe/Moscow → UTC переносит запи
   assert.deepEqual(lines(s), [["business.timezone", "2026-10-01", "2026 год", "closed", "Решение владельца", true,
     "Смена часового пояса Europe/Moscow → UTC переносит 1 запись времени в другой месяц закрытого или поданного периода (первая: 01.10.2026 → 30.09.2026). K3c отказал бы. Правило предварительное: ждёт решения владельца."]]);
 });
+
+test("«Периоды»: строки «отказал бы» у своего периода — квартала по дню, года по периоду года; счётчик", async t => {
+  const s = await settlementStand(t, [], "2026-10-05T10:00:00Z");
+  await closeThird(s);
+  await s.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "late", supplier: "SYNTHTOOLS SL", category: "other", date: "2026-09-10",
+    minor: "24200", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "20000", rate: "21", vatMinor: "4200" } } });
+  await s.call("irpf.saveSettings", { ...defaultSettings(2026), incomeCriterion: "accrual" });
+  const view = await s.call("periods.view");
+  const year = view.years.find((row: any) => row.year === 2026);
+  assert.equal(view.dryCount, 2);
+  assert.deepEqual(year.quarters.find((row: any) => row.quarter === 3).dry.map((row: any) => [row.action, row.day, row.path, row.preliminary ?? null]),
+    [["expense.create", "2026-09-10", "Переоткрыть квартал", null]]);
+  assert.deepEqual(year.dry.map((row: any) => [row.action, row.preliminary]), [["year.settings", true]]);
+  assert.deepEqual(year.quarters.filter((row: any) => row.quarter !== 3).flatMap((row: any) => row.dry), []);
+});

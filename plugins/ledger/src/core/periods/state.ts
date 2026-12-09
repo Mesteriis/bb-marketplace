@@ -1,7 +1,7 @@
 // K3a: the one state of the periods, gathered by a pure function from the freezes the adapter reads (spec §3, §5). A level's
 // state is the highest of its own freezes and of the level above: open < closed (by the owner) < filed < closed_year.
 import { dayText, romanQuarter } from "../spain-tax/text.ts";
-import type { Change, Freeze, PeriodsCheck, PeriodsView, PeriodState } from "./contract.ts";
+import type { Change, DryView, Freeze, PeriodsCheck, PeriodsView, PeriodState } from "./contract.ts";
 import type { journalLine } from "./contract.ts";
 import type { z } from "zod";
 
@@ -34,6 +34,8 @@ export type PeriodSources = {
     label: string; on: string | null }[];
   /** K3 tails: the years with documents (invoices, payments, purchases): the ribbon starts at the first of them too. */
   documentYears?: readonly number[];
+  /** K3c-1: the lines «отказал бы» of the dry mode; a line of a year (its period «2026 год») stands at the year. */
+  dry?: readonly (DryView & { period: string })[];
 };
 
 /** A pending document's month: the month of its day when that day is in the period of its placement, else the quarter's level. */
@@ -99,6 +101,8 @@ export function periodStates(sources: PeriodSources): PeriodsView {
     .filter(row => row.year === year && (kind === "year" ? row.quarter === null : kind === "quarter" ? row.quarter === quarter && row.month === null : row.month === month))
     .map(({ kind: what, label, on }) => ({ kind: what, label, on }));
   const threshold = thresholdClosed(sources);
+  const dryOf = (keep: (row: DryView & { period: string }) => boolean): DryView[] =>
+    (sources.dry ?? []).filter(keep).map(({ period: _period, ...row }) => row);
   for (let year = thisYear; year >= first; year--) {
     const closed = sources.closedYears.find(row => row.year === year);
     const yearFrozen: Freeze[] = [
@@ -143,15 +147,16 @@ export function periodStates(sources: PeriodSources): PeriodsView {
           journal: lines(sources, month), contracts: worked.size ? { closed: closedContracts.size, total: worked.size } : null });
       }
       if (!months.length) continue;
-      quarters.push({ quarter, state: quarterState, frozen: quarterFrozen,
+      quarters.push({ quarter, state: quarterState, frozen: quarterFrozen, dry: dryOf(row => !row.period.endsWith(" год") && Number(row.day.slice(0, 4)) === year
+          && quarterOf(row.day.slice(0, 7)) === quarter),
         changed: sources.changed.filter(row => row.year === year && row.quarter === quarter && row.month === null).map(strip),
         journal: lines(sources, `${year}-Q${quarter}`), months });
     }
     result.push({ year, state: yearState, frozen: yearFrozen, changed: [...sources.changed.filter(row => row.year === year && row.quarter === null && row.month === null).map(strip),
       ...leftover ? [{ kind: "reopen" as const, text: leftoverText(leftover), document: null }] : []],
-      journal: lines(sources, String(year)), quarters: quarters.reverse() });
+      journal: lines(sources, String(year)), quarters: quarters.reverse(), dry: dryOf(row => row.period === `${year} год`) });
   }
-  return { today, years: result };
+  return { today, years: result, dryCount: sources.dry?.length ?? 0 };
 }
 
 const strip = ({ kind, text, document }: Change): Change => ({ kind, text, document });

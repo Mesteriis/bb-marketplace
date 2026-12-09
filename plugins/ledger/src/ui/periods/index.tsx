@@ -2,7 +2,7 @@
 // changed after it, the period journal (who, when, what, why) and the guard. A quarter is closed without filing or reopened
 // here through a preview (what is fixed, the warnings); nothing is forbidden in a closed period yet (K3c).
 import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
-import type { Change, Freeze, PeriodsCheck, PeriodsView } from "../../core/periods/contract.ts";
+import type { Change, DryView, Freeze, PeriodsCheck, PeriodsView } from "../../core/periods/contract.ts";
 import type { journalLine } from "../../core/periods/contract.ts";
 import type { z } from "zod";
 import { Button } from "../kit/button.tsx";
@@ -104,6 +104,16 @@ function QuarterActions({ year, quarter, name, closed, open, actions }: { year: 
 /** A month without freezes of its own: its state comes from the quarter or the year (K3a review, finding 5). */
 const inherited: Record<PeriodsView["years"][number]["state"], string> = { open: "Заморозок нет", closed: "Своих заморозок нет: закрыт вместе с кварталом",
   filed: "Своих заморозок нет: подан вместе с кварталом", closed_year: "Своих заморозок нет: закрыт вместе с годом" };
+/** K3c-1, the dry mode: what K3c would have refused at the writes of this period — said plainly that nothing is refused. */
+function WouldRefuse({ name, rows }: { name: string; rows: readonly DryView[] }) {
+  if (!rows.length) return null;
+  return <Notice tone="info" label={`K3c отказал бы: ${name}`}>
+    <p>K3c отказал бы: {rows.length}. Сейчас ничего не запрещается — это сухой режим: так выглядели бы отказы, когда их включат.</p>
+    <RowList label={`K3c отказал бы: ${name}`} items={rows.map((row, index) => ({ id: String(index), title: row.text,
+      detail: `${at(row.at)} · путь: ${row.path}${row.preliminary ? " · правило предварительное" : ""}` }))} />
+  </Notice>;
+}
+
 const freezeText = (row: Freeze) => `${row.label}${row.on ? ` · ${formatDay(row.on)}` : ""}`;
 
 function Changes({ label, rows, open }: { label: string; rows: readonly Change[]; open(section: string): void }) {
@@ -124,6 +134,8 @@ export function PeriodsScreen({ view, check, open, actions }: PeriodsScreenProps
       : <Notice tone="warning" label="Заморозки расходятся">
         <ul className="ledger-periods-list">{check.value.findings.map((row, index) => <li key={index}><strong>{row.period}.</strong> {row.text}</li>)}</ul>
       </Notice>)}
+    {view.status === "ready" && view.value.dryCount > 0 && <Notice tone="info" label="K3c (сухой режим)">
+      K3c отказал бы: {view.value.dryCount}. Сейчас ничего не запрещается — строки ниже у своих периодов.</Notice>}
     {view.status === "loading" && <p role="status">Загрузка периодов…</p>}
     {view.status === "error" && <Notice tone="error">{view.message}</Notice>}
     {view.status === "ready" && (view.value.years.length ? view.value.years.map(year =>
@@ -132,13 +144,15 @@ export function PeriodsScreen({ view, check, open, actions }: PeriodsScreenProps
         {year.frozen.length > 0 && <RowList label={`Заморозки ${year.year} года`} items={year.frozen.map((row, index) => ({ id: String(index), title: freezeText(row) }))} />}
         <Changes label={`Изменено после заморозки ${year.year} года`} rows={year.changed} open={open} />
         <Journal label={`Журнал ${year.year} года`} rows={year.journal} />
+        <WouldRefuse name={`${year.year} год`} rows={year.dry} />
         {year.quarters.map(quarter => {
           const name = `${romanQuarter[quarter.quarter - 1]} квартал ${year.year}`;
           const changed = quarter.changed.length + quarter.months.reduce((sum, month) => sum + month.changed.length, 0);
-          return <Disclosure key={quarter.quarter} label={`${name} · ${stateNames[quarter.state]}${changed ? ` · изменено после заморозки: ${changed}` : ""}`}>
+          return <Disclosure key={quarter.quarter} label={`${name} · ${stateNames[quarter.state]}${changed ? ` · изменено после заморозки: ${changed}` : ""}${quarter.dry.length ? ` · K3c отказал бы: ${quarter.dry.length}` : ""}`}>
             {quarter.frozen.length > 0 && <RowList label={`Заморозки: ${name}`} items={quarter.frozen.map((row, index) => ({ id: String(index), title: freezeText(row),
               ...row.provisional ? { meta: "не подтверждено" } : {} }))} />}
             <Changes label={`Изменено после заморозки: ${name}`} rows={quarter.changed} open={open} />
+            <WouldRefuse name={name} rows={quarter.dry} />
             {actions && year.state !== "closed_year" && <QuarterActions year={year.year} quarter={quarter.quarter} name={name} actions={actions}
               closed={quarter.frozen.some(row => row.kind === "quarter_close")} open={quarter.state === "open"} />}
             <Journal label={`Журнал периода: ${name}`} rows={[...quarter.journal, ...quarter.months.flatMap(month => month.journal)]
