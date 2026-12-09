@@ -147,12 +147,13 @@ export function createZenmoneyService(deps: {
         ledgerAccounts: views.map(view => ({ id: view.id, title: accountTitle(view), currencies: view.currencies, closed: Boolean(view.closedOn) })),
         decisions: ledger.decisions().map(decision => {
           const account = decision.kind === "duplicate" ? decision.planned.account : decision.account;
-          const planned = decision.kind === "deleted" || decision.kind === "problem" ? null : (({ id, date, minor, currency, description }) =>
-            ({ id, date, minor, currency, description }))(decision.planned);
+          const source = decision.kind === "deleted" ? undefined : decision.kind === "problem" ? decision.planned : decision.planned;
+          const planned = !source || (decision.kind === "problem" && !decision.missing) ? null : (({ id, date, minor, currency, description }) =>
+            ({ id, date, minor, currency, description }))(source);
           const current = decision.kind === "changed" || decision.kind === "deleted" ? operationOf(decision.account, decision.id)
             : decision.kind === "duplicate" && decision.existing ? operationOf(decision.planned.account, decision.planned.id) : null;
           return {
-            key: decision.key, kind: decision.kind, account, accountTitle: account === null ? null : titles.get(account) ?? account,
+            key: decision.key, kind: decision.kind === "problem" && decision.missing ? "missing" as const : decision.kind, account, accountTitle: account === null ? null : titles.get(account) ?? account,
             reason: decision.kind === "problem" ? decision.reason : null, planned: decision.kind === "duplicate" && decision.existing ? null : planned,
             current,
             candidates: decision.kind === "duplicate" ? decision.candidates.flatMap(id => (decision.existing

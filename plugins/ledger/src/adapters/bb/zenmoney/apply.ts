@@ -1,7 +1,10 @@
 // The transfer of ZenMoney transactions into the bank ledger. It runs over every stored transaction and is idempotent:
 // after a sync, after a mapping change, and again with nothing new it changes nothing. It goes in batches of 500
 // transactions, each in its own SQLite transaction, and yields to the event loop between them.
-import { pairStatements, type StatementRow } from "../../../core/zenmoney/match.ts";
+import { pairStatements, statementWindow, type StatementRow } from "../../../core/zenmoney/match.ts";
+
+/** The question «в выписке нет»: the statement already covers the day and holds no pair. */
+export const missingReason = "в выписке за этот день операции нет";
 import { settlementLinked } from "../settlements/linked.ts";
 import { planTransaction, type PlannedOperation } from "../../../core/zenmoney/plan.ts";
 import type { ZmTransaction } from "../../../core/zenmoney/api.ts";
@@ -108,6 +111,21 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         description: String(row.description) }));
   }
 
+  /**
+   * The statement already covers the operation's day: the account has statement rows later than the day plus the window.
+   * Statement rows are the account's operations ZenMoney did not make (`zm:…`); a cash wallet has none (its operations are
+   * the owner's own).
+   */
+  function covered(op: { account: string; date: string }) {
+    const wallet = tableExists(db, "ledger_owner_accounts") && db.prepare(`SELECT 1 FROM ledger_owner_accounts
+      WHERE id=? AND json_extract(body, '$.kind')='cash'`).get(op.account);
+    if (wallet) return false;
+    const last = db.prepare("SELECT max(date) AS last FROM ledger_bank_operations WHERE account=? AND id NOT LIKE 'zm:%'").get(op.account)?.last;
+    if (typeof last !== "string") return false;
+    const edge = new Date(Date.parse(`${op.date}T00:00:00Z`) + statementWindow.after * 86_400_000).toISOString().slice(0, 10);
+    return last > edge;
+  }
+
   function insert(op: Stored) {
     db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)")
       .run(op.account, op.id, op.date, op.minor, op.currency, op.description);
@@ -140,6 +158,17 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       touched.add(key);
       if (putDecision(key, body)) counts.decisions++;
     };
+    /**
+     * A ZenMoney operation without a pair on a day the account's statement already covers: the owner's question, not a
+     * silent operation (small slice 13). Unchanged since a dismissal, it stays dismissed.
+     */
+    function missing(op: PlannedOperation, changed: number) {
+      touched.add(op.key);
+      const prior = known.get(op.key);
+      if (prior?.kind === "problem" && prior.missing && prior.changed === changed) return;
+      putDecision(op.key, { kind: "problem", reason: missingReason, account: op.account, changed, missing: true, planned: op });
+      counts.decisions++;
+    }
     function problem(key: string, reason: string, account: string | null, changed: number) {
       touched.add(key);
       const prior = known.get(key);
@@ -325,6 +354,8 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
           counts.linked++;
         } else if (doubt) {
           decide(op.key, { kind: "duplicate", planned: op, candidates: doubt.slice(0, 50) });
+        } else if (covered(op)) {
+          missing(op, changedOf.get(transactionOf(op.key)) ?? 0);
         } else {
           insert(op);
           putLink({ key: op.key, account: op.account, id: op.id, origin: "zenmoney", state: "active", applied: op });
@@ -514,6 +545,15 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
           const link = links().find(row => row.key === key);
           if (link) putLink({ ...link, applied: decision.planned });
         } else if (decision.kind === "problem") {
+          // «В выписке нет»: «создать» takes the operation over as ZenMoney has it.
+          if (decision.missing && decision.planned && action === "separate") {
+            const { planned } = decision;
+            if (operation.get(planned.account, planned.id)) return null;
+            insert(planned);
+            putLink({ key, account: planned.account, id: planned.id, origin: "zenmoney", state: "active", applied: planned });
+            dropDecision(key);
+            return true;
+          }
           if (action !== "dismiss") return null;
           const { key: _, ...body } = decision;
           putDecision(key, { ...body, dismissed: true });

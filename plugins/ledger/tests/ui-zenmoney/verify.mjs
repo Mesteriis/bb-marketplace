@@ -318,3 +318,61 @@ test("ZenMoney: подключение готовым токеном, спосо
   await measure("refused");
   assert.deepEqual(errors, []);
 });
+
+// Small slice 13, item 3: «В выписке нет» — the statement covers the day, no pair: «Создать» or «Не брать». 1280 and 390 px.
+test("ZenMoney: вопрос «В выписке нет» с действиями «Создать» и «Не брать»", { timeout: 180_000 }, async t => {
+  const zm = createFakeZenmoney();
+  seedFakeZenmoney(zm);
+  t.mock.method(globalThis, "fetch", zm.fetch(globalThis.fetch.bind(globalThis)));
+  const { bb, harness, post, rpc, unlock } = await setup(t);
+  fakeVault(harness);
+  const token = await unlock();
+  const call = (method, input = {}) => rpc(method, { token, ...input });
+  const ids = await seed(call);
+  await call("zenmoney.connectToken", { accessToken: zm.personalToken() });
+  zm.transaction({ ...base, id: tx("1"), date: "2026-11-01", outcome: 7.77, payee: "Farmacia" });
+  zm.transaction({ ...base, id: tx("2"), date: "2026-11-02", outcome: 9.99, payee: "Optica" });
+  await call("zenmoney.sync");
+  await call("zenmoney.map", { zmAccount: "zm-bbva", account: ids.bbva });
+  await post("/owner/revoke", token);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T05:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const body = page.locator("#body");
+  const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
+  await nav.getByRole("button", { name: "Банковские счета", exact: true }).click();
+  await body.getByRole("heading", { name: "Банковские счета", level: 1, exact: true }).waitFor();
+  await nav.getByRole("button", { name: "ZenMoney", exact: true }).click();
+  await body.getByRole("tab", { name: /^Требует решения/u }).click();
+  const decisions = body.getByRole("list", { name: "Требует решения" });
+  await decisions.waitFor();
+  const items = decisions.locator(":scope > li");
+  assert.equal(await items.count(), 2);
+  assert.match(await items.first().innerText(), /^В выписке нет · BBVA •• 1332/u);
+  for (const [width, theme] of [[1280, "light"], [1280, "dark"], [390, "light"], [390, "dark"]]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    await page.waitForTimeout(150);
+    const facts = await page.evaluate(([selector, sizes]) => {
+      const node = document.querySelector(selector);
+      const odd = [...node.querySelectorAll("*")].filter(item => item.checkVisibility() && [...item.childNodes]
+        .some(child => child.nodeType === 3 && child.textContent.trim()))
+        .map(item => [item.tagName, item.textContent.trim().slice(0, 30), parseFloat(getComputedStyle(item).fontSize)])
+        .filter(([, , size]) => !sizes.includes(size));
+      return { overflow: document.documentElement.scrollWidth - innerWidth, odd };
+    }, [".ledger-zenmoney", allowedFontSizes]);
+    assert.equal(facts.overflow <= 0, true, `горизонтальная прокрутка · missing ${width} ${theme}`);
+    assert.deepEqual(facts.odd, [], `размеры текста вне шкалы · missing ${width} ${theme}`);
+    if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `zenmoney-missing-${width}-${theme}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await items.first().getByRole("button", { name: "Создать", exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[aria-label="Требует решения"] > li').length === 1);
+  await items.first().getByRole("button", { name: "Не брать", exact: true }).click();
+  await body.getByText("Решать нечего: всё из ZenMoney перенесено без вопросов.").waitFor();
+  const operations = bb.storage.database().prepare("SELECT id FROM ledger_bank_operations WHERE account=? ORDER BY date, id").all(ids.bbva)
+    .map(row => row.id);
+  assert.deepEqual(operations, [`zm:${tx("1")}`, "s1", "s2", "s3"]);
+  assert.deepEqual(errors, []);
+});

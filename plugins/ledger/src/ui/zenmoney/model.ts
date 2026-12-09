@@ -6,7 +6,7 @@ export const accountTypes: Record<string, string> = {
 };
 export const decisionKinds: Record<ZenmoneyView["decisions"][number]["kind"], string> = {
   duplicate: "Возможный дубль выписки", changed: "Изменена в ZenMoney", deleted: "Удалена в ZenMoney",
-  problem: "Не перенесена",
+  problem: "Не перенесена", missing: "В выписке нет",
 };
 
 export function connectionState(status: ZenmoneyView["status"]): { text: string; tone?: "success" | "warning" | "error" } {

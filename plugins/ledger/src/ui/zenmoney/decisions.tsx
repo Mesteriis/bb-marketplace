@@ -33,6 +33,9 @@ export function DecisionsTab({ view, resolve }: ZenmoneyTabProps) {
           но Ledger не уверен, что это та же операция. Выберите её или оставьте операции отдельно.</p>}
         {decision.kind === "problem" && <p className="ledger-zenmoney-muted">{decision.reason}. Исправьте операцию в ZenMoney или
           сопоставление счёта; «Понятно» скрывает решение, пока операция не изменится.</p>}
+        {decision.kind === "missing" && <p className="ledger-zenmoney-muted">Выписка этого счёта уже покрывает день операции, но
+          такой операции в ней нет. Создайте её, если она была (наличные, отмена в банке не прошла), или не берите — например,
+          если в ZenMoney это дубль. «Не брать» действует, пока операция в ZenMoney не изменится.</p>}
         {decision.kind === "changed" && <p className="ledger-zenmoney-muted">Операция Ledger подтверждена выпиской, сверкой или
           переводом и не меняется сама. Исправьте её при необходимости вручную.</p>}
         {decision.kind === "deleted" && <p className="ledger-zenmoney-muted">На операцию есть ссылки, поэтому она осталась, но не
@@ -45,7 +48,11 @@ export function DecisionsTab({ view, resolve }: ZenmoneyTabProps) {
             onClick={() => run(decision.key, "link", candidate.id)}>Это она</Button>
         </div>)}
         <div className="ledger-zenmoney-actions">
-          {decision.kind === "duplicate"
+          {decision.kind === "missing" && <>
+            <Button rank="secondary" disabled={action.busy} onClick={() => run(decision.key, "separate")}>Создать</Button>
+            <Button rank="quiet" disabled={action.busy} onClick={() => run(decision.key, "dismiss")}>Не брать</Button>
+          </>}
+          {decision.kind === "missing" ? null : decision.kind === "duplicate"
             ? <Button rank="quiet" disabled={action.busy} onClick={() => run(decision.key, "separate")}>
               {decision.current ? "Оставить обе" : "Перенести отдельно"}</Button>
             : <Button rank="quiet" disabled={action.busy} onClick={() => run(decision.key, "dismiss")}>

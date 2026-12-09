@@ -27,7 +27,7 @@ export const zenmoneyView = z.strictObject({
   })),
   ledgerAccounts: z.array(z.strictObject({ id: z.string(), title: z.string(), currencies: z.array(z.string()), closed: z.boolean() })),
   decisions: z.array(z.strictObject({
-    key: z.string(), kind: z.enum(["duplicate", "changed", "deleted", "problem"]), account: z.string().nullable(),
+    key: z.string(), kind: z.enum(["duplicate", "changed", "deleted", "problem", "missing"]), account: z.string().nullable(),
     accountTitle: z.string().nullable(),
     /** Why Ledger did not take a `problem` over. */
     reason: z.string().nullable(),

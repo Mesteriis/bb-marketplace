@@ -80,7 +80,12 @@ export const decisionBody = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("deleted"), account: z.string(), id: z.string() }),
   /** Ledger cannot take the operation over as it is; `changed` is ZenMoney's stamp, a dismissal holds until it changes. */
   z.strictObject({ kind: z.literal("problem"), reason: z.string().max(500), account: z.string().nullable(), changed: z.number().int(),
-    dismissed: z.boolean().optional() }),
+    dismissed: z.boolean().optional(),
+    /**
+     * Small slice 13: «в выписке нет» — the statement already covers the day and holds no pair; `planned` is what «создать»
+     * takes over. A dismissal («не брать») holds until ZenMoney changes the operation.
+     */
+    missing: z.literal(true).optional(), planned: plannedOperation.optional() }),
 ]);
 export const stateValues = z.strictObject({
   serverTimestamp: z.int().nonnegative(), configured: z.boolean(), connected: z.boolean(), needsReconnect: z.boolean(),
