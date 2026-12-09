@@ -163,53 +163,88 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
       });
       continue;
     }
-    // Unequal counts: pair what is unambiguous, the nearest day first — an operation with one sure free row at that
-    // distance, which no other unpaired operation claims at that distance. Repeated until nothing more pairs.
-    const distanceOf = new Map<string, number>();
+    // Unequal counts, named operations: the pairs every best alignment in date order shares (review 1 of small slice 13) —
+    // an earlier purchase takes an earlier posting, the most pairs first, then the least days apart in total.
+    const named = ordered.filter(side => !plainSide(side));
+    for (const [key, rowId] of sureAlignment(named, lined, edges)) {
+      pairs.set(key, rowId);
+      paired.add(rowId);
+    }
+    // Plain operations: the only free candidate in the window on both sides, the nearest day first.
     for (let distance = 0; distance <= Math.max(statementWindow.before, statementWindow.after); distance += 1) {
       for (let changed = true; changed;) {
         changed = false;
-        const open = (side: ZenmoneySide) => edges.get(side.key)!.filter(item => item.strong && !paired.has(item.row.id)
-          && daysBetween(item.row.date, side.date) === distance);
-        const sides = ordered.filter(side => !pairs.has(side.key));
-        // A named operation's sure row is held only by other named ones: a plain one's claim is no evidence against it.
-        const claims = new Map<string, number>();
-        const named = new Map<string, number>();
-        for (const side of sides) for (const item of open(side)) {
-          claims.set(item.row.id, (claims.get(item.row.id) ?? 0) + 1);
-          if (!plainSide(side)) named.set(item.row.id, (named.get(item.row.id) ?? 0) + 1);
-        }
+        const sides = ordered.filter(side => plainSide(side) && !pairs.has(side.key));
         for (const side of sides) {
-          const choice = open(side);
+          const choice = edges.get(side.key)!.filter(item => item.strong && !paired.has(item.row.id)
+            && daysBetween(item.row.date, side.date) === distance);
           if (pairs.has(side.key) || choice.length !== 1) continue;
-          if (!plainSide(side) && named.get(choice[0].row.id) !== 1) continue;
-          // A plain operation: the only free candidate in its window, which no other unpaired operation has as a candidate.
-          if (plainSide(side) && (edges.get(side.key)!.filter(item => plainWindow(side, item.row.date) && !paired.has(item.row.id)).length !== 1
-            || sides.some(other => other !== side && !pairs.has(other.key)
-              && edges.get(other.key)!.some(item => item.row.id === choice[0].row.id)))) continue;
+          if (edges.get(side.key)!.filter(item => plainWindow(side, item.row.date) && !paired.has(item.row.id)).length !== 1
+            || ordered.some(other => other !== side && !pairs.has(other.key)
+              && edges.get(other.key)!.some(item => item.row.id === choice[0].row.id))) continue;
           pairs.set(side.key, choice[0].row.id);
           paired.add(choice[0].row.id);
-          distanceOf.set(side.key, distance);
           changed = true;
         }
       }
     }
-    // A pair a day or more apart whose row another operation left unpaired also claims is not sure: one posting for two
-    // purchases is the owner's question for both (small slice 13).
-    const unpaired = ordered.filter(side => !pairs.has(side.key));
-    for (const side of ordered) {
-      const rowId = pairs.get(side.key);
-      if (rowId === undefined || !distanceOf.get(side.key)) continue;
-      if (!unpaired.some(other => edges.get(other.key)!.some(item => item.strong && item.row.id === rowId))) continue;
-      pairs.delete(side.key);
-      paired.delete(rowId);
-    }
   }
+  // An operation left without a pair that has a row of its sum in its window is a question with those rows — free ones, or,
+  // when every one is taken by another operation, the taken ones (a run's posting may be its own): never «в выписке нет».
   const doubts = new Map<string, string[]>();
   for (const side of zenmoney) {
     if (pairs.has(side.key)) continue;
-    const left = edges.get(side.key)!.filter(item => !paired.has(item.row.id)).map(item => item.row.id).sort();
-    if (left.length) doubts.set(side.key, left);
+    const near = edges.get(side.key)!.map(item => item.row.id);
+    const left = near.filter(id => !paired.has(id));
+    const asked = (left.length ? left : near).sort();
+    if (asked.length) doubts.set(side.key, asked);
   }
   return { pairs, doubts };
+}
+
+/**
+ * Pairs every best order-keeping alignment of operations and rows shares: the most pairs over sure edges, then the least
+ * days apart in total. An operation two best alignments pair differently, or one of them leaves alone, stays unpaired.
+ */
+function sureAlignment(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, { row: StatementRow; strong: boolean }[]>) {
+  const n = sides.length;
+  const m = rows.length;
+  const index = new Map(rows.map((row, at) => [row.id, at]));
+  const big = 1_000_000;
+  const weight = (i: number, j: number) => {
+    const edge = edges.get(sides[i]!.key)!.find(item => item.strong && index.get(item.row.id) === j);
+    return edge ? big - daysBetween(edge.row.date, sides[i]!.date) : null;
+  };
+  const w = Array.from({ length: n }, (_, i) => Array.from({ length: m }, (_, j) => weight(i, j)));
+  // forward[i][j]: the best score of the first i operations against the first j rows; backward[i][j]: of the rest.
+  const forward = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = 0; i <= n; i += 1) for (let j = 0; j <= m; j += 1) {
+    if (!i && !j) continue;
+    let best = -Infinity;
+    if (i) best = Math.max(best, forward[i - 1]![j]!);
+    if (j) best = Math.max(best, forward[i]![j - 1]!);
+    if (i && j && w[i - 1]![j - 1] !== null) best = Math.max(best, forward[i - 1]![j - 1]! + w[i - 1]![j - 1]!);
+    forward[i]![j] = best;
+  }
+  const backward = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n; i >= 0; i -= 1) for (let j = m; j >= 0; j -= 1) {
+    if (i === n && j === m) continue;
+    let best = -Infinity;
+    if (i < n) best = Math.max(best, backward[i + 1]![j]!);
+    if (j < m) best = Math.max(best, backward[i]![j + 1]!);
+    if (i < n && j < m && w[i]![j] !== null) best = Math.max(best, backward[i + 1]![j + 1]! + w[i]![j]!);
+    backward[i]![j] = best;
+  }
+  const best = forward[n]![m]!;
+  const sure = new Map<string, string>();
+  for (let i = 0; i < n; i += 1) {
+    const used: number[] = [];
+    let alone = false;
+    for (let j = 0; j <= m; j += 1) {
+      if (forward[i]![j]! + backward[i + 1]![j]! === best) alone = true;
+      if (j < m && w[i]![j] !== null && forward[i]![j]! + w[i]![j]! + backward[i + 1]![j + 1]! === best) used.push(j);
+    }
+    if (!alone && used.length === 1) sure.set(sides[i]!.key, rows[used[0]!]!.id);
+  }
+  return sure;
 }

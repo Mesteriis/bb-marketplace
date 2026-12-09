@@ -40,6 +40,19 @@ test("в выписке нет: день покрыт выпиской (позж
   ]);
 });
 
+test("проверка 1, п. 4: три покупки и две проводки +2 в покрытом выпиской периоде — две связи и «дубль?», не «в выписке нет»", async t => {
+  const env = await stand(t);
+  const content = ["id,date,amount,currency,description", "p3,2026-11-05,-2.40,EUR,TMB Metro Barcelona", "p4,2026-11-06,-2.40,EUR,TMB Metro Barcelona"].join("\n");
+  const plan = await env.call<{ token: string }>("accounts.previewImport", { id: env.accounts.bbva, format: "csv", content });
+  await env.call("accounts.applyImport", { id: env.accounts.bbva, format: "csv", content, confirmation: plan.token });
+  for (const [n, date] of [["1", "2026-11-03"], ["2", "2026-11-04"], ["3", "2026-11-05"]]) env.zm.transaction({ ...base, id: tx(n), date, outcome: 2.4, payee: "TMB" });
+  const counts = await env.call<Counts>("zenmoney.sync");
+  assert.deepEqual([counts.created, counts.linked, counts.decisions], [0, 2, 1]);
+  const { decisions } = await env.call<{ decisions: Decision[] }>("zenmoney.view");
+  // Was: «в выписке нет» for the first purchase — its posting was taken by a later one; «Создать» would make a duplicate.
+  assert.deepEqual(decisions.map(row => [row.key, row.kind, row.candidates.length]), [[tx("1"), "duplicate", 2]]);
+});
+
 test("в выписке нет: «создать» — операция ZenMoney в Ledger; «не брать» — её нет и при следующей синхронизации вопрос не возвращается", async t => {
   const env = await stand(t);
   env.zm.transaction({ ...base, id: tx("1"), date: "2026-11-03", outcome: 7.77, payee: "Farmacia" });

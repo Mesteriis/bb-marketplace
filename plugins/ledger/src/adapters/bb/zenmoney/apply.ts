@@ -466,8 +466,11 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       }),
       incoming.filter(row => !same.has(row.id) && !pending.has(row.id)));
       for (const [key, rowId] of pairs) same.set(rowId, idOf.get(key)!);
-      for (const rows of doubts.values()) for (const id of rows) pending.add(id);
-      return { same, pending, doubts: new Map([...doubts].map(([key, rows]) => [key, { zmId: idOf.get(key)!, rows }])) };
+      // The operation is in Ledger already: only free rows wait for the owner; a row another operation took goes in as it is.
+      const taken = new Set(pairs.values());
+      const asked = [...doubts].map(([key, rows]) => [key, rows.filter(id => !taken.has(id))] as const).filter(([, rows]) => rows.length);
+      for (const [, rows] of asked) for (const id of rows) pending.add(id);
+      return { same, pending, doubts: new Map(asked.map(([key, rows]) => [key, { zmId: idOf.get(key)!, rows }])) };
     },
     recordTwins(account: string, plan: TwinPlan, incoming: readonly BankOperation[]) {
       const put = db.prepare(`INSERT INTO ${zmTwinsTable} (account, statement_id, id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`);

@@ -24,9 +24,10 @@ test("две одинаковые покупки в разные дни и дв�
     { pairs: { a: "r1", b: "r2" }, doubts: {} });
 });
 
-test("одна проводка на две покупки — вопрос по обеим, не связь", () => {
+test("одна проводка на две покупки — ближняя покупка берёт её, дальняя — вопрос с этой строкой", () => {
+  // Review 1 of small slice 13 (pairs in date order, the least days apart): was a question for both.
   assert.deepEqual(result(pairStatements([zm("a", "2026-11-03"), zm("b", "2026-11-04")], [row("r", "2026-11-05")])),
-    { pairs: {}, doubts: { a: ["r"], b: ["r"] } });
+    { pairs: { b: "r" }, doubts: { a: ["r"] } });
 });
 
 test("ближняя пара предпочтительнее дальней: проводки через 2 и через 6 дней — берётся ближняя, дальняя свободна", () => {
@@ -129,4 +130,17 @@ test("проверка 1, п. 3: числа, даты и платёжные сл
   const bizum = { key: "b", date: "2026-11-05", minor: "2500", currency: "EUR", text: "Bizum" };
   assert.deepEqual(result(pairStatements([bizum], [{ id: "r", date: "2026-11-08", minor: "2500", currency: "EUR", description: "Bizum recibido" }])),
     { pairs: {}, doubts: { b: ["r"] } });
+});
+
+// Review 1, finding 4: in a run of equal payments pairs keep the order of dates (an earlier purchase — an earlier posting),
+// and an operation with a row of its sum and currency in its window is a question «дубль?» with that row, never left
+// unasked (where the statement covers the day it would be «в выписке нет», and «Создать» would make a duplicate).
+test("проверка 1, п. 4: серия — три покупки и три проводки +2: три связи; три покупки и две проводки: две связи и вопрос с занятой строкой", () => {
+  const buy = (key: string, date: string) => ({ key, date, minor: "-240", currency: "EUR", text: "TMB" });
+  const post = (id: string, date: string) => ({ id, date, minor: "-240", currency: "EUR", description: "TMB Metro Barcelona" });
+  assert.deepEqual(result(pairStatements([buy("z1", "2026-11-01"), buy("z2", "2026-11-02"), buy("z3", "2026-11-03")],
+    [post("r1", "2026-11-03"), post("r2", "2026-11-04"), post("r3", "2026-11-05")])), { pairs: { z1: "r1", z2: "r2", z3: "r3" }, doubts: {} });
+  // Was: «z3 → r3 the same day» took the first purchase's posting; the first purchase was left without a question.
+  assert.deepEqual(result(pairStatements([buy("z1", "2026-11-01"), buy("z2", "2026-11-02"), buy("z3", "2026-11-03")],
+    [post("r3", "2026-11-03"), post("r4", "2026-11-04")])), { pairs: { z2: "r3", z3: "r4" }, doubts: { z1: ["r3", "r4"] } });
 });

@@ -267,10 +267,11 @@ test("ревью 2: серия одинаковых покупок — пары 
   assert.deepEqual(pairStatements([metro("z1", "2026-11-01"), metro("z2", "2026-11-02"), metro("z3", "2026-11-03")],
     [line("r1", "2026-11-02"), line("r2", "2026-11-03"), line("r3", "2026-11-04")]),
   { pairs: new Map([["z1", "r1"], ["z2", "r2"], ["z3", "r3"]]), doubts: new Map() });
-  // Three in ZenMoney, two in the statement (review 3): the unambiguous days are paired, the third has no row left.
+  // Three in ZenMoney, two in the statement (review 3): the unambiguous days are paired. Review 1 of small slice 13: the
+  // third has the second's row in its window — a question with it (was: no question).
   assert.deepEqual(pairStatements([metro("z1", "2026-11-01"), metro("z2", "2026-11-02"), metro("z3", "2026-11-03")],
     [line("r1", "2026-11-01"), line("r2", "2026-11-02")]),
-  { pairs: new Map([["z1", "r1"], ["z2", "r2"]]), doubts: new Map() });
+  { pairs: new Map([["z1", "r1"], ["z2", "r2"]]), doubts: new Map([["z3", ["r2"]]]) });
   // Amazon a day later: a pair.
   assert.deepEqual(pairStatements([op("a", "2026-11-03", "Amazon", "-1999")], [row("x", "2026-11-04", "AMZN Mktp ES*2K4", "-1999")]),
     { pairs: new Map([["a", "x"]]), doubts: new Map() });
@@ -300,7 +301,9 @@ test("ревью 3: серия с неравным числом — однозн
   assert.equal(pairs.get("z1"), "r01");
   assert.equal(pairs.get("z30"), "r30");
   assert.equal(pairs.has("z15"), false);
-  assert.deepEqual(doubts, new Map());
+  // Review 1 of small slice 13: the missing day's purchase has its neighbours' postings in its window — a question with them
+  // (was: none; with the statement covering the day it would have been «в выписке нет»).
+  assert.deepEqual(doubts, new Map([["z15", ["r14", "r16", "r17", "r18", "r19", "r20", "r21", "r22"]]]));
   // 30 rows for 29 operations: the extra row stays free.
   const back = pairStatements(zm.filter(side => side.key !== "z15"), days(30).map(date => row(`r${date.slice(-2)}`, date, "CAFETERIA LUZ", "-150")));
   assert.equal(back.pairs.size, 29);
