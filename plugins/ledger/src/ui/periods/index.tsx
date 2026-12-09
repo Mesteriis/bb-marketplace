@@ -69,7 +69,17 @@ function YearRelease({ year, actions }: { year: number; actions: PeriodActions }
     }}>Снять остатки закрытия года</Button>
     {failure && <Notice tone="error">{failure}</Notice>}
     {preview && <ConfirmDialog title={preview.title} confirm="Снять остатки" busy={busy} onCancel={shut}
-      onConfirm={() => { setBusy(true); actions.releaseYear!(year, preview.token).then(() => setPreview(null), error => { shut(); setFailure(message(error)); }).finally(() => setBusy(false)); }}>
+      onConfirm={() => { setBusy(true); actions.releaseYear!(year, preview.token).then(() => {
+        setPreview(null);
+        // The opener is gone with the leftovers: the focus goes to the year's heading (K3d, review r2 of K3c-7).
+        // The screen is drawn again after the action: wait for the heading (a few frames at most).
+        const land = (left: number) => requestAnimationFrame(() => {
+          const heading = document.getElementById(`ledger-periods-year-${year}`);
+          heading?.focus();
+          if (document.activeElement !== heading && left > 0) land(left - 1);
+        });
+        land(30);
+      }, error => { shut(); setFailure(message(error)); }).finally(() => setBusy(false)); }}>
       <div className="ledger-periods-dialog-body" role="region" aria-label={`Остатки закрытия: ${year} год`} tabIndex={0} data-dialog-scroll>
         <p>{preview.note}</p>
         <RowList label={`Снимается: ${year} год`} items={preview.assets.map((row, index) => ({ id: String(index), title: row }))} />
@@ -211,7 +221,7 @@ export function PeriodsScreen({ view, check, open, actions, loadDry }: PeriodsSc
     {view.status === "error" && <Notice tone="error">{view.message}</Notice>}
     {view.status === "ready" && (view.value.years.length ? view.value.years.map(year =>
       <section key={year.year} className="ledger-periods-year" aria-label={`${year.year} год`}>
-        <h2>{year.year} год <span className="ledger-periods-state" data-state={year.state}>{stateNames[year.state]}</span></h2>
+        <h2 id={`ledger-periods-year-${year.year}`} tabIndex={-1}>{year.year} год <span className="ledger-periods-state" data-state={year.state}>{stateNames[year.state]}</span></h2>
         {year.frozen.length > 0 && <RowList label={`Заморозки ${year.year} года`} items={year.frozen.map((row, index) => ({ id: String(index), title: freezeText(row) }))} />}
         <Changes label={`Изменено после заморозки ${year.year} года`} rows={year.changed} open={open} />
         {actions && year.changed.some(row => row.kind === "reopen") && <YearRelease year={year.year} actions={actions} />}

@@ -388,6 +388,7 @@ try {
   await thisYear.getByRole("list", { name: `Изменено после заморозки ${year} года` }).getByText(`Год ${year} переоткрыт прежней сборкой, а списание средства «Монитор (синтетика)» от 05.10.${year} осталось зафиксированным, хотя поданная 130 его дату не держит: снимите остатки закрытия года в «Периодах» — предпросмотр назовёт, как изменятся вычеты.`, { exact: true }).waitFor();
   await thisYear.getByRole("button", { name: "Снять остатки закрытия года" }).click();
   const release = page.getByRole("dialog", { name: `Снять остатки закрытия ${year} года` });
+  await release.getByText("Отмены нет: повторное закрытие года заморозит списания по действующим правилам, прежнее списание не вернётся.", { exact: false }).waitFor();
   await release.getByRole("list", { name: `Снимается: ${year} год` }).getByText(`«Монитор (синтетика)» от 05.10.${year}: списание сразу 250,00 € — снимается`, { exact: true }).waitFor();
   const figuresList = await release.getByRole("list", { name: `Как изменятся числа: ${year} год` }).getByRole("listitem").allTextContents();
   assert.deepEqual(figuresList.map(text => text.split(":")[0]), [`Вычеты ${year} года`, `Вычеты ${year + 1} года`, `Расходы модели 100 за ${year}`]);
@@ -405,6 +406,9 @@ try {
   await release.getByRole("button", { name: "Снять остатки" }).click();
   await release.waitFor({ state: "detached" });
   await thisYear.getByRole("button", { name: "Снять остатки закрытия года" }).waitFor({ state: "detached" });
+  // K3d (review r2 of K3c-7): the opener is gone — the focus is on the year's heading, not lost to the page.
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "H2");
+  assert.ok((await page.evaluate(() => document.activeElement?.textContent ?? "")).startsWith(`${year} год`));
   assert.equal(await thisYear.getByText(`Год ${year} переоткрыт прежней сборкой`).count(), 0);
   assert.deepEqual(errors, []);
   console.log("ui-periods: ok");
