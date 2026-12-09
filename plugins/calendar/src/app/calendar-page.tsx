@@ -74,6 +74,16 @@ const inputTime = (value: string, allDay: boolean) => {
   const minutes = String(date.getMinutes()).padStart(2, "0");
   return `${dateKey(date)}T${hours}:${minutes}`;
 };
+const occursOn = (event: CalendarEvent, day: Date) => {
+  if (event.allDay) {
+    const date = dateKey(day);
+    return event.start.slice(0, 10) <= date && date < event.end.slice(0, 10);
+  }
+  const start = new Date(day);
+  start.setHours(0, 0, 0, 0);
+  const end = addDays(start, 1);
+  return Date.parse(event.start) < end.getTime() && Date.parse(event.end) > start.getTime();
+};
 export function CalendarPage({
   calendars = [],
   events = [],
@@ -541,12 +551,7 @@ export function CalendarPage({
               }).format(day)}
             </h2>
             {visible
-              .filter(
-                (e) =>
-                  (e.allDay
-                    ? e.start.slice(0, 10)
-                    : dateKey(new Date(e.start))) === dateKey(day),
-              )
+                .filter((e) => occursOn(e, day))
               .sort((a, b) => a.start.localeCompare(b.start))
               .map((e) => (
                 <button

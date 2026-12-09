@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CalendarPage } from "./calendar-page";
 afterEach(cleanup);
@@ -743,4 +743,7 @@ it("синхронно отклоняет двойное сохранение", 
   fireEvent.click(save);
   expect(create).toHaveBeenCalledTimes(1);
   done();
+});
+it('показывает продолжающееся многодневное событие на следующий день',()=>{
+ const c={source:'google' as const,accountId:'a',calendarId:'c',name:'Работа',canRead:true,canWrite:true};const event={provider:'google' as const,accountId:'a',calendarId:'c',id:'e',title:'Отпуск',start:'2026-12-08',end:'2026-12-11',allDay:true};render(<CalendarPage calendars={[c]} events={[event]} initialDate={new Date(2026,11,9)}/>);expect(within(screen.getByRole('heading',{name:/среда, 9 декабря/}).parentElement!).getByRole('button',{name:/Отпуск/})).toBeTruthy();
 });
