@@ -91,24 +91,79 @@ test("не подтверждаются и остаются предложенн
   assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 0);
 });
 
-test("закрытый и поданный квартал: перевод, сторона которого в нём, не подтверждается сам и остаётся предложенным; в открытом — подтверждается", async t => {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-10T10:00:00Z") });
-  const env = await proposed(t, env => {
-    transfer(env, "1", "2026-05-10", 30);
-    transfer(env, "2", "2026-08-10", 20);
-    transfer(env, "3", "2026-10-02", 10);
-  });
-  // II quarter filed (model 303 with nothing in it), III closed by the owner.
+// Probe 1 of the coordinator (copy of the live base): 103 of 115 transfers stayed proposed — personal rouble accounts in
+// quarters whose 303 and 130 are filed. A confirmed transfer changes the labels of personal operations, the reconciliation
+// queue and the quarter's package of the autónomo's settlement accounts — not 303, 130, the books, IRPF or a close's
+// snapshot. So a frozen period holds a pair only where one side is an account of the activity: purpose «business», an
+// autónomo settlement account, an account of the business card. A pair of personal accounts is confirmed.
+const frozenAnswers = async (env: Env, year: number, quarter: number) => {
+  const answers: unknown[] = [];
+  answers.push(await env.call("spainTax.quarter", { year, quarter }));
+  answers.push(await env.call("irpf.deductions", { year }));
+  answers.push(await env.call("irpf.annual", { year }));
+  for (const book of ["issued", "received", "assets", "provisions"]) answers.push(await env.call("books.view", { book, year, quarter }));
+  answers.push(await env.call("books.check"), await env.call("periods.view"), await env.call("periods.check"));
+  return JSON.stringify(answers);
+};
+async function ownAccounts(t: TestContext, now: string) {
+  // A second stand of one test finds the clock already mocked: set it again.
+  try {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
+  } catch {
+    t.mock.timers.setTime(Date.parse(now));
+  }
+  const env = await zenmoneyServer(t);
+  const savings = await env.call<{ id: string }>("accounts.create", { bank: "Т-Банк копилка", country: "RU", purpose: "personal", kind: "savings", currencies: ["RUB"] });
+  const business = await env.call<{ id: string }>("accounts.create", { bank: "BBVA autónomo", holder: "Synthetic Holder", country: "ES", purpose: "business",
+    kind: "current", currencies: ["EUR"], requisites: { scheme: "sepa", iban: "ES7921000813610123456789", bic: "BBVAESMMXXX" } });
+  env.zm.account({ id: "zm-kop", title: "Копилка", type: "checking", instrument: 2, syncID: null, balance: 0 });
+  env.zm.account({ id: "zm-biz", title: "BBVA autónomo", type: "checking", instrument: 3, syncID: null, balance: 0 });
+  await env.connect();
+  await env.call("zenmoney.sync");
+  const move = (n: string, date: string, amount: number, from: string, to: string, instrument: number) => env.zm.transaction({ id: tx(n), date,
+    income: amount, outcome: amount, incomeAccount: to, outcomeAccount: from, incomeInstrument: instrument, outcomeInstrument: instrument });
+  return { env, savings: savings.id, business: business.id, move, map: async () => {
+    await env.call("zenmoney.sync");
+    for (const [zm, account] of [["zm-tb", env.accounts.tbank], ["zm-kop", savings.id], ["zm-bbva", env.accounts.bbva], ["zm-rev-eur", env.accounts.revolut],
+      ["zm-biz", business.id]] as const) await env.call("zenmoney.map", { zmAccount: zm, account });
+  } };
+}
+
+test("поданный квартал: пары личных счетов (RUB и EUR) подтверждаются, ответы квартала и года до и после равны побайтно; пара со счётом деятельности — остаётся", async t => {
+  const { env, move, map } = await ownAccounts(t, "2026-12-09T10:00:00Z");
+  move("1", "2026-08-10", 500, "zm-tb", "zm-kop", 2);
+  move("2", "2026-08-11", 50, "zm-bbva", "zm-rev-eur", 3);
+  move("3", "2026-08-12", 70, "zm-bbva", "zm-biz", 3);
+  await map();
   const { recordFiling } = await import("../settlements/filing.ts");
-  await recordFiling((method, input) => env.call(method, input ?? {}), "303", 2026, 2, "2026-07-15");
-  const close = await env.call<{ token: string }>("periods.previewCloseQuarter", { year: 2026, quarter: 3 });
-  await env.call("periods.closeQuarter", { year: 2026, quarter: 3, confirmation: close.token });
-  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 1);
+  await recordFiling((method, input) => env.call(method, input ?? {}), "303", 2026, 3, "2026-10-15");
+  const before = await frozenAnswers(env, 2026, 3);
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 2);
   const after = await env.call<Transfers>("accounts.transfers");
-  assert.deepEqual(after.suggested.map(row => row.from.id), [`zm:${tx("1")}:out`, `zm:${tx("2")}:out`]);
-  assert.deepEqual(after.decided.map(row => [row.from.id, row.automatic]), [[`zm:${tx("3")}:out`, true]]);
-  // One by one the owner confirms them as before (the gate does not stop a transfer between own accounts).
+  assert.deepEqual(after.suggested.map(row => row.from.id), [`zm:${tx("3")}:out`]);
+  assert.deepEqual(after.decided.map(row => [row.from.id, row.automatic]).sort(), [[`zm:${tx("1")}:out`, true], [`zm:${tx("2")}:out`, true]]);
+  assert.equal(await frozenAnswers(env, 2026, 3), before);
+  const { dryLines } = await import("../../src/adapters/bb/periods/dry.ts");
+  assert.deepEqual(dryLines(env.db as never), []);
+  // One by one the owner confirms the held pair as before (the gate does not stop a transfer between own accounts).
   await env.call("accounts.confirmTransfer", { from: after.suggested[0]!.from, to: after.suggested[0]!.to });
+});
+
+test("закрытый квартал и закрытый год: пары личных счетов подтверждаются, ответы года равны; пара со счётом деятельности — остаётся", async t => {
+  const { env, move, map } = await ownAccounts(t, "2027-01-20T10:00:00Z");
+  move("1", "2026-11-10", 900, "zm-kop", "zm-tb", 2);
+  move("2", "2026-11-11", 40, "zm-rev-eur", "zm-bbva", 3);
+  move("3", "2026-11-12", 80, "zm-biz", "zm-bbva", 3);
+  move("4", "2026-05-12", 15, "zm-bbva", "zm-biz", 3);
+  await map();
+  const close = await env.call<{ token: string }>("periods.previewCloseQuarter", { year: 2026, quarter: 2 });
+  await env.call("periods.closeQuarter", { year: 2026, quarter: 2, confirmation: close.token });
+  await env.call("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", closed: true });
+  const before = [await frozenAnswers(env, 2026, 4), await frozenAnswers(env, 2026, 2)];
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 2);
+  const after = await env.call<Transfers>("accounts.transfers");
+  assert.deepEqual(after.suggested.map(row => row.from.id).sort(), [`zm:${tx("3")}:out`, `zm:${tx("4")}:out`]);
+  assert.deepEqual([await frozenAnswers(env, 2026, 4), await frozenAnswers(env, 2026, 2)], before);
 });
 
 function generator(seed: number) {
@@ -226,4 +281,64 @@ test("перевод 10,00 ₽ с карты на накопительный с�
   assert.deepEqual(await figures(), ["1000", { minor: "1000", count: 1 }, "1000", null, "0"]);
   assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 1);
   assert.deepEqual(await figures(), ["0", { minor: "0", count: 0 }, "0", null, "0"]);
+});
+
+test("поданный квартал: личный по назначению счёт, ставший счётом расчётов autónomo, — счёт деятельности: пара остаётся предложенной", async t => {
+  const { env, move, map } = await ownAccounts(t, "2026-12-09T10:00:00Z");
+  for (const row of [{ kind: "business", id: "biz", name: "Синтетический предприниматель" }, { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент" },
+    { kind: "contract", id: "deal", clientId: "client", reference: "A-1" }]) await env.call("registry.add", row);
+  await env.call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: env.accounts.revolut });
+  move("1", "2026-08-11", 50, "zm-bbva", "zm-rev-eur", 3);
+  move("2", "2026-08-12", 500, "zm-tb", "zm-kop", 2);
+  await map();
+  const { recordFiling } = await import("../settlements/filing.ts");
+  await recordFiling((method, input) => env.call(method, input ?? {}), "303", 2026, 3, "2026-10-15");
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 1);
+  assert.deepEqual((await env.call<Transfers>("accounts.transfers")).suggested.map(row => row.from.id), [`zm:${tx("1")}:out`]);
+});
+
+// The property with frozen periods: a filed III quarter, transfers between personal accounts (roubles and euros) and with
+// the account of the activity, inside and outside the quarter — what the sync confirms equals the owner's singles.
+test("свойство с поданным кварталом: автоматика = одиночные на личных и деловых счетах (6 историй)", { timeout: 300_000 }, async t => {
+  let confirmedSeen = 0;
+  let heldSeen = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const history = (move: Awaited<ReturnType<typeof ownAccounts>>["move"]) => {
+      const random = generator(seed + 500);
+      const ends = [["zm-tb", "zm-kop", 2], ["zm-kop", "zm-tb", 2], ["zm-bbva", "zm-rev-eur", 3], ["zm-rev-eur", "zm-biz", 3], ["zm-biz", "zm-bbva", 3]] as const;
+      for (let n = 1; n <= 3 + Math.floor(random() * 5); n++) {
+        const [from, to, instrument] = ends[Math.floor(random() * ends.length)]!;
+        move(String(n), `2026-${random() < 0.6 ? "08" : "10"}-${String(1 + Math.floor(random() * 27)).padStart(2, "0")}`, 1 + Math.floor(random() * 900), from, to, instrument);
+      }
+    };
+    const stand = async () => {
+      const own = await ownAccounts(t, "2026-12-09T10:00:00Z");
+      history(own.move);
+      await own.map();
+      const { recordFiling } = await import("../settlements/filing.ts");
+      await recordFiling((method, input) => own.env.call(method, input ?? {}), "303", 2026, 3, "2026-10-15");
+      return own;
+    };
+    const auto = await stand();
+    await auto.env.call("zenmoney.sync");
+    const listed = await auto.env.call<Transfers>("accounts.transfers");
+    const confirmed = listed.decided.filter(row => row.state === "confirmed");
+    confirmedSeen += confirmed.length;
+    heldSeen += listed.suggested.length;
+    const names = (own: Awaited<ReturnType<typeof stand>>, value: unknown) => canonical(own.env, JSON.parse(JSON.stringify(value)
+      .replaceAll(own.savings, "SAVINGS").replaceAll(own.business, "ACTIVITY")));
+    const expected = [names(auto, table(auto.env))];
+    for (const [method, input] of calculations) expected.push(names(auto, await auto.env.call(method, input)));
+    const single = await stand();
+    const map = (key: Key) => ({ id: key.id, account: key.account === auto.env.accounts.bbva ? single.env.accounts.bbva : key.account === auto.env.accounts.revolut
+      ? single.env.accounts.revolut : key.account === auto.env.accounts.tbank ? single.env.accounts.tbank : key.account === auto.savings ? single.savings : single.business });
+    const order = generator(seed + 900);
+    for (const pair of [...confirmed].sort(() => order() - 0.5)) await single.env.call("accounts.confirmTransfer", { from: map(pair.from), to: map(pair.to) });
+    const actual = [names(single, table(single.env))];
+    for (const [method, input] of calculations) actual.push(names(single, await single.env.call(method, input)));
+    ["таблица переводов", ...calculations.map(([method]) => method)].forEach((what, at) => assert.equal(actual[at], expected[at], `seed ${seed}: ${what}`));
+  }
+  // The histories hold both: confirmed pairs and pairs the filed quarter holds (a side on the account of the activity).
+  assert.ok(confirmedSeen > 0 && heldSeen > 0, `подтверждено ${confirmedSeen}, удержано ${heldSeen}`);
+  t.diagnostic(`подтверждено ${confirmedSeen}, удержано ${heldSeen}`);
 });
