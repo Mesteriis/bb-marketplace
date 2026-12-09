@@ -35,6 +35,22 @@ test("синхронизируемый счёт: явно другой полу�
   assert.deepEqual(result(pairStatements([side("Комиссия: Плата за обслуживание")], [line("Bank service payment")])), { pairs: { z: "r" }, doubts: {} });
 });
 
+// The coordinator's check of 5df41a06: where «different alphabets» ends. A Cyrillic name in Latin transliteration is the
+// same name (й → y as well), a mixed description is compared by each of its parts.
+test("граница алфавитов: кириллица ⇄ латиница — связь; транслит — связь; латиница ⇄ латиница с разными названиями — вопрос; смешанное — по частям", () => {
+  const side = (text: string) => ({ key: "z", date: "2026-11-15", minor: "-1999", currency: "RUB", text, synced: true });
+  const line = (description: string) => ({ id: "r", date: "2026-11-15", minor: "-1999", currency: "RUB", description });
+  const linked = { pairs: { z: "r" }, doubts: {} };
+  const asked = { pairs: {}, doubts: { z: ["r"] } };
+  assert.deepEqual(result(pairStatements([side("Аренда квартиры")], [line("RENT PAYMENT")])), linked);
+  assert.deepEqual(result(pairStatements([side("Яндекс Такси")], [line("YANDEX TAXI")])), linked);
+  assert.deepEqual(result(pairStatements([side("Netflix")], [line("SPOTIFY")])), asked);
+  // Was: a question — «wildberries» is not «vayldberriz», and «Вайлдберриз» lost its «й» before transliteration.
+  assert.deepEqual(result(pairStatements([side("WILDBERRIES · Вайлдберриз Оплата")], [line("Payment in Vayldberriz MOSCOW RU")])), linked);
+  // A mixed description none of whose parts is the statement's payee: a question.
+  assert.deepEqual(result(pairStatements([side("OZON · Озон")], [line("Payment in Vayldberriz MOSCOW RU")])), asked);
+});
+
 test("через сервер: тот же день на синхронизируемом счёте (BBVA, syncID) — связь; на ручном (Revolut без syncID) — вопрос", async t => {
   const { zenmoneyServer } = await import("./server-fixture.ts");
   const { tx } = await import("./fake.ts");

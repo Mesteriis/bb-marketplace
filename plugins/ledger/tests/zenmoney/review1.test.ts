@@ -164,7 +164,7 @@ test("5: «Отключить» и новое «Подключить» гася�
   assert.equal((await env.call<View>("zenmoney.view")).status.connected, false);
 });
 
-test("4: первая синхронизация 5000 × 5000 — быстро и пачками, другие вызовы не ждут её конца", { timeout: 60_000 }, async t => {
+test("4: первая синхронизация 5000 × 5000 и 5000 × 5000 одной суммы — быстро и пачками, другие вызовы не ждут её конца", { timeout: 60_000 }, async t => {
   const env = await zenmoneyServer(t);
   await env.connect();
   await env.call("zenmoney.sync");
@@ -173,21 +173,30 @@ test("4: первая синхронизация 5000 × 5000 — быстро �
   const insert = env.db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)");
   env.db.exec("BEGIN");
   for (let n = 0; n < 5000; n++) insert.run(env.accounts.bbva, `s${n}`, day(n), `-${100 + n}`, "EUR", `LUMEN ${n} SINTESIS`);
+  // Small slice 14, item 2: the worst case slice 13's check named — 5 000 operations and 5 000 rows of ONE sum (99.99, no
+  // other row has it), nameless, three or four a day on the same days. Each day has as many of both: 5 000 links.
+  for (let n = 0; n < 5000; n++) insert.run(env.accounts.bbva, `q${n}`, day(n), "-9999", "EUR", "BIZUM TRANSFER");
   env.db.exec("COMMIT");
   for (let n = 0; n < 5000; n++) {
     env.zm.transaction({ ...base, id: tx(String(n + 1)), date: day(n), outcome: (100 + (n % 2 ? n : n + 5000)) / 100, payee: `Lumen ${n}` });
   }
+  for (let n = 0; n < 5000; n++) env.zm.transaction({ ...base, id: tx(String(n + 10_001)), date: day(n), outcome: 99.99, payee: "" });
   rows.push("");
   await env.call("zenmoney.sync");
   let ticks = 0;
   const timer = setInterval(() => { ticks++; }, 5);
+  const { pairingWork } = await import("../../src/core/zenmoney/match.ts");
+  pairingWork.compared = 0;
   const started = performance.now();
   const counts = await env.call<{ created: number; linked: number; decisions: number }>("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
   const elapsed = performance.now() - started;
   clearInterval(timer);
   // Small slice 13, item 3: the statement covers 2020-01-01…day 1499; an unpaired ZenMoney operation earlier than seven days
   // before its last day is «в выписке нет». Created: the even days 1492, 1494, 1496, 1498 in each of three runs — 12.
-  assert.deepEqual([counts.linked, counts.created, counts.decisions], [2500, 12, 2488]);
+  assert.deepEqual([counts.linked, counts.created, counts.decisions], [2500 + 5000, 12, 2488]);
+  // The first guard does not depend on the machine's load: each operation looks at the rows of its own window (three or
+  // four a day, nine days), not at all 5 000 rows of its sum — one sum compared row by row would be 25 000 000.
+  assert.ok(pairingWork.compared < 1_000_000, `сравнений ${pairingWork.compared}`);
   assert.ok(elapsed < 8000, `перенос занял ${Math.round(elapsed)} мс`);
   assert.ok(ticks >= 5, `цикл событий освобождался ${ticks} раз`);
 });
