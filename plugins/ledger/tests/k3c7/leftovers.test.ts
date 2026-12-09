@@ -71,9 +71,16 @@ test("«Снять остатки закрытия года»: предпрос�
   const preview = await s.call("periods.previewReleaseYear", { year: 2026 });
   assert.deepEqual([preview.title, preview.assets, preview.figures], ["Снять остатки закрытия 2026 года",
     ["«A» от 05.10.2026: списание сразу 250,00 € — снимается", "«C» от 05.11.2026: списание сразу 280,00 € — снимается"],
-    ["Вычеты 2026 года: 1 433,92 € → 1 165,29 €", "Вычеты 2027 года: 780,00 € → 852,80 €", "Расходы модели 100 за 2026: 1 433,92 € → 1 165,29 €"]]);
+    ["Вычеты 2026 года: 1 433,92 € → 1 165,29 €", "Вычеты 2027 года: 780,00 € → 852,80 €", "Расходы модели 100 за 2026: 1 433,92 € → 1 165,29 €",
+      // K3d, item 1 (review r2 of K3c-7): the target of 130 when it changes.
+      "Цель модели 130 за 2026, расходы: 1 433,92 € → 1 165,29 €"]]);
+  // No undo: a later close of the year freezes by the rules in force; the earlier write-off does not come back.
+  assert.equal(preview.note, "Год переоткрыт прежней сборкой, а эти списания остались зафиксированными, хотя поданная 130 их даты не держит. После снятия они считаются по действующим правилам порога. "
+    + "Отмены нет: повторное закрытие года заморозит списания по действующим правилам, прежнее списание не вернётся.");
   await assert.rejects(s.call("periods.releaseYear", { year: 2026, confirmation: "0".repeat(64) }), { code: "conflict" });
   assert.deepEqual(await s.call("periods.releaseYear", { year: 2026, confirmation: preview.token }), { changed: true });
+  // A repeat with the same token (a double click): a success without a change, as the quarter's close and reopening answer.
+  assert.deepEqual(await s.call("periods.releaseYear", { year: 2026, confirmation: preview.token }), { changed: false });
   assert.deepEqual(await figures(s.call), ["116529", "table", "1137", "85280"]);
   assert.deepEqual(await s.call("periods.check"), { ok: true, findings: [] });
   const last = JSON.parse(String((s.bb.storage.database() as any).prepare("SELECT body FROM ledger_period_journal WHERE key LIKE 'write_off:%' ORDER BY sequence DESC LIMIT 1").get().body));

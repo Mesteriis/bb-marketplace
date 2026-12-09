@@ -2,6 +2,7 @@
 // the annual estimate of model 100 and the owner's word on the year and on tax residence. The owner's word is written
 // idempotently and journalled; nothing turns an expense into an asset but the owner's call.
 import { AsyncLocalStorage } from "node:async_hooks";
+import { spainJournalTable } from "../spain-tax/schema.ts";
 import { noteGate, noteLine } from "../periods/dry.ts";
 import { stateSources } from "../periods/state-sources.ts";
 import { dayState } from "../../../core/periods/gate.ts";
@@ -286,6 +287,16 @@ export function createIrpf(deps: IrpfDeps) {
     const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
     return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears, criterionNotes: criterionChangeNotes(sources),
       filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) });
+  }
+
+  /** The tax target of 130 of a year as «IRPF» counts it (the year's end, or today within it). */
+  async function targetOf(year: number) {
+    const cash = await input();
+    const yearEnd = `${year}-12-31`;
+    const today = cash.today < yearEnd ? cash.today : yearEnd;
+    const extras = await targetExtras({ ...cash, today });
+    return yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
+      archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras });
   }
 
   /** K3b: a quarter's income as the target counts it today — every row of the quarter's days, with its document. */
@@ -777,23 +788,30 @@ export function createIrpf(deps: IrpfDeps) {
     async previewReleaseLeftovers(actor: Actor, year: number) {
       const assets = leftoversOf(year);
       if (!assets.length) throw new IrpfError("invalid", `Остатков закрытия ${year} года нет: снимать нечего.`);
-      const read = async () => [(await this.deductions(year)).totalMinor, (await this.deductions(year + 1)).totalMinor, (await this.annual(actor, year)).expensesMinor];
+      // K3d (review r2 of K3c-7): the target of 130 of the year too — named when it changes.
+      const read = async () => [(await this.deductions(year)).totalMinor, (await this.deductions(year + 1)).totalMinor, (await this.annual(actor, year)).expensesMinor,
+        (await targetOf(year)).expensesMinor];
       const before = await read();
       const after = await releasedAssets.run(new Set(assets.map(asset => asset.id)), read);
       const day = (date: string) => date.split("-").reverse().join(".");
-      const names = [`Вычеты ${year} года`, `Вычеты ${year + 1} года`, `Расходы модели 100 за ${year}`];
-      const figures = names.map((name, index) => `${name}: ${euro(before[index])} → ${euro(after[index])}`);
+      const names = [`Вычеты ${year} года`, `Вычеты ${year + 1} года`, `Расходы модели 100 за ${year}`, `Цель модели 130 за ${year}, расходы`];
+      const figures = names.flatMap((name, index) => index === 3 && before[index] === after[index] ? [] : [`${name}: ${euro(before[index])} → ${euro(after[index])}`]);
       return {
         title: `Снять остатки закрытия ${year} года`,
         assets: assets.map(asset => `«${asset.title}» от ${day(asset.inServiceOn)}: списание ${asset.writeOff!.method === "free" ? "сразу" : "по таблице"} ${euro(asset.costMinor)} — снимается`),
         figures,
-        note: "Год переоткрыт прежней сборкой, а эти списания остались зафиксированными, хотя поданная 130 их даты не держит. После снятия они считаются по действующим правилам порога.",
+        note: "Год переоткрыт прежней сборкой, а эти списания остались зафиксированными, хотя поданная 130 их даты не держит. После снятия они считаются по действующим правилам порога. "
+          + "Отмены нет: повторное закрытие года заморозит списания по действующим правилам, прежнее списание не вернётся.",
         reason: `Сняты остатки закрытия ${year} года: ${assets.map(asset => `списание средства «${asset.title}» от ${day(asset.inServiceOn)}`).join("; ")}. ${figures[0]}.`,
         token: sha256(JSON.stringify({ kind: "release-leftovers-v1", year, assets: assets.map(asset => asset.id), before, after })),
       };
     },
     /** The owner's action: only with the preview's token; the write-offs taken off and named in the period journal. */
     async releaseLeftovers(actor: Actor, year: number, confirmation: string) {
+      // A repeat of a release already made with this token (a double click): a success without a change.
+      if (!leftoversOf(year).length && db.prepare(`SELECT 1 FROM ${spainJournalTable} WHERE action = 'irpf.releaseLeftovers' AND json_extract(detail, '$.token') = ?`).get(confirmation)) {
+        return { changed: false };
+      }
       const preview = await this.previewReleaseLeftovers(actor, year);
       if (preview.token !== confirmation) throw new IrpfError("conflict", "Предпросмотр снятия остатков устарел: посмотрите его снова.");
       return journalled(actor.id, () => {
@@ -802,7 +820,7 @@ export function createIrpf(deps: IrpfDeps) {
           const { writeOff: _frozen, ...open } = asset;
           store.assets.save(open);
         }
-        store.record(actor.id, "irpf.releaseLeftovers", { year, assets: assets.map(asset => asset.id) });
+        store.record(actor.id, "irpf.releaseLeftovers", { year, assets: assets.map(asset => asset.id), token: confirmation });
         return { changed: assets.length > 0 };
       }, preview.reason);
     },
