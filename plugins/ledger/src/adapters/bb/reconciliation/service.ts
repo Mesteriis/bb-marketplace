@@ -31,6 +31,7 @@ import { cbrHistoryDdl } from "../russia-tax/cbr-history.ts";
 import { periodJournalDdl } from "../periods/journal.ts";
 import { periodDryDdl } from "../periods/dry.ts";
 import { closeSnapshotsDdl } from "../periods/close-snapshots.ts";
+import { exchangeDealTablesDdl } from "../personal/exchange-deals.ts";
 import { cbrEurTablesDdl } from "../russia-tax/cbr-store.ts";
 import { settlementLinked, settlementLinkedSql } from "../settlements/linked.ts";
 import { legacyInvoiceId, legacySplit, legacyStandingSql, legacyUnlinked, registerInvoice, writeLegacyTerms } from "../settlements/legacy.ts";
@@ -135,6 +136,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${periodJournalDdl}
     ${periodDryDdl}
     ${closeSnapshotsDdl}
+    ${exchangeDealTablesDdl}
     ${cbrEurTablesDdl}
     ${closedYearsDdl}
     ${filedPeriodsDdl}

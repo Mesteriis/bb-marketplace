@@ -103,8 +103,11 @@ export function createPersonal(deps: {
           { projectId: String(row.project_id), expenseId: String(row.expense_id) }])
       : []);
     const byKey = new Map(operations.map(row => [keyOf(row.account, row.id), row]));
+    // Operations of exchange deals (small slice 18): «Обмен валюты» from the deal.
+    const deals = new Set(tableExists(db, "ledger_exchange_deal_operations")
+      ? db.prepare("SELECT account, id FROM ledger_exchange_deal_operations").all().map(row => keyOf(String(row.account), String(row.id))) : []);
     const types = new Map<string, CategoryType>(categories().map(row => [row.id, row.type]));
-    return { views, operations, byKey, transfers, payments, expenses, labels: labelsNow(), types,
+    return { views, operations, byKey, transfers, payments, expenses, deals, labels: labelsNow(), types,
       hints: deps.zenmoney?.hints() ?? new Map<string, string>() };
   }
   type Facts = ReturnType<typeof facts>;
@@ -125,7 +128,7 @@ export function createPersonal(deps: {
       clientPayment: known.payments.has(key), salary: salary.has(key),
       owner: stored?.owner ?? null, rule: stored?.rule ?? null, hint: hintFor(known, key, operation.minor),
       taxPayment: regionOf(view.country) === "ES" && isAeatTaxPayment(operation.description),
-      expense: known.expenses.has(key),
+      expense: known.expenses.has(key), exchange: known.deals.has(key),
     });
     return {
       ...operation, accountTitle: accountTitle(view), region: regionOf(view.country), ...label,

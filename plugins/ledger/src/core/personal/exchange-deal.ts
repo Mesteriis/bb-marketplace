@@ -1,0 +1,88 @@
+// An exchange deal (small slice 18): one or more debits in one currency, one or more credits in another — operations of
+// Ledger or expected ones (an account, a sum, the deal's day) that a statement will bring. The rate is for reference over
+// every credit, sums of two currencies are never added up. docs/specs/2026-12-09-exchange-deal-design.md.
+import { z } from "zod";
+import { inWindow, statementWindow } from "../zenmoney/match.ts";
+import { exchangeRate } from "./exchange.ts";
+import type { Region } from "./summary.ts";
+
+const sum = (values: readonly string[]) => values.reduce((total, value) => total + BigInt(value.replace(/^-/u, "")), 0n);
+
+/** Units sent per unit received over the whole deal, «90,36»; `null` without credits. */
+export const dealRate = (debits: readonly string[], credits: readonly string[]) => exchangeRate(sum(debits).toString(), sum(credits).toString());
+
+export type ExpectedPart = { account: string; minor: string; currency: string; on: string };
+export type CandidateOperation = { account: string; id: string; date: string; minor: string; currency: string };
+export type Closing =
+  | { kind: "close"; operation: CandidateOperation }
+  | { kind: "question"; reason: "several" | "different" | "missing"; candidates: CandidateOperation[] }
+  | { kind: "wait" };
+
+const dayAfter = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * What closes an expected credit: the one free credit of its sum and currency on its account within the deal's day −1…+7;
+ * several such, or only other sums in the window — the owner's question; nothing while the statement (its last day,
+ * `lastStatementDay`) already covers the window — the question «missing»; otherwise it waits. `taken` — keys
+ * («account\u0000id») other deals or pairs hold.
+ */
+export function expectedClosing(expected: ExpectedPart, operations: readonly CandidateOperation[], taken: ReadonlySet<string>,
+  lastStatementDay: string | null): Closing {
+  const window = operations.filter(row => row.account === expected.account && row.currency === expected.currency && !row.minor.startsWith("-")
+    && row.minor !== "0" && inWindow(expected.on, row.date) && !taken.has(`${row.account}\u0000${row.id}`));
+  const same = window.filter(row => row.minor === expected.minor);
+  if (same.length === 1) return { kind: "close", operation: same[0]! };
+  if (same.length > 1) return { kind: "question", reason: "several", candidates: same };
+  if (window.length) return { kind: "question", reason: "different", candidates: window };
+  if (lastStatementDay !== null && lastStatementDay > dayAfter(expected.on, statementWindow.after)) return { kind: "question", reason: "missing", candidates: [] };
+  return { kind: "wait" };
+}
+
+/** The month's expected credits not yet closed, by the region of their account, in that region's currency. */
+export function expectedMonth(month: string, rows: readonly { on: string; minor: string; currency: string; region: Region }[]): Record<Region, string> {
+  const main: Record<Region, string> = { ES: "EUR", RU: "RUB" };
+  const total: Record<Region, bigint> = { ES: 0n, RU: 0n };
+  for (const row of rows) if (row.on.startsWith(month) && row.currency === main[row.region]) total[row.region] += BigInt(row.minor);
+  return { ES: total.ES.toString(), RU: total.RU.toString() };
+}
+
+// The wire contract of the deals (docs/specs/2026-12-09-exchange-deal-design.md, «RPC»).
+
+const key = z.strictObject({ account: z.string().min(1).max(256), id: z.string().min(1).max(256) });
+const positiveMinor = z.string().regex(/^[1-9][0-9]{0,15}$/u);
+const side = key.extend({ date: z.iso.date(), minor: z.string(), currency: z.string(), description: z.string(), accountTitle: z.string() });
+const credit = z.discriminatedUnion("kind", [
+  side.extend({ kind: z.literal("operation"), closed: z.boolean() }),
+  z.strictObject({ kind: z.literal("expected"), id: z.string(), account: z.string(), accountTitle: z.string(), minor: z.string(), currency: z.string() }),
+]);
+const candidate = key.extend({ date: z.iso.date(), minor: z.string(), currency: z.string(), description: z.string() });
+export const exchangeDealView = z.strictObject({
+  id: z.string(), on: z.iso.date(), rate: z.string().nullable(), state: z.enum(["expected", "closed"]),
+  /** A pair of `personal.linkExchange`, read as a deal of one debit and one credit. */
+  pair: z.boolean(),
+  debits: side.array(), credits: credit.array(),
+  /** «Требует решения» on an expected credit: computed on reading, never stored. */
+  questions: z.strictObject({ expected: z.string(), reason: z.enum(["one", "several", "different", "missing"]), candidates: candidate.array() }).array(),
+});
+export type ExchangeDealView = z.output<typeof exchangeDealView>;
+const regionTotals = z.strictObject({ currency: z.string(), outMinor: z.string(), inMinor: z.string(), expectedMinor: z.string() });
+const dealInput = z.strictObject({ deal: z.string().min(1).max(128) });
+
+export const exchangeDealRpcSchemas = {
+  "personal.exchangeDeals": {
+    input: z.strictObject({ month: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/u).optional() }),
+    output: z.strictObject({ deals: exchangeDealView.array(), month: z.strictObject({ ES: regionTotals, RU: regionTotals }).nullable(),
+      /** Expected credits not yet closed, by account: shown beside the account's balance, never added to it. */
+      expectedByAccount: z.strictObject({ account: z.string(), minor: z.string(), currency: z.string() }).array() }),
+  },
+  "personal.createExchangeDeal": {
+    input: z.strictObject({ debits: key.array().min(1).max(20), credits: key.array().max(20),
+      expected: z.strictObject({ account: z.string().min(1).max(256), minor: positiveMinor }).array().max(10) }),
+    output: exchangeDealView,
+  },
+  "personal.addExpected": { input: dealInput.extend({ account: z.string().min(1).max(256), minor: positiveMinor }), output: exchangeDealView },
+  "personal.removeExpected": { input: dealInput.extend({ expected: z.string().min(1).max(128) }), output: exchangeDealView.nullable() },
+  "personal.closeExpected": { input: dealInput.extend({ expected: z.string().min(1).max(128), operation: key }), output: exchangeDealView },
+  "personal.cancelExchangeDeal": { input: dealInput, output: z.strictObject({ changed: z.boolean() }) },
+  "personal.exchangeCandidates": { input: z.strictObject({ debit: key }), output: z.strictObject({ items: candidate.array() }) },
+};
