@@ -8,6 +8,7 @@ import { readEcbAnswer } from "../spain-tax/ecb-rates.ts";
 import { registerSpainTax } from "../spain-tax/rpc.ts";
 import { createSpainTax, type SpainTaxDeps } from "../spain-tax/service.ts";
 import { openSpainTaxStore } from "../spain-tax/store.ts";
+import { fillWaitingRates } from "../spain-tax/auto-rate.ts";
 
 export function openSpainTaxRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "compensations"> & Pick<SpainTaxDeps, "expenses" | "billing">
   & { schedule(name: string, cron: string, run: () => Promise<void>): void },
@@ -19,14 +20,21 @@ export function openSpainTaxRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, 
   const refresher = ecbHistoryRefresher({ db: deps.db, currencies: () => historyCurrencies(deps.db), read: url => readEcbAnswer(() => fetch, { url }),
     today: deps.today, now: () => new Date(), pause: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), newId: () => crypto.randomUUID(),
     transaction: run => registryTransaction(deps.db, run) });
+  // Small slice 15: after a successful load (scheduled, by the button, at the start), the invoices marked «ждёт
+  // официального курса» take theirs — those only.
+  const load = async (trigger: "auto" | "button") => {
+    const run = await refresher.run(trigger);
+    if (run && !run.error) registryTransaction(deps.db, () => fillWaitingRates(deps.db, deps.today()));
+    return run;
+  };
   registerSpainTax(bb, spainTax, resolveActor, { status: () => ecbHistoryView(deps.db, historyCurrencies(deps.db), deps.today()),
-    refresh: () => refresher.run("button") });
+    refresh: () => load("button") });
   // Hourly; a day already loaded asks nothing — one load a day.
   deps.schedule("ecb-rates", ecbHistorySchedule, async () => {
-    const run = await refresher.run();
+    const run = await load("auto");
     if (run?.error) throw new Error(`Курсы ЕЦБ: ${run.error}`);
   });
   // The start never waits for the history nor fails for it.
-  void refresher.run().catch(() => undefined);
+  void load("auto").catch(() => undefined);
   return spainTax;
 }

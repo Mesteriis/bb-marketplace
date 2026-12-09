@@ -48,6 +48,8 @@ export interface SettlementsData {
   expenses: readonly DueExpense[];
   /** A contract in another currency: the owner's rate of each invoice at its devengo day, by invoice id (fx income). */
   saleRates?: Readonly<Record<string, SaleRateValue>>;
+  /** Small slice 15: an invoice without a rate waits for the ECB's official one, or why Ledger put none in, by invoice id. */
+  rateNotes?: Readonly<Record<string, string>>;
 }
 export type InvoiceDocumentRow = { id: string; number: string; kind: "time_report" | "act" | "compensations" | "receipt"; on: string;
   unlinked?: { on: string }; restChanged?: { nowMinor: string; by?: string } };
@@ -167,7 +169,8 @@ export function SettlementsScreen(props: SettlementsProps) {
           <strong>{money(invoice.totalMinor, invoice.currency)}</strong></li>}</ul>
       {invoice.note && <p className="ledger-settlement-muted">{invoice.note}</p>}
       {invoice.state === "issued" && invoice.currency !== "EUR" && props.onSetSaleRate && <SaleRateForm currency={invoice.currency}
-        devengo={invoice.operationOn ?? invoice.issuedOn} saved={value.saleRates?.[invoice.id] ?? null} busy={action.busy}
+        devengo={invoice.operationOn ?? invoice.issuedOn} saved={value.saleRates?.[invoice.id] ?? null}
+        {...value.rateNotes?.[invoice.id] ? { autoNote: value.rateNotes[invoice.id] } : {}} busy={action.busy}
         {...props.onProposeSaleRate ? { onPropose: () => props.onProposeSaleRate!(invoice.id) } : {}}
         onSave={rate => action.run(async () => {
           await props.onSetSaleRate!(invoice.id, rate);
