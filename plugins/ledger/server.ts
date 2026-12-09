@@ -358,7 +358,7 @@ export default function plugin(bb: BbPluginApi) {
   const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
     schedule: (name, cron, run) => bb.background.schedule(name, cron, run),
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
-  const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
+  const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), timeZone, accounts, personal, subscriptions,
     tax: config.tax, spainTax, payroll, actor, schedule: (name, cron, run) => bb.background.schedule(name, cron, run) }, requireArchive);
   // «Книги» (K2a): the record books posted by the owner from the documents 303, 349 and the IRPF of the year count now,
   // reconciled with those calculations; the calculations do not read them yet.

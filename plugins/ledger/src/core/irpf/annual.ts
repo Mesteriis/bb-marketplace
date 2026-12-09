@@ -105,6 +105,9 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
       // Filed, its sum unknown: the advance is not deducted until the payment or the result is entered (review 2, item 4).
       : row.declared && row.estimateMinor !== null && row.estimateMinor !== "0"
         ? `Декларация 130 в архиве AEAT, сумма подачи не внесена: оценка ${euro(row.estimateMinor)} — не вычтена; внесите платёж или результат подачи.`
+      // A zero estimate of a declared quarter (K3 tails): the declaration named too — nothing to deduct.
+      : row.declared && row.estimateMinor === "0"
+        ? "Декларация 130 в архиве AEAT, сумма подачи не внесена: оценка 0,00 € — вычитать нечего; внесите платёж или результат подачи."
       : row.estimateMinor !== null && row.estimateMinor !== "0" ? `Ещё не подан: оценка ${euro(row.estimateMinor)} — не вычтена.`
       : "Ещё не подан.",
   }));

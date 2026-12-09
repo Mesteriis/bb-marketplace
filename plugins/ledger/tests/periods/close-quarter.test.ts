@@ -35,14 +35,17 @@ test("«Закрыть квартал без подачи»: preview — что 
     // The coordinator's probe: 05.12 is inside the quarter — said first.
     "IV квартал 2026 ещё не закончился: последний день — 31.12.2026.",
     "Расчёт не закрыт: договор «Договор» (Синтетический клиент), декабрь 2026; счёт за этот месяц выйдет в открытом периоде.",
-    "Не проведено в книгах: 05.12.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €",
+    "Не проведено в книгах: 05.12.2026 · Счёт DEAL/2026/1 · Синтетический клиент · 1 210,00 €",
   ]]);
   assert.equal(preview.note, "Закрытие фиксирует состояние квартала и показывает «изменено после закрытия»; правки в закрытом квартале пока не запрещены.");
   await assert.rejects(stand.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: "0".repeat(64) }), { code: "conflict" });
   assert.deepEqual(await stand.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: preview.token }), { changed: true });
   const q4 = quarterOf(await stand.call("periods.view"), 2026, 4);
-  assert.deepEqual([q4.state, q4.frozen.at(-1), q4.months.map((row: any) => [row.month, row.state])], ["closed",
-    { kind: "quarter_close", label: "Квартал закрыт без подачи", on: "2026-12-05" }, [["2026-10", "closed"], ["2026-11", "closed"], ["2026-12", "closed"]]]);
+  // K3 tails: the quarter's issued invoice (F3) is told after the close, among the freezes of documents.
+  assert.deepEqual([q4.state, q4.frozen, q4.months.map((row: any) => [row.month, row.state])], ["closed",
+    [{ kind: "quarter_close", label: "Квартал закрыт без подачи", on: "2026-12-05" },
+      { kind: "invoices", label: "Счета выставлены: 1 — номер, строки и стороны не правятся; исправление — новым документом", on: "2026-12-05" }],
+    [["2026-10", "closed"], ["2026-11", "closed"], ["2026-12", "closed"]]]);
   assert.deepEqual(q4.journal.map((row: any) => [row.action, row.label, row.reason, row.actor, row.at]),
     [["closed", "Квартал закрыт без подачи", null, "ledger-owner", "2026-12-05T10:00:00.000Z"]]);
   const entry = journal(stand).at(-1);

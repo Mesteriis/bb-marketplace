@@ -101,6 +101,9 @@ function QuarterActions({ year, quarter, name, closed, open, actions }: { year: 
   </div>;
 }
 
+/** A month without freezes of its own: its state comes from the quarter or the year (K3a review, finding 5). */
+const inherited: Record<PeriodsView["years"][number]["state"], string> = { open: "Заморозок нет", closed: "Своих заморозок нет: закрыт вместе с кварталом",
+  filed: "Своих заморозок нет: подан вместе с кварталом", closed_year: "Своих заморозок нет: закрыт вместе с годом" };
 const freezeText = (row: Freeze) => `${row.label}${row.on ? ` · ${formatDay(row.on)}` : ""}`;
 
 function Changes({ label, rows, open }: { label: string; rows: readonly Change[]; open(section: string): void }) {
@@ -141,10 +144,14 @@ export function PeriodsScreen({ view, check, open, actions }: PeriodsScreenProps
             <Journal label={`Журнал периода: ${name}`} rows={[...quarter.journal, ...quarter.months.flatMap(month => month.journal)]
               .sort((a, b) => a.at.localeCompare(b.at))} />
             <RowList label={`Месяцы: ${name}`} items={quarter.months.map(month => ({ id: month.month, title: monthName(month.month),
-              detail: month.frozen.length ? month.frozen.map(freezeText).join("; ") : "Заморозок нет",
+              detail: month.frozen.length ? month.frozen.map(freezeText).join("; ") : inherited[month.state],
               meta: month.contracts && month.contracts.closed < month.contracts.total
                 ? `${stateNames[month.state]} · закрыто договоров: ${month.contracts.closed} из ${month.contracts.total}` : stateNames[month.state] }))} />
-            {quarter.months.map(month => <Changes key={month.month} label={`Изменено после заморозки: ${monthName(month.month)}`} rows={month.changed} open={open} />)}
+            {/* A month's changes under its own name (K3a review, finding 5): never after the three months unnamed. */}
+            {quarter.months.filter(month => month.changed.length).map(month => <section key={month.month} className="ledger-periods-month" aria-label={`Изменено после заморозки: ${monthName(month.month)}`}>
+              <h3>{monthName(month.month)}: изменено после заморозки</h3>
+              <Changes label={`Изменено после заморозки: ${monthName(month.month)}`} rows={month.changed} open={open} />
+            </section>)}
           </Disclosure>;
         })}
       </section>) : <EmptyState>Периодов нет.</EmptyState>)}

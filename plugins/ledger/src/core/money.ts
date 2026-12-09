@@ -17,3 +17,14 @@ export function sumInCurrency(terms: readonly MoneyTerm[], currency: string): bi
   }
   return total;
 }
+
+const signs: Record<string, string> = { EUR: "€", RUB: "₽", USD: "$", GBP: "£" };
+
+/** «1 210,00 €», «−5,00 €», «1 234 JPY»: the sum with as many places as its currency has, grouped by spaces, with its sign. */
+export function moneyText(minor: string, currency: string) {
+  const places = currencyPlaces(currency);
+  const negative = minor.startsWith("-");
+  const digits = (negative ? minor.slice(1) : minor).padStart(places + 1, "0");
+  const whole = (places ? digits.slice(0, -places) : digits).replace(/\B(?=(\d{3})+(?!\d))/gu, " ");
+  return `${negative ? "−" : ""}${whole}${places ? `,${digits.slice(-places)}` : ""} ${signs[currency] ?? currency}`;
+}
