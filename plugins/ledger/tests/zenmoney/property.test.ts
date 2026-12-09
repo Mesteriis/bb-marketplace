@@ -95,7 +95,8 @@ test("свойство: 3 000 случайных историй — инъект
 // The literals are the counts of 3 000 histories at this build, so a change that pairs more wrongly — or simply less —
 // fails. The same histories against build e138b79b (before small slice 14): synced 5 782 pairs, 22 wrong; hand-kept
 // 3 949 pairs, 16 wrong. Mutations it catches (measured): `otherPayee` never true — synced wrong 523; the same-day pair
-// without the ±1 day limit — 251; a day's pairs in reverse order — 239.
+// without the ±1 day limit — 251. A day's pairs in reverse order (239) is not claimed: the bank numbers its rows itself, so
+// the order within a day carries next to nothing (review of small slice 16, item 5).
 test("свойство против известной правды: 3 000 историй — неверных пар (чужая строка с другим описанием) не больше, чем у этой сборки", async () => {
   const { wrongPairs } = await import("./truth-history.ts");
   const total = wrongPairs(3000, pairStatements);
