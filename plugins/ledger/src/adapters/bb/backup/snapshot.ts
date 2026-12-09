@@ -362,10 +362,11 @@ export function preview(db: ImportDatabase, snapshot: Snapshot) {
 }
 
 /**
- * Restores a copy into an empty profile. The data is in when the call returns; the running plugin's own steps after it
- * (`afterRestore`: what its start writes from the data — K3d-R) are the promise it returns: a failed step rejects it.
+ * Restores a copy into an empty profile. The data is in when the call returns (its refusals — a profile not empty, a copy
+ * that fails its checks — reject the promise, never throw); the running plugin's own steps after it (`afterRestore`: what
+ * its start writes from the data — K3d-R) are the rest of the promise: a failed step rejects it.
  */
-export function restore(db: ImportDatabase, snapshot: Snapshot): Promise<void> {
+export async function restore(db: ImportDatabase, snapshot: Snapshot): Promise<void> {
   registryTransaction(db, () => {
     const layout = schema(db);
     const columns = checkLayout(db, layout, snapshot);
@@ -399,7 +400,7 @@ export function restore(db: ImportDatabase, snapshot: Snapshot): Promise<void> {
   // K3c-3.1, K3d-R: what the start writes from the data and needs the running services (the closed years' inputs, the filed
   // quarters, the provisional lists, the closing snapshots) — asked of the plugin running on this profile, before the
   // restore answers.
-  return Promise.all((restoredActions.get(db) ?? []).map(action => action())).then(() => undefined);
+  await Promise.all((restoredActions.get(db) ?? []).map(action => action()));
 }
 
 const restoredActions = new WeakMap<object, (() => void | Promise<void>)[]>();

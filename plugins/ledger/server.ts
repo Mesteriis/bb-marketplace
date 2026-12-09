@@ -444,24 +444,32 @@ export default function plugin(bb: BbPluginApi) {
   // years' estimates, the journal's move, the closing snapshots — so its answers are those after a restart, before the
   // restore answers. Reads wait for it; a failed step fails the restore (said to the owner) and the next start finishes it.
   const fixAfterRestore = async () => {
-    const done = journalMoved.then(async moved => {
+    // Each step named for the owner: a failure says which one is left for the next start (the raw text goes to the log).
+    const steps: [string, () => unknown][] = [
       // The start's steps outside the periods first, as at the start: card numbers of the copy's operations masked, the
       // radar's note of the threads an older copy names.
-      maskStoredCards(db, actor.id);
-      openRadarStore(db).noteEarlierThreads();
-      registryTransaction(db, () => irpf.fixClosedInputs());
-      await irpf.freezeFiled("migration");
-      await irpf.fixFiledIncome();
-      await spainTax.provisionalFilings("migration");
-      await irpf.fixClosedViews(actor);
-      registryTransaction(db, () => followJournal(db, { actor: "ledger", at: new Date().toISOString(), reason: "migration" }));
-      await periods.fixCloseSnapshots();
+      ["скрытие номеров карт в операциях", () => maskStoredCards(db, actor.id)],
+      ["заметка радара о прежних тредах", () => openRadarStore(db).noteEarlierThreads()],
+      ["входы закрытых лет IRPF", () => registryTransaction(db, () => irpf.fixClosedInputs())],
+      ["строки поданных 130", () => irpf.freezeFiled("migration")],
+      ["доход поданных 130", () => irpf.fixFiledIncome()],
+      ["предварительные списки 303 и 349", () => spainTax.provisionalFilings("migration")],
+      ["оценки закрытых лет", () => irpf.fixClosedViews(actor)],
+      ["перенос журнала периодов", () => registryTransaction(db, () => followJournal(db, { actor: "ledger", at: new Date().toISOString(), reason: "migration" }))],
+      ["состав закрытых кварталов", () => periods.fixCloseSnapshots()],
+    ];
+    const done = journalMoved.then(async moved => {
+      for (const [name, step] of steps) {
+        try {
+          await step();
+        } catch (error) {
+          bb.log.warn(`Восстановление: шаг «${name}» не выполнен: ${error instanceof Error ? error.message : String(error)}`);
+          throw new Error(`Копия восстановлена, но шаг «${name}» не выполнен — его доделает следующий запуск Ledger.`);
+        }
+      }
       return moved;
     });
-    journalMoved = done.catch(error => {
-      bb.log.warn(`Восстановленная копия не доведена шагами запуска: ${error instanceof Error ? error.name : "ошибка"}.`);
-      return "failed";
-    });
+    journalMoved = done.catch(() => "failed");
     await done;
   };
   // The restore comes through this plugin's handle or the host's database itself (the backup routes, a test's stand).

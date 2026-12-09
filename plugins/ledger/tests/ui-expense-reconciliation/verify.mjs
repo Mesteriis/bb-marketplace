@@ -1,3 +1,4 @@
+import "../support/no-network.ts";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";

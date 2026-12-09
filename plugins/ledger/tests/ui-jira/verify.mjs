@@ -1,5 +1,6 @@
 // Client card: Jira connections and the project tracker fields, against the real Ledger server in the
 // SDK test host. Jira and Credential Vault are synthetic; nothing leaves the process.
+import "../support/no-network.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";

@@ -68,6 +68,21 @@ export function openClosedYears(db: ImportDatabase) {
 }
 export type ClosedYears = ReturnType<typeof openClosedYears>;
 
+/**
+ * K3d-2 (Н1): the closed IRPF years — one function for IRPF and «Периоды». A year is closed by its row: the owner's «год
+ * закрыт» and a model 100 filed in the archive write it in their own transaction, «открыть год заново» takes it off in its
+ * own; the start and a restore write the rows of years closed before (`fixClosedInputs`). A read never creates the table.
+ */
+export function closedYearRows(db: ImportDatabase): { year: number; reason: ClosedYear["reason"]; on: string; view: boolean }[] {
+  if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(closedYearsTable)) return [];
+  return db.prepare(`SELECT year, at, json_extract(body, '$.reason') AS reason, json_type(body, '$.view') AS view FROM ${closedYearsTable} ORDER BY year`).all()
+    .map(row => {
+      const reason = String(row.reason);
+      return { year: Number(row.year), reason: reason === "filed_100" || reason === "migration" ? reason : "closed", on: String(row.at).slice(0, 10),
+        view: row.view === "object" };
+    });
+}
+
 /** Backup check: every row reads as a closed year and carries its own key. */
 export function verifyClosedYearRows(db: ImportDatabase) {
   for (const row of db.prepare(`SELECT year, body FROM main.${closedYearsTable}`).all()) {

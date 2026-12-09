@@ -91,5 +91,5 @@ test("копия: слово владельца сохраняется в сни
   const broken = structuredClone(snapshot);
   broken.tables.ledger_tax_payment_links[0][0] = "303:2026:3";
   const other = (await setup(t)).bb.storage.database();
-  assert.throws(() => restore(ledger(other), broken));
+  await assert.rejects(restore(ledger(other), broken));
 });

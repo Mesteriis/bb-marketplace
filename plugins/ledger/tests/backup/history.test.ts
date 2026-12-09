@@ -37,7 +37,7 @@ test("промежуточная сборка 5a8433a9: порог escaso valor 
   const { storage, db } = await profile(t);
   const snapshot = decode(readFileSync(new URL("5a8433a9.json", directory)));
   snapshot.tables.ledger_irpf_low_value_rules = [["2026-01-01", "{}", "2026-12-04T00:00:00.000Z"]];
-  assert.throws(() => restore(db, snapshot),
+  await assert.rejects(restore(db, snapshot),
     { message: "Снимок промежуточной сборки 5a8433a9: таблица ledger_irpf_low_value_rules в прежнем формате с данными — не восстанавливается." });
   assert.deepEqual(storage.prepare("SELECT count(*) AS n FROM ledger_registry_records").all(), [{ n: 0 }]);
 });
