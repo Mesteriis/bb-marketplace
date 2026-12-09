@@ -200,3 +200,30 @@ test("ZenMoney изменил и удалил сторону после авто
   // What it is today: the sides of a confirmed transfer are the owner's records — ZenMoney's change and deletion are questions.
   assert.deepEqual(auto.decisions, [[`${tx("1")}:in`, "changed"], [`${tx("1")}:out`, "changed"], [`${tx("2")}:in`, "deleted"], [`${tx("2")}:out`, "deleted"]]);
 });
+
+// Item 6 of the dispatch, the coordinator's probe: 10 ₽ from the card to the savings account on 03.12.2026. While the
+// transfer is only proposed, its sides are ordinary operations — the +10 is in «Поступления» (what came this month), the
+// −10 is spending without a category; confirmed (here by the sync), both leave the budget. The forecast's months take
+// income from payslips or the average of three full months: this month's two sides do not change it.
+test("перевод 10,00 ₽ с карты на накопительный счёт: до подтверждения — и поступление, и трата без категории; после — ни то, ни другое", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-09T10:00:00Z") });
+  const env = await zenmoneyServer(t);
+  const savings = await env.call<{ id: string }>("accounts.create", { bank: "Т-Банк копилка", country: "RU", purpose: "personal", kind: "savings", currencies: ["RUB"] });
+  env.zm.account({ id: "zm-kop", title: "Копилка", type: "checking", instrument: 2, syncID: null, balance: 0 });
+  await env.connect();
+  await env.call("zenmoney.sync");
+  env.zm.transaction({ id: tx("1"), date: "2026-12-03", income: 10, outcome: 10, incomeAccount: "zm-kop", outcomeAccount: "zm-tb", incomeInstrument: 2, outcomeInstrument: 2 });
+  await env.call("zenmoney.sync");
+  await env.call("zenmoney.map", { zmAccount: "zm-tb", account: env.accounts.tbank });
+  await env.call("zenmoney.map", { zmAccount: "zm-kop", account: savings.id });
+  type Budget = { RU: { income: { actualMinor: string }; uncategorized: { minor: string; count: number }; spentMinor: string } };
+  type Forecast = { RU: { base: { rows: { incomeMinor: string | null; budgetMinor: string }[] } } };
+  const figures = async () => {
+    const budget = await env.call<Budget>("budget.month", { month: "2026-12" });
+    const forecast = (await env.call<Forecast>("forecast.view", {})).RU.base.rows[0]!;
+    return [budget.RU.income.actualMinor, budget.RU.uncategorized, budget.RU.spentMinor, forecast.incomeMinor, forecast.budgetMinor];
+  };
+  assert.deepEqual(await figures(), ["1000", { minor: "1000", count: 1 }, "1000", null, "0"]);
+  assert.equal((await env.call<{ transfers?: number }>("zenmoney.sync")).transfers, 1);
+  assert.deepEqual(await figures(), ["0", { minor: "0", count: 0 }, "0", null, "0"]);
+});
