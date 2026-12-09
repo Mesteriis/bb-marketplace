@@ -25,10 +25,11 @@ export function UncertainLinks({
       <h2>Встречи без подтверждённой связи</h2>
       <p>Выберите существующее событие в показанном диапазоне.</p>
       {links.map((link) => (
-        <div key={link.meetingId}>
-          <label>
+        <div key={link.meetingId} style={{ maxWidth: "100%", overflowWrap: "anywhere" }}>
+          <label style={{ maxWidth: "100%" }}>
             {`Событие для ${link.meetingId}`}{" "}
             <select
+              style={{ maxWidth: "100%" }}
               value={selection[link.meetingId] ?? ""}
               onChange={(e) =>
                 setSelection({ ...selection, [link.meetingId]: e.target.value })
