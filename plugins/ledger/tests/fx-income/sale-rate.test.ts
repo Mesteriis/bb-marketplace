@@ -1,6 +1,6 @@
 // FX income, slice 3: the owner's rate of a USD invoice at its devengo day (art. 79.Once LIVA: Banco de España, tipo
 // vendedor — the owner's decision of 08.12.2026, the accountant not asked yet) gives the base of box 120 in EUR; with no rate
-// the invoice stays «нужна сумма в EUR», as before — no rate is put in silently. Literals; synthetic data.
+// the invoice stays «нужна сумма в EUR» (since small slice 15 marked «ждёт официального курса» until the ECB rates load). Literals; synthetic data.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fxStand } from "./fixture.ts";
@@ -16,7 +16,7 @@ test("Счёт 3 600,00 USD: без курса — «нужна сумма в EU
     assert.equal(own.length, 1);
     return { treatment: own[0].treatment, baseMinor: own[0].baseMinor, boxes: own[0].boxes, note: own[0].note };
   };
-  assert.deepEqual(await row(), { treatment: "foreign_currency", baseMinor: "360000", boxes: [], note: "Счёт в USD: нужна сумма в EUR." });
+  assert.deepEqual(await row(), { treatment: "foreign_currency", baseMinor: "360000", boxes: [], note: "Счёт в USD: нужна сумма в EUR. Ждёт официального курса ЕЦБ: курс подставится сам после загрузки курсов." });
   assert.deepEqual(await stand.call("spainTax.setSaleRate", { invoiceId: invoice.id, ...rate }),
     { rate: { invoiceId: invoice.id, ...rate }, changed: true });
   assert.deepEqual(await row(), { treatment: "non_eu", baseMinor: "325800", boxes: ["120"],

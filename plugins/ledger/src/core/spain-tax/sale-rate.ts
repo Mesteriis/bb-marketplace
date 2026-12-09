@@ -2,8 +2,9 @@
 // owner's decision of 08.12.2026). Art. 79.Once LIVA — Banco de España, tipo vendedor, vigente en el devengo — sets the
 // rate of a taxable base; for a service no sujeta (box 120) it is applied by analogy, not as its own norm: the accountant
 // has not confirmed it yet (PBA 77). The same rate gives the income by devengo (IRPF names no source of rate). The rate
-// keeps its value, day and source, so an official rate offered later fills the same three fields. None is ever put in
-// silently: an invoice without it stays «нужна сумма в EUR».
+// keeps its value, day and source, so an official rate offered later fills the same three fields. An invoice without it
+// stays «нужна сумма в EUR». Since the owner's decision of 09.12.2026 (small slice 15, `auto-rate.ts`) Ledger puts the ECB's
+// official rate in by itself, in the same fields, its source saying so; the owner's rate is never touched.
 import { z } from "zod";
 
 /**

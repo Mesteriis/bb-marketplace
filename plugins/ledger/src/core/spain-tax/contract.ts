@@ -216,6 +216,8 @@ export const spainTaxRpcSchemas = {
   /** The owner's rate of an invoice in another currency at its devengo day (fx income, slice 3). */
   "spainTax.setSaleRate": { input: saleRate, output: z.strictObject({ rate: saleRate, changed: z.boolean() }) },
   "spainTax.saleRates": { input: z.strictObject({}), output: saleRate.array() },
+  /** Small slice 15: invoices without a rate that wait for the ECB's official one, or that Ledger left alone, and why. A read. */
+  "spainTax.autoRateNotes": { input: z.strictObject({}), output: z.strictObject({ invoiceId: z.string(), note: z.string() }).array() },
   /** The ECB's reference rate offered for the invoice's operation day (the owner's «Предложить курс ЕЦБ»): asks the network
    *  only when the day's quote is not kept yet; fills the form, writes nothing into the invoice. `euroMinor` — its sum in EUR. */
   "spainTax.proposeSaleRate": { input: z.strictObject({ invoiceId: z.string().min(1).max(600) }),
