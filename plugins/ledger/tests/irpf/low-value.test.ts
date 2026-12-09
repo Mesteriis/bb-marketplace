@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { depreciationOf, type FixedAsset } from "../../src/core/irpf/assets.ts";
-import { checkRule, closedThrough, describeRule, freezeClosed, frozenConflicts, lawRules, lowValueRule, chooseRule, conflictOf, type LowValueRule } from "../../src/core/irpf/low-value.ts";
+import { checkRule, describeRule, freezeClosed, frozenConflicts, lawRules, lowValueRule, chooseRule, conflictOf, type LowValueRule } from "../../src/core/irpf/low-value.ts";
+import { thresholdClosed } from "../../src/core/periods/state.ts";
 
 const asset = (id: string, costMinor: string, inServiceOn: string, extra: Partial<FixedAsset> = {}): FixedAsset => ({ id, title: id,
   group: "information", inServiceOn, costMinor, isNew: true, source: null, review: "needs_review", ...extra });
@@ -46,7 +47,7 @@ test("лимит 25 000 € в год: сверх лимита — по табл
 });
 
 test("закрытый период: поданная 130 за 3T 2026 — версию с 2026-06-01 не сохранить без «применить с даты» ≥ 01.10.2026", () => {
-  const closed = closedThrough({ declarations: [{ model: "130", year: 2026, quarter: 3 }, { model: "303", year: 2026, quarter: 4 }], closedYears: [] });
+  const closed = thresholdClosed({ archive: [{ model: "130", year: 2026, quarter: 3 }, { model: "303", year: 2026, quarter: 4 }], closedYears: [] });
   assert.equal(closed, "2026-09-30");
   const early: LowValueRule = { ...owner600, from: "2026-06-01" };
   assert.deepEqual(checkRule(early, closed, null), { ok: false, firstOpenDay: "2026-10-01",
@@ -59,8 +60,8 @@ test("закрытый период: поданная 130 за 3T 2026 — ве�
   assert.equal(ruleOn([...lawRules, applied], "2026-08-01").unitLimitMinor, "30000");
   assert.equal(ruleOn([...lawRules, applied], "2026-10-01").unitLimitMinor, "60000");
   // A filed 100 or a year the owner closed closes the whole year.
-  assert.equal(closedThrough({ declarations: [{ model: "100", year: 2025, quarter: null }], closedYears: [2026] }), "2026-12-31");
-  assert.equal(closedThrough({ declarations: [], closedYears: [] }), null);
+  assert.equal(thresholdClosed({ archive: [{ model: "100", year: 2025, quarter: null }], closedYears: [{ year: 2026 }] }), "2026-12-31");
+  assert.equal(thresholdClosed({ archive: [], closedYears: [] }), null);
 });
 
 test("снимок решения: средство закрытого периода хранит «сразу / по таблице» и не меняется от любых версий", () => {

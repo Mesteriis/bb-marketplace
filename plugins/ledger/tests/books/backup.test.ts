@@ -24,7 +24,7 @@ test("K2a: копия 914ec73d (до книг) восстанавливаетс�
   const db = bb.storage.database() as unknown as ImportDatabase;
   const old = decode(before);
   assert.deepEqual([preview(db, old).ledger_invoices, preview(db, old).ledger_books_entries], [1, 0]);
-  restore(db, old);
+  await restore(db, old);
   assert.deepEqual(await call("books.post"), { added: 2 });
   const issued = await call("books.view", { book: "issued", year: 2026, quarter: 4 });
   assert.deepEqual(issued.totals.at(-1), { quarter: null, baseMinor: "640000", vatMinor: "134400", deductibleMinor: "0", irpfMinor: "640000", withheldMinor: "0", amountMinor: "774400", outside: 0 });
@@ -42,7 +42,7 @@ test("K2a: новая копия несёт записи книг; восста�
   const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<any>;
   const db = bb.storage.database() as unknown as ImportDatabase;
   assert.equal(preview(db, snapshot).ledger_books_entries, 2);
-  restore(db, snapshot);
+  await restore(db, snapshot);
   assert.equal((db.prepare("SELECT count(*) AS n FROM ledger_books_entries").get() as { n: number }).n, 2);
   assert.deepEqual(await call("books.post"), { added: 0 });
   assert.deepEqual(await call("books.check"), { ok: true, problems: [], pending: [] });
@@ -59,7 +59,7 @@ test("K2a поверх оценки договоров: копия 7f7443f6 во
   const old = decode(reviewed);
   const counts = preview(db, old);
   assert.deepEqual([counts.ledger_invoices, counts.ledger_books_entries, counts.ledger_contract_review_profiles], [1, 0, 1]);
-  restore(db, old);
+  await restore(db, old);
   assert.deepEqual((await call("contractReview.view", { contractId: "deal" })).profile, { ownerRole: "provider", counterpartyKind: "company" });
   assert.deepEqual(await call("books.post"), { added: 2 });
   assert.equal((await call("books.view", { book: "issued", year: 2026, quarter: null })).totals.at(-1).irpfMinor, "640000");
@@ -78,7 +78,7 @@ test("K2a поверх оценки договоров: копия этой ве
   const db = bb.storage.database() as unknown as ImportDatabase;
   const counts = preview(db, snapshot);
   assert.deepEqual([counts.ledger_books_entries, counts.ledger_contract_review_profiles, contractReviewTables.every(table => table in counts)], [2, 1, true]);
-  restore(db, snapshot);
+  await restore(db, snapshot);
   assert.deepEqual((await call("contractReview.view", { contractId: "deal" })).profile, { ownerRole: "provider", counterpartyKind: "company" });
   assert.deepEqual(await call("books.post"), { added: 0 });
 });

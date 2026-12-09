@@ -26,7 +26,7 @@ test("резервная копия: снимок 64effd78 восстанавл�
   const target = await profile(t);
   const snapshot = decode(oldSnapshot);
   assert.equal(preview(target.db, snapshot).ledger_owner_accounts, 0);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const { accounts } = await target.call("accounts.list") as { accounts: Record<string, unknown>[] };
   assert.deepEqual(summary(accounts), [
     { id: "BBVA autónomo", bank: "BBVA", origin: "migrated", mask: "•• 1332", complete: true, currencies: ["EUR"] },
@@ -58,7 +58,7 @@ test("резервная копия: полный новый снимок со �
   const target = await profile(t);
   const snapshot = decode(bytes);
   assert.deepEqual([preview(target.db, snapshot).ledger_owner_accounts, preview(target.db, snapshot).ledger_account_transfers], [2, 1]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const restored = await target.call("accounts.list") as { accounts: Record<string, unknown>[]; balances: unknown };
   assert.deepEqual(summary(restored.accounts), [
     { id: account.id, bank: "Revolut", origin: "owner", mask: "•• 8901", complete: true, currencies: ["EUR"] },

@@ -37,7 +37,7 @@ test("копия c1b6a129 восстанавливается: курсов не�
   const target = await profile(t);
   const older = decode(atc1b6a129);
   assert.equal(preview(target.db, older)[cbrEurRatesTable] ?? 0, 0);
-  restore(target.db, older);
+  await restore(target.db, older);
   const before = await target.call<RussiaYearView>("russiaTax.year", { year: 2026 });
   assert.deepEqual([before.spain.rubMinor, before.spain.complete], ["60000000", false]);
   online.value = true;
@@ -49,13 +49,13 @@ test("копия c1b6a129 восстанавливается: курсов не�
 test("новая копия несёт курсы и читает их без сети; испорченная строка курса отклоняет копию", { timeout: 120_000 }, async t => {
   const online = world(t);
   const source = await profile(t);
-  restore(source.db, decode(atc1b6a129));
+  await restore(source.db, decode(atc1b6a129));
   await source.call("russiaTax.refreshRates");
   const fresh = decode(capture(source.db, "2026-12-08T12:00:00.000Z", 10_000_000));
   assert.equal(preview(source.db, fresh)[cbrEurRatesTable], 2);
   online.value = false;
   const target = await profile(t);
-  restore(target.db, fresh);
+  await restore(target.db, fresh);
   const view = await target.call<RussiaYearView>("russiaTax.year", { year: 2026 });
   assert.deepEqual([view.spain.eurMinor, view.spain.complete], ["668028", true]);
 

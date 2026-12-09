@@ -17,7 +17,7 @@ test("копия 914ec73d восстанавливается без таблиц
   const old = decode(at914ec73d);
   const counts = preview(source.db, old);
   assert.deepEqual([counts.ledger_registry_records, ...contractReviewTables.map(table => counts[table])], [5, 0, 0, 0, 0, 0, 0, 0, 0]);
-  restore(source.db, old);
+  await restore(source.db, old);
   const restored = await source.call("contractReview.view", { contractId: "old" });
   assert.deepEqual([restored.file?.name, restored.current, restored.assessment], ["old.txt", null, null]);
 
@@ -37,7 +37,7 @@ test("копия 914ec73d восстанавливается без таблиц
 
   const target = await reviewProfile(t, { now: null });
   assert.deepEqual(contractReviewTables.map(table => preview(target.db, snapshot)[table]), [1, 1, 1, 1, 1, 1, 1, 8]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const shown = await target.call("contractReview.view", { contractId: "old" });
   assert.deepEqual([shown.current.status, shown.assessment.version, shown.assessment.verdicts.length, shown.assessment.protocol[0].state, shown.profile.counterpartyKind],
     ["done", 1, 1, "exclude", "individual"]);
@@ -62,10 +62,10 @@ test("копии старого (без раздела lifecycle) и новог�
   const old = decode(capture(source.db, "2026-12-07T12:00:00.000Z", 10_000_000));
 
   const target = await reviewProfile(t, { now: null });
-  restore(target.db, fresh);
+  await restore(target.db, fresh);
   assert.equal((await target.call("contractReview.view", { contractId: "c1" })).assessment.body.lifecycle.termination.status, "described");
   const again = await reviewProfile(t, { now: null });
-  restore(again.db, old);
+  await restore(again.db, old);
   const shown = (await again.call("contractReview.view", { contractId: "c1" })).assessment;
   assert.deepEqual([shown.version, shown.body.lifecycle], [1, undefined]);
 });

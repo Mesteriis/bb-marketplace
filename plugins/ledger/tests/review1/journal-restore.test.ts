@@ -14,7 +14,7 @@ test("p3: восстановленная копия a16f58ec с NIF и адре�
   const body = JSON.stringify({ kind: "business", id: "matrix-business", name: "Учебная организация", taxId: "X0000000T", address: "Calle Sintética 1" });
   snapshot.tables.ledger_registry_records[0][3] = body;
   snapshot.tables.ledger_registry_journal[0][7] = body;
-  restore(db, snapshot);
+  await restore(db, snapshot);
   const journal = storage.prepare("SELECT after_body FROM ledger_registry_journal").all().map(row => String((row as { after_body: string }).after_body));
   // The business's name is free text: not kept in the journal either (review 1 of the second queue, finding 10).
   assert.deepEqual(journal.map(text => JSON.parse(text)), [{ kind: "business", id: "matrix-business", name: "Скрыто" }]);

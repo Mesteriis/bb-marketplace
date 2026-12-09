@@ -279,7 +279,7 @@ test("реестр: уникальный инстанс, проекты толь
   const fresh = new DatabaseSync(":memory:");
   t.after(() => fresh.close());
   initializeBackupProfile(source, fresh);
-  restore(fresh, snapshot);
+  await restore(fresh, snapshot);
   assert.equal(fresh.prepare("SELECT count(*) AS total FROM ledger_registry_records WHERE kind='jiraConnection'").get()?.total, 4);
 });
 
@@ -330,7 +330,7 @@ test("старая база без подключений открывается
   const target = new DatabaseSync(":memory:");
   t.after(() => target.close());
   initializeBackupProfile(source, target);
-  restore(target, old);
+  await restore(target, old);
   assert.equal(target.prepare("SELECT count(*) AS total FROM ledger_registry_records WHERE kind='jiraConnection'").get()?.total, 0);
 });
 

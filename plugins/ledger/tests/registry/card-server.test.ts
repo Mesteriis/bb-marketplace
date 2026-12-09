@@ -89,12 +89,12 @@ test("карточка: идемпотентная запись, журнал б
   const fresh = decode(capture(db, "2026-12-21T10:00:00.000Z", 10_000_000));
   const target = await setup(t);
   const targetDb = target.bb.storage.database() as unknown as ImportDatabase;
-  restore(targetDb, fresh);
+  await restore(targetDb, fresh);
   const restored = registryRecord.parse(JSON.parse(String(targetDb.prepare("SELECT body FROM ledger_registry_records WHERE kind='business' AND id='biz'").get()!.body)));
   assert.deepEqual(restored.kind === "business" && [restored.card?.vatId, restored.card?.accounts?.length], ["ESX1234567L", 1]);
   const old = await setup(t);
   const oldDb = old.bb.storage.database() as unknown as ImportDatabase;
-  restore(oldDb, decode(readFileSync(new URL("../contract-actions/fixtures/snapshot-0df55908.json", import.meta.url))));
+  await restore(oldDb, decode(readFileSync(new URL("../contract-actions/fixtures/snapshot-0df55908.json", import.meta.url))));
   const records = oldDb.prepare("SELECT body FROM ledger_registry_records WHERE kind IN ('business', 'client')").all();
   assert.equal(records.length, 2);
   for (const row of records) assert.equal(registryRecord.safeParse(JSON.parse(String(row.body))).success, true);

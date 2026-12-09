@@ -25,7 +25,7 @@ test("копии: снимок 4f6193a6 восстанавливается, ре
   const snapshot = decode(oldSnapshot);
   const counts = preview(target.db, snapshot);
   assert.deepEqual([counts.ledger_bank_operations, counts.ledger_personal_labels, counts.ledger_subscription_decisions], [4, 4, 0]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const { rows } = await target.call<List>("subscriptions.list");
   // One charge of three is labelled «Подписки и сервисы»: not more than half, so the subscription has no category (review 1).
   assert.deepEqual(rows.map(row => [row.title, row.category, row.nextDate, row.state]),
@@ -35,7 +35,7 @@ test("копии: снимок 4f6193a6 восстанавливается, ре
 test("копии: новый снимок с решениями восстанавливается; испорченное решение отклоняется проверкой", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
   const source = await profile(t);
-  restore(source.db, decode(oldSnapshot));
+  await restore(source.db, decode(oldSnapshot));
   const [found] = (await source.call<List>("subscriptions.list")).rows;
   await source.call("subscriptions.update", { id: found.id, title: "Стриминг" });
   await source.call("subscriptions.cancel", { id: found.id, date: "2026-11-30" });
@@ -46,7 +46,7 @@ test("копии: новый снимок с решениями восстана
   const target = await profile(t);
   const snapshot = decode(bytes);
   assert.deepEqual([preview(target.db, snapshot).ledger_subscription_decisions, preview(target.db, snapshot).ledger_subscription_journal], [2, 3]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const { rows } = await target.call<List>("subscriptions.list");
   assert.deepEqual(rows.map(row => [row.title, row.state]), [["Синтетический VPN", "active"], ["Стриминг", "cancelled"]]);
 
@@ -57,7 +57,7 @@ test("копии: новый снимок с решениями восстана
 test("копии, срез 2: «Возмещает», границы суммы и день ручной подписки переживают снимок; чужое поле отклоняется", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
   const source = await profile(t);
-  restore(source.db, decode(oldSnapshot));
+  await restore(source.db, decode(oldSnapshot));
   await source.call("registry.add", { kind: "business", id: "biz-synth", name: "Синтетическое дело" });
   await source.call("registry.add", { kind: "client", id: "client-itq", businessId: "biz-synth", name: "Клиент Синтез" });
   const [found] = (await source.call<List>("subscriptions.list")).rows;
@@ -68,7 +68,7 @@ test("копии, срез 2: «Возмещает», границы суммы 
   const bytes = capture(source.db, "2026-12-03T12:00:00.000Z", 10_000_000);
 
   const target = await profile(t);
-  restore(target.db, decode(bytes));
+  await restore(target.db, decode(bytes));
   type Row = { title: string; sphere: string; reimbursedBy: string | null };
   const { rows } = await target.call<{ rows: Row[] }>("subscriptions.list");
   assert.deepEqual(rows.map(row => [row.title, row.sphere, row.reimbursedBy]),

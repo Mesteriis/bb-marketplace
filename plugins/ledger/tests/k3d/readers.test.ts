@@ -86,7 +86,8 @@ test("закрытый год (`irpf/service.ts:402,469`): решения год
     { message: "2026 год закрыт: решения года (подача, удержания, ставка, Россия) не меняется. Исправить — «Открыть год заново» в «IRPF» → «Решения года»." });
   const preview = await s.call("irpf.previewReopen", { year: 2026 });
   await s.call("irpf.reopenYear", { year: 2026, confirmation: preview.token });
-  assert.equal((await s.call("irpf.saveSettings", { ...settings, withholdingMinor: "1000", closed: false })).withholdingMinor ?? "1000", "1000");
+  const saved = await s.call("irpf.saveSettings", { ...settings, withholdingMinor: "1000", closed: false });
+  assert.deepEqual([saved.changed, saved.settings.withholdingMinor, saved.settings.closed], [true, "1000", false]);
 });
 
 test("правило K3c (сухой режим): «подано» — объединение: квартал с подачей только записью и квартал с декларацией только в архиве", async t => {

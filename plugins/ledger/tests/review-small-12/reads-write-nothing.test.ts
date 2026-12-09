@@ -230,7 +230,7 @@ test("старт: перенос заморозок в журнал период
   const settle = () => new Promise(resolve => setTimeout(resolve, 300));
   const host = await setup(t);
   const fresh = host.bb.storage.database() as unknown as Db & { exec(sql: string): void };
-  restore(fresh as never, decode(readFileSync(new URL("../periods/fixtures/snapshot-5d1ee926.json", import.meta.url))));
+  await restore(fresh as never, decode(readFileSync(new URL("../periods/fixtures/snapshot-5d1ee926.json", import.meta.url))));
   fresh.prepare("DELETE FROM ledger_period_journal").run();
   const first = await host.harness.lifecycle.reload(next => plugin(next));
   t.after(() => first.harness.lifecycle.dispose());

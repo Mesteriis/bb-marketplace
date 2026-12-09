@@ -33,7 +33,7 @@ test("копии 8efa84d1: восстанавливаются без целей 
   const counts = preview(source.db, old);
   assert.deepEqual([counts.ledger_account_balances, counts.ledger_budget_limits, counts.ledger_irpf_years, ...newTables.map(table => counts[table])],
     [1, 1, 1, 0, 0, 0]);
-  restore(source.db, old);
+  await restore(source.db, old);
   assert.deepEqual((await source.call<GoalsListView>("goals.list")).goals, []);
   assert.deepEqual(await source.call("irpf.family"), { family: null, stored: false });
   const month = await source.call<BudgetMonthView>("budget.month", { month: "2026-11" });
@@ -54,7 +54,7 @@ test("копии 8efa84d1: восстанавливаются без целей 
   const target = await profile(t);
   const snapshot = decode(bytes);
   assert.deepEqual(newTables.map(table => preview(target.db, snapshot)[table]), [2, 2, 1]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const goals = await target.call<GoalsListView>("goals.list");
   assert.deepEqual(goals.goals.map(row => [row.id, row.savedMinor, row.contribution?.minor, row.version]), [["car", "150000", "65000", 2]]);
   assert.equal((await target.call<{ stored: boolean }>("irpf.family")).stored, true);

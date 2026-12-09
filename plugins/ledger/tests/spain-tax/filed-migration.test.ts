@@ -16,7 +16,7 @@ test("проверка 3, 5: поданные кварталы, зафиксир
   const { rpc, unlock, bb } = await setup(t);
   const token = await unlock();
   const call = (method: string, input: object = {}) => rpc(method, { token, ...input }) as Promise<unknown>;
-  restore(bb.storage.database() as unknown as ImportDatabase, decode(Buffer.from(fixture.snapshot, "utf8")));
+  await restore(bb.storage.database() as unknown as ImportDatabase, decode(Buffer.from(fixture.snapshot, "utf8")));
   for (const quarter of [1, 2]) {
     assert.equal(JSON.stringify(withoutVatSource(await call("spainTax.quarter", { year: 2026, quarter }))), fixture.answers[`spainTax.quarter ${quarter}`], `303 ${quarter}`);
   }

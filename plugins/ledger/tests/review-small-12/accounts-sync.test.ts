@@ -48,7 +48,7 @@ test("копия main c1b6a129 (расчёт есть, счёта нет): по�
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-08T10:00:00Z") });
   const { db, call } = await profile(t);
   const copy = decode(readFileSync(new URL("../russia-tax/fixtures/snapshot-c1b6a129.json", import.meta.url)));
-  restore(db, copy);
+  await restore(db, copy);
   // Was: [] until the first read.
   assert.deepEqual(accounts(db), employmentAccount);
   const first = await call<Cashflow>("cashflow.view");
