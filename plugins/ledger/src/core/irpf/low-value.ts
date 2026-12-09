@@ -131,18 +131,7 @@ export function describeRule(rule: LowValueRuleInput) {
   return `${who} ${euro(rule.unitLimitMinor)} за единицу, ${when}`;
 }
 
-const quarterEnd = (year: number, quarter: number) => `${year}-${String(quarter * 3).padStart(2, "0")}-${quarter === 1 || quarter === 4 ? "31" : "30"}`;
 const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-
-/** The last day of the closed periods: a quarter of a filed 130, a year of a filed 100 or one the owner closed. */
-export function closedThrough(input: { declarations: readonly { model: string; year: number; quarter: number | null }[]; closedYears: readonly number[] }) {
-  const ends = [
-    ...input.declarations.flatMap(row => row.model === "130" && row.quarter ? [quarterEnd(row.year, row.quarter)]
-      : row.model === "100" ? [`${row.year}-12-31`] : []),
-    ...input.closedYears.map(year => `${year}-12-31`),
-  ].sort();
-  return ends.at(-1) ?? null;
-}
 
 /** May an owner's version be saved or removed: limits above zero; it starts on the first open day or later — after the
  * closed periods, or without them not before `floor` (the start of the activity): the law's past is never rewritten. */
