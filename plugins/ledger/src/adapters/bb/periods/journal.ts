@@ -3,7 +3,8 @@
 // list apart), declarations in the AEAT archive (F10), assets' frozen write-offs (F11). The snapshots stay where they are and
 // hold the figures; the journal refers to them. `followJournal` appends what the freezes have and the journal lacks — at the
 // start and a restore under `migration`, at a writer's action inside its own transaction; nothing to append — nothing written.
-import { journalEntry, journalFollow, type FreezeKey, type JournalEntry } from "../../../core/periods/journal.ts";
+import { activeKeys, journalEntry, journalFollow, type FreezeKey, type JournalEntry } from "../../../core/periods/journal.ts";
+import { closesToSupersede } from "./close-snapshots.ts";
 import { romanQuarter } from "../../../core/spain-tax/text.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -111,9 +112,15 @@ export function openPeriodJournal(db: ImportDatabase) {
  */
 export function followJournal(db: ImportDatabase, context: { actor: string; at: string; reason: string | null }) {
   const journal = openPeriodJournal(db);
-  const entries = journalFollow(currentFreezes(db), journal.all(), { ...context, newId: () => crypto.randomUUID() });
+  const before = journal.all();
+  const entries = journalFollow(currentFreezes(db), before, { ...context, newId: () => crypto.randomUUID() });
   journal.append(entries);
-  return entries.length;
+  // K3c-3: a quarter closed without filing and filed since — its close superseded, with what the filing changed.
+  const after = [...before, ...entries];
+  const last = new Map(after.map(entry => [entry.key, entry]));
+  const superseded = closesToSupersede(db, after, activeKeys(after), last, { actor: context.actor, at: context.at, newId: () => crypto.randomUUID() });
+  journal.append(superseded);
+  return entries.length + superseded.length;
 }
 
 /**

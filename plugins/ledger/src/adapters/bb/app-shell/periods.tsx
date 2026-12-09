@@ -22,7 +22,7 @@ function PeriodsData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navig
     reopen: async (year, quarter, reason, confirmation) => { await call("periods.reopenQuarter", { year, quarter, reason, confirmation }); await refresh(); },
   };
   // K3c-1: a period's lines «отказал бы» beyond the latest, in portions.
-  const loadDry = async (year: number, quarter: number | null, offset: number) =>
-    schemas["periods.dry"].output.parse(await call("periods.dry", { year, quarter, offset, limit: dryPage }));
+  const loadDry = async (year: number, quarter: number | null, after: string) =>
+    schemas["periods.dry"].output.parse(await call("periods.dry", { year, quarter, after, limit: dryPage }));
   return <PeriodsScreen view={view} check={check} actions={actions} loadDry={loadDry} open={section => navigate(section as Parameters<typeof navigate>[0])} />;
 }

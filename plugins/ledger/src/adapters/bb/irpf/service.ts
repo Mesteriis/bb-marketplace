@@ -708,6 +708,10 @@ export function createIrpf(deps: IrpfDeps) {
      * K3b, the move: a 130 filed before this version has its deduction rows but no income — fixed once, as Ledger counts the
      * income today (`migration`, said beside the target). How many were fixed.
      */
+    /** K3c-3: a quarter's income as the target counts it now — what a filing of 130 fixes, and a closing without filing. */
+    quarterIncome(year: number, quarter: number) {
+      return incomeOf(year, quarter);
+    },
     /** K3b: each filed 130 quarter of a year whose income now differs from its snapshot — the difference (reading only). */
     async incomeAfterFiling(year: number) {
       const result: { quarter: number; differenceMinor: string }[] = [];

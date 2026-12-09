@@ -29,16 +29,45 @@ const quarterEnd = (year: number, quarter: number) => new Date(Date.UTC(year, qu
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 /** The gate's state of a day's quarter (for the writers outside the table that ask by a day: the year's decisions, the zone). */
 export const dayState = (sources: GateSources, day: string) => gateState(sources, Number(day.slice(0, 4)), quarterOf(day));
-const gateState = (sources: GateSources, year: number, quarter: number): GateState => {
+
+/**
+ * What a filed declaration holds (spec §6.4, «Что держит декларация»): 303 and 349 — the invoices and their IVA (as F3
+ * refuses an issue), 130 — the IRPF income by cash and the expenses. A quarter is filed for an action when a declaration
+ * holding what the action changes is filed; another model's filing leaves it open for that action.
+ */
+const holds: Record<GateAction, readonly ("130" | "303" | "349")[]> = {
+  "invoice.issue": ["303", "349"], "invoice.rate": ["130", "303", "349"],
+  "expense.create": ["130", "303"], "expense.edit": ["130", "303"], "expense.move": ["130", "303"], "expense.classify": ["130", "303"],
+  "expense.marks": ["130"], "asset.save": ["130"], "rule.save": ["130"], "payment.bind": ["130"], "payment.date": ["130"],
+};
+/** The models filed for a quarter that hold what the action changes (`undefined` — any but 349 alone, the rule of «Периоды»). */
+const filedFor = (sources: GateSources, year: number, quarter: number, action?: GateAction) =>
+  [...new Set(sources.filings.filter(row => row.year === year && row.quarter === quarter
+    && (action ? holds[action].includes(row.model as "130") : row.model !== "349")).map(row => row.model))].sort();
+
+const gateState = (sources: GateSources, year: number, quarter: number, action?: GateAction): GateState => {
   const own = levelStates(sources, year, quarter);
   // A model 100 in the archive closes the year as the owner's close does (the table's closed_year).
-  return own.year !== "open" ? "closed_year" : own.quarter === "filed" ? "filed" : own.quarter === "closed" ? "closed" : "open";
+  if (own.year !== "open") return "closed_year";
+  return filedFor(sources, year, quarter, action).length ? "filed" : own.close ? "closed" : "open";
 };
 
-/** An expense's edit as the gate asks it: a move of its date (the old day and the new) or an edit of its sum, share or
- * supplier on its day (§6.4). */
-export const expenseEdit = (was: string | null | undefined, day: string): { action: GateAction; days: string[] } =>
-  was && was !== day ? { action: "expense.move", days: [was, day] } : { action: "expense.edit", days: [day] };
+/**
+ * An expense's edit as the gate asks it — one verdict for one action (K3c-1 review r2): a move of its date is asked for the
+ * old day, then the new one, the first that is not open answers, its text naming both dates; any other edit (sum, share,
+ * supplier) for its day. `null` — nothing K3c would stop.
+ */
+export function expenseEditVerdict(sources: GateSources, was: string | null | undefined, day: string) {
+  if (!was || was === day) {
+    const verdict = periodGate(sources, day, "expense.edit");
+    return verdict.kind === "allow" ? null : { day, action: "expense.edit" as GateAction, verdict };
+  }
+  for (const own of [was, day]) {
+    const verdict = periodGate(sources, own, "expense.move", { from: was, to: day });
+    if (verdict.kind !== "allow") return { day: own, action: "expense.move" as GateAction, verdict };
+  }
+  return null;
+}
 
 /** The day whose IRPF a compensation mark changes, as `byMark` of irpf/deductions counts it: only a compensation
  * received outside an invoice — in the expense's year its own day nets to 0, later a negative row on the day received.
@@ -49,9 +78,9 @@ export function compensationTaxDay(mark: CompensationMark, expenseDay: string): 
 }
 
 /** The first day of the open period after a closed one: after every quarter in a row that is not open. */
-function firstOpenDay(sources: GateSources, year: number, quarter: number) {
+function firstOpenDay(sources: GateSources, year: number, quarter: number, action?: GateAction) {
   let [y, q] = [year, quarter];
-  for (let guard = 0; guard < 400 && gateState(sources, y, q) !== "open"; guard++) [y, q] = q === 4 ? [y + 1, 1] : [y, q + 1];
+  for (let guard = 0; guard < 400 && gateState(sources, y, q, action) !== "open"; guard++) [y, q] = q === 4 ? [y + 1, 1] : [y, q + 1];
   return q === 1 ? `${y}-01-01` : nextDay(quarterEnd(y, q - 1));
 }
 
@@ -59,16 +88,16 @@ function firstOpenDay(sources: GateSources, year: number, quarter: number) {
  * the register's repair; the invoice by F3). */
 const datedOpen = new Set<GateAction>(["payment.date", "invoice.issue"]);
 
-export function periodGate(sources: GateSources, day: string, action: GateAction): GateVerdict {
+export function periodGate(sources: GateSources, day: string, action: GateAction, move?: { from: string; to: string }): GateVerdict {
   const year = Number(day.slice(0, 4));
   const quarter = quarterOf(day);
-  const state = gateState(sources, year, quarter);
+  const state = gateState(sources, year, quarter, action);
   const own = levelStates(sources, year, quarter);
-  const what = `${subjects[action]} датой ${dayText(day)}`;
+  const what = move ? `${subjects[action]} с ${dayText(move.from)} на ${dayText(move.to)}` : `${subjects[action]} датой ${dayText(day)}`;
   const quarterName = `${romanQuarter[quarter - 1]} квартал ${year}`;
   if (state === "open") return { state, kind: "allow", period: quarterName, path: null, text: null };
   const period = state === "closed_year" ? `${year} год` : quarterName;
-  const open = dayText(firstOpenDay(sources, year, quarter));
+  const open = dayText(firstOpenDay(sources, year, quarter, action));
   // F11 already refuses an asset and a threshold version inside its closed dates: the gate says it in F11's own words.
   const through = thresholdClosed(sources);
   if ((action === "asset.save" || action === "rule.save") && through && day <= through) {
@@ -80,7 +109,7 @@ export function periodGate(sources: GateSources, day: string, action: GateAction
   }
   const head = state === "closed_year" ? own.closedYear ? `${year} год закрыт` : `Модель 100 за ${year} подана`
     : state === "closed" ? `${period} закрыт владельцем ${dayText(own.close!.on)}`
-    : `${period} подан (${[...new Set(own.filed.map(row => row.model))].sort().join(" и ")})`;
+    : `${period} подан (${filedFor(sources, year, quarter, action).join(" и ")})`;
   if (action === "invoice.issue") return { state, kind: "refuse", period, path: "Датой открытого периода",
     text: `${head}: счёт выпускается датой открытого периода — не раньше ${open}${state === "closed" ? ", или переоткройте квартал в «Периодах»" : ""}.` };
   if (datedOpen.has(action)) return { state, kind: "refuse", period, path: "Датой открытого периода",

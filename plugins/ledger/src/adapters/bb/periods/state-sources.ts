@@ -3,7 +3,8 @@
 // once, for the screen and for the period gate of the writers (K3c-1): one source of the state, never a second count.
 import type { PeriodSources } from "../../../core/periods/state.ts";
 import { activeKeys, nativeKey, type JournalEntry } from "../../../core/periods/journal.ts";
-import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
+import { ledgerTimeZone } from "../../../core/settlements/ledger-day.ts";
+import { civilDay } from "../../../core/time/calendar.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import { closedYearsTable } from "../irpf/closed-years.ts";
@@ -13,6 +14,15 @@ import { openPeriodJournal } from "./journal.ts";
 
 const tableExists = (db: ImportDatabase, name: string) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
 const dayOf = (iso: string) => iso.slice(0, 10);
+
+/**
+ * Ledger's time zone as the server has it (the business card's, taken at the start like every day of Ledger): the writers
+ * ask the gate without it at hand, so the server sets it once here. Until then — the accounting core's zone.
+ */
+let ledgerZone = ledgerTimeZone;
+export function useLedgerZone(zone: string) {
+  ledgerZone = zone;
+}
 
 export function stateSources(db: ImportDatabase) {
   const closedYears: PeriodSources["closedYears"][number][] = [];
@@ -40,8 +50,9 @@ export function stateSources(db: ImportDatabase) {
   for (const entry of entries) last.set(entry.key, entry);
   const quarterCloses = [...active].filter(nativeKey).map(key => {
     const [, year, quarter] = key.split(":");
-    // The day of the close as Ledger's day (Madrid), not UTC's: «закрыт владельцем ДД.ММ.ГГГГ» (the review of K3c-1, item 5).
-    return { year: Number(year), quarter: Number(quarter), on: ledgerDay(last.get(key)!.at) };
+    // The day of the close in Ledger's time zone, not UTC's: «закрыт владельцем ДД.ММ.ГГГГ» (K3c-1 review, item 5; r2: the
+    // server's zone, not a fixed one).
+    return { year: Number(year), quarter: Number(quarter), on: civilDay(new Date(last.get(key)!.at), ledgerZone) };
   });
   return { closedYears, withView, filings: filed, archive, quarterCloses, entries, active, last };
 }

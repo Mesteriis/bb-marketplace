@@ -31,7 +31,9 @@ async function quarterStand(t: Parameters<typeof settlementStand>[0]) {
 test("«Закрыть квартал без подачи»: preview — что фиксируется и предупреждения списком; запись журнала; квартал «closed»; повтор ничего не меняет", async t => {
   const stand = await quarterStand(t);
   const preview = await stand.call("periods.previewCloseQuarter", { year: 2026, quarter: 4 });
-  assert.deepEqual([preview.title, preview.fixed, preview.warnings], ["Закрыть IV квартал 2026 без подачи", ["Расчёт месяца: ноябрь 2026 · договор «Договор» (Синтетический клиент), версия 1"], [
+  assert.deepEqual([preview.title, preview.fixed, preview.warnings], ["Закрыть IV квартал 2026 без подачи", ["Расчёт месяца: ноябрь 2026 · договор «Договор» (Синтетический клиент), версия 1",
+    // K3c-3: the quarter's composition — the invoice of 05.12, unpaid (income by cash: none).
+    "Состав 303: продажи — 1, база 1 000,00 €, IVA 210,00 €; покупки — 0, база 0,00 €, IVA 0,00 €", "Вычеты IRPF: строк 0 — 0,00 €", "Доход квартала (IRPF): строк 0 — 0,00 €"], [
     // The coordinator's probe: 05.12 is inside the quarter — said first.
     "IV квартал 2026 ещё не закончился: последний день — 31.12.2026.",
     "Расчёт не закрыт: договор «Договор» (Синтетический клиент), декабрь 2026; счёт за этот месяц выйдет в открытом периоде.",
@@ -50,7 +52,7 @@ test("«Закрыть квартал без подачи»: preview — что 
     [["closed", "Квартал закрыт без подачи", null, "ledger-owner", "2026-12-05T10:00:00.000Z"]]);
   const entry = journal(stand).at(-1);
   assert.deepEqual([entry.key, entry.level, entry.period, entry.ref, entry.fixed], ["close:2026:4", "quarter", "2026-Q4",
-    { store: "ledger_period_journal", id: "close:2026:4" }, [{ store: "ledger_billing_versions", id: "deal:2026-11:1" }]]);
+    { store: "ledger_period_journal", id: "close:2026:4" }, [{ store: "ledger_billing_versions", id: "deal:2026-11:1" }, { store: "ledger_period_close_snapshots", id: entry.id }]]);
   assert.deepEqual(await stand.call("periods.check"), { ok: true, findings: [] });
   const again = await stand.call("periods.previewCloseQuarter", { year: 2026, quarter: 4 });
   assert.deepEqual(await stand.call("periods.closeQuarter", { year: 2026, quarter: 4, confirmation: again.token }), { changed: false });

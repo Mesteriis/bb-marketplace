@@ -31,10 +31,10 @@ test("расход: перенос даты и его повтор — стро�
   await s.call("expenses.update", edit);
   await s.call("expenses.update", edit);
   await s.call("expenses.requestCompensation", { projectId: "_general", expenseId: "e1", clientId: "client" });
-  // 10.09 → 12.09 is a move of the date inside the closed III: refused for both days (K3c-1 review, item 3).
+  // 10.09 → 12.09 is a move of the date inside the closed III: one line for the action (K3c-3, review r2).
   await s.call("expenses.update", { ...edit, expense: { ...edit.expense, basis: "Licencia (исправлено)" } });
   // A request of compensation (due) changes no IRPF or IVA of the closed date: no line (item 4).
-  assert.deepEqual(actions(s), ["expense.create 2026-09-10", "expense.move 2026-09-10", "expense.move 2026-09-12", "expense.edit 2026-09-12"]);
+  assert.deepEqual(actions(s), ["expense.create 2026-09-10", "expense.move 2026-09-10", "expense.edit 2026-09-12"]);
 });
 
 test("маршруты агента: expense_create и expense_save; повтор сохранения — без новой строки", async t => {
