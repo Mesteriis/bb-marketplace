@@ -361,7 +361,11 @@ export function preview(db: ImportDatabase, snapshot: Snapshot) {
   return Object.fromEntries(tables.map(table => [table, snapshot.tables[table]?.length ?? 0]));
 }
 
-export function restore(db: ImportDatabase, snapshot: Snapshot) {
+/**
+ * Restores a copy into an empty profile. The data is in when the call returns; the running plugin's own steps after it
+ * (`afterRestore`: what its start writes from the data — K3d-R) are the promise it returns: a failed step rejects it.
+ */
+export function restore(db: ImportDatabase, snapshot: Snapshot): Promise<void> {
   registryTransaction(db, () => {
     const layout = schema(db);
     const columns = checkLayout(db, layout, snapshot);
@@ -392,14 +396,15 @@ export function restore(db: ImportDatabase, snapshot: Snapshot) {
   // K3b: the restored freezes enter the period journal once — the move, as at a start (a copy carrying its journal adds
   // nothing).
   registryTransaction(db, () => followJournal(db, { actor: "ledger", at: new Date().toISOString(), reason: "migration" }));
-  // K3c-3.1: what the start does after it and needs the running services (the closing snapshots of quarters closed without
-  // one) — asked of the plugin running on this profile.
-  for (const action of restoredActions.get(db) ?? []) action();
+  // K3c-3.1, K3d-R: what the start writes from the data and needs the running services (the closed years' inputs, the filed
+  // quarters, the provisional lists, the closing snapshots) — asked of the plugin running on this profile, before the
+  // restore answers.
+  return Promise.all((restoredActions.get(db) ?? []).map(action => action())).then(() => undefined);
 }
 
-const restoredActions = new WeakMap<object, (() => void)[]>();
-/** The running plugin's own step after a restore of its profile, as at its start (it may be asynchronous: reads wait for it). */
-export function afterRestore(db: ImportDatabase, action: () => void) {
+const restoredActions = new WeakMap<object, (() => void | Promise<void>)[]>();
+/** The running plugin's own step after a restore of its profile, as at its start (reads wait for it; its failure is the restore's). */
+export function afterRestore(db: ImportDatabase, action: () => void | Promise<void>) {
   restoredActions.set(db, [...restoredActions.get(db) ?? [], action]);
 }
 

@@ -18,7 +18,7 @@ test("копия старого формата (компенсация по че
   t.after(() => target.close());
   assert.equal(initializeBackupProfile(source, target), false);
   assert.equal(preview(source, old).ledger_expense_marks, 0);
-  restore(target, old);
+  await restore(target, old);
   assert.deepEqual(openExpenseMarks(target).view(legacy).compensation,
     { state: "invoiced", clientId: "customer", invoice: { contractId: "itq", month: "2026-10" } });
   assert.equal(openExpenseMarks(target).view(legacy).locked, true);
@@ -49,7 +49,7 @@ test("новая копия хранит отметки траты, восста
   const fresh = new DatabaseSync(":memory:");
   t.after(() => fresh.close());
   assert.equal(initializeBackupProfile(source, fresh), false);
-  restore(fresh, snapshot);
+  await restore(fresh, snapshot);
   assert.deepEqual(openExpenseMarks(fresh).view(key).compensation, { state: "due", clientId: "client-k" });
 });
 

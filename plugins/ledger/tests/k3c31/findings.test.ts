@@ -91,7 +91,7 @@ test("п. 4: восстановление копии без снимков в р
   const token = await host.unlock();
   // The running build: its start is over (a read waits for it) before the copy is restored.
   assert.deepEqual(await host.rpc("periods.check", { token }), { ok: true, findings: [] });
-  restore(db(host), copy);
+  await restore(db(host), copy);
   assert.deepEqual(await host.rpc("periods.check", { token }), { ok: true, findings: [] });
   assert.deepEqual(db(host).prepare("SELECT json_extract(body, '$.reason') AS reason FROM ledger_period_close_snapshots").all().map((row: any) => row.reason), ["migration"]);
 });

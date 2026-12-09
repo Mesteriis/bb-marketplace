@@ -23,7 +23,7 @@ test("Копия 21178a18 (до курсов ЕЦБ) восстанавлива�
   const older = decode(at21178a18);
   const target = await empty(t);
   assert.equal(preview(target.db, older)[ecbRatesTable] ?? 0, 0);
-  restore(target.db, older);
+  await restore(target.db, older);
   assert.deepEqual((await target.call("spainTax.saleRates")).map((row: any) => [row.rate, row.source]), [["0.9050", "Banco de España, tipo vendedor"]]);
 });
 
@@ -36,7 +36,7 @@ test("Новая копия несёт котировки ЕЦБ и восста
   const fresh = decode(capture(db, "2026-12-08T12:00:00.000Z", 10_000_000));
   assert.equal(preview(db, fresh)[ecbRatesTable], 2);
   const target = await empty(t);
-  restore(target.db, fresh);
+  await restore(target.db, fresh);
   assert.deepEqual(target.db.prepare(`SELECT day FROM ${ecbRatesTable} ORDER BY day`).all().map((row: any) => row.day), ["2026-10-29", "2026-10-30"]);
   db.prepare(`UPDATE ${ecbRatesTable} SET body=json_set(body, '$.day', '2026-10-01') WHERE day='2026-10-30'`).run();
   assert.throws(() => capture(db, "2026-12-08T12:00:00.000Z", 10_000_000), /целостность/u);

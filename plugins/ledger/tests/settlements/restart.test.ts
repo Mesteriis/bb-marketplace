@@ -124,7 +124,7 @@ test("копия с повреждённым регистром: битое дв
   const target = { call: (method: string, input: object = {}) => empty.rpc(method, { token, ...input }) as Promise<any> };
   const db = empty.bb.storage.database() as unknown as ImportDatabase;
   assert.throws(() => restore(db, broken), /целостность/u);
-  restore(db, wrong);
+  await restore(db, wrong);
   const check = await target.call("settlements.check");
   assert.deepEqual([check.ok, check.changed], [false, [`["invoice","${invoice.id}"]`]]);
   // A correction is dated today (the stand's clock: 21.12.2026); a later day is refused.

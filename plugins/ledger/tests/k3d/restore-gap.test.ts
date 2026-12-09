@@ -1,7 +1,7 @@
-// K3d-2/3, the stop (spec §7.3): a copy restored without the rows a start writes — the closed years' snapshots
-// (`fixClosedInputs`) and the filed 130's rows (`freezeFiled("migration")`), as a copy of the layout before a16f58ec has
-// them — gives the two former definitions different answers until the next start: IRPF reads the flag and the archive,
-// «Периоды» read the rows. Today's answers, literally; K3d-2/3 wait for the owner's choice. Synthetic data.
+// K3d-R (spec §7.3): a copy restored without the rows a start writes — the closed years' snapshots (`fixClosedInputs`)
+// and the filed 130's rows (`freezeFiled("migration")`), as a copy of the layout before a16f58ec has them — gets them from
+// the restore itself, before it answers, by the start's own steps: IRPF and «Периоды» agree at once, without a restart.
+// Before K3d-R they disagreed until the next start (IRPF — closed and filed, «Периоды» — open). Synthetic data.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { capture, decode, restore } from "../../src/adapters/bb/backup/snapshot.ts";
@@ -12,7 +12,7 @@ import { levelStates, thresholdClosed } from "../../src/core/periods/state.ts";
 import { setup } from "../server/fixture.ts";
 import { settlementStand } from "../settlements/fixture.ts";
 
-test("восстановление копии без строк закрытого года и подачи 130: IRPF — закрыт и подан, «Периоды» — открыты (до перезапуска)", async t => {
+test("K3d-R: восстановление копии без строк закрытого года и подачи 130 — сразу, без перезапуска, IRPF и «Периоды» согласны: год закрыт, квартал подан", async t => {
   const s = await settlementStand(t, [], "2026-07-10T10:00:00Z");
   await s.call("taxArchive.add", { kind: "period", id: "p2T", taxpayerId: "biz", year: 2026, code: "2T" });
   await s.call("taxArchive.add", { kind: "document", id: "f2T", periodId: "p2T", name: "130-2T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
@@ -28,14 +28,14 @@ test("восстановление копии без строк закрытог
   const token = await host.unlock();
   const call = (method: string, input: object = {}) => host.rpc(method, { token, ...input }) as Promise<any>;
   const db = host.bb.storage.database() as unknown as ImportDatabase;
-  restore(db, copy);
+  await restore(db, copy);
   const sources = stateSources(db);
   // IRPF: the year 2025 closed by its flag, 130 II filed by the archive.
   assert.equal((await call("irpf.rules")).closedThrough, "2026-06-30");
   await assert.rejects(call("irpf.saveSettings", { ...defaultSettings(2025), withholdingMinor: "1000", closed: true }), { message: /^2025 год закрыт: /u });
-  // «Периоды»: neither the year nor the quarter by the rows; the closed date by the archive only.
+  // «Периоды»: the year closed by its row, the quarter filed by its 130 — the rows the restore wrote as a start does.
   assert.deepEqual([levelStates(sources, 2025, 4).year, levelStates(sources, 2026, 2).quarter, sources.filings.filter(row => row.model === "130").length],
-    ["open", "open", 0]);
+    ["closed_year", "filed", 1]);
   assert.equal(thresholdClosed(sources), "2026-06-30");
-  assert.equal(thresholdClosed({ archive: [], closedYears: sources.closedYears }), null);
+  assert.equal(thresholdClosed({ archive: [], closedYears: sources.closedYears }), "2025-12-31");
 });

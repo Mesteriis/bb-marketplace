@@ -27,7 +27,7 @@ test("исторические копии: все сборки владельц�
     const { storage, db } = await profile(t);
     const snapshot = decode(readFileSync(new URL(`${revision}.json`, directory)));
     assert.equal(preview(db, snapshot).ledger_registry_records, 1, revision);
-    restore(db, snapshot);
+    await restore(db, snapshot);
     assert.deepEqual(storage.prepare("SELECT id FROM ledger_registry_records WHERE kind='business'").all().map(row => (row as { id: string }).id),
       ["matrix-business"], revision);
   }
@@ -51,7 +51,7 @@ test("исторические копии с данными: каждая стр
   for (const name of names) {
     const { storage, db } = await profile(t);
     const snapshot = decode(readFileSync(new URL(name, rich)));
-    restore(db, snapshot);
+    await restore(db, snapshot);
     for (const [table, rows] of Object.entries(snapshot.tables)) {
       if (table === "ledger_owner_accounts" || table === "ledger_personal_labels") continue;
       const count = (storage.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;

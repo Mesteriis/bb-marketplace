@@ -25,7 +25,7 @@ test("копии: снимок be66eb42 восстанавливается бе�
   const snapshot = decode(oldSnapshot);
   const counts = preview(target.db, snapshot);
   assert.deepEqual([counts.ledger_bank_operations, counts.ledger_spain_tax_suppliers, counts.ledger_tax_residence], [2, 0, 0]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const { rows } = await target.call<{ rows: SupplierView[] }>("spainTax.suppliers", { year: 2026 });
   assert.deepEqual(rows.map(row => [row.key, row.totalMinor, row.decision]), [["synthcloud", "20000", null]]);
 });
@@ -33,7 +33,7 @@ test("копии: снимок be66eb42 восстанавливается бе�
 test("копии: новый снимок с решениями восстанавливается; испорченное решение отклоняется проверкой", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
   const source = await profile(t);
-  restore(source.db, decode(oldSnapshot));
+  await restore(source.db, decode(oldSnapshot));
   await source.call("spainTax.classify", { key: "synthcloud", place: "non_eu", country: "US", vatNumber: null });
   source.db.prepare("INSERT INTO ledger_tax_residence (year, body, at) VALUES (?, ?, ?)").run(2026,
     JSON.stringify({ year: 2026, country: "ES", source: "Синтетика", review: "needs_review", includeForeign: true }), "2026-12-03T10:00:00Z");
@@ -43,7 +43,7 @@ test("копии: новый снимок с решениями восстана
   const snapshot = decode(bytes);
   const counts = preview(target.db, snapshot);
   assert.deepEqual([counts.ledger_spain_tax_suppliers, counts.ledger_spain_tax_journal, counts.ledger_tax_residence], [1, 1, 1]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const view = await target.call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(view.rows.map(row => [row.treatment, row.outputMinor, row.deductibleMinor]), [["isp", "4200", "4200"]]);
   assert.deepEqual(view.residence, { country: "ES", source: "Синтетика" });
@@ -67,7 +67,7 @@ test("копии af0c7694: восстанавливаются без табли�
   const snapshot = decode(af0c7694);
   const counts = preview(target.db, snapshot);
   assert.deepEqual([counts.ledger_spain_tax_invoices, counts.ledger_irpf_assets, counts.ledger_irpf_years], [1, 0, 0]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const stored = target.db.prepare("SELECT json_extract(body, '$.regime') AS regime FROM ledger_spain_tax_invoices").get();
   assert.equal(stored?.regime, "foreign_reverse");
   const view = await target.call<VatQuarterView>("spainTax.quarter", { year: 2026, quarter: 4 });
@@ -80,7 +80,7 @@ test("копии af0c7694: восстанавливаются без табли�
 test("копии IRPF: основное средство и решения года входят в снимок и восстанавливаются; испорченное отклоняется", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
   const source = await profile(t);
-  restore(source.db, decode(af0c7694));
+  await restore(source.db, decode(af0c7694));
   const saved = await source.call<{ asset: { id: string } }>("irpf.saveAsset", { id: null, title: "Монитор (синтетика)", group: "information",
     inServiceOn: "2026-10-05", isNew: true, source: null, costMinor: "45000" });
   await source.call("irpf.saveSettings", { year: 2027, advanceRatePercent: 19, withholdingMinor: "0", foreign: null, review: "needs_review" });
@@ -89,7 +89,7 @@ test("копии IRPF: основное средство и решения го�
   const target = await profile(t);
   const snapshot = decode(bytes);
   assert.deepEqual([preview(target.db, snapshot).ledger_irpf_assets, preview(target.db, snapshot).ledger_irpf_years], [1, 1]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const view = await target.call<{ depreciation: { asset: { id: string }; yearMinor: string }[] }>("irpf.deductions", { year: 2026 });
   // 450 × 26 % × 88/365 = 28,21
   assert.deepEqual(view.depreciation.map(row => [row.asset.id, row.yearMinor]), [[saved.asset.id, "2821"]]);
@@ -109,7 +109,7 @@ test("копии 56170d9f: восстанавливаются без верси�
   const snapshot = decode(at56170d9f);
   const counts = preview(target.db, snapshot);
   assert.deepEqual([counts.ledger_irpf_assets, counts.ledger_irpf_years, counts.ledger_irpf_low_value_rules], [2, 1, 0]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   type Methods = { depreciation: { asset: { id: string }; method: string }[] };
   const methods = async (db: typeof target) => (await db.call<Methods>("irpf.deductions", { year: 2026 })).depreciation.map(row => [row.asset.id, row.method]);
   assert.deepEqual(await methods(target), [["a-mouse", "free"], ["a-screen", "table"]]);
@@ -122,7 +122,7 @@ test("копии 56170d9f: восстанавливаются без верси�
   const copy = await profile(t);
   const next = decode(bytes);
   assert.equal(preview(copy.db, next).ledger_irpf_low_value_rules, 1);
-  restore(copy.db, next);
+  await restore(copy.db, next);
   assert.deepEqual(await methods(copy), [["a-mouse", "free"], ["a-screen", "free"]]);
   copy.db.exec("UPDATE ledger_irpf_low_value_rules SET body=json_set(body, '$.setBy', 'law')");
   assert.throws(() => capture(copy.db, "2026-12-04T12:00:00.000Z", 10_000_000), /целостность/u);
@@ -131,13 +131,13 @@ test("копии 56170d9f: восстанавливаются без верси�
 test("копии резидентства нового формата: страны, дни в России и выключатель переживают копию", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T10:00:00Z") });
   const source = await profile(t);
-  restore(source.db, decode(af0c7694));
+  await restore(source.db, decode(af0c7694));
   await source.call("irpf.saveResidence", { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: 40 },
     source: "Синтетика нового формата", review: "needs_review", includeForeign: true, foreignCredit: "none" });
   const bytes = capture(source.db, "2026-12-04T12:00:00.000Z", 10_000_000);
 
   const target = await profile(t);
-  restore(target.db, decode(bytes));
+  await restore(target.db, decode(bytes));
   const { rows } = await target.call<{ rows: { year: number; ru: { daysInRussia: number | null }; includeForeign: boolean;
     foreignCredit: string | null; stored: boolean }[] }>("irpf.residence");
   const row = rows.find(item => item.year === 2026);

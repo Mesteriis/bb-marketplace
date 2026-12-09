@@ -138,6 +138,6 @@ test("копия: снимок закрытия — последняя груп�
   await close(s);
   const copy = decode(capture(db(s), "2026-10-05T11:00:00.000Z", 50_000_000));
   const empty = await setup(t);
-  restore(db(empty), copy);
+  await restore(db(empty), copy);
   assert.deepEqual(snapshots(empty).map((row: any) => [row.year, row.quarter, row.reason]), [[2026, 3, "close"]]);
 });

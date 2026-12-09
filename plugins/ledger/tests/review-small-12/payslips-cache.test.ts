@@ -56,7 +56,7 @@ test("листки разобраны при загрузке; после сти
 
 test("копия main c1b6a129 (листки без кэша): «Бюджет» видит зарплату по листкам с первого чтения, кэш не пишется", { timeout: 120_000 }, async t => {
   const { db, call } = await profile(t);
-  restore(db, decode(readFileSync(new URL("../russia-tax/fixtures/snapshot-c1b6a129.json", import.meta.url))));
+  await restore(db, decode(readFileSync(new URL("../russia-tax/fixtures/snapshot-c1b6a129.json", import.meta.url))));
   assert.equal(kept(db), 0);
   assert.deepEqual(income(await call<Forecast>("forecast.view")), [["2026-03", salary], ["2026-04", salary]]);
   // Was: 2 — the read kept the parsed files.
@@ -66,7 +66,7 @@ test("копия main c1b6a129 (листки без кэша): «Бюджет» 
 test("старт разбирает уже загруженные листки в фоне: копия c1b6a129 после перезапуска — кэш на оба листка", { timeout: 120_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-03-10T10:00:00Z") });
   const host = await setup(t);
-  restore(host.bb.storage.database() as never, decode(readFileSync(new URL("../russia-tax/fixtures/snapshot-c1b6a129.json", import.meta.url))));
+  await restore(host.bb.storage.database() as never, decode(readFileSync(new URL("../russia-tax/fixtures/snapshot-c1b6a129.json", import.meta.url))));
   assert.equal(kept(host.bb.storage.database() as unknown as Db), 0);
   const again = await host.harness.lifecycle.reload(next => plugin(next));
   await t.waitFor(() => assert.equal(kept(again.bb.storage.database() as unknown as Db), 2), { timeout: 10_000 });

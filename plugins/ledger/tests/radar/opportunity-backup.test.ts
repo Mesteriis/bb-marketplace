@@ -15,7 +15,7 @@ test("копии ec626479 восстанавливаются без возмож
   const source = await radarProfile(t, "2026-10-20T10:00:00Z");
   const old = decode(atEc626479);
   assert.deepEqual(tables.map(table => preview(source.db, old)[table]), [1, 1, 0, 0, 0]);
-  restore(source.db, old);
+  await restore(source.db, old);
   const restored = await source.call("radar.runs");
   assert.deepEqual([restored.runs.map((row: any) => [row.kind, row.status]), restored.settings.weekday, restored.settings.urgentDays,
     restored.settings.opportunityWeekday, restored.settings.opportunityUrgentDays, restored.settings.opportunityOpeningDays],
@@ -34,7 +34,7 @@ test("копии ec626479 восстанавливаются без возмож
 
   const target = await radarProfile(t, null);
   assert.deepEqual(tables.map(table => preview(target.db, snapshot)[table]), [2, 1, 1, 1, 1]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const lists = await target.call("radar.opportunities");
   assert.deepEqual(lists.queue.map((row: any) => [row.opportunity.title, row.verdicts.length]), [["Стипендия на обучение (синтетика)", 1]]);
   assert.deepEqual((await target.call("radar.questionnaire")).questionnaire, questionnaire());

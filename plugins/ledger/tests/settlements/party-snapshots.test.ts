@@ -108,7 +108,7 @@ test("проверка 3: копия 3e82031c восстанавливается
   const token = await unlock();
   const call: Call = (method, input = {}) => rpc(method, { token, ...input }) as Promise<any>;
   const db = bb.storage.database() as unknown as ImportDatabase;
-  restore(db, decode(readFileSync(new URL("./fixtures/snapshot-3e82031c.json", import.meta.url))));
+  await restore(db, decode(readFileSync(new URL("./fixtures/snapshot-3e82031c.json", import.meta.url))));
   const invoices = await call("invoices.list", { contractId: "deal" });
   assert.equal(invoices.length, 8);
   assert.deepEqual([...new Set(invoices.map((row: any) => JSON.stringify(row.partiesFixed)))], [JSON.stringify({ on: "2026-12-05", source: "upgrade" })]);

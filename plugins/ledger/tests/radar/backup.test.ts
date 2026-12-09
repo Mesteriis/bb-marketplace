@@ -15,7 +15,7 @@ test("копии dc216800 восстанавливаются без радара
   const old = decode(atDc216800);
   const counts = preview(source.db, old);
   assert.deepEqual([counts.ledger_family_status, counts.ledger_budget_limits, ...radarTables.map(table => counts[table])], [1, 1, 0, 0, 0, 0, 0]);
-  restore(source.db, old);
+  await restore(source.db, old);
   assert.deepEqual(await source.call("radar.findings"), { queue: [], decided: [] });
   assert.equal((await source.call("irpf.family")).stored, true);
 
@@ -26,7 +26,7 @@ test("копии dc216800 восстанавливаются без радара
 
   const target = await radarProfile(t, null);
   assert.deepEqual(radarTables.map(table => preview(target.db, snapshot)[table]), [1, 1, 1, 6, 1]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const { queue } = await target.call("radar.findings");
   assert.deepEqual(queue.map((row: any) => [row.finding.title, row.finding.legal.status, row.verdicts.length]),
     [["Порог escaso valor 600 € (синтетика)", "in_force", 1]]);
@@ -41,7 +41,7 @@ test("копии dc216800 восстанавливаются без радара
   const legacy = (await target.call("radar.runs")).settings;
   assert.deepEqual(["projectId" in legacy, legacy.weekday, legacy.domains], [false, 3, ["gencat.cat"]]);
   const again = await radarProfile(t, null);
-  restore(again.db, decode(capture(target.db, "2026-12-15T12:00:00.000Z", 10_000_000)));
+  await restore(again.db, decode(capture(target.db, "2026-12-15T12:00:00.000Z", 10_000_000)));
   assert.deepEqual((await again.call("radar.runs")).settings.domains, ["gencat.cat"]);
 
   target.db.exec(`UPDATE ledger_radar_findings SET body=json_set(body, '$.legal.status', 'rumour')`);

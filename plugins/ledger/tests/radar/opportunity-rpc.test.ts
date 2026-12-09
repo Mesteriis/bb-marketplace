@@ -273,7 +273,7 @@ test("аренда — только из существующего регуля
   const rows = snapshot.tables.ledger_radar_questionnaire as unknown as unknown[][];
   rows[0] = [rows[0][0], JSON.stringify(old), rows[0][2]];
   const target = await radarProfile(t, null);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const restored = await target.call("radar.questionnaire");
   assert.deepEqual([restored.stored, restored.questionnaire.municipality, restored.questionnaire.shareMunicipality, restored.profile.municipality,
     restored.profile.municipalitySet], [true, "Sant Adrià 2", false, null, true]);

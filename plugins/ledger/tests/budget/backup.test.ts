@@ -26,7 +26,7 @@ test("копии e41d610a: восстанавливаются без бюдже�
   const old = decode(atE41d610a);
   const counts = preview(source.db, old);
   assert.deepEqual([counts.ledger_bank_operations, counts.ledger_personal_labels, ...budgetTables.map(table => counts[table])], [2, 2, 0, 0, 0, 0, 0]);
-  restore(source.db, old);
+  await restore(source.db, old);
   const empty = await source.call<BudgetMonthView>("budget.month", { month: "2026-11" });
   assert.deepEqual([empty.ES.categories, empty.ES.outsidePlan.rows, empty.ES.cash.wallets],
     [[], [{ category: "groceries", minor: "4500" }, { category: null, minor: "10000" }], []]);
@@ -50,7 +50,7 @@ test("копии e41d610a: восстанавливаются без бюдже�
   const snapshot = decode(bytes);
   const next = preview(target.db, snapshot);
   assert.deepEqual(budgetTables.map(table => next[table]), [2, 0, 1, 0, 1]);
-  restore(target.db, snapshot);
+  await restore(target.db, snapshot);
   const month = await target.call<BudgetMonthView>("budget.month", { month: "2026-11" });
   assert.deepEqual(month.ES.cash.wallets.map(row => [row.minor, row.on]), [["3000", "2026-11-30"]]);
   assert.deepEqual(month.ES.categories.map(row => [row.category, row.limitMinor, row.factMinor]), [["groceries", "40000", "4500"]]);
