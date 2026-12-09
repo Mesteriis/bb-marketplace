@@ -238,7 +238,8 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         const row = db.prepare(`SELECT * FROM ${zmPendingTable} WHERE account=? AND id=?`).get(link.account, id);
         return row ? [{ id, date: String(row.date), minor: String(row.minor), currency: String(row.currency), description: String(row.description) }] : [];
       });
-      const { pairs, doubts } = pairStatements([{ key: link.key, date: op.date, minor: op.minor, currency: op.currency, text: op.match ?? "", synced: syncedAccount(op.zmAccount) }], waiting);
+      const { pairs, doubts } = pairStatements([{ key: link.key, date: op.date, minor: op.minor, currency: op.currency, text: op.match ?? "", synced: syncedAccount(op.zmAccount),
+        tags: op.tags }], waiting);
       const pair = pairs.get(link.key);
       const still = doubts.get(link.key) ?? [];
       let result = link;
@@ -371,7 +372,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
 
     for (const [account, ops] of fresh) {
       const { pairs, doubts } = pairStatements(ops.map(op => ({ key: op.key, date: op.date, minor: op.minor, currency: op.currency,
-        text: op.match, synced: syncedAccount(op.zmAccount) })), statementRows(account));
+        text: op.match, synced: syncedAccount(op.zmAccount), tags: op.tags })), statementRows(account));
       for (const op of ops) guarded(() => place(op), () => problem(op.key, refusedByDatabase(transactionOf(op.key)), op.account,
         changedOf.get(transactionOf(op.key)) ?? 0));
       function place(op: PlannedOperation) {
@@ -476,7 +477,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       const { pairs, doubts } = pairStatements(free.map(row => {
         const applied = plannedOperation.parse(JSON.parse(String(row.zm_applied)));
         return { key: String(row.zm_key), date: String(row.date), minor: String(row.minor), currency: String(row.currency),
-          text: applied.match ?? "", synced: syncedAccount(applied.zmAccount) };
+          text: applied.match ?? "", synced: syncedAccount(applied.zmAccount), tags: applied.tags };
       }),
       incoming.filter(row => !same.has(row.id) && !pending.has(row.id)));
       for (const [key, rowId] of pairs) same.set(rowId, idOf.get(key)!);

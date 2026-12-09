@@ -103,3 +103,30 @@ test("свойство против известной правды: 3 000 ис�
   assert.ok(total.synced.wrong <= 237 && total.synced.pairs >= 7705, `синхронизируемые: ${JSON.stringify(total.synced)}`);
   assert.ok(total.manual.wrong <= 16 && total.manual.pairs >= 3949, `ручные: ${JSON.stringify(total.manual)}`);
 });
+
+// Small slice 17, item 3: plausible sums (most with kopecks, a few fixed prices shared across payees), twenty payees with
+// their ZenMoney categories, some banks naming nobody («Card payment RU»), one operation in seven named by nobody in ZenMoney
+// (review of small slice 17, item 1). Measured on 3 000 months, synced accounts:
+//   2d431b07 (no guard): 61 242 pairs, 229 wrong, 324 into another category;
+//   bb73685f (guard before the alignment): 58 330, 229, 71 — and 51 pairs 2d431b07 did not set, 19 of them into another category;
+//   this build (guard after it): 58 363, 229, 73 — no pair 2d431b07 did not set.
+// Hand-kept accounts: 13 731 pairs, 1 wrong, 13 into another category on all three. The thresholds hold this build.
+test("свойство на правдоподобных суммах: 3 000 месяцев — пар в чужую категорию не больше, чем у этой сборки (324 → 73)", async () => {
+  const { plausibleWrongPairs } = await import("./plausible-history.ts");
+  const total = plausibleWrongPairs(3000, pairStatements);
+  assert.ok(total.synced.otherCategory <= 73 && total.synced.wrong <= 229 && total.synced.pairs >= 58363, `синхронизируемые: ${JSON.stringify(total.synced)}`);
+  assert.ok(total.manual.otherCategory <= 13 && total.manual.wrong <= 1 && total.manual.pairs >= 13731, `ручные: ${JSON.stringify(total.manual)}`);
+});
+
+// Review of small slice 17, item 1: the guard only takes pairs away. Without tags (one category for all) it is silent —
+// the behaviour of 2d431b07; with them every pair set is one set without them.
+test("свойство: страж категорий только снимает пары — с тегами ⊆ без тегов, 3 000 месяцев", async () => {
+  const { plausibleHistory } = await import("./plausible-history.ts");
+  let extra = 0;
+  for (let seed = 1; seed <= 3000; seed++) {
+    const history = plausibleHistory(seed);
+    const bare = pairStatements(history.sides.map(({ tags: _, ...side }) => side), history.rows).pairs;
+    for (const [key, rowId] of pairStatements(history.sides, history.rows).pairs) if (bare.get(key) !== rowId) extra += 1;
+  }
+  assert.equal(extra, 0);
+});
