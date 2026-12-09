@@ -41,7 +41,7 @@ export function planTransaction(tx: ZmTransaction, context: PlanContext): Plan {
   const outcome = context.instruments.get(tx.outcomeInstrument);
   const tags = tx.tag ?? [];
   // Everything ZenMoney names the operation by (small slice 13): payee, original payee and comment.
-  const match = [tx.payee, tx.originalPayee, tx.comment].map(value => value?.trim() ?? "").filter(Boolean).join(" ");
+  const match = [tx.payee, tx.originalPayee, tx.comment].map(value => value?.trim() ?? "").filter(Boolean).join(" · ");
   const operation = (key: string, zmAccount: string, account: string, minor: string, currency: string, description: string): PlannedOperation =>
     ({ key, account, id: `zm:${key}`, date: tx.date, minor, currency, description, tags, zmAccount, match });
   const unknown = (): Plan => ({ kind: "problem",

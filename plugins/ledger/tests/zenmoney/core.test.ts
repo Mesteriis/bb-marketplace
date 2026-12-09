@@ -71,7 +71,7 @@ const base = {
 test("план: расход, доход, перевод, hold, удаление, валюта операции", () => {
   assert.deepEqual(planTransaction(base, context), { kind: "ops", ops: [{
     key: base.id, account: "acct-bbva", id: `zm:${base.id}`, date: "2026-11-03", minor: "-1250", currency: "EUR",
-    description: "Mercadona", tags: ["t1"], zmAccount: "zm-bbva", match: "Mercadona MERCADONA SINTESIS",
+    description: "Mercadona", tags: ["t1"], zmAccount: "zm-bbva", match: "Mercadona · MERCADONA SINTESIS",
   }] });
   const income = { ...base, income: 1500, outcome: 0, payee: null, originalPayee: "Nómina", comment: "ноябрь" };
   const planned = planTransaction(income, context);
@@ -79,7 +79,7 @@ test("план: расход, доход, перевод, hold, удаление
   assert.deepEqual(planTransaction({ ...income, payee: null }, context),
     { kind: "ops", ops: [{ key: base.id, account: "acct-bbva", id: `zm:${base.id}`, date: "2026-11-03", minor: "150000", currency: "EUR",
       // Small slice 13: the comment names the operation too (was «Nómina»).
-      description: "Nómina · ноябрь", tags: ["t1"], zmAccount: "zm-bbva", match: "Nómina ноябрь" }] });
+      description: "Nómina · ноябрь", tags: ["t1"], zmAccount: "zm-bbva", match: "Nómina · ноябрь" }] });
   const transfer = { ...base, income: 100, outcome: 100, incomeAccount: "zm-rev", tag: null, payee: null, originalPayee: null };
   assert.deepEqual(planTransaction(transfer, context), { kind: "ops", ops: [
     { key: `${base.id}:out`, account: "acct-bbva", id: `zm:${base.id}:out`, date: "2026-11-03", minor: "-10000", currency: "EUR",

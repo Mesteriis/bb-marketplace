@@ -4,7 +4,7 @@
 // Literals at the edges; synthetic payees.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pairStatements } from "../../src/core/zenmoney/match.ts";
+import { pairStatements, similarDescription } from "../../src/core/zenmoney/match.ts";
 import { planTransaction, type PlanContext } from "../../src/core/zenmoney/plan.ts";
 
 const zm = (key: string, date: string, minor = "-1250", text = "Mercadona") => ({ key, date, minor, currency: "EUR", text });
@@ -74,4 +74,15 @@ test("проба, класс 1: комментарий называет опер
     comment: "ayuda familiar" }, context));
   assert.deepEqual(result(pairStatements([family], [{ id: "f", date: "2026-11-20", minor: "31000", currency: "EUR",
     description: "Transferencia recibida · Ayuda familiar · ayuda familiar" }])), { pairs: { [tx.id]: "f" }, doubts: {} });
+});
+
+// Coordinator's probe, class 2: a name of a kind word and a number («SUPER 19») has no name word to share; a name the
+// statement's description holds whole (case and spaces aside, five signs at least, on word edges) is alike.
+test("проба, класс 2: название целиком в описании выписки — похоже; «SUPER 191», «SUPER 9» и короткое «BAR» — нет", () => {
+  const row = "Super 19 · Pago con tarjeta · •• 0000 SUPER 19 VILASSA";
+  assert.equal(similarDescription("SUPER 19 · SUPER 19", row), true);
+  assert.equal(similarDescription("SUPER 19", "Pago con tarjeta · •• 0000 SUPER 191 VILASSA"), false);
+  assert.equal(similarDescription("SUPER 19", "Pago con tarjeta · •• 0000 SUPER 9 VILASSA"), false);
+  assert.equal(similarDescription("BAR", "Pago con tarjeta · BAR"), false);
+  assert.equal(similarDescription("super   19", "SUPER 19 VILASSA"), true);
 });

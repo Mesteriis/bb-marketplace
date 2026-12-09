@@ -54,6 +54,18 @@ export function suggestAccount(account: { type: string; currency: string | null;
   return byBank.length === 1 ? byBank[0].id : null;
 }
 
+const spaced = (value: string) => value.toLocaleLowerCase("ru").replace(/\s+/gu, " ").trim();
+const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+/**
+ * A name ZenMoney gives («SUPER 19»; names are parted by « · ») the statement's description holds whole, case and spaces
+ * aside, on word edges, five signs at least (small slice 13): a kind word with a number has no name word to share.
+ */
+function wholeName(zenmoney: string, statement: string) {
+  const text = spaced(statement);
+  return zenmoney.split("·").map(spaced).some(name => [...name].length >= 5
+    && new RegExp(`(^|[^\\p{L}\\p{N}])${escape(name)}($|[^\\p{L}\\p{N}])`, "u").test(text));
+}
+
 const sameWord = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a)));
 
 /**
@@ -61,6 +73,7 @@ const sameWord = (a: string, b: string) => a === b || (Math.min(a.length, b.leng
  * other, four letters at least), and if both say what kind of place it is, they say the same kind.
  */
 export function similarDescription(zenmoney: string, statement: string) {
+  if (wholeName(zenmoney, statement)) return true;
   const ours = words(zenmoney);
   const theirs = words(statement);
   const named = ours.names.some(word => theirs.names.some(other => sameWord(word, other)))
