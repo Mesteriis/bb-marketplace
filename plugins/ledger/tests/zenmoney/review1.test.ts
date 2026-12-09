@@ -188,7 +188,9 @@ test("4: первая синхронизация 5000 × 5000 и 5000 × 5000 о
   const { pairingWork } = await import("../../src/core/zenmoney/match.ts");
   pairingWork.compared = 0;
   const started = performance.now();
+  const cpu = process.cpuUsage();
   const counts = await env.call<{ created: number; linked: number; decisions: number }>("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
+  const used = process.cpuUsage(cpu);
   const elapsed = performance.now() - started;
   clearInterval(timer);
   // Small slice 13, item 3: the statement covers 2020-01-01…day 1499; an unpaired ZenMoney operation earlier than seven days
@@ -197,7 +199,13 @@ test("4: первая синхронизация 5000 × 5000 и 5000 × 5000 о
   // The first guard does not depend on the machine's load: each operation looks at the rows of its own window (three or
   // four a day, nine days), not at all 5 000 rows of its sum — one sum compared row by row would be 25 000 000.
   assert.ok(pairingWork.compared < 1_000_000, `сравнений ${pairingWork.compared}`);
-  assert.ok(elapsed < 8000, `перенос занял ${Math.round(elapsed)} мс`);
+  // The second guard: the processor's time of the transfer (user and system), not the wall clock a busy machine stretches
+  // (the coordinator's release run at load 24–31: 9.3 s of wall clock). The wall clock is only printed, to read a failure.
+  // 6 s: the transfer takes 2.6–2.7 s of processor at load 28–38; comparing every row of the sum with the days parsed each
+  // time (the quadratic variant) takes 7.4–7.5 s.
+  const cpuMs = (used.user + used.system) / 1000;
+  t.diagnostic(`сравнений ${pairingWork.compared}, процессор ${Math.round(cpuMs)} мс, стенное ${Math.round(elapsed)} мс`);
+  assert.ok(cpuMs < 6000, `процессор ${Math.round(cpuMs)} мс (стенное время ${Math.round(elapsed)} мс)`);
   assert.ok(ticks >= 5, `цикл событий освобождался ${ticks} раз`);
 });
 
