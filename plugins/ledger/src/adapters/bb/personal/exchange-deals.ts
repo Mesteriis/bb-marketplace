@@ -10,7 +10,7 @@ import { z } from "zod";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import type { PersonalOperation } from "../../../core/personal/contract.ts";
 import { exchangeMonth } from "../../../core/personal/exchange.ts";
-import { dealRate, exchangeDealRpcSchemas, expectedClosing, expectedMonth, type CandidateOperation, type ExchangeDealView } from "../../../core/personal/exchange-deal.ts";
+import { closingCandidates, dealRate, exchangeDealRpcSchemas, expectedClosing, expectedMonth, type CandidateOperation, type ExchangeDealView } from "../../../core/personal/exchange-deal.ts";
 import { regionOf } from "../../../core/personal/summary.ts";
 import type { Actor } from "../../../core/registry/model.ts";
 import { inWindow } from "../../../core/zenmoney/match.ts";
@@ -94,18 +94,9 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
     return new Set(tableExists("ledger_registry_records") ? db.prepare(`SELECT json_extract(body, '$.accountId') AS account FROM ledger_registry_records
       WHERE kind='settlement' AND json_extract(body, '$.contour')='employment'`).all().map(row => String(row.account)) : []);
   }
-  /**
-   * The credits that may close an expected one (review of small slice 18, item 1): not a side of a confirmed or suggested
-   * transfer, not a client's payment, salary or a Ledger expense, not the owner's other sphere; `exchange` — «обмен» by the
-   * owner's label or rule before the deal (only such closes by itself).
-   */
+  /** The credits that may close an expected one: `closingCandidates` over the transfers and salary accounts known now. */
   function candidatesFrom(rows: readonly PersonalOperation[]): CandidateOperation[] {
-    const transfers = deps.transferSides?.() ?? new Set<string>();
-    const salary = salaryAccounts();
-    return rows.filter(row => row.sphere !== "transfer" && row.sphere !== "business" && row.sphere !== "employment" && !row.invoice && !row.expense
-      && !transfers.has(keyOf(row.account, row.id)) && !salary.has(row.account) && !(row.source === "owner" && row.sphere !== "exchange"))
-      .map(row => ({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency,
-        exchange: row.sphere === "exchange" && (row.source === "owner" || row.source === "rule") }));
+    return closingCandidates(rows, { transfers: deps.transferSides?.() ?? new Set<string>(), salary: salaryAccounts() });
   }
   /** The last day of the account's statement rows (not brought by ZenMoney): how far the statement covers. */
   function lastStatementDay(account: string) {
@@ -381,6 +372,18 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
       // Waiting for the owner's answer: out of the forecast (its candidate «обмен» is in the balance already).
       return openExpected(deps.personal.labelled(), views()).filter(row => !row.awaiting).map(row => ({ month: row.on.slice(0, 7), on: row.on,
         minor: row.minor, currency: row.currency, account: row.title, region: row.region }));
+    },
+    /**
+     * The credits that closed an expected credit of a deal of an earlier month (second recheck of small slice 18, item 1),
+     * keys `JSON.stringify([account, id])`: the forecast counted them by the carried line, not in the month's exchange.
+     */
+    closedLater() {
+      const date = db.prepare("SELECT date FROM ledger_bank_operations WHERE account=? AND id=?");
+      return new Set(stored().flatMap(deal => deal.body.credits.flatMap(credit => {
+        if (credit.kind !== "operation" || !credit.closed) return [];
+        const on = date.get(credit.account, credit.id)?.date;
+        return typeof on === "string" && on.slice(0, 7) > deal.body.on.slice(0, 7) ? [JSON.stringify([credit.account, credit.id])] : [];
+      })));
     },
     /** The operations of deals (not pairs): they take the sphere «Обмен валюты» (personal/service.ts). */
     members() {

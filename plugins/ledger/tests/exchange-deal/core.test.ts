@@ -3,7 +3,8 @@
 // with «ожидается». Expected values are the task's literals, written by hand. Synthetic data.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dealRate, expectedClosing, expectedMonth } from "../../src/core/personal/exchange-deal.ts";
+import type { PersonalOperation } from "../../src/core/personal/contract.ts";
+import { closingCandidates, dealRate, expectedClosing, expectedMonth } from "../../src/core/personal/exchange-deal.ts";
 
 const expected = { account: "acct-b", minor: "83000", currency: "EUR", on: "2026-12-10" };
 /** A credit «обмен» by the owner's rule or label before the deal (`exchange`), or one without (a refund, someone else's money). */
@@ -108,4 +109,36 @@ test("проверка, п. 3: незакрытое ожидаемое дека�
     { label: "Обмен: ожидается по выписке Banco B Sintético •• 6789 (сделка 30.12.2026)", minor: "83000" }] });
   // February: the average only.
   assert.deepEqual([built[1].exchange?.minor, built[1].exchange?.sources.length], ["87666", 1]);
+});
+
+test("перепроверка 2, п. 2: «другая сумма» — только близкая, не дальше 2 % ожидаемого: для 830,00 — от 813,40 до 846,60", () => {
+  const none = new Set<string>();
+  const near = (minor: string) => expectedClosing(expected, [op("s-1", "2026-12-13", minor)], none, null);
+  for (const minor of ["81340", "84660", "82950"]) assert.deepEqual(near(minor), { kind: "question", reason: "different", candidates: [op("s-1", "2026-12-13", minor)] });
+  // A cent further — not a candidate: the expected credit waits (or «missing» once the statement covers the window).
+  for (const minor of ["81339", "84661", "50000"]) assert.deepEqual(near(minor), { kind: "wait" });
+  assert.deepEqual(expectedClosing(expected, [op("s-1", "2026-12-13", "50000")], none, "2026-12-20"), { kind: "question", reason: "missing", candidates: [] });
+  // Among a far and a close sum only the close one is offered.
+  assert.deepEqual(expectedClosing(expected, [op("s-1", "2026-12-12", "50000"), op("s-2", "2026-12-13", "84000")], none, null),
+    { kind: "question", reason: "different", candidates: [op("s-2", "2026-12-13", "84000")] });
+});
+
+test("перепроверка 2, п. 3: оплата клиента, расход Ledger, счёт трудового договора и явная сфера владельца — никогда не кандидаты закрытия", () => {
+  // A statement row of 830,00 € on account B, «personal» by default: a candidate (not «обмен», so it never closes by itself).
+  const row = (id: string, extra: Partial<PersonalOperation> = {}): PersonalOperation => ({ account: "acct-b", id, date: "2026-12-13", minor: "83000", currency: "EUR", description: "Synthetic",
+    accountTitle: "Banco B", region: "ES", sphere: "personal", category: null, reason: null, source: "default", ruleId: null,
+    invoice: null, expense: null, subscription: null, ...extra });
+  const none = { transfers: new Set<string>(), salary: new Set<string>() };
+  const plain = { account: "acct-b", id: "p", date: "2026-12-13", minor: "83000", currency: "EUR", exchange: false };
+  assert.deepEqual(closingCandidates([row("p")], none), [plain]);
+  // «Обмен» by the owner's rule or label: a candidate that closes by itself.
+  assert.deepEqual(closingCandidates([row("p", { sphere: "exchange", source: "rule" })], none), [{ ...plain, exchange: true }]);
+  // A client's payment (an invoice reconciled), a Ledger expense, the owner's other sphere: never.
+  assert.deepEqual(closingCandidates([row("p", { invoice: { archive: "synthetic", year: 2026, number: 7 } })], none), []);
+  assert.deepEqual(closingCandidates([row("p", { expense: { projectId: "synthetic", expenseId: "e-1" } })], none), []);
+  assert.deepEqual(closingCandidates([row("p", { source: "owner", sphere: "personal" })], none), []);
+  // An operation on an account of an employment settlement — salary: never, whatever its sphere says.
+  assert.deepEqual(closingCandidates([row("p")], { transfers: new Set<string>(), salary: new Set(["acct-b"]) }), []);
+  // A side of a suggested transfer between the owner's accounts: never.
+  assert.deepEqual(closingCandidates([row("p")], { transfers: new Set(["acct-b\u0000p"]), salary: new Set<string>() }), []);
 });

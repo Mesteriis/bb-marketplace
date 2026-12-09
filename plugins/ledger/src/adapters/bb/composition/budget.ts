@@ -68,7 +68,8 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   const forecast = createForecast({ today: deps.today, budget, goals, accounts: deps.accounts, taxes,
     invoices: () => [...expectedInvoices(deps.db, deps.today()), ...foreignExpectedInvoices(deps.db, deps.today())]
       .sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label)), payslips: deps.payslips,
-    settlementWarning: () => settlementWarning(deps.db), exchangeExpected: () => exchangeDeals.expected() });
+    settlementWarning: () => settlementWarning(deps.db), exchangeExpected: () => exchangeDeals.expected(),
+    exchangeClosedLater: () => exchangeDeals.closedLater() });
   registerForecast(bb, forecast, resolveActor);
   return { budget, cash, goals, forecast, exchangeDeals };
 }

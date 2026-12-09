@@ -59,6 +59,10 @@ export function forecastMonths(input: {
   /** Expected credits of exchange deals not yet closed (small slice 18), in this region's currency, by the deal's month and
    * the account a statement will show them on: they stand for the month's exchange instead of the average. */
   exchangeExpected?: readonly { month: string; minor: string; account: string; on?: string }[];
+  /** Credits that closed an expected credit of a deal of an earlier month (keys `JSON.stringify([account, id])`, second
+   * recheck of small slice 18, item 1): the carried line counted them already, so they never lower this month's
+   * «среднее − уже обменяно». */
+  exchangeClosedLater?: ReadonlySet<string>;
 }): ForecastMonthInput[] {
   const { region } = input;
   const current = input.today.slice(0, 7);
@@ -84,8 +88,9 @@ export function forecastMonths(input: {
     // «Обмен валюты»: own money leaving or coming, in the region's currency only (no rate, nothing converted).
     if (row.sphere === "exchange") {
       if (row.currency !== currency) continue;
-      if (now) currentExchange += BigInt(row.minor);
-      else earlierExchange += BigInt(row.minor);
+      if (now) {
+        if (!input.exchangeClosedLater?.has(JSON.stringify([row.account, row.id]))) currentExchange += BigInt(row.minor);
+      } else earlierExchange += BigInt(row.minor);
       continue;
     }
     const flow = flowOf(row, types, input.mandatoryRefs, input.waitingRefs);

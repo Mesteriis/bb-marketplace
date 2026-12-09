@@ -93,12 +93,16 @@ test("шаблон правила: без регулярных выражени�
   const evil = [".*.*.*.*.*.*!", "a*a*a*a*a*a*a*a*b", "\\s*\\s*\\s*\\s*\\s*x", "[a-z]+[a-z]+[a-z]+!", "a{1,999}a{1,999}!",
     ".*.*.*x", "(a+)+$", "*a*a*a*a*a*a*a*a*a*a*b"];
   const long = op("-1", "a".repeat(50_000));
-  const started = Date.now();
+  // The processor time this process spent, not the wall clock (a loaded machine stretches the latter: 239 ms under a
+  // load of ~65 in the release run, review 2 of small slice 18): a linear match stays far below 200 ms of work.
+  const cpu = process.cpuUsage();
   for (const text of evil) {
     const value = checkRule({ id: "p", match: { kind: "pattern", text }, action: { category: "groceries" } });
     assert.equal(firstMatch([value], long, categoryList([])), null, text);
   }
-  assert.ok(Date.now() - started < 200, `${Date.now() - started} мс`);
+  const used = process.cpuUsage(cpu);
+  const ms = (used.user + used.system) / 1000;
+  assert.ok(ms < 200, `${ms} мс процессора`);
   const literal = checkRule({ id: "l", match: { kind: "pattern", text: ".*x" }, action: { category: "groceries" } });
   assert.equal(firstMatch([literal], op("-1", "ab.cdx"), categoryList([]))?.id, "l");
   assert.equal(firstMatch([literal], op("-1", "ab.*x"), categoryList([]))?.id, "l");

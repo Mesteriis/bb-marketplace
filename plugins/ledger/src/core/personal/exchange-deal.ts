@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { inWindow, statementWindow } from "../zenmoney/match.ts";
 import { exchangeRate } from "./exchange.ts";
+import type { PersonalOperation } from "./contract.ts";
 import type { Region } from "./summary.ts";
 
 const sum = (values: readonly string[]) => values.reduce((total, value) => total + BigInt(value.replace(/^-/u, "")), 0n);
@@ -22,11 +23,34 @@ export type Closing =
 const dayAfter = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
+ * The credits that may close an expected one (review of small slice 18, item 1): not a side of a confirmed or suggested
+ * transfer (`transfers`, keys «account\u0000id»), not a client's payment, salary (an account of `salary`, the employment
+ * settlements) or a Ledger expense, not the owner's other sphere; `exchange` — «обмен» by the owner's label or rule before
+ * the deal (only such closes by itself).
+ */
+export function closingCandidates(rows: readonly PersonalOperation[], held: { transfers: ReadonlySet<string>; salary: ReadonlySet<string> }):
+  CandidateOperation[] {
+  return rows.filter(row => row.sphere !== "transfer" && row.sphere !== "business" && row.sphere !== "employment" && !row.invoice && !row.expense
+    && !held.transfers.has(`${row.account}\u0000${row.id}`) && !held.salary.has(row.account) && !(row.source === "owner" && row.sphere !== "exchange"))
+    .map(row => ({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency,
+      exchange: row.sphere === "exchange" && (row.source === "owner" || row.source === "rule") }));
+}
+
+/**
+ * A «близкая сумма» for the question «different» (second recheck of small slice 18, item 2): no further than 2 % of the
+ * expected credit, both ways (830,00 — from 813,40 to 846,60). A farther credit is another exchange, not this one.
+ */
+export const closeSum = (minor: string, expected: string) => {
+  const diff = BigInt(minor) - BigInt(expected);
+  return (diff < 0n ? -diff : diff) * 50n <= BigInt(expected);
+};
+
+/**
  * What closes an expected credit (review of small slice 18, item 1): only a credit «обмен» before the deal (the owner's
  * label or rule), the one such of its sum and currency on its account within the deal's day −1…+7, closes by itself.
  * A credit of the sum that is no exchange (a refund, someone else's money) — the owner's question «one» or «several»;
- * several «обмен» of the sum — «several»; only other sums in the window — «different»; nothing while the statement (its
- * last day, `lastStatementDay`) already covers the window — «missing»; otherwise it waits. `operations` are the
+ * several «обмен» of the sum — «several»; only close other sums in the window (`closeSum`) — «different»; nothing
+ * while the statement (its last day, `lastStatementDay`) already covers the window — «missing»; otherwise it waits. `operations` are the
  * candidates the caller allows (no transfer, client's payment, salary, Ledger expense, the owner's other sphere);
  * `taken` — keys («account\u0000id») other deals or pairs hold.
  */
@@ -39,7 +63,8 @@ export function expectedClosing(expected: ExpectedPart, operations: readonly Can
   if (exchange.length === 1) return { kind: "close", operation: exchange[0]! };
   if (exchange.length > 1) return { kind: "question", reason: "several", candidates: exchange };
   if (same.length) return { kind: "question", reason: same.length === 1 ? "one" : "several", candidates: same };
-  if (window.length) return { kind: "question", reason: "different", candidates: window };
+  const near = window.filter(row => closeSum(row.minor, expected.minor));
+  if (near.length) return { kind: "question", reason: "different", candidates: near };
   if (lastStatementDay !== null && lastStatementDay > dayAfter(expected.on, statementWindow.after)) return { kind: "question", reason: "missing", candidates: [] };
   return { kind: "wait" };
 }
