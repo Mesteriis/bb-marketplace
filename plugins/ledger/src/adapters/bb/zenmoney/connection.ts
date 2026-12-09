@@ -1,7 +1,7 @@
 // The owner's ZenMoney connection: the application's key, the authorization code flow with a one-time `state`, and the
 // tokens with their refresh. A refused refresh asks the owner to connect again; the data stays as it is.
 import { randomBytes } from "node:crypto";
-import { authorizeUrl, checkRedirectUri, refreshForm, tokenForm, tokenResponse } from "../../../core/zenmoney/api.ts";
+import { authorizeUrl, checkRedirectUri, diffRequest, refreshForm, tokenForm, tokenResponse } from "../../../core/zenmoney/api.ts";
 import type { ZenmoneyStore } from "./store.ts";
 import { ZenmoneyError, type ZenmoneyTransport } from "./transport.ts";
 import type { ZenmoneyToken, ZenmoneyVault } from "./vault.ts";
@@ -9,6 +9,8 @@ import type { ZenmoneyToken, ZenmoneyVault } from "./vault.ts";
 export const stateLifetimeMs = 10 * 60_000;
 export const refreshAheadMs = 10 * 60_000;
 export const reconnectMessage = "Нужно переподключить ZenMoney.";
+export const newTokenMessage = "ZenMoney не принял токен доступа: вставьте новый токен.";
+export const wrongTokenMessage = "ZenMoney не принял токен: проверьте его и вставьте снова.";
 
 export class ZenmoneyStateError extends Error {
   constructor(message: string) {
@@ -30,6 +32,9 @@ const page = (title: string, text: string, status: number) => new Response(
   });
 const refused = () => page("Подключить ZenMoney не удалось", "Ссылка устарела или уже использована. Вернитесь в Ledger и нажмите «Подключить ZenMoney» ещё раз.", 400);
 const failed = () => page("Подключить ZenMoney не удалось", "ZenMoney не выдал доступ. Вернитесь в Ledger и попробуйте ещё раз.", 502);
+
+/** A ready personal token: no refresh token and no expiry (as `connectToken` keeps it); otherwise the OAuth flow's. */
+const wayOf = (token: ZenmoneyToken) => token.refresh === null && token.expiresAt === null ? "token" as const : "oauth" as const;
 
 export function createZenmoneyConnection(deps: {
   /** Ledger's own callback route: the default return address. */
@@ -53,6 +58,11 @@ export function createZenmoneyConnection(deps: {
   }
 
   async function refresh(current: ZenmoneyToken): Promise<ZenmoneyToken> {
+    // A ready personal token has nothing to refresh with: the owner pastes a new one.
+    if (wayOf(current) === "token") {
+      store.setState({ needsReconnect: true, lastError: newTokenMessage });
+      throw new ZenmoneyStateError(newTokenMessage);
+    }
     const app = await vault.app();
     if (!current.refresh || !app) {
       store.setState({ needsReconnect: true, lastError: reconnectMessage });
@@ -74,6 +84,18 @@ export function createZenmoneyConnection(deps: {
   }
 
   return {
+    /**
+     * How Ledger is connected, read from the Vault's token (the state row keeps no new field — build 83de1809 reads it
+     * strictly): a ready personal token has neither a refresh token nor an expiry. `null` — no token, or the Vault is shut.
+     */
+    async method(): Promise<"oauth" | "token" | null> {
+      try {
+        const current = await vault.token();
+        return current ? wayOf(current) : null;
+      } catch {
+        return null;
+      }
+    },
     callbackUri: deps.redirectUri,
     redirectUri,
     /** The address as registered with ZenMoney, or `null` for Ledger's own route. */
@@ -123,6 +145,23 @@ export function createZenmoneyConnection(deps: {
         deps.warn?.(`ZenMoney не подключён: ${error instanceof ZenmoneyError ? error.message : "ошибка обмена кода."}`);
         return failed();
       }
+    },
+    /**
+     * A ready personal access token: one `/v8/diff` with timestamps only (now — nothing comes back) checks it; then it is
+     * kept in the Vault without expiry or refresh. A refused token keeps nothing; the token is never said in an error.
+     */
+    async connectToken(actor: string, access: string) {
+      const at = Math.floor(now() / 1000);
+      try {
+        await transport.diff(access, { ...diffRequest(at, now()), serverTimestamp: at });
+      } catch (error) {
+        if (error instanceof ZenmoneyError && (error.failure === "rejected" || error.failure === "refused")) throw new ZenmoneyStateError(wrongTokenMessage);
+        throw error;
+      }
+      pending.clear();
+      await vault.putToken({ access, refresh: null, expiresAt: null });
+      store.setState({ connected: true, needsReconnect: false, lastError: null });
+      store.record(actor, "connectToken", {});
     },
     async disconnect(actor: string) {
       pending.clear();

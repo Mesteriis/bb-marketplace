@@ -36,6 +36,10 @@ export function ConnectedZenmoney({ call, session }: LedgerScreenProps) {
       const { url } = schemas["zenmoney.connect"].output.parse(await explained(call("zenmoney.connect", {})));
       if (!navigate.openUrl(url)) throw new Error("BB не открыл страницу ZenMoney.");
     },
+    async connectToken(accessToken) {
+      await explained(call("zenmoney.connectToken", { accessToken }));
+      await refresh();
+    },
     async disconnect() {
       await explained(call("zenmoney.disconnect", {}));
       await refresh();
