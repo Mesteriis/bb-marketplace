@@ -61,3 +61,16 @@ test("подана только 349: заменена только её част
     "После закрытия III квартала 2026 — IRPF: Synthtools SL — 200,00 €"]);
   assert.deepEqual(parts(s), [["close:2026:3:349", "При подаче 349 база внутрисоюзных операций та же: 1 000,00 €."]]);
 });
+
+test("п. 5 проверки: прежняя «:vat», записанная после подачи только 349, — за 349; поздняя покупка, затем подача 303 — запись «:303» с причиной", async t => {
+  const s = await closedThird(t, true);
+  await recordFiling(s.call, "349", 2026, 3, "2026-10-05");
+  // As 97eb0045 wrote it: the IVA part as `:vat` after a filing of 349 alone.
+  const part = db(s).prepare("SELECT id, body FROM ledger_period_journal WHERE key = 'close:2026:3:349'").get();
+  db(s).prepare("UPDATE ledger_period_journal SET key = 'close:2026:3:vat', body = ? WHERE id = ?").run(JSON.stringify({ ...JSON.parse(String(part.body)), key: "close:2026:3:vat" }), part.id);
+  await s.travel("2026-10-06");
+  await buy(s, "late", "2026-09-10");
+  await recordFiling(s.call, "303", 2026, 3, "2026-10-06");
+  assert.deepEqual(parts(s), [["close:2026:3:vat", "При подаче 349 база внутрисоюзных операций та же: 1 000,00 €."],
+    ["close:2026:3:303", "При подаче изменилось: 303 — строк 1, база 200,00 €, IVA 42,00 €."]]);
+});

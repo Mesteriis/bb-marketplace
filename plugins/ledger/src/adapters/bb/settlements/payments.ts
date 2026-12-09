@@ -2,6 +2,7 @@
 // unlink as a reversal, the advance set off against an invoice. Every write takes the token of its preview and posts the
 // register in the same transaction; a repeat of a request id returns what it wrote.
 import { noteGate } from "../periods/dry.ts";
+import { readSaleRates } from "../spain-tax/sale-rates.ts";
 import { clientTreatment } from "../../../core/spain-tax/clients.ts";
 import type { VatClient } from "../../../core/spain-tax/clients.ts";
 
@@ -9,8 +10,11 @@ import type { VatClient } from "../../../core/spain-tax/clients.ts";
  * K3c-7: a payment whose «Курсовая разница» is IRPF income of its day by devengo (irpf/fx-income `convertedSale`): of an
  * invoice in another currency to a client outside the EU. For the period gate only; never a calculation.
  */
-function fxIncome(db: ImportDatabase, clientId: string, currency: string) {
+function fxIncome(db: ImportDatabase, clientId: string, currency: string, invoiceIds: readonly string[]) {
   if (currency === "EUR") return false;
+  // K3c-7 review, item 4: an invoice without the owner's rate counts nothing (`convertedSale` → null), nor its difference.
+  const rates = readSaleRates(db);
+  if (!invoiceIds.some(id => rates.has(id))) return false;
   const row = db.prepare("SELECT body FROM ledger_registry_records WHERE kind = 'client' AND id = ?").get(clientId);
   if (!row) return false;
   try {
@@ -233,7 +237,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
         db.prepare(`INSERT INTO ${settlementPaymentsTable} (id, account, operation_id, body) VALUES (?, ?, ?, ?)`)
           .run(record.id, record.account, record.operationId, JSON.stringify(record));
         // K3c-1, dry mode: a receipt of a closed period bound now — K3c's late entry or refusal by its day.
-        noteGate(db, "payment.bind", `payment:${record.id}`, [record.date], { fxIncome: fxIncome(db, record.clientId, record.currency) });
+        noteGate(db, "payment.bind", `payment:${record.id}`, [record.date], { fxIncome: fxIncome(db, record.clientId, record.currency, record.allocations.map(row => row.invoiceId)) });
         postSettlements(db, now());
         // K1b: a receipt at each invoice it pays (`<invoice>/<k>`), with the invoice's rest after it.
         documents.receipts(actor, record.id, invoiceId => invoiceRestOf(storedMoves(db, { invoiceId }), invoiceId).toString(), randomUUID);
@@ -255,7 +259,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
         if (plan.token !== token) throw new SettlementError("conflict", "Предпросмотр отвязки устарел.");
         const record = paymentUnlink.parse({ id: requestId, paymentId, on, reason: reason.trim(), token, recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${paymentUnlinksTable} (id, payment_id, body) VALUES (?, ?, ?)`).run(record.id, record.paymentId, JSON.stringify(record));
-        noteGate(db, "payment.date", `payment:${record.paymentId}`, [on], { fxIncome: Boolean(linked && fxIncome(db, linked.clientId, linked.currency)) });
+        noteGate(db, "payment.date", `payment:${record.paymentId}`, [on], { fxIncome: Boolean(linked && fxIncome(db, linked.clientId, linked.currency, linked.allocations.map(row => row.invoiceId))) });
         postSettlements(db, now());
         return record;
       });
@@ -279,7 +283,7 @@ export function openSettlementPayments(db: ImportDatabase, accounting: Pick<Acco
         const record = advanceOffset.parse({ id: requestId, ...scope, currency: plan.currency, invoiceId, minor, on, token,
           recordedAt: now(), recordedBy: actor.id });
         db.prepare(`INSERT INTO ${advanceOffsetsTable} (id, body) VALUES (?, ?)`).run(record.id, JSON.stringify(record));
-        noteGate(db, "payment.date", `invoice:${invoiceId}`, [on], { fxIncome: fxIncome(db, record.clientId, record.currency) });
+        noteGate(db, "payment.date", `invoice:${invoiceId}`, [on], { fxIncome: fxIncome(db, record.clientId, record.currency, [invoiceId]) });
         postSettlements(db, now());
         return record;
       });

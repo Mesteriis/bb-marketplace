@@ -101,3 +101,19 @@ test("запуск не снимает остаток прежней сборк�
   assert.deepEqual(own.prepare("SELECT json_extract(body, '$.inServiceOn') AS day, json_extract(body, '$.writeOff.method') AS method FROM ledger_irpf_assets ORDER BY day").all()
     .map((item: any) => [item.day, item.method ?? null]), [["2026-05-10", "free"], ["2026-10-05", "free"]]);
 });
+
+test("п. 2 проверки: токен переоткрытия привязан к составу снятия — 130 за IV внесена после предпросмотра — «предпросмотр устарел»", async t => {
+  const s = await closedYear(t);
+  const preview = await s.call("irpf.previewReopen", { year: 2026 });
+  for (const record of [{ kind: "period", id: "p4", taxpayerId: "biz", year: 2026, code: "4T" },
+    { kind: "document", id: "f4", periodId: "p4", name: "130-4T.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null },
+    { kind: "declaration", id: "d4", periodId: "p4", model: "130", formVersion: "2026", documentId: "f4", filingYear: 2026, filingDueOn: null,
+      directDebitDueOn: null, deadlineSource: null }]) await s.call("taxArchive.add", record);
+  await assert.rejects(s.call("irpf.reopenYear", { year: 2026, confirmation: preview.token }), { message: "Предпросмотр открытия года устарел: посмотрите его снова." });
+});
+
+test("п. 3 проверки: предпросмотр переоткрытия говорит, что правка порога и средств пересчитает вычеты этого и следующих лет", async t => {
+  const s = await closedYear(t);
+  const preview = await s.call("irpf.previewReopen", { year: 2026 });
+  assert.ok(preview.text.includes(" После переоткрытия правка правил порога и средств пересчитает вычеты 2026 и следующих лет, расходы модели 100 и цель модели 130."), preview.text);
+});

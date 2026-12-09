@@ -39,3 +39,13 @@ test("начисление, счёт в EUR, поданная 130 за IV — п
   await s.pay("r1", [{ invoiceId: invoice.id, minor: "121000" }]);
   assert.deepEqual(lines(s), []);
 });
+
+test("п. 4 проверки: счёт в USD клиенту вне ЕС без курса владельца — курсовой разницы нет, строки нет", async t => {
+  const s = await fxStand(t, [{ id: "r1", date: "2026-11-20", amount: "3300.00" }], "2026-11-25T10:00:00Z");
+  await s.call("irpf.saveSettings", { ...defaultSettings(2026), incomeCriterion: "accrual" });
+  const invoice = await s.issue("2026-11-03", [{ description: "Backend development, October 2026", minor: "360000" }]);
+  await archive130(s.call);
+  const input = { operation: { account: s.account, id: "r1" }, ...s.scope, feeMinor: "0", coveredMinor: "360000", allocations: [{ invoiceId: invoice.id, minor: "360000" }] };
+  await s.call("settlements.applyPayment", { requestId: randomUUID(), ...input, confirmation: (await s.call("settlements.previewPayment", input)).token });
+  assert.deepEqual(lines(s), []);
+});

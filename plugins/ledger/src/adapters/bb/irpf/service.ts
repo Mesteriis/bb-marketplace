@@ -607,6 +607,7 @@ export function createIrpf(deps: IrpfDeps) {
     /** What reopening the closed year changes: the estimate as fixed and as today's data and questionnaire count it. */
     async previewReopen(actor: Actor, year: number) {
       refuseReopen(year);
+      const release = reopenRelease(year);
       const before = await this.annual(actor, year);
       const after = await count(actor, year, undefined, true);
       const fixed = frozenOf(year);
@@ -614,8 +615,12 @@ export function createIrpf(deps: IrpfDeps) {
       const text = `Модель 100 за ${year}: зафиксировано ${money(before.resultMinor)}, после открытия — ${money(after.resultMinor)}`
         + `${before.resultMinor === after.resultMinor ? " (не меняется)" : ""}. Анкета семьи, вариант подачи и резидентство года будут`
         + " браться текущие; поданные декларации в архиве AEAT не меняются."
-        + (() => { const released = reopenRelease(year).preview; return released ? ` Снимается: ${released}.` : ""; })();
-      const token = sha256(JSON.stringify({ year, at: fixed?.at ?? null, before: before.resultMinor, after: after.resultMinor }));
+        // K3c-7 review, item 3: a reopened year is counted as an open one — what an edit of the threshold or the assets recounts.
+        + ` После переоткрытия правка правил порога и средств пересчитает вычеты ${year} и следующих лет, расходы модели 100 и цель модели 130.`
+        + (release.preview ? ` Снимается: ${release.preview}.` : "");
+      // K3c-7 review, item 2: the token holds what is taken off — a filing entered after the preview makes it stale.
+      const token = sha256(JSON.stringify({ year, at: fixed?.at ?? null, before: before.resultMinor, after: after.resultMinor,
+        release: release.assets.map(asset => asset.id), through: release.through }));
       return { year, beforeMinor: before.resultMinor, afterMinor: after.resultMinor, text, token };
     },
     /** «Открыть год заново»: only with the preview's token; the year is counted from today's data again. */

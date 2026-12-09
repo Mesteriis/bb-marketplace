@@ -102,10 +102,13 @@ export function closesToSupersede(db: ImportDatabase, journal: readonly JournalE
     if (!parts.v303 && !parts.v349 && !parts.irpf) continue;
     let since = 0;
     journal.forEach((entry, index) => { if (entry.key === key && entry.action === "closed") since = index; });
-    const done = (model: "303" | "349" | "130") => journal.slice(since).some(entry => entry.key === `${key}:${model}`
-      || (entry.key === `${key}:${legacyParts[model]}` && (model !== "349" || !parts.v303)));
-    const snapshot = snapshots.current(journal, key);
     const [v303, v349, irpf] = [filed.get("303", year, quarter), filed.get("349", year, quarter), filed.get("130", year, quarter)];
+    // An entry `:vat` of a build before K3c-7 stands for the model filed when it was written (K3c-7 review, item 5): 303 if it
+    // was filed by then, otherwise 349.
+    const legacyModel = (entry: JournalEntry) => entry.key.endsWith(":irpf") ? "130" : v303 && v303.at <= entry.at ? "303" : "349";
+    const done = (model: "303" | "349" | "130") => journal.slice(since).some(entry => entry.key === `${key}:${model}`
+      || (entry.key === `${key}:${legacyParts[model]}` && legacyModel(entry) === model));
+    const snapshot = snapshots.current(journal, key);
     const reasons = {
       "303": snapshot && v303 ? supersedeReason(snapshot, { vat: v303.value as VatQuarterView }, quarter) : null,
       "349": snapshot && v349 ? supersedeReason(snapshot, { form349: v349.value as VatQuarterView["form349"] }, quarter) : null,
