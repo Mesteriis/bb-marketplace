@@ -73,7 +73,9 @@ export const exchangeDealRpcSchemas = {
     input: z.strictObject({ month: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/u).optional() }),
     output: z.strictObject({ deals: exchangeDealView.array(), month: z.strictObject({ ES: regionTotals, RU: regionTotals }).nullable(),
       /** Expected credits not yet closed, by account: shown beside the account's balance, never added to it. */
-      expectedByAccount: z.strictObject({ account: z.string(), minor: z.string(), currency: z.string() }).array() }),
+      expectedByAccount: z.strictObject({ account: z.string(), minor: z.string(), currency: z.string() }).array(),
+      /** The owner's open personal accounts an expected credit may go to. */
+      accounts: z.strictObject({ id: z.string(), title: z.string(), currencies: z.string().array() }).array() }),
   },
   "personal.createExchangeDeal": {
     input: z.strictObject({ debits: key.array().min(1).max(20), credits: key.array().max(20),

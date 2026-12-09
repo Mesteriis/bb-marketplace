@@ -177,7 +177,7 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
     const view = known.get(account);
     if (!view) throw new ExchangeDealError("not_found", "Счёт ожидаемого поступления не найден.");
     if (view.closedOn) throw new ExchangeDealError("invalid", "Счёт ожидаемого поступления закрыт.");
-    if (view.purpose !== "personal") throw new ExchangeDealError("invalid", "Ожидаемое поступление обмена — только на личный счёт: обмен — личные деньги.");
+    if (view.purpose !== "personal") throw new ExchangeDealError("invalid", "Ожидаемое поступление обмена — только на личный счёт: обмен — личные деньги, счёт деятельности autónomo в сделку не входит.");
     const chosen = currency ?? (view.currencies.filter(code => code !== debitCurrency).length === 1 ? view.currencies.find(code => code !== debitCurrency)! : null);
     if (!chosen) throw new ExchangeDealError("invalid", "У счёта несколько валют: сначала добавьте пришедшее поступление, валюта сделки возьмётся из него.");
     if (!view.currencies.includes(chosen)) throw new ExchangeDealError("invalid", `Счёт ожидаемого поступления не ведёт ${chosen}.`);
@@ -217,7 +217,9 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
           expectedMinor: waiting[name] });
         totals = { ES: region("ES"), RU: region("RU") };
       }
-      return { deals, month: totals, expectedByAccount: [...byAccount.values()].sort((a, b) => a.account.localeCompare(b.account)) };
+      const accounts = [...facts.known.values()].filter(view => view.purpose === "personal" && !view.closedOn && !view.archived && view.kind !== "cash")
+        .map(view => ({ id: view.id, title: accountTitle(view), currencies: [...view.currencies] })).sort((a, b) => a.title.localeCompare(b.title, "ru"));
+      return { deals, month: totals, expectedByAccount: [...byAccount.values()].sort((a, b) => a.account.localeCompare(b.account)), accounts };
     },
 
     async create(actor: Actor, input: { debits: Key[]; credits: Key[]; expected: { account: string; minor: string }[] }) {

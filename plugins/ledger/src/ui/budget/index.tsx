@@ -13,6 +13,7 @@ import { Notice } from "../kit/notice.tsx";
 import { CashCountDialog, type CashActions } from "./cash-count.tsx";
 import type { CashBlockActions } from "./cash.tsx";
 import { ExchangePanel, type ExchangeActions } from "./exchange.tsx";
+import type { ExchangeDealsData } from "./exchange-deals.tsx";
 import { LimitDialog, ProposalDialog, type LimitActions } from "./limits.tsx";
 import { RegionBudget } from "./region.tsx";
 import "./budget.css";
@@ -28,6 +29,8 @@ export interface BudgetScreenProps extends LimitActions, CashActions, CashBlockA
   showArchived: boolean;
   onShowArchived(value: boolean): void;
   forecast: Resource<ForecastView>;
+  /** The month's exchange deals (small slice 18); absent — the earlier pairs' form only. */
+  exchangeDeals?: ExchangeDealsData | null;
   forecastRegion: Region;
   onForecastRegion(region: Region): void;
   month: string;
@@ -93,7 +96,7 @@ function MonthTab(props: BudgetScreenProps & { open: Open | null; setOpen(open: 
         onTax={{ link: input => void act(() => props.taxLink(input)), unlink: obligation => void act(() => props.taxUnlink(obligation)) }}
         cash={props} act={run => void act(run)} />)}
     </div>}
-    {view && <ExchangePanel view={view} actions={props} act={run => void act(run)} />}
+    {view && <ExchangePanel view={view} deals={props.exchangeDeals} actions={props} act={run => void act(run)} />}
     {view && open?.kind === "propose" && <ProposalDialog month={month} region={open.region} categories={view.categories}
       actions={props} onClose={() => setOpen(null)} />}
     {view && open?.kind === "limit" && <LimitDialog month={month} region={open.region} category={open.category} view={view}

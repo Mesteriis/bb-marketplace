@@ -151,3 +151,44 @@ test("неизменность: 303/130 квартала, IRPF года, кни�
   await call("budget.month", { month: "2026-12" });
   assert.equal(changes(), at);
 });
+
+test("сделка: списание — «обмен» по правилу; два списания; отмена после закрытия возвращает закрывающей операции прежнюю сферу", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-20T10:00:00Z") });
+  const { rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call: Call = (method, input = {}) => rpc(method, { token, ...input }) as never;
+  const load = async (id: string, lines: string[]) => {
+    const content = ["id,date,amount,currency,description", ...lines].join("\n") + "\n";
+    const preview = await call<{ token: string }>("accounts.previewImport", { id, format: "csv", content });
+    await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
+  };
+  const ru = (await call("accounts.create", ruAccount)).id as string;
+  const a = (await call("accounts.create", accountA)).id as string;
+  const b = (await call("accounts.create", accountB)).id as string;
+  // The rule marks transfers to this friend as an exchange before the statement comes.
+  await call("personal.createRule", { id: "6c1f6a3e-0b4c-4f7a-9a3e-1d2c3b4a5f60", match: { kind: "contains", text: "Синтетический Знакомый" }, account: ru,
+    sign: "debit", action: { sphere: "exchange" } });
+  await load(ru, ["r1,2026-12-10,-100000.00,RUB,Перевод · Синтетический Знакомый", "r2,2026-12-10,-50000.00,RUB,Перевод · Синтетический Знакомый"]);
+  await load(a, ["e1,2026-12-11,830.00,EUR,Transfer from SYNTHETIC FRIEND"]);
+  await load(b, ["s1,2026-12-13,830.00,EUR,Internal transfer to contract 0000000"]);
+  await call("personal.label", { operations: [{ account: a, id: "e1" }], sphere: "exchange" });
+  const spheres = async () => (await call("personal.operations", { month: "2026-12" })).rows
+    .map((row: any) => [row.id, row.sphere, row.source]).sort((x: string[], y: string[]) => x[0].localeCompare(y[0]));
+  assert.deepEqual(await spheres(), [["e1", "exchange", "owner"], ["r1", "exchange", "rule"], ["r2", "exchange", "rule"], ["s1", "personal", "default"]]);
+  const deal = await call("personal.createExchangeDeal", { debits: [{ account: ru, id: "r1" }, { account: ru, id: "r2" }],
+    credits: [{ account: a, id: "e1" }], expected: [{ account: b, minor: "83000" }] });
+  // Two debits: 150 000,00 RUB over 1 660,00 EUR; the statement of B was there already — closed at once.
+  assert.deepEqual([deal.rate, deal.state, deal.debits.map((row: any) => row.id)], ["90,36", "closed", ["r1", "r2"]]);
+  // The rule's and the owner's labels stay theirs; the closing credit is an exchange by the deal.
+  assert.deepEqual(await spheres(), [["e1", "exchange", "owner"], ["r1", "exchange", "rule"], ["r2", "exchange", "rule"], ["s1", "exchange", "exchange"]]);
+  const month = (await call("personal.exchangeDeals", { month: "2026-12" })).month;
+  assert.deepEqual([month.RU.outMinor, month.ES.inMinor, month.ES.expectedMinor], ["15000000", "166000", "0"]);
+  // Cancelled: the closing credit is what it was before the deal.
+  assert.deepEqual(await call("personal.cancelExchangeDeal", { deal: deal.id }), { changed: true });
+  assert.deepEqual(await spheres(), [["e1", "exchange", "owner"], ["r1", "exchange", "rule"], ["r2", "exchange", "rule"], ["s1", "personal", "default"]]);
+  assert.deepEqual((await call("personal.exchangeDeals", { month: "2026-12" })).deals, []);
+  // An expected credit on an account of the business is refused, with the reason.
+  const business = (await call("accounts.create", { ...accountB, requisites: { ...accountB.requisites, iban: "ES0700120345030000067890" }, purpose: "business" })).id;
+  await assert.rejects(call("personal.createExchangeDeal", { debits: [{ account: ru, id: "r1" }], credits: [], expected: [{ account: business, minor: "83000" }] }),
+    { code: "invalid", message: "Ожидаемое поступление обмена — только на личный счёт: обмен — личные деньги, счёт деятельности autónomo в сделку не входит." });
+});

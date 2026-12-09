@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cashRpcSchemas } from "../../../core/accounts/cash-contract.ts";
 import { budgetRpcSchemas } from "../../../core/budget/contract.ts";
+import { exchangeDealRpcSchemas } from "../../../core/personal/exchange-deal.ts";
 import { forecastRpcSchemas } from "../../../core/forecast/contract.ts";
 import { goalsRpcSchemas } from "../../../core/goals/contract.ts";
 import type { BudgetTab } from "../../../ui/budget/index.tsx";
@@ -71,6 +72,14 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
     await call("goals.list", { includeArchived: showArchived })), tab === "goals");
   const forecast = useLazyData(async () => forecastRpcSchemas["forecast.view"].output.parse(
     await explained(call("forecast.view", scenario.current ? { scenario: scenario.current } : {}))), tab === "forecast");
+  // The month's exchange deals (small slice 18), loaded beside the month.
+  const deals = useLazyData(async () => exchangeDealRpcSchemas["personal.exchangeDeals"].output.parse(
+    await call("personal.exchangeDeals", { month })), true);
+  const dealsMonth = useRef(month);
+  useEffect(() => {
+    if (dealsMonth.current !== month) void deals.refresh();
+    dealsMonth.current = month;
+  }, [month]);
   const archivedShown = useRef(showArchived);
   useEffect(() => {
     if (archivedShown.current !== showArchived) void goals.refresh();
@@ -78,11 +87,11 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
   }, [showArchived]);
   const change = async (method: string, input: object) => {
     await explained(call(method, input));
-    await Promise.all([refresh(), goals.refresh(), forecast.refresh()]);
+    await Promise.all([refresh(), goals.refresh(), forecast.refresh(), deals.refresh()]);
   };
   return <BudgetScreen month={month} onMonth={setMonth} data={data}
     tab={tab} onTab={setTab} goals={goals.data} showArchived={showArchived} onShowArchived={setShowArchived}
-    forecast={forecast.data} forecastRegion={forecastRegion} onForecastRegion={setForecastRegion}
+    forecast={forecast.data} exchangeDeals={deals.data.status === "ready" ? deals.data.value : null} forecastRegion={forecastRegion} onForecastRegion={setForecastRegion}
     onScenario={value => {
       scenario.current = value;
       void forecast.refresh();
@@ -115,6 +124,12 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
     addSource={input => change("accounts.addCashSource", { id: crypto.randomUUID(), ...input })}
     linkExchange={(from, to) => change("personal.linkExchange", { from: { account: from.account, id: from.id }, to: { account: to.account, id: to.id } })}
     unlinkExchange={(from, to) => change("personal.unlinkExchange", { from: { account: from.account, id: from.id }, to: { account: to.account, id: to.id } })}
+    exchangeCandidates={async debit => exchangeDealRpcSchemas["personal.exchangeCandidates"].output.parse(
+      await explained(call("personal.exchangeCandidates", { debit: { account: debit.account, id: debit.id } }))).items}
+    createExchangeDeal={input => change("personal.createExchangeDeal", input)}
+    closeExpected={(deal, expected, operation) => change("personal.closeExpected", { deal, expected, operation: { account: operation.account, id: operation.id } })}
+    removeExpected={(deal, expected) => change("personal.removeExpected", { deal, expected })}
+    cancelExchangeDeal={deal => change("personal.cancelExchangeDeal", { deal })}
     confirmCash={(operation, wallet, recount) => change("accounts.confirmCash", { operation, ...wallet ? { wallet } : {}, ...recount ? { recount } : {} })}
     dismissCash={operation => change("accounts.dismissCash", { operation })}
     previewCount={async (wallet, on, minor) => cashRpcSchemas["accounts.previewCashCount"].output.parse(
