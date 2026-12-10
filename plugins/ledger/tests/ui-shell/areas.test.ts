@@ -12,8 +12,8 @@ test("eight areas in the prototype's order, with its titles", () => {
 
 test("every section belongs to exactly one area", () => {
   const sections = sectionGroups.flatMap(group => group.items.map(item => item.id)).sort();
-  // 25 of the shell and the two of stage C: «Конверты» and «Месяц договора».
-  assert.equal(sections.length, 27);
+  // 25 of the shell, the two of the overview's stage C («Конверты», «Месяц договора») and «Прогноз» of «Cash Flow».
+  assert.equal(sections.length, 28);
   assert.deepEqual(areas.flatMap(area => [...area.sections]).sort(), sections);
 });
 
@@ -31,7 +31,9 @@ test("sub-sections: none when the only section carries the area's title, otherwi
   assert.deepEqual(subSections("overview"), []);
   assert.deepEqual(subSections("documents"), []);
   assert.deepEqual(subSections("inbox"), [{ id: "time", title: "Время и встречи" }]);
-  assert.deepEqual(subSections("cashflow"), [{ id: "budget", title: "Бюджет" }, { id: "cashflow", title: "Конверты" }]);
+  // «Cash Flow» opens on the forecast, as the prototype's screen.
+  assert.deepEqual(subSections("cashflow"), [{ id: "forecast", title: "Прогноз" }, { id: "budget", title: "Бюджет" }, { id: "cashflow", title: "Конверты" }]);
+  assert.equal(areaOf("forecast"), "cashflow");
   assert.deepEqual(subSections("work").map(row => row.title),
     ["Счета", "Месяц договора", "Клиенты", "Договоры", "Расходы и компенсации", "Закрытие месяца"]);
   assert.deepEqual(subSections("taxes").map(row => row.title),
@@ -49,5 +51,5 @@ test("every area has a one-line subtitle", () => {
 
 // Stage C: «Обзор» is the owner's money as a whole and «Конверты» the regions' — neither follows a client or a month.
 test("the summary and the envelopes stand without the context bar; the contract's month keeps it", () => {
-  assert.deepEqual([contextFreeSections.has("overview"), contextFreeSections.has("cashflow"), contextFreeSections.has("month")], [true, true, false]);
+  assert.deepEqual([contextFreeSections.has("overview"), contextFreeSections.has("cashflow"), contextFreeSections.has("forecast"), contextFreeSections.has("month")], [true, true, true, false]);
 });

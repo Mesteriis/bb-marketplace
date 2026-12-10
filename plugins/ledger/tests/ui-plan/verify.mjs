@@ -11,7 +11,8 @@ import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_PLAN_SHOTS;
 const nb = " ";
-const allowedFontSizes = [11, 12, 13, 15, 20, 22];
+// 27 — the three figures of «Прогноз» (the prototype's cards; the shell's scale has it for the area's title).
+const allowedFontSizes = [11, 12, 13, 15, 20, 22, 27];
 
 async function seed(bb, rpc, token) {
   const call = (method, input = {}) => rpc(method, { token, ...input });
@@ -160,30 +161,74 @@ test("цели, прогноз, «что если», карточка «Обзо
   await allocate.waitFor({ state: "detached" });
   await body.getByText(/нераспределено 2\s000,00/u).waitFor();
 
-  // «Прогноз»: 12 months, the dip marked, the sources of a month, «что если» beside the base.
-  await tabs.getByRole("tab", { name: "Прогноз" }).click();
+  // «Прогноз» is a section of «Cash Flow» of its own (the prototype's screen); «Бюджет» keeps «Месяц» and «Цели».
+  assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["Месяц", "Цели"]);
+  await openSection(page, "Прогноз");
+  await sectionShown(page, "Прогноз");
+  assert.equal(new URL(page.url()).pathname, workspacePath + "/forecast");
+  // 12 months, the dip marked, the sources of a month, «что если» beside the base.
   const table = body.getByRole("table", { name: "Прогноз по месяцам · Испания" });
   await table.locator("tbody tr").first().waitFor();
-  assert.equal(await table.locator("tbody tr").count(), 12);
+  // The plan shows the months of the chosen period: a quarter at opening.
+  assert.equal(await table.locator("tbody tr").count(), 3);
   assert.equal(await text(table.locator("tbody tr").first().locator("td").first()), "дек 2026");
   assert.equal(await table.getByRole("button", { name: "Источники: дек 2026" }).innerText(), "дек 2026");
   const region = body.getByRole("region", { name: "Прогноз · Испания" });
+  // The prototype's three figures; without a scenario the effect is a dash. The chart opens on a quarter: today and three months.
+  const figures = () => region.locator(".ledger-plan-figure").evaluateAll(cards => cards.map(card =>
+    [card.querySelector(".ledger-plan-label").textContent, card.querySelector(".ledger-plan-value").textContent, card.dataset.tone]));
+  const before = await figures();
+  assert.deepEqual(before.map(row => row[0]), ["Остаток на начало", "Прогноз на конец периода", "Эффект сценария"]);
+  assert.deepEqual(before[2].slice(1), ["—", "neutral"]);
+  const chart = region.getByRole("region", { name: "Прогноз остатка" });
+  const marks = () => chart.locator(".ledger-line-mark:not(.ledger-line-mark-compare)").count();
+  assert.deepEqual(await chart.getByRole("radio", { checked: true }).allTextContents(), ["Квартал"]);
+  assert.equal(await marks(), 4);
+  await chart.getByRole("radio", { name: "Год" }).click();
+  assert.equal(await marks(), 13);
+  assert.equal(await table.locator("tbody tr").count(), 12);
+  await chart.getByRole("radio", { name: "Квартал" }).click();
+  assert.equal(await chart.locator(".ledger-line-compare").count(), 0);
+  assert.equal(await chart.locator(".ledger-badge").textContent(), "Прогноз");
+  // The chart 1.9 of «Что если» beside it at 1440, as the prototype's row.
+  const whatIf = region.getByRole("region", { name: "Что если" });
+  assert.equal(Math.round((await chart.boundingBox()).width / (await whatIf.boundingBox()).width * 100) / 100, 1.9);
   assert.match(await text(region.getByRole("status").first()), /^Провал с /u);
   await table.getByRole("button", { name: "Источники: янв 2027" }).click();
   const sources = body.getByRole("definition").filter({ hasText: "" });
   assert.ok(sources);
   await body.getByLabel("Источники · янв 2027").getByText(/Среднее поступлений за 09\.2026–11\.2026/u).waitFor();
   await body.getByLabel("Источники · янв 2027").getByText(/Аренда квартиры/u).waitFor();
-  await shoot("forecast", ".ledger-budget");
-  await body.getByText("Что если", { exact: true }).click();
+  await shoot("forecast", ".ledger-plan");
   await body.getByRole("combobox", { name: "Поступления" }).selectOption({ label: "Изменить на %" });
   await body.getByRole("textbox", { name: "Процент, ±" }).fill("50");
   await body.getByRole("button", { name: "Посчитать", exact: true }).click();
   await table.getByRole("columnheader", { name: "Что если" }).waitFor();
-  await shoot("scenario", ".ledger-budget");
+  // Receipts half as large again: the scenario ends above the base — a plus, the success ink, a second line with its legend.
+  const after = await figures();
+  assert.match(after[2][1], /^\+/u);
+  assert.equal(after[2][2], "success");
+  assert.deepEqual([after[0][1], after[1][1]], [before[0][1], before[1][1]], "базовые цифры сценарий не меняет");
+  assert.equal(await chart.locator(".ledger-line-compare").count(), 1);
+  assert.deepEqual(await chart.locator(".ledger-line-legend > span").allTextContents(), ["Базовый прогноз", "Что если"]);
+  assert.equal(await chart.locator(".ledger-badge").textContent(), "Сценарий");
+  await whatIf.getByRole("status").getByText("относительно базового", { exact: false }).waitFor();
+  await shoot("scenario", ".ledger-plan");
+  // The scenario is Spain's: Russia shows no second line and no effect of it; back in Spain it is still there.
+  const regionSwitch = body.getByRole("radiogroup", { name: "Регион прогноза" });
+  await regionSwitch.getByRole("radio", { name: "Россия" }).click();
+  await body.getByRole("table", { name: "Прогноз по месяцам · Россия" }).waitFor();
+  const russia = body.getByRole("region", { name: "Прогноз · Россия" });
+  assert.equal(await russia.locator(".ledger-line-compare").count(), 0);
+  assert.equal(await russia.locator('[data-figure="effect"] .ledger-plan-value').textContent(), "—");
+  await regionSwitch.getByRole("radio", { name: "Испания" }).click();
+  await table.getByRole("columnheader", { name: "Что если" }).waitFor();
+  assert.equal(await chart.locator(".ledger-line-compare").count(), 1);
   await body.getByRole("button", { name: "Сбросить", exact: true }).click();
   await table.getByRole("columnheader", { name: "Что если" }).waitFor({ state: "detached" });
-  await body.getByRole("button", { name: "Россия · RUB" }).click();
+  assert.deepEqual((await figures())[2].slice(1), ["—", "neutral"]);
+  assert.equal(await chart.locator(".ledger-line-compare").count(), 0);
+  await body.getByRole("radiogroup", { name: "Регион прогноза" }).getByRole("radio", { name: "Россия" }).click();
   const ru = body.getByRole("table", { name: "Прогноз по месяцам · Россия" });
   await ru.locator("tbody tr").first().waitFor();
   assert.equal(await text(ru.locator("tbody tr").first().locator("td").nth(2)), "нет данных");
@@ -194,6 +239,9 @@ test("цели, прогноз, «что если», карточка «Обзо
   for (const width of [1163, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     assert.deepEqual(await breaks(".ledger-forecast-table"), [], `суммы рвутся · ${width}`);
+    // The three figures stay on one line each: a seven-digit sum is not broken inside.
+    assert.deepEqual(await body.locator(".ledger-plan-value").evaluateAll(nodes => nodes.filter(node =>
+      node.getBoundingClientRect().height > parseFloat(getComputedStyle(node).lineHeight) * 1.5).map(node => node.textContent)), [], `цифры рвутся · ${width}`);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   assert.equal(await text(ru.locator("tbody tr").nth(1).locator("td").nth(5)), "−120 000,00 ₽ · по среднему");

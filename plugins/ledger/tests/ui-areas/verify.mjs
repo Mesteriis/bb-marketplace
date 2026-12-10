@@ -56,9 +56,10 @@ test("области: ссылка на подраздел, клавиатура
   await sectionShown(page, "Обзор");
   assert.equal(await sub.count(), 0);
   await nav.getByRole("button", { name: "Cash Flow", exact: true }).click();
-  await sectionShown(page, "Бюджет");
-  assert.deepEqual(await current(sub), ["Бюджет"]);
-  await body.getByRole("heading", { name: "Cash Flow — Бюджет", level: 1, exact: true }).waitFor();
+  // «Cash Flow» opens on the forecast, as the prototype's screen.
+  await sectionShown(page, "Прогноз");
+  assert.deepEqual(await current(sub), ["Прогноз"]);
+  await body.getByRole("heading", { name: "Cash Flow — Прогноз", level: 1, exact: true }).waitFor();
 
   // «Новый счёт» of the top bar leads to «Счета» from anywhere.
   await body.getByRole("button", { name: "Новый счёт", exact: true }).click();
@@ -125,7 +126,7 @@ test("этап C: адреса «Конверты» и «Месяц догово
   await openSection(page, "Конверты");
   assert.equal(new URL(page.url()).pathname, workspacePath + "/cashflow");
   assert.deepEqual([await current(nav), await current(sub)], [["Cash Flow"], ["Конверты"]]);
-  assert.deepEqual(await sub.getByRole("button").allTextContents(), ["Бюджет", "Конверты"]);
+  assert.deepEqual(await sub.getByRole("button").allTextContents(), ["Прогноз", "Бюджет", "Конверты"]);
   assert.equal(await page.getByRole("region", { name: "Контекст расчётов" }).count(), 0);
   await body.getByRole("region", { name: "Испания · EUR" }).waitFor();
 

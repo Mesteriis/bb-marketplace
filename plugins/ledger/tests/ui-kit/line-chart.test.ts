@@ -46,3 +46,28 @@ test("nothing to draw: one line of text, no drawing and no table", () => {
   assert.deepEqual(all.filter(node => node.type === "p").map(node => node.text), ["Нечего рисовать"]);
   assert.equal(all.filter(node => node.type === "svg" || node.type === "table").length, 0);
 });
+
+// «Cash Flow»: the scenario beside the base — a second line over the same grid.
+test("a second line: its own path without an area, its marks, a legend and a column of the table", () => {
+  const compare = { label: "Что если", points: points(["1000000", "2000000", "4000000"]) };
+  const all = elements(h(LineChart, { label: "Прогноз", series: { points: points(["1000000", "2000000", "3000000"]), ticks }, compare, legend: "Базовый прогноз",
+    empty: "Нечего рисовать", format: minor => `${minor} у.е.` }));
+  const paths = all.filter(node => node.type === "path").map(node => [node.props.className, node.props.d]);
+  assert.deepEqual(paths, [["ledger-line-area", "M0 120L200 80L400 40L400 160L0 160Z"], ["ledger-line-path", "M0 120L200 80L400 40"],
+    ["ledger-line-compare", "M0 120L200 80L400 0"]]);
+  assert.equal(all.filter(node => node.props.className === "ledger-line-mark").length, 3);
+  assert.equal(all.filter(node => node.props.className === "ledger-line-mark ledger-line-mark-compare").length, 3);
+  assert.deepEqual(all.filter(node => node.props.className === "ledger-line-legend").flatMap(node => node.text ? [node.text] : []).length, 0);
+  assert.deepEqual(all.filter(node => node.type === "span" && typeof node.props["data-line"] === "string").map(node => [node.props["data-line"], node.text]),
+    [["main", "Базовый прогноз"], ["compare", "Что если"]]);
+  assert.deepEqual(all.filter(node => node.type === "th" && node.props.scope === "col").map(node => node.text), ["Период", "Базовый прогноз", "Что если"]);
+  assert.deepEqual(all.filter(node => node.type === "td").map(node => node.text),
+    ["1000000 у.е.", "1000000 у.е.", "2000000 у.е.", "2000000 у.е.", "3000000 у.е.", "4000000 у.е."]);
+});
+
+test("without a second line the chart has no legend and one column, as before", () => {
+  const all = elements(h(LineChart, { label: "Прогноз", series, empty: "Нечего рисовать", format: String }));
+  assert.equal(all.filter(node => typeof node.props["data-line"] === "string").length, 0);
+  assert.equal(all.filter(node => node.type === "th" && node.props.scope === "col").length, 0);
+  assert.equal(all.filter(node => node.props.className === "ledger-line-compare").length, 0);
+});

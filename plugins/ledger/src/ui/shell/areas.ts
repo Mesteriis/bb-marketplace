@@ -4,7 +4,7 @@ import { sectionTitles, type LedgerSection } from "./sections.ts";
 export const areas = [
   { id: "overview", title: "Обзор", subtitle: "Бизнес и личные финансы", sections: ["overview"] },
   { id: "inbox", title: "Inbox", subtitle: "Всё, что ждёт решения", sections: ["time"] },
-  { id: "cashflow", title: "Cash Flow", subtitle: "Свободные деньги и бюджет", sections: ["budget", "cashflow"] },
+  { id: "cashflow", title: "Cash Flow", subtitle: "Прогноз, бюджет и конверты", sections: ["forecast", "budget", "cashflow"] },
   { id: "work", title: "Работа и счета", subtitle: "От выполненной работы до денег на счёте",
     sections: ["invoices", "month", "clients", "contracts", "expenses", "close"] },
   { id: "finance", title: "Финансы", subtitle: "Счета, операции и подписки",

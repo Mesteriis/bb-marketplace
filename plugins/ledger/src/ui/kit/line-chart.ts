@@ -36,9 +36,13 @@ const view = { width: 400, height: 160 };
 const noData = "нет данных";
 
 /** A line of values by period with a soft area: the drawing is hidden from a screen reader, a table says the same. */
-export function LineChart({ label, series, empty, format }: {
+export function LineChart({ label, series, compare, legend, empty, format }: {
   label: string;
   series: { points: readonly LinePoint[]; ticks: readonly LineTick[] };
+  /** A second line over the same grid and periods (a scenario beside the base): no area, its own marks. */
+  compare?: { label: string; points: readonly LinePoint[] };
+  /** The main line's name in the legend and the table; shown with a second line. */
+  legend?: string;
   /** One line shown when there is nothing to draw. */
   empty: string;
   /** The text of a value in the table. */
@@ -48,6 +52,8 @@ export function LineChart({ label, series, empty, format }: {
     return h("figure", { className: "ledger-line-chart", "aria-label": label }, h("p", { className: "ledger-line-empty" }, empty));
   }
   const { lines, areas, marks } = chartGeometry(series.points, series.ticks, view);
+  const second = compare && chartGeometry(compare.points, series.ticks, view);
+  const mainName = legend ?? label;
   const percent = (value: number, whole: number) => `${round(value / whole * 100)}%`;
   return h("figure", { className: "ledger-line-chart", "aria-label": label },
     h("div", { className: "ledger-line-plot", "aria-hidden": true },
@@ -59,15 +65,24 @@ export function LineChart({ label, series, empty, format }: {
             y1: round(view.height - index * view.height / (series.ticks.length - 1)), y2: round(view.height - index * view.height / (series.ticks.length - 1)),
           })),
           areas.map(area => h("path", { key: area, className: "ledger-line-area", d: area })),
-          lines.map(line => h("path", { key: line, className: "ledger-line-path", d: line }))),
+          lines.map(line => h("path", { key: line, className: "ledger-line-path", d: line })),
+          second?.lines.map(line => h("path", { key: `compare:${line}`, className: "ledger-line-compare", d: line }))),
         marks.map((mark, index) => h("i", {
           key: index, className: "ledger-line-mark", "data-first": index === 0 || undefined,
           style: { left: percent(mark.x, view.width), top: percent(mark.y, view.height) },
+        })),
+        second?.marks.map((mark, index) => h("i", {
+          key: `compare:${index}`, className: "ledger-line-mark ledger-line-mark-compare",
+          style: { left: percent(mark.x, view.width), top: percent(mark.y, view.height) },
         }))),
-      h("div", { className: "ledger-line-labels" }, series.points.map((point, index) => h("span", { key: index }, point.label)))),
+      h("div", { className: "ledger-line-labels" }, series.points.map((point, index) => h("span", { key: index }, point.label))),
+      compare && h("div", { className: "ledger-line-legend" },
+        h("span", { "data-line": "main" }, mainName), h("span", { "data-line": "compare" }, compare.label))),
     h("table", { className: "ledger-line-table" },
       h("caption", null, label),
+      compare && h("thead", null, h("tr", null, ["Период", mainName, compare.label].map(title => h("th", { key: title, scope: "col" }, title)))),
       h("tbody", null, series.points.map((point, index) => h("tr", { key: index },
         h("th", { scope: "row" }, point.label),
-        h("td", null, point.minor === null ? noData : format(point.minor)))))));
+        h("td", null, point.minor === null ? noData : format(point.minor)),
+        compare && h("td", null, compare.points[index]?.minor == null ? noData : format(compare.points[index].minor!)))))));
 }
