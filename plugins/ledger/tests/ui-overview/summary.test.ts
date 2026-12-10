@@ -97,3 +97,26 @@ test("an empty chart says the reason it is given", () => {
   assert.deepEqual(said({}), ["Прогнозу не от чего считать: нет остатка на счетах."]);
   assert.deepEqual(said({ region: "ALL", forecastEmpty: "Нет курса ЦБ РФ: сводный прогноз не считается." }), ["Нет курса ЦБ РФ: сводный прогноз не считается."]);
 });
+
+// Stage B: the prototype's two rows — the forecast with «Требует внимания», the invoices with the accounts.
+test("with the cards of stage B the accounts move to the second row, beside the invoices", () => {
+  const attention = h("section", { "aria-label": "Требует внимания" });
+  const invoices = h("section", { "aria-label": "Счета и поступления" });
+  const order = (props: Partial<OverviewSummaryProps>) => elements(h(OverviewSummary, { ...base, ...props }))
+    .filter(node => node.type === "section").map(node => node.props["aria-label"]);
+  assert.deepEqual(order({ attention, invoices }), ["Сводка денег", "Прогноз остатка", "Требует внимания", "Счета и поступления", "Счета и накопления"]);
+  // Russia issues no invoices: the accounts stand alone in their row.
+  assert.deepEqual(order({ attention }), ["Сводка денег", "Прогноз остатка", "Требует внимания", "Счета и накопления"]);
+  const rows = elements(h(OverviewSummary, { ...base, attention })).filter(node => node.props.className === "ledger-summary-second");
+  assert.deepEqual(rows.map(node => node.props["data-single"]), [true]);
+  // Without them (a host that gives none) the accounts stay beside the forecast, as in A1.
+  assert.deepEqual(order({}), ["Сводка денег", "Прогноз остатка", "Счета и накопления"]);
+});
+
+// The note about the rate belongs to a counted end of the period, not to the sentence that says nothing is counted.
+test("the forecast's caption takes the note only when the period's end is counted", () => {
+  const gap = { currency: "EUR", incomeGap: "2026-12", opening: { minor: "850000" }, rows: [{ month: "2026-12", endMinor: null }] };
+  const captions = elements(h(OverviewSummary, { ...base, forecast: ready(gap), forecastNote: "рубли по курсу на сегодня" }))
+    .filter(node => node.props.className === "ledger-summary-forecast-caption").map(node => node.text);
+  assert.deepEqual(captions, ["Нет данных о поступлениях (декабрь 2026 и далее): остаток не считается."]);
+});

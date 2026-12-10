@@ -114,6 +114,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const period = useMemo(() => contract ? { contractId: contract.id, month } : undefined, [contract, month]);
   const bankAccounts = useMemo(() => [...new Set([...(catalog?.accounts ?? []), ...(account ? [account] : [])])], [account, catalog]);
   const invoiceKeys = useMemo(() => catalog?.invoices ?? [], [catalog]);
+  const clientNames = useMemo(() => new Map(records?.clients.flatMap(row => row.kind === "client" ? [[row.id, row.name] as const] : []) ?? []), [records]);
   const unavailable = (message: string) => <p role="status">{message}</p>;
 
   if (reporting.status === "loading" || registrySettlement.status === "loading") return unavailable("Загрузка данных Ledger…");
@@ -146,7 +147,8 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
       // The owner's money does not depend on the chosen contract: it stands above the month's overview.
       panel = session.scopes.includes("archive")
         ? <div className="ledger-overview-stack">
-          <ConnectedCashflow call={call} navigate={navigate} setContext={props.setContext}
+          <ConnectedCashflow call={call} session={session} navigate={navigate} setContext={props.setContext} clients={clientNames}
+            today={civilDay(new Date(), records?.timeZone ?? "Europe/Moscow")}
             after={<ConnectedBudgetCard call={call} navigate={navigate} />} />
           {contractPanel}
         </div>

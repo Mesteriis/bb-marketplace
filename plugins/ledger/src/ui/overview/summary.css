@@ -109,3 +109,47 @@
   /* The prototype's chart row: the forecast keeps this width when «Требует внимания» takes the place beside it. */
   .ledger-summary-lower { grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); }
 }
+
+/* Stage B: the second row — the invoices with the accounts; alone, the accounts take the row. */
+.ledger-summary-second { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ledger-card-gap, 14px); }
+
+/* «Требует внимания»: a button a row. */
+.ledger-attention-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.ledger-attention-rows > li + li { border-block-start: 1px solid var(--ledger-line, GrayText); }
+:where(.ledger-shell, .ledger-theme) .ledger-attention-row {
+  display: flex; align-items: center; gap: var(--ledger-gap, 12px); inline-size: 100%;
+  min-block-size: var(--ledger-control, 28px); block-size: auto; padding: 9px 0; border: 0; border-radius: 0; background: none;
+  color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.ledger-attention-row:hover { background: var(--ledger-hover, transparent); }
+.ledger-attention-row:focus-visible { outline: 2px solid var(--ledger-focus, Highlight); outline-offset: -2px; }
+.ledger-attention-text { display: grid; flex: 1; min-width: 0; }
+.ledger-attention-text > strong { font-size: var(--ledger-text-secondary, 12px); font-weight: 600; overflow-wrap: anywhere; }
+.ledger-attention-row[data-failed] .ledger-summary-muted { color: var(--ledger-error-ink, inherit); }
+.ledger-attention-count {
+  flex: none; min-inline-size: 22px; padding: 1px 6px; border-radius: 999px; background: var(--ledger-accent-wash, Canvas);
+  color: var(--ledger-selected-ink, CanvasText); font-size: var(--ledger-text-caption, 11px); font-weight: 700; text-align: center;
+}
+.ledger-attention-chevron { flex: none; color: var(--ledger-muted, inherit); font-size: var(--ledger-title-section, 15px); }
+
+/* «Счета и поступления»: two figures over the latest invoices. */
+.ledger-invoices-figures { display: flex; flex-wrap: wrap; gap: var(--ledger-space-1, 4px) 20px; margin: 0; }
+.ledger-invoices-figures dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-invoices-figures dd { margin: 0; font-size: var(--ledger-metric, 20px); font-weight: 650; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.ledger-invoices-figures dd[data-tone="success"] { color: var(--ledger-success-ink, inherit); }
+.ledger-invoices-scroll { min-width: 0; overflow-x: auto; }
+.ledger-invoices-table { inline-size: 100%; border-collapse: collapse; font-size: var(--ledger-text-secondary, 12px); }
+.ledger-invoices-table th, .ledger-invoices-table td {
+  padding: 9px var(--ledger-space-2, 8px) 9px 0; border-block-start: 1px solid var(--ledger-line, GrayText);
+  text-align: start; vertical-align: middle; white-space: nowrap;
+}
+.ledger-invoices-table thead th { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); font-weight: 500; }
+.ledger-invoices-table tbody th { display: grid; font-weight: 600; white-space: normal; }
+.ledger-invoices-table tbody th > strong { font-weight: 600; }
+.ledger-invoices-table :is(th, td):last-child { padding-inline-end: 0; text-align: end; }
+.ledger-invoices-sum { font-weight: 650; font-variant-numeric: tabular-nums; }
+
+@container (min-width: 900px) {
+  .ledger-summary-second { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+  .ledger-summary-second[data-single] { grid-template-columns: minmax(0, 1fr); }
+}
