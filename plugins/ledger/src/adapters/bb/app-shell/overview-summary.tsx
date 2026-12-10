@@ -10,7 +10,7 @@ import { combinedCash, combinedForecast, rateLine } from "../../../ui/overview/c
 import type { Horizon } from "../../../ui/overview/forecast-model.ts";
 import { OverviewSummary, type SummaryGoal, type SummaryRegion } from "../../../ui/overview/summary.ts";
 import { amount } from "../../../ui/kit/money.ts";
-import { Notice } from "../../../ui/kit/notice.tsx";
+import { SummaryUnavailable } from "../../../ui/overview/unavailable.ts";
 import { InvoicesCard } from "../../../ui/overview/invoices-card.ts";
 import "../../../ui/overview/summary.css";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -33,7 +33,10 @@ function pair<A, B, R>(first: Resource<A>, second: Resource<B>, take: (a: A, b: 
 
 /** «Обзор» (stage C): the summary alone. The owner's money as a whole needs the archive right. */
 export function ConnectedOverviewHome(props: LedgerScreenProps) {
-  if (!props.session.scopes.includes("archive")) return <Notice tone="warning">Сводка доступна с правом на архив.</Notice>;
+  // A session with the registry right alone starts here: it is led to the contract's month, where its data is.
+  if (!props.session.scopes.includes("archive")) {
+    return <SummaryUnavailable onMonth={props.session.scopes.includes("registry") ? () => props.navigate("month") : undefined} />;
+  }
   return <OverviewHomeData {...props} />;
 }
 

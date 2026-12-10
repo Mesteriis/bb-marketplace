@@ -132,3 +132,18 @@ test("«Состав суммы» on the first figure opens the envelopes; witho
   assert.equal(opened, 1);
   assert.deepEqual(links({}).map(node => node.text), ["К счетам", "К взаиморасчётам", "К налогам"]);
 });
+
+// Review of stage C: a session with the registry right but without the archive lands on «Обзор» — it must be told where its
+// data is, not left at a notice.
+test("without the archive right the summary says so and leads to the contract's month", async () => {
+  const { SummaryUnavailable } = await import("../../src/ui/overview/unavailable.ts");
+  let opened = 0;
+  const tree = elements(h(SummaryUnavailable, { onMonth: () => { opened++; } }));
+  assert.deepEqual(tree.filter(node => node.props.role === "status").map(node => node.text), ["Сводка денег доступна с правом на архив."]);
+  const button = tree.find(node => node.type === "button");
+  assert.equal(button?.text, "Открыть «Месяц договора»");
+  (button?.props.onClick as () => void)();
+  assert.equal(opened, 1);
+  // Without a place to lead to (no registry right either) there is no button.
+  assert.equal(elements(h(SummaryUnavailable, {})).filter(node => node.type === "button").length, 0);
+});

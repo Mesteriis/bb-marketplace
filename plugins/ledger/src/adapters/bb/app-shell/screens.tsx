@@ -129,7 +129,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   switch (section) {
     case "month":
       // «Месяц договора» shows what the session may see: the registry names the contract, other rights add their parts.
-      panel = !session.scopes.includes("registry") ? unavailable("Обзор доступен с доступом к реестру Ledger.")
+      panel = !session.scopes.includes("registry") ? unavailable("Месяц договора доступен с доступом к реестру Ledger.")
         : !selected
         ? <div className="ledger-overview">
           <EmptyState>{!context.client ? "Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца."

@@ -106,12 +106,13 @@ test("юридическая оценка: шесть состояний, стр
         const layout = await root.evaluate(node => {
           const sizes = [...node.querySelectorAll("*")].filter(item => [...item.childNodes].some(child => child.nodeType === 3 && child.textContent.trim())
             && item.getClientRects().length).map(item => parseFloat(getComputedStyle(item).fontSize));
-          // What is seen of an element ends where an ancestor that scrolls or clips sideways ends (the sub-sections' row scrolls
-          // inside itself on a narrow page): only what shows beyond the edge is out of it. The ancestor itself is measured too.
+          // What is seen of an element ends where an ancestor that scrolls sideways ends (the sub-sections' row scrolls
+          // inside itself on a narrow page): what the owner can scroll to is not out of the edge. Text cut by `hidden` or `clip` is
+      // lost and still counts. The ancestor itself is measured too.
           const seenRight = item => {
             let edge = item.getBoundingClientRect().right;
             for (let up = item.parentElement; up && up !== node; up = up.parentElement) {
-              if (getComputedStyle(up).overflowX !== "visible") edge = Math.min(edge, up.getBoundingClientRect().right);
+              if (["auto", "scroll"].includes(getComputedStyle(up).overflowX)) edge = Math.min(edge, up.getBoundingClientRect().right);
             }
             return edge;
           };
