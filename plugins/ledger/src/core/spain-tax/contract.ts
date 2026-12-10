@@ -1,6 +1,7 @@
 // Wire contract of «Налоги Испании»: IVA 303 of a quarter from Ledger's data, 349, the owner's classification of
 // suppliers and the reconciliation with what was filed. Every figure is an estimate waiting for the gestoría (PBA).
 import { saleRate } from "./sale-rate.ts";
+import { territories } from "./clients.ts";
 import { z } from "zod";
 import { needsReview } from "../cashflow/contract.ts";
 import { invoiceDecision, invoiceRegime } from "./invoices.ts";
@@ -216,6 +217,12 @@ export const spainTaxRpcSchemas = {
   /** The owner's rate of an invoice in another currency at its devengo day (fx income, slice 3). */
   "spainTax.setSaleRate": { input: saleRate, output: z.strictObject({ rate: saleRate, changed: z.boolean() }) },
   "spainTax.saleRates": { input: z.strictObject({}), output: saleRate.array() },
+  /** Item 7 of the tax audit (review of report C): the owner's mark of a business client outside the territory of IVA. */
+  "spainTax.setClientTerritory": { input: z.strictObject({ clientId: z.string().min(1).max(256), territory: z.enum(territories).nullable() }),
+    output: z.strictObject({ changed: z.boolean() }) },
+  /** The mark and, without it, the address's hint («проверьте территорию в карточке клиента»). A read. */
+  "spainTax.clientTerritory": { input: z.strictObject({ clientId: z.string().min(1).max(256) }),
+    output: z.strictObject({ clientId: z.string(), territory: z.enum(territories).nullable(), hint: z.string().nullable() }) },
   /** Small slice 15: invoices without a rate that wait for the ECB's official one, or that Ledger left alone, and why. A read. */
   "spainTax.autoRateNotes": { input: z.strictObject({}), output: z.strictObject({ invoiceId: z.string(), note: z.string() }).array() },
   /** The ECB's reference rate offered for the invoice's operation day (the owner's «Предложить курс ЕЦБ»): asks the network

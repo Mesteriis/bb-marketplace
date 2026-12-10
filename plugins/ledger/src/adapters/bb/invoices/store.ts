@@ -323,7 +323,7 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
       requireCurrentCalculation(invoice.fields);
       prints.requireIssuable(view(invoice));
       requireOperationDay(db, invoice.fields.operationOn);
-      return { invoice: view(invoice), token: issueToken(invoice), warnings: [...prints.issueWarnings(view(invoice)), ...timingWarnings(invoice)] };
+      return { invoice: view(invoice), token: issueToken(invoice), warnings: [...prints.issueWarnings(view(invoice)), ...prints.territoryNotes(view(invoice)), ...timingWarnings(invoice)] };
     },
     issue(actor: Actor, id: string, token: string, acceptSpanishVat = false) {
       return registryTransaction(db, () => {

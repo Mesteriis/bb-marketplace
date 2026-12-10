@@ -21,6 +21,8 @@ import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/re
 import { supplierBrand, supplierDecision, supplierHint, supplierKey, supplierTitle, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
 import { periodFor } from "../../../core/tax-forecast/calendar.ts";
 import { fixedAsset } from "../../../core/irpf/assets.ts";
+import { territoryHint, type Territory } from "../../../core/spain-tax/clients.ts";
+import { readClientTerritories, saveClientTerritory } from "./client-territory.ts";
 import { irpfOutsideVatReason } from "../../../core/irpf/scope.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -241,21 +243,34 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const for349 = placePurchase349(id, date, counted.lists);
       if (for349?.late || (for349?.date ?? null) !== placePurchase(id, date, counted.lists)) by349.set(id, for349);
     }
-    return { ...counted, ...matched, vatExpenses, vatDebits, by349, outside, accountTitles, raw, invoices, investment: capitalGoods(),
+    return { ...counted, ...matched, vatExpenses, vatDebits, by349, outside, accountTitles, raw, invoices, investment: capitalGoods(raw),
       decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
       filed: filedVat(), residence: store.residence.all(), activityFrom: cash.regime.startsOn };
   }
   type Context = ReturnType<typeof context>;
 
+  /** A client's card as IVA reads it: country, type, address. */
+  function clientCard(clientId: string) {
+    if (!tableExists(db, "ledger_registry_records")) return null;
+    const row = db.prepare("SELECT body FROM ledger_registry_records WHERE kind='client' AND id=?").get(clientId);
+    if (!row) return null;
+    const body = JSON.parse(String(row.body)) as Record<string, unknown>;
+    const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
+    return { country: text(body.country), taxKind: text(body.taxKind) as VatClient["taxKind"], address: text(body.address) };
+  }
+
   /**
    * The expenses the owner's fixed-asset register made capital goods (art. 108 LIVA; tax audit of 10.12.2026, item 8):
-   * tangible, from an expense, worth 3 005,06 € at least («inferior a quinientas mil pesetas» is not one). A read.
+   * tangible, from an expense, worth 3 005,06 € at least («inferior a quinientas mil pesetas» is not one) — the full price
+   * without IVA, the expense's base, not the business share the asset's cost is (review of report C, item 2). A read.
    */
-  function capitalGoods(): ReadonlySet<string> {
+  function capitalGoods(expenses: ReadonlyMap<string, { vat?: { baseMinor: string } | null }>): ReadonlySet<string> {
     if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_irpf_assets'").get()) return new Set();
     return new Set(db.prepare("SELECT body FROM ledger_irpf_assets").all().flatMap(row => {
       const asset = fixedAsset.safeParse(JSON.parse(String(row.body))).data;
-      return asset?.source && !asset.intangible && BigInt(asset.costMinor) >= 300506n ? [invoiceId(asset.source)] : [];
+      if (!asset?.source || asset.intangible) return [];
+      const id = invoiceId(asset.source);
+      return BigInt(expenses.get(id)?.vat?.baseMinor ?? asset.costMinor) >= 300506n ? [id] : [];
     }));
   }
 
@@ -903,6 +918,30 @@ export function createSpainTax(deps: SpainTaxDeps) {
     },
     /** The owner's rates of invoices in another currency, by invoice. */
     saleRates: () => [...readSaleRates(db)].map(([invoiceId, rate]) => ({ invoiceId, ...rate })).sort((a, b) => a.invoiceId.localeCompare(b.invoiceId)),
+    /**
+     * Item 7 of the tax audit (review of report C): the owner marks a Spanish business client outside the territory of IVA
+     * (Canarias, Ceuta, Melilla) — only then its invoices go without Spanish IVA, box 120; `null` clears it. A private person
+     * is refused: a B2C service is located in Spain (art. 69.Uno.2º LIVA). Journalled.
+     */
+    setClientTerritory(actor: Actor, input: { clientId: string; territory: Territory | null }) {
+      return registryTransaction(db, () => {
+        const client = clientCard(input.clientId);
+        if (!client) throw new SpainTaxError("not_found", "Клиент не найден.");
+        if (input.territory && (client.country !== "ES" || client.taxKind !== "es_business")) {
+          throw new SpainTaxError("invalid", "Территория вне IVA задаётся только клиенту-предприятию в Испании: частному лицу услуга оказывается в Испании "
+            + "с IVA (ст. 69.Uno.2º LIVA).");
+        }
+        const changed = saveClientTerritory(db, input.clientId, input.territory, new Date().toISOString());
+        if (changed) store.record(actor.id, "setClientTerritory", { clientId: input.clientId, territory: input.territory });
+        return { changed };
+      });
+    },
+    clientTerritory(clientId: string) {
+      const client = clientCard(clientId);
+      if (!client) throw new SpainTaxError("not_found", "Клиент не найден.");
+      const territory = readClientTerritories(db).get(clientId) ?? null;
+      return { clientId, territory, hint: territoryHint({ ...client, ...territory ? { territory } : {} }) };
+    },
     /** Small slice 15: the mark «ждёт официального курса» or why no rate was put in by itself, by invoice. */
     autoRateNotes: () => [...autoRateNotes(db)].map(([invoiceId, note]) => ({ invoiceId, note })).sort((a, b) => a.invoiceId.localeCompare(b.invoiceId)),
     /**

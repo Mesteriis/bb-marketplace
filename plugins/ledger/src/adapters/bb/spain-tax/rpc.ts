@@ -27,6 +27,8 @@ export function registerSpainTax(bb: BbPluginApi, spainTax: SpainTax, resolveAct
     "spainTax.classifyInvoice": input => run(actor => spainTax.classifyInvoice(actor, input)),
     "spainTax.setSaleRate": input => run(actor => spainTax.setSaleRate(actor, input)),
     "spainTax.saleRates": () => run(() => spainTax.saleRates()),
+    "spainTax.setClientTerritory": input => run(actor => spainTax.setClientTerritory(actor, input)),
+    "spainTax.clientTerritory": ({ clientId }) => run(() => spainTax.clientTerritory(clientId)),
     "spainTax.autoRateNotes": () => run(() => spainTax.autoRateNotes()),
     "spainTax.proposeSaleRate": ({ invoiceId }) => run(() => spainTax.proposeSaleRate(invoiceId)),
     "spainTax.ecbRates": () => run(() => ecbRates.status()),

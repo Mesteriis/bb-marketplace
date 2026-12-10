@@ -26,6 +26,7 @@ import { settlementTablesDdl } from "../settlements/schema.ts";
 import { booksDdl } from "../books/store.ts";
 import { contractActionTablesDdl } from "../contract-actions/schema.ts";
 import { saleRatesDdl } from "../spain-tax/sale-rates.ts";
+import { clientTerritoryDdl } from "../spain-tax/client-territory.ts";
 import { ecbRatesDdl, ecbRunsDdl } from "../spain-tax/ecb-rates.ts";
 import { cbrHistoryDdl } from "../russia-tax/cbr-history.ts";
 import { periodJournalDdl } from "../periods/journal.ts";
@@ -130,6 +131,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${booksDdl}
     ${contractActionTablesDdl}
     ${saleRatesDdl}
+    ${clientTerritoryDdl}
     ${ecbRatesDdl}
     ${ecbRunsDdl}
     ${cbrHistoryDdl}

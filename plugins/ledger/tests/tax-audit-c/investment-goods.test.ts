@@ -31,3 +31,16 @@ test("п. 8: расход без средства и средство дешев
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(["28", "29", "30", "31"].map(id => [id, box(fourth, id)]), [["28", "60000"], ["29", "12600"], ["30", null], ["31", null]]);
 });
+
+// Review of report C, item 2: the threshold is the full price without IVA (art. 108.Dos.5.º «valor de adquisición»), not the
+// business share: a computer of 6 000 € used 50 % is a capital good; its deduction (half) is as before.
+test("п. 8: компьютер 6 000 € + 1 260 € IVA при доле 50 % — поля 30/31 (порог от полной цены), вычет половина", async t => {
+  const { call, purchase } = await auditStand(t);
+  await purchase("pc-2", { supplier: "Synthtools SL", date: "2026-10-10", minor: "726000", vat: { baseMinor: "600000", rate: "21", vatMinor: "126000", businessPercent: 50 },
+    regime: "es_vat", country: "ES", vatNumber: null });
+  await call("irpf.saveAsset", { id: null, title: "Ноутбук 50 % (синтетика)", group: "information", inServiceOn: "2026-10-10", isNew: true,
+    source: { projectId: "_general", expenseId: "pc-2" }, costMinor: null });
+  const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
+  assert.deepEqual(["28", "29", "30", "31", "45"].map(id => [id, box(fourth, id)]),
+    [["28", "0"], ["29", "0"], ["30", "300000"], ["31", "63000"], ["45", "63000"]]);
+});
