@@ -14,7 +14,8 @@ import { docxOf, honestAssessment, servicesText } from "../contract-review/fixtu
 import { honestPackage } from "../contract-actions/fixtures.ts";
 
 const shots = process.env.LEDGER_REVIEW_SHOTS;
-const scale = new Set([11, 12, 13, 15, 20, 22]);
+// 27 — the area's title of the shell.
+const scale = new Set([11, 12, 13, 15, 20, 22, 27]);
 const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const now = "2026-12-06T10:00:00Z";
 

@@ -125,7 +125,8 @@ test("закрытие месяца: ведомый путь, встречи д�
     await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `ширина ${width} ${theme}`);
     // One primary action on the screen: «Подтвердить сумму».
-    assert.deepEqual(await body.locator('.ledger-button[data-rank="primary"]').allTextContents(), ["Подтвердить сумму"]);
+    // One primary action on the screen; «Новый счёт» of the top bar belongs to the shell.
+    assert.deepEqual(await body.locator("main").locator('.ledger-button[data-rank="primary"]').allTextContents(), ["Подтвердить сумму"]);
     if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `close-calculation-${width}-${theme}.png`) });
   }
   await page.setViewportSize({ width: 1440, height: 900 });

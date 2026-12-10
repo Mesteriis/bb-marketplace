@@ -116,7 +116,8 @@ test("деньги и отчётность: таблицы, валюты, зап
   // With a modal dialog open the page behind it is inert: the dialog's own primary counts.
   const primaries = async () => {
     const dialog = page.locator("dialog[open]");
-    return (await dialog.count() ? dialog : body).locator('[data-rank="primary"]').filter({ visible: true }).allTextContents();
+    // One primary action on the screen; «Новый счёт» of the top bar belongs to the shell.
+    return (await dialog.count() ? dialog : body.locator("main")).locator('[data-rank="primary"]').filter({ visible: true }).allTextContents();
   };
   const cells = (table, count) => table.locator("tbody tr:not(.ledger-table-detail):not(.ledger-table-group)").evaluateAll((rows, count) =>
     rows.map(row => [...row.cells].slice(0, count).map(cell => cell.textContent)), count);

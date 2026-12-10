@@ -6,6 +6,8 @@
  * scrolls instead: there is one scroll area either way.
  */
 .ledger-app {
+  /* The pane is the container the shell's widths are measured against; BB's own `@container` class says the same. */
+  container-type: inline-size;
   flex: 1 1 0%;
   min-height: 0;
   height: 100%;
@@ -89,13 +91,15 @@
   padding: 25px var(--ledger-page-gutter) 34px;
 }
 
-/* A narrow pane keeps BB's own 16 px gutters and a lower bar. */
-@container (max-width: 700px) {
+/* The prototype's 28 px gutters only where the pane is wider than the column: below that the screens keep the 16 px
+   they were laid out with, so nothing that sat side by side wraps. A narrow pane also gets a lower bar. */
+@container (max-width: 1211px) {
   .ledger-app.ledger-theme .ledger-main { padding: var(--ledger-space-4); }
-  .ledger-app .ledger-topbar-row {
-    min-block-size: var(--ledger-topbar-height-compact);
-    padding-inline: var(--ledger-space-4);
-  }
+  .ledger-app .ledger-topbar-row { padding-inline: var(--ledger-space-4); }
+}
+
+@container (max-width: 700px) {
+  .ledger-app .ledger-topbar-row { min-block-size: var(--ledger-topbar-height-compact); }
 }
 
 .ledger-app .ledger-content > form.ledger-manual-rate {

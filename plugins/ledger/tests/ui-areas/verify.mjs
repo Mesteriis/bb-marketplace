@@ -69,7 +69,7 @@ test("области: ссылка на подраздел, клавиатура
   // Widths and themes: the page never scrolls sideways; on a narrow page the sub-navigation scrolls inside itself.
   await nav.getByRole("button", { name: "Налоги", exact: true }).click();
   await sectionShown(page, "Налоги Испании");
-  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1280, "light"], [390, "light"], [390, "dark"]]) {
+  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1280, "light"], [1163, "light"], [390, "light"], [390, "dark"]]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
     await page.waitForTimeout(150);
@@ -82,6 +82,9 @@ test("области: ссылка на подраздел, клавиатура
     // The top bar and the page share one column.
     const edges = await page.evaluate(() => [".ledger-topbar-row", "#body main"].map(selector => Math.round(document.querySelector(selector).getBoundingClientRect().x)));
     assert.equal(edges[0], edges[1], `верхняя полоса и страница в одной колонке · ${width}`);
+    // A pane narrower than the column keeps the 16 px gutters the screens were laid out with: at 1163 the stand's
+    // pane is 942 px wide and the content 910, enough for what sits side by side from 900.
+    if (width === 1163) assert.equal(await body.locator("main").evaluate(node => node.clientWidth - 2 * parseFloat(getComputedStyle(node).paddingLeft)), 910, "ширина содержимого · 1163");
     if (shots) await page.screenshot({ path: resolve(shots, `areas-${width}-${theme}.png`) });
   }
   assert.deepEqual(errors, []);

@@ -82,7 +82,8 @@ test("реестр и документы: колонки, форматы, дей
   };
   const button = (name, scope = body) => scope.getByRole("button", { name, exact: true });
   const since = () => { const start = calls.log.length; return () => calls.log.slice(start); };
-  const primaries = () => body.locator('[data-rank="primary"], .ledger-record-primary, .lw-primary').filter({ visible: true }).allTextContents();
+  // One primary action on the screen; «Новый счёт» of the top bar belongs to the shell.
+  const primaries = () => body.locator("main").locator('[data-rank="primary"], .ledger-record-primary, .lw-primary').filter({ visible: true }).allTextContents();
   const cells = (table, count) => table.locator("tbody tr:not(.ledger-table-detail):not(.ledger-table-group)").evaluateAll((rows, count) =>
     rows.map(row => [...row.cells].slice(0, count).map(cell => cell.firstChild?.nodeType === 3 || !cell.children.length
       ? cell.textContent : [...cell.childNodes].map(node => node.textContent).join(""))), count);
