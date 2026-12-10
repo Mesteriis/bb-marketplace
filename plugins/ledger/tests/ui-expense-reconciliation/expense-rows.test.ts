@@ -28,12 +28,14 @@ const rows: ExpenseLedgerRow[] = [
 ];
 const clients = [{ id: "k", name: "Клиент К" }, { id: "m", name: "Клиент М" }];
 
+// Old tails of the tax audit, item 5: «Потрачено» is a fact of the statement — an expense is paid when a bank debit is linked
+// to it; without one its payment is not confirmed (by cash it counts on the invoice's day with the note, RIRPF art. 7.2).
 test("таблица месяца: дата, поставщик, сумма, три отметки и действия по состоянию; новые сверху", () => {
   const table = ledgerRows({ rows, tab: "all", dueOnly: false, month: "2026-11", clients });
   assert.deepEqual(table.map(row => [row.date, row.supplier, row.amount, row.spent, row.invoice, row.compensation.label,
     row.compensation.client, row.actions]), [
-    ["21.11.2026", "Поставщик e4", `180,00${nb}€`, "✓", false, "Компенсировано 25.11.2026", "Клиент К", ["revert", "edit"]],
-    ["20.11.2026", "Поставщик e2", `9${nb}900,00${nb}₽`, "✓", false, "К компенсации", "Клиент К", ["settle", "revert", "edit"]],
+    ["21.11.2026", "Поставщик e4", `180,00${nb}€`, "не подтверждено", false, "Компенсировано 25.11.2026", "Клиент К", ["revert", "edit"]],
+    ["20.11.2026", "Поставщик e2", `9${nb}900,00${nb}₽`, "не подтверждено", false, "К компенсации", "Клиент К", ["settle", "revert", "edit"]],
     ["03.11.2026", "Поставщик e1", `121,00${nb}€`, "✓ выписка", true, "Не нужна", "", ["request", "edit"]],
   ]);
   assert.equal(table[2].original?.name, "invoice.pdf");
