@@ -20,6 +20,7 @@ import { outsideExpenseKinds, vatDebitReason } from "../../../core/spain-tax/sco
 import { reconcileYear, type FiledDeclaration } from "../../../core/spain-tax/reconcile.ts";
 import { supplierBrand, supplierDecision, supplierHint, supplierKey, supplierTitle, type SupplierDecision } from "../../../core/spain-tax/suppliers.ts";
 import { periodFor } from "../../../core/tax-forecast/calendar.ts";
+import { fixedAsset } from "../../../core/irpf/assets.ts";
 import { irpfOutsideVatReason } from "../../../core/irpf/scope.ts";
 import { archiveDeclarations, archivePayments, cashflowInput, type CashflowSourceDeps } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -240,10 +241,23 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const for349 = placePurchase349(id, date, counted.lists);
       if (for349?.late || (for349?.date ?? null) !== placePurchase(id, date, counted.lists)) by349.set(id, for349);
     }
-    return { ...counted, ...matched, vatExpenses, vatDebits, by349, outside, accountTitles, raw, invoices, decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
+    return { ...counted, ...matched, vatExpenses, vatDebits, by349, outside, accountTitles, raw, invoices, investment: capitalGoods(),
+      decisions: new Map(store.suppliers.all().map(row => [row.key, row])),
       filed: filedVat(), residence: store.residence.all(), activityFrom: cash.regime.startsOn };
   }
   type Context = ReturnType<typeof context>;
+
+  /**
+   * The expenses the owner's fixed-asset register made capital goods (art. 108 LIVA; tax audit of 10.12.2026, item 8):
+   * tangible, from an expense, worth 3 005,06 € at least («inferior a quinientas mil pesetas» is not one). A read.
+   */
+  function capitalGoods(): ReadonlySet<string> {
+    if (!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_irpf_assets'").get()) return new Set();
+    return new Set(db.prepare("SELECT body FROM ledger_irpf_assets").all().flatMap(row => {
+      const asset = fixedAsset.safeParse(JSON.parse(String(row.body))).data;
+      return asset?.source && !asset.intangible && BigInt(asset.costMinor) >= 300506n ? [invoiceId(asset.source)] : [];
+    }));
+  }
 
   function declarations(year: number): FiledDeclaration[] {
     const results = new Map(store.filed.all().map(row => [row.declarationId, row]));
@@ -439,7 +453,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
   function ownRows(ctx: Context, year: number, quarter: number) {
     const sales = ctx.natural.map(({ sale, origin }) => ({ ...sale, date: origin?.date ?? sale.date }));
     return vatQuarter({ year, quarter, sales, expenses: ctx.expenses, debits: ctx.debits, decisions: ctx.decisions,
-      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom }).rows;
+      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom, investment: ctx.investment }).rows;
   }
 
   /**
@@ -458,7 +472,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
   function liveQuarterFrom(ctx: Context, year: number, quarter: number, withBooks = true): VatQuarterView {
     const books = withBooks ? booksFor(ctx, year, quarter) : null;
     const view = vatQuarter({ year, quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
-      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom, ...books ? { books } : {} });
+      invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom, investment: ctx.investment, ...books ? { books } : {} });
     const months = [quarter * 3 - 2, quarter * 3].map(month => String(month).padStart(2, "0"));
     // The client's money the register holds unallocated at the quarter's end, from the events by then (small slices 4 and 6):
     // one note — an advance or a refund, the accountant's question. Spanish clients only: no IVA question otherwise.
@@ -491,7 +505,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const expenses = ctx.expenses.flatMap(row => { const at = date(row.expenseId, row.date); return at === null ? [] : [{ ...row, date: at }]; });
     const debits = ctx.debits.flatMap(row => { const at = date(row.id, row.date); return at === null ? [] : [{ ...row, date: at }]; });
     const purchases = vatQuarter({ year, quarter, sales: [], expenses, debits, decisions: ctx.decisions, invoices: ctx.invoices, filed: ctx.filed,
-      residence: ctx.residence, activityFrom: ctx.activityFrom }).rows.filter(row => row.kind === "purchase").map(row => {
+      residence: ctx.residence, activityFrom: ctx.activityFrom, investment: ctx.investment }).rows.filter(row => row.kind === "purchase").map(row => {
       const late = ctx.by349.get(row.expense?.expenseId ?? row.id)?.late;
       return late ? { ...row, late } : row;
     });
@@ -509,7 +523,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       const index = year * 4 + quarter - 1 - back;
       const at = { year: Math.floor(index / 4), quarter: index % 4 + 1 };
       const rows = vatQuarter({ year: at.year, quarter: at.quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
-        invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom }).form349.rows.filter(row => row.key === "S");
+        invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom, investment: ctx.investment }).form349.rows.filter(row => row.key === "S");
       const total = rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
       if (total > 5_000_000n) {
         const digits = total.toString();
@@ -681,7 +695,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
   function bookContextOf(ctx: Context) {
     // Ledger invoices (`manual:…`) the books read from the invoices themselves.
     return { lists: ctx.lists, documentSales: ctx.natural.filter(row => !row.sale.id.startsWith("manual:")).map(row => row.sale),
-      expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, activityFrom: ctx.activityFrom };
+      expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, activityFrom: ctx.activityFrom, investment: ctx.investment };
   }
 
   return {
@@ -691,7 +705,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
       // `natural` — every sale once, at its own date (and a correction with the date of the invoice it corrects): IRPF by devengo.
       return { expenses: ctx.expenses, debits: ctx.debits, outside: ctx.outside, decisions: ctx.decisions, invoices: ctx.invoices, sales: ctx.sales,
         natural: ctx.natural as readonly { sale: VatSale; origin?: { date: string } }[],
-        activityFrom: ctx.activityFrom, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
+        activityFrom: ctx.activityFrom, investment: ctx.investment, accountTitles: ctx.accountTitles as ReadonlyMap<string, string> };
     },
     async quarter(year: number, quarter: number) {
       return quarterFrom(await current(), year, quarter);

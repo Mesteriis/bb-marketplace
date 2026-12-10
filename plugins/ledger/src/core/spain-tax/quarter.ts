@@ -76,6 +76,11 @@ type Input = {
    * keep the calculation's and are named (`calculationRows`). Absent — the calculation's own count.
    */
   books?: ReadonlyMap<string, BookVat>;
+  /**
+   * Expenses that are capital goods (art. 108 LIVA), by `invoiceId`: their deductible IVA goes into 30/31, not 28/29 (tax
+   * audit of 10.12.2026, item 8). The deduction itself is the same.
+   */
+  investment?: ReadonlySet<string>;
 };
 
 /** Why a row keeps the calculation's amounts while the quarter reads the books (K2b, stage 2). */
@@ -317,7 +322,11 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...purchaseRows(input, inside),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const books = input.books;
-  const rows = books ? own.map(row => keptReason(row) ? row : fromBooks(row, books.get(`${row.kind}:${row.id}`))) : own;
+  const counted = books ? own.map(row => keptReason(row) ? row : fromBooks(row, books.get(`${row.kind}:${row.id}`))) : own;
+  // A capital good's interior deduction is in 30/31 (item 8 of the tax audit): the same base and quota, other boxes.
+  const investment = input.investment ?? new Set<string>();
+  const rows = investment.size ? counted.map(row => (row.treatment === "es_vat" || row.treatment === "isp") && row.expense && investment.has(invoiceId(row.expense))
+    ? { ...row, boxes: row.boxes.map(box => box === "28" ? "30" : box === "29" ? "31" : box) } : row) : counted;
   const calculationRows = books ? own.flatMap(row => {
     const reason = keptReason(row);
     return reason ? [{ key: `${row.kind}:${row.id}`, reason }] : [];
@@ -339,6 +348,9 @@ export function vatQuarter(input: Input): VatQuarterView {
   const euOut = sumOf(vat303, "outputMinor", ["eu_services"]);
   const ispOut = sumOf(vat303, "outputMinor", ["isp"]);
   const interiorDeductible = sumOf(vat303, "deductibleMinor", ["es_vat", "isp"]);
+  /** Interior deductions by the box their row carries: 28/29 current, 30/31 capital goods. */
+  const interior = (box: "28" | "30", field: "baseMinor" | "deductibleMinor") => vat303
+    .filter(row => (row.treatment === "es_vat" || row.treatment === "isp") && row.boxes.includes(box)).reduce((sum, row) => sum + BigInt(row[field]), 0n);
   const euDeductible = sumOf(vat303, "deductibleMinor", ["eu_services"]);
   const money = (box: string, label: string, minor: bigint | null): VatBox => ({ box, label, minor: minor === null ? null : minor.toString(), text: null });
   const text = (box: string, label: string, value: string): VatBox => ({ box, label, minor: null, text: value });
@@ -364,8 +376,10 @@ export function vatQuarter(input: Input): VatQuarterView {
     money("12", "Otras operaciones con inversión del sujeto pasivo · base", sumOf(vat303, "baseMinor", ["isp"])),
     money("13", "Otras operaciones con inversión del sujeto pasivo · cuota", ispOut),
     money("27", "Total cuota devengada", domestic + euOut + ispOut),
-    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", sumOf(vat303, "baseMinor", ["es_vat", "isp"])),
-    money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interiorDeductible),
+    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", interior("28", "baseMinor")),
+    money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interior("28", "deductibleMinor")),
+    money("30", "Cuotas soportadas en operaciones interiores con bienes de inversión · base", interior("30", "baseMinor")),
+    money("31", "Cuotas soportadas en operaciones interiores con bienes de inversión · cuota", interior("30", "deductibleMinor")),
     money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(vat303, "baseMinor", ["eu_services"])),
     money("37", "Adquisiciones intracomunitarias de bienes y servicios corrientes · cuota", euDeductible),
     money("45", "Total a deducir", interiorDeductible + euDeductible),
