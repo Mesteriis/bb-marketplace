@@ -30,7 +30,7 @@ export function domesticClients(db: ImportDatabase) {
     const body = JSON.parse(String(row.body)) as Record<string, unknown>;
     const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
     return [String(row.id), clientTreatment({ id: String(row.id), name: "", country: text(body.country), taxId: text(body.taxId),
-      taxKind: text(body.taxKind) as VatClient["taxKind"] }).kind === "domestic"];
+      taxKind: text(body.taxKind) as VatClient["taxKind"], address: text(body.address) }).kind === "domestic"];
   }));
   return (clientId: string) => clients.get(clientId) ?? false;
 }

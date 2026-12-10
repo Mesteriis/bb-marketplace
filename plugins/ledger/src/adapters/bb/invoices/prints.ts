@@ -4,7 +4,7 @@
 // DejaVu Sans subset. A print kept before is never made again: its bytes and checksum stay.
 import { lineRegime, type FormParties, type Party } from "../../../core/invoices/forms.ts";
 import { attachedDocument, documentLanguageOf, documentText, invoiceDocument as invoicePrintDocument, rectificationDocument, type DocumentLanguage, type PrintDocument } from "../../../core/invoices/print-document.ts";
-import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
+import { clientTreatment, outsideVatTerritory, type VatClient } from "../../../core/spain-tax/clients.ts";
 import { invoiceDocument, invoiceRectification, invoiceVoid, type InvoiceParties, type InvoiceView } from "../../../core/invoices/model.ts";
 import { formatInvoiceNumber, parseInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
@@ -53,7 +53,10 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     const signer = card?.signatory ? [card.signatory.name, card.signatory.position].filter(Boolean).join(", ") : undefined;
     return { issuer: party(business), recipient: party(client), ...Object.keys(payment).length ? { payment } : {}, ...signer ? { signer } : {}, client: { id: invoice.clientId ?? "", name: text(client?.legalName) ?? text(client?.name) ?? "",
       ...optional(client?.country) ? { country: optional(client?.country) } : {}, ...optional(client?.taxId) ? { taxId: optional(client?.taxId) } : {},
-      ...optional(client?.taxKind) ? { taxKind: optional(client?.taxKind) as VatClient["taxKind"] } : {} } };
+      // A business outside the territory of IVA (Canarias, Ceuta, Melilla) is fixed as one outside Spain (item 7 of the tax
+      // audit): the invoice issued now keeps that, whatever the card says later; one issued before keeps its own.
+      ...optional(client?.taxKind) ? { taxKind: (outsideVatTerritory({ country: optional(client?.country), taxKind: optional(client?.taxKind) as VatClient["taxKind"],
+        address: optional(client?.address) }) ? "non_eu_business" : optional(client?.taxKind)) as VatClient["taxKind"] } : {} } };
   }
   /** The parties of a form: the invoice's snapshot when it has one, the registry otherwise (an invoice issued before). */
   function parties(invoice: InvoiceView): FormParties {
@@ -65,7 +68,9 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     const party = (body: Record<string, unknown> | null, fallback: string): Party => ({ name: text(body?.legalName) ?? text(body?.name) ?? fallback,
       taxId: text(body?.taxId), address: text(body?.address), country: text(body?.country) });
     const treatment = clientTreatment({ id: invoice.clientId ?? "", name: "", country: text(client?.country) ?? undefined,
-      taxId: text(client?.taxId) ?? undefined, taxKind: (text(client?.taxKind) ?? undefined) as VatClient["taxKind"] }).kind;
+      taxId: text(client?.taxId) ?? undefined, taxKind: (text(client?.taxKind) ?? undefined) as VatClient["taxKind"],
+      // A draft (no snapshot yet) by the card's address too; an issued invoice's lines carry their own rate (item 7).
+      address: text(client?.address) ?? undefined }).kind;
     return { issuer: party(business, "—"), recipient: party(client, "—"), treatment };
   }
 
