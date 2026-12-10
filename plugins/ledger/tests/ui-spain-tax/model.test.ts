@@ -17,6 +17,17 @@ test("303 по разделам бланка: начислено, к вычет�
   assert.deepEqual(["08", "110"].map(code => boxValue(view.boxes.find(row => row.box === code)!)), ["21 %", `14,11${nb}€`]);
 });
 
+// Old tails of the tax audit: the boxes shown only when used — 14/15 (a modification, art. 80 LIVA), 30/31 and 38/39 (capital
+// goods, art. 108 LIVA) — are on the screen in the form's order when the quarter has them.
+test("303: поля 14/15, 30/31 и 38/39, когда они есть, видны в своих разделах по порядку бланка", () => {
+  const extra = ["14", "15", "30", "31", "38", "39"].map(box => ({ box, label: box, minor: "100", text: null }));
+  const sections = sectionsOf({ ...view, boxes: [...view.boxes, ...extra] });
+  assert.deepEqual(sections.slice(0, 2).map(section => [section.title, section.rows.map(row => row.box)]), [
+    ["IVA devengado", ["07", "08", "09", "10", "11", "12", "13", "14", "15", "27"]],
+    ["IVA deducible", ["28", "29", "30", "31", "36", "37", "38", "39", "45"]],
+  ]);
+});
+
 test("результат 71: к уплате, a compensar, ноль; квартал по месяцу и обратно", () => {
   assert.deepEqual(resultText({ ...view, resultMinor: "689" }), { value: `6,89${nb}€`, note: "к уплате", tone: "warning" });
   assert.deepEqual(resultText({ ...view, resultMinor: "-1411" }), { value: `−14,11${nb}€`, note: "a compensar", tone: "success" });

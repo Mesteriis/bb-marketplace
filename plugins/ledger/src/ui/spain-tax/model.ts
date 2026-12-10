@@ -26,8 +26,9 @@ export const placeLabels: Record<SupplierPlace, string> = { es: "Испания"
 
 /** The form's sections, in its order; boxes outside the list are not shown. */
 export const boxSections: readonly { id: string; title: string; boxes: readonly string[] }[] = [
-  { id: "accrued", title: "IVA devengado", boxes: ["07", "08", "09", "10", "11", "12", "13", "27"] },
-  { id: "deductible", title: "IVA deducible", boxes: ["28", "29", "36", "37", "45"] },
+  // 14/15, 30/31 and 38/39 come only when the quarter has them (the view leaves them out otherwise).
+  { id: "accrued", title: "IVA devengado", boxes: ["07", "08", "09", "10", "11", "12", "13", "14", "15", "27"] },
+  { id: "deductible", title: "IVA deducible", boxes: ["28", "29", "30", "31", "36", "37", "38", "39", "45"] },
   { id: "result", title: "Resultado", boxes: ["46", "64", "65", "66", "110", "78", "87", "69", "71"] },
   { id: "info", title: "Información adicional", boxes: ["59", "120"] },
 ];
