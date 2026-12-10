@@ -142,3 +142,25 @@ export function migrateZenmoneyTables(db: ImportDatabase) {
     INSERT INTO ${zmDecisionsTable} SELECT * FROM ${zmDecisionsTable}_before_problem ORDER BY rowid;
     DROP TABLE ${zmDecisionsTable}_before_problem;`);
 }
+
+/**
+ * Small slice 20: the owner's answer on a ZenMoney account not bound in Ledger that money came from or went to — `own`
+ * («свои деньги вне Ledger») or `foreign` («чужой счёт»); and the operations counted as a transfer from or to such own
+ * money (the sync adds the new ones after the answer `own`; the earlier ones only by the owner's preview and confirmation).
+ */
+export const zmOutsideTable = "ledger_zenmoney_outside";
+export const zmOutsideOperationsTable = "ledger_zenmoney_outside_operations";
+export const zenmoneyOutsideTables = [zmOutsideTable, zmOutsideOperationsTable] as const;
+export const zenmoneyOutsideDdl = `
+  CREATE TABLE IF NOT EXISTS ${zmOutsideTable} (
+    zm_account TEXT PRIMARY KEY NOT NULL, answer TEXT NOT NULL CHECK(answer IN ('own', 'foreign')), at TEXT NOT NULL, actor TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS ${zmOutsideOperationsTable} (
+    account TEXT NOT NULL, id TEXT NOT NULL, zm_account TEXT NOT NULL, PRIMARY KEY (account, id),
+    FOREIGN KEY (account, id) REFERENCES ledger_bank_operations (account, id)
+  ) STRICT;`;
+
+export function verifyZenmoneyOutsideRows(db: ImportDatabase) {
+  const answered = new Set(db.prepare(`SELECT zm_account FROM main.${zmOutsideTable}`).all().map(row => String(row.zm_account)));
+  for (const row of db.prepare(`SELECT zm_account FROM main.${zmOutsideOperationsTable}`).all()) requireIntegrity(answered.has(String(row.zm_account)));
+}

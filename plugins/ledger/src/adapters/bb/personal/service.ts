@@ -18,6 +18,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { firstLabels, keepFirstLabels, labelOf } from "./first-labels.ts";
 import type { LabelRow, PersonalStore } from "./store.ts";
+import { zmOutsideOperationsTable } from "../zenmoney/schema.ts";
 
 export class PersonalError extends Error {
   readonly code: "invalid" | "not_found" | "conflict";
@@ -96,6 +97,9 @@ export function createPersonal(deps: {
         .flatMap(row => [keyOf(String(row.from_account), String(row.from_id)), keyOf(String(row.to_account), String(row.to_id))]
           .map(key => [key, { byOwner: row.author !== zenmoneyAuthor, mixed: row.from_currency !== row.to_currency }] as const))
       : []);
+    // Small slice 20: operations from or to own money outside Ledger (a ZenMoney account the owner answered «свои деньги»).
+    const outside = new Set(tableExists(db, zmOutsideOperationsTable)
+      ? db.prepare(`SELECT account, id FROM ${zmOutsideOperationsTable}`).all().map(row => keyOf(String(row.account), String(row.id))) : []);
     const payments = new Map<string, { archive: string; year: number; number: number | string }>(
       db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number FROM ledger_bank_payments p WHERE ${legacyStandingSql(db, "p")}`).all()
         .map(row => [keyOf(String(row.account), String(row.id)),
@@ -114,7 +118,7 @@ export function createPersonal(deps: {
     const deals = new Set(tableExists(db, "ledger_exchange_deal_operations")
       ? db.prepare("SELECT account, id FROM ledger_exchange_deal_operations").all().map(row => keyOf(String(row.account), String(row.id))) : []);
     const types = new Map<string, CategoryType>(categories().map(row => [row.id, row.type]));
-    return { views, operations, byKey, transfers, payments, expenses, deals, labels: labelsNow(), types,
+    return { views, operations, byKey, transfers, outside, payments, expenses, deals, labels: labelsNow(), types,
       hints: deps.zenmoney?.hints() ?? new Map<string, string>() };
   }
   type Facts = ReturnType<typeof facts>;
@@ -131,7 +135,9 @@ export function createPersonal(deps: {
     const view = known.views.get(operation.account) as AccountView;
     const stored = known.labels.get(key);
     const label = effectiveLabel({
-      minor: operation.minor, purpose: view.purpose, transfer: known.transfers.has(key), transferByOwner: known.transfers.get(key)?.byOwner === true,
+      // Small slice 20: own money outside Ledger is a transfer on a personal account only (an account of the activity keeps its
+      // sphere: the Spanish taxes are never changed by the answer).
+      minor: operation.minor, purpose: view.purpose, transfer: known.transfers.has(key) || (known.outside.has(key) && view.purpose === "personal"), transferByOwner: known.transfers.get(key)?.byOwner === true,
       transferMixed: known.transfers.get(key)?.mixed === true,
       clientPayment: known.payments.has(key), salary: salary.has(key),
       owner: stored?.owner ?? null, rule: stored?.rule ?? null, hint: hintFor(known, key, operation.minor),

@@ -11,6 +11,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import type { ApplyCounts, LedgerAccountInfo, ZenmoneyLedger } from "./apply.ts";
 import { ZenmoneyStateError, type ZenmoneyConnection } from "./connection.ts";
+import { createOutside, type OutsideAnswer } from "./outside.ts";
 import type { ZenmoneyStore } from "./store.ts";
 import { ZenmoneyError, type ZenmoneyTransport } from "./transport.ts";
 import { ZenmoneyVaultUnavailable } from "./vault.ts";
@@ -38,12 +39,16 @@ export function createZenmoneyService(deps: {
   const { db, store, ledger, connection, transport } = deps;
   const now = deps.now ?? Date.now;
   let running: Promise<ApplyCounts> | undefined;
+  const outside = createOutside({ db, store, links: () => ledger.links() });
 
   const ledgerAccounts = (): LedgerAccountInfo[] => deps.accounts().map(view => ({ id: view.id, title: accountTitle(view),
     currencies: view.currencies, closedOn: view.closedOn ?? null }));
 
   async function applied() {
+    const before = new Set(ledger.links().map(link => link.key));
     const counts = await ledger.run(ledgerAccounts());
+    // Small slice 20: what came from an account answered «свои деньги вне Ledger» is counted so at once (new ones only).
+    outside.afterSync(before);
     if (counts.created || counts.linked) {
       try {
         deps.stored();
@@ -145,6 +150,7 @@ export function createZenmoneyService(deps: {
       const choices = views.map(view => ({ id: view.id, bank: view.bank, mask: view.mask, currencies: view.currencies,
         closed: Boolean(view.closedOn) }));
       const mappings = store.mappings();
+      const answers = outside.answers();
       const taken = new Set([...mappings.values()].map(row => `${row.account}\u0000${row.currency}`));
       const operationOf = (account: string, id: string) => {
         const row = db.prepare("SELECT * FROM ledger_bank_operations WHERE account=? AND id=?").get(account, id);
@@ -166,6 +172,7 @@ export function createZenmoneyService(deps: {
           problems: state.problems.map(row => row.text),
         },
         accounts: store.accounts().map(account => {
+          const answer = answers.get(account.id) ?? null;
           const currency = account.instrument === null ? null : instruments.get(account.instrument) ?? null;
           const mapped = mappings.get(account.id)?.account ?? null;
           const suggestion = mapped || account.removed ? null : suggestAccount({ ...account, currency }, choices);
@@ -174,11 +181,11 @@ export function createZenmoneyService(deps: {
             balanceMinor: account.balance === null || !currency ? null : minorOf(account.balance, currency),
             archive: account.archive, removed: account.removed, mapped,
             suggestion: suggestion && currency && !taken.has(`${suggestion}\u0000${currency}`) ? suggestion : null,
-            operations: linkedCount(account.id),
+            operations: linkedCount(account.id), outside: answer,
           };
         }),
         ledgerAccounts: views.map(view => ({ id: view.id, title: accountTitle(view), currencies: view.currencies, closed: Boolean(view.closedOn) })),
-        decisions: ledger.decisions().map(decision => {
+        decisions: [...ledger.decisions().map(decision => {
           const account = decision.kind === "duplicate" ? decision.planned.account : decision.account;
           const missing = decision.kind === "problem" && decision.reason === missingReason;
           const source = decision.kind === "deleted" ? null : decision.kind === "problem" ? missing ? ledger.plannedOf(decision.key) : null
@@ -193,7 +200,7 @@ export function createZenmoneyService(deps: {
             candidates: decision.kind === "duplicate" ? decision.candidates.flatMap(id => (decision.existing
               ? ledger.pending(decision.planned.account, id) : operationOf(decision.planned.account, id)) ?? []) : [],
           };
-        }),
+        }), ...outside.questions()],
         tags: store.tags().map(tag => ({ ...tag, ...tagMap.get(tag.id)! })),
         categories: categories.filter(row => !row.hidden).map(({ id, name, type }) => ({ id, name, type })),
       };
@@ -251,7 +258,11 @@ export function createZenmoneyService(deps: {
       store.record(actor, "mapTag", { tag, category });
       return { tag, category };
     },
-    resolve(actor: string, key: string, action: "link" | "separate" | "dismiss", candidate?: string) {
+    /** Small slice 20: the owner's answer on a ZenMoney account not bound in Ledger; earlier operations stay as they are. */
+    answerOutside: (actor: string, zmAccount: string, answer: OutsideAnswer) => outside.answer(actor, zmAccount, answer),
+    previewOutside: (zmAccount: string) => outside.preview(zmAccount),
+    applyOutside: (actor: string, zmAccount: string, confirmation: string) => outside.apply(actor, zmAccount, confirmation),
+        resolve(actor: string, key: string, action: "link" | "separate" | "dismiss", candidate?: string) {
       const result = ledger.resolve(key, action, candidate);
       if (result === false) throw new AccountError("not_found", "Решение уже принято или больше не нужно.");
       if (result === null) throw new AccountError("invalid", "Это действие к решению не подходит.");

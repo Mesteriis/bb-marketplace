@@ -17,7 +17,7 @@ test("the groups and their counts; the rows of the chosen group in the queue's o
   ]);
   assert.deepEqual(view.rows.map(row => [row.id, row.title, row.detail, row.count]), [
     ["meetings", "Встречи к разбору", "Готовы к списанию, ждут проверки или задачи", 4],
-    ["zenmoney", "Вопросы ZenMoney", "Дубль, изменение или удаление операции — нужен ответ", 2],
+    ["zenmoney", "Вопросы ZenMoney", "Дубль, изменение или удаление операции, чей это счёт — нужен ответ", 2],
     ["transfers", "Переводы между своими счетами", "Предложены — подтвердить или отклонить", 1],
     ["reviews", "Оценки договоров", "Готовы и ещё не открыты", 1],
     ["radar", "Очередь радара", "Законы и возможности ждут решения", 3],

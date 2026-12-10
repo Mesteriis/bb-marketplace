@@ -37,6 +37,7 @@ import { booksTables, verifyBookRows } from "../books/store.ts";
 import { contractActionTables, verifyContractActionRows } from "../contract-actions/schema.ts";
 import { saleRateTables, verifySaleRateRows } from "../spain-tax/sale-rates.ts";
 import { clientTerritoryTables, verifyClientTerritoryRows } from "../spain-tax/client-territory.ts";
+import { verifyZenmoneyOutsideRows, zenmoneyOutsideTables } from "../zenmoney/schema.ts";
 import { cbrEurTables, verifyCbrEurRows } from "../russia-tax/cbr-store.ts";
 import { ecbRateTables, ecbRunTables, verifyEcbRateRows, verifyEcbRunRows } from "../spain-tax/ecb-rates.ts";
 import { cbrHistoryTables, verifyCbrHistoryRows } from "../russia-tax/cbr-history.ts";
@@ -136,7 +137,10 @@ const beforeExchangeDeals = [...beforeCloseSnapshots, ...closeSnapshotsTables] a
 const beforeClientTerritory = [...beforeExchangeDeals, ...exchangeDealTables] as const;
 // The owner's mark of a business client outside the territory of IVA (tax audit of 10.12.2026, item 7) came after the
 // exchange deals; a copy made before restores without it (no client is marked).
-const tables = [...beforeClientTerritory, ...clientTerritoryTables] as const;
+const beforeZenmoneyOutside = [...beforeClientTerritory, ...clientTerritoryTables] as const;
+// The owner's answers on ZenMoney accounts not bound in Ledger (small slice 20) came after the client's territory; a copy
+// made before restores without them (no account answered: the operations count as before).
+const tables = [...beforeZenmoneyOutside, ...zenmoneyOutsideTables] as const;
 
 /**
  * The snapshot's tables as groups in the order they shipped: each prefix of the groups is the layout of an earlier release,
@@ -148,10 +152,11 @@ export const snapshotGroups: readonly (readonly string[])[] = [previousTables, [
   [...cashTables, ...budgetTables, ...exchangeTables], [...goalTables, ...familyTables], radarWatchTables, radarOpportunityTables,
   [...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables], taxLinksTables,
   [...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables], contractReviewTables, booksTables, contractActionTables,
-  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables, periodJournalTables, periodDryTables, closeSnapshotsTables, exchangeDealTables, clientTerritoryTables];
+  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables, periodJournalTables, periodDryTables, closeSnapshotsTables, exchangeDealTables, clientTerritoryTables,
+  zenmoneyOutsideTables];
 export const snapshotTables: readonly string[] = tables;
 /** Every layout a copy may come in: this release's and each earlier one's (the longest first). */
-const acceptedLayouts = [tables, beforeClientTerritory, beforeExchangeDeals, beforeCloseSnapshots, beforePeriodDry, beforePeriodJournal, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
+const acceptedLayouts = [tables, beforeZenmoneyOutside, beforeClientTerritory, beforeExchangeDeals, beforeCloseSnapshots, beforePeriodDry, beforePeriodJournal, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
   beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney,
   beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables] as const;
 export const snapshotAcceptedLayouts: readonly (readonly string[])[] = acceptedLayouts;
@@ -291,6 +296,7 @@ function verify(db: ImportDatabase) {
   verifyContractActionRows(db);
   verifySaleRateRows(db);
   verifyClientTerritoryRows(db);
+  verifyZenmoneyOutsideRows(db);
   verifyCbrEurRows(db);
   verifyEcbRateRows(db);
   verifyEcbRunRows(db);
@@ -456,6 +462,7 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           cbrHistoryTables.some(table => table === row.tbl_name) || periodJournalTables.some(table => table === row.tbl_name) ||
           periodDryTables.some(table => table === row.tbl_name) || closeSnapshotsTables.some(table => table === row.tbl_name) ||
           exchangeDealTables.some(table => table === row.tbl_name) || clientTerritoryTables.some(table => table === row.tbl_name)
+          || zenmoneyOutsideTables.some(table => table === row.tbl_name)
           || meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }

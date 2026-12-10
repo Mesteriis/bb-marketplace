@@ -30,10 +30,13 @@ export const zenmoneyView = z.strictObject({
     id: z.string(), title: z.string(), type: z.string(), currency: z.string().nullable(), digits: z.array(z.string()),
     balanceMinor: signedMinor.nullable(), archive: z.boolean(), removed: z.boolean(),
     mapped: z.string().nullable(), suggestion: z.string().nullable(), operations: z.int().nonnegative(),
+    /** Small slice 20: the owner's answer on an account not bound in Ledger — own money outside Ledger, or a foreign one. */
+    outside: z.enum(["own", "foreign"]).nullable(),
   })),
   ledgerAccounts: z.array(z.strictObject({ id: z.string(), title: z.string(), currencies: z.array(z.string()), closed: z.boolean() })),
   decisions: z.array(z.strictObject({
-    key: z.string(), kind: z.enum(["duplicate", "changed", "deleted", "problem", "missing"]), account: z.string().nullable(),
+    /** `outside` (small slice 20): money came from or went to an own ZenMoney account not bound in Ledger — whose is it? */
+    key: z.string(), kind: z.enum(["duplicate", "changed", "deleted", "problem", "missing", "outside"]), account: z.string().nullable(),
     accountTitle: z.string().nullable(),
     /** Why Ledger did not take a `problem` over. */
     reason: z.string().nullable(),
@@ -82,6 +85,21 @@ export const zenmoneyRpcSchemas = {
     input: z.strictObject({ key: z.string().min(1).max(80), action: z.enum(["link", "separate", "dismiss"]),
       candidate: z.string().min(1).max(256).optional() }),
     output: z.strictObject({ resolved: z.literal(true) }),
+  },
+  /** Small slice 20: the answer on a ZenMoney account not bound in Ledger; it can change; earlier operations stay. */
+  "zenmoney.answerOutside": {
+    input: z.strictObject({ zmAccount: z.string().min(1).max(64), answer: z.enum(["own", "foreign"]) }),
+    output: z.strictObject({ zmAccount: z.string(), answer: z.enum(["own", "foreign"]) }),
+  },
+  /** What the answer changes in the operations that came earlier: their count and sums by month and currency. */
+  "zenmoney.previewOutside": {
+    input: z.strictObject({ zmAccount: z.string().min(1).max(64) }),
+    output: z.strictObject({ operations: z.int().nonnegative(), months: z.array(z.strictObject({ month: z.string(), currency: z.string(),
+      count: z.int().positive(), inMinor: z.string(), outMinor: z.string() })), token: z.hash("sha256") }),
+  },
+  "zenmoney.applyOutside": {
+    input: z.strictObject({ zmAccount: z.string().min(1).max(64), confirmation: z.hash("sha256") }),
+    output: z.strictObject({ changed: z.int().nonnegative() }),
   },
   "zenmoney.mapTag": {
     input: z.strictObject({ tag: z.string().min(1).max(64), category: z.string().min(1).max(64).nullable() }),
