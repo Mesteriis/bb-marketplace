@@ -201,7 +201,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
    */
   function context(cash: CashflowInput, extra: readonly Filing[] = [], without: Period | null = null) {
     const facts = new Map(cash.subscriptions.map(row => [row.id, row]));
-    const paidBy = new Map<string, { account: string; id: string; minor: string; currency: string }>();
+    const paidBy = new Map<string, { account: string; id: string; minor: string; currency: string; date: string }>();
     const debits: VatDebit[] = [];
     // Costs for IRPF outside IVA (RETA, bank fees): «IRPF» reads them from the same context.
     const outside: VatDebit[] = [];
@@ -210,7 +210,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
       accountTitles.set(row.account, row.accountTitle);
       const link = row.expense as { projectId: string; expenseId: string } | null;
       // A linked debit in any currency is the invoice's payment; only an EUR one gives a base.
-      if (link && row.minor.startsWith("-")) paidBy.set(invoiceId(link), { account: row.account, id: row.id, minor: abs(row.minor), currency: row.currency });
+      // Its day is read from the operation each time (tax audit item 3): the stored link is not rewritten.
+      if (link && row.minor.startsWith("-")) paidBy.set(invoiceId(link), { account: row.account, id: row.id, minor: abs(row.minor), currency: row.currency, date: row.date });
       const subscription = row.subscription ? facts.get(row.subscription.id) : undefined;
       const reason = vatDebitReason(row, subscription);
       if (reason) debits.push({ account: row.account, id: row.id, date: row.date, minor: row.minor, currency: row.currency, description: row.description,

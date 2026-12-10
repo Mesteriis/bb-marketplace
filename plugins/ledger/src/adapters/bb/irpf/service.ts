@@ -8,6 +8,7 @@ import { stateSources } from "../periods/state-sources.ts";
 import { dayState } from "../../../core/periods/gate.ts";
 import { thresholdClosed } from "../../../core/periods/state.ts";
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
+import { unconfirmedPaymentNotes } from "../../../core/books/unconfirmed-payments.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
 import { clientExcess, convertedPayments } from "../settlements/receivables.ts";
 import { convertedSale, exchangeDifferences, fxIncomeNote, fxIncomeRuleOn, missingRateNotes } from "../../../core/irpf/fx-income.ts";
@@ -221,7 +222,9 @@ export function createIrpf(deps: IrpfDeps) {
     const purchases = await deps.spainTax.purchases(cash);
     const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
       decisions: purchases.decisions, invoices: purchases.invoices, assets: assetsForReading(), activityFrom: purchases.activityFrom,
-      compensations: compensationsOf(purchases.expenses), rules: rules(), earlierRuleYears: earlierRuleYears() });
+      compensations: compensationsOf(purchases.expenses), rules: rules(), earlierRuleYears: earlierRuleYears(),
+      // Tax audit item 3: by cash an expense is a cost of its linked debit's day, as the books count it.
+      criteria: new Map(store.years.all().flatMap(row => row.incomeCriterion ? [[row.year, row.incomeCriterion] as const] : [])) });
     return { view, titles: purchases.accountTitles, activityFrom: purchases.activityFrom };
   }
 
@@ -315,7 +318,8 @@ export function createIrpf(deps: IrpfDeps) {
     const sources = readBookSources(db, reading, await deps.spainTax.bookContext(), today);
     const { lines, running } = buildBooks(sources);
     const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
-    return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears, criterionNotes: criterionChangeNotes(sources),
+    return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears,
+      criterionNotes: [...criterionChangeNotes(sources), ...unconfirmedPaymentNotes(sources, lines)],
       filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) });
   }
 

@@ -35,7 +35,36 @@ export type DeductionsInput = {
    * expense's year), and no later year counts that reimbursement again.
    */
   earlierRuleYears?: ReadonlySet<number>;
+  /**
+   * The years' criteria of imputation (absent year — cash, as the books count it). By cash a Ledger expense is a cost of the
+   * day its linked debit paid it (tax audit item 3); absent — every expense on its invoice's day, as before.
+   */
+  criteria?: ReadonlyMap<number, "cash" | "accrual">;
 };
+
+const dayOf = (date: string) => date.split("-").reverse().join(".");
+/** The note of the part of an expense no linked debit paid (by cash): it stays on the invoice's day. */
+export const unconfirmedPaymentNote = "Кассовый критерий: дата оплаты не подтверждена выпиской — расход по дате счёта.";
+
+/**
+ * By cash («cobros y pagos», RIRPF art. 7.2) the expense's row moves to the day of its linked debit, in the share it paid —
+ * never more than the expense; the rest stays on the invoice's day. The same rule and rounding as the books (`buildBooks`).
+ */
+function byPayment(row: DeductionRow, expense: VatExpense | undefined, criteria: DeductionsInput["criteria"]): DeductionRow[] {
+  const paid = expense?.debit;
+  if (!criteria || !expense || !paid?.date || row.assetId !== null || row.irpfMinor === null) return [row];
+  const criterion = (date: string) => criteria.get(Number(date.slice(0, 4))) ?? "cash";
+  if (criterion(row.date) !== "cash" || criterion(paid.date) !== "cash") return [row];
+  const cost = BigInt(row.irpfMinor);
+  if (cost <= 0n) return [row];
+  const gross = expense.currency === "EUR" ? BigInt(expense.minor) : paid.currency === "EUR" ? BigInt(paid.minor) : 0n;
+  const part = paid.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross ? cost : (cost * BigInt(paid.minor) * 2n + gross) / (2n * gross);
+  const moved: DeductionRow = { ...row, date: paid.date, quarter: quarterOfDate(paid.date), irpfMinor: part.toString(),
+    note: [row.note, `Кассовый критерий: расход по дате списания ${dayOf(paid.date)}.`].filter(Boolean).join(" ") };
+  if (part === cost) return [moved];
+  return [moved, { ...row, id: `unpaid:${row.id}`, irpfMinor: (cost - part).toString(), paidMinor: "0", vatDeductedMinor: "0", candidate: null,
+    note: unconfirmedPaymentNote }];
+}
 
 /** Equipment sellers: an expense of theirs above EUR 300 is a candidate to depreciate. */
 const equipmentSellers = /\b(amazon|amzn|apple|pccomponentes|media\s*markt|mediamarkt|dell|lenovo|fnac|el\s+corte\s+ingl[eé]s|ikea|leroy\s+merlin|samsung|logitech|bq)\b/iu;
@@ -95,8 +124,10 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const outside = matchDebits(input.expenses.filter(row => !outsideExpenseKinds.has(row.category)), input.outside).debits;
   const early = purchaseRows(input, date => inYear(date) && !started(date)).length
     + outside.filter(row => inYear(row.date) && !started(row.date)).length;
-  const vatRows = purchaseRows(input, date => inYear(date) && started(date));
-  const rows: DeductionRow[] = vatRows.map(vat => {
+  // By cash an expense of the year before or after may be paid in this one: its rows are read, and kept by their own day.
+  const near = (date: string) => Math.abs(Number(date.slice(0, 4)) - year) <= (input.criteria ? 1 : 0);
+  const vatRows = purchaseRows(input, date => near(date) && started(date));
+  const rows: DeductionRow[] = vatRows.flatMap(vat => {
     if (vat.expense) {
       const id = invoiceId(vat.expense);
       const assetId = assetBySource.get(id) ?? null;
@@ -105,11 +136,12 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
       const looksLike = expense && (expense.category === "equipment" || equipmentSellers.test(expense.supplier));
       const candidate = !assetId && looksLike && amount >= candidateFromMinor
         ? "Похоже на оборудование от 300 € — проверьте: амортизировать как основное средство?" : null;
-      return byMark(businessShare(rowOf(vat, "expense", false, assetId, candidate), expense?.vat?.businessPercent), input.compensations?.get(id), year,
-        input.earlierRuleYears?.has(year) ?? false);
+      return byPayment(byMark(businessShare(rowOf(vat, "expense", false, assetId, candidate), expense?.vat?.businessPercent), input.compensations?.get(id), year,
+        input.earlierRuleYears?.has(year) ?? false), expense, input.criteria).filter(row => inYear(row.date));
     }
+    if (!inYear(vat.date)) return [];
     const debit = vat.account ? debitInfo.get(keyOf(vat.account, vat.id)) : undefined;
-    return rowOf(vat, debit?.reason ?? "business", Boolean(debit?.reimbursed), null, null);
+    return [rowOf(vat, debit?.reason ?? "business", Boolean(debit?.reimbursed), null, null)];
   });
   for (const debit of outside.filter(row => inYear(row.date) && started(row.date))) {
     const amount = debit.minor.startsWith("-") ? debit.minor.slice(1) : `-${debit.minor}`;

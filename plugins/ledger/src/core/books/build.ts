@@ -57,15 +57,31 @@ function saleLine(sale: SaleDocument, irpf: BookLine["irpf"]): BookLine {
     ...sale.fx && counted !== sale ? { fx: { currency: sale.currency, minor: sale.baseMinor, ...sale.fx } } : {} };
 }
 
-function purchaseLine(purchase: PurchaseDocument, activityFrom: string | null): BookLine {
+/**
+ * By cash («cobros y pagos», RIRPF art. 7.2; tax audit item 3) a Ledger expense is a cost of the day its linked bank debit
+ * paid it, in the share that debit paid (never more than the expense); the rest, and an expense with no debit linked, stays
+ * on the invoice's day — the owner marks every expense spent, so it is never dropped; the target says how much waits for a
+ * statement. By devengo — the invoice's day, as before. `null` — the invoice's day for the whole cost.
+ */
+function paidShare(purchase: PurchaseDocument, amount: string, cost: bigint, criterion: (date: string) => string) {
+  const paid = purchase.paid;
+  if (purchase.kind !== "expense" || !paid || criterion(purchase.date) !== "cash" || criterion(paid.date) !== "cash" || cost <= 0n) return null;
+  const gross = BigInt(amount);
+  // A debit in another currency gives no share in EUR: the whole expense on its day.
+  if (paid.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross) return { date: paid.date, minor: cost, rest: 0n };
+  const part = (cost * BigInt(paid.minor) * 2n + gross) / (2n * gross);
+  return { date: paid.date, minor: part, rest: cost - part };
+}
+
+function purchaseLine(purchase: PurchaseDocument, activityFrom: string | null, criterion: (date: string) => string = () => "accrual"): BookLine[] {
   const head = { book: "received" as const, document: purchase.key, number: purchase.number, title: purchase.title,
     counterparty: purchase.supplier ? { name: purchase.supplier.name, taxId: purchase.supplier.taxId } : null, operationOn: purchase.date,
     ...purchase.vat?.receivedOn && purchase.vat.receivedOn !== purchase.date ? { issuedOn: purchase.vat.receivedOn } : {} };
   const amount = purchaseEuro(purchase);
   if (amount === null) {
     const own = purchase.kind === "debit" ? neg(purchase.minor) : purchase.minor;
-    return { ...head, period: periodOfDay(purchase.date), currency: purchase.currency, vat: null, irpf: null, outside: "no_rate",
-      foreign: { currency: purchase.currency, minor: own } };
+    return [{ ...head, period: periodOfDay(purchase.date), currency: purchase.currency, vat: null, irpf: null, outside: "no_rate",
+      foreign: { currency: purchase.currency, minor: own } }];
   }
   const amounts = purchaseAmounts(purchase, amount);
   const eu = amounts.treatment === "eu_services";
@@ -78,8 +94,14 @@ function purchaseLine(purchase: PurchaseDocument, activityFrom: string | null): 
   if (vat && !vat.form349) delete vat.form349;
   // A cost before the activity began, or one turned into a fixed asset, is no IRPF expense (the asset is depreciated).
   const counted = !purchase.asset && (!activityFrom || purchase.date >= activityFrom);
-  return { ...head, period: at.period, currency: "EUR", vat, irpf: counted ? { minor: amounts.costMinor, date: purchase.date } : null,
+  const share = counted ? paidShare(purchase, amount, BigInt(amounts.costMinor), criterion) : null;
+  const line: BookLine = { ...head, period: at.period, currency: "EUR", vat,
+    irpf: !counted ? null : share ? { minor: share.minor.toString(), date: share.date } : { minor: amounts.costMinor, date: purchase.date },
     ...at.held ? { held: true as const } : {}, ...purchase.placed.filed303 ? { filed: true as const } : {} };
+  if (!share || share.rest === 0n) return [line];
+  // The part no debit paid: on the invoice's day, as an expense without a statement.
+  return [line, { book: "received", document: `unpaid:${purchase.key}`, number: purchase.number, title: purchase.title, counterparty: head.counterparty,
+    operationOn: purchase.date, period: periodOfDay(purchase.date), currency: "EUR", vat: null, irpf: { minor: share.rest.toString(), date: purchase.date } }];
 }
 
 /** A depreciation quota of a closed quarter: one entry of the book of investment goods. */
@@ -201,7 +223,7 @@ export function buildBooks(sources: BookSources) {
       currency: suplido.currency, vat: null, irpf: null, invoice: suplido.number, amountMinor: suplido.minor });
   }
   for (const purchase of sources.purchases) {
-    lines.push(purchaseLine(purchase, sources.activityFrom));
+    lines.push(...purchaseLine(purchase, sources.activityFrom, criterion));
     // Reimbursed by the client outside an invoice: the recovery lowers the costs on its day (art. 28.1 LIRPF).
     const amount = purchaseEuro(purchase);
     if (purchase.compensation?.state === "settled" && amount !== null && !purchase.asset && (!sources.activityFrom || purchase.date >= sources.activityFrom)) {

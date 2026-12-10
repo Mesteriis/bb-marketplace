@@ -80,6 +80,8 @@ export type PurchaseDocument = {
   compensation: { state: "invoiced" } | { state: "settled"; on: string } | null;
   /** Turned into a fixed asset: depreciated instead (its id). */
   asset: string | null;
+  /** The bank debit the owner linked to the expense (its day and sum, in its currency): by cash the IRPF expense's day. */
+  paid?: { date: string; minor: string; currency: string };
   placed: Placed;
 };
 

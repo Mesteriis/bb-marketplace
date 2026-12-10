@@ -28,7 +28,8 @@ export type VatDebit = {
 /** A Ledger expense — the supplier's invoice — counted by its own date; `debit` is the bank debit that paid it (EUR). */
 export type VatExpense = InvoiceExpense & {
   date: string; currency: string; minor: string; category: string;
-  debit: { account: string; id: string; minor: string; currency: string } | null;
+  /** The bank debit the owner linked to the expense; `date` — its day (by cash the IRPF expense's day, tax audit item 3). */
+  debit: { account: string; id: string; minor: string; currency: string; date?: string } | null;
 };
 export type VatSale = {
   id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string;
