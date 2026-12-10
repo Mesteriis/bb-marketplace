@@ -7,6 +7,8 @@ import { EmploymentDocuments, type EmploymentDocumentsProps } from "./employment
 import { Contracts } from "./contracts.tsx";
 import { Time } from "./time.tsx";
 import { ClientsScreen } from "./clients.tsx";
+import { ClientMoney, type ClientMoneyPort } from "./client-money.tsx";
+import { useInvoicedByClient } from "./client-money-list.ts";
 import { ClientBalanceCard, type ClientBalances } from "../settlements/client-balance.tsx";
 import type { SeriesPort } from "./contract-series.tsx";
 import type { ContractReviewPort } from "../contract-review/index.tsx";
@@ -31,6 +33,12 @@ export const WorkSelection = createContext<{
   employmentCall?: EmploymentDocumentsProps["call"];
   /** What a client owes by the settlements register (all contracts, per currency); absent without the archive right. */
   clientBalances?: (clientId: string, signal: AbortSignal) => Promise<ClientBalances>;
+  /** The clients' invoices and payments of the month; absent without the archive right. */
+  clientMoney?: ClientMoneyPort;
+  /** Opens the sheet «Новый счёт»; absent when the session may not issue invoices. */
+  newInvoice?(): void;
+  /** Opens another section for the chosen client. */
+  openSection?(section: "contracts" | "invoices"): void;
   /** The contract's invoice series (K1c); absent without the archive right. */
   invoiceSeries?: SeriesPort;
   /** «Юридическая оценка» of a contract; absent without the registry right. */
@@ -91,6 +99,9 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
     record.kind === "settlement" && record.contractId === contract.id && record.clientId === contract.clientId && record.contour === "employment")),
   [contracts, registry.records]);
   const [eyebrow, title] = headings[screen];
+  const invoiced = useInvoicedByClient(screen === "clients" ? workspace?.clientMoney : undefined);
+  const openSection = workspace?.openSection;
+  const balance = client && workspace?.clientBalances && <ClientBalanceCard key={`balance:${client.id}`} clientId={client.id} read={workspace.clientBalances} />;
 
   return <div className="ledger-work">
     {showHeading && <header className="lw-intro"><p>{eyebrow}</p><h1>{title}</h1></header>}
@@ -108,12 +119,16 @@ export function WorkScreens({ screen, showHeading = true, registry, time }: Work
       </select>}</Field>
     </FieldGrid></div>}
     {screen === "clients" && registryReady && <ClientsScreen key={client?.id ?? ""} registry={registry} client={client} project={project}
-      meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => requestSelect({ client: id, project: "" })} onUnsaved={onUnsaved} businessLink={workspace?.settingsLink}>
+      meetings={time.meetingQueue} canEditTime={time.canEdit} select={id => requestSelect({ client: id, project: "" })} onUnsaved={onUnsaved} businessLink={workspace?.settingsLink}
+      invoiced={invoiced} summary={client && (workspace?.clientMoney
+        ? <ClientMoney key={`money:${client.id}`} clientId={client.id} clientName={client.name} read={workspace.clientMoney.card}
+          onContracts={openSection && (() => openSection("contracts"))} onNewInvoice={workspace.newInvoice}
+          onAllInvoices={openSection && (() => openSection("invoices"))}>{balance}</ClientMoney>
+        : balance)}>
       {client && settlementForContract && <AccountingProfile clientId={client.id}
         contracts={contracts} selectedContractId={workspace?.contractId} selectContract={workspace?.selectContract}
         settlementForContract={settlementForContract} setSettlement={registry.canEdit ? setSettlement : undefined}
         accounts={workspace?.accountChoices} />}
-      {client && workspace?.clientBalances && <ClientBalanceCard key={`balance:${client.id}`} clientId={client.id} read={workspace.clientBalances} />}
       {client && workspace?.employmentCall && employmentContracts.length > 0 && <EmploymentDocuments key={`employment:${client.id}`}
         clientId={client.id} contracts={employmentContracts} call={workspace.employmentCall} />}
     </ClientsScreen>}

@@ -36,7 +36,7 @@ export function ConnectedInvoiceSheet({ call, session, context, setContext, navi
   });
   return <InvoiceSheet
     contracts={data.status === "ready" ? { status: "ready", value: data.value.options } : data}
-    initial={context.contract?.id} today={data.status === "ready" ? data.value.today : ""}
+    initial={context.contract?.id} client={context.client?.id} today={data.status === "ready" ? data.value.today : ""}
     onDraft={async (_contract, fields, saved) => saved
       ? settlementSchemas["invoices.updateDraft"].output.parse(await explained(call("invoices.updateDraft", { id: manualId(saved.id), expectedRevision: saved.revision, fields })))
       : settlementSchemas["invoices.createDraft"].output.parse(await explained(call("invoices.createDraft", { requestId: crypto.randomUUID(), fields })))}

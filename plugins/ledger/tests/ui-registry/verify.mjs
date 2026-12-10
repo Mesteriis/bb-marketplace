@@ -92,9 +92,11 @@ test("реестр и документы: колонки, форматы, дей
   await open("Клиенты");
   const list = body.getByRole("list", { name: "Клиенты", exact: true });
   await list.getByText("Второй клиент", { exact: true }).waitFor();
+  await body.getByText(/^Сумма в строке — выставлено в /u).waitFor();
   assert.deepEqual(await list.locator("li").evaluateAll(items => items.map(row => [row.querySelector(".ledger-row-title").textContent,
     row.querySelector(".ledger-row-detail").textContent, row.querySelector(".ledger-row-meta").textContent, row.getAttribute("aria-current")])), [
-    ["Клиент проверки", "Autónomo · ES", "2 проекта", "true"], ["Второй клиент", "Контур не задан", "Нет проектов", null],
+    // The month's invoices stand at the row's end (none in the month — a dash); the projects' count reads in the detail.
+    ["Клиент проверки", "Autónomo · ES · 2 проекта", "—", "true"], ["Второй клиент", "Контур не задан · Нет проектов", "—", null],
   ]);
   const card = body.getByRole("region", { name: "Клиент Клиент проверки", exact: true });
   assert.deepEqual(await card.locator(".ledger-contract-facts div").evaluateAll(rows => rows.map(row => [row.querySelector("dt").textContent, row.querySelector("dd").textContent])), [

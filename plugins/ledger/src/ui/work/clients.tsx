@@ -26,6 +26,10 @@ export interface ClientsScreenProps {
   select(clientId: string): void;
   /** Whether an open form holds changes not saved yet: opening another client then asks first. */
   onUnsaved?(unsaved: boolean): void;
+  /** What each client was invoiced in the month: the list's figure. Absent without the archive right. */
+  invoiced?: { caption: string; text(clientId: string): string };
+  /** The chosen client's money, above its requisites. */
+  summary?: ReactNode;
   /** The way to edit the business, which lives in the plugin settings. */
   businessLink?: ReactNode;
   /** The client's contract and account, and its employment documents. */
@@ -33,7 +37,7 @@ export interface ClientsScreenProps {
 }
 
 /** «Клиенты»: the client list on the left, the chosen client's card on the right. A form opens in place of the card. */
-export function ClientsScreen({ registry, client, project, meetings, canEditTime, select, onUnsaved, businessLink, children }: ClientsScreenProps) {
+export function ClientsScreen({ registry, client, project, meetings, canEditTime, select, onUnsaved, invoiced, summary, businessLink, children }: ClientsScreenProps) {
   const [editor, setEditor] = useState<Editor>();
   const firstClient = registry.canEdit && !registry.records.some(record => record.kind === "client");
   const [card, setCard] = useState<HTMLDivElement | null>(null);
@@ -67,8 +71,12 @@ export function ClientsScreen({ registry, client, project, meetings, canEditTime
         <h2>Все клиенты</h2>
         {canCreateClient && <Button rank="primary" aria-expanded={creating} onClick={() => toggle({ kind: "client" })}>Новый клиент</Button>}
       </div>
+      {invoiced && rows.length > 0 && <p className="ledger-clients-caption">{invoiced.caption}</p>}
       {rows.length ? <RowList label="Клиенты" items={rows.map(row => ({
-        id: row.id, title: row.name, detail: row.country === "—" ? row.contour : `${row.contour} · ${row.country}`, meta: row.projects,
+        id: row.id, title: row.name,
+        // With the month's sum in the row the projects' count moves into the detail.
+        detail: [row.contour, ...row.country === "—" ? [] : [row.country], ...invoiced ? [row.projects] : []].join(" · "),
+        meta: invoiced ? invoiced.text(row.id) : row.projects,
         current: row.id === client?.id,
         action: row.id === client?.id ? undefined : { label: "Открыть", accessibleName: `Открыть клиента ${row.name}`, onClick: () => select(row.id) },
       }))} /> : <EmptyState>В реестре пока нет клиентов.</EmptyState>}
@@ -78,7 +86,7 @@ export function ClientsScreen({ registry, client, project, meetings, canEditTime
         ? <EditorCard title="Новый клиент" onCancel={firstClient ? undefined : () => setEditor(undefined)}>
           <ClientForm key="create" rank={firstClient ? "primary" : "secondary"} businesses={businesses} operations={operations} records={records} onDone={onDone} />
         </EditorCard>
-        : client ? <ClientCard key={client.id} {...{ registry, client, editor, meetings, canEditTime, canUpdate, onDone, toggle, businessLink }}
+        : client ? <ClientCard key={client.id} {...{ registry, client, editor, meetings, canEditTime, canUpdate, onDone, toggle, businessLink, summary }}
           close={() => setEditor(undefined)}>{children}</ClientCard>
         : <EmptyState>Выберите клиента в списке, чтобы увидеть его карточку.</EmptyState>}
     </div>
@@ -95,8 +103,8 @@ function EditorCard({ title, onCancel, children }: { title: string; onCancel?():
   </section>;
 }
 
-function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate, onDone, toggle, close, businessLink, children }: {
-  registry: Registry; client: RecordOf<"client">; editor?: Editor; meetings?: MeetingOperations; canEditTime: boolean; businessLink?: ReactNode;
+function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate, onDone, toggle, close, businessLink, summary, children }: {
+  registry: Registry; client: RecordOf<"client">; editor?: Editor; meetings?: MeetingOperations; canEditTime: boolean; businessLink?: ReactNode; summary?: ReactNode;
   canUpdate: boolean; onDone(): void; toggle(next: Editor): void; close(): void; children?: ReactNode;
 }) {
   const { canEdit, operations, records, jira } = registry;
@@ -143,6 +151,7 @@ function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate
       <h2>{client.name}</h2>
       {canUpdate && <Button rank="quiet" onClick={() => toggle({ kind: "client", id: client.id })}>Изменить клиента</Button>}
     </div>
+    {summary}
     <dl className="ledger-contract-facts" aria-label="Реквизиты клиента">
       {facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
     </dl>
