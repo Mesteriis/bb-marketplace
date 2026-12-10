@@ -1,7 +1,8 @@
-import { archiveInput, archiveRecord, requireArchiveOwner, TaxArchiveError, validateDeclarationPeriod,
+import { archiveInput, archiveRecord, requireArchiveOwner, TaxArchiveError, validateDeclarationEnded, validateDeclarationPeriod,
   type ArchiveInput, type ArchiveKind, type ArchiveRecord, type SubmissionPayload,
 } from "../../../core/tax-archive/model.ts";
 import type { Actor } from "../../../core/registry/model.ts";
+import { civilDay } from "../../../core/time/calendar.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
@@ -38,7 +39,11 @@ export function createTaxArchiveStore(db: ImportDatabase) {
     const period = requireRecord(periodId, "period");
     if ("documentId" in input) requireRecord(input.documentId, "document", periodId);
     if ("declarationId" in input) requireRecord(input.declarationId, "declaration", periodId);
-    if (input.kind === "declaration") validateDeclarationPeriod(input.model, period);
+    if (input.kind === "declaration") {
+      validateDeclarationPeriod(input.model, period);
+      // K3d-6b, decision 3: the day is Spain's civil one, whatever Ledger's zone is.
+      validateDeclarationEnded(input.model, period, civilDay(new Date(), "Europe/Madrid"));
+    }
     if (input.kind === "submission" && input.packageId !== null) {
       const exported = requireRecord(input.packageId, "package", periodId);
       if (exported.declarationId !== input.declarationId || Date.parse(input.submittedAt) < Date.parse(exported.exportedAt)) {

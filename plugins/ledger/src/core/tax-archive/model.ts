@@ -116,6 +116,33 @@ export function validateDeclarationPeriod(model: string, taxPeriod: Pick<z.infer
   }
 }
 
+const dayText = (day: string) => day.split("-").reverse().join(".");
+const monthEnd = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+/** The last day of a tax period by its code: «nT» a quarter, «MM» a month, «MM-MM» two months, «0A» the year. */
+export function periodEnd(year: number, code: string): string {
+  if (code === "0A") return `${year}-12-31`;
+  if (code.endsWith("T")) return monthEnd(year, Number(code[0]) * 3);
+  return monthEnd(year, Number(code.slice(-2)));
+}
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * K3d-6b, decision 3: a declaration for a period not ended by `today` (Spain's civil day) is refused for a new load; the
+ * period's last day refuses, the next one takes it.
+ */
+export function validateDeclarationEnded(model: string, taxPeriod: { year: number; code: string }, today: string): void {
+  const end = periodEnd(taxPeriod.year, taxPeriod.code);
+  if (today <= end) throw new TaxArchiveError("invalid", `Период ${taxPeriod.code} ${taxPeriod.year} ещё не закончился (последний день — ${dayText(end)}): `
+    + `декларацию Modelo ${model} за него не загрузить до ${dayText(nextDay(end))}.`);
+}
+
+/** A declaration an earlier build let in before its period ended (`loadedOn` — Spain's day of its record): said, not changed. */
+export function loadedEarly(row: { model: string; year: number; code: string; loadedOn: string }): string | null {
+  const end = periodEnd(row.year, row.code);
+  return row.loadedOn <= end ? `Декларация Modelo ${row.model} за ${row.code} ${row.year} загружена в архив ${dayText(row.loadedOn)}, до конца периода `
+    + `(${dayText(end)}): квартал закрыт раньше срока — сверьте с поданной формой.` : null;
+}
+
 export const submissionPayload = z.strictObject({
   schemaVersion: z.literal(1), period, declaration, package: packageMetadata, contentBase64,
 });
