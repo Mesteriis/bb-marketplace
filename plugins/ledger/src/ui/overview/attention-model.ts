@@ -7,7 +7,7 @@ export interface AttentionSource { id: AttentionId; data: Resource<number> }
 export interface AttentionRow { id: AttentionId; title: string; detail: string; count: number | null; failed: boolean }
 
 /** The card's own order: money first, then the periods, the contracts and the radar. */
-const texts: readonly [AttentionId, string, string][] = [
+export const attentionTexts: readonly [AttentionId, string, string][] = [
   ["zenmoney", "Вопросы ZenMoney", "Дубль, изменение или удаление операции — нужен ответ"],
   ["transfers", "Переводы между своими счетами", "Предложены — подтвердить или отклонить"],
   ["periods", "Расхождения периодов", "Заморозки не сходятся с расчётом"],
@@ -19,7 +19,7 @@ const texts: readonly [AttentionId, string, string][] = [
 
 /** A source with something to do is a row; one that failed keeps its row without a count; one still loading waits. */
 export function attentionRows(sources: readonly AttentionSource[]): { rows: AttentionRow[]; total: number; loading: boolean } {
-  const rows = texts.flatMap(([id, title, detail]): AttentionRow[] => {
+  const rows = attentionTexts.flatMap(([id, title, detail]): AttentionRow[] => {
     const data = sources.find(source => source.id === id)?.data;
     if (!data || data.status === "loading") return [];
     if (data.status === "error") return [{ id, title, detail: `Не удалось прочитать: ${data.message}`, count: null, failed: true }];

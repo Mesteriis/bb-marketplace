@@ -37,17 +37,18 @@ import { ConnectedSpainTax } from "./spain-tax.tsx";
 import { ConnectedIrpf } from "./irpf.tsx";
 import { ConnectedBooks } from "./books.tsx";
 import { ConnectedPeriods } from "./periods.tsx";
+import { ConnectedInbox } from "./inbox.tsx";
 import { ConnectedRadar } from "./radar.tsx";
 import { ConnectedZenmoney } from "./zenmoney.tsx";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<ConnectedSection, "overview" | "forecast" | "cashflow" | "taxHome" | "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
+type Section = Exclude<ConnectedSection, "overview" | "inbox" | "forecast" | "cashflow" | "taxHome" | "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
 const sections: Section[] = ["month", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 export function ledgerScreens(client: LedgerClient): Screens {
-  const screens: Screens = { overview: ConnectedOverviewHome, forecast: ConnectedForecast, cashflow: ConnectedCashflow, taxHome: ConnectedTaxHome, backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
+  const screens: Screens = { overview: ConnectedOverviewHome, inbox: ConnectedInbox, forecast: ConnectedForecast, cashflow: ConnectedCashflow, taxHome: ConnectedTaxHome, backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
     subscriptions: ConnectedSubscriptions, zenmoney: ConnectedZenmoney, spainTax: ConnectedSpainTax,
     irpf: ConnectedIrpf, radar: ConnectedRadar, books: ConnectedBooks, periods: ConnectedPeriods };
   for (const section of sections) {
