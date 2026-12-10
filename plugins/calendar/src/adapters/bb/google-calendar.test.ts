@@ -277,3 +277,12 @@ it.each([
   await expect(provider.listCalendars()).rejects.toThrow(expected);
   try { await provider.listCalendars(); } catch (error) { expect((error as Error).message).toBe(expected); }
 });
+
+it('returns JSON-safe calendars and events when Google omits optional fields', async () => {
+  const request = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ items: [{ id: 'secondary' }] }))).mockResolvedValueOnce(new Response(JSON.stringify({ items: [{ id: 'event', attendees: [{ email: 'a@example.invalid' }] }] })));
+  const provider = createGoogleCalendarProvider({ accountId: 'a', vaultToken: async () => ({ accessToken: 'token', expiresAt: Date.now() + 100000 }), fetch: request });
+  const calendars = await provider.listCalendars();
+  const events = await provider.listEvents(calendars[0]);
+  expect(calendars).toStrictEqual(JSON.parse(JSON.stringify(calendars)));
+  expect(events).toStrictEqual(JSON.parse(JSON.stringify(events)));
+});

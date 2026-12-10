@@ -35,10 +35,10 @@ function permissions(event: GoogleEvent) {
 }
 function safeDate(value: any): string { return value?.dateTime ?? value?.date ?? ""; }
 function fromGoogle(accountId: string, calendarId: string, e: GoogleEvent): CalendarEvent {
-  return { provider: "google", accountId, calendarId, id: e.id, iCalUID: e.iCalUID, recurringEventId: e.recurringEventId, originalStart: e.originalStartTime ? safeDate(e.originalStartTime) : undefined,
+  return JSON.parse(JSON.stringify({ provider: "google", accountId, calendarId, id: e.id, iCalUID: e.iCalUID, recurringEventId: e.recurringEventId, originalStart: e.originalStartTime ? safeDate(e.originalStartTime) : undefined,
     start: safeDate(e.start), end: safeDate(e.end), allDay: Boolean(e.start?.date), timeZone: e.start?.timeZone, title: e.summary ?? "",
     description: e.description, location: e.location, attendees: e.attendees?.map((a: any) => ({ email: a.email, name: a.displayName, responseStatus: a.responseStatus, organizer: a.organizer })),
-    recurrence: e.recurrence, conferenceUrl: e.hangoutLink, meetingId: e.extendedProperties?.private?.meetingId, version: e.etag, accessRole: e.accessRole, ...permissions(e) };
+    recurrence: e.recurrence, conferenceUrl: e.hangoutLink, meetingId: e.extendedProperties?.private?.meetingId, version: e.etag, accessRole: e.accessRole, ...permissions(e) }));
 }
 function toGoogle(e: Partial<EventDraft>): GoogleEvent {
   const date = (value: string, allDay: boolean, zone?: string) => allDay ? { date: value.slice(0, 10) } : { dateTime: value, ...(zone ? { timeZone: zone } : {}) };
@@ -85,7 +85,7 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
     return { id: event.id, version: event.version };
   }
   return { kind: "google",
-    async listCalendars() { const calendars = await allPages<GoogleCalendar>("/users/me/calendarList", "items"); return calendars.map((c) => ({ source: "google", accountId: deps.accountId, calendarId: c.id, name: c.summary ?? c.id, primary: c.primary, canRead: true, canWrite: c.accessRole === "owner" || c.accessRole === "writer" })); },
+    async listCalendars() { const calendars = await allPages<GoogleCalendar>("/users/me/calendarList", "items"); return calendars.map((c) => ({ source: "google", accountId: deps.accountId, calendarId: c.id, name: c.summary ?? c.id, primary: c.primary === true, canRead: true, canWrite: c.accessRole === "owner" || c.accessRole === "writer" })); },
     async getEvent(calendar, eventId, signal) { try { const result = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(eventId)}`, { signal }); return fromGoogle(calendar.accountId, calendar.calendarId, result); } catch (error) { if (error instanceof GoogleRequestError && (error.status === 404 || error.status === 410)) return null; throw error; } },
     async getSeries(calendar, event) { if (!event.recurringEventId) throw new Error("Event is not an occurrence"); const master = await call(`/calendars/${encodeURIComponent(calendar.calendarId)}/events/${encodeURIComponent(event.recurringEventId)}`); if (!master.etag) throw new Error("Series version unavailable"); return fromGoogle(calendar.accountId, calendar.calendarId, master); },
     async listEvents(calendar, range) { const params = new URLSearchParams({ singleEvents: "true", showDeleted: "false" }); if (range?.from) params.set("timeMin", range.from); if (range?.to) params.set("timeMax", range.to); const events = await allPages<GoogleEvent>(`/calendars/${encodeURIComponent(calendar.calendarId)}/events?${params}`, "items"); return events.filter((e) => e.status !== "cancelled").map((e) => fromGoogle(calendar.accountId, calendar.calendarId, e)); },
