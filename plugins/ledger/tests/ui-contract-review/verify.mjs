@@ -14,7 +14,8 @@ import { docxOf, honestAssessment, leaseText, scanPdf, servicesText } from "../c
 
 const shots = process.env.LEDGER_REVIEW_SHOTS;
 // 27 — the area's title of the shell.
-const scale = new Set([11, 12, 13, 15, 20, 22, 27]);
+// 33 — «Свободно сейчас» on «Обзор» (--ledger-figure-hero), the one figure above the scale.
+const scale = new Set([11, 12, 13, 15, 20, 22, 27, 33]);
 const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const now = "2026-12-06T10:00:00Z";
 

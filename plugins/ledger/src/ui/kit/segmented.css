@@ -1,0 +1,34 @@
+/* A choice of a few options in one row (the prototype's segmented control), on BB's colours. */
+.ledger-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid var(--ledger-line, GrayText);
+  border-radius: var(--ledger-radius-control, 6px);
+  background: var(--ledger-wash, Canvas);
+  white-space: nowrap;
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-segmented > [role="radio"] {
+  min-block-size: var(--ledger-control-compact, 24px);
+  padding: 0 var(--ledger-gap, 12px);
+  border: 0;
+  border-radius: calc(var(--ledger-radius-control, 6px) - 2px);
+  background: none;
+  color: var(--ledger-muted, inherit);
+  font: inherit;
+  font-size: var(--ledger-text-secondary, 12px);
+  font-weight: 550;
+  cursor: pointer;
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-segmented > [role="radio"][aria-checked="true"] {
+  background: var(--ledger-paper, Canvas);
+  box-shadow: 0 1px 3px color-mix(in oklab, var(--ledger-ink, CanvasText) 14%, transparent);
+  color: var(--ledger-ink, CanvasText);
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-segmented > [role="radio"]:focus-visible {
+  outline: 2px solid var(--ledger-focus, Highlight);
+  outline-offset: 1px;
+}
