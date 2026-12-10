@@ -40,8 +40,12 @@ const amountText = (minor: string) => {
  * «Новый счёт» or a draft being edited: lines of kinds (the month's calculation as it came, a markup, other, a
  * compensation of an expense «к компенсации» of this client); saved as a draft, issued separately.
  */
-export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCancel, draft, expenses = [] }: {
+export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCancel, draft, expenses = [], submitLabel = "Сохранить черновик", cancelLabel = "Отменить", today }: {
   clientId: string; contractId: string; currency: string; busy: boolean;
+  /** The sheet «Новый счёт» previews what it saves: its submit reads «Предпросмотр». */
+  submitLabel?: string; cancelLabel?: string;
+  /** The day a new invoice is dated by default (the sheet); absent — the owner types it, as in «Счета». */
+  today?: string;
   onSave(fields: ManualInvoiceFields): void; onCancel(): void;
   /** The draft to edit; absent — a new invoice. */
   draft?: InvoiceView;
@@ -96,7 +100,7 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
     <fieldset disabled={busy}>
       <FieldGrid>
         <Field label="Номер счёта">{control => <output {...control}>будет присвоен при выпуске</output>}</Field>
-        <Field label="Дата выпуска">{control => <DateField {...control} name="issuedOn" required defaultValue={draft?.issuedOn} />}</Field>
+        <Field label="Дата выпуска">{control => <DateField {...control} name="issuedOn" required defaultValue={draft?.issuedOn ?? today} />}</Field>
         <Field label="Дата операции" hint="Если не совпадает с датой выпуска: по ней 303 и 349">{control =>
           <DateField {...control} name="operationOn" defaultValue={draft?.operationOn} />}</Field>
         <Field label="Период" hint="Необязателен, месяц работ">{control => <input {...control} name="period" type="month" defaultValue={draft?.period ?? undefined} />}</Field>
@@ -159,8 +163,8 @@ export function InvoiceForm({ clientId, contractId, currency, busy, onSave, onCa
       <Field label="Примечание" wide>{control => <textarea {...control} name="note" maxLength={2000} rows={2} defaultValue={draft?.note ?? undefined} />}</Field>
       {error && <p className="ledger-field-error" role="alert">{error}</p>}
       <div className="ledger-settlement-actions">
-        <Button rank="primary" type="submit">Сохранить черновик</Button>
-        <Button rank="quiet" onClick={onCancel}>Отменить</Button>
+        <Button rank="primary" type="submit">{submitLabel}</Button>
+        <Button rank="quiet" onClick={onCancel}>{cancelLabel}</Button>
       </div>
     </fieldset>
   </form>;
