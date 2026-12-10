@@ -44,6 +44,8 @@ export type VatSale = {
   fxNote?: string;
   /** A voided sale of a filed earlier quarter: the quarter it corrects and the base declared there. */
   rectifies?: { year: number; quarter: number; declaredMinor: string };
+  /** A correction (a rectifying invoice, a void): the devengo of the invoice it corrects (tax audit of 10.12.2026, item 9). */
+  correctionOf?: string;
   /** Counts in this model only: a void placed apart for 303 and 349 when only one of them was filed. */
   form?: "303" | "349";
   /** Outside the filed 349 of that period: a complementaria there, no line of this quarter's sum. */
@@ -94,7 +96,9 @@ const treatments = new Set<string>(["domestic", "eu_b2b", "non_eu", "unknown_cli
 function fromBooks(row: VatRow, book: BookVat | undefined): VatRow {
   if (!book) return { ...row, baseMinor: "0", outputMinor: "0", deductibleMinor: "0", boxes: [] };
   return { ...row, treatment: treatments.has(book.treatment) ? book.treatment as VatRow["treatment"] : row.treatment, baseMinor: book.baseMinor,
-    outputMinor: book.quotaMinor, deductibleMinor: book.deductibleMinor, boxes: [...book.boxes] };
+    outputMinor: book.quotaMinor, deductibleMinor: book.deductibleMinor,
+    // A domestic correction of an earlier quarter's invoice is a modification (14/15) whatever rate boxes the books name.
+    boxes: row.boxes.includes("14") && book.treatment === "domestic" ? [...row.boxes] : [...book.boxes] };
 }
 
 /** What the purchase rows read: invoices, debits and the owner's word on them. */
@@ -122,6 +126,7 @@ export const vatAssumptions = [
  * https://sede.agenciatributaria.gob.es/Sede/todas-gestiones/impuestos-tasas/iva/modelo-303-iva-autoliquidacion_/instrucciones-2026.html
  */
 const rateBoxes = { "4": ["01", "03"], "10": ["04", "06"], "21": ["07", "09"] } as const satisfies Record<string, readonly string[]>;
+const quarterIndex = (date: string) => Number(date.slice(0, 4)) * 4 + Math.floor((Number(date.slice(5, 7)) - 1) / 3);
 
 function saleRow(sale: VatSale): VatRow {
   const base = { kind: "sale" as const, id: sale.id, account: null, date: sale.date, title: sale.client?.name ?? `Счёт № ${sale.number}`,
@@ -141,8 +146,11 @@ function saleRow(sale: VatSale): VatRow {
   }
   switch (treatment.kind) {
     case "domestic":
+      // A correction in a later quarter than its invoice modifies the base (art. 80 LIVA): boxes 14/15 with its sign, not
+      // the rate's (AEAT, instrucciones 303 2026, «Modificación de bases y cuotas»; tax audit of 10.12.2026, item 9).
       return { ...base, treatment: "domestic", outputMinor: sale.quotaMinor ?? quotaOf(BigInt(sale.minor)).toString(),
-        boxes: [...rateBoxes[sale.rate ?? "21"]], note: treatment.warning };
+        boxes: sale.correctionOf && quarterIndex(sale.correctionOf) < quarterIndex(sale.date) ? ["14", "15"] : [...rateBoxes[sale.rate ?? "21"]],
+        note: treatment.warning };
     case "eu_b2b":
       return { ...base, treatment: "eu_b2b", boxes: ["59"], country: sale.client?.country ?? countryOfVatNumber(sale.client?.taxId) };
     case "non_eu":
@@ -375,6 +383,8 @@ export function vatQuarter(input: Input): VatQuarterView {
     money("11", "Adquisiciones intracomunitarias de bienes y servicios · cuota", euOut),
     money("12", "Otras operaciones con inversión del sujeto pasivo · base", sumOf(vat303, "baseMinor", ["isp"])),
     money("13", "Otras operaciones con inversión del sujeto pasivo · cuota", ispOut),
+    ...vat303.some(row => row.boxes.includes("14")) ? [money("14", "Modificación de bases y cuotas · base", byBox("14", "baseMinor")),
+      money("15", "Modificación de bases y cuotas · cuota", byBox("15", "outputMinor"))] : [],
     money("27", "Total cuota devengada", domestic + euOut + ispOut),
     money("28", "Cuotas soportadas en operaciones interiores corrientes · base", interior("28", "baseMinor")),
     money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interior("28", "deductibleMinor")),

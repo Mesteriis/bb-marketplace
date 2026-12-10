@@ -85,10 +85,12 @@ export function placeSales(rows: readonly { sale: VatSale; origin?: { date: stri
     const moved349 = eu && for349?.moved ? origin ? { rectifies: { ...home, declaredMinor: "0" } } : { late: home } : {};
     // A sale its filed 303 did not hold at all — not a correction — is an autoliquidación of its own period (review 5).
     const moved303 = for303?.moved && !origin ? { late303: { ...home, date: sale.date } } : {};
+    // A correction carries the devengo of the invoice it corrects: in a later quarter it modifies the base (303 boxes 14/15).
+    const corrects = origin ? { correctionOf: origin.date } : {};
     if (for303 && for349 && for303.year === for349.year && for303.quarter === for349.quarter && for303.date === for349.date) {
-      return [{ ...sale, date: for303.date, ...moved349, ...moved303 }];
+      return [{ ...sale, date: for303.date, ...moved349, ...moved303, ...corrects }];
     }
-    return [...for303 ? [{ ...sale, date: for303.date, form: "303" as const, ...moved303 }] : [],
+    return [...for303 ? [{ ...sale, date: for303.date, form: "303" as const, ...moved303, ...corrects }] : [],
       ...for349 ? [{ ...sale, id: `${sale.id}:349`, date: for349.date, form: "349" as const, ...moved349 }] : []];
   });
 }
