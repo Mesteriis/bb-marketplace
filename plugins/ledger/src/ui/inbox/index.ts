@@ -5,7 +5,11 @@ import { Segmented } from "../kit/segmented.ts";
 import { inboxView, minutesText, type InboxGroupId, type InboxSource, type InboxSourceId, type MeetingRow } from "./model.ts";
 
 /** The meetings' queue of Ledger's month as the page shows it; `problems` — why it may be incomplete. */
-export interface InboxMeetings { rows: readonly MeetingRow[]; count: number; minutes: number; written: number; problems: readonly string[] }
+export interface InboxMeetings {
+  rows: readonly MeetingRow[]; count: number; minutes: number; written: number; problems: readonly string[];
+  /** The month of the oldest meeting that waits: «Время и встречи» opens on it. */
+  oldestMonth?: string | null;
+}
 type MeetingsData = { status: "loading" } | { status: "error"; message: string } | { status: "denied" } | { status: "ready"; value: InboxMeetings };
 
 export interface InboxProps {
@@ -54,7 +58,7 @@ export function Inbox({ sources, meetings, group, onGroup, onOpen }: InboxProps)
       view.loading && h("p", { role: "status", className: "ledger-inbox-muted" }, "Загрузка очереди…"),
       view.empty && h("p", { className: "ledger-inbox-empty" }, view.empty)),
     queue && (queue.rows.length > 0 || queue.problems.length > 0) && h("section", { className: "ledger-inbox-card", "aria-label": "Встречи к разбору" },
-      h("header", null, h("h2", null, "Встречи к разбору"), h("p", { className: "ledger-inbox-muted" }, "Очередь встреч месяца: время списывается во «Времени и встречах»")),
+      h("header", null, h("h2", null, "Встречи к разбору"), h("p", { className: "ledger-inbox-muted" }, "Очередь встреч прошлого и этого месяца: время списывается во «Времени и встречах»")),
       queue.problems.map(problem => h("p", { key: problem, role: "alert", className: "ledger-inbox-problem" }, `Очередь встреч может быть неполной: ${problem}`)),
       queue.rows.length > 0 && h("div", { className: "ledger-inbox-scroll" }, h("table", { className: "ledger-inbox-table" },
         h("caption", { className: "ledger-visually-hidden" }, "Встречи к разбору"),

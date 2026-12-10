@@ -1,11 +1,12 @@
-// «Очередь» of Inbox: what «Требует внимания» of «Обзор» reads plus the meetings' queue of Ledger's month. Reads only;
+// «Очередь» of Inbox: what «Требует внимания» of «Обзор» reads plus the meetings' queue of Ledger's month and the one before. Reads only;
 // a row opens the screen where it is decided. A source the session has no right to is «denied», never an empty zero.
 import { useState } from "react";
 import { meetingSchemas } from "../../../core/meetings/contract.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { Inbox, type InboxMeetings } from "../../../ui/inbox/index.ts";
 import "../../../ui/inbox/inbox.css";
-import { waitingMeetings, type InboxGroupId, type InboxSource } from "../../../ui/inbox/model.ts";
+import { queueMonths, waitingMeetings, type InboxGroupId, type InboxSource } from "../../../ui/inbox/model.ts";
+import { monthTitle } from "../../../ui/kit/dates.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import { useAttentionSources } from "./attention-sources.ts";
 import { sessionRegistry } from "./context-bar.tsx";
@@ -22,8 +23,10 @@ export function ConnectedInbox({ call, session, navigate, setContext }: LedgerSc
     if (!time) return null;
     // Ledger's month by the registry's time zone; a session without the registry counts it by this device's zone.
     const zone = rights.registry ? registrySchema.parse(await sessionRegistry(session, call)).timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const { items, problems } = meetingSchemas["time.meetingQueue"].output.parse(await call("time.meetingQueue", { month: civilDay(new Date(), zone).slice(0, 7) }));
-    return { ...waitingMeetings(items), problems };
+    // The month before is read too: a meeting of its last days not written off still waits on the 1st.
+    const months = queueMonths(civilDay(new Date(), zone));
+    const queues = await Promise.all(months.map(async month => meetingSchemas["time.meetingQueue"].output.parse(await call("time.meetingQueue", { month }))));
+    return { ...waitingMeetings(queues.flatMap(queue => queue.items), 8, months[1]), problems: [...new Set(queues.flatMap(queue => queue.problems))] };
   });
   const meetings = !time ? denied : queue.status === "ready" ? { status: "ready" as const, value: queue.value! } : queue;
   const all: InboxSource[] = [
@@ -35,8 +38,9 @@ export function ConnectedInbox({ call, session, navigate, setContext }: LedgerSc
   ];
   return <Inbox sources={all} meetings={meetings} group={group} onGroup={setGroup} onOpen={id => {
     if (id !== "meetings") return open(id);
-    // «Время и встречи» opens on the meetings' queue, where the time is written.
-    setContext(current => ({ ...current, timeTab: "meetings" }));
+    // «Время и встречи» opens on the meetings' queue, where the time is written — on the month of the oldest meeting that waits.
+    const month = meetings.status === "ready" ? meetings.value.oldestMonth : null;
+    setContext(current => ({ ...current, timeTab: "meetings", ...month && month !== current.period?.id ? { period: { id: month, label: monthTitle(month) } } : {} }));
     navigate("time");
   }} />;
 }

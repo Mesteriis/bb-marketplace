@@ -73,13 +73,25 @@ export function minutesText(minutes: number) {
 }
 
 export interface MeetingRow { key: string; day: string; title: string; minutes: string; state: string }
-/** The meetings of the queue that wait for the owner, in time's order; `written` — the ones already written off. */
-export function waitingMeetings(items: readonly QueueItemView[], limit = 8): { rows: MeetingRow[]; count: number; minutes: number; written: number } {
+/** The months the queue is read for: the one before and the one of today, so a meeting of a month's last days still waits on the 1st. */
+export function queueMonths(today: string): [string, string] {
+  const year = Number(today.slice(0, 4)), month = Number(today.slice(5, 7));
+  const before = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+  return [before, today.slice(0, 7)];
+}
+
+/**
+ * The meetings of the queue that wait for the owner, in time's order. `written` — the ones already written off, of
+ * `month` alone when it is named; `oldestMonth` — the month of the oldest one that waits, where its settling starts.
+ */
+export function waitingMeetings(items: readonly QueueItemView[], limit = 8, month?: string):
+  { rows: MeetingRow[]; count: number; minutes: number; written: number; oldestMonth: string | null } {
   const waiting = items.filter(item => waitingStates.includes(item.state)).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   return {
     rows: waiting.slice(0, limit).map(item => ({ key: `${item.startedAt}:${item.subjects[0] ?? item.title}`, day: formatDay(item.day), title: item.title,
       minutes: item.minutes === null ? "—" : minutesText(item.minutes), state: stateLabel(item.state) })),
     count: waiting.length, minutes: waiting.reduce((sum, item) => sum + (item.minutes ?? 0), 0),
-    written: items.filter(item => item.state === "submitted").length,
+    written: items.filter(item => item.state === "submitted" && (!month || item.day.startsWith(month))).length,
+    oldestMonth: waiting[0]?.day.slice(0, 7) ?? null,
   };
 }

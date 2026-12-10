@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { QueueItemView } from "../../src/core/meetings/contract.ts";
-import { inboxView, minutesText, waitingMeetings, type InboxSource } from "../../src/ui/inbox/model.ts";
+import { inboxView, minutesText, queueMonths, waitingMeetings, type InboxSource } from "../../src/ui/inbox/model.ts";
 
 const ready = (value: number) => ({ status: "ready" as const, value });
 const all = (patch: Partial<Record<InboxSource["id"], InboxSource["data"]>> = {}): InboxSource[] =>
@@ -102,4 +102,18 @@ test("a queue that may be incomplete counts from below", () => {
   // Nothing found in an incomplete queue is not «всё разобрано».
   const none = inboxView(all({ meetings: { status: "ready", value: 0, partial: true } }), "all");
   assert.deepEqual([none.total, none.empty], [{ value: "не меньше 0", note: "Не всё прочитано" }, ""]);
+});
+
+test("the queue is read for the month before and the month of today: a meeting of the last days still waits on the 1st", () => {
+  assert.deepEqual(queueMonths("2026-12-10"), ["2026-11", "2026-12"]);
+  assert.deepEqual(queueMonths("2027-01-01"), ["2026-12", "2027-01"]);
+  const items = [
+    meeting("Retro", "2026-11-30T15:00:00.000Z", "needsReview", 60), meeting("Planning", "2026-11-12T09:00:00.000Z", "submitted", 90),
+    meeting("Daily", "2026-12-01T08:30:00.000Z", "ready"), meeting("Demo", "2026-12-01T09:30:00.000Z", "submitted", 45),
+  ];
+  const view = waitingMeetings(items, 8, "2026-12");
+  assert.deepEqual(view.rows.map(row => [row.day, row.title]), [["30.11.2026", "Retro"], ["01.12.2026", "Daily"]]);
+  // «Учтено за месяц» is of the month of today alone; the way to «Время и встречи» opens the month of the oldest meeting that waits.
+  assert.deepEqual([view.count, view.minutes, view.written, view.oldestMonth], [2, 90, 1, "2026-11"]);
+  assert.equal(waitingMeetings(items.filter(item => item.state === "submitted"), 8, "2026-12").oldestMonth, null);
 });
