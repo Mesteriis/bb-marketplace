@@ -55,6 +55,21 @@ export function childrenMinimum(year: number, family: FamilyStatus | null | unde
 /** Other expenses of work income (art. 19.2.f LIRPF), for the Russian reference line. */
 const workExpensesMinor = 200_000n;
 
+const roundDiv = (value: bigint, by: bigint) => (value * 2n + by) / (by * 2n);
+/**
+ * Art. 20 LIRPF (current wording): the reduction of a net work income below 19 747,5 € — 7 302 € up to 14 852 €, then
+ * 7 302 − 1,75 × (net − 14 852) up to 17 673,52 €, then 2 364,34 − 1,14 × (net − 17 673,52); none when the income other
+ * than work (not exempt) exceeds 6 500 €; the balance never negative. Cents; halves rounded up.
+ */
+export function workReduction(netMinor: bigint, otherIncomeMinor: bigint): bigint {
+  if (netMinor <= 0n || otherIncomeMinor > 650_000n || netMinor >= 1_974_750n) return 0n;
+  const reduction = netMinor <= 1_485_200n ? 730_200n
+    : netMinor <= 1_767_352n ? 730_200n - roundDiv((netMinor - 1_485_200n) * 175n, 100n)
+    : 236_434n - roundDiv((netMinor - 1_767_352n) * 114n, 100n);
+  const own = reduction > 0n ? reduction : 0n;
+  return own < netMinor ? own : netMinor;
+}
+
 export const annualAssumptions = [
   "Испанская часть: доход деятельности — оплаты счетов клиентам в EUR; вычеты — модель вычетов IRPF и амортизация (срез B).",
   "Gastos de difícil justificación 2026: 10 % чистого дохода, не больше 3 000 € (DA 67 LIRPF; AEAT связывает 10 % для 2026 и с RDL 22/2026; RDL 43/2026 ждёт convalidación в Конгрессе) — ждёт PBA, перепроверить после convalidación.",
@@ -216,8 +231,14 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
   {
     if (figures) {
       const gross = BigInt(figures.incomeMinor);
-      const workNet = gross > workExpensesMinor ? gross - workExpensesMinor : 0n;
-      const baseWith = selectedBase + workNet;
+      const workBefore = gross > workExpensesMinor ? gross - workExpensesMinor : 0n;
+      // Art. 20 LIRPF (tax audit of 10.12.2026, item 2): the activity's positive income is the «other income».
+      const workNet = workBefore - workReduction(workBefore, net > 0n ? net : 0n);
+      // Art. 48 LIRPF (item 1): an individual return integrates the activity's loss with the work income, without limit;
+      // a joint one keeps its own base, a year counted by earlier rules keeps them.
+      const general = option.selected === "joint" && jointBase !== null ? jointBase : input.earlierRules ? base : net;
+      const sum = general + workNet;
+      const baseWith = sum > 0n ? sum : 0n;
       const cuotaWith = cuotaIntegra(scales.state, baseWith, minimum) + cuotaIntegra(scales.catalonia, baseWith, minimum);
       // Art. 80 LIRPF: the lesser of the tax paid abroad and the average effective rate on the part taxed abroad; the
       // average rate as a percentage with two decimals (art. 80.2), in basis points.
