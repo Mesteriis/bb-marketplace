@@ -93,3 +93,13 @@ test("the meetings that wait: in time's order, with their states; the written on
 test("minutes read as hours and minutes", () => {
   assert.deepEqual([0, 45, 60, 135, 600].map(minutesText), ["0 мин", "45 мин", "1 ч", "2 ч 15 мин", "10 ч"]);
 });
+
+test("a queue that may be incomplete counts from below", () => {
+  const view = inboxView(all({ meetings: { status: "ready", value: 2, partial: true }, transfers: ready(1) }), "all");
+  assert.deepEqual(view.tabs.map(tab => tab.count), ["не меньше 3", "не меньше 2", "1", "0", "0"]);
+  assert.deepEqual(view.total, { value: "не меньше 3", note: "Не всё прочитано" });
+  assert.deepEqual(view.rows.map(row => [row.id, row.count]), [["meetings", 2], ["transfers", 1]]);
+  // Nothing found in an incomplete queue is not «всё разобрано».
+  const none = inboxView(all({ meetings: { status: "ready", value: 0, partial: true } }), "all");
+  assert.deepEqual([none.total, none.empty], [{ value: "не меньше 0", note: "Не всё прочитано" }, ""]);
+});

@@ -27,7 +27,8 @@ export function ConnectedInbox({ call, session, navigate, setContext }: LedgerSc
   });
   const meetings = !time ? denied : queue.status === "ready" ? { status: "ready" as const, value: queue.value! } : queue;
   const all: InboxSource[] = [
-    { id: "meetings", data: meetings.status === "ready" ? { status: "ready", value: meetings.value.count } : meetings },
+    { id: "meetings", data: meetings.status === "ready"
+      ? { status: "ready", value: meetings.value.count, ...meetings.value.problems.length ? { partial: true } : {} } : meetings },
     ...sources.map((source): InboxSource => source.id === "reviews" || source.id === "deadlines"
       ? rights.registry ? source : { id: source.id, data: denied }
       : rights.archive ? source : { id: source.id, data: denied }),

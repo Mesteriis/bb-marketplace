@@ -8,7 +8,8 @@ import { stateLabel, waitingStates } from "../work/meetings/model.ts";
 
 export type InboxGroupId = "all" | "meetings" | "bank" | "documents" | "taxes";
 export type InboxSourceId = "meetings" | AttentionId;
-export type InboxData = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: number } | { status: "denied" };
+/** `partial` — the source answered but may not have seen everything (the meetings' queue with a problem): a count from below. */
+export type InboxData = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: number; partial?: boolean } | { status: "denied" };
 export interface InboxSource { id: InboxSourceId; data: InboxData }
 export interface InboxRow { id: InboxSourceId; title: string; detail: string; count: number | null; failed: boolean }
 
@@ -36,7 +37,7 @@ function countText(data: readonly InboxData[]) {
   if (data.some(item => item.status === "loading")) return "…";
   if (data.length > 0 && data.every(item => item.status === "denied")) return "—";
   const sum = data.reduce((total, item) => total + (item.status === "ready" ? item.value : 0), 0);
-  return data.some(item => item.status !== "ready") ? `не меньше ${sum}` : String(sum);
+  return data.some(item => item.status !== "ready" || item.partial) ? `не меньше ${sum}` : String(sum);
 }
 
 export function inboxView(sources: readonly InboxSource[], group: InboxGroupId) {
@@ -53,13 +54,15 @@ export function inboxView(sources: readonly InboxSource[], group: InboxGroupId) 
   const loading = known.some(item => item.data.status === "loading");
   const denied = [...new Set(chosen.flatMap(item => item.data.status === "denied" ? [rights[item.right]] : []))];
   const value = countText(known.map(item => item.data));
-  const note = loading ? "" : known.some(item => item.data.status === "error") ? "Не всё прочитано"
+  const unread = known.some(item => item.data.status === "error" || item.data.status === "ready" && item.data.partial);
+  const note = loading ? "" : unread ? "Не всё прочитано"
     : known.some(item => item.data.status === "denied") ? "Не всё доступно этому сеансу" : value === "0" ? "Всё разобрано" : "";
   return {
     tabs: groups.map(([id, label]) => ({ id, label, count: countText(known.filter(item => id === "all" || item.group === id).map(item => item.data)) })),
     rows, denied, loading, total: { value, note },
     /** What an empty list says; nothing while it loads or when a missing right already explains it. */
-    empty: rows.length || loading || denied.length ? "" : group === "all" ? "Всё разобрано." : "В этой группе ничего не ждёт.",
+    empty: rows.length || loading || denied.length || chosen.some(item => item.data.status === "ready" && item.data.partial) ? ""
+      : group === "all" ? "Всё разобрано." : "В этой группе ничего не ждёт.",
   };
 }
 

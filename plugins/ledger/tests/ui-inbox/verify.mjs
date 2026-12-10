@@ -43,21 +43,29 @@ test("Inbox: группы со счётчиками, цифры, строка о
   await queue.getByRole("button").first().waitFor();
   await inbox.getByText("Загрузка очереди…").waitFor({ state: "detached" });
 
-  // One thing waits: the transfer. The counts of the groups, the figures and the row say the same.
-  assert.deepEqual(await groups.getByRole("radio").allTextContents(), ["Все · 1", "Встречи · 0", "Банк · 1", "Документы · 0", "Налоги · 0"]);
-  assert.deepEqual(await inbox.locator("article").evaluateAll(nodes => nodes.map(node => [node.getAttribute("aria-label"), node.querySelector("strong").textContent])),
-    [["Ждёт решения", "1"], ["Встречи к разбору", "0"], ["Учтено встреч за месяц", "0"]]);
+  // One thing waits: the transfer. The stand has no Meetings plugin, so the meetings' queue may be incomplete: its
+  // counts read from below, and so does the total.
+  assert.deepEqual(await groups.getByRole("radio").allTextContents(), ["Все · не меньше 1", "Встречи · не меньше 0", "Банк · 1", "Документы · 0", "Налоги · 0"]);
+  assert.deepEqual(await inbox.locator("article").evaluateAll(nodes => nodes.map(node => [node.getAttribute("aria-label"), node.querySelector("strong").textContent, node.querySelector("p:last-child").textContent])),
+    [["Ждёт решения", "не меньше 1", "Не всё прочитано"], ["Встречи к разбору", "0", "очередь может быть неполной"], ["Учтено встреч за месяц", "0", "очередь может быть неполной"]]);
+  await inbox.getByRole("region", { name: "Встречи к разбору" }).getByRole("alert").getByText(/^Очередь встреч может быть неполной: Плагин встреч недоступен/u).waitFor();
   assert.deepEqual(await queue.getByRole("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))), ["Переводы между своими счетами: 1"]);
   if (shots) await page.screenshot({ path: resolve(shots, "inbox-1440.png"), fullPage: true });
 
   // The keyboard: arrows move the choice of the group and the list follows it.
-  await groups.getByRole("radio", { name: "Все · 1" }).focus();
+  await groups.getByRole("radio", { name: "Все · не меньше 1" }).focus();
   await page.keyboard.press("ArrowRight");
-  assert.equal(await groups.getByRole("radio", { name: "Встречи · 0" }).getAttribute("aria-checked"), "true");
-  await queue.getByText("В этой группе ничего не ждёт.", { exact: true }).waitFor();
+  assert.equal(await groups.getByRole("radio", { name: "Встречи · не меньше 0" }).getAttribute("aria-checked"), "true");
+  // An incomplete queue with nothing found is not «ничего не ждёт»: the list stays silent, the warning speaks.
+  assert.equal(await queue.getByRole("button").count(), 0);
+  assert.equal(await queue.getByText("В этой группе ничего не ждёт.", { exact: true }).count(), 0);
   await page.keyboard.press("ArrowRight");
   assert.equal(await groups.getByRole("radio", { name: "Банк · 1" }).getAttribute("aria-checked"), "true");
   assert.deepEqual(await queue.getByRole("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))), ["Переводы между своими счетами: 1"]);
+  assert.equal(await inbox.getByRole("region", { name: "Встречи к разбору" }).count(), 0, "встречи — только под «Все» и «Встречи»");
+  await page.keyboard.press("ArrowRight");
+  await queue.getByText("В этой группе ничего не ждёт.", { exact: true }).waitFor();
+  await page.keyboard.press("ArrowLeft");
 
   // Widths: the page never scrolls sideways.
   for (const width of [1163, 390]) {

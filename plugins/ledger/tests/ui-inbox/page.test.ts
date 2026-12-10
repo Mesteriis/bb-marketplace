@@ -58,6 +58,8 @@ test("the meetings' queue that may be incomplete says why; more meetings than sh
   const tree = page({ meetings: { status: "ready", value: { ...meetings, count: 11, problems: ["Плагин встреч недоступен."] } } });
   assert.deepEqual(tree.filter(node => node.props.role === "alert").map(node => node.text), ["Очередь встреч может быть неполной: Плагин встреч недоступен."]);
   assert.deepEqual(texts(tree, "ledger-inbox-more"), ["Показаны первые 2 из 11."]);
+  // A count of a queue that may be incomplete is not the whole count: the figures say so.
+  assert.deepEqual(texts(tree, "ledger-inbox-note"), ["", "1 ч 15 мин · очередь может быть неполной", "очередь может быть неполной"]);
 });
 
 test("without the time right the meetings' figures say so; a failed read is «нет данных»", () => {

@@ -24,12 +24,15 @@ function meetingsFigure(meetings: MeetingsData, value: (data: InboxMeetings) => 
   return meetings.status === "denied" ? { value: "—", note: "нет права на учёт времени" } : { value: "нет данных", note: meetings.message };
 }
 
+/** A queue that may be incomplete counts from below: its figures say so. */
+const partial = (data: InboxMeetings) => data.problems.length ? ["очередь может быть неполной"] : [];
+
 export function Inbox({ sources, meetings, group, onGroup, onOpen }: InboxProps) {
   const view = inboxView(sources, group);
   const figures = [
     { label: "Ждёт решения", ...view.total },
-    { label: "Встречи к разбору", ...meetingsFigure(meetings, data => String(data.count), data => data.count ? minutesText(data.minutes) : "") },
-    { label: "Учтено встреч за месяц", ...meetingsFigure(meetings, data => String(data.written), () => "") },
+    { label: "Встречи к разбору", ...meetingsFigure(meetings, data => String(data.count), data => [...data.count ? [minutesText(data.minutes)] : [], ...partial(data)].join(" · ")) },
+    { label: "Учтено встреч за месяц", ...meetingsFigure(meetings, data => String(data.written), data => partial(data).join("")) },
   ];
   const queue = meetings.status === "ready" && (group === "all" || group === "meetings") ? meetings.value : undefined;
   return h("section", { className: "ledger-inbox", "aria-label": "Очередь решений" },
