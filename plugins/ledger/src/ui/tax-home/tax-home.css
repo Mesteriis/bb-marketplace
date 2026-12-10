@@ -1,0 +1,58 @@
+/* The first page of «Налоги»: the prototype's layout (07-taxes.png) on BB's colours. */
+.ledger-taxhome { display: grid; gap: var(--ledger-card-gap, 14px); min-width: 0; }
+.ledger-taxhome p { margin: 0; }
+.ledger-taxhome-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-taxhome-note { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-taxhome-problem { color: var(--ledger-error-ink, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-taxhome-figures, .ledger-taxhome-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ledger-card-gap, 14px); }
+
+.ledger-taxhome-figure, .ledger-taxhome-card {
+  min-width: 0;
+  border: 1px solid var(--ledger-line, GrayText);
+  border-radius: var(--ledger-radius-card, 12px);
+  background: var(--ledger-paper, Canvas);
+  color: var(--ledger-paper-ink, CanvasText);
+}
+.ledger-taxhome-figure { display: grid; align-content: start; gap: var(--ledger-space-1, 4px); min-block-size: 108px; padding: 15px 17px; }
+.ledger-taxhome-label { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); font-weight: 550; }
+.ledger-taxhome-value {
+  font-size: var(--ledger-title-area, 27px); font-weight: 650; letter-spacing: -1.1px; line-height: var(--ledger-leading-tight, 1.25);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+
+.ledger-taxhome-card { display: grid; align-content: start; gap: var(--ledger-space-2, 8px); padding: 17px 19px 13px; }
+.ledger-taxhome-card h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: 650; }
+.ledger-taxhome-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.ledger-taxhome-rows > li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-1, 4px) var(--ledger-gap, 12px);
+  padding: 9px 0; border-block-start: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-taxhome-row-text { display: grid; flex: 1 1 200px; min-width: 0; font-size: var(--ledger-text-secondary, 12px); overflow-wrap: anywhere; }
+.ledger-taxhome-row-text > strong { font-weight: 600; }
+.ledger-taxhome-row-value { font-size: var(--ledger-text, 13px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-taxhome-rows > [data-tone="error"] .ledger-taxhome-row-value { color: var(--ledger-error-ink, inherit); }
+.ledger-taxhome-rows > [data-tone="warning"] .ledger-taxhome-row-value { color: var(--ledger-warning-ink, inherit); }
+:where(.ledger-shell, .ledger-theme) .ledger-taxhome .ledger-text-link {
+  min-block-size: var(--ledger-control-compact, 24px); padding: 0; border: 0; background: none; font: inherit;
+  font-size: var(--ledger-text-secondary, 12px); font-weight: 650; cursor: pointer;
+}
+
+.ledger-taxhome-percent { font-size: var(--ledger-title-area, 27px); font-weight: 650; letter-spacing: -1.1px; font-variant-numeric: tabular-nums; }
+.ledger-taxhome-percent[data-tone="success"] { color: var(--ledger-success-ink, inherit); }
+.ledger-taxhome-percent[data-tone="warning"] { color: var(--ledger-warning-ink, inherit); }
+.ledger-taxhome-progress { block-size: 6px; border-radius: 999px; background: var(--ledger-line, GrayText); overflow: hidden; }
+.ledger-taxhome-progress > i { display: block; block-size: 100%; border-radius: 999px; background: var(--ledger-success-ink, CanvasText); }
+.ledger-taxhome-pairs { display: grid; margin: 0; }
+.ledger-taxhome-pairs > div {
+  display: flex; justify-content: space-between; gap: var(--ledger-gap, 12px); padding: 8px 0;
+  border-block-end: 1px solid var(--ledger-line, GrayText); font-size: var(--ledger-text-secondary, 12px);
+}
+.ledger-taxhome-pairs dt { color: var(--ledger-muted, inherit); }
+.ledger-taxhome-pairs dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+@container (min-width: 700px) {
+  .ledger-taxhome-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (min-width: 900px) {
+  .ledger-taxhome-grid { grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); }
+}

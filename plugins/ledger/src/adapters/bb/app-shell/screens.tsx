@@ -22,6 +22,7 @@ import { MonthChecks, checkSection, type CheckId } from "./activity.tsx";
 import { ConnectedHistory } from "./history.tsx";
 import { ConnectedCashflow } from "./cashflow.tsx";
 import { ConnectedOverviewHome } from "./overview-summary.tsx";
+import { ConnectedTaxHome } from "./tax-home.tsx";
 import { ConnectedEvents, ConnectedOverview, ConnectedReviews } from "./overview.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
@@ -42,11 +43,11 @@ import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenP
 
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<ConnectedSection, "overview" | "forecast" | "cashflow" | "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
+type Section = Exclude<ConnectedSection, "overview" | "forecast" | "cashflow" | "taxHome" | "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
 const sections: Section[] = ["month", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 export function ledgerScreens(client: LedgerClient): Screens {
-  const screens: Screens = { overview: ConnectedOverviewHome, forecast: ConnectedForecast, cashflow: ConnectedCashflow, backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
+  const screens: Screens = { overview: ConnectedOverviewHome, forecast: ConnectedForecast, cashflow: ConnectedCashflow, taxHome: ConnectedTaxHome, backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
     subscriptions: ConnectedSubscriptions, zenmoney: ConnectedZenmoney, spainTax: ConnectedSpainTax,
     irpf: ConnectedIrpf, radar: ConnectedRadar, books: ConnectedBooks, periods: ConnectedPeriods };
   for (const section of sections) {

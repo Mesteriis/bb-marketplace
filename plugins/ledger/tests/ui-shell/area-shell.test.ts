@@ -32,7 +32,8 @@ test("the sub-navigation of «Работа и счета»: six buttons, the cur
 test("a button of the sub-navigation opens its section", () => {
   const opened: string[] = [];
   const buttons = elements(h(SubNav, { area: "taxes", section: "spainTax", onNavigate: id => opened.push(id) })).filter(node => node.type === "button");
-  (buttons[1].props.onClick as () => void)();
+  // «Сводка», «Налоги Испании», «IRPF», …: the third button.
+  (buttons[2].props.onClick as () => void)();
   assert.deepEqual(opened, ["irpf"]);
 });
 
