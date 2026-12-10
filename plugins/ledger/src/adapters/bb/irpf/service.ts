@@ -6,7 +6,7 @@ import { spainJournalTable } from "../spain-tax/schema.ts";
 import { noteGate, noteLine } from "../periods/dry.ts";
 import { stateSources } from "../periods/state-sources.ts";
 import { dayState } from "../../../core/periods/gate.ts";
-import { thresholdClosed } from "../../../core/periods/state.ts";
+import { thresholdClosed, unmovedFiling } from "../../../core/periods/state.ts";
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { unconfirmedPaymentNotes } from "../../../core/books/unconfirmed-payments.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
@@ -99,6 +99,11 @@ export function createIrpf(deps: IrpfDeps) {
   const filedArchive = () => ({ filings: filed130Quarters(db).map(row => ({ model: "130", year: row.year, quarter: row.quarter })),
     archive: archiveDeclarations(db) });
   const closed = () => thresholdClosed({ ...filedArchive(), closedYears: closedYearRows(db) });
+  /** Spec §7.3: a write dated in a quarter whose 130 is in the archive without its rows is refused, the failure named. */
+  const refuseUnmoved = (day: string) => {
+    const text = unmovedFiling(filedArchive(), day);
+    if (text) throw new IrpfError("invalid", text);
+  };
 
   /** The first day an owner's version may start without closed periods: the start of the activity, or this year. */
   const floor = () => taxRegime(db, deps.today()).startsOn ?? `${deps.today().slice(0, 4)}-01-01`;
@@ -175,6 +180,7 @@ export function createIrpf(deps: IrpfDeps) {
   }
 
   function refuseClosedExpense(date: string) {
+    refuseUnmoved(date);
     const through = closed();
     if (through && date <= through) {
       throw new IrpfError("invalid", `Расход от ${date.split("-").reverse().join(".")} относится к закрытому периоду (по ${through.split("-").reverse().join(".")}): перевести его в основное средство или вернуть из него нельзя — вычеты закрытого периода не меняются.`);
@@ -183,6 +189,7 @@ export function createIrpf(deps: IrpfDeps) {
 
   /** An asset in a closed period is never added, changed or removed. */
   function refuseClosed(date: string) {
+    refuseUnmoved(date);
     const through = closed();
     if (through && date <= through) {
       throw new IrpfError("invalid", `Период по ${through.split("-").reverse().join(".")} закрыт (поданы декларации или год закрыт): средство с датой ${date.split("-").reverse().join(".")} не добавить и не изменить — вычеты закрытого периода не меняются.`);
@@ -738,6 +745,10 @@ export function createIrpf(deps: IrpfDeps) {
       const input = ownerRule(value);
       return journalled(actor.id, () => {
         freezeNow(actor.id);
+        // A version from a day changes the quarters from it on: one with an unmoved 130 among them refuses it.
+        const unmoved = filedArchive().archive.flatMap(row => row.model === "130" && row.quarter ? [`${row.year}-${String(row.quarter * 3).padStart(2, "0")}-28`] : [])
+          .filter(day => day >= (input.appliedFrom ?? input.from)).map(day => unmovedFiling(filedArchive(), day)).find(Boolean);
+        if (unmoved) throw new IrpfError("invalid", unmoved);
         const check = checkRule(input, closed(), floor());
         if (!check.ok) throw new IrpfError("invalid", check.reason!);
         const conflict = conflictOf(input, rules());

@@ -68,6 +68,20 @@ const order: readonly PeriodState[] = ["open", "closed", "filed", "closed_year"]
 const highest = (...states: PeriodState[]) => states.reduce((a, b) => order.indexOf(b) > order.indexOf(a) ? b : a, "open" as PeriodState);
 const quarterOf = (month: string) => Math.floor((Number(month.slice(5, 7)) - 1) / 3) + 1;
 const qName = (year: number, quarter: number) => `${romanQuarter[quarter - 1]} квартал ${year}`;
+
+/**
+ * Spec §7.3, the hold (tails of K3, move 1): a 130 in the AEAT archive whose filing rows are not written — the move failed
+ * (a profile of an earlier layout; after K3d-6a they are one transaction). Not a second «filed»: the closed date and the
+ * counts stay by the rows; a write dated in that quarter is refused, naming the failure. `null` — the day's quarter has none.
+ */
+export function unmovedFiling(sources: { filings: readonly { model: string; year: number; quarter: number | null }[];
+  archive: readonly { model: string; year: number; quarter: number | null }[] }, day: string): string | null {
+  const year = Number(day.slice(0, 4));
+  const quarter = Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1;
+  const own = (row: { model: string; year: number; quarter: number | null }) => row.model === "130" && row.year === year && row.quarter === quarter;
+  if (!sources.archive.some(own) || sources.filings.some(own)) return null;
+  return `Декларация 130 за ${qName(year, quarter)} в архиве AEAT, а её строки не записаны (перенос не выполнен): запись в этот квартал не принимается — перезапустите Ledger, перенос повторится.`;
+}
 const models: Record<Model, string> = { "130": "Модель 130", "303": "Модель 303", "349": "Модель 349" };
 
 /** Discrepancy 6 (K3a review, finding 1): a reopened year whose freezes stay — said on the screen and by the guard. */
