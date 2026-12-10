@@ -1,7 +1,7 @@
 // Words and small helpers of «IRPF»: quarter groups, asset groups, the result of model 100, forms to the wire.
 import type { AnnualView, DeductionRow, DeductionsView } from "../../core/irpf/contract.ts";
 import { assetGroups, type AssetGroup } from "../../core/irpf/assets.ts";
-import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
+import type { IrpfYearDecisions } from "../../core/irpf/settings.ts";
 import type { OpportunityLists } from "../../core/radar/opportunity-contract.ts";
 import { amount } from "../kit/money.ts";
 import { ledgerDay } from "../../core/settlements/ledger-day.ts";
@@ -62,12 +62,14 @@ export type SettingsDraft = { rate: string; withholding: string; income: string;
   quarters: [string, string, string, string];
   /** Model 130, casilla 13: last year's net income — "" not entered, "none" no activity, "amount" the figure below. */
   previous: "" | "none" | "amount"; previousAmount: string;
+  /** Art. 109.1 RIRPF: the share of last year's income with a withholding, percent («75,5»); "" — not entered. */
+  share: string;
   /** Art. 58 and art. 32.3 LIRPF: "" — not set, "yes", "no". */
   children: "" | "yes" | "no"; start: "" | "yes" | "no";
   /** Art. 62.2 RIRPF: "" — not set (60/40), "whole", "split". */
   payment: "" | "whole" | "split" };
 
-export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
+export const settingsDraft = (settings: IrpfYearDecisions): SettingsDraft => ({
   rate: settings.advanceRatePercent ? String(settings.advanceRatePercent) : "",
   withholding: settings.withholdingMinor === "0" ? "" : euroText(settings.withholdingMinor),
   income: settings.foreign ? euroText(settings.foreign.incomeMinor) : "",
@@ -77,15 +79,16 @@ export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
   quarters: (settings.withholdingQuartersMinor?.map(minor => minor === "0" ? "" : euroText(minor)) ?? ["", "", "", ""]) as SettingsDraft["quarters"],
   previous: settings.previousNet?.kind ?? "",
   previousAmount: settings.previousNet?.kind === "amount" ? euroText(settings.previousNet.minor) : "",
+  share: settings.previousWithholdingShareBps === undefined ? "" : euroText(String(settings.previousWithholdingShareBps)),
   children: settings.childrenMinimum ?? "", start: settings.startReduction ?? "", payment: settings.annualPayment ?? "",
 });
 
 /** The draft to the wire; a message when a field does not read. Russia's figures go together or not at all. */
-export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearSettings["review"], closed?: boolean): IrpfYearSettings | string {
+export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearDecisions["review"], closed?: boolean): IrpfYearDecisions | string {
   const withholding = euroField(draft.withholding);
   if (withholding === null) return "Удержания: введите сумму, например 1 234,56.";
   const foreignGiven = [draft.income, draft.tax, draft.source].some(value => value.trim());
-  let foreign: IrpfYearSettings["foreign"] = null;
+  let foreign: IrpfYearDecisions["foreign"] = null;
   if (foreignGiven) {
     const income = euroField(draft.income);
     const tax = euroField(draft.tax);
@@ -99,17 +102,19 @@ export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearS
   const quarters = draft.quarters.map(euroField);
   const wrong = quarters.indexOf(null);
   if (wrong >= 0) return `Удержания ${["I", "II", "III", "IV"][wrong]} квартала: введите сумму, например 150,00.`;
-  let previousNet: IrpfYearSettings["previousNet"];
+  let previousNet: IrpfYearDecisions["previousNet"];
   if (draft.previous === "none") previousNet = { kind: "none" };
   if (draft.previous === "amount") {
     const minor = draft.previousAmount.trim() ? euroField(draft.previousAmount) : null;
     if (minor === null) return "Доход прошлого года: введите сумму, например 9 500,00.";
     previousNet = { kind: "amount", minor };
   }
+  const share = draft.share.trim() ? euroField(draft.share) : undefined;
+  if (share === null || (share !== undefined && BigInt(share) > 10_000n)) return "Доля дохода с удержанием: введите процент от 0 до 100, например 75,5.";
   return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review, ...closed ? { closed } : {},
     ...draft.criterion ? { incomeCriterion: draft.criterion } : {},
     ...draft.quarters.some(value => value.trim()) ? { withholdingQuartersMinor: quarters as [string, string, string, string] } : {},
-    ...previousNet ? { previousNet } : {}, ...draft.children ? { childrenMinimum: draft.children } : {},
+    ...previousNet ? { previousNet } : {}, ...share === undefined ? {} : { previousWithholdingShareBps: Number(share) }, ...draft.children ? { childrenMinimum: draft.children } : {},
     ...draft.start ? { startReduction: draft.start } : {}, ...draft.payment ? { annualPayment: draft.payment } : {} };
 }
 

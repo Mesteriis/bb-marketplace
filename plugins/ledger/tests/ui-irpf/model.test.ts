@@ -76,3 +76,14 @@ test("графы 06 и 13 модели 130: пустые поля — «не в�
   const back = settingsDraft({ ...defaultSettings(2026), withholdingQuartersMinor: ["0", "15000", "0", "0"], previousNet: { kind: "amount", minor: "950000" } });
   assert.deepEqual([back.quarters, back.previous, back.previousAmount], [["", "150,00", "", ""], "amount", "9 500,00"]);
 });
+
+test("аудит, п. 5: доля дохода с удержанием прошлого года (ст. 109.1 RIRPF) — пусто «не внесена», «75» и «69,99» читаются туда и обратно", () => {
+  const draft = settingsDraft(defaultSettings(2026));
+  assert.equal(draft.share, "");
+  assert.equal((settingsOf(2026, draft, "needs_review") as Record<string, unknown>).previousWithholdingShareBps, undefined);
+  const own = settingsOf(2026, { ...draft, share: "75" }, "needs_review") as Exclude<ReturnType<typeof settingsOf>, string>;
+  assert.equal(own.previousWithholdingShareBps, 7500);
+  assert.equal(settingsDraft(own).share, "75,00");
+  assert.equal((settingsOf(2026, { ...draft, share: "69,99" }, "needs_review") as typeof own).previousWithholdingShareBps, 6999);
+  assert.equal(settingsOf(2026, { ...draft, share: "101" }, "needs_review"), "Доля дохода с удержанием: введите процент от 0 до 100, например 75,5.");
+});
