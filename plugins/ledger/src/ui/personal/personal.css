@@ -13,7 +13,7 @@
   display: grid; gap: var(--ledger-space-2, 8px); min-width: 0;
 }
 .ledger-personal .ledger-personal-batch {
-  position: sticky; top: 0; z-index: 1; padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
+  position: sticky; top: var(--ledger-sticky-top, 0px); z-index: 1; padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
   border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-control, 6px);
   background: var(--ledger-paper, Canvas);
 }

@@ -215,7 +215,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     h(TopBar, { area: areaOf(section), action: h(Button, { rank: "primary", type: "button", onClick: () => navigate("invoices") },
       newInvoiceIcon, "Новый счёт") }),
     h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1, "data-section-title": sectionTitles[section] },
-      h(PageHead, { titleId, area: areaOf(section), actions }),
+      h(PageHead, { titleId, area: areaOf(section), section, actions }),
       h(SubNav, { area: areaOf(section), section, onNavigate: navigate }),
       bar,
       h("div", { className: "ledger-content ledger-page-content" }, content),

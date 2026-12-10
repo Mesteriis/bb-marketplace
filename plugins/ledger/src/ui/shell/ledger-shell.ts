@@ -2,6 +2,7 @@ import { createElement as h, useId, useLayoutEffect, useRef, useState } from "re
 import type { KeyboardEvent, ReactNode } from "react";
 import { areaById, areaOf, areas } from "./areas.ts";
 import { sectionTitles } from "./sections.ts";
+import { areaHeading } from "./page-head.ts";
 import { SubNav } from "./sub-nav.ts";
 import type { LedgerSection } from "./sections.ts";
 import "./ledger-shell.css";
@@ -112,7 +113,7 @@ export function LedgerShell({
         ref: main,
       },
         h("div", { className: "ledger-intro" },
-          h("h1", { id: titleId }, areaById(area).title),
+          h("h1", { id: titleId }, areaHeading(area, section)),
           description && h("p", null, description),
         ),
         h(SubNav, { area, section, onNavigate: open }),

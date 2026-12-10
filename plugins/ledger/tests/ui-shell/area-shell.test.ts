@@ -46,10 +46,18 @@ test("a single section under another title still shows itself", () => {
 });
 
 test("the page head: the area's title as h1 and its subtitle, actions beside", () => {
-  const all = elements(h(PageHead, { titleId: "t", area: "taxes", actions: h("button", { type: "button" }, "Выйти") }));
+  const all = elements(h(PageHead, { titleId: "t", area: "taxes", section: "irpf", actions: h("button", { type: "button" }, "Выйти") }));
   assert.deepEqual(all.filter(node => node.type === "h1").map(node => [node.props.id, node.text]), [["t", "Налоги"]]);
+  // The section's own name is part of the heading for a screen reader: eight sub-sections must not all read «Налоги».
+  assert.deepEqual(all.filter(node => node.type === "span").map(node => [node.props.className, node.text]), [["ledger-visually-hidden", " — IRPF"]]);
   assert.deepEqual(all.filter(node => node.type === "p").map(node => node.text), ["Резервы, прогноз, уплата и сроки"]);
   assert.deepEqual(all.filter(node => node.type === "button").map(node => node.text), ["Выйти"]);
+});
+
+test("the page head of a section that carries its area's title names it once", () => {
+  const all = elements(h(PageHead, { titleId: "t", area: "overview", section: "overview" }));
+  assert.deepEqual(all.filter(node => node.type === "h1").map(node => node.text), ["Обзор"]);
+  assert.deepEqual(all.filter(node => node.type === "span"), []);
 });
 
 test("the top bar: the crumb «Ledger › area» and the action passed in", () => {

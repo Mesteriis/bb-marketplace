@@ -27,7 +27,10 @@ test("области: ссылка на подраздел, клавиатура
   assert.deepEqual(await current(sub), ["IRPF"]);
   assert.deepEqual(await sub.getByRole("button").allTextContents(),
     ["Налоги Испании", "IRPF", "Налоговое планирование", "Книги", "Периоды", "Квартальный пакет", "Архив AEAT", "Фискальный радар"]);
-  await body.getByRole("heading", { name: "Налоги", level: 1, exact: true }).waitFor();
+  // The heading reads the area and, for a screen reader, the section after it; the eye sees the area alone.
+  await body.getByRole("heading", { name: "Налоги — IRPF", level: 1, exact: true }).waitFor();
+  assert.equal(await body.getByRole("main").getAttribute("aria-labelledby"), await body.getByRole("heading", { level: 1 }).getAttribute("id"));
+  assert.ok((await body.locator("h1 .ledger-visually-hidden").boundingBox()).width <= 1, "название раздела в заголовке не видно глазу");
   assert.deepEqual(await body.getByRole("navigation", { name: "Путь" }).locator("span:not([aria-hidden]), strong").allTextContents(), ["Ledger", "Налоги"]);
 
   // A sub-section is a page of its own: the address changes and the focus goes to the content.
@@ -55,7 +58,7 @@ test("области: ссылка на подраздел, клавиатура
   await nav.getByRole("button", { name: "Cash Flow", exact: true }).click();
   await sectionShown(page, "Бюджет");
   assert.deepEqual(await current(sub), ["Бюджет"]);
-  await body.getByRole("heading", { name: "Cash Flow", level: 1, exact: true }).waitFor();
+  await body.getByRole("heading", { name: "Cash Flow — Бюджет", level: 1, exact: true }).waitFor();
 
   // «Новый счёт» of the top bar leads to «Счета» from anywhere.
   await body.getByRole("button", { name: "Новый счёт", exact: true }).click();
@@ -79,6 +82,16 @@ test("области: ссылка на подраздел, клавиатура
     const strip = await sub.evaluate(node => [node.scrollWidth, node.clientWidth]);
     if (width === 390) assert.ok(strip[0] > strip[1], "на узкой странице подразделы прокручиваются внутри себя");
     else assert.equal(strip[0], strip[1], `подразделы помещаются · ${width}`);
+    // What a screen pins is offset by exactly the pinned top bar: the variable follows the bar's real height.
+    const pinned = await body.locator("main").evaluate(main => {
+      const probe = document.createElement("i");
+      probe.style.cssText = "position: sticky; top: var(--ledger-sticky-top, 0px)";
+      main.append(probe);
+      const top = parseFloat(getComputedStyle(probe).top);
+      probe.remove();
+      return [top, document.querySelector(".ledger-topbar").getBoundingClientRect().height];
+    });
+    assert.equal(pinned[0], pinned[1], `отступ липких элементов равен высоте верхней полосы · ${width}`);
     // The top bar and the page share one column.
     const edges = await page.evaluate(() => [".ledger-topbar-row", "#body main"].map(selector => Math.round(document.querySelector(selector).getBoundingClientRect().x)));
     assert.equal(edges[0], edges[1], `верхняя полоса и страница в одной колонке · ${width}`);

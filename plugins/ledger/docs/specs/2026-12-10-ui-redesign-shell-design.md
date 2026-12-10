@@ -42,6 +42,17 @@ Tokens added to `theme.css` (roles, not hues): `--ledger-topbar-height: 65px`, `
 `--ledger-title-area: 27px`, `--ledger-title-area-tracking: -0.85px`, `--ledger-subnav-gap: 22px`,
 `--ledger-radius-card: 12px`. Colours come from the existing `--ledger-*` aliases of BB's theme.
 
+## Rules the shell adds
+
+- The heading of a page is the area's title; the section's own name follows it for a screen reader only («Налоги — IRPF»),
+  the eye finds the section in the sub-navigation. `main` is labelled by this heading.
+- The type scale gains one size: 27 px, the area's title (`--ledger-title-area`).
+- The top bar is pinned to the pane's top. Anything a screen pins takes its offset from `--ledger-sticky-top`, which the
+  shell sets to the bar's height (`tests/ui-shell/sticky.test.ts`).
+- «One primary action» is counted per screen (`main`); «Новый счёт» of the top bar belongs to the shell.
+- The prototype's 28 px gutters apply where the pane is wider than the column (1212 px and more); below that the screens
+  keep the 16 px they were laid out with.
+
 ## Not built in this part
 
 The region switch (with «Обзор»), the search, the counter on «Inbox», the drawers of the invoice editor and preview,

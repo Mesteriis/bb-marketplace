@@ -169,7 +169,14 @@ export async function openSection(page, title) {
   if (title !== area.title || await sub.count()) await sub.click();
 }
 
-/** Waits until the section with this title is the one shown. */
+/** Waits until the section with this title is the one shown: the page's heading names it (after its area, when the
+ * two differ) and the sub-navigation marks it. */
 export async function sectionShown(page, title) {
-  await page.locator(`main[data-section-title="${title}"]`).waitFor();
+  const id = sectionIds[title];
+  if (!id) throw new Error(`Нет раздела «${title}»`);
+  const area = areas.find(row => row.sections.includes(id));
+  await page.getByRole("heading", { level: 1, name: title === area.title ? title : `${area.title} — ${title}`, exact: true }).waitFor();
+  if (title !== area.title) {
+    await page.getByRole("navigation", { name: "Подразделы" }).locator('button[aria-current="page"]').filter({ hasText: title }).waitFor();
+  }
 }

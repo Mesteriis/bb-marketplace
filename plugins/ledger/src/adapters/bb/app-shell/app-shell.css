@@ -89,6 +89,8 @@
   max-width: var(--ledger-page-width);
   margin-inline: auto;
   padding: 25px var(--ledger-page-gutter) 34px;
+  /* What a screen pins sits below the shell's pinned top bar (its height and its border). */
+  --ledger-sticky-top: calc(var(--ledger-topbar-height) + 1px);
 }
 
 /* The prototype's 28 px gutters only where the pane is wider than the column: below that the screens keep the 16 px
@@ -102,6 +104,7 @@
 
 @container (max-width: 700px) {
   .ledger-app .ledger-topbar-row { min-block-size: var(--ledger-topbar-height-compact); }
+  .ledger-app.ledger-theme .ledger-main { --ledger-sticky-top: calc(var(--ledger-topbar-height-compact) + 1px); }
 }
 
 .ledger-app .ledger-content > form.ledger-manual-rate {
