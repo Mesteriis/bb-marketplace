@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_BUDGET_SHOTS;
@@ -53,14 +53,14 @@ test("бюджет: регионы, обязательные, предложен
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
 
   // «Обзор»: the compact card of the month.
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   const card = body.getByRole("region", { name: "Бюджет месяца" });
   await card.getByText("Бюджет месяца · Декабрь 2026", { exact: true }).waitFor();
   // The ATM withdrawal not yet confirmed as cash still counts as a debit of the card.
   assert.equal((await card.locator("dd").first().innerText()).replace(/\s+/gu, " "),
     "потрачено 665,00 €, лимитов нет · обязательных осталось 1 200,00 €");
   await card.getByRole("button", { name: "Открыть бюджет" }).click();
-  await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Бюджет");
   assert.equal(await body.getByRole("region", { name: "Контекст расчётов" }).count(), 0);
   assert.equal(await body.getByRole("group", { name: "Месяц бюджета" }).locator("output").innerText(), "Декабрь 2026");
 
@@ -160,11 +160,11 @@ test("бюджет: регионы, обязательные, предложен
 
   // «Операции» of a category open «Личные финансы» on it.
   await categories.getByRole("button", { name: "Операции: Продукты" }).click();
-  await body.getByRole("heading", { name: "Личные финансы", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Личные финансы");
   const operations = body.getByRole("table", { name: "Операции всех счетов" });
   await operations.getByText("Наличные · сверка 15.12.2026 · Продукты", { exact: true }).waitFor();
   assert.equal(await operations.getByText("Café Síntesis", { exact: true }).count(), 0);
-  await nav.getByRole("button", { name: "Бюджет", exact: true }).click();
-  await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
+  await openSection(page, "Бюджет");
+  await sectionShown(page, "Бюджет");
   assert.deepEqual(errors, []);
 });

@@ -2,7 +2,7 @@
 // Run with the native-workspace stand variables (see tests/native-workspace/README.md).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openLedger, settingsPath, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, settingsPath, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 async function seed(rpc, token, timeZone) {
@@ -37,8 +37,8 @@ function helpers(page, calls) {
     contract: bar.getByRole("combobox", { name: "Договор", exact: true }),
     project: bar.getByRole("combobox", { name: "Проект", exact: true }),
     go: async section => {
-      await nav.getByRole("button", { name: section, exact: true }).click();
-      await page.locator("#body").getByRole("heading", { name: section, level: 1, exact: true }).waitFor();
+      await openSection(page, section);
+      await sectionShown(page, section);
     },
     path: path => page.evaluate(next => {
       history.pushState(null, "", next);
@@ -114,7 +114,7 @@ test("строка контекста: два договора, клиент б�
   await path(settingsPath);
   await page.getByRole("heading", { name: "Конфигурация Ledger" }).waitFor();
   await path(workspacePath);
-  await page.locator("#body").getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   await bar.waitFor();
   await page.waitForTimeout(500);
   assert.equal(await client.inputValue(), "");

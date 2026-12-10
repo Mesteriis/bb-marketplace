@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, settingsPath, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, settingsPath, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 // The scale from src/ui/theme/theme.css, written out as literals on purpose.
-const allowedFontSizes = [11, 12, 13, 15, 20, 22];
+const allowedFontSizes = [11, 12, 13, 15, 20, 22, 27];
 const desktopControlMax = 30;
 const touchControlMin = 40;
 const sections = [
@@ -100,12 +100,12 @@ async function walk(page, mode, label) {
   await check("Вход");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await page.locator("#body").getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
 
   for (const section of sections) {
     await openNav();
-    await nav.getByRole("button", { name: section, exact: true }).click();
-    await page.locator("#body").getByRole("heading", { name: section, level: 1, exact: true }).waitFor();
+    await openSection(page, section);
+    await sectionShown(page, section);
     if (section === "Клиенты") {
       await page.locator("#body").getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client-test");
       await page.getByRole("button", { name: "Изменить клиента" }).click();

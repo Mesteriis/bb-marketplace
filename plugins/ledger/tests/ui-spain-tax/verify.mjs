@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_SPAIN_TAX_SHOTS;
@@ -54,7 +54,7 @@ test("налоги Испании: 303 по casillas, классификация
   const taxes = body.locator('[data-envelope="taxes"]');
   await taxes.getByText("IVA: не классифицировано — 1 поставщик, 1 счёт", { exact: true }).waitFor();
 
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Налоги Испании", exact: true }).click();
+  await openSection(page, "Налоги Испании");
   const screen = body.getByRole("region", { name: "Налоги Испании" });
   await screen.getByRole("status", { name: "Оценка, ждёт PBA" }).waitFor();
   await screen.getByRole("group", { name: "Квартал" }).getByText("4 квартал 2026", { exact: true }).waitFor();
@@ -173,7 +173,7 @@ test("налоги Испании: пустой профиль — пустые 
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   await page.locator("#body").locator('[data-envelope="taxes"]').getByText("IVA не считается: нет данных", { exact: true }).waitFor();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Налоги Испании", exact: true }).click();
+  await openSection(page, "Налоги Испании");
   const screen = page.locator("#body").getByRole("region", { name: "Налоги Испании" });
   await screen.getByText("В квартале нет счетов клиентам и деловых списаний.", { exact: true }).waitFor();
   await screen.getByText("За год нет расходов Ledger со счетами поставщиков.", { exact: true }).waitFor();

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 import { fakeVault } from "../jira/fake.ts";
 import { createFakeZenmoney, fakeApp, seedFakeZenmoney, tx } from "../zenmoney/fake.ts";
@@ -58,11 +58,11 @@ test("ZenMoney: подключение, сопоставление, синхро
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  async function openSection() {
-    await nav.getByRole("button", { name: "Банковские счета", exact: true }).click();
-    await body.getByRole("heading", { name: "Банковские счета", level: 1, exact: true }).waitFor();
-    await nav.getByRole("button", { name: "ZenMoney", exact: true }).click();
-    await body.getByRole("heading", { name: "ZenMoney", level: 1, exact: true }).waitFor();
+  async function openZenmoney() {
+    await openSection(page, "Банковские счета");
+    await sectionShown(page, "Банковские счета");
+    await openSection(page, "ZenMoney");
+    await sectionShown(page, "ZenMoney");
     await body.getByRole("region", { name: "Состояние ZenMoney" }).waitFor();
   }
   const tab = name => body.getByRole("tab", { name: new RegExp(`^${name}`, "u") });
@@ -94,7 +94,7 @@ test("ZenMoney: подключение, сопоставление, синхро
   if (shots) await mkdir(shots, { recursive: true });
 
   // Not configured: the keys first; the return address is there to copy.
-  await openSection();
+  await openZenmoney();
   assert.equal(await metric("Подключение"), "Не настроено");
   await body.getByRole("button", { name: "Подключить ZenMoney" }).waitFor();
   assert.equal(await body.getByRole("button", { name: "Подключить ZenMoney" }).isDisabled(), true);
@@ -131,7 +131,7 @@ test("ZenMoney: подключение, сопоставление, синхро
   const answer = await harness.behavior.fetchHttp("GET", `/zenmoney/callback${back.search}`);
   assert.equal(answer.status, 200);
   assert.match(await answer.text(), /ZenMoney подключён/u);
-  await openSection();
+  await openZenmoney();
   assert.equal(await metric("Подключение"), "Подключено");
   await body.getByRole("region", { name: "Состояние ZenMoney" }).getByText("Приложение ZenMoney", { exact: true }).waitFor();
 
@@ -226,7 +226,7 @@ test("ZenMoney: подключение, сопоставление, синхро
   await tab("Подключение").click();
   await body.getByRole("button", { name: "Синхронизировать сейчас" }).click();
   await body.getByText("Нужно переподключить ZenMoney.", { exact: true }).waitFor();
-  await openSection();
+  await openZenmoney();
   assert.equal(await metric("Подключение"), "Нужно переподключить");
   await body.getByText(/ZenMoney не продлил доступ/u).waitFor();
   await shoot("reconnect");
@@ -236,7 +236,7 @@ test("ZenMoney: подключение, сопоставление, синхро
   await body.getByText("Страница ZenMoney открыта в браузере. После разрешения вернитесь сюда.").waitFor();
   const again = await page.evaluate(() => globalThis.__bbOpened.at(-1));
   assert.equal((await harness.behavior.fetchHttp("GET", `/zenmoney/callback${zm.authorize(again).search}`)).status, 200);
-  await openSection();
+  await openZenmoney();
   assert.equal(await metric("Подключение"), "Подключено");
   await body.getByRole("region", { name: "Состояние ZenMoney" }).getByText("Приложение ZenMoney", { exact: true }).waitFor();
   await tab("Подключение").click();
@@ -272,9 +272,9 @@ test("ZenMoney: подключение готовым токеном, спосо
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Банковские счета", exact: true }).click();
-  await body.getByRole("heading", { name: "Банковские счета", level: 1, exact: true }).waitFor();
-  await nav.getByRole("button", { name: "ZenMoney", exact: true }).click();
+  await openSection(page, "Банковские счета");
+  await sectionShown(page, "Банковские счета");
+  await openSection(page, "ZenMoney");
   const state = body.getByRole("region", { name: "Состояние ZenMoney" });
   await state.waitFor();
   const field = body.getByLabel("Токен доступа", { exact: true });
@@ -348,9 +348,9 @@ test("ZenMoney: вопрос «В выписке нет» с действиям�
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Банковские счета", exact: true }).click();
-  await body.getByRole("heading", { name: "Банковские счета", level: 1, exact: true }).waitFor();
-  await nav.getByRole("button", { name: "ZenMoney", exact: true }).click();
+  await openSection(page, "Банковские счета");
+  await sectionShown(page, "Банковские счета");
+  await openSection(page, "ZenMoney");
   await body.getByRole("tab", { name: /^Требует решения/u }).click();
   const decisions = body.getByRole("list", { name: "Требует решения" });
   await decisions.waitFor();

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_SCREENSHOTS && resolve(process.env.LEDGER_SCREENSHOTS, "exchange");
@@ -48,7 +48,7 @@ test("обмен: оформить сделку с ожидаемым, поме�
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
 
   async function look(tag, root) {
     for (const width of [1280, 390]) {
@@ -74,8 +74,8 @@ test("обмен: оформить сделку с ожидаемым, поме�
     await page.setViewportSize({ width: 1280, height: 1000 });
   }
 
-  await nav.getByRole("button", { name: "Бюджет", exact: true }).click();
-  await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
+  await openSection(page, "Бюджет");
+  await sectionShown(page, "Бюджет");
   const panel = body.getByRole("region", { name: "Обмен валюты" });
   // By keyboard (review of small slice 18, «клавиатура и фокус»): the disclosure, the credit, the account, the sum, the button.
   await panel.getByText("Оформить обмен", { exact: true }).first().focus();
@@ -103,16 +103,16 @@ test("обмен: оформить сделку с ожидаемым, поме�
   await look("ожидается", panel);
 
   // «Банковские счета»: the mark beside B's balance, not in it.
-  await nav.getByRole("button", { name: "Банковские счета", exact: true }).click();
-  await body.getByRole("heading", { name: "Банковские счета", level: 1, exact: true }).waitFor();
+  await openSection(page, "Банковские счета");
+  await sectionShown(page, "Банковские счета");
   await body.getByText("ожидается 830,00 € по обмену", { exact: true }).waitFor();
   assert.equal(await body.getByText("ожидается 830,00 € по обмену", { exact: true }).count(), 1);
 
   // B's statement row comes (written into the base): the question with its candidate; «Это оно» closes the deal.
   bb.storage.database().prepare("INSERT INTO ledger_bank_operations (account, id, date, minor, currency, description) VALUES (?, ?, ?, ?, ?, ?)")
     .run(ids.b, "s1", "2026-12-13", "83000", "EUR", "Internal transfer to contract 0000000");
-  await nav.getByRole("button", { name: "Бюджет", exact: true }).click();
-  await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
+  await openSection(page, "Бюджет");
+  await sectionShown(page, "Бюджет");
   const question = panel.getByRole("button", { name: /^Это оно: 13\.12\.2026 · 830,00\s€$/u });
   await question.waitFor();
   await look("вопрос", panel);

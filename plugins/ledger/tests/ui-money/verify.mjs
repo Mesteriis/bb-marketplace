@@ -10,7 +10,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, settingsPath, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, settingsPath, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_MONEY_SHOTS;
@@ -102,11 +102,11 @@ test("деньги и отчётность: таблицы, валюты, зап
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
   const client = bar.getByRole("combobox", { name: "Клиент", exact: true });
   const taxpayer = bar.getByRole("combobox", { name: "Предприниматель", exact: true });
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   const open = async section => {
     if (!(await nav.isVisible())) await page.getByRole("button", { name: "Панель разделов BB" }).click();
-    await nav.getByRole("button", { name: section, exact: true }).click();
-    await body.getByRole("heading", { name: section, level: 1, exact: true }).waitFor();
+    await openSection(page, section);
+    await sectionShown(page, section);
   };
   const button = (name, scope = body) => scope.getByRole("button", { name, exact: true });
   const byCall = (a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b));
@@ -116,7 +116,8 @@ test("деньги и отчётность: таблицы, валюты, зап
   // With a modal dialog open the page behind it is inert: the dialog's own primary counts.
   const primaries = async () => {
     const dialog = page.locator("dialog[open]");
-    return (await dialog.count() ? dialog : body).locator('[data-rank="primary"]').filter({ visible: true }).allTextContents();
+    // One primary action on the screen; «Новый счёт» of the top bar belongs to the shell.
+    return (await dialog.count() ? dialog : body.locator("main")).locator('[data-rank="primary"]').filter({ visible: true }).allTextContents();
   };
   const cells = (table, count) => table.locator("tbody tr:not(.ledger-table-detail):not(.ledger-table-group)").evaluateAll((rows, count) =>
     rows.map(row => [...row.cells].slice(0, count).map(cell => cell.textContent)), count);

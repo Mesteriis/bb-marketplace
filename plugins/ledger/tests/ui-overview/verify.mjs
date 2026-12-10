@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_OVERVIEW_SHOTS;
@@ -119,7 +119,8 @@ test("обзор: показатели, движение денег, ближа�
     await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
     await page.waitForTimeout(150);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `ширина ${width}`);
-    assert.deepEqual(await body.locator('[data-rank="primary"], .ledger-record-primary, .lw-primary').filter({ visible: true }).allTextContents(),
+    // One primary action on the screen; «Новый счёт» of the top bar belongs to the shell, not to the screen.
+    assert.deepEqual(await body.locator("main").locator('[data-rank="primary"], .ledger-record-primary, .lw-primary').filter({ visible: true }).allTextContents(),
       ["К сверке"], `одна главная кнопка · ${width}`);
     const layout = await body.locator(".ledger-overview-grid").evaluate(grid => {
       const [main, aside] = [grid.querySelector(".ledger-overview-main"), grid.querySelector(".ledger-overview-side")].map(node => node.getBoundingClientRect());
@@ -149,16 +150,16 @@ test("обзор: показатели, движение денег, ближа�
 
   // A row opens its own month: the October statement sets October in the bar before the reconciliation opens.
   await pending.getByRole("button", { name: /Выписка за октябрь 2026/ }).click();
-  await body.getByRole("heading", { name: "Банковская сверка", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Банковская сверка");
   await bar.getByText("Октябрь 2026", { exact: true }).waitFor();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Обзор", exact: true }).click();
+  await openSection(page, "Обзор");
   await bar.getByRole("button", { name: "Следующий месяц" }).click();
   await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
 
   // The primary action leads to the reconciliation.
   await pending.getByRole("button", { name: "К сверке", exact: true }).click();
-  await body.getByRole("heading", { name: "Банковская сверка", level: 1, exact: true }).waitFor();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Обзор", exact: true }).click();
+  await sectionShown(page, "Банковская сверка");
+  await openSection(page, "Обзор");
 
   // An empty month: zero figures and one line on the chart, not «Выберите клиента».
   for (let step = 0; step < 6; step++) await bar.getByRole("button", { name: "Предыдущий месяц" }).click();

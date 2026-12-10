@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 import { checkSpawn, listProjects, personalProjectId } from "../support/bb-projects.ts";
 
@@ -81,7 +81,7 @@ test("радар: запуск → находки → вердикты → оч�
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-15T10:00:00Z" }, workspacePath);
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Фискальный радар", exact: true }).click();
+  await openSection(page, "Фискальный радар");
   const screen = page.locator("#body").getByRole("region", { name: "Фискальный радар", exact: true });
   await screen.getByText("Новых подтверждённых изменений нет.", { exact: true }).waitFor();
   await widths(page, screen, "empty");
@@ -110,8 +110,8 @@ test("радар: запуск → находки → вердикты → оч�
 
   // The agents worked in their threads: the owner opens the section again and sees the journal of runs.
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Налоги Испании", exact: true }).click();
-  await nav.getByRole("button", { name: "Фискальный радар", exact: true }).click();
+  await openSection(page, "Налоги Испании");
+  await openSection(page, "Фискальный радар");
   const reloaded = page.locator("#body").getByRole("region", { name: "Фискальный радар", exact: true });
   await reloaded.getByRole("tab", { name: "Запуски и источники" }).click();
   const run = reloaded.getByText(/^15\.12\.2026 11:00 · вручную · готово · предложено 2, подтверждено 2, отклонено 1$/u);

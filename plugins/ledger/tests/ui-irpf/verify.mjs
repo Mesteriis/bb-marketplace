@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection } from "../native-workspace/stand.mjs";
 import { payslipPdf } from "../payroll/payslip-fixture.ts";
 import { cbrXml } from "../russia-tax/cbr-bank.ts";
 import { setup } from "../server/fixture.ts";
@@ -76,7 +76,7 @@ test("IRPF: вычеты по кварталам, основное средст�
   const body = page.locator("#body");
   await body.locator('[data-envelope="taxes"]').waitFor();
 
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "IRPF", exact: true }).click();
+  await openSection(page, "IRPF");
   const screen = body.getByRole("region", { name: "IRPF", exact: true });
   await screen.getByRole("status", { name: "Оценка, ждёт PBA" }).waitFor();
   const summary = screen.getByRole("region", { name: "Вычеты IRPF 2026" });
@@ -198,7 +198,7 @@ test("IRPF: пустой профиль — пустые состояния, б�
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-04T10:00:00Z" }, workspacePath);
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "IRPF", exact: true }).click();
+  await openSection(page, "IRPF");
   const screen = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
   await screen.getByText("За год нет деловых расходов autónomo.", { exact: true }).waitFor();
   await screen.getByRole("tab", { name: /Основные средства/u }).click();
@@ -222,7 +222,7 @@ test("IRPF: порог escaso valor — закон, закрытый перио�
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-04T10:00:00Z" }, workspacePath);
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "IRPF", exact: true }).click();
+  await openSection(page, "IRPF");
   const screen = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
   await screen.getByRole("tab", { name: /Основные средства/u }).click();
   const block = screen.getByRole("region", { name: "Порог escaso valor" });
@@ -291,7 +291,7 @@ test("IRPF: Россия и резидентство — НДФЛ по лист�
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-04T10:00:00Z" }, workspacePath);
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "IRPF", exact: true }).click();
+  await openSection(page, "IRPF");
   const screen = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
   await screen.getByRole("tab", { name: "Россия и резидентство" }).click();
   // The first read parses the payslips (seconds on a cold profile): the tab shows its loading state meanwhile.

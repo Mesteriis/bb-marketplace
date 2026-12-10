@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { openLedger } from "../native-workspace/stand.mjs";
+import { openLedger, openSection } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const require = createRequire(import.meta.url);
@@ -81,7 +81,7 @@ test("раздел в рамке BB с навигацией BB прокручи�
   await page.getByLabel("Ключ доступа").fill(credential);
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Расходы и компенсации", exact: true }).click();
+  await openSection(page, "Расходы и компенсации");
   await page.getByRole("table", { name: "Расходы за ноябрь 2026" }).waitFor();
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -120,7 +120,7 @@ test("раздел в рамке BB с навигацией BB прокручи�
   const box = await save.boundingBox();
   assert.ok(box.y + box.height <= sizes[0].height, "Кнопка формы у нижнего края обрезана");
   // A dialog opened with the section scrolled down sits in the viewport, above the frame.
-  await nav.getByRole("button", { name: "Клиенты", exact: true }).click();
+  await openSection(page, "Клиенты");
   const client = page.getByRole("region", { name: "Контекст расчётов" }).getByRole("combobox", { name: "Клиент", exact: true });
   await client.selectOption("ca");
   await page.getByRole("button", { name: "Новый проект", exact: true }).click();
@@ -179,8 +179,8 @@ test("раздел в рамке BB без навигации BB прокруч�
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   await page.getByLabel("Ключ доступа").fill(credential);
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  const nav = page.getByRole("navigation", { name: "Разделы" });
-  await nav.getByRole("button", { name: "Расходы и компенсации", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Разделы", exact: true });
+  await openSection(page, "Расходы и компенсации");
   await page.getByRole("table", { name: "Расходы за ноябрь 2026" }).waitFor();
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });

@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 import { payslipPdf } from "../payroll/payslip-fixture.ts";
 import { statementPdf } from "../payroll/statement-fixture.ts";
@@ -48,7 +48,7 @@ test("сверка зарплаты: загрузка справки, выпла
   const clientChoice = bar.getByRole("combobox", { name: "Клиент", exact: true });
   if (await clientChoice.count()) await clientChoice.selectOption("employer");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Банковская сверка", exact: true }).click();
+  await openSection(page, "Банковская сверка");
   const screen = body.getByRole("region", { name: "Сверка зарплаты" });
   await screen.getByText("Справка Т-Банка о движении средств (PDF) или выписка CSV по счёту Счёт зарплаты.", { exact: true }).waitFor();
 
@@ -197,7 +197,7 @@ test("сверка зарплаты: загрузка справки, выпла
   // The overview: receipts of the month and the follow-ups.
   await bar.getByRole("button", { name: "Следующий месяц" }).click();
   await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
-  await nav.getByRole("button", { name: "Обзор", exact: true }).click();
+  await openSection(page, "Обзор");
   const pending = body.getByRole("region", { name: "Ближайшие сверки" });
   await pending.getByText("Нет расчётного листка", { exact: true }).waitFor();
   assert.deepEqual((await pending.locator("li").allInnerTexts()).map(text => text.split("\n").slice(0, 2)), [
@@ -215,7 +215,7 @@ test("сверка зарплаты: загрузка справки, выпла
   }
   // Without BB's status colours (the plain stand host) the tones still read at 4.5:1 in both themes.
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await nav.getByRole("button", { name: "Банковская сверка", exact: true }).click();
+  await openSection(page, "Банковская сверка");
   await screen.getByRole("button", { name: "Все месяцы" }).click();
   await page.evaluate(() => document.querySelectorAll("style").forEach(node => {
     if (node.textContent.includes("--success: #1f8a5b")) node.remove();

@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 import { checkSpawn, listProjects, personalProjectId } from "../support/bb-projects.ts";
 
@@ -87,7 +87,7 @@ test("возможности: анкета → запуск → находка �
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Фискальный радар", exact: true }).click();
+  await openSection(page, "Фискальный радар");
   const screen = page.locator("#body").getByRole("region", { name: "Фискальный радар", exact: true });
 
   // The questionnaire: the spouse's fields appear because the family questionnaire says married.
@@ -169,8 +169,8 @@ test("возможности: анкета → запуск → находка �
     conditions: [0, 1, 2].map(index => ({ index, confirms: true, note: index === 0 ? "Порог для 2 членов семьи." : "" })) }] }, 1), "Подтверждено 1, отклонено 0.");
   assert.deepEqual(pushes, [{ title: "Радар: окно подачи закрывается через 15 дн.", body: scholarship.title }]);
 
-  await nav.getByRole("button", { name: "Налоги Испании", exact: true }).click();
-  await nav.getByRole("button", { name: "Фискальный радар", exact: true }).click();
+  await openSection(page, "Налоги Испании");
+  await openSection(page, "Фискальный радар");
   const reloaded = page.locator("#body").getByRole("region", { name: "Фискальный радар", exact: true });
   await reloaded.getByRole("tab", { name: /^Возможности/u }).click();
   const queue = reloaded.getByRole("region", { name: "Очередь возможностей" });
@@ -229,8 +229,8 @@ test("возможности: анкета → запуск → находка �
   assert.equal(await call("ledger_radar_opportunity_verdicts", { requestId: requestOf(verifier), final: true, verdicts: [
     { ...ruling(deduction), conditionsComplete: false, missingConditions: ["Залог по договору внесён в INCASÒL (синтетика)"] },
     { ...ruling(missed), conditionsComplete: true, missingConditions: [] }] }, verifier), "Подтверждено 2, отклонено 0.");
-  await nav.getByRole("button", { name: "Налоги Испании", exact: true }).click();
-  await nav.getByRole("button", { name: "Фискальный радар", exact: true }).click();
+  await openSection(page, "Налоги Испании");
+  await openSection(page, "Фискальный радар");
   const again = page.locator("#body").getByRole("region", { name: "Фискальный радар", exact: true });
   await again.getByRole("tab", { name: /^Возможности/u }).click();
   const incomplete = again.getByRole("region", { name: "Очередь возможностей" }).getByRole("article", { name: deduction.title });
@@ -241,7 +241,7 @@ test("возможности: анкета → запуск → находка �
   await again.getByRole("article", { name: missed.title }).getByText("Следующее окно: обычно сентябрь–октябрь 2027 (по прошлому году)", { exact: true }).waitFor();
   await widths(page, again, "r3-missed");
 
-  await nav.getByRole("button", { name: "IRPF", exact: true }).click();
+  await openSection(page, "IRPF");
   const irpf = page.locator("#body").getByRole("region", { name: "IRPF", exact: true });
   await irpf.getByRole("tab", { name: "Модель 100" }).click();
   const radarLine = irpf.getByRole("region", { name: "Радар: возможные вычеты, не учтённые в оценке" });

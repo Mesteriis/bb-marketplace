@@ -55,6 +55,8 @@ export interface LedgerAppShellProps {
   navigation?: WorkspaceNavigation;
   /** The host's link to the businesses in the plugin settings, shown on the client card. */
   settingsLink?: ReactNode;
+  /** The mark of «Новый счёт» in the top bar: the host's icon, which `src/ui` cannot import. */
+  newInvoiceIcon?: ReactNode;
 }
 
 export type { WorkspaceWorkOptions } from "./workspace.ts";
@@ -63,7 +65,7 @@ function messageFrom(error: unknown) {
   return error instanceof LedgerClientError ? error.message : "Операция Ledger не выполнена.";
 }
 
-export function LedgerAppShell({ client, screens, work, navigation, settingsLink }: LedgerAppShellProps) {
+export function LedgerAppShell({ client, screens, work, navigation, settingsLink, newInvoiceIcon }: LedgerAppShellProps) {
   const session = useSyncExternalStore(client.subscribe, client.getSession);
   const reconnecting = useSyncExternalStore(client.subscribe, client.isReconnecting);
   const [last, setLast] = useState({ session, client, key: 0 });
@@ -159,7 +161,7 @@ export function LedgerAppShell({ client, screens, work, navigation, settingsLink
     },
   });
 
-  const workspace = h(Workspace, { key: last.key, client, session, screens, work, navigation, settingsLink,
+  const workspace = h(Workspace, { key: last.key, client, session, screens, work, navigation, settingsLink, newInvoiceIcon,
     onLogout: client.getTrustedEntry() === true ? undefined : () => void run(client.logout),
   });
   // Trusted BB restarts the plugin: the screen and its unsaved forms stay while the client enters again.

@@ -10,8 +10,9 @@ import { LedgerAppShell, type LedgerClient, type LedgerContext } from "./src/ada
 import { ConnectedSettings } from "./src/adapters/bb/app-shell/settings.tsx";
 import { ledgerScreens } from "./src/adapters/bb/app-shell/screens.tsx";
 import type { LedgerSession } from "./src/adapters/bb/client/index.ts";
+import { areaOf, areas } from "./src/ui/shell/areas.ts";
 import { sectionGroups, sectionTitles, type LedgerSection } from "./src/ui/shell/sections.ts";
-import { ledgerActionIcons, ledgerSectionIcons } from "./src/ui/theme/icons.ts";
+import { ledgerActionIcons, ledgerAreaIcons } from "./src/ui/theme/icons.ts";
 import { Button } from "./src/ui/kit/button.tsx";
 import "./src/ui/theme/theme.css";
 
@@ -89,6 +90,7 @@ export function LedgerPage({ subPath }: PluginNavPanelProps) {
 
   if (!active || !screens) return <p role="status" className="ledger-theme text-foreground">Загрузка Ledger…</p>;
   return <LedgerAppShell client={active.client} screens={screens} settingsLink={<BusinessSettingsLink />}
+    newInvoiceIcon={<Icon name={ledgerActionIcons.add} className="ledger-icon" aria-hidden />}
     navigation={{ section: sectionAt(subPath), context: active.context, setContext, navigate }} />;
 }
 
@@ -102,17 +104,15 @@ function LedgerSidebar({ subPath }: PluginNavPanelProps) {
   const active = useSessionState();
   const navigate = useLedgerNavigate();
   if (!active?.session) return null;
-  const section = sectionAt(subPath);
+  const current = areaOf(sectionAt(subPath));
+  // Eight areas; an area opens on its first section, the rest of its sections are the sub-navigation of the page.
   return <nav aria-label="Разделы Ledger" className="ledger-theme ledger-native-nav">
-    {routes.map(({ title, items }) => <div key={title} role="group" aria-label={title}>
-      <p className="ledger-nav-label">{title}</p>
-      {items.map(item => <button key={item.id} type="button"
-        aria-current={section === item.id ? "page" : undefined}
-        onClick={() => navigate(item.id)}>
-        <Icon name={ledgerSectionIcons[item.id]} className="ledger-icon" aria-hidden />
-        {item.title}
-      </button>)}
-    </div>)}
+    {areas.map(area => <button key={area.id} type="button" data-area={area.id}
+      aria-current={current === area.id ? "page" : undefined}
+      onClick={() => navigate(area.sections[0])}>
+      <Icon name={ledgerAreaIcons[area.id]} className="ledger-icon" aria-hidden />
+      {area.title}
+    </button>)}
   </nav>;
 }
 

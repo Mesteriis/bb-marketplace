@@ -1,0 +1,130 @@
+/* The shell of the eight areas: the top bar, the page head and the sub-navigation. Sizes are the prototype's
+   (docs/specs/2026-12-10-ui-redesign-shell-design.md); colours are BB's theme through the --ledger-* aliases. */
+.ledger-topbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  border-block-end: 1px solid var(--ledger-line);
+  background: var(--ledger-paper);
+  color: var(--ledger-paper-ink);
+}
+
+.ledger-topbar-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ledger-space-4);
+  min-block-size: var(--ledger-topbar-height);
+  max-inline-size: var(--ledger-page-width);
+  margin-inline: auto;
+  padding-inline: var(--ledger-page-gutter);
+}
+
+.ledger-crumb {
+  display: flex;
+  align-items: center;
+  gap: var(--ledger-space-2);
+  min-inline-size: 0;
+  color: var(--ledger-muted);
+  white-space: nowrap;
+}
+
+.ledger-crumb strong {
+  overflow: hidden;
+  color: var(--ledger-ink);
+  font-weight: 550;
+  text-overflow: ellipsis;
+}
+
+.ledger-topbar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ledger-gap);
+}
+
+.ledger-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--ledger-gap);
+  margin-block-end: var(--ledger-page-head-gap);
+}
+
+.ledger-page-head-text { min-inline-size: 0; }
+
+.ledger-page-head h1 {
+  margin: 0 0 3px;
+  font-size: var(--ledger-title-area);
+  font-weight: var(--ledger-title-weight);
+  line-height: 1.2;
+  letter-spacing: var(--ledger-title-area-tracking);
+  overflow-wrap: anywhere;
+}
+
+.ledger-page-head p {
+  margin: 0;
+  color: var(--ledger-muted);
+  font-size: var(--ledger-text-secondary);
+}
+
+.ledger-subnav {
+  display: flex;
+  gap: var(--ledger-subnav-gap);
+  margin-block-end: var(--ledger-card-gap);
+  padding: var(--ledger-subnav-pad) var(--ledger-subnav-inset);
+  overflow-x: auto;
+  border: 1px solid var(--ledger-line);
+  border-radius: var(--ledger-radius-card);
+  background: var(--ledger-paper);
+  color: var(--ledger-paper-ink);
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-subnav > button {
+  position: relative;
+  flex: none;
+  min-block-size: var(--ledger-control);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ledger-muted);
+  font: inherit;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-subnav > button:hover { color: var(--ledger-ink); }
+
+:where(.ledger-shell, .ledger-theme) .ledger-subnav > button[aria-current="page"] {
+  color: var(--ledger-ink);
+  font-weight: var(--ledger-title-weight);
+}
+
+/* The mark of the current section lies on the card's lower edge; the button itself keeps BB's control height. */
+:where(.ledger-shell, .ledger-theme) .ledger-subnav > button[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: calc(-1 * var(--ledger-subnav-pad));
+  block-size: 2px;
+  background: var(--ledger-accent);
+}
+
+:where(.ledger-shell, .ledger-theme) .ledger-subnav > button:focus-visible {
+  outline: 2px solid var(--ledger-focus);
+  outline-offset: -2px;
+}
+
+/* Read aloud, not shown: the section's name inside the area's heading. */
+.ledger-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

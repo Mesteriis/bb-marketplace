@@ -29,6 +29,19 @@
   --ledger-gap: 12px;
   --ledger-space-4: 16px;
   --ledger-card-padding: 14px;
+  /* The shell of the areas (the prototype of 10.12.2026). */
+  --ledger-topbar-height: 65px;
+  --ledger-topbar-height-compact: 52px;
+  --ledger-page-gutter: 28px;
+  --ledger-page-width: 1156px;
+  --ledger-page-head-gap: 21px;
+  --ledger-title-area: 27px;
+  --ledger-title-area-tracking: -.85px;
+  --ledger-subnav-gap: 22px;
+  --ledger-subnav-inset: 18px;
+  --ledger-subnav-pad: 9px;
+  --ledger-radius-card: 12px;
+  --ledger-card-gap: 14px;
   font-size: var(--ledger-text);
   line-height: var(--ledger-leading);
   --ledger-wash: var(--background, Canvas);

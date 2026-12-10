@@ -1,3 +1,4 @@
+import type { LedgerArea } from "../shell/areas.ts";
 import type { LedgerSection } from "../shell/sections.ts";
 
 export const ledgerSectionIcons = {
@@ -27,6 +28,18 @@ export const ledgerSectionIcons = {
   archive: "Archive",
   backup: "ArchiveRestore",
 } as const satisfies Record<LedgerSection, string>;
+
+/** The eight areas of the navigation, by names BB's icon set already serves to this plugin. */
+export const ledgerAreaIcons = {
+  overview: "GridView",
+  inbox: "ListTodo",
+  cashflow: "ChartColumn",
+  work: "FileText",
+  finance: "Wallet",
+  taxes: "Calendar03",
+  documents: "FolderOpen",
+  settings: "Settings",
+} as const satisfies Record<LedgerArea, string>;
 
 export const ledgerActionIcons = {
   menu: "PanelLeft",

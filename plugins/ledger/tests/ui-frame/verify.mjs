@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, settingsPath, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, settingsPath, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const sections = [
@@ -76,11 +76,11 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   const { page, errors } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await page.locator("#body").getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const go = async section => {
-    await nav.getByRole("button", { name: section, exact: true }).click();
-    await page.locator("#body").getByRole("heading", { name: section, level: 1, exact: true }).waitFor();
+    await openSection(page, section);
+    await sectionShown(page, section);
   };
 
   // The only autónomo client and its only contract are chosen without asking.
@@ -117,7 +117,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   // Kit button ranks hold inside the old work screens: the primary wears the accent, the quiet one has no border.
   for (const section of ["Время и встречи", "Клиенты", "Договоры"]) {
     await go(section);
-    const body = page.locator("#body");
+    const body = page.locator("#body main");
     await body.locator('.ledger-button[data-rank="primary"]').first().waitFor();
     const ranks = await body.evaluate(root => {
       const accent = getComputedStyle(root.querySelector(".ledger-shell, .ledger-theme") ?? root).getPropertyValue("--ledger-accent").trim();
@@ -193,7 +193,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   assert.equal(await rateDate.getAttribute("aria-invalid"), null);
   assert.equal(await dateError.count(), 0);
   // At most one primary action on «Договоры», even with every block open.
-  assert.ok(await page.locator("#body").locator(".lw-primary, .ledger-record-primary, [data-rank='primary']")
+  assert.ok(await page.locator("#body main").locator(".lw-primary, .ledger-record-primary, [data-rank='primary']")
     .filter({ visible: true }).count() <= 1);
 
   // «Счета»: a lone card spans the row; the contour badge stands apart from the bar and reads clearly.
@@ -315,7 +315,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
       history.pushState(null, "", path);
       window.dispatchEvent(new PopStateEvent("popstate"));
     }, workspacePath);
-    await page.locator("#body").getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+    await sectionShown(page, "Обзор");
     await page.evaluate(() => document.documentElement.classList.remove("dark"));
   }
   assert.deepEqual(errors, []);

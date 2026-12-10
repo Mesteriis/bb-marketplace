@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
 import { sessionRefusedMessage } from "../../src/adapters/bb/access/session-refusal.ts";
+import { areas } from "../../src/ui/shell/areas.ts";
+import { sectionGroups } from "../../src/ui/shell/sections.ts";
 
 const require = createRequire(import.meta.url);
 const nodePaths = (process.env.LEDGER_TEST_MODULES ?? process.env.UI_NODE_MODULES ?? "").split(":");
@@ -140,4 +142,41 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
   await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   return { page, errors, calls };
+}
+
+const sectionIds = Object.fromEntries(sectionGroups.flatMap(group => group.items.map(item => [item.title, item.id])));
+
+/** Opens a section by its title wherever its button lives: BB's side panel (or Ledger's own navigation where BB gives
+ * none) lists the areas, the page its sub-sections. */
+export async function openSection(page, title) {
+  const id = sectionIds[title];
+  if (!id) throw new Error(`Нет раздела «${title}»`);
+  const area = areas.find(row => row.sections.includes(id));
+  const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" })
+    .or(page.getByRole("navigation", { name: "Разделы", exact: true })).first();
+  // A narrow page keeps the navigation behind a toggle (BB's own, or Ledger's menu); a scenario may have opened it already.
+  if (!(await nav.isVisible())) {
+    for (const name of ["Панель разделов BB", "Меню разделов"]) {
+      const toggle = page.getByRole("button", { name, exact: true });
+      if (await toggle.isVisible()) { await toggle.click(); break; }
+    }
+  }
+  await nav.waitFor();
+  // An area already open keeps its section: its button would lead back to the area's first one.
+  const areaButton = nav.getByRole("button", { name: area.title, exact: true });
+  if (await areaButton.getAttribute("aria-current") !== "page") await areaButton.click();
+  const sub = page.getByRole("navigation", { name: "Подразделы" }).getByRole("button", { name: title, exact: true });
+  if (title !== area.title || await sub.count()) await sub.click();
+}
+
+/** Waits until the section with this title is the one shown: the page's heading names it (after its area, when the
+ * two differ) and the sub-navigation marks it. */
+export async function sectionShown(page, title) {
+  const id = sectionIds[title];
+  if (!id) throw new Error(`Нет раздела «${title}»`);
+  const area = areas.find(row => row.sections.includes(id));
+  await page.getByRole("heading", { level: 1, name: title === area.title ? title : `${area.title} — ${title}`, exact: true }).waitFor();
+  if (title !== area.title) {
+    await page.getByRole("navigation", { name: "Подразделы" }).locator('button[aria-current="page"]').filter({ hasText: title }).waitFor();
+  }
 }

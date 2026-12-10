@@ -8,13 +8,14 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, sectionShown } from "../native-workspace/stand.mjs";
 import { reviewProfile, until } from "../contract-review/fixture.ts";
 import { docxOf, honestAssessment, servicesText } from "../contract-review/fixtures.ts";
 import { honestPackage } from "../contract-actions/fixtures.ts";
 
 const shots = process.env.LEDGER_REVIEW_SHOTS;
-const scale = new Set([11, 12, 13, 15, 20, 22]);
+// 27 — the area's title of the shell.
+const scale = new Set([11, 12, 13, 15, 20, 22, 27]);
 const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const now = "2026-12-06T10:00:00Z";
 
@@ -43,7 +44,7 @@ test("быстрое действие «Расторгнуть договор»:
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   // No client chosen: «Обзор» shows the lines of the whole workspace (one client with one contract would open its card).
 
   async function look(tag, root) {
