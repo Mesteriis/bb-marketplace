@@ -54,3 +54,50 @@ test("no receipts data inside the horizon: the caption says where the count stop
   // The gap lies beyond the chosen horizon: the month is counted as usual.
   assert.deepEqual([forecastSeries(gap, 1).figure, forecastSeries(gap, 1).caption], [`9${nb}000,00${nb}€`, "На конец периода: декабрь 2026"]);
 });
+
+// «Cash Flow»: the forecast's three figures and the two lines over one grid.
+const plan = (opening: string | null, ends: (string | null)[], lines: { label: string; minor: string }[] = []) => ({ currency: "EUR", incomeGap: null as string | null,
+  opening: { minor: opening, lines }, rows: ends.map((endMinor, index) => ({ month: ["2026-12", "2027-01", "2027-02"][index], endMinor })) });
+const baseline = plan("1078000", ["2064400", "2424400", "2784400"], [{ label: "Счета", minor: "1100000" }, { label: "Цели", minor: "-22000" }]);
+
+test("the plan without a scenario: the opening with what it is made of, the end of the period, no effect", async () => {
+  const { forecastPlan } = await import("../../src/ui/overview/forecast-model.ts");
+  const { figures, compare, series } = forecastPlan(baseline, null, 3);
+  assert.deepEqual(figures, [
+    { id: "opening", label: "Свободно на начало", value: `10${nb}780,00${nb}€`, note: `Счета 11${nb}000,00${nb}€ · Цели −220,00${nb}€`, tone: "neutral" },
+    { id: "end", label: "Прогноз на конец периода", value: `27${nb}844,00${nb}€`, note: "На конец периода: февраль 2027", tone: "neutral" },
+    { id: "effect", label: "Эффект сценария", value: "—", note: "Сценарий не задан", tone: "neutral" },
+  ]);
+  assert.equal(compare, null);
+  assert.deepEqual(series.points.map(point => point.minor), ["1078000", "2064400", "2424400", "2784400"]);
+});
+
+test("a scenario below the base: the effect keeps its minus and the error ink; above — a plus and success", async () => {
+  const { forecastPlan } = await import("../../src/ui/overview/forecast-model.ts");
+  const lower = forecastPlan(baseline, plan("1078000", ["2064400", "2221400", "2678400"]), 3);
+  assert.deepEqual(lower.figures[2], { id: "effect", label: "Эффект сценария", value: `−1${nb}060,00${nb}€`, note: `Сценарий: 26${nb}784,00${nb}€ на конец периода`, tone: "error" });
+  assert.deepEqual(lower.compare?.map(point => [point.label, point.minor]), [["Сегодня", "1078000"], ["Дек", "2064400"], ["Янв", "2221400"], ["Фев", "2678400"]]);
+  const higher = forecastPlan(baseline, plan("1078000", ["2064400", "2424400", "2834400"]), 3);
+  assert.deepEqual([higher.figures[2].value, higher.figures[2].tone], [`+500,00${nb}€`, "success"]);
+  const same = forecastPlan(baseline, plan("1078000", ["2064400", "2424400", "2784400"]), 3);
+  assert.deepEqual([same.figures[2].value, same.figures[2].tone], [`0,00${nb}€`, "neutral"]);
+  // The horizon cuts both lines: a month ahead the scenario has not parted from the base yet.
+  assert.deepEqual([forecastPlan(baseline, plan("1078000", ["2064400", "2221400", "2678400"]), 1).figures[2].value, lower.figures[1].value], [`0,00${nb}€`, `27${nb}844,00${nb}€`]);
+});
+
+test("one grid holds both lines: a scenario above the base lifts the top", async () => {
+  const { forecastPlan } = await import("../../src/ui/overview/forecast-model.ts");
+  assert.deepEqual(forecastPlan(baseline, null, 3).series.ticks.map(tick => tick.minor), ["0", "1000000", "2000000", "3000000", "4000000"]);
+  assert.deepEqual(forecastPlan(baseline, plan("1078000", ["2064400", "2424400", "7000000"]), 3).series.ticks.map(tick => tick.minor),
+    ["0", "2000000", "4000000", "6000000", "8000000"]);
+});
+
+test("an end the forecast cannot count: «нет данных» for the end and the effect, never a difference with nothing", async () => {
+  const { forecastPlan } = await import("../../src/ui/overview/forecast-model.ts");
+  const gap = { ...plan("1078000", ["2064400", null, null]), incomeGap: "2027-01" };
+  const { figures } = forecastPlan(gap, plan("1078000", ["2064400", "2221400", "2678400"]), 3);
+  assert.deepEqual(figures.slice(1).map(row => [row.value, row.note]), [
+    ["нет данных", "Нет данных о поступлениях (январь 2027 и далее): остаток не считается."], ["нет данных", "Базовый прогноз на конец периода не посчитан"]]);
+  assert.deepEqual(forecastPlan(plan(null, [null, null, null]), null, 3).figures[0], { id: "opening", label: "Свободно на начало", value: "нет данных",
+    note: "Нет данных об остатках: загрузите выписку", tone: "neutral" });
+});
