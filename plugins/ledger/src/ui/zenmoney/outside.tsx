@@ -14,6 +14,8 @@ export type OutsideActions = {
 };
 
 export const outsideWords: Record<OutsideAnswer, string> = { own: "Свои деньги вне Ledger", foreign: "Чужой счёт" };
+/** The same words inside a sentence («Ledger» keeps its capital). */
+const outsideLower: Record<OutsideAnswer, string> = { own: "свои деньги вне Ledger", foreign: "чужой счёт" };
 const monthText = (month: string) => `${month.slice(5, 7)}.${month.slice(0, 4)}`;
 
 /** The buttons of the question «Чей это счёт» (the decisions tab). */
@@ -36,7 +38,7 @@ export function OutsideAnswered({ zmAccount, title, answer, action, actions }: {
   const [preview, setPreview] = useState<OutsidePreview>();
   const other: OutsideAnswer = answer === "own" ? "foreign" : "own";
   return <span className="ledger-zenmoney-lines" role="group" aria-label={`Ответ по счёту «${title}»`}>
-    <span className="ledger-zenmoney-muted">Ответ: {outsideWords[answer].toLowerCase()}{answer === "own"
+    <span className="ledger-zenmoney-muted">Ответ: {outsideLower[answer]}{answer === "own"
       ? " — переводы с него не доход и не расход" : " — доход и расход как обычно"}.</span>
     {preview ? <span className="ledger-zenmoney-lines">
       <span className="ledger-zenmoney-muted">{preview.operations
@@ -52,8 +54,8 @@ export function OutsideAnswered({ zmAccount, title, answer, action, actions }: {
     </span> : <span className="ledger-zenmoney-actions">
       <Button rank="secondary" disabled={action.busy}
         onClick={() => action.run(async () => { setPreview(await actions.previewOutside(zmAccount)); })}>Применить к прежним операциям</Button>
-      <Button rank="quiet" disabled={action.busy} aria-label={`Изменить ответ по «${title}»: ${outsideWords[other].toLowerCase()}`}
-        onClick={() => action.run(async () => { await actions.answerOutside(zmAccount, other); })}>Изменить: {outsideWords[other].toLowerCase()}</Button>
+      <Button rank="quiet" disabled={action.busy} aria-label={`Изменить ответ по «${title}»: ${outsideLower[other]}`}
+        onClick={() => action.run(async () => { await actions.answerOutside(zmAccount, other); })}>Изменить: {outsideLower[other]}</Button>
     </span>}
   </span>;
 }
