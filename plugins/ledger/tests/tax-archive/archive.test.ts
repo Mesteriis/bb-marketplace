@@ -23,6 +23,9 @@ const receipt = {
 };
 
 function setup(t: TestContext) {
+  // The clock is fixed after every period these tests load (the latest — 2026 and its fourth quarter; tails of K3, move 1):
+  // a declaration for a period not ended is refused (K3d-6b), and the tests used to run on the real clock.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-02-01T10:00:00Z") });
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-ledger" });
   const register = (host: typeof bb) => registerTaxArchiveRoutes(host, ({ experimental_caller: caller }) =>
     caller.kind === "client" ? { id: "owner", role: "owner" } : null);

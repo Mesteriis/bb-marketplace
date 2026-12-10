@@ -132,6 +132,9 @@ test("явный учёт поступления без счёта снимае�
 });
 
 test("AEAT проверяет клиента и контур сервера при совпадающих валюте, дате, сумме и налогоплательщике", async t => {
+  // The clock after the IV quarter 2026 the declaration is for (it ran on the real clock; tails of K3, move 1: a declaration
+  // for a period not ended is refused).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-20T10:00:00Z") });
   const { call, db, business, employee } = await setup(t);
   const add = (input: object) => call("taxArchive.add", input);
   await add({ kind: "period", id: "p", taxpayerId: "test-tax", year: 2026, code: "4T" });

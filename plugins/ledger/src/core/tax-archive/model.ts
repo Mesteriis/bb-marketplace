@@ -126,11 +126,16 @@ export function periodEnd(year: number, code: string): string {
 }
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
+/** The models whose declaration closes a period in Ledger («подано»: F3, K3c, IRPF, «Периоды»). */
+const closingModels = new Set(["130", "303", "349", "100"]);
+
 /**
- * K3d-6b, decision 3: a declaration for a period not ended by `today` (Spain's civil day) is refused for a new load; the
- * period's last day refuses, the next one takes it.
+ * K3d-6b, decision 3: a declaration that closes a period (spec §7.4, item 6: it would close it before its end), for a period
+ * not ended by `today` (Spain's civil day), is refused for a new load; the period's last day refuses, the next one takes
+ * it. Other models (an annual regime's advances, 390…) close nothing in Ledger and are taken as before.
  */
 export function validateDeclarationEnded(model: string, taxPeriod: { year: number; code: string }, today: string): void {
+  if (!closingModels.has(model)) return;
   const end = periodEnd(taxPeriod.year, taxPeriod.code);
   if (today <= end) throw new TaxArchiveError("invalid", `Период ${taxPeriod.code} ${taxPeriod.year} ещё не закончился (последний день — ${dayText(end)}): `
     + `декларацию Modelo ${model} за него не загрузить до ${dayText(nextDay(end))}.`);
@@ -138,6 +143,7 @@ export function validateDeclarationEnded(model: string, taxPeriod: { year: numbe
 
 /** A declaration an earlier build let in before its period ended (`loadedOn` — Spain's day of its record): said, not changed. */
 export function loadedEarly(row: { model: string; year: number; code: string; loadedOn: string }): string | null {
+  if (!closingModels.has(row.model)) return null;
   const end = periodEnd(row.year, row.code);
   return row.loadedOn <= end ? `Декларация Modelo ${row.model} за ${row.code} ${row.year} загружена в архив ${dayText(row.loadedOn)}, до конца периода `
     + `(${dayText(end)}): квартал закрыт раньше срока — сверьте с поданной формой.` : null;

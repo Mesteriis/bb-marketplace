@@ -36,8 +36,12 @@ test("`frozenOf` (`irpf/service.ts`, K3d-2): закрытый год счита�
 test("`requireVoidDay` (`invoices/store.ts`, K3d-7): 303 III в архиве до конца квартала — аннулирование датой квартала отказано", async t => {
   const s = await settlementStand(t, [], "2026-09-10T10:00:00Z");
   const invoice = await s.issue("2026-09-10", [{ description: "Консультации", minor: "100000", vat: "domestic" }]);
-  await s.travel("2026-09-20");
+  // A 303 lying in the archive before its quarter ended: since K3d-6b only an earlier build let one in — loaded after the
+  // quarter, its record dated 20.09 as that build wrote it, the clock back on 20.09.
+  await s.travel("2026-10-01");
   await declare(s, "3T", "303");
+  (s.bb.storage.database() as unknown as { exec(sql: string): void }).exec("UPDATE ledger_tax_archive SET recorded_at='2026-09-20T10:00:00.000Z' WHERE period_id='p3T'");
+  await s.travel("2026-09-20");
   await assert.rejects(s.call("invoices.previewVoid", { id: invoice.id.slice("manual:".length), on: "2026-09-20", reason: "Ошибка" }),
     { message: "III квартал 2026 подан (303): аннулирование — датой не раньше 01.10.2026, правкой в квартале аннулирования." });
 });

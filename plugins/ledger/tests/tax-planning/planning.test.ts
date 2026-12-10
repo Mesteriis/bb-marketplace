@@ -123,6 +123,8 @@ test("пробелы в данных и неподдержанные групп�
 });
 
 test("годовые авансы IVA имеют отдельные даты списания и общий налоговый период", async t => {
+  // The clock on the day of the April payment (it ran on the real clock; tails of K3, move 1).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-04-20T10:00:00Z") });
   const { call, archive } = setup(t);
   await call("saveProfile", {
     ...profile, startsOn: "2027-01-01", regime: { territory: "common", rule: "vat-annual" },
