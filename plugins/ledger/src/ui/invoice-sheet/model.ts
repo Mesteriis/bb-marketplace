@@ -53,3 +53,8 @@ export function previewDocument(invoice: InvoiceView, nextReference: string | nu
     total: money(invoice.totalMinor),
   };
 }
+
+/** The sheet drafts and issues invoices: the session reads the registry (the contracts) and writes the archive. */
+export function sheetAllowed(scopes: readonly string[]) {
+  return scopes.includes("registry") && scopes.includes("archive");
+}

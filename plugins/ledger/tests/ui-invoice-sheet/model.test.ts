@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InvoiceView } from "../../src/core/invoices/model.ts";
-import { contractOptions, previewDocument } from "../../src/ui/invoice-sheet/model.ts";
+import { contractOptions, previewDocument, sheetAllowed } from "../../src/ui/invoice-sheet/model.ts";
 
 const nb = " ";
 const draft = (patch: Partial<InvoiceView>): InvoiceView => ({ id: "manual:1", source: "manual", clientId: "acme", contractId: "acme", number: "", year: 2026,
@@ -38,4 +38,11 @@ test("Spanish IVA and a retention stand between the lines and the total; a price
   assert.deepEqual(view.rows, [{ description: "Consultoría", quantity: "7,5", price: `133,3333${nb}€`, sum: `1${nb}000,00${nb}€` }]);
   assert.deepEqual(view.totals, [["База", `1${nb}000,00${nb}€`], ["IVA", `210,00${nb}€`], ["Удержание IRPF 15 %", `−150,00${nb}€`]]);
   assert.equal(view.total, `1${nb}060,00${nb}€`);
+});
+
+test("the sheet opens for a session that reads the registry and writes the archive; any other is led to «Счета»", () => {
+  assert.equal(sheetAllowed(["registry", "archive", "expenses"]), true);
+  assert.equal(sheetAllowed(["registry"]), false);
+  assert.equal(sheetAllowed(["archive"]), false);
+  assert.equal(sheetAllowed([]), false);
 });
