@@ -2,6 +2,8 @@
 @import "../kit/empty-state.css";
 @import "../kit/notice.css";
 @import "../kit/button.css";
+@import "../kit/segmented.css";
+@import "../kit/line-chart.css";
 
 /* BB owns the palette. Resolve aliases on each Ledger surface, including the
    signed-out shell and panels mounted without the workspace wrapper. */

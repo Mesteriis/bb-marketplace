@@ -4,9 +4,10 @@ import type { RegionForecastView } from "../../src/core/forecast/contract.ts";
 import { forecastSeries } from "../../src/ui/overview/forecast-model.ts";
 
 const nb = " ";
-const row = (month: string, endMinor: string | null) => ({ month, endMinor }) as RegionForecastView["rows"][number];
+// Only what the series reads: the month and its end.
+const row = (month: string, endMinor: string | null) => ({ month, endMinor }) as unknown as RegionForecastView["rows"][number];
 const view = (opening: string | null, rows: RegionForecastView["rows"]): RegionForecastView =>
-  ({ region: "ES", currency: "EUR", opening: { minor: opening, lines: [] }, cushionMinor: null, rows, firstDip: null }) as RegionForecastView;
+  ({ region: "ES", currency: "EUR", opening: { minor: opening, lines: [] }, cushionMinor: null, rows, firstDip: null }) as unknown as RegionForecastView;
 const quarter = view("1078000", [row("2026-12", "2064400"), row("2027-01", "2424400"), row("2027-02", "2784400"), row("2027-03", "3000000")]);
 
 test("a quarter ahead: today and three month ends, the figure is the last end", () => {
