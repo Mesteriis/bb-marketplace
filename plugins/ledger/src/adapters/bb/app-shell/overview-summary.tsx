@@ -1,11 +1,14 @@
 // The summary on top of «Обзор»: the chosen region and horizon live here; the money comes from the cashflow's own read,
-// the forecast and the goal from two reads of their own, so no part waits for another.
+// the forecast, the goals and the Bank of Russia rate from reads of their own, so no part waits for another.
+// «Все» adds the two regions on the screen at the rate (A2); nothing of it is stored.
 import { useState } from "react";
 import type { CashflowTarget, CashflowView } from "../../../core/cashflow/contract.ts";
 import { forecastRpcSchemas } from "../../../core/forecast/contract.ts";
+import { russiaTaxRpcSchemas } from "../../../core/russia-tax/contract.ts";
 import type { Resource } from "../../../ui/billing-archive/index.ts";
+import { combinedCash, combinedForecast, rateLine } from "../../../ui/overview/combined-model.ts";
 import type { Horizon } from "../../../ui/overview/forecast-model.ts";
-import { OverviewSummary, type SummaryRegion } from "../../../ui/overview/summary.ts";
+import { OverviewSummary, type SummaryGoal, type SummaryRegion } from "../../../ui/overview/summary.ts";
 import "../../../ui/overview/summary.css";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
@@ -14,15 +17,34 @@ function pick<T, R>(data: Resource<T>, take: (value: T) => R): Resource<R> {
   return data.status === "ready" ? { status: "ready", value: take(data.value) } : data;
 }
 
+/** Two reads as one: ready when both are; the first that is not names its state. */
+function pair<A, B, R>(first: Resource<A>, second: Resource<B>, take: (a: A, b: B) => R): Resource<R> {
+  if (first.status !== "ready") return first;
+  if (second.status !== "ready") return second;
+  return { status: "ready", value: take(first.value, second.value) };
+}
+
 export function OverviewSummaryPanel({ call, cash, navigate }: Pick<LedgerScreenProps, "call"> & {
   cash: Resource<CashflowView>;
   navigate(target: CashflowTarget): void;
 }) {
-  const [region, setRegion] = useState<SummaryRegion>("ES");
+  const [region, setRegion] = useState<SummaryRegion>("ALL");
   const [horizon, setHorizon] = useState<Horizon>(3);
   const { data: forecast } = useFinanceData(async () => forecastRpcSchemas["forecast.view"].output.parse(await call("forecast.view", {})));
   const { data: card } = useFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await call("forecast.card", {})));
-  return <OverviewSummary region={region} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
-    cash={pick(cash, view => region === "ES" ? view.spain : view.russia)}
-    forecast={pick(forecast, view => view[region].base)} goal={pick(card, view => view[region].goal)} navigate={navigate} />;
+  const { data: rate } = useFinanceData(async () => russiaTaxRpcSchemas["russiaTax.eurRateToday"].output.parse(await call("russiaTax.eurRateToday", {})));
+  const goals = pick(card, view => (region === "ALL" ? ["ES", "RU"] as const : [region]).flatMap((id): SummaryGoal[] => {
+    const goal = view[id].goal;
+    return goal ? [{ goal, currency: view[id].currency }] : [];
+  }));
+  if (region !== "ALL") {
+    return <OverviewSummary region={region} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
+      cash={pick(cash, view => region === "ES" ? view.spain : view.russia)}
+      forecast={pick(forecast, view => view[region].base)} goals={goals} navigate={navigate} />;
+  }
+  return <OverviewSummary region="ALL" onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
+    cash={pair(cash, rate, (view, quote) => combinedCash(view.spain, view.russia, quote.rate))}
+    forecast={pair(forecast, rate, (view, quote) => combinedForecast(view.ES.base, view.RU.base, quote.rate))}
+    goals={goals} equivalent={pick(rate, quote => rateLine(quote.rate))} forecastNote="рубли по курсу на сегодня"
+    forecastEmpty={rate.status === "ready" && !rate.value.rate ? "Нет курса ЦБ РФ: сводный прогноз не считается." : undefined} navigate={navigate} />;
 }

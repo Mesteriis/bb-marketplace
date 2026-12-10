@@ -126,6 +126,21 @@ export function cbrHistoryRate(db: ImportDatabase, day: string): RateQuote | nul
   return { date: dotted(parsed.date), value: parsed.value, nominal: parsed.nominal, source: parsed.source };
 }
 
+/**
+ * The latest rate the history holds on a day, with the day the bank set it («Обзор», «Все»: a sum «в эквиваленте» shown
+ * with the rate's day). Unlike `cbrHistoryRate` it does not ask the history to reach the day itself — a history loaded
+ * yesterday still gives yesterday's rate — but keeps its other bounds: the setting lies inside the covered span and is
+ * not older than the bank's longest break. A read: never creates a table.
+ */
+export function cbrLatestRate(db: ImportDatabase, day: string): { setOn: string; value: string; nominal: number } | null {
+  const covered = coverageOf(db);
+  if (!covered || !has(db, cbrHistoryTable)) return null;
+  const row = db.prepare(`SELECT body FROM ${cbrHistoryTable} WHERE date<=? ORDER BY date DESC LIMIT 1`).get(day);
+  const parsed = row ? cbrSetRate.safeParse(JSON.parse(String(row.body))).data : undefined;
+  if (!parsed || parsed.date < covered.from || (Date.parse(day) - Date.parse(parsed.date)) / 86_400_000 > cbrMaxEmptyDays) return null;
+  return { setOn: parsed.date, value: parsed.value, nominal: parsed.nominal };
+}
+
 export type CbrHistoryView = { source: string; loadedToday: boolean; from: string | null; through: string | null; days: number; first: string | null;
   last: string | null; gaps: HistorySpan[]; run: { trigger: "auto" | "button"; startedAt: string; finishedAt: string; received: number; left: number; error: string | null } | null };
 

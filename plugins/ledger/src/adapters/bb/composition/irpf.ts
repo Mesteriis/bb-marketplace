@@ -15,7 +15,7 @@ import { openSpainTaxStore } from "../spain-tax/store.ts";
 import { openExpenseMarks } from "../expenses/marks.ts";
 import { cbrEurRefresher, cbrEurSchedule, readCbrEurRate } from "../russia-tax/cbr-eur.ts";
 import { openCbrEurStore } from "../russia-tax/cbr-store.ts";
-import { cbrHistoryRefresher, cbrHistoryView, dataHasRub, readCbrDynamic } from "../russia-tax/cbr-history.ts";
+import { cbrHistoryRefresher, cbrHistoryView, cbrLatestRate, dataHasRub, readCbrDynamic } from "../russia-tax/cbr-history.ts";
 import { registerRussiaTax } from "../russia-tax/rpc.ts";
 import { createRussiaTax, type RussiaTaxDeps } from "../russia-tax/service.ts";
 
@@ -45,7 +45,8 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
   const history = cbrHistoryRefresher({ db: deps.db, needed: async () => dataHasRub(deps.db), read: url => readCbrDynamic(() => fetch, url), today: deps.today, now: () => new Date(),
     pause: ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), newId: () => crypto.randomUUID(), transaction: run => registryTransaction(deps.db, run) });
   registerRussiaTax(bb, russia, resolveActor, { status, refresh: () => refresher.run() },
-    { status: () => cbrHistoryView(deps.db, deps.today()), refresh: () => history.run("button") });
+    { status: () => cbrHistoryView(deps.db, deps.today()), refresh: () => history.run("button"),
+      latest: () => ({ today: deps.today(), rate: cbrLatestRate(deps.db, deps.today()) }) });
   deps.schedule("cbr-eur-rates", cbrEurSchedule, async () => {
     const loaded = await history.run();
     const run = await refresher.run();

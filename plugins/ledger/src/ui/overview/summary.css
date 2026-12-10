@@ -3,7 +3,9 @@
 .ledger-summary { display: grid; gap: var(--ledger-card-gap, 14px); min-width: 0; }
 .ledger-summary p { margin: 0; }
 .ledger-summary-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ledger-space-2, 8px); }
-.ledger-summary-muted { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-summary-muted, .ledger-summary-forecast-caption { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+/* «Все»: which rate made one sum of two currencies — said once, under the switch. */
+.ledger-summary-equivalent { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
 .ledger-summary-problem { color: var(--ledger-error-ink, inherit); font-size: var(--ledger-text-secondary, 12px); }
 
 .ledger-summary-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ledger-card-gap, 14px); }

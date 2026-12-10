@@ -52,7 +52,8 @@ export function summaryFigures(region: RegionCash): SummaryFigure[] {
   if (freeMinor !== null && freeMinor >= 0n && reserved !== null && onAccounts !== null && onAccounts > 0n) {
     parts.push({ id: "free", share: share(freeMinor, onAccounts) }, { id: "reserves", share: share(reserved, onAccounts) });
     const other = onAccounts - freeMinor - reserved;
-    if (other > 0n) parts.push({ id: "other", share: share(other, onAccounts) });
+    // A remainder that rounds to no share (a cent of «Все»'s conversions) is not shown as a part.
+    if (other > 0n && share(other, onAccounts) > 0) parts.push({ id: "other", share: share(other, onAccounts) });
   }
 
   return [

@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { openLedger, workspacePath, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
+import { cbrHistoryDdl, cbrHistoryRunsTable, cbrHistoryTable } from "../../src/adapters/bb/russia-tax/cbr-history.ts";
 
 const shots = process.env.LEDGER_SUMMARY_SHOTS;
 const nb = " ";
@@ -54,6 +55,13 @@ async function seed(bb, rpc, token) {
   balance.run(personal, "USD", "main", "2026-12-02", "50000");
   balance.run(current, "RUB", "main", "2026-12-02", "9000000");
   balance.run(card, "RUB", "card", "2026-12-02", "-3000000");
+  // The Bank of Russia's rate of the day, as the history keeps it: 100 ₽ for 1 €, so «Все» is counted by hand.
+  db.exec(cbrHistoryDdl);
+  db.prepare(`INSERT INTO ${cbrHistoryTable} (date, body) VALUES (?, ?)`).run("2026-12-03", JSON.stringify({ date: "2026-12-03", value: "100.0000", nominal: 1,
+    source: "https://www.cbr.ru/scripts/XML_dynamic.asp?date_req1=01/01/2026&date_req2=03/12/2026&VAL_NM_RQ=R01239", receivedAt: "2026-12-03T08:00:00.000Z" }));
+  db.prepare(`INSERT INTO ${cbrHistoryRunsTable} (id, body) VALUES ('seed', ?)`).run(JSON.stringify({ id: "seed", trigger: "auto", day: "2026-12-03",
+    until: "2026-12-03", startedAt: "2026-12-03T08:00:00.000Z", finishedAt: "2026-12-03T08:00:05.000Z", received: 1, left: 0, error: null,
+    coverage: { from: "2021-12-03", through: "2026-12-03" } }));
   // A goal of Spain: 1 500 € of 6 000 € saved — a quarter.
   await call("goals.save", { id: "car", title: "Машина", kind: "target", region: "ES", targetMinor: "600000", cushionMonths: null,
     deadline: "2027-06-30", account: business, contributionMinor: null });
@@ -79,6 +87,68 @@ test("сводка «Обзора»: четыре цифры региона, п�
   const end = (region, months) => forecast[region].base.rows[months - 1].endMinor;
   // The seed gives the forecast its receipts: every month of the year ahead is counted on both sides.
   for (const region of ["ES", "RU"]) assert.ok(forecast[region].base.rows.every(row => /^-?\d+$/u.test(row.endMinor ?? "")), `прогноз ${region} посчитан`);
+
+  // The widths and both themes, in «Все» and in a region: the same grid, the text scale, no clipped sum.
+  async function widths(mode) {
+    for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1163, "light"], [390, "light"], [390, "dark"]]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+      await page.waitForTimeout(150);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `горизонтальная прокрутка · ${mode} ${width}`);
+      const layout = await summary.evaluate(root => {
+        const cards = [...root.querySelectorAll(".ledger-summary-figure")].map(node => node.getBoundingClientRect());
+        const sizes = [...root.querySelectorAll("*")].filter(node => [...node.childNodes].some(child =>
+          child.nodeType === 3 && child.textContent.trim()) && node.getClientRects().length).map(node => parseFloat(getComputedStyle(node).fontSize));
+        const clipped = [...root.querySelectorAll(".ledger-summary-value, .ledger-summary-forecast-figure")]
+          .filter(node => node.scrollWidth > node.clientWidth + 1).length;
+        const controls = [...root.querySelectorAll("button")].map(node => node.getBoundingClientRect().height);
+        const lower = [...root.querySelectorAll(".ledger-summary-card")].map(node => node.getBoundingClientRect());
+        const ratio = (a, b) => Math.round(a / b * 100) / 100;
+        return { row: cards.every(card => Math.abs(card.top - cards[0].top) < 1), first: cards[0].width > cards[1].width,
+          grid: [ratio(cards[0].width, cards[1].width), Math.round(cards[1].left - cards[0].right), ratio(lower[0].width, lower[1].width), Math.round(lower[1].left - lower[0].right)],
+          sizes: [...new Set(sizes)], clipped, tallest: Math.max(...controls) };
+      });
+      if (width >= 1163) assert.deepEqual([layout.row, layout.first], [true, true], `четыре цифры в ряд, первая шире · ${mode} ${width}`);
+      // The prototype's grids: the first figure 1.48 of another, the forecast 1.9 of the card beside it, 14 px between.
+      if (width === 1440) assert.deepEqual(layout.grid, [1.48, 14, 1.9, 14], "сетка прототипа · 1440");
+      if (width === 390) assert.equal(layout.row, false, "цифры друг под другом · 390");
+      assert.ok(layout.sizes.every(size => scale.has(size)), `шкала текста ${layout.sizes} · ${mode} ${width} ${theme}`);
+      assert.equal(layout.clipped, 0, `обрезанные суммы · ${mode} ${width}`);
+      if (width >= 1163) assert.ok(layout.tallest <= 30, `элементы управления не выше 30 px: ${layout.tallest}`);
+      if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `summary-${mode}-${width}-${theme}.png`) });
+      console.log(`PASS ${mode} ${width} ${theme}: в ряд ${layout.row}, кегли ${layout.sizes.sort((a, b) => a - b).join("/")}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  }
+
+  // «Все» at opening: one sum in euros «в эквиваленте» at 100 ₽ for 1 € — 7 117,80 € + 59 701,00 ₽ = 7 714,81 €,
+  // 10 000,00 € + 60 000,00 ₽ = 10 600,00 €. Invoices are Spain's; «Соцстрах» has no data, so the reserves have no sum.
+  const regionSwitch = summary.getByRole("radiogroup", { name: "Регион" });
+  assert.deepEqual(await regionSwitch.getByRole("radio").allTextContents(), ["Все", "Испания", "Россия"]);
+  assert.deepEqual(await regionSwitch.getByRole("radio", { checked: true }).allTextContents(), ["Все"]);
+  assert.deepEqual(await figures(), [["Свободно сейчас", `7${nb}714,81${nb}€`], ["На счетах", `10${nb}600,00${nb}€`],
+    ["Ожидается по счетам", `0,00${nb}€`], ["Резервы и обязательства", "нет данных"]]);
+  await summary.getByText(`Рубли пересчитаны в евро по курсу ЦБ РФ на 03.12.2026: 100,0000${nb}₽ за 1${nb}€. Суммы в эквиваленте; налоги и книги считаются раздельно.`,
+    { exact: true }).waitFor();
+  // The sum's note keeps what each region's own note warns of: the dollars are not in it, a balance is stale, the card's debt is.
+  await summary.getByText(`Испания 10${nb}000,00${nb}€ + Россия 60${nb}000,00${nb}₽, в эквиваленте. `
+    + "Испания: Есть устаревшие остатки — даты у счетов. USD — отдельно, не пересчитано. Россия: Долг по кредитке — со знаком минус, уже вычтен.", { exact: true }).waitFor();
+  assert.equal(await summary.locator('[data-figure="free"]').getAttribute("data-tone"), "neutral");
+  // The accounts of both regions, each in its own currency, not converted.
+  assert.deepEqual((await summary.locator(".ledger-summary-accounts > li > strong").allTextContents()).sort(),
+    [`3${nb}000,00${nb}€`, `500,00${nb}$`, `7${nb}000,00${nb}€`, `90${nb}000,00${nb}₽`, `−30${nb}000,00${nb}₽`]);
+  assert.equal(await summary.getByRole("progressbar", { name: "Машина" }).getAttribute("aria-valuenow"), "25");
+  // The forecast adds the regions' month ends, the roubles at today's rate: kopecks to cents, half a cent up.
+  const cents = kopecks => (BigInt(kopecks) < 0n ? -((-BigInt(kopecks) + 50n) / 100n) : (BigInt(kopecks) + 50n) / 100n);
+  const both = months => (BigInt(end("ES", months)) + cents(end("RU", months))).toString();
+  assert.equal(await summary.locator(".ledger-summary-forecast-figure").textContent(), money(both(3), "€"));
+  await summary.getByText("На конец периода: февраль 2027 · рубли по курсу на сегодня", { exact: true }).waitFor();
+  assert.equal(await marks(), 4);
+  await widths("all");
+  await regionSwitch.getByRole("radio", { name: "Испания" }).click();
+  await summary.getByText(`7${nb}117,80${nb}€`, { exact: true }).waitFor();
+  assert.equal(await summary.getByText("Рубли пересчитаны", { exact: false }).count(), 0, "строка о курсе только во «Все»");
 
   // The summary stands above the former content of «Обзор».
   assert.ok((await summary.boundingBox()).y < (await body.getByRole("region", { name: "Испания · EUR" }).boundingBox()).y, "сводка выше кешфлоу");
@@ -115,36 +185,7 @@ test("сводка «Обзора»: четыре цифры региона, п�
   assert.equal(await marks(), 2);
   assert.equal(await card.locator(".ledger-summary-forecast-figure").textContent(), money(end("ES", 1), "€"));
 
-  for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1163, "light"], [390, "light"], [390, "dark"]]) {
-    await page.setViewportSize({ width, height: 1000 });
-    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
-    await page.waitForTimeout(150);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `горизонтальная прокрутка · ${width}`);
-    const layout = await summary.evaluate(root => {
-      const cards = [...root.querySelectorAll(".ledger-summary-figure")].map(node => node.getBoundingClientRect());
-      const sizes = [...root.querySelectorAll("*")].filter(node => [...node.childNodes].some(child =>
-        child.nodeType === 3 && child.textContent.trim()) && node.getClientRects().length).map(node => parseFloat(getComputedStyle(node).fontSize));
-      const clipped = [...root.querySelectorAll(".ledger-summary-value, .ledger-summary-forecast-figure")]
-        .filter(node => node.scrollWidth > node.clientWidth + 1).length;
-      const controls = [...root.querySelectorAll("button")].map(node => node.getBoundingClientRect().height);
-      const lower = [...root.querySelectorAll(".ledger-summary-card")].map(node => node.getBoundingClientRect());
-      const ratio = (a, b) => Math.round(a / b * 100) / 100;
-      return { row: cards.every(card => Math.abs(card.top - cards[0].top) < 1), first: cards[0].width > cards[1].width,
-        grid: [ratio(cards[0].width, cards[1].width), Math.round(cards[1].left - cards[0].right), ratio(lower[0].width, lower[1].width), Math.round(lower[1].left - lower[0].right)],
-        sizes: [...new Set(sizes)], clipped, tallest: Math.max(...controls) };
-    });
-    if (width >= 1163) assert.deepEqual([layout.row, layout.first], [true, true], `четыре цифры в ряд, первая шире · ${width}`);
-    // The prototype's grids: the first figure 1.48 of another, the forecast 1.9 of the card beside it, 14 px between.
-    if (width === 1440) assert.deepEqual(layout.grid, [1.48, 14, 1.9, 14], "сетка прототипа · 1440");
-    if (width === 390) assert.equal(layout.row, false, "цифры друг под другом · 390");
-    assert.ok(layout.sizes.every(size => scale.has(size)), `шкала текста ${layout.sizes} · ${width} ${theme}`);
-    assert.equal(layout.clipped, 0, `обрезанные суммы · ${width}`);
-    if (width >= 1163) assert.ok(layout.tallest <= 30, `элементы управления не выше 30 px: ${layout.tallest}`);
-    if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `summary-${width}-${theme}.png`) });
-    console.log(`PASS ${width} ${theme}: в ряд ${layout.row}, кегли ${layout.sizes.sort((a, b) => a - b).join("/")}`);
-  }
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await widths("region");
 
   // Russia: every sum in rubles; invoices are not counted there; the card's debt keeps its minus; no goal.
   // By the keyboard: the arrow moves the choice, the figures follow, the focus stays on the switch.
@@ -163,6 +204,14 @@ test("сводка «Обзора»: четыре цифры региона, п�
   assert.equal(await card.locator(".ledger-summary-forecast-figure").textContent(), money(end("RU", 1), "₽"));
   assert.equal(await summary.getByText("€", { exact: false }).count(), 0, "в сводке России нет евро");
 
+  // Back to «Все»: the same sums and rows as at opening, nothing left of a region.
+  await regionSwitch.getByRole("radio", { name: "Все" }).click();
+  assert.deepEqual(await figures(), [["Свободно сейчас", `7${nb}714,81${nb}€`], ["На счетах", `10${nb}600,00${nb}€`],
+    ["Ожидается по счетам", `0,00${nb}€`], ["Резервы и обязательства", "нет данных"]]);
+  assert.equal(await summary.locator(".ledger-summary-accounts > li").count(), 5);
+  assert.equal(await summary.getByRole("progressbar").count(), 1);
+  await summary.getByText("Рубли пересчитаны", { exact: false }).waitFor();
+
   // A figure leads to its source.
   await summary.getByRole("button", { name: "К счетам" }).click();
   await sectionShown(page, "Банковские счета");
@@ -178,6 +227,12 @@ test("сводка без счетов: «нет данных» вместо н�
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const summary = page.locator("#body").getByRole("region", { name: "Сводка денег" });
   await summary.locator(".ledger-summary-value").first().waitFor();
+  // No rate either: «Все» says so and shows no sum; the two regions still work.
+  assert.deepEqual(await summary.getByRole("radiogroup", { name: "Регион" }).getByRole("radio", { checked: true }).allTextContents(), ["Все"]);
+  await summary.getByText("Курса ЦБ РФ нет: сводная сумма недоступна. Обновите «Официальные курсы» в настройках Ledger.", { exact: true }).waitFor();
+  assert.deepEqual(await summary.locator(".ledger-summary-value").allTextContents(), ["нет данных", "нет данных", `0,00${nb}€`, "нет данных"]);
+  assert.equal(await summary.locator(".ledger-summary-forecast-figure").textContent(), "нет данных");
+  await summary.getByText("Нет курса ЦБ РФ: сводный прогноз не считается.", { exact: true }).waitFor();
   for (const region of ["Испания", "Россия"]) {
     await summary.getByRole("radio", { name: region }).click();
     // Spain's reserves wait for the taxes and the quota; Russia's are its subscriptions, and none is a known zero.

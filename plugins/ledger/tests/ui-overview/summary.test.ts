@@ -18,7 +18,7 @@ const forecast = { region: "ES", currency: "EUR", opening: { minor: "1078000", l
 const goal = { title: "Первоначальный взнос", savedMinor: "400000", targetMinor: "5000000", deadline: null, state: "on_track" as const };
 const ready = <T>(value: T) => ({ status: "ready" as const, value });
 const base: OverviewSummaryProps = { region: "ES", onRegion: () => undefined, horizon: 3, onHorizon: () => undefined,
-  cash: ready(cash), forecast: ready(forecast), goal: ready(goal), navigate: () => undefined };
+  cash: ready(cash), forecast: ready(forecast), goals: ready([{ goal, currency: "EUR" }]), navigate: () => undefined };
 const texts = (props: OverviewSummaryProps, type: string) => elements(h(OverviewSummary, props)).filter(node => node.type === type).map(node => node.text);
 
 test("the summary: the region switch, four figures, the forecast with its horizon, the accounts and the goal", () => {
@@ -26,7 +26,7 @@ test("the summary: the region switch, four figures, the forecast with its horizo
   assert.deepEqual([all[0].type, all[0].props["aria-label"]], ["section", "Сводка денег"]);
   assert.deepEqual(all.filter(node => node.props.role === "radiogroup").map(node => node.props["aria-label"]), ["Регион", "Горизонт прогноза"]);
   assert.deepEqual(all.filter(node => node.props.role === "radio").map(node => [node.text, node.props["aria-checked"]]),
-    [["Испания", true], ["Россия", false], ["Месяц", false], ["Квартал", true], ["Год", false]]);
+    [["Все", false], ["Испания", true], ["Россия", false], ["Месяц", false], ["Квартал", true], ["Год", false]]);
   assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-value").map(node => node.text),
     [`10${nb}780,00${nb}€`, `24${nb}824,00${nb}€`, `11${nb}600,00${nb}€`, `14${nb}044,00${nb}€`]);
   assert.deepEqual(texts(base, "h2"), ["Прогноз остатка", "Счета и накопления"]);
@@ -46,9 +46,10 @@ test("a figure leads to its source; the choice of the region and of the horizon 
   assert.deepEqual(links.map(node => node.text), ["К счетам", "К взаиморасчётам", "К налогам"]);
   for (const link of links) (link.props.onClick as () => void)();
   const radios = all.filter(node => node.props.role === "radio");
-  (radios[1].props.onClick as () => void)();
-  (radios[4].props.onClick as () => void)();
-  assert.deepEqual(seen, ["accounts", "invoices", "tax", "RU", "12"]);
+  (radios[0].props.onClick as () => void)();
+  (radios[2].props.onClick as () => void)();
+  (radios[5].props.onClick as () => void)();
+  assert.deepEqual(seen, ["accounts", "invoices", "tax", "ALL", "RU", "12"]);
 });
 
 test("the money is still loading: one status line; the forecast does not wait for it", () => {
@@ -59,8 +60,40 @@ test("the money is still loading: one status line; the forecast does not wait fo
 });
 
 test("a part that failed names itself in place; the rest is shown", () => {
-  const all = elements(h(OverviewSummary, { ...base, forecast: { status: "error", message: "Прогноз недоступен" }, goal: ready(null) }));
+  const all = elements(h(OverviewSummary, { ...base, forecast: { status: "error", message: "Прогноз недоступен" }, goals: ready([]) }));
   assert.deepEqual(all.filter(node => node.props.role === "alert").map(node => node.text), ["Прогноз недоступен"]);
   assert.equal(all.filter(node => node.props.className === "ledger-summary-value").length, 4);
   assert.equal(all.filter(node => node.props.role === "progressbar").length, 0);
+});
+
+// A2: «Все» — one sum in euros «в эквиваленте».
+test("«Все»: the line about the rate under the switch, the forecast's caption says the rate, every region's goal", () => {
+  const rateText = "Рубли пересчитаны в евро по курсу ЦБ РФ на 09.12.2026.";
+  const all = elements(h(OverviewSummary, { ...base, region: "ALL", equivalent: ready(rateText), forecastNote: "рубли по курсу на сегодня",
+    goals: ready([{ goal, currency: "EUR" }, { goal: { ...goal, title: "Подушка", savedMinor: "5000000", targetMinor: "10000000" }, currency: "RUB" }]) }));
+  assert.deepEqual(all.filter(node => node.props.role === "radio" && node.props["aria-checked"]).map(node => node.text), ["Все", "Квартал"]);
+  assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-equivalent").map(node => node.text), [rateText]);
+  assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-forecast-caption").map(node => node.text),
+    ["На конец периода: февраль 2027 · рубли по курсу на сегодня"]);
+  assert.deepEqual(all.filter(node => node.props.role === "progressbar").map(node => [node.props["aria-label"], node.props["aria-valuenow"]]),
+    [["Первоначальный взнос", 8], ["Подушка", 50]]);
+  assert.equal(all.some(node => node.text === `50${nb}000,00${nb}₽ из 100${nb}000,00${nb}₽`), true);
+});
+
+test("a region alone has no line about the rate; a rate still loading or failed says so in place", () => {
+  const alone = elements(h(OverviewSummary, base));
+  assert.equal(alone.filter(node => node.props.className === "ledger-summary-equivalent").length, 0);
+  const loading = elements(h(OverviewSummary, { ...base, region: "ALL", equivalent: { status: "loading" } }));
+  assert.deepEqual(loading.filter(node => node.props.role === "status").map(node => node.text), ["Загрузка курса ЦБ РФ…"]);
+  const failed = elements(h(OverviewSummary, { ...base, region: "ALL", equivalent: { status: "error", message: "Курс недоступен" } }));
+  assert.deepEqual(failed.filter(node => node.props.role === "alert").map(node => node.text), ["Курс недоступен"]);
+});
+
+// Review of A2: without a rate the combined forecast has nothing to draw, and the reason is the rate, not the accounts.
+test("an empty chart says the reason it is given", () => {
+  const nothing = { currency: "EUR", incomeGap: null, opening: { minor: null }, rows: [{ month: "2026-12", endMinor: null }] };
+  const said = (props: Partial<OverviewSummaryProps>) => elements(h(OverviewSummary, { ...base, forecast: ready(nothing), ...props }))
+    .filter(node => node.props.className === "ledger-line-empty").map(node => node.text);
+  assert.deepEqual(said({}), ["Прогнозу не от чего считать: нет остатка на счетах."]);
+  assert.deepEqual(said({ region: "ALL", forecastEmpty: "Нет курса ЦБ РФ: сводный прогноз не считается." }), ["Нет курса ЦБ РФ: сводный прогноз не считается."]);
 });
