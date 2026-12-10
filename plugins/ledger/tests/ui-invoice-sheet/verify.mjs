@@ -128,6 +128,21 @@ test("«Новый счёт»: черновик, предпросмотр, пр�
   // The table of «Счета» under the sheet was read before the draft existed: it shows «Черновик» only if it read anew.
   await page.locator("#body").getByText("Черновик", { exact: true }).first().waitFor();
 
+  // A sheet with typed fields asks before it closes: «Отмена» keeps the fields, «Закрыть без сохранения» drops them.
+  await page.locator("#body").getByRole("button", { name: "Новый счёт", exact: true }).first().click();
+  await sheet.waitFor();
+  await sheet.getByRole("textbox", { name: "Описание строки 1" }).fill("Набрано и не сохранено");
+  await page.keyboard.press("Escape");
+  const ask = page.getByRole("dialog", { name: "Счёт не сохранён" });
+  await ask.getByText("Введённые данные счёта не сохранены. Закрыть панель без сохранения?", { exact: true }).waitFor();
+  await ask.getByRole("button", { name: "Отмена", exact: true }).click();
+  await ask.waitFor({ state: "detached" });
+  assert.equal(await sheet.getByRole("textbox", { name: "Описание строки 1" }).inputValue(), "Набрано и не сохранено");
+  await sheet.getByRole("button", { name: "Закрыть", exact: true }).click();
+  await ask.getByRole("button", { name: "Закрыть без сохранения", exact: true }).click();
+  await sheet.waitFor({ state: "detached" });
+  assert.equal((await call("invoices.list")).length, 2);
+
   // Escape closes a sheet that saved nothing and returns the focus to its button; a phone gets the whole width.
   await page.setViewportSize({ width: 390, height: 800 });
   const narrowOpener = page.getByRole("button", { name: "Новый счёт", exact: true }).first();

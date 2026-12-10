@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { InvoiceView, ManualInvoiceFields } from "../../core/invoices/model.ts";
 import { Button } from "../kit/button.tsx";
+import { ConfirmDialog } from "../kit/dialog.tsx";
 import { Field } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { InvoiceForm } from "../settlements/invoice-form.tsx";
@@ -51,7 +52,15 @@ export function InvoiceSheet({ contracts, initial, today, onDraft, onPreview, on
   }, []);
   const options = contracts.status === "ready" ? contracts.value : [];
   const contract = options.find(row => row.contractId === chosen) ?? (options.length === 1 ? options[0] : undefined);
-  const close = () => { if (!busy) onClose(Boolean(saved)); };
+  // Fields typed and not saved yet: the sheet asks before it closes — Escape over any screen is pressed by chance.
+  const typed = useRef(false);
+  const [leaving, setLeaving] = useState<() => void>();
+  const leave = (then: () => void) => {
+    if (busy) return;
+    if (step === "form" && typed.current) setLeaving(() => then);
+    else then();
+  };
+  const close = () => leave(() => onClose(Boolean(saved)));
   async function run(work: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -66,7 +75,7 @@ export function InvoiceSheet({ contracts, initial, today, onDraft, onPreview, on
   const title = step === "form" ? "Новый счёт" : step === "preview" ? "Предпросмотр счёта" : "Счёт выпущен";
   const paper = preview && previewDocument(preview.invoice, preview.nextReference);
 
-  return <dialog ref={dialog} className="ledger-sheet" aria-labelledby={titleId} onCancel={event => { event.preventDefault(); close(); }}>
+  return <><dialog ref={dialog} className="ledger-sheet" aria-labelledby={titleId} onCancel={event => { event.preventDefault(); close(); }}>
     <header className="ledger-sheet-head">
       <h2 id={titleId}>{title}</h2>
       <Button rank="quiet" disabled={busy} onClick={close}>Закрыть</Button>
@@ -83,17 +92,18 @@ export function InvoiceSheet({ contracts, initial, today, onDraft, onPreview, on
               {options.map(row => <option key={row.contractId} value={row.contractId}>{row.label}</option>)}
             </select>}</Field>
           {contract && <p className="ledger-sheet-note">Счёт из закрытого месяца создаётся в разделе «Счета».{" "}
-            <button type="button" className="ledger-text-link" disabled={busy} onClick={() => { onOpenInvoices(contract); onClose(Boolean(saved)); }}>Открыть «Счета»</button></p>}
-          {contract && <InvoiceForm key={`${contract.contractId}:${saved?.revision ?? 0}`} clientId={contract.clientId} contractId={contract.contractId}
+            <button type="button" className="ledger-text-link" disabled={busy} onClick={() => leave(() => { onOpenInvoices(contract); onClose(Boolean(saved)); })}>Открыть «Счета»</button></p>}
+          {contract && <div onInput={() => { typed.current = true; }} onChange={() => { typed.current = true; }}><InvoiceForm key={`${contract.contractId}:${saved?.revision ?? 0}`} clientId={contract.clientId} contractId={contract.contractId}
             currency={contract.currency} busy={busy} draft={saved} today={today} submitLabel="Предпросмотр" cancelLabel="Отмена" onCancel={close}
             onSave={fields => void run(async () => {
               // Ledger previews a saved draft: «Предпросмотр» saves it first — anew, or over the one saved before «Назад».
               const draft = await onDraft(contract, fields, saved);
+              typed.current = false;
               setSaved(draft);
               setPreview(await onPreview(contract, draft));
               setAccepted(false);
               setStep("preview");
-            })} />}
+            })} /></div>}
         </>)}
       {step === "preview" && contract && paper && preview && <>
         <article className="ledger-sheet-document" aria-label="Предварительный документ">
@@ -130,5 +140,10 @@ export function InvoiceSheet({ contracts, initial, today, onDraft, onPreview, on
       <Button rank="quiet" onClick={close}>Закрыть</Button>
       <Button rank="primary" onClick={() => { onOpenInvoices(contract); onClose(true); }}>Открыть в «Счетах»</Button>
     </footer>}
-  </dialog>;
+  </dialog>
+  {leaving && <ConfirmDialog title="Счёт не сохранён" confirm="Закрыть без сохранения" onCancel={() => setLeaving(undefined)}
+    onConfirm={() => { setLeaving(undefined); typed.current = false; leaving(); }}>
+    <p>{saved ? "Правки после последнего предпросмотра не сохранены: черновик останется прежним. Закрыть панель без сохранения?"
+      : "Введённые данные счёта не сохранены. Закрыть панель без сохранения?"}</p>
+  </ConfirmDialog>}</>;
 }
