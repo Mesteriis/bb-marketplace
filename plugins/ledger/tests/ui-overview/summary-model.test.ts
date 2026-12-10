@@ -34,7 +34,7 @@ test("the first figure shows what the money on the accounts consists of", () => 
   assert.deepEqual(summaryFigures(spain(full))[0].parts, [{ id: "free", share: 0.4343 }, { id: "reserves", share: 0.5657 }]);
   // Money on the accounts the envelopes do not explain is its own part.
   const loose = full.map(row => row.id === "free" ? { ...row, minor: "578000" } : row);
-  assert.deepEqual(summaryFigures(spain(loose))[0].parts, [{ id: "free", share: 0.2328 }, { id: "reserves", share: 0.5657 }, { id: "other", share: 0.2015 }]);
+  assert.deepEqual(summaryFigures(spain(loose))[0].parts, [{ id: "free", share: 0.2328 }, { id: "reserves", share: 0.5657 }, { id: "other", share: 0.2014 }]);
 });
 
 test("a reserve without data makes the sum of the reserves unknown, never a partial sum", () => {

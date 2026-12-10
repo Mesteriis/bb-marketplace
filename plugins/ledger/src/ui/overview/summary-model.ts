@@ -21,7 +21,8 @@ export interface SummaryFigure {
 
 /** What is set aside out of the money on the accounts: the envelopes «Свободно» subtracts. */
 const reserveIds: readonly Envelope["id"][] = ["taxes", "social", "subscriptions"];
-const share = (part: bigint, whole: bigint) => Number(part * 10000n / whole) / 10000;
+/** A share to four places, rounded half up. */
+const share = (part: bigint, whole: bigint) => Number((part * 10000n + whole / 2n) / whole) / 10000;
 
 function plain(id: SummaryFigure["id"], label: string, envelope: Envelope | undefined): SummaryFigure {
   return { id, label, value: envelope?.minor == null ? noData : amount(envelope.minor, envelope.currency),
