@@ -1,0 +1,82 @@
+// The summary on top of «Обзор»: what the four figures, the accounts' rows and the goal's line say. One region at a
+// time, every sum in its own currency; «нет данных» is never shown as zero.
+import type { CashflowTarget, Envelope, RegionCash } from "../../core/cashflow/contract.ts";
+import type { ForecastCardView } from "../../core/forecast/contract.ts";
+import { balanceStatus } from "../cashflow/model.ts";
+import { amount } from "../kit/money.ts";
+
+const noData = "нет данных";
+
+export interface SummaryFigure {
+  id: "free" | "accounts" | "expected" | "reserves";
+  label: string;
+  value: string;
+  note: string;
+  tone: "success" | "error" | "neutral";
+  /** The section the figure comes from. */
+  target: CashflowTarget | null;
+  /** What the money on the accounts consists of; only on the first figure, and only when every part is known. */
+  parts: readonly { id: "free" | "reserves" | "other"; share: number }[];
+}
+
+/** What is set aside out of the money on the accounts: the envelopes «Свободно» subtracts. */
+const reserveIds: readonly Envelope["id"][] = ["taxes", "social", "subscriptions"];
+const share = (part: bigint, whole: bigint) => Number(part * 10000n / whole) / 10000;
+
+function plain(id: SummaryFigure["id"], label: string, envelope: Envelope | undefined): SummaryFigure {
+  return { id, label, value: envelope?.minor == null ? noData : amount(envelope.minor, envelope.currency),
+    note: envelope?.note ?? "Нет данных о счетах.", tone: "neutral", target: envelope?.target ?? null, parts: [] };
+}
+
+/** «Свободно сейчас», «На счетах», «Ожидается по счетам», «Резервы и обязательства» of one region. */
+export function summaryFigures(region: RegionCash): SummaryFigure[] {
+  const find = (id: Envelope["id"]) => region.envelopes.find(row => row.id === id);
+  const accounts = find("accounts");
+  const free = find("free");
+  const promised = reserveIds.flatMap(id => find(id) ?? []);
+  const missing = promised.filter(row => row.minor === null);
+  const reserved = promised.length && !missing.length ? promised.reduce((sum, row) => sum + BigInt(row.minor!), 0n) : null;
+
+  const freeMinor = free?.minor == null ? null : BigInt(free.minor);
+  const onAccounts = accounts?.minor == null ? null : BigInt(accounts.minor);
+  const parts: SummaryFigure["parts"][number][] = [];
+  if (freeMinor !== null && freeMinor >= 0n && reserved !== null && onAccounts !== null && onAccounts > 0n) {
+    parts.push({ id: "free", share: share(freeMinor, onAccounts) }, { id: "reserves", share: share(reserved, onAccounts) });
+    const other = onAccounts - freeMinor - reserved;
+    if (other > 0n) parts.push({ id: "other", share: share(other, onAccounts) });
+  }
+
+  return [
+    { ...plain("free", "Свободно сейчас", free), parts,
+      tone: freeMinor === null || freeMinor === 0n ? "neutral" : freeMinor < 0n ? "error" : "success" },
+    plain("accounts", "На счетах", accounts),
+    plain("expected", "Ожидается по счетам", find("receivable")),
+    { id: "reserves", label: "Резервы и обязательства", tone: "neutral", parts: [],
+      value: reserved === null ? noData : amount(reserved.toString(), region.currency),
+      note: missing.length ? `${noData}: ${missing.map(row => row.title).join(", ")}`
+        : promised.length ? promised.map(row => row.title).join(" · ") : "Нет данных о счетах.",
+      target: promised.find(row => row.target)?.target ?? null },
+  ];
+}
+
+export interface AccountRow { id: string; title: string; note: string; value: string; debt: boolean }
+
+/** The accounts of a region: the balance and the day it is known on. */
+export function accountRows(region: RegionCash): AccountRow[] {
+  return region.lines.map(line => ({
+    id: line.account, title: line.title, note: balanceStatus(line),
+    value: line.minor === null ? noData : amount(line.minor, line.currency), debt: line.debt,
+  }));
+}
+
+export interface GoalLine { title: string; percent: number | null; text: string }
+
+/** The savings goal of a region: how much of it is saved; without a target only the saved sum. */
+export function goalLine(goal: ForecastCardView["ES"]["goal"], currency: string): GoalLine | null {
+  if (!goal) return null;
+  if (goal.savedMinor === null) return { title: goal.title, percent: null, text: noData };
+  const saved = amount(goal.savedMinor, currency);
+  if (goal.targetMinor === null || goal.targetMinor === "0") return { title: goal.title, percent: null, text: saved };
+  const percent = Number(BigInt(goal.savedMinor) * 100n / BigInt(goal.targetMinor));
+  return { title: goal.title, percent: Math.min(100, percent), text: `${saved} из ${amount(goal.targetMinor, currency)}` };
+}
