@@ -1,5 +1,6 @@
 // «Документы и взаиморасчёты» in a real browser over the plugin's own server (fake BB host, synthetic data): a manual
-// invoice from the form, its issue through the preview, one receipt over two invoices with an advance, the void of a
+// invoice from the form, its issue through the preview (the owner marked the client «Канары»: the preview says the
+// decision and its ground before the issue), one receipt over two invoices with an advance, the void of a
 // paid invoice refused and the register check; then the same screen at a narrow width.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -43,6 +44,11 @@ try {
   await page.getByText("Регистр сверен с документами: движений 1.", { exact: true }).waitFor();
   await page.getByRole("definition").getByText("1 000,00 €", { exact: true }).waitFor();
 
+  // Tax audit C, item 7: the owner marks the client, a business in Las Palmas, «Канары»; the invoice goes without IVA.
+  await stand.call("registry.update", { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "ES",
+    taxId: "B00000000", taxKind: "es_business", address: "Calle Triana 1, 35002 Las Palmas de Gran Canaria" });
+  await stand.call("spainTax.setClientTerritory", { clientId: "client", territory: "canarias" });
+
   // A manual invoice on any amount: two lines, saved as a draft, issued through the preview.
   await button("Новый счёт").click();
   await page.getByText("будет присвоен при выпуске", { exact: true }).waitFor();
@@ -60,6 +66,10 @@ try {
   await page.getByText("Черновик не проведён: движений нет.", { exact: true }).waitFor();
   await button("Выпустить счёт").click();
   const issue = page.getByRole("dialog", { name: "Выпустить счёт?" });
+  await issue.getByText("Без испанского IVA: получатель на Канарах, ст. 69.Uno.1º LIVA.", { exact: true }).waitFor();
+  assert.equal(await issue.getByRole("button", { name: "Выпустить", exact: true }).isDisabled(), true);
+  await issue.getByLabel("Выпустить с учётом предупреждений").check();
+  await page.screenshot({ path: resolve(shots, "settlements-issue-territory.png") });
   await issue.getByText(/04\.12\.2026 · 2 500,00 €/u).waitFor();
   await issue.getByRole("button", { name: "Выпустить", exact: true }).click();
   await page.getByText("Счёт выпущен с номером серии договора и проведён.", { exact: true }).waitFor();

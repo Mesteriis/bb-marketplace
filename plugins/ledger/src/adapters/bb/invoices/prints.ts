@@ -4,7 +4,8 @@
 // DejaVu Sans subset. A print kept before is never made again: its bytes and checksum stay.
 import { lineRegime, type FormParties, type Party } from "../../../core/invoices/forms.ts";
 import { attachedDocument, documentLanguageOf, documentText, invoiceDocument as invoicePrintDocument, rectificationDocument, type DocumentLanguage, type PrintDocument } from "../../../core/invoices/print-document.ts";
-import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
+import { clientTreatment, territoryDecision, territoryHint, type VatClient } from "../../../core/spain-tax/clients.ts";
+import { readClientTerritories } from "../spain-tax/client-territory.ts";
 import { invoiceDocument, invoiceRectification, invoiceVoid, type InvoiceParties, type InvoiceView } from "../../../core/invoices/model.ts";
 import { formatInvoiceNumber, parseInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
@@ -53,7 +54,10 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     const signer = card?.signatory ? [card.signatory.name, card.signatory.position].filter(Boolean).join(", ") : undefined;
     return { issuer: party(business), recipient: party(client), ...Object.keys(payment).length ? { payment } : {}, ...signer ? { signer } : {}, client: { id: invoice.clientId ?? "", name: text(client?.legalName) ?? text(client?.name) ?? "",
       ...optional(client?.country) ? { country: optional(client?.country) } : {}, ...optional(client?.taxId) ? { taxId: optional(client?.taxId) } : {},
-      ...optional(client?.taxKind) ? { taxKind: optional(client?.taxKind) as VatClient["taxKind"] } : {} } };
+      // A business the owner marked outside the territory of IVA (Canarias, Ceuta, Melilla) is fixed as one outside Spain (item 7
+      // of the tax audit): the invoice issued now keeps that, whatever the card says later; one issued before keeps its own.
+      ...optional(client?.taxKind) ? { taxKind: (territoryOf(invoice.clientId) && optional(client?.taxKind) === "es_business" ? "non_eu_business"
+        : optional(client?.taxKind)) as VatClient["taxKind"] } : {} } };
   }
   /** The parties of a form: the invoice's snapshot when it has one, the registry otherwise (an invoice issued before). */
   function parties(invoice: InvoiceView): FormParties {
@@ -65,7 +69,9 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     const party = (body: Record<string, unknown> | null, fallback: string): Party => ({ name: text(body?.legalName) ?? text(body?.name) ?? fallback,
       taxId: text(body?.taxId), address: text(body?.address), country: text(body?.country) });
     const treatment = clientTreatment({ id: invoice.clientId ?? "", name: "", country: text(client?.country) ?? undefined,
-      taxId: text(client?.taxId) ?? undefined, taxKind: (text(client?.taxKind) ?? undefined) as VatClient["taxKind"] }).kind;
+      taxId: text(client?.taxId) ?? undefined, taxKind: (text(client?.taxKind) ?? undefined) as VatClient["taxKind"],
+      // A draft (no snapshot yet) by the owner's mark too; an issued invoice's lines carry their own rate (item 7).
+      ...territoryOf(invoice.clientId) ? { territory: territoryOf(invoice.clientId)! } : {} }).kind;
     return { issuer: party(business, "—"), recipient: party(client, "—"), treatment };
   }
 
@@ -201,6 +207,8 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     return { name: made.name, sha256: body.sha256, bytes };
   }
 
+  /** The owner's mark of a client outside the territory of IVA (item 7); `undefined` — none. */
+  const territoryOf = (clientId: string | null | undefined) => clientId ? readClientTerritories(db).get(clientId) : undefined;
   /** What the owner must confirm before the issue: an EU business without NIF-IVA billed with Spanish IVA by «по клиенту». */
   function issueWarnings(invoice: InvoiceView) {
     const client = record("client", invoice.clientId);
@@ -210,8 +218,22 @@ export function openInvoicePrints(db: ImportDatabase, now: () => string) {
     return euWithout && invoice.lines.some(line => line.vat === "client") ? ["У клиента из ЕС нет NIF-IVA: счёт будет с испанским IVA 21 %."] : [];
   }
 
+  /**
+   * Item 7 of the tax audit (review of report C): what the issue's preview says of the territory — the decision and its
+   * ground for a client the owner marked, the address's hint for one not marked. Shown, never asked to confirm.
+   */
+  function territoryNotes(invoice: InvoiceView) {
+    if (!invoice.lines.some(line => line.vat === "client")) return [];
+    const client = record("client", invoice.clientId);
+    const territory = territoryOf(invoice.clientId);
+    const vatClient = { country: text(client?.country) ?? undefined, taxKind: (text(client?.taxKind) ?? undefined) as VatClient["taxKind"],
+      address: text(client?.address) ?? undefined, ...territory ? { territory } : {} };
+    const hint = territoryHint(vatClient);
+    return [...territory && vatClient.taxKind === "es_business" ? [territoryDecision(territory)] : [], ...hint ? [hint] : []];
+  }
+
   return {
-    ensure, requireIssuable, snapshot, issueWarnings,
+    ensure, requireIssuable, snapshot, issueWarnings, territoryNotes,
     /** Keeps the PDF when the record is printable (a series number); otherwise writes nothing. */
     keep(id: string) {
       try {

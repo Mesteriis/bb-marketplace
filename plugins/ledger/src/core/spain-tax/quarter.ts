@@ -45,6 +45,9 @@ export type VatSale = {
   fxNote?: string;
   /** A voided sale of a filed earlier quarter: the quarter it corrects and the base declared there. */
   rectifies?: { year: number; quarter: number; declaredMinor: string };
+  /** A correction (a rectifying invoice, a void) of an invoice whose quarter's 303 is filed: that invoice's devengo (tax audit
+   *  of 10.12.2026, item 9). */
+  correctionOf?: string;
   /** Counts in this model only: a void placed apart for 303 and 349 when only one of them was filed. */
   form?: "303" | "349";
   /** Outside the filed 349 of that period: a complementaria there, no line of this quarter's sum. */
@@ -77,6 +80,11 @@ type Input = {
    * keep the calculation's and are named (`calculationRows`). Absent — the calculation's own count.
    */
   books?: ReadonlyMap<string, BookVat>;
+  /**
+   * Expenses that are capital goods (art. 108 LIVA), by `invoiceId`: their deductible IVA goes into 30/31, not 28/29 (tax
+   * audit of 10.12.2026, item 8). The deduction itself is the same.
+   */
+  investment?: ReadonlySet<string>;
 };
 
 /** Why a row keeps the calculation's amounts while the quarter reads the books (K2b, stage 2). */
@@ -90,7 +98,9 @@ const treatments = new Set<string>(["domestic", "eu_b2b", "non_eu", "unknown_cli
 function fromBooks(row: VatRow, book: BookVat | undefined): VatRow {
   if (!book) return { ...row, baseMinor: "0", outputMinor: "0", deductibleMinor: "0", boxes: [] };
   return { ...row, treatment: treatments.has(book.treatment) ? book.treatment as VatRow["treatment"] : row.treatment, baseMinor: book.baseMinor,
-    outputMinor: book.quotaMinor, deductibleMinor: book.deductibleMinor, boxes: [...book.boxes] };
+    outputMinor: book.quotaMinor, deductibleMinor: book.deductibleMinor,
+    // A domestic correction of an earlier quarter's invoice is a modification (14/15) whatever rate boxes the books name.
+    boxes: row.boxes.includes("14") && book.treatment === "domestic" ? [...row.boxes] : [...book.boxes] };
 }
 
 /** What the purchase rows read: invoices, debits and the owner's word on them. */
@@ -118,6 +128,7 @@ export const vatAssumptions = [
  * https://sede.agenciatributaria.gob.es/Sede/todas-gestiones/impuestos-tasas/iva/modelo-303-iva-autoliquidacion_/instrucciones-2026.html
  */
 const rateBoxes = { "4": ["01", "03"], "10": ["04", "06"], "21": ["07", "09"] } as const satisfies Record<string, readonly string[]>;
+const quarterIndex = (date: string) => Number(date.slice(0, 4)) * 4 + Math.floor((Number(date.slice(5, 7)) - 1) / 3);
 
 function saleRow(sale: VatSale): VatRow {
   const base = { kind: "sale" as const, id: sale.id, account: null, date: sale.date, title: sale.client?.name ?? `Счёт № ${sale.number}`,
@@ -137,8 +148,11 @@ function saleRow(sale: VatSale): VatRow {
   }
   switch (treatment.kind) {
     case "domestic":
+      // A correction in a later quarter than its invoice modifies the base (art. 80 LIVA): boxes 14/15 with its sign, not
+      // the rate's (AEAT, instrucciones 303 2026, «Modificación de bases y cuotas»; tax audit of 10.12.2026, item 9).
       return { ...base, treatment: "domestic", outputMinor: sale.quotaMinor ?? quotaOf(BigInt(sale.minor)).toString(),
-        boxes: [...rateBoxes[sale.rate ?? "21"]], note: treatment.warning };
+        boxes: sale.correctionOf && quarterIndex(sale.correctionOf) < quarterIndex(sale.date) ? ["14", "15"] : [...rateBoxes[sale.rate ?? "21"]],
+        note: treatment.warning };
     case "eu_b2b":
       return { ...base, treatment: "eu_b2b", boxes: ["59"], country: sale.client?.country ?? countryOfVatNumber(sale.client?.taxId) };
     case "non_eu":
@@ -318,7 +332,11 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...purchaseRows(input, inside),
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const books = input.books;
-  const rows = books ? own.map(row => keptReason(row) ? row : fromBooks(row, books.get(`${row.kind}:${row.id}`))) : own;
+  const counted = books ? own.map(row => keptReason(row) ? row : fromBooks(row, books.get(`${row.kind}:${row.id}`))) : own;
+  // A capital good's interior deduction is in 30/31 (item 8 of the tax audit): the same base and quota, other boxes.
+  const investment = input.investment ?? new Set<string>();
+  const rows = investment.size ? counted.map(row => (row.treatment === "es_vat" || row.treatment === "isp") && row.expense && investment.has(invoiceId(row.expense))
+    ? { ...row, boxes: row.boxes.map(box => box === "28" ? "30" : box === "29" ? "31" : box) } : row) : counted;
   const calculationRows = books ? own.flatMap(row => {
     const reason = keptReason(row);
     return reason ? [{ key: `${row.kind}:${row.id}`, reason }] : [];
@@ -340,6 +358,9 @@ export function vatQuarter(input: Input): VatQuarterView {
   const euOut = sumOf(vat303, "outputMinor", ["eu_services"]);
   const ispOut = sumOf(vat303, "outputMinor", ["isp"]);
   const interiorDeductible = sumOf(vat303, "deductibleMinor", ["es_vat", "isp"]);
+  /** Interior deductions by the box their row carries: 28/29 current, 30/31 capital goods. */
+  const interior = (box: "28" | "30", field: "baseMinor" | "deductibleMinor") => vat303
+    .filter(row => (row.treatment === "es_vat" || row.treatment === "isp") && row.boxes.includes(box)).reduce((sum, row) => sum + BigInt(row[field]), 0n);
   const euDeductible = sumOf(vat303, "deductibleMinor", ["eu_services"]);
   const money = (box: string, label: string, minor: bigint | null): VatBox => ({ box, label, minor: minor === null ? null : minor.toString(), text: null });
   const text = (box: string, label: string, value: string): VatBox => ({ box, label, minor: null, text: value });
@@ -364,9 +385,15 @@ export function vatQuarter(input: Input): VatQuarterView {
     money("11", "Adquisiciones intracomunitarias de bienes y servicios · cuota", euOut),
     money("12", "Otras operaciones con inversión del sujeto pasivo · base", sumOf(vat303, "baseMinor", ["isp"])),
     money("13", "Otras operaciones con inversión del sujeto pasivo · cuota", ispOut),
+    ...vat303.some(row => row.boxes.includes("14")) ? [money("14", "Modificación de bases y cuotas · base", byBox("14", "baseMinor")),
+      money("15", "Modificación de bases y cuotas · cuota", byBox("15", "outputMinor"))] : [],
     money("27", "Total cuota devengada", domestic + euOut + ispOut),
-    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", sumOf(vat303, "baseMinor", ["es_vat", "isp"])),
-    money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interiorDeductible),
+    money("28", "Cuotas soportadas en operaciones interiores corrientes · base", interior("28", "baseMinor")),
+    money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interior("28", "deductibleMinor")),
+    // Shown only when used, as the reduced rates: a quarter without capital goods keeps its form as it was.
+    ...vat303.some(row => row.boxes.includes("30")) ? [
+      money("30", "Cuotas soportadas en operaciones interiores con bienes de inversión · base", interior("30", "baseMinor")),
+      money("31", "Cuotas soportadas en operaciones interiores con bienes de inversión · cuota", interior("30", "deductibleMinor"))] : [],
     money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(vat303, "baseMinor", ["eu_services"])),
     money("37", "Adquisiciones intracomunitarias de bienes y servicios corrientes · cuota", euDeductible),
     money("45", "Total a deducir", interiorDeductible + euDeductible),

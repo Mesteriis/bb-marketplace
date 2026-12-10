@@ -3,6 +3,8 @@ import { recordKind, registryRecord, rate, rateAt, settlement, settlementForCont
 import { timeSchemas, type Target } from "../../../core/time/contract.ts";
 import type { JiraOperations, MeetingOperations, RegistryOperations, TaskChoice, TimeOperations } from "../../../ui/work/types.ts";
 import { meetingSchemas } from "../../../core/meetings/contract.ts";
+import type { Territory } from "../../../core/spain-tax/clients.ts";
+import { spainTaxRpcSchemas } from "../../../core/spain-tax/contract.ts";
 import { jiraConnectionSchemas, jiraProjectSchemas } from "../jira/contract.ts";
 
 export type WorkScreenRights = Readonly<{
@@ -11,11 +13,13 @@ export type WorkScreenRights = Readonly<{
   signedFiles: boolean;
   time: boolean;
   timeEdit: boolean;
+  /** «Налоги Испании» (the archive scope): a client's territory outside IVA. */
+  taxes?: boolean;
 }>;
 
 type RegistryMethod = "registry.list" | "registry.add" | "registry.update" | "registry.closeRate" | "registry.file" | "registry.rateOn"
   | "registry.settlementForContract" | "registry.setSettlement" | "registry.cardExport";
-type Method = RegistryMethod | keyof typeof timeSchemas | keyof typeof meetingSchemas | keyof typeof jiraConnectionSchemas
+type Method = RegistryMethod | "spainTax.clientTerritory" | "spainTax.setClientTerritory" | keyof typeof timeSchemas | keyof typeof meetingSchemas | keyof typeof jiraConnectionSchemas
   | keyof typeof jiraProjectSchemas;
 
 /** Bound to the current authenticated session by the caller. Rejects on RPC refusal. */
@@ -94,6 +98,19 @@ export function createWorkScreenOperations(
       return saved;
     },
     file: input => invoke("registry.file", input, fileResponse, rights.registry && rights.signedFiles),
+    ...(rights.taxes ? {
+      async territory(input: { clientId: string }) {
+        const { clientId, ...rest } = await invoke("spainTax.clientTerritory", input, spainTaxRpcSchemas["spainTax.clientTerritory"].output, true);
+        if (clientId !== input.clientId) throw new Error("Сервер Ledger вернул территорию другого клиента.");
+        return rest;
+      },
+      async setTerritory(input: { clientId: string; territory: Territory | null }) {
+        const result = await invoke("spainTax.setClientTerritory", input, spainTaxRpcSchemas["spainTax.setClientTerritory"].output,
+          rights.registry && rights.registryEdit);
+        onRegistryChange?.();
+        return result;
+      },
+    } : {}),
   };
 
   const asItem = (value: z.infer<typeof jiraConnectionSchemas["jira.connection.save"]["output"]>) => {

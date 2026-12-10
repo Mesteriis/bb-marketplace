@@ -141,7 +141,9 @@ test("подана только 303: 349 исходного квартала н�
     ["2026-10-20", "eu_b2b", "-20000", "0", null, "303"],
   ]);
   const box = (quarter: any, code: string) => quarter.boxes.find((row: any) => row.box === code).minor;
-  assert.deepEqual([box(fourth, "07"), box(fourth, "09"), box(fourth, "59")], ["-50000", "-10500", "-50000"]);
+  // Tax audit of 10.12.2026, item 9: the void of an invoice of the filed III quarter modifies the base in IV — boxes 14/15
+  // (art. 80 LIVA; AEAT, instrucciones 303 2026, «Modificación de bases y cuotas»), not 07/09 as before.
+  assert.deepEqual([box(fourth, "07"), box(fourth, "09"), box(fourth, "14"), box(fourth, "15"), box(fourth, "59")], ["0", "0", "-50000", "-10500", "-50000"]);
   assert.deepEqual(fourth.form349, { needed: false, rows: [], notes: ["Контрагентов из ЕС в квартале нет: 349 не нужна."] });
 });
 

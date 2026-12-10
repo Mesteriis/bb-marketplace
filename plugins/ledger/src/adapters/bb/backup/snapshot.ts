@@ -36,6 +36,7 @@ import { settlementTables, verifySettlementRows } from "../settlements/schema.ts
 import { booksTables, verifyBookRows } from "../books/store.ts";
 import { contractActionTables, verifyContractActionRows } from "../contract-actions/schema.ts";
 import { saleRateTables, verifySaleRateRows } from "../spain-tax/sale-rates.ts";
+import { clientTerritoryTables, verifyClientTerritoryRows } from "../spain-tax/client-territory.ts";
 import { cbrEurTables, verifyCbrEurRows } from "../russia-tax/cbr-store.ts";
 import { ecbRateTables, ecbRunTables, verifyEcbRateRows, verifyEcbRunRows } from "../spain-tax/ecb-rates.ts";
 import { cbrHistoryTables, verifyCbrHistoryRows } from "../russia-tax/cbr-history.ts";
@@ -132,7 +133,10 @@ const beforeCloseSnapshots = [...beforePeriodDry, ...periodDryTables] as const;
 const beforeExchangeDeals = [...beforeCloseSnapshots, ...closeSnapshotsTables] as const;
 // Exchange deals (small slice 18: debits and credits, expected credits a statement closes) came after the close snapshots;
 // a copy made before restores without them (its pairs read as deals as before).
-const tables = [...beforeExchangeDeals, ...exchangeDealTables] as const;
+const beforeClientTerritory = [...beforeExchangeDeals, ...exchangeDealTables] as const;
+// The owner's mark of a business client outside the territory of IVA (tax audit of 10.12.2026, item 7) came after the
+// exchange deals; a copy made before restores without it (no client is marked).
+const tables = [...beforeClientTerritory, ...clientTerritoryTables] as const;
 
 /**
  * The snapshot's tables as groups in the order they shipped: each prefix of the groups is the layout of an earlier release,
@@ -144,10 +148,10 @@ export const snapshotGroups: readonly (readonly string[])[] = [previousTables, [
   [...cashTables, ...budgetTables, ...exchangeTables], [...goalTables, ...familyTables], radarWatchTables, radarOpportunityTables,
   [...closedYearsTables, ...filedPeriodsTables, ...journalFieldsTables], taxLinksTables,
   [...invoiceTables, ...settlementTables, ...invoiceNumberingTables, ...invoicePartiesTables], contractReviewTables, booksTables, contractActionTables,
-  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables, periodJournalTables, periodDryTables, closeSnapshotsTables, exchangeDealTables];
+  saleRateTables, cbrEurTables, ecbRateTables, ecbRunTables, cbrHistoryTables, periodJournalTables, periodDryTables, closeSnapshotsTables, exchangeDealTables, clientTerritoryTables];
 export const snapshotTables: readonly string[] = tables;
 /** Every layout a copy may come in: this release's and each earlier one's (the longest first). */
-const acceptedLayouts = [tables, beforeExchangeDeals, beforeCloseSnapshots, beforePeriodDry, beforePeriodJournal, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
+const acceptedLayouts = [tables, beforeClientTerritory, beforeExchangeDeals, beforeCloseSnapshots, beforePeriodDry, beforePeriodJournal, beforeCbrHistory, beforeEcbRuns, beforeEcbRates, beforeCbrRates, beforeSaleRates, beforeContractActions, beforeBooks, beforeContractReview, beforeK1, beforeTaxLinks, beforeClosedYears,
   beforeOpportunities, beforeRadar, beforeGoals, beforeBudget, beforeLowValueRules, beforeIrpf, beforeSpainTax, beforeSubscriptions, beforeZenmoney,
   beforePersonal, beforeAccounts, beforePayroll, beforeMarks, beforeMeetings, beforeDocuments, previousTables] as const;
 export const snapshotAcceptedLayouts: readonly (readonly string[])[] = acceptedLayouts;
@@ -286,6 +290,7 @@ function verify(db: ImportDatabase) {
   verifyBookRows(db);
   verifyContractActionRows(db);
   verifySaleRateRows(db);
+  verifyClientTerritoryRows(db);
   verifyCbrEurRows(db);
   verifyEcbRateRows(db);
   verifyEcbRunRows(db);
@@ -450,7 +455,8 @@ export function initializeBackupProfile(source: ImportDatabase, target: ImportDa
           ecbRateTables.some(table => table === row.tbl_name) || ecbRunTables.some(table => table === row.tbl_name) ||
           cbrHistoryTables.some(table => table === row.tbl_name) || periodJournalTables.some(table => table === row.tbl_name) ||
           periodDryTables.some(table => table === row.tbl_name) || closeSnapshotsTables.some(table => table === row.tbl_name) ||
-          exchangeDealTables.some(table => table === row.tbl_name) || meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
+          exchangeDealTables.some(table => table === row.tbl_name) || clientTerritoryTables.some(table => table === row.tbl_name)
+          || meetingTables.some(table => table === row.tbl_name)) && !present.some(table => table === row.tbl_name),
       )) target.exec(String(object.sql));
     }
     const restoredLayout = schema(target);

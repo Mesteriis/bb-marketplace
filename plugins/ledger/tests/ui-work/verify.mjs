@@ -161,6 +161,17 @@ async function verifyRegistry(width, colorScheme) {
       kind: "client", id: "testovyy-klient", businessId: "testovyy-predprinimatel",
       name: "Клиент после правки", legalName: "Тестовая компания", country: "ES", taxKind: "es_business",
     }]);
+    const territory = page.getByRole("region", { name: "Территория для IVA", exact: true });
+    await territory.getByText("Подсказка по индексу адреса (синтетика).", { exact: true }).waitFor();
+    assert.equal(await territory.getByRole("button", { name: "Сохранить территорию", exact: true }).isDisabled(), true);
+    await territory.getByRole("combobox", { name: "Клиент находится", exact: true }).selectOption("canarias");
+    await territory.getByRole("button", { name: "Сохранить территорию", exact: true }).click();
+    await territory.getByText(/^Без испанского IVA: получатель на Канарах, ст\. 69\.Uno\.1º LIVA\. База — в поле 120/u).waitFor();
+    assert.equal(await territory.getByText("Подсказка по индексу адреса (синтетика).", { exact: true }).count(), 0);
+    assert.deepEqual(await inputs("setTerritory"), [{ clientId: "testovyy-klient", territory: "canarias" }]);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (process.env.LEDGER_WORK_CAPTURE) await territory.screenshot({
+      path: resolve(process.env.LEDGER_WORK_CAPTURE, `clients-territory-${width}-${colorScheme}.png`) });
     await button("Контур autonomo").click();
     assert.deepEqual((await inputs("setSettlement")).at(-1), { clientId: "testovyy-klient", contractId: "t-02",
       contour: "autonomo", currency: "EUR", accountId: "synthetic-account" });

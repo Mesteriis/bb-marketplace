@@ -6,6 +6,7 @@ import {
   invoiceRectification, invoiceVoid, manualInvoice, manualView, partySnapshot, periodEnd, type InvoiceRectification, type InvoiceView, type ManualInvoice,
 } from "../../../core/invoices/model.ts";
 import { openBillingStore } from "../billing/store.ts";
+import { readClientTerritories } from "../spain-tax/client-territory.ts";
 import { clientTreatment, type VatClient } from "../../../core/spain-tax/clients.ts";
 import type { ImportDatabase } from "../import.ts";
 import { dataVersion } from "../data-version.ts";
@@ -26,11 +27,12 @@ export const manualInvoiceId = (id: string) => `manual:${id}`;
 /** Whether a client is Spanish for IVA (domestic treatment by its type in the registry). */
 export function domesticClients(db: ImportDatabase) {
   if (!tableExists(db, "ledger_registry_records")) return () => false;
+  const marked = readClientTerritories(db);
   const clients = new Map(db.prepare("SELECT id, body FROM ledger_registry_records WHERE kind='client'").all().map(row => {
     const body = JSON.parse(String(row.body)) as Record<string, unknown>;
     const text = (value: unknown) => typeof value === "string" && value ? value : undefined;
     return [String(row.id), clientTreatment({ id: String(row.id), name: "", country: text(body.country), taxId: text(body.taxId),
-      taxKind: text(body.taxKind) as VatClient["taxKind"] }).kind === "domestic"];
+      taxKind: text(body.taxKind) as VatClient["taxKind"], ...marked.has(String(row.id)) ? { territory: marked.get(String(row.id))! } : {} }).kind === "domestic"];
   }));
   return (clientId: string) => clients.get(clientId) ?? false;
 }

@@ -160,7 +160,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     const { session: sourceSession, ...options } = work ?? {};
     const workProps = {
       screen: section, sessionId, showHeading: false, rpc: workRpc, onRegistryChange: () => markRegistryChanged(session),
-      rights: { registry, registryEdit: registry, signedFiles: registry, time, timeEdit: time },
+      rights: { registry, registryEdit: registry, signedFiles: registry, time, timeEdit: time, taxes: canReadAccounts },
     };
     const workScreen = section === "time" && sourceSession !== session
       ? h(ConnectedWork, { ...workProps, call, clientSelected: !!context.client })

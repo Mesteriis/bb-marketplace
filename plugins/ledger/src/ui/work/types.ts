@@ -1,3 +1,4 @@
+import type { Territory } from "../../core/spain-tax/clients.ts";
 import type { JiraConnection, RecordInput, RegistryRecord, Rate, rateAt, Settlement, settlementForContract, updateInput } from "../../core/registry/model.ts";
 import type { JiraIssue, Target, timeSchemas } from "../../core/time/contract.ts";
 import type { meetingSchemas } from "../../core/meetings/contract.ts";
@@ -30,6 +31,9 @@ export type RegistryOperations = {
   /** «Реквизиты для договора и оплаты» of a business or a client as a file. */
   exportCard?: (input: { kind: "business" | "client"; id: string; language: "ru" | "en" | "es"; format: "pdf" | "docx" }) =>
     Promise<{ name: string; contentType: string; contentBase64: string }>;
+  /** A Spanish business client's territory outside IVA (the owner's mark) and the address's hint; absent without the tax right. */
+  territory?: (input: { clientId: string }) => Promise<{ territory: Territory | null; hint: string | null }>;
+  setTerritory?: (input: { clientId: string; territory: Territory | null }) => Promise<{ changed: boolean }>;
   /** A business's accounts in «Банковские счета» to link to its card (masked). */
   cardAccounts?: (input: { businessId: string }) => Promise<{ items: { id: string; label: string; currency: string }[]; linked?: { id: string; label: string }[] }>;
 };
