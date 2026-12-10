@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, sectionShown, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, openSection, sectionShown, workspacePath } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_AREAS_SHOTS;
@@ -100,5 +100,42 @@ test("области: ссылка на подраздел, клавиатура
     if (width === 1163) assert.equal(await body.locator("main").evaluate(node => node.clientWidth - 2 * parseFloat(getComputedStyle(node).paddingLeft)), 910, "ширина содержимого · 1163");
     if (shots) await page.screenshot({ path: resolve(shots, `areas-${width}-${theme}.png`) });
   }
+  assert.deepEqual(errors, []);
+});
+
+// Stage C of the overview: the envelopes and the contract's month are sections of their own, each with an address.
+test("этап C: адреса «Конверты» и «Месяц договора» открывают свои разделы, «Обзор» — без строки контекста", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-10T10:00:00Z") });
+  const { post, rpc } = await setup(t);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-10T10:00:00Z" }, workspacePath + "/month");
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await sectionShown(page, "Месяц договора");
+  const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
+  const body = page.locator("#body");
+  const sub = body.getByRole("navigation", { name: "Подразделы" });
+  const current = locator => locator.locator('[aria-current="page"]').allTextContents();
+  assert.deepEqual([await current(nav), await current(sub)], [["Работа и счета"], ["Месяц договора"]]);
+  assert.deepEqual(await sub.getByRole("button").allTextContents(), ["Счета", "Месяц договора", "Клиенты", "Договоры", "Расходы и компенсации", "Закрытие месяца"]);
+  await body.getByRole("heading", { name: "Работа и счета — Месяц договора", level: 1, exact: true }).waitFor();
+  // The contract's month keeps its context bar and its words for a session without a chosen client.
+  await page.getByRole("region", { name: "Контекст расчётов" }).waitFor();
+  await body.getByText("Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца.", { exact: true }).waitFor();
+
+  await openSection(page, "Конверты");
+  assert.equal(new URL(page.url()).pathname, workspacePath + "/cashflow");
+  assert.deepEqual([await current(nav), await current(sub)], [["Cash Flow"], ["Конверты"]]);
+  assert.deepEqual(await sub.getByRole("button").allTextContents(), ["Бюджет", "Конверты"]);
+  assert.equal(await page.getByRole("region", { name: "Контекст расчётов" }).count(), 0);
+  await body.getByRole("region", { name: "Испания · EUR" }).waitFor();
+
+  // «Обзор»: the area alone, no sub-sections, no context bar; the focus goes to the content.
+  await nav.getByRole("button", { name: "Обзор", exact: true }).click();
+  await sectionShown(page, "Обзор");
+  assert.equal(new URL(page.url()).pathname, workspacePath + "/overview");
+  assert.equal(await sub.count(), 0);
+  assert.equal(await page.getByRole("region", { name: "Контекст расчётов" }).count(), 0);
+  await body.getByRole("region", { name: "Сводка денег" }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "MAIN");
   assert.deepEqual(errors, []);
 });

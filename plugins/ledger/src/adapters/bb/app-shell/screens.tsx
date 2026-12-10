@@ -21,6 +21,7 @@ import { CloseWithCompensations } from "./compensations.tsx";
 import { MonthChecks, checkSection, type CheckId } from "./activity.tsx";
 import { ConnectedHistory } from "./history.tsx";
 import { ConnectedCashflow } from "./cashflow.tsx";
+import { ConnectedOverviewHome } from "./overview-summary.tsx";
 import { ConnectedEvents, ConnectedOverview, ConnectedReviews } from "./overview.tsx";
 import { EmptyState } from "../../../ui/kit/empty-state.tsx";
 import { Field, FieldGrid } from "../../../ui/kit/field.tsx";
@@ -30,7 +31,7 @@ import { ConnectedPayroll } from "./payroll.tsx";
 import { ConnectedAccounts } from "./accounts.tsx";
 import { ConnectedPersonal } from "./personal.tsx";
 import { ConnectedSubscriptions } from "./subscriptions.tsx";
-import { ConnectedBudget, ConnectedBudgetCard } from "./budget.tsx";
+import { ConnectedBudget } from "./budget.tsx";
 import { ConnectedSpainTax } from "./spain-tax.tsx";
 import { ConnectedIrpf } from "./irpf.tsx";
 import { ConnectedBooks } from "./books.tsx";
@@ -41,11 +42,11 @@ import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenP
 
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<ConnectedSection, "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
-const sections: Section[] = ["overview", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
+type Section = Exclude<ConnectedSection, "overview" | "cashflow" | "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
+const sections: Section[] = ["month", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 export function ledgerScreens(client: LedgerClient): Screens {
-  const screens: Screens = { backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
+  const screens: Screens = { overview: ConnectedOverviewHome, cashflow: ConnectedCashflow, backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
     subscriptions: ConnectedSubscriptions, zenmoney: ConnectedZenmoney, spainTax: ConnectedSpainTax,
     irpf: ConnectedIrpf, radar: ConnectedRadar, books: ConnectedBooks, periods: ConnectedPeriods };
   for (const section of sections) {
@@ -114,7 +115,6 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const period = useMemo(() => contract ? { contractId: contract.id, month } : undefined, [contract, month]);
   const bankAccounts = useMemo(() => [...new Set([...(catalog?.accounts ?? []), ...(account ? [account] : [])])], [account, catalog]);
   const invoiceKeys = useMemo(() => catalog?.invoices ?? [], [catalog]);
-  const clientNames = useMemo(() => new Map(records?.clients.flatMap(row => row.kind === "client" ? [[row.id, row.name] as const] : []) ?? []), [records]);
   const unavailable = (message: string) => <p role="status">{message}</p>;
 
   if (reporting.status === "loading" || registrySettlement.status === "loading") return unavailable("Загрузка данных Ledger…");
@@ -127,9 +127,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const common = { client, period, projectIds, projectId: project?.id, bankAccounts, invoiceKeys };
   let panel;
   switch (section) {
-    case "overview": {
-      // The overview shows what the session may see: the registry names the contract, other rights add their parts.
-      const contractPanel = !session.scopes.includes("registry") ? unavailable("Обзор доступен с доступом к реестру Ledger.")
+    case "month":
+      // «Месяц договора» shows what the session may see: the registry names the contract, other rights add their parts.
+      panel = !session.scopes.includes("registry") ? unavailable("Обзор доступен с доступом к реестру Ledger.")
         : !selected
         ? <div className="ledger-overview">
           <EmptyState>{!context.client ? "Выберите клиента и договор в строке над разделом, чтобы увидеть обзор месяца."
@@ -144,17 +144,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
             month={month} timeZone={records?.timeZone ?? "Europe/Moscow"} clientId={selected.clientId} contractId={selected.id}
             subtitle={[context.client?.label, selected.reference, binding.currency].filter(Boolean).join(" · ")}
             reporting={catalog} projects={projects} accountId={binding.accountId} />;
-      // The owner's money does not depend on the chosen contract: it stands above the month's overview.
-      panel = session.scopes.includes("archive")
-        ? <div className="ledger-overview-stack">
-          <ConnectedCashflow call={call} session={session} navigate={navigate} setContext={props.setContext} clients={clientNames}
-            today={civilDay(new Date(), records?.timeZone ?? "Europe/Moscow")}
-            after={<ConnectedBudgetCard call={call} navigate={navigate} />} />
-          {contractPanel}
-        </div>
-        : contractPanel;
       break;
-    }
     case "documents":
       panel = contract
         ? <DocumentArchive call={call} />

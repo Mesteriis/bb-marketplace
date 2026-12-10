@@ -93,7 +93,7 @@ test("деньги и отчётность: таблицы, валюты, зап
   await seed(rpc, token);
   await rpc("backup.save", { token });
   await post("/owner/revoke", token);
-  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" }, workspacePath);
+  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" }, workspacePath + "/month");
   if (shots) await mkdir(shots, { recursive: true });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
@@ -102,7 +102,7 @@ test("деньги и отчётность: таблицы, валюты, зап
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
   const client = bar.getByRole("combobox", { name: "Клиент", exact: true });
   const taxpayer = bar.getByRole("combobox", { name: "Предприниматель", exact: true });
-  await sectionShown(page, "Обзор");
+  await sectionShown(page, "Месяц договора");
   const open = async section => {
     if (!(await nav.isVisible())) await page.getByRole("button", { name: "Панель разделов BB" }).click();
     await openSection(page, section);
@@ -190,7 +190,7 @@ test("деньги и отчётность: таблицы, валюты, зап
     const results = [];
     for (const choice of ["client", "other", ""]) {
       // The bar of a reporting section shows the business only: the client is chosen elsewhere.
-      await open("Обзор");
+      await open("Месяц договора");
       await client.selectOption(choice);
       const log = since();
       await open(section);
@@ -237,7 +237,7 @@ test("деньги и отчётность: таблицы, валюты, зап
     { method: "export.quarterReadiness", input: quarter }, { method: "export.listQuarters", input: quarter },
     { method: "export.listArchivedQuarters", input: {} },
   ]);
-  await open("Обзор");
+  await open("Месяц договора");
   await client.selectOption("client");
 
   // Резервные копии: the latest copy as figures, the copies as a table, restore apart.

@@ -73,10 +73,10 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   const token = await unlock();
   await seed(rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" });
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" }, workspacePath + "/month");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  await sectionShown(page, "Обзор");
+  await sectionShown(page, "Месяц договора");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const go = async section => {
     await openSection(page, section);

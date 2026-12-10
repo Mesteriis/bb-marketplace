@@ -6,12 +6,12 @@ import { openLedger, workspacePath, openSection, sectionShown } from "../native-
 import { setup } from "../server/fixture.ts";
 
 const nb = " ";
-async function enter(t, host, time) {
-  const { page, errors } = await openLedger(t, { post: host.post, rpc: host.rpc, time }, workspacePath);
+async function enter(t, host, time, startPath = workspacePath, shown = "Обзор") {
+  const { page, errors } = await openLedger(t, { post: host.post, rpc: host.rpc, time }, startPath);
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
-  await sectionShown(page, "Обзор");
+  await sectionShown(page, shown);
   const go = name => openSection(page, name);
   return { page, errors, body, go };
 }
@@ -174,11 +174,11 @@ test("налоги Испании: счёт, не вошедший в подан
   await call("spainTax.recordFiling", { ...filing, choices: {}, confirmation: preview.token });
   sale(2, "25000");
   await host.post("/owner/revoke", token);
-  const { page, body, go, errors } = await enter(t, host, "2027-01-25T10:00:00Z");
-  // «Обзор»: the budget of the month holds the rectificativa's quota.
+  const { page, body, go, errors } = await enter(t, host, "2027-01-25T10:00:00Z", workspacePath + "/cashflow", "Конверты");
+  // «Конверты»: the budget of the month holds the rectificativa's quota.
   const line = body.getByText(/autoliquidación rectificativa/u).first();
   await line.waitFor();
-  // «Налоги» of «Обзор»: IV's 303 (210,00), I and the rectificativa's quota (52,50) in one line.
+  // «Налоги» of «Конверты»: IV's 303 (210,00), I and the rectificativa's quota (52,50) in one line.
   assert.match(await line.evaluate(node => node.parentElement?.innerText.replace(/\s+/gu, " ").trim()),
     /IVA 303 · IV квартал 2026 — autoliquidación rectificativa: 52,50 € · возможна надбавка за просрочку — ст\. 27 LGT, уточнить у бухгалтера 262,50 €$/u);
   await go("Налоги Испании");

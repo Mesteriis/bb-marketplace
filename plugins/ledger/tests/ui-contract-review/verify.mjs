@@ -86,14 +86,14 @@ test("юридическая оценка: шесть состояний, стр
   const profile = await reviewProfile(t, { now });
   await seed(profile);
   await profile.post("/owner/revoke", profile.token());
-  const { page, errors } = await openLedger(t, { post: profile.post, rpc: profile.rpc, time: now }, workspacePath);
+  const { page, errors } = await openLedger(t, { post: profile.post, rpc: profile.rpc, time: now }, workspacePath + "/month");
   if (shots) await mkdir(shots, { recursive: true });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
-  await sectionShown(page, "Обзор");
+  await sectionShown(page, "Месяц договора");
   await bar.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("cl");
 
   async function look(tag, root) {
@@ -106,8 +106,17 @@ test("юридическая оценка: шесть состояний, стр
         const layout = await root.evaluate(node => {
           const sizes = [...node.querySelectorAll("*")].filter(item => [...item.childNodes].some(child => child.nodeType === 3 && child.textContent.trim())
             && item.getClientRects().length).map(item => parseFloat(getComputedStyle(item).fontSize));
+          // What is seen of an element ends where an ancestor that scrolls or clips sideways ends (the sub-sections' row scrolls
+          // inside itself on a narrow page): only what shows beyond the edge is out of it. The ancestor itself is measured too.
+          const seenRight = item => {
+            let edge = item.getBoundingClientRect().right;
+            for (let up = item.parentElement; up && up !== node; up = up.parentElement) {
+              if (getComputedStyle(up).overflowX !== "visible") edge = Math.min(edge, up.getBoundingClientRect().right);
+            }
+            return edge;
+          };
           const right = node.getBoundingClientRect().right + 1;
-          const overflow = [...node.querySelectorAll("*")].filter(item => item.getClientRects().length && item.getBoundingClientRect().right > right)
+          const overflow = [...node.querySelectorAll("*")].filter(item => item.getClientRects().length && seenRight(item) > right)
             .map(item => item.className || item.tagName).slice(0, 5);
           return { sizes: [...new Set(sizes)], overflow };
         });
