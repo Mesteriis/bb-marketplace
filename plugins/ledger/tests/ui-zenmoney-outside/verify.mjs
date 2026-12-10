@@ -112,6 +112,8 @@ test("срез 20: вопрос про непривязанный счёт ZenMo
   await tab("Счета").click();
   const answered = body.getByRole("group", { name: "Ответ по счёту «Кошелёк»" });
   await answered.getByText("Ответ: свои деньги вне Ledger — переводы с него не доход и не расход.", { exact: true }).waitFor();
+  // Review of money pass 1, item 4: what still waits is said, with its count.
+  await answered.getByText("Прежние операции ещё не изменены: 3 (остаются доходом или расходом).", { exact: true }).waitFor();
   await answered.getByRole("button", { name: "Применить к прежним операциям" }).click();
   await answered.getByText("Прежних операций изменится: 3 (станут переводом).", { exact: true }).waitFor();
   assert.deepEqual(await answered.locator(".ledger-zenmoney-muted").allTextContents(), [
@@ -123,9 +125,11 @@ test("срез 20: вопрос про непривязанный счёт ZenMo
   await answered.getByRole("button", { name: "Применить к прежним операциям" }).click();
   await answered.getByText("Прежние операции уже соответствуют ответу.", { exact: true }).waitFor();
   await answered.getByRole("button", { name: "Закрыть" }).click();
+  assert.equal(await answered.getByText(/ещё не изменены/u).count(), 0);
   // «Изменить ответ»: the other answer; the earlier operations again only by the preview.
   await answered.getByRole("button", { name: "Изменить ответ по «Кошелёк»: чужой счёт" }).click();
   await answered.getByText("Ответ: чужой счёт — доход и расход как обычно.", { exact: true }).waitFor();
+  await answered.getByText("Прежние операции ещё не изменены: 3 (остаются переводом).", { exact: true }).waitFor();
   await fits("changed");
   assert.deepEqual(errors, []);
 });

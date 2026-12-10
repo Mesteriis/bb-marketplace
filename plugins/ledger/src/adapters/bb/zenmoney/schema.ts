@@ -151,6 +151,12 @@ export function migrateZenmoneyTables(db: ImportDatabase) {
 export const zmOutsideTable = "ledger_zenmoney_outside";
 export const zmOutsideOperationsTable = "ledger_zenmoney_outside_operations";
 export const zenmoneyOutsideTables = [zmOutsideTable, zmOutsideOperationsTable] as const;
+/**
+ * The marks that count: an account bound in Ledger since is one mechanism, the transfer between accounts (review of money
+ * pass 1, item 2) — its marks stay stored (they count again if it is unbound) but do not label anything.
+ */
+export const countedOutsideSql = `SELECT account, id FROM ${zmOutsideOperationsTable}
+  WHERE zm_account NOT IN (SELECT zm_account FROM ${zmMappingsTable})`;
 export const zenmoneyOutsideDdl = `
   CREATE TABLE IF NOT EXISTS ${zmOutsideTable} (
     zm_account TEXT PRIMARY KEY NOT NULL, answer TEXT NOT NULL CHECK(answer IN ('own', 'foreign')), at TEXT NOT NULL, actor TEXT NOT NULL

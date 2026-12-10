@@ -69,7 +69,7 @@ export function AccountsTab(props: ZenmoneyTabProps) {
           {!account.mapped && !account.suggestion && (account.type === "cash" || account.type === "debt")
             && <span className="ledger-zenmoney-muted">Наличные и долги не переносятся, пока вы их не сопоставите.</span>}
           {!account.mapped && account.outside && <OutsideAnswered zmAccount={account.id} title={account.title} answer={account.outside}
-            action={action} actions={props} />}
+            waiting={account.outsideWaiting} action={action} actions={props} />}
         </span>,
         operations: String(account.operations),
       },

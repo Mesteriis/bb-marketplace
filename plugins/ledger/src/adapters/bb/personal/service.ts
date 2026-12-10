@@ -18,7 +18,7 @@ import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import { firstLabels, keepFirstLabels, labelOf } from "./first-labels.ts";
 import type { LabelRow, PersonalStore } from "./store.ts";
-import { zmOutsideOperationsTable } from "../zenmoney/schema.ts";
+import { countedOutsideSql, zmOutsideOperationsTable } from "../zenmoney/schema.ts";
 
 export class PersonalError extends Error {
   readonly code: "invalid" | "not_found" | "conflict";
@@ -99,7 +99,7 @@ export function createPersonal(deps: {
       : []);
     // Small slice 20: operations from or to own money outside Ledger (a ZenMoney account the owner answered «свои деньги»).
     const outside = new Set(tableExists(db, zmOutsideOperationsTable)
-      ? db.prepare(`SELECT account, id FROM ${zmOutsideOperationsTable}`).all().map(row => keyOf(String(row.account), String(row.id))) : []);
+      ? db.prepare(countedOutsideSql).all().map(row => keyOf(String(row.account), String(row.id))) : []);
     const payments = new Map<string, { archive: string; year: number; number: number | string }>(
       db.prepare(`SELECT p.account, p.id, p.archive, p.year, p.number FROM ledger_bank_payments p WHERE ${legacyStandingSql(db, "p")}`).all()
         .map(row => [keyOf(String(row.account), String(row.id)),

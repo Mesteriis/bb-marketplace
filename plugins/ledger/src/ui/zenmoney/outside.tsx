@@ -33,13 +33,15 @@ export function OutsideQuestion({ zmAccount, title, action, actions }: { zmAccou
 }
 
 /** On an answered account (the accounts tab): the answer, its change, and applying it to the earlier operations. */
-export function OutsideAnswered({ zmAccount, title, answer, action, actions }: { zmAccount: string; title: string; answer: OutsideAnswer;
-  action: ReturnType<typeof useAction>; actions: OutsideActions }) {
+export function OutsideAnswered({ zmAccount, title, answer, waiting, action, actions }: { zmAccount: string; title: string; answer: OutsideAnswer;
+  waiting: number; action: ReturnType<typeof useAction>; actions: OutsideActions }) {
   const [preview, setPreview] = useState<OutsidePreview>();
   const other: OutsideAnswer = answer === "own" ? "foreign" : "own";
   return <span className="ledger-zenmoney-lines" role="group" aria-label={`Ответ по счёту «${title}»`}>
     <span className="ledger-zenmoney-muted">Ответ: {outsideLower[answer]}{answer === "own"
       ? " — переводы с него не доход и не расход" : " — доход и расход как обычно"}.</span>
+    {!preview && waiting > 0 && <span className="ledger-zenmoney-muted">
+      {`Прежние операции ещё не изменены: ${waiting} (${answer === "own" ? "остаются доходом или расходом" : "остаются переводом"}).`}</span>}
     {preview ? <span className="ledger-zenmoney-lines">
       <span className="ledger-zenmoney-muted">{preview.operations
         ? `Прежних операций изменится: ${preview.operations} (${answer === "own" ? "станут переводом" : "снова доход или расход"}).`

@@ -6,17 +6,19 @@ import { AccountError } from "../../../core/accounts/model.ts";
 import type { ImportDatabase } from "../import.ts";
 import { sha256 } from "../mactower-snapshot.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { zmOutsideOperationsTable, zmOutsideTable } from "./schema.ts";
+import { countedOutsideSql, zmOutsideOperationsTable, zmOutsideTable } from "./schema.ts";
 import type { ZenmoneyStore } from "./store.ts";
 
 export type OutsideAnswer = "own" | "foreign";
 type Link = { key: string; account: string; id: string; state: "active" | "deleted" };
-type Side = { key: string; account: string; id: string; zmAccount: string };
+type Side = { key: string; account: string; id: string; zmAccount: string; direction: "out" | "in" };
 
 const keyOf = (account: string, id: string) => JSON.stringify([account, id]);
-const question = (title: string) =>
-  `Перевод со счёта ZenMoney «${title}», который не привязан к счёту Ledger: это ваши деньги вне Ledger или чужой счёт?`;
-
+/** By the direction of the money: from the wallet («in» on the Ledger side), to it («out»), or both ways. */
+const question = (title: string, directions: ReadonlySet<"out" | "in">) => {
+  const way = directions.size > 1 ? "Переводы со счёта и на счёт" : directions.has("out") ? "Перевод на счёт" : "Перевод со счёта";
+  return `${way} ZenMoney «${title}», который не привязан к счёту Ledger: это ваши деньги вне Ledger или чужой счёт?`;
+};
 export function createOutside(deps: { db: ImportDatabase; store: ZenmoneyStore; links(): Link[] }) {
   const { db, store } = deps;
 
@@ -29,7 +31,7 @@ export function createOutside(deps: { db: ImportDatabase; store: ZenmoneyStore; 
       const tx = side ? transactions.get(side[1]) : undefined;
       if (link.state !== "active" || !side || !tx || tx.deleted) return [];
       const other = side[2] === "out" ? tx.incomeAccount : tx.outcomeAccount;
-      return mapped.has(other) ? [] : [{ key: link.key, account: link.account, id: link.id, zmAccount: other }];
+      return mapped.has(other) ? [] : [{ key: link.key, account: link.account, id: link.id, zmAccount: other, direction: side[2] as "out" | "in" }];
     });
   }
   function answers() {
@@ -56,15 +58,16 @@ export function createOutside(deps: { db: ImportDatabase; store: ZenmoneyStore; 
 
   return {
     /** The operations counted as a transfer from or to own money outside Ledger (by `JSON.stringify([account, id])`). */
-    operations: () => new Set(marked().map(row => keyOf(row.account, row.id))),
+    operations: () => new Set(db.prepare(countedOutsideSql).all().map(row => keyOf(String(row.account), String(row.id)))),
     answers,
     /** One question per such account not answered yet, for the screen's decisions and the counts that read them. */
     questions() {
       const known = answers();
-      const accounts = [...new Set(sides().map(side => side.zmAccount))].filter(id => !known.has(id))
+      const all = sides();
+      const accounts = [...new Set(all.map(side => side.zmAccount))].filter(id => !known.has(id))
         .sort((a, b) => title(a).localeCompare(title(b)) || a.localeCompare(b));
       return accounts.map(zmAccount => ({ key: `outside:${zmAccount}`, kind: "outside" as const, account: null, accountTitle: title(zmAccount),
-        reason: question(title(zmAccount)), planned: null, current: null, candidates: [] }));
+        reason: question(title(zmAccount), new Set(all.filter(side => side.zmAccount === zmAccount).map(side => side.direction))), planned: null, current: null, candidates: [] }));
     },
     /** The owner's answer (it can change); nothing that came earlier changes by it. */
     answer(actor: string, zmAccount: string, answer: OutsideAnswer) {
@@ -77,6 +80,8 @@ export function createOutside(deps: { db: ImportDatabase; store: ZenmoneyStore; 
       store.record(actor, "outsideAnswer", { zmAccount, answer }, at);
       return { zmAccount, answer };
     },
+    /** How many earlier operations the answer does not cover yet (0 without an answer). */
+    waiting: (zmAccount: string) => answers().has(zmAccount) ? plan(zmAccount).keys.length : 0,
     /** What applying the answer to the operations that came earlier changes: the count and the sums by month and currency. */
     preview(zmAccount: string) {
       const { keys, token } = plan(zmAccount);

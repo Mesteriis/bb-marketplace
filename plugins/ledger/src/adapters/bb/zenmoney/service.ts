@@ -184,7 +184,7 @@ export function createZenmoneyService(deps: {
             balanceMinor: account.balance === null || !currency ? null : minorOf(account.balance, currency),
             archive: account.archive, removed: account.removed, mapped,
             suggestion: suggestion && currency && !taken.has(`${suggestion}\u0000${currency}`) ? suggestion : null,
-            operations: linkedCount(account.id), outside: answer,
+            operations: linkedCount(account.id), outside: answer, outsideWaiting: answer === null || mapped ? 0 : outside.waiting(account.id),
           };
         }),
         ledgerAccounts: views.map(view => ({ id: view.id, title: accountTitle(view), currencies: view.currencies, closed: Boolean(view.closedOn) })),

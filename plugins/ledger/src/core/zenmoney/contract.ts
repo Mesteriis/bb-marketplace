@@ -32,6 +32,8 @@ export const zenmoneyView = z.strictObject({
     mapped: z.string().nullable(), suggestion: z.string().nullable(), operations: z.int().nonnegative(),
     /** Small slice 20: the owner's answer on an account not bound in Ledger — own money outside Ledger, or a foreign one. */
     outside: z.enum(["own", "foreign"]).nullable(),
+    /** The earlier operations the answer does not cover yet (review of money pass 1, item 4): applied only by a preview. */
+    outsideWaiting: z.number().int().nonnegative(),
   })),
   ledgerAccounts: z.array(z.strictObject({ id: z.string(), title: z.string(), currencies: z.array(z.string()), closed: z.boolean() })),
   decisions: z.array(z.strictObject({
