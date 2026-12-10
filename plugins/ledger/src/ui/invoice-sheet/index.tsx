@@ -18,7 +18,7 @@ export interface InvoiceSheetProps {
   contracts: Resource<readonly SheetContract[]>;
   /** The contract of the workspace's context, chosen at opening when the sheet offers it. */
   initial?: string;
-  /** The client of the workspace's context: its first contract is chosen when none is named. */
+  /** The client of the workspace's context: its only contract is chosen when none is named. */
   client?: string;
   /** Ledger's day: a new invoice is dated by it until the owner says otherwise. */
   today: string;

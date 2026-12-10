@@ -55,13 +55,16 @@ export function previewDocument(invoice: InvoiceView, nextReference: string | nu
 }
 
 /**
- * The contract chosen at opening: the one named; else the first of the context's client (never another client's); else,
- * with no client, the only one there is.
+ * The contract chosen at opening: the one named; else the only one of the context's client (never another client's, and
+ * never one of several — an invoice on the wrong contract is undone only by a void); else, with no client, the only one there is.
  */
 export function pickContract(options: readonly SheetContract[], chosen: string, client?: string): SheetContract | undefined {
   const named = options.find(row => row.contractId === chosen);
   if (named) return named;
-  if (client) return options.find(row => row.clientId === client);
+  if (client) {
+    const own = options.filter(row => row.clientId === client);
+    return own.length === 1 ? own[0] : undefined;
+  }
   return options.length === 1 ? options[0] : undefined;
 }
 

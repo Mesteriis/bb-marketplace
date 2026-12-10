@@ -47,12 +47,13 @@ test("the sheet opens for a session that reads the registry and writes the archi
   assert.equal(sheetAllowed([]), false);
 });
 
-test("the contract chosen at opening: the one named, else the first of the context's client, else the only one", () => {
+test("the contract chosen at opening: the one named, else the only one of the context's client, else the only one there is", () => {
   const option = (clientId: string, contractId: string) => ({ clientId, clientName: clientId, contractId, reference: contractId, label: contractId, currency: "EUR" });
   const options = [option("north", "n1"), option("north", "n2"), option("vektor", "v1")];
   assert.equal(pickContract(options, "n2", "vektor")?.contractId, "n2");
   assert.equal(pickContract(options, "", "vektor")?.contractId, "v1");
-  assert.equal(pickContract(options, "", "north")?.contractId, "n1");
+  // Several contracts of the client: none is chosen for the owner — an invoice on the wrong contract is undone only by a void.
+  assert.equal(pickContract(options, "", "north"), undefined);
   // A client with no contract the sheet offers gets no other client's contract chosen for it.
   assert.equal(pickContract([option("north", "n1")], "", "orion"), undefined);
   assert.equal(pickContract(options, "", undefined), undefined);
