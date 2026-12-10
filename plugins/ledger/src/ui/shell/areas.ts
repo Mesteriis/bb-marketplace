@@ -3,7 +3,7 @@ import { sectionTitles, type LedgerSection } from "./sections.ts";
 /** The eight areas of the navigation; each holds sections as sub-sections, the first one opens by default. */
 export const areas = [
   { id: "overview", title: "Обзор", subtitle: "Бизнес и личные финансы", sections: ["overview"] },
-  { id: "inbox", title: "Inbox", subtitle: "Всё, что ждёт решения", sections: ["time"] },
+  { id: "inbox", title: "Inbox", subtitle: "Всё, что ждёт решения", sections: ["inbox", "time"] },
   { id: "cashflow", title: "Cash Flow", subtitle: "Прогноз, бюджет и конверты", sections: ["forecast", "budget", "cashflow"] },
   { id: "work", title: "Работа и счета", subtitle: "От выполненной работы до денег на счёте",
     sections: ["invoices", "month", "clients", "contracts", "expenses", "close"] },

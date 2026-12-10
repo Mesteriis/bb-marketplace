@@ -1,0 +1,56 @@
+/* Inbox, «Очередь»: the prototype's layout (03-meetings.png) on BB's colours. */
+.ledger-inbox { display: grid; gap: var(--ledger-card-gap, 14px); min-width: 0; }
+.ledger-inbox p { margin: 0; }
+.ledger-inbox > .ledger-segmented { justify-self: start; max-inline-size: 100%; overflow-x: auto; }
+.ledger-inbox-muted, .ledger-inbox-note, .ledger-inbox-more { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-inbox-denied, .ledger-inbox-empty { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-inbox-problem { color: var(--ledger-warning-ink, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-inbox-figures { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ledger-card-gap, 14px); }
+
+.ledger-inbox-figure, .ledger-inbox-card {
+  min-width: 0;
+  border: 1px solid var(--ledger-line, GrayText);
+  border-radius: var(--ledger-radius-card, 12px);
+  background: var(--ledger-paper, Canvas);
+  color: var(--ledger-paper-ink, CanvasText);
+}
+.ledger-inbox-figure { display: grid; align-content: start; gap: var(--ledger-space-1, 4px); min-block-size: 108px; padding: 15px 17px; }
+.ledger-inbox-label { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); font-weight: 550; }
+.ledger-inbox-value {
+  font-size: var(--ledger-title-area, 27px); font-weight: 650; letter-spacing: -1.1px; line-height: var(--ledger-leading-tight, 1.25);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+
+.ledger-inbox-card { display: grid; align-content: start; gap: var(--ledger-space-2, 8px); padding: 17px 19px 13px; }
+.ledger-inbox-card h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: 650; }
+.ledger-inbox-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.ledger-inbox-rows > li { border-block-start: 1px solid var(--ledger-line, GrayText); }
+:where(.ledger-shell, .ledger-theme) .ledger-inbox-row {
+  display: flex; align-items: center; gap: var(--ledger-gap, 12px); inline-size: 100%;
+  min-block-size: var(--ledger-control, 28px); block-size: auto; padding: 9px 0; border: 0; border-radius: 0; background: none;
+  color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.ledger-inbox-row:hover { background: var(--ledger-hover, transparent); }
+.ledger-inbox-row:focus-visible { outline: 2px solid var(--ledger-focus, Highlight); outline-offset: -2px; }
+.ledger-inbox-text { display: grid; flex: 1; min-width: 0; }
+.ledger-inbox-text > strong { font-size: var(--ledger-text-secondary, 12px); font-weight: 600; overflow-wrap: anywhere; }
+.ledger-inbox-row[data-failed] .ledger-inbox-muted { color: var(--ledger-error-ink, inherit); }
+.ledger-inbox-count {
+  flex: none; min-inline-size: 22px; padding: 1px 6px; border-radius: 999px; background: var(--ledger-accent-wash, Canvas);
+  color: var(--ledger-selected-ink, CanvasText); font-size: var(--ledger-text-caption, 11px); font-weight: 700; text-align: center;
+}
+.ledger-inbox-chevron { flex: none; color: var(--ledger-muted, inherit); font-size: var(--ledger-title-section, 15px); }
+
+.ledger-inbox-scroll { min-width: 0; overflow-x: auto; }
+.ledger-inbox-table { inline-size: 100%; border-collapse: collapse; font-size: var(--ledger-text-secondary, 12px); }
+.ledger-inbox-table th { padding: 6px 8px 6px 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); font-weight: 600; text-align: start; white-space: nowrap; }
+.ledger-inbox-table td { padding: 8px 8px 8px 0; border-block-start: 1px solid var(--ledger-line, GrayText); overflow-wrap: anywhere; }
+.ledger-inbox-table td:first-child, .ledger-inbox-table td:nth-child(3) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+:where(.ledger-shell, .ledger-theme) .ledger-inbox .ledger-text-link {
+  justify-self: start; min-block-size: var(--ledger-control-compact, 24px); padding: 0; border: 0; background: none; font: inherit;
+  font-size: var(--ledger-text-secondary, 12px); font-weight: 650; cursor: pointer;
+}
+
+@container (min-width: 720px) {
+  .ledger-inbox-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

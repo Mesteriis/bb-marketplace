@@ -1,55 +1,19 @@
 // The two cards of «Обзор», stage B: what waits for the owner («Требует внимания») and the clients' invoices («Счета и
 // поступления»). Reads that exist, each on its own, so a slow or failed one never holds the others; nothing is written.
-import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
-import { contractReviewRpcSchemas } from "../../../core/contract-review/contract.ts";
-import { contractActionRpcSchemas } from "../../../core/contract-review/package-run.ts";
-import { periodsRpcSchemas } from "../../../core/periods/contract.ts";
-import { radarRpcSchemas } from "../../../core/radar/contract.ts";
 import { settlementSchemas } from "../../../core/settlements/contract.ts";
-import { zenmoneyRpcSchemas } from "../../../core/zenmoney/contract.ts";
 import type { Resource } from "../../../ui/billing-archive/index.ts";
 import { Attention } from "../../../ui/overview/attention.ts";
-import type { AttentionId } from "../../../ui/overview/attention-model.ts";
 import { InvoicesCard, type InvoicesData } from "../../../ui/overview/invoices-card.ts";
 import { invoiceRows, latestInvoices, receivedLine, receivedOf } from "../../../ui/overview/invoices-model.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
+import { useAttentionSources } from "./attention-sources.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
 type Props = Pick<LedgerScreenProps, "call" | "session" | "navigate" | "setContext">;
-type ContractRef = { clientId: string; clientName: string; contractId: string; reference: string };
-
-const count = <T,>(data: Resource<T>, of: (value: T) => number): Resource<number> =>
-  data.status === "ready" ? { status: "ready", value: of(data.value) } : data;
-
 /** «Требует внимания»: seven sources, one row each. The contracts' rows need the registry right; without it they are silent. */
-export function OverviewAttention({ call, session, navigate, setContext }: Props) {
-  const registry = session.scopes.includes("registry");
-  const zenmoney = useFinanceData(async () => zenmoneyRpcSchemas["zenmoney.view"].output.parse(await call("zenmoney.view", {})).decisions.length).data;
-  const transfers = useFinanceData(async () => accountsRpcSchemas["accounts.transfers"].output.parse(await call("accounts.transfers", {})).suggested.length).data;
-  const findings = useFinanceData(async () => periodsRpcSchemas["periods.check"].output.parse(await call("periods.check", {})).findings.length).data;
-  const dry = useFinanceData(async () => periodsRpcSchemas["periods.view"].output.parse(await call("periods.view", {})).dryCount).data;
-  const reviews = useFinanceData(async (): Promise<ContractRef[]> => registry
-    ? contractReviewRpcSchemas["contractReview.pending"].output.parse(await call("contractReview.pending", {})).items : []).data;
-  const deadlines = useFinanceData(async (): Promise<ContractRef[]> => registry
-    ? contractActionRpcSchemas["contractActions.pending"].output.parse(await call("contractActions.pending", {})).items : []).data;
-  const radar = useFinanceData(async () => {
-    const { header } = radarRpcSchemas["radar.summary"].output.parse(await call("radar.summary", {}));
-    return header.laws.length + header.opportunities.filter(row => row.place === "queue").length;
-  }).data;
-  const places: Record<Exclude<AttentionId, "reviews" | "deadlines">, Parameters<Props["navigate"]>[0]> = {
-    zenmoney: "zenmoney", transfers: "accounts", periods: "periods", dry: "periods", radar: "radar" };
-  /** The first contract of the list opens on its review, as the notices of «Обзор» open it. */
-  const contract = (items: Resource<ContractRef[]>) => {
-    const item = items.status === "ready" ? items.value[0] : undefined;
-    if (item) setContext(current => ({ ...current, client: { id: item.clientId, label: item.clientName },
-      contract: { id: item.contractId, label: item.reference }, project: undefined, reviewTab: true }));
-    navigate("contracts");
-  };
-  return <Attention sources={[
-    { id: "zenmoney", data: zenmoney }, { id: "transfers", data: transfers }, { id: "periods", data: findings }, { id: "dry", data: dry },
-    { id: "reviews", data: count(reviews, items => items.length) }, { id: "deadlines", data: count(deadlines, items => items.length) },
-    { id: "radar", data: radar },
-  ]} onOpen={id => id === "reviews" ? contract(reviews) : id === "deadlines" ? contract(deadlines) : navigate(places[id])} />;
+export function OverviewAttention(props: Props) {
+  const { sources, open } = useAttentionSources(props);
+  return <Attention sources={sources} onOpen={open} />;
 }
 
 /**

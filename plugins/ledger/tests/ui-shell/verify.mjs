@@ -85,8 +85,11 @@ try {
     assert.equal(await focused(inbox), true);
     await page.keyboard.press("Enter");
     await main.getByRole("heading", { name: "Inbox", level: 1 }).waitFor();
-    // The area opens on its first section, marked in the sub-navigation of the page.
-    assert.equal(await main.getByRole("navigation", { name: "Подразделы" }).getByRole("button", { name: "Время и встречи" }).getAttribute("aria-current"), "page");
+    // The area opens on its first section, marked in the sub-navigation of the page; the second one is a click away.
+    const sub = main.getByRole("navigation", { name: "Подразделы" });
+    assert.equal(await sub.getByRole("button", { name: "Очередь" }).getAttribute("aria-current"), "page");
+    await sub.getByRole("button", { name: "Время и встречи" }).click();
+    assert.equal(await sub.getByRole("button", { name: "Время и встречи" }).getAttribute("aria-current"), "page");
     await main.getByRole("heading", { name: "События", level: 2 }).waitFor();
     assert.equal(await page.getByRole("alert").textContent(), "Встречи недоступны");
     assert.equal(await focused(main), true);

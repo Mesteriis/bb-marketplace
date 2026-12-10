@@ -12,8 +12,9 @@ test("eight areas in the prototype's order, with its titles", () => {
 
 test("every section belongs to exactly one area", () => {
   const sections = sectionGroups.flatMap(group => group.items.map(item => item.id)).sort();
-  // 25 of the shell, the two of the overview's stage C («Конверты», «Месяц договора»), «Прогноз» of «Cash Flow» and «Сводка» of «Налоги».
-  assert.equal(sections.length, 29);
+  // 25 of the shell, the two of the overview's stage C («Конверты», «Месяц договора»), «Прогноз» of «Cash Flow», «Сводка» of «Налоги»
+  // and «Очередь» of Inbox.
+  assert.equal(sections.length, 30);
   assert.deepEqual(areas.flatMap(area => [...area.sections]).sort(), sections);
 });
 
@@ -30,7 +31,10 @@ test("the area of a section", () => {
 test("sub-sections: none when the only section carries the area's title, otherwise all, the default first", () => {
   assert.deepEqual(subSections("overview"), []);
   assert.deepEqual(subSections("documents"), []);
-  assert.deepEqual(subSections("inbox"), [{ id: "time", title: "Время и встречи" }]);
+  // Inbox opens on its queue, as the prototype's screen; the screen that writes the time stays beside it.
+  assert.deepEqual(subSections("inbox"), [{ id: "inbox", title: "Очередь" }, { id: "time", title: "Время и встречи" }]);
+  assert.equal(areaOf("inbox"), "inbox");
+  assert.equal(contextFreeSections.has("inbox"), true);
   // «Cash Flow» opens on the forecast, as the prototype's screen.
   assert.deepEqual(subSections("cashflow"), [{ id: "forecast", title: "Прогноз" }, { id: "budget", title: "Бюджет" }, { id: "cashflow", title: "Конверты" }]);
   assert.equal(areaOf("forecast"), "cashflow");

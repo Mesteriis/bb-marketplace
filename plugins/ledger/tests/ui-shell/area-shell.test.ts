@@ -41,9 +41,9 @@ test("an area whose only section carries its title has no sub-navigation", () =>
   assert.deepEqual(elements(h(SubNav, { area: "overview", section: "overview", onNavigate: noop })), []);
 });
 
-test("a single section under another title still shows itself", () => {
+test("Inbox shows its queue and, beside it, the screen that writes the time", () => {
   const buttons = elements(h(SubNav, { area: "inbox", section: "time", onNavigate: noop })).filter(node => node.type === "button");
-  assert.deepEqual(buttons.map(node => [node.text, node.props["aria-current"]]), [["Время и встречи", "page"]]);
+  assert.deepEqual(buttons.map(node => [node.text, node.props["aria-current"]]), [["Очередь", undefined], ["Время и встречи", "page"]]);
 });
 
 test("the page head: the area's title as h1 and its subtitle, actions beside", () => {
