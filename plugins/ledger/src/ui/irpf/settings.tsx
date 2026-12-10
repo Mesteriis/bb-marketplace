@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
+import type { IrpfYearDecisions } from "../../core/irpf/settings.ts";
 import { useAction } from "../expense-reconciliation/controls.ts";
 import { Button } from "../kit/button.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
@@ -102,8 +102,8 @@ function ResidenceForm({ year, row, save }: { year: number; row: ResidenceRow | 
   </form>;
 }
 
-function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { stored: boolean };
-  save(value: IrpfYearSettings): Promise<readonly string[]> }) {
+function SettingsForm({ settings, save }: { settings: IrpfYearDecisions & { stored: boolean };
+  save(value: IrpfYearDecisions): Promise<readonly string[]> }) {
   const action = useAction();
   const [draft, setDraft] = useState(() => settingsDraft(settings));
   const [closed, setClosed] = useState(settings.closed ?? false);

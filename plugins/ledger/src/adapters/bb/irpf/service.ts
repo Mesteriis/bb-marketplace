@@ -19,7 +19,7 @@ import { annualEstimate } from "../../../core/irpf/annual.ts";
 import { depreciationOf, fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
 import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../../core/irpf/contract.ts";
 import { irpfDeductions, taxDeductions } from "../../../core/irpf/deductions.ts";
-import { irpfYearSettings, settingsFor, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
+import { irpfYearSettings, settingsFor, type IrpfYearDecisions, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
 import { checkEnd, checkRule, chooseRule, conflictOf, effectiveFrom, freezeClosed, frozenConflicts, lawRules, lowValueRuleInput, ruleIssues, ruleLabel, type LowValueRule,
   type LowValueRuleInput } from "../../../core/irpf/low-value.ts";
 import { writeOffs } from "../../../core/irpf/assets.ts";
@@ -350,10 +350,11 @@ export function createIrpf(deps: IrpfDeps) {
    */
   function advanceFactsOf(lines: readonly BookLine[], startsOn: string | null, year: number): Map<number, AdvanceFacts> {
     const rows = store.years.all();
+    const shares = store.shares.all();
     const years = new Set([...rows.map(row => row.year), year - 1, year]);
     return new Map([...years].map(own => {
       const row = rows.find(item => item.year === own);
-      const share = withholdingShare(lines, own, startsOn, row?.previousWithholdingShareBps);
+      const share = withholdingShare(lines, own, startsOn, shares.get(own));
       return [own, { ...row?.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},
         ...row?.previousNet ? { previousNet: row.previousNet } : {}, ...share ? { withholdingShare: share } : {} }] as const;
     }));
@@ -904,7 +905,8 @@ export function createIrpf(deps: IrpfDeps) {
       for (const year of years) await fixView(actor, year);
     },
     settings(year: number) {
-      return settingsFor(store.years.all(), year);
+      const share = store.shares.all().get(year);
+      return { ...settingsFor(store.years.all(), year), ...share === undefined ? {} : { previousWithholdingShareBps: share } };
     },
     family() {
       const family = deps.family?.familyStatus() ?? null;
@@ -938,26 +940,31 @@ export function createIrpf(deps: IrpfDeps) {
         return { year, filing, changed };
       });
     },
-    async saveSettings(actor: Actor, value: IrpfYearSettings) {
-      // The filing has its own call: settings saved without it keep the stored one.
-      const stored = store.years.all().find(row => row.year === value.year);
-      const settings = irpfYearSettings.parse(value.filing === undefined && stored?.filing ? { ...value, filing: stored.filing } : value);
+    async saveSettings(actor: Actor, value: IrpfYearDecisions) {
+      // The filing has its own call: settings saved without it keep the stored one. The share of art. 109.1 is kept apart
+      // from the year's row (review A, finding 2).
+      const { previousWithholdingShareBps: share, ...row } = value;
+      const stored = store.years.all().find(item => item.year === row.year);
+      const settings = irpfYearSettings.parse(row.filing === undefined && stored?.filing ? { ...row, filing: stored.filing } : row);
+      const shareBefore = store.shares.all().get(settings.year);
+      const answerOf = (own: IrpfYearSettings) => ({ ...own, ...share === undefined ? {} : { previousWithholdingShareBps: share } });
       const result = journalled(actor.id, () => {
         // A closed year takes no change of its decisions (the same ones again are no change); «открыть год заново» opens it.
         if (locked(settings.year)) {
           const { stored: _, ...own } = settingsFor(store.years.all(), settings.year);
-          if (JSON.stringify(irpfYearSettings.parse(own)) !== JSON.stringify(settings)) refuseLocked(settings.year, "решения года (подача, удержания, ставка, Россия)");
-          return { settings, changed: false, warnings: [] as string[], closing: false };
+          if (JSON.stringify(irpfYearSettings.parse(own)) !== JSON.stringify(settings) || shareBefore !== share) refuseLocked(settings.year, "решения года (подача, удержания, ставка, Россия)");
+          return { settings: answerOf(settings), changed: false, warnings: [] as string[], closing: false };
         }
-        const previous = store.years.all().find(row => row.year === settings.year) ?? null;
+        const previous = store.years.all().find(item => item.year === settings.year) ?? null;
         const { stored: _was, ...before } = settingsFor(store.years.all(), settings.year);
-        const changed = store.years.save(settings);
-        if (changed) store.record(actor.id, "irpf.saveSettings", taxJournalDetail("irpf.saveSettings", previous, settings));
+        const rowChanged = store.years.save(settings);
+        if (rowChanged) store.record(actor.id, "irpf.saveSettings", taxJournalDetail("irpf.saveSettings", previous, settings));
+        const changed = store.shares.save(actor.id, settings.year, share) || rowChanged;
         // K3c-1, dry mode (the owner's question 3, preliminary): the year's decisions changed while a quarter of it is
         // closed or filed — the criterion, the advance rate, the withholdings, Russia.
-        const decisions = (own: Partial<IrpfYearSettings>) => JSON.stringify([own.incomeCriterion ?? null, own.advanceRatePercent ?? null,
-          own.withholdingMinor ?? null, own.withholdingQuartersMinor ?? null, own.foreign ?? null, own.previousWithholdingShareBps ?? null]);
-        if (changed && decisions(before) !== decisions(settings)) {
+        const decisions = (own: Partial<IrpfYearSettings>, bps: number | undefined) => JSON.stringify([own.incomeCriterion ?? null,
+          own.advanceRatePercent ?? null, own.withholdingMinor ?? null, own.withholdingQuartersMinor ?? null, own.foreign ?? null, bps ?? null]);
+        if (changed && decisions(before, shareBefore) !== decisions(settings, share)) {
           const sources = stateSources(db);
           const held = [1, 2, 3, 4].map(quarter => ({ quarter, state: dayState(sources, `${settings.year}-${String(quarter * 3 - 2).padStart(2, "0")}-01`) }))
             .filter(row => row.state === "closed" || row.state === "filed");
@@ -979,7 +986,7 @@ export function createIrpf(deps: IrpfDeps) {
           throw new IrpfError("conflict", `${settings.year} год не закрыт: фиксация года и заморозка списаний не выполнены, ничего не записано. `
             + "Повторите закрытие; если отказ повторится, причина записана в журнал Ledger.");
         }
-        return { settings, changed, warnings, closing };
+        return { settings: answerOf(settings), changed, warnings, closing };
       });
       if (result.closing) await fixView(actor, settings.year);
       const { closing: _, ...answer } = result;

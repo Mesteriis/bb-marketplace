@@ -1,6 +1,7 @@
 // Persistence of the owner's word for «IRPF»: one upsert per kind, a repeat of the same word is not a change.
 import { fixedAsset, type FixedAsset } from "../../../core/irpf/assets.ts";
 import { irpfYearSettings, type IrpfYearSettings } from "../../../core/irpf/settings.ts";
+import { z } from "zod";
 import type { ImportDatabase } from "../import.ts";
 import { spainJournalTable } from "../spain-tax/schema.ts";
 import { lowValueRule, type LowValueRule } from "../../../core/irpf/low-value.ts";
@@ -36,6 +37,16 @@ function rows<T>(db: ImportDatabase, name: string, column: string, read: (value:
   };
 }
 
+const shareAction = "irpf.withholdingShare";
+const shareEntry = z.strictObject({ year: z.int().min(2000).max(2100), bps: z.int().min(0).max(10_000).nullable() });
+const parseDetail = (value: unknown) => {
+  try {
+    return JSON.parse(String(value)) as unknown;
+  } catch {
+    return null;
+  }
+};
+
 /** A store row that no longer reads: escaso valor versions of a development build before 8fa84d00. Refused, never dropped. */
 export class IrpfFormatError extends Error {}
 const oldRulesFormat = "Версии порога escaso valor в формате промежуточной сборки (до 8fa84d00) не читаются: живых данных этого формата нет — восстановите копию 56170d9f или более новую и задайте версии заново.";
@@ -63,6 +74,30 @@ export function openIrpfStore(db: ImportDatabase) {
           if (!parsed || parsed.id !== row.id) throw new IrpfFormatError(oldRulesFormat);
           return parsed;
         });
+      },
+    },
+    /**
+     * Art. 109.1 RIRPF, the owner's share of last year's income with a withholding, by year (review A, finding 2): entries
+     * of the tax journal, the last one of a year wins (`null` — taken away). Not in the year's row: builds up to 1310a0e3
+     * read that row by its strict layout and would drop it whole; they pass by an action they do not know, and their
+     * save of the year's row leaves these entries as they are. A copy carries them in the journal's table.
+     */
+    shares: {
+      all(): Map<number, number> {
+        const shares = new Map<number, number>();
+        for (const row of db.prepare(`SELECT detail FROM ${spainJournalTable} WHERE action=? ORDER BY sequence`).all(shareAction)) {
+          const detail = shareEntry.safeParse(parseDetail(row.detail)).data;
+          if (!detail) continue;
+          if (detail.bps === null) shares.delete(detail.year);
+          else shares.set(detail.year, detail.bps);
+        }
+        return shares;
+      },
+      save(actor: string, year: number, bps: number | undefined) {
+        if (this.all().get(year) === bps) return false;
+        db.prepare(`INSERT INTO ${spainJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
+          .run(actor, new Date().toISOString(), shareAction, JSON.stringify({ year, bps: bps ?? null }));
+        return true;
       },
     },
     /** The journal of one action, oldest first. */

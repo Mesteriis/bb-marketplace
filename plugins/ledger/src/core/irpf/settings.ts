@@ -50,15 +50,19 @@ export const irpfYearSettings = z.strictObject({
   startReduction: z.enum(["yes", "no"]).optional(),
   /** Art. 62.2 RIRPF: model 100 paid whole or split 60/40 (the second part by 5 November); absent — not set (split, as before). */
   annualPayment: z.enum(["whole", "split"]).optional(),
-  /**
-   * Art. 109.1 RIRPF: the share of the activity's income of the year before subject to withholding, basis points — the
-   * owner's figure when Ledger has no issued invoices of that year (otherwise the book counts it); absent — not entered.
-   */
-  previousWithholdingShareBps: z.number().int().min(0).max(10_000).optional(),
   previousNet: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("none") }),
     z.strictObject({ kind: z.literal("amount"), minor: unsignedMinor })]).optional(),
 });
 export type IrpfYearSettings = z.output<typeof irpfYearSettings>;
+
+/**
+ * The year's decisions as «Решения года» edits them: the stored row above (its layout is the one earlier builds read:
+ * never a new field there — review A, finding 2) and, kept apart from it, `previousWithholdingShareBps` — art. 109.1
+ * RIRPF: the share of the activity's income of the year before subject to withholding, basis points; the owner's figure
+ * when Ledger has no issued invoices of that year (otherwise the book counts it); absent — not entered.
+ */
+export const irpfYearDecisions = irpfYearSettings.extend({ previousWithholdingShareBps: z.number().int().min(0).max(10_000).optional() });
+export type IrpfYearDecisions = z.output<typeof irpfYearDecisions>;
 
 export const defaultSettings = (year: number): IrpfYearSettings =>
   ({ year, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review" });

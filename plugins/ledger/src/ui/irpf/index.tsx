@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { AnnualView, AssetInput, AssetPreview, DeductionsView, RulePreview, RulesView } from "../../core/irpf/contract.ts";
 import type { LowValueRuleInput } from "../../core/irpf/low-value.ts";
-import type { IrpfYearSettings } from "../../core/irpf/settings.ts";
+import type { IrpfYearDecisions } from "../../core/irpf/settings.ts";
 import type { CbrRatesView, RussiaYearView } from "../../core/russia-tax/contract.ts";
 import type { TaxResidence } from "../../core/spain-tax/residence.ts";
 import { Notice } from "../kit/notice.tsx";
@@ -24,13 +24,13 @@ export interface IrpfScreenProps extends FilingActions {
   setYear(year: number): void;
   deductions: Data<DeductionsView>;
   annual: Data<AnnualView>;
-  settings: Data<IrpfYearSettings & { stored: boolean }>;
+  settings: Data<IrpfYearDecisions & { stored: boolean }>;
   residence: Data<readonly ResidenceRow[]>;
   previewAsset(input: AssetInput): Promise<AssetPreview>;
   saveAsset(input: AssetInput): Promise<void>;
   removeAsset(id: string): Promise<void>;
   /** Resolves to the warnings of closing the year (assets frozen in a conflict of versions). */
-  saveSettings(settings: IrpfYearSettings): Promise<readonly string[]>;
+  saveSettings(settings: IrpfYearDecisions): Promise<readonly string[]>;
   saveResidence(residence: TaxResidence): Promise<void>;
   /** «Открыть год заново»: the preview of what changes, then the owner's confirmation with its token. */
   previewReopen?(year: number): Promise<{ text: string; token: string }>;

@@ -7,7 +7,7 @@ import { taxResidence } from "../spain-tax/residence.ts";
 import { assetGroup, fixedAsset } from "./assets.ts";
 import { lowValueRule, lowValueRuleWire } from "./low-value.ts";
 import { familyStatus, filingKind } from "./family.ts";
-import { irpfYearSettings } from "./settings.ts";
+import { irpfYearDecisions } from "./settings.ts";
 
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
 const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,29})$/u);
@@ -170,7 +170,7 @@ export const rulePreview = z.strictObject({
 });
 export type RulePreview = z.output<typeof rulePreview>;
 
-export const settingsView = irpfYearSettings.extend({ stored: z.boolean() });
+export const settingsView = irpfYearDecisions.extend({ stored: z.boolean() });
 export const residenceView = z.strictObject({ rows: taxResidence.extend({ stored: z.boolean() }).array() });
 
 export const irpfRpcSchemas = {
@@ -182,7 +182,7 @@ export const irpfRpcSchemas = {
   "irpf.annual": { input: z.strictObject({ year }), output: annualView },
   "irpf.settings": { input: z.strictObject({ year }), output: settingsView },
   /** `warnings` — closing the year froze assets in a conflict of escaso valor versions by the table. */
-  "irpf.saveSettings": { input: irpfYearSettings, output: z.strictObject({ settings: irpfYearSettings, changed: z.boolean(),
+  "irpf.saveSettings": { input: irpfYearDecisions, output: z.strictObject({ settings: irpfYearDecisions, changed: z.boolean(),
     warnings: z.string().array() }) },
   /** Tax residence by year: stored years and the default of the current one. */
   "irpf.residence": { input: z.strictObject({}), output: residenceView },
