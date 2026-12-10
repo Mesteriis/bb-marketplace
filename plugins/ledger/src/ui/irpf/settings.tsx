@@ -148,6 +148,9 @@ function SettingsForm({ settings, save }: { settings: IrpfYearSettings & { store
         </select>}</Field>
       {draft.previous === "amount" ? <Field label={`Чистый доход ${settings.year - 1}, €`} hint="Rendimiento neto de la actividad, из декларации 100">
         {control => <input {...control} value={draft.previousAmount} inputMode="decimal" onChange={set("previousAmount")} />}</Field> : null}
+      <Field label={`Доход ${settings.year - 1} с удержанием IRPF, %`} hint={`Ст. 109.1 RIRPF: от 70 % аванс 130 не обязателен. Нужна, только если
+        в Ledger нет выданных счетов ${settings.year - 1} — иначе доля берётся из книги; пусто — не внесена (0 %)`}>
+        {control => <input {...control} value={draft.share} inputMode="decimal" onChange={set("share")} />}</Field>
       <Field label="Минимум по детям (ст. 58)" wide hint="Дети из анкеты семьи до 25 лет на 31.12, живут с вами, доход ребёнка до 8 000 €, своя
         декларация не больше 1 800 €. Первый — 2 400 €, второй — 2 700 €, до трёх лет ещё 2 800 €; при индивидуальной подаче — пополам с
         супругом. Пока не задано, минимум не применяется — ждёт бухгалтера.">

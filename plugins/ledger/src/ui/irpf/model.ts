@@ -62,6 +62,8 @@ export type SettingsDraft = { rate: string; withholding: string; income: string;
   quarters: [string, string, string, string];
   /** Model 130, casilla 13: last year's net income — "" not entered, "none" no activity, "amount" the figure below. */
   previous: "" | "none" | "amount"; previousAmount: string;
+  /** Art. 109.1 RIRPF: the share of last year's income with a withholding, percent («75,5»); "" — not entered. */
+  share: string;
   /** Art. 58 and art. 32.3 LIRPF: "" — not set, "yes", "no". */
   children: "" | "yes" | "no"; start: "" | "yes" | "no";
   /** Art. 62.2 RIRPF: "" — not set (60/40), "whole", "split". */
@@ -77,6 +79,7 @@ export const settingsDraft = (settings: IrpfYearSettings): SettingsDraft => ({
   quarters: (settings.withholdingQuartersMinor?.map(minor => minor === "0" ? "" : euroText(minor)) ?? ["", "", "", ""]) as SettingsDraft["quarters"],
   previous: settings.previousNet?.kind ?? "",
   previousAmount: settings.previousNet?.kind === "amount" ? euroText(settings.previousNet.minor) : "",
+  share: settings.previousWithholdingShareBps === undefined ? "" : euroText(String(settings.previousWithholdingShareBps)),
   children: settings.childrenMinimum ?? "", start: settings.startReduction ?? "", payment: settings.annualPayment ?? "",
 });
 
@@ -106,10 +109,12 @@ export function settingsOf(year: number, draft: SettingsDraft, review: IrpfYearS
     if (minor === null) return "Доход прошлого года: введите сумму, например 9 500,00.";
     previousNet = { kind: "amount", minor };
   }
+  const share = draft.share.trim() ? euroField(draft.share) : undefined;
+  if (share === null || (share !== undefined && BigInt(share) > 10_000n)) return "Доля дохода с удержанием: введите процент от 0 до 100, например 75,5.";
   return { year, advanceRatePercent: rate, withholdingMinor: withholding, foreign, review, ...closed ? { closed } : {},
     ...draft.criterion ? { incomeCriterion: draft.criterion } : {},
     ...draft.quarters.some(value => value.trim()) ? { withholdingQuartersMinor: quarters as [string, string, string, string] } : {},
-    ...previousNet ? { previousNet } : {}, ...draft.children ? { childrenMinimum: draft.children } : {},
+    ...previousNet ? { previousNet } : {}, ...share === undefined ? {} : { previousWithholdingShareBps: Number(share) }, ...draft.children ? { childrenMinimum: draft.children } : {},
     ...draft.start ? { startReduction: draft.start } : {}, ...draft.payment ? { annualPayment: draft.payment } : {} };
 }
 
