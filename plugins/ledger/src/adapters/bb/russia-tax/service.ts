@@ -12,7 +12,9 @@ type TaxMonth = { month: string; contractId: string; document: string; accruedMi
 export type RussiaTaxDeps = {
   today(): string;
   residence: { all(): TaxResidence[] };
-  payroll: { taxMonths(actor: Actor, year: number): Promise<{ months: TaxMonth[]; startMonth: string | null }> };
+  /** `contracts` — each employment contract with the month its first version starts (`null` — not known). */
+  payroll: { taxMonths(actor: Actor, year: number): Promise<{ months: TaxMonth[]; startMonth: string | null;
+    contracts?: { id: string; startMonth: string | null }[] }> };
   /** The Bank of Russia's EUR rate in force on a day; `null` — not available. */
   eurRate(date: string): Promise<RateQuote | null>;
   /** Saved residences, oldest first: the journal of «Учитывать в расчётах». */
@@ -41,31 +43,41 @@ const lastDay = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), 
 export const rateNote = "Курс: официальный курс евро ЦБ РФ (XML_daily.asp) на дату последней выплаты зарплаты месяца по листку (без выплат — на последний день месяца); BCE и Banco de España курс рубля не публикуют с 2022 года — ждёт PBA.";
 
 export function createRussiaTax(deps: RussiaTaxDeps) {
-  /** Months of the year over the contracts: the sums of one month together, unread when any payslip of it is. */
+  /**
+   * Months of the year over the contracts: the sums of one month together, unread when the payslip of a contract in force
+   * that month is missing or unread. A contract is in force from its first version's month (unknown — all year) through
+   * its last payslip when another contract starts after that payslip (a change of employer, tax audit item 11); otherwise
+   * on to the year's end. «Общий облагаемый доход» of a payslip is its employer's own to date: the month's taxable income
+   * to date is the latest one of every contract so far.
+   */
   async function months(actor: Actor, year: number) {
-    const byMonth = new Map<string, NdflMonth & { paidOn: string | null; taxableYtdMinor: string | null }>();
-    const { months: rows, startMonth } = await deps.payroll.taxMonths(actor, year);
-    for (const row of rows) {
-      const known = byMonth.get(row.month);
-      if (!known) {
-        byMonth.set(row.month, { month: row.month, accruedMinor: row.accruedMinor, ndflMinor: row.ndflMinor, taxableYtdMinor: row.taxableYtdMinor,
-          document: row.document, paidOn: row.paidOn });
-        continue;
-      }
-      const add = (a: string | null, b: string | null) => a === null || b === null ? null : (BigInt(a) + BigInt(b)).toString();
-      byMonth.set(row.month, { ...known, accruedMinor: add(known.accruedMinor, row.accruedMinor), ndflMinor: add(known.ndflMinor, row.ndflMinor),
-        taxableYtdMinor: add(known.taxableYtdMinor, row.taxableYtdMinor),
-        paidOn: [known.paidOn, row.paidOn].filter((day): day is string => Boolean(day)).sort().at(-1) ?? null });
+    const { months: rows, startMonth, contracts: known = [] } = await deps.payroll.taxMonths(actor, year);
+    const starts = new Map(known.map(row => [row.id, row.startMonth]));
+    const ids = [...new Set(rows.map(row => row.contractId))];
+    const lastOf = new Map(ids.map(id => [id, rows.filter(row => row.contractId === id).map(row => row.month).sort().at(-1)!]));
+    const followed = (id: string) => ids.some(other => other !== id && (starts.get(other) ?? null) !== null && starts.get(other)! > lastOf.get(id)!);
+    const inForce = (id: string, month: string) => {
+      const start = starts.get(id) ?? null;
+      if (start !== null && month < start) return false;
+      return !(followed(id) && month > lastOf.get(id)!);
+    };
+    const add = (a: string | null, b: string | null) => a === null || b === null ? null : (BigInt(a) + BigInt(b)).toString();
+    const result: (NdflMonth & { paidOn: string | null; taxableYtdMinor: string | null })[] = [];
+    for (const month of [...new Set(rows.map(row => row.month))].sort()) {
+      const own = rows.filter(row => row.month === month);
+      const sum = (pick: (row: TaxMonth) => string | null) => own.map(pick).reduce<string | null>((total, value) => add(total, value), "0");
+      // Each contract's taxable income to date as of this month: its latest payslip so far.
+      const ytd = ids.filter(id => rows.some(row => row.contractId === id && row.month <= month))
+        .map(id => rows.filter(row => row.contractId === id && row.month <= month).sort((a, b) => a.month.localeCompare(b.month)).at(-1)!.taxableYtdMinor)
+        .reduce<string | null>((total, value) => add(total, value), "0");
+      // A contract in force without its payslip this month: the month's НДФЛ and taxable income to date are unknown (a
+      // partial «Общий облагаемый доход» would make the base go negative) — unread; the accrued stays.
+      const missing = ids.some(id => inForce(id, month) && !own.some(row => row.contractId === id));
+      result.push({ month, accruedMinor: sum(row => row.accruedMinor), ndflMinor: missing ? null : sum(row => row.ndflMinor),
+        taxableYtdMinor: missing ? null : ytd, document: own[0].document,
+        paidOn: own.map(row => row.paidOn).filter((day): day is string => Boolean(day)).sort().at(-1) ?? null });
     }
-    // A month without the payslip of a contract that has others this year: its НДФЛ and taxable income to date are
-    // unknown (a partial «Общий облагаемый доход» would make the base go negative) — unread; the accrued stays.
-    const contracts = new Set(rows.map(row => row.contractId));
-    const seen = new Map<string, Set<string>>();
-    for (const row of rows) seen.set(row.month, (seen.get(row.month) ?? new Set()).add(row.contractId));
-    for (const [month, ids] of seen) {
-      if (ids.size < contracts.size) byMonth.set(month, { ...byMonth.get(month)!, ndflMinor: null, taxableYtdMinor: null });
-    }
-    return { rows: [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month)), startMonth };
+    return { rows: result, startMonth };
   }
 
   async function spainPart(rows: Awaited<ReturnType<typeof months>>["rows"]) {

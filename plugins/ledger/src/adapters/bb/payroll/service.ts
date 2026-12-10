@@ -93,8 +93,9 @@ export function createPayroll(deps: {
       }
       after = page.next ?? undefined;
     } while (after !== undefined);
-    if (!contracts.length || contracts.some(id => !first.has(id))) return null;
-    return [...first.values()].sort()[0].slice(0, 7);
+    const each = contracts.map(id => ({ id, startMonth: first.get(id)?.slice(0, 7) ?? null }));
+    if (!contracts.length || contracts.some(id => !first.has(id))) return { first: null, each };
+    return { first: [...first.values()].sort()[0].slice(0, 7), each };
   }
 
   return {
@@ -156,7 +157,8 @@ export function createPayroll(deps: {
         }
         after = page.next ?? undefined;
       } while (after !== undefined);
-      return { months: rows, startMonth: startMonth(actor, contracts) };
+      const starts = startMonth(actor, contracts);
+      return { months: rows, startMonth: starts.first, contracts: starts.each };
     },
     async overview(selection: Selection, actor: Actor, month: string) {
       const owned = accounting.contract(selection.contractId);
