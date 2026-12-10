@@ -103,6 +103,7 @@ const operations = {
 
 const settlements = new Map();
 
+const territories = new Map();
 function Route() {
   const [screen, setScreen] = useState("clients");
   const [registry, setRegistry] = useState(window.ledgerEmptyRegistry ? [] : initial);
@@ -125,6 +126,16 @@ function Route() {
       const record = updateInput.parse(input);
       setRegistry(previous => previous.map(item => item.kind === record.kind && item.id === record.id ? record : item));
       return record;
+    },
+    // Tax audit C, item 7: the owner's mark of a Spanish business client's territory; the hint shows until it is set.
+    async territory({ clientId }) {
+      return { territory: territories.get(clientId) ?? null, hint: territories.get(clientId) ? null : "Подсказка по индексу адреса (синтетика)." };
+    },
+    async setTerritory(input) {
+      calls.push(["setTerritory", input]);
+      const changed = (territories.get(input.clientId) ?? null) !== input.territory;
+      territories.set(input.clientId, input.territory);
+      return { changed };
     },
     async file({ id }) {
       calls.push(["file", { id }]);

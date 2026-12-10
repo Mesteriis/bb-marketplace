@@ -130,10 +130,11 @@ test("квартал, закрытый без снимка: страж назы�
   assert.equal(snapshots(twice).length, 1);
 });
 
-test("копия: снимок закрытия — своя группа (после неё — сделки обмена среза 18); восстановление в пустой профиль переносит его как есть", async t => {
+test("копия: снимок закрытия — своя группа (после неё — сделки обмена среза 18 и территория клиента аудита C); восстановление в пустой профиль переносит его как есть", async t => {
   const { capture, decode, restore, snapshotGroups } = await import("../../src/adapters/bb/backup/snapshot.ts");
   const { setup } = await import("../server/fixture.ts");
-  assert.deepEqual(snapshotGroups.slice(-2), [["ledger_period_close_snapshots"], ["ledger_exchange_deals", "ledger_exchange_deal_operations"]]);
+  assert.deepEqual(snapshotGroups.slice(-3), [["ledger_period_close_snapshots"], ["ledger_exchange_deals", "ledger_exchange_deal_operations"],
+    ["ledger_client_territory"]]);
   const { s } = await third(t);
   await close(s);
   const copy = decode(capture(db(s), "2026-10-05T11:00:00.000Z", 50_000_000));

@@ -5,6 +5,7 @@ import { Disclosure } from "../kit/disclosure.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { OrganizationCardView } from "../registry-card/index.tsx";
 import { RowList } from "../kit/row-list.tsx";
+import { ClientTerritory } from "./client-territory.tsx";
 import { clientFacts, clientRows, projectRows } from "./clients-model.ts";
 import { JiraConnections, useJiraConnections } from "./jira-connections/index.tsx";
 import { MeetingTasks, useMeetingTasks } from "./meetings/tasks.tsx";
@@ -145,6 +146,8 @@ function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate
     <dl className="ledger-contract-facts" aria-label="Реквизиты клиента">
       {facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
     </dl>
+    {client.country === "ES" && client.taxKind === "es_business" && operations.territory &&
+      <ClientTerritory clientId={client.id} address={client.address} operations={operations} canEdit={canUpdate} />}
     {/* «Реквизиты для договора»: the client's card for contracts and payment (the owner's word, 08.12.2026). */}
     <Disclosure label="Реквизиты для договора">
       <OrganizationCardView record={client} title={`Реквизиты для договора · ${client.legalName ?? client.name}`} canEdit={canUpdate && Boolean(operations.update)}
