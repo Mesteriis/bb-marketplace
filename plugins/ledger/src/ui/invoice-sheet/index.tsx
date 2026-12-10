@@ -9,7 +9,7 @@ import { Field } from "../kit/field.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { InvoiceForm } from "../settlements/invoice-form.tsx";
 import "../settlements/settlements.css";
-import { previewDocument, type SheetContract } from "./model.ts";
+import { pickContract, previewDocument, type SheetContract } from "./model.ts";
 import "./invoice-sheet.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -18,6 +18,8 @@ export interface InvoiceSheetProps {
   contracts: Resource<readonly SheetContract[]>;
   /** The contract of the workspace's context, chosen at opening when the sheet offers it. */
   initial?: string;
+  /** The client of the workspace's context: its first contract is chosen when none is named. */
+  client?: string;
   /** Ledger's day: a new invoice is dated by it until the owner says otherwise. */
   today: string;
   /** Saves the draft: a new one, or the one the sheet saved before («Назад»). */
@@ -29,7 +31,7 @@ export interface InvoiceSheetProps {
   onClose(changed: boolean): void;
 }
 
-export function InvoiceSheet({ contracts, initial, today, onDraft, onPreview, onIssue, onOpenInvoices, onClose }: InvoiceSheetProps) {
+export function InvoiceSheet({ contracts, initial, client, today, onDraft, onPreview, onIssue, onOpenInvoices, onClose }: InvoiceSheetProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [chosen, setChosen] = useState(initial ?? "");
@@ -51,7 +53,7 @@ export function InvoiceSheet({ contracts, initial, today, onDraft, onPreview, on
     };
   }, []);
   const options = contracts.status === "ready" ? contracts.value : [];
-  const contract = options.find(row => row.contractId === chosen) ?? (options.length === 1 ? options[0] : undefined);
+  const contract = pickContract(options, chosen, client);
   // Fields typed and not saved yet: the sheet asks before it closes — Escape over any screen is pressed by chance.
   const typed = useRef(false);
   const [leaving, setLeaving] = useState<() => void>();

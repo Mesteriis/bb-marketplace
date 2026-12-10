@@ -101,6 +101,8 @@
 @container (max-width: 760px) {
   .ledger-clients { grid-template-columns: minmax(0, 1fr); }
 }
+.ledger-clients-caption { margin: 0; color: var(--lw-muted); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-client-money-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
 .ledger-client-territory { display: grid; gap: 8px; margin: 12px 0; }
 .ledger-client-territory h3 { margin: 0; }
 .ledger-client-territory p { margin: 0; }

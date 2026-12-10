@@ -54,6 +54,17 @@ export function previewDocument(invoice: InvoiceView, nextReference: string | nu
   };
 }
 
+/**
+ * The contract chosen at opening: the one named; else the first of the context's client (never another client's); else,
+ * with no client, the only one there is.
+ */
+export function pickContract(options: readonly SheetContract[], chosen: string, client?: string): SheetContract | undefined {
+  const named = options.find(row => row.contractId === chosen);
+  if (named) return named;
+  if (client) return options.find(row => row.clientId === client);
+  return options.length === 1 ? options[0] : undefined;
+}
+
 /** The sheet drafts and issues invoices: the session reads the registry (the contracts) and writes the archive. */
 export function sheetAllowed(scopes: readonly string[]) {
   return scopes.includes("registry") && scopes.includes("archive");

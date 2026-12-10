@@ -12,6 +12,7 @@ import { PageHead } from "../../../ui/shell/page-head.ts";
 import { SubNav } from "../../../ui/shell/sub-nav.ts";
 import { TopBar } from "../../../ui/shell/top-bar.ts";
 import { sheetAllowed } from "../../../ui/invoice-sheet/model.ts";
+import { clientMoneyPort } from "./client-money.ts";
 import { ConnectedInvoiceSheet } from "./invoice-sheet.tsx";
 import { contextFreeSections, sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
@@ -136,6 +137,10 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     return { warning, balances: [...totals].map(([currency, total]) => ({ currency, minor: total.minor.toString(), advanceMinor: total.advance.toString() })) };
   }, [employmentCall]);
 
+  // «Клиенты»: the month's invoices and payments of the clients.
+  // The epoch (a draft saved or an invoice issued in the sheet) makes a new port, so the card and the list read anew.
+  const clientMoney = useMemo(() => clientMoneyPort(session, call, employmentCall), [session, call, employmentCall, epoch]);
+
   // K1c: the contract's invoice series in its card.
   const invoiceSeries = useMemo(() => ({
     async read(contractId: string, signal: AbortSignal) {
@@ -181,6 +186,9 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       accountChoices: canReadAccounts ? accountChoices : undefined,
       clientBalances: canReadAccounts ? clientBalances : undefined,
       invoiceSeries: canReadAccounts ? invoiceSeries : undefined,
+      clientMoney: canReadAccounts ? clientMoney : undefined,
+      newInvoice: sheetAllowed(session.scopes) ? () => setSheet(true) : undefined,
+      openSection: navigate,
       contractReview: registry ? reviewPort : undefined,
       reviewTab: context.reviewTab,
       contractId: context.contract?.id,
