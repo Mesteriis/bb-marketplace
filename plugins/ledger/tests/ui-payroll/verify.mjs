@@ -36,7 +36,7 @@ test("сверка зарплаты: загрузка справки, выпла
   const token = await unlock();
   await seed(rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T05:00:00Z" }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T05:00:00Z" }, workspacePath + "/month");
   // BB's status colours, which the synthetic host does not define; Ledger's tones are mixed from them.
   await page.addStyleTag({ content: ":root { --success: #1f8a5b; --warning: #b26b00; --destructive: #c4314b; }" +
     ":root.dark { --success: #4cc38a; --warning: #f0b357; --destructive: #ff6b81; }" });
@@ -197,7 +197,7 @@ test("сверка зарплаты: загрузка справки, выпла
   // The overview: receipts of the month and the follow-ups.
   await bar.getByRole("button", { name: "Следующий месяц" }).click();
   await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
-  await openSection(page, "Обзор");
+  await openSection(page, "Месяц договора");
   const pending = body.getByRole("region", { name: "Ближайшие сверки" });
   await pending.getByText("Нет расчётного листка", { exact: true }).waitFor();
   assert.deepEqual((await pending.locator("li").allInnerTexts()).map(text => text.split("\n").slice(0, 2)), [

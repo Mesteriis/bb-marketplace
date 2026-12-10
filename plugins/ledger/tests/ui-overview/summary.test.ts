@@ -120,3 +120,30 @@ test("the forecast's caption takes the note only when the period's end is counte
     .filter(node => node.props.className === "ledger-summary-forecast-caption").map(node => node.text);
   assert.deepEqual(captions, ["Нет данных о поступлениях (декабрь 2026 и далее): остаток не считается."]);
 });
+
+// Stage C: the envelopes left «Обзор»; the first figure leads to them, as the prototype's «Состав суммы».
+test("«Состав суммы» on the first figure opens the envelopes; without a place to open there is no such link", () => {
+  let opened = 0;
+  const links = (props: Partial<OverviewSummaryProps>) => elements(h(OverviewSummary, { ...base, ...props }))
+    .filter(node => node.type === "button" && node.props.className === "ledger-text-link");
+  const withIt = links({ onComposition: () => { opened++; } });
+  assert.deepEqual(withIt.map(node => node.text), ["Состав суммы", "К счетам", "К взаиморасчётам", "К налогам"]);
+  (withIt[0].props.onClick as () => void)();
+  assert.equal(opened, 1);
+  assert.deepEqual(links({}).map(node => node.text), ["К счетам", "К взаиморасчётам", "К налогам"]);
+});
+
+// Review of stage C: a session with the registry right but without the archive lands on «Обзор» — it must be told where its
+// data is, not left at a notice.
+test("without the archive right the summary says so and leads to the contract's month", async () => {
+  const { SummaryUnavailable } = await import("../../src/ui/overview/unavailable.ts");
+  let opened = 0;
+  const tree = elements(h(SummaryUnavailable, { onMonth: () => { opened++; } }));
+  assert.deepEqual(tree.filter(node => node.props.role === "status").map(node => node.text), ["Сводка денег доступна с правом на архив."]);
+  const button = tree.find(node => node.type === "button");
+  assert.equal(button?.text, "Открыть «Месяц договора»");
+  (button?.props.onClick as () => void)();
+  assert.equal(opened, 1);
+  // Without a place to lead to (no registry right either) there is no button.
+  assert.equal(elements(h(SummaryUnavailable, {})).filter(node => node.type === "button").length, 0);
+});

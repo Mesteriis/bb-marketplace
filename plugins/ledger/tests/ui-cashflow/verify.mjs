@@ -1,4 +1,4 @@
-// «Кешфлоу» on «Обзор» against the real server, on the native-workspace stand (variables: tests/native-workspace/README.md):
+// «Кешфлоу» on «Конверты» against the real server, on the native-workspace stand (variables: tests/native-workspace/README.md):
 // Spain and Russia apart in their own currencies, the envelopes, the year's tax target with its review plate, the text
 // scale, no horizontal scroll, beside or under one another by width, and the way to a figure's source.
 // LEDGER_CASHFLOW_SHOTS saves the screenshots at 1440, 1163 and 390 px in both themes.
@@ -56,7 +56,7 @@ test("кешфлоу: регионы порознь, конверты, нало�
   const token = await unlock();
   await seed(bb, rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath + "/cashflow");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
@@ -152,7 +152,7 @@ test("цель: расход III, внесённый после подачи 130
   await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "late", regime: "es_vat", supplierName: "Synthtools SL", country: "ES",
     vatNumber: null, reference: "ST-9" });
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath + "/cashflow");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const goal = page.locator("#body").getByRole("region", { name: "Налоговая цель года" });

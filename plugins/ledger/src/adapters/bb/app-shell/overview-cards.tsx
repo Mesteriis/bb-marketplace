@@ -67,9 +67,10 @@ export function OverviewInvoices({ call, navigate, clients, today, expected }: P
     const payers = [...new Set(list.flatMap(row => row.state !== "draft" && row.clientId ? [row.clientId] : []))];
     const moves = await Promise.all(payers.map(async clientId => settlementSchemas["settlements.moves"].output
       .parse(await call("settlements.moves", { clientId, from: `${today.slice(0, 7)}-01`, through: today })).moves));
-    return { rows: invoiceRows(latest, clients), received: receivedLine(receivedOf(moves.flat()), today) };
+    return { latest, received: receivedLine(receivedOf(moves.flat()), today) };
   });
+  // The names are put at render: the registry may come after the invoices have.
   const card: Resource<InvoicesData> = data.status !== "ready" ? data : expected.status !== "ready" ? expected
-    : { status: "ready", value: { ...data.value, expected: expected.value } };
+    : { status: "ready", value: { rows: invoiceRows(data.value.latest, clients), received: data.value.received, expected: expected.value } };
   return <InvoicesCard data={card} onAll={() => navigate("invoices")} />;
 }

@@ -150,8 +150,10 @@ test("сводка «Обзора»: четыре цифры региона, п�
   await summary.getByText(`7${nb}117,80${nb}€`, { exact: true }).waitFor();
   assert.equal(await summary.getByText("Рубли пересчитаны", { exact: false }).count(), 0, "строка о курсе только во «Все»");
 
-  // The summary stands above the former content of «Обзор».
-  assert.ok((await summary.boundingBox()).y < (await body.getByRole("region", { name: "Испания · EUR" }).boundingBox()).y, "сводка выше кешфлоу");
+  // Stage C: «Обзор» is the summary alone — the regions' envelopes, the budget card and the context bar live elsewhere.
+  assert.equal(await body.getByRole("region", { name: "Испания · EUR" }).count(), 0, "конверты ушли с «Обзора»");
+  assert.equal(await body.getByText("Бюджет месяца", { exact: false }).count(), 0, "карточка бюджета ушла с «Обзора»");
+  assert.equal(await page.getByRole("region", { name: "Контекст расчётов" }).count(), 0, "над «Обзором» нет строки контекста");
   // Spain first. «Соцстрах» has no data, so the reserves have no sum and the first figure no composition bar.
   assert.deepEqual(await summary.getByRole("radiogroup", { name: "Регион" }).getByRole("radio", { checked: true }).allTextContents(), ["Испания"]);
   assert.deepEqual(await figures(), [["Свободно сейчас", `7${nb}117,80${nb}€`], ["На счетах", `10${nb}000,00${nb}€`],
@@ -215,6 +217,15 @@ test("сводка «Обзора»: четыре цифры региона, п�
   // A figure leads to its source.
   await summary.getByRole("button", { name: "К счетам" }).click();
   await sectionShown(page, "Банковские счета");
+  // Stage C: «Состав суммы» of the first figure opens «Конверты» — the envelopes with the tax target and the month's budget.
+  await page.goBack();
+  await body.getByRole("region", { name: "Сводка денег" }).getByRole("button", { name: "Состав суммы" }).click();
+  await sectionShown(page, "Конверты");
+  assert.equal(new URL(page.url()).pathname, workspacePath + "/cashflow");
+  await body.getByRole("region", { name: "Испания · EUR" }).waitFor();
+  await body.getByRole("region", { name: "Налоговая цель года" }).waitFor();
+  await body.getByText("Бюджет месяца", { exact: false }).first().waitFor();
+  assert.equal(await body.getByRole("region", { name: "Сводка денег" }).count(), 0, "сводка — только на «Обзоре»");
   assert.deepEqual(errors, []);
 });
 

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath, sectionShown } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { reviewProfile, until } from "../contract-review/fixture.ts";
 import { docxOf, honestAssessment, servicesText } from "../contract-review/fixtures.ts";
 import { honestPackage } from "../contract-actions/fixtures.ts";
@@ -39,14 +39,14 @@ test("быстрое действие «Расторгнуть договор»:
   const profile = await reviewProfile(t, { now });
   await seed(profile);
   await profile.post("/owner/revoke", profile.token());
-  const { page, errors } = await openLedger(t, { post: profile.post, rpc: profile.rpc, time: now }, workspacePath);
+  const { page, errors } = await openLedger(t, { post: profile.post, rpc: profile.rpc, time: now }, workspacePath + "/month");
   if (shots) await mkdir(shots, { recursive: true });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
-  await sectionShown(page, "Обзор");
-  // No client chosen: «Обзор» shows the lines of the whole workspace (one client with one contract would open its card).
+  await sectionShown(page, "Месяц договора");
+  // No client chosen: «Месяц договора» shows the lines of the whole workspace (one client with one contract would open its card).
 
   async function look(tag, root) {
     for (const width of [1280, 390]) {
@@ -58,8 +58,18 @@ test("быстрое действие «Расторгнуть договор»:
         const layout = await root.evaluate(node => {
           const sizes = [...node.querySelectorAll("*")].filter(item => [...item.childNodes].some(child => child.nodeType === 3 && child.textContent.trim())
             && item.getClientRects().length).map(item => parseFloat(getComputedStyle(item).fontSize));
+          // What is seen of an element ends where an ancestor that scrolls sideways ends (the sub-sections' row scrolls
+          // inside itself on a narrow page): what the owner can scroll to is not out of the edge. Text cut by `hidden` or `clip` is
+      // lost and still counts. The ancestor itself is measured too.
+          const seenRight = item => {
+            let edge = item.getBoundingClientRect().right;
+            for (let up = item.parentElement; up && up !== node; up = up.parentElement) {
+              if (["auto", "scroll"].includes(getComputedStyle(up).overflowX)) edge = Math.min(edge, up.getBoundingClientRect().right);
+            }
+            return edge;
+          };
           const right = node.getBoundingClientRect().right + 1;
-          const overflow = [...node.querySelectorAll("*")].filter(item => item.getClientRects().length && item.getBoundingClientRect().right > right)
+          const overflow = [...node.querySelectorAll("*")].filter(item => item.getClientRects().length && seenRight(item) > right)
             .map(item => item.className || item.tagName).slice(0, 5);
           return { sizes: [...new Set(sizes)], overflow };
         });
@@ -122,8 +132,8 @@ test("быстрое действие «Расторгнуть договор»:
   await action.getByRole("button", { name: "Комплект ZIP", exact: true }).click();
   assert.equal((await zip).suggestedFilename(), "termination-ready-v1.zip");
 
-  // «Обзор»: the package's deadline beside the assessments; its button leads back to the contract.
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByText("Обзор", { exact: true }).first().click();
+  // «Месяц договора»: the package's deadline beside the assessments; its button leads back to the contract.
+  await openSection(page, "Месяц договора");
   // Without a chosen contract: the lines of the whole workspace.
   await bar.getByRole("combobox", { name: "Клиент", exact: true }).selectOption({ label: "Все клиенты" });
   const deadlines = body.getByLabel("Сроки комплектов по договорам");

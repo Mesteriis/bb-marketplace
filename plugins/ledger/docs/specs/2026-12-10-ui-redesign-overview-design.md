@@ -78,6 +78,19 @@ Under them the three latest invoices that are not drafts: the client and the num
 nothing left to pay; «Оплачен частично»; «Ждёт оплаты»; «Аннулирован»; «нет данных об оплате» when the register has no
 rest) and the sum in the invoice's currency. «Все счета» opens «Счета».
 
+## C: «Обзор» is the summary alone
+
+The blocks that stood under the summary move, unchanged, to sections of their own; nothing is recalculated or renamed inside them.
+
+| Block | Was | Becomes |
+|---|---|---|
+| The summary (A1, A2, B) | top of «Обзор» | all of «Обзор»; no context bar above it |
+| The regions' envelopes, the year's tax target, «Бюджет месяца» | «Обзор», under the summary | section «Конверты» (`cashflow`) of the area «Cash Flow», after «Бюджет»; no context bar |
+| The contract's month with the client, the contract and the month; without a contract — the notices of reviews and deadlines, the radar card, the last events | «Обзор», at the bottom | section «Месяц договора» (`month`) of «Работа и счета», after «Счета»; the context bar as before |
+
+«Свободно сейчас» gets the prototype's link «Состав суммы», which opens «Конверты». Addresses: `…/ledger/cashflow`,
+`…/ledger/month`; `…/ledger` stays «Обзор». 27 sections in 8 areas.
+
 ## Rules
 
 - Spain and Russia are never added up outside «Все»; every sum carries its currency.

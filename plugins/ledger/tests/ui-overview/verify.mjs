@@ -55,7 +55,7 @@ test("обзор: показатели, движение денег, ближа�
   const token = await unlock();
   await seed(bb, rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath + "/month");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
@@ -65,6 +65,13 @@ test("обзор: показатели, движение денег, ближа�
   await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
 
   // 1. Subtitle from the shared context; no second month switcher or client selector on the screen.
+  await body.getByText("Клиент проверки · Договор услуг · EUR", { exact: true }).waitFor();
+  // Stage C: the chosen month and contract survive a visit to «Обзор», which has no context bar of its own.
+  await openSection(page, "Обзор");
+  await body.getByRole("region", { name: "Сводка денег" }).waitFor();
+  assert.equal(await bar.count(), 0);
+  await openSection(page, "Месяц договора");
+  await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
   await body.getByText("Клиент проверки · Договор услуг · EUR", { exact: true }).waitFor();
   assert.equal(await body.locator(".ledger-overview").getByRole("group", { name: "Расчётный месяц" }).count(), 0);
 
@@ -152,14 +159,14 @@ test("обзор: показатели, движение денег, ближа�
   await pending.getByRole("button", { name: /Выписка за октябрь 2026/ }).click();
   await sectionShown(page, "Банковская сверка");
   await bar.getByText("Октябрь 2026", { exact: true }).waitFor();
-  await openSection(page, "Обзор");
+  await openSection(page, "Месяц договора");
   await bar.getByRole("button", { name: "Следующий месяц" }).click();
   await bar.getByText("Ноябрь 2026", { exact: true }).waitFor();
 
   // The primary action leads to the reconciliation.
   await pending.getByRole("button", { name: "К сверке", exact: true }).click();
   await sectionShown(page, "Банковская сверка");
-  await openSection(page, "Обзор");
+  await openSection(page, "Месяц договора");
 
   // An empty month: zero figures and one line on the chart, not «Выберите клиента».
   for (let step = 0; step < 6; step++) await bar.getByRole("button", { name: "Предыдущий месяц" }).click();
@@ -200,7 +207,7 @@ test("обзор: сбой одной части и всей сводки не �
     fail: method => mode === "all" && method === "workspace.overview" ? { code: "unavailable", message: "Синтетический сбой обзора" } : undefined,
     respond: (method, value) => mode === "bank" && method === "workspace.overview"
       ? { ...value, bank: [], problems: [{ part: "bank", message: "Не удалось прочитать операции к сверке." }] } : value,
-  }, workspacePath);
+  }, workspacePath + "/month");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
@@ -230,7 +237,7 @@ test("обзор: журнал читается один раз, часы мес
   const token = await unlock();
   await seed(bb, rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath);
+  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath + "/month");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");

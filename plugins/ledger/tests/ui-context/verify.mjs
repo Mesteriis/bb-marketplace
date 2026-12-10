@@ -62,7 +62,7 @@ test("строка контекста: два договора, клиент б�
   const token = await unlock();
   await seed(rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" });
+  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" }, `${workspacePath}/month`);
   await enter(page);
   const { bar, client, contract, project, go, path, log, asked } = helpers(page, calls);
 
@@ -113,8 +113,8 @@ test("строка контекста: два договора, клиент б�
   await client.selectOption("");
   await path(settingsPath);
   await page.getByRole("heading", { name: "Конфигурация Ledger" }).waitFor();
-  await path(workspacePath);
-  await sectionShown(page, "Обзор");
+  await path(`${workspacePath}/month`);
+  await sectionShown(page, "Месяц договора");
   await bar.waitFor();
   await page.waitForTimeout(500);
   assert.equal(await client.inputValue(), "");
@@ -131,7 +131,7 @@ test("сбой расчётов одного договора не лишает 
   await post("/owner/revoke", token);
   const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z",
     fail: (method, input) => method === "registry.settlementForContract" && input.contractId === "a2"
-      ? { code: "unavailable", message: "Синтетический сбой" } : undefined });
+      ? { code: "unavailable", message: "Синтетический сбой" } : undefined }, `${workspacePath}/month`);
   await enter(page);
   const { bar, client } = helpers(page, calls);
   await bar.getByText("Не удалось прочитать расчёты договора «Договор А2».", { exact: true }).waitFor();
@@ -146,7 +146,7 @@ test("правка реестра обновляет список клиенто
   const token = await unlock();
   await seed(rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" });
+  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-11-20T10:00:00Z" }, `${workspacePath}/month`);
   await enter(page);
   const { client, go } = helpers(page, calls);
   await page.waitForFunction(() => document.querySelector('[aria-label="Контекст расчётов"] select')?.value === "ca");

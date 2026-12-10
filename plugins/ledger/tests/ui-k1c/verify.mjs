@@ -66,14 +66,14 @@ test("K1c на стенде: конфликт и «не сверены», сер
   const token = await unlock();
   await seed(rpc, token, bb);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: now.toISOString() }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: now.toISOString() }, workspacePath + "/month");
   if (shots) await mkdir(shots, { recursive: true });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
-  await sectionShown(page, "Обзор");
+  await sectionShown(page, "Месяц договора");
   await bar.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client");
   await bar.getByText("Договор проверки").first().waitFor();
   const open = async section => {

@@ -44,7 +44,7 @@ test("бюджет: регионы, обязательные, предложен
   const token = await unlock();
   await seed(rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-15T09:00:00Z" }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-15T09:00:00Z" }, workspacePath + "/cashflow");
   await page.addStyleTag({ content: ":root { --success: #1f8a5b; --warning: #b26b00; --destructive: #c4314b; }" +
     ":root.dark { --success: #4cc38a; --warning: #f0b357; --destructive: #ff6b81; }" });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
@@ -53,7 +53,7 @@ test("бюджет: регионы, обязательные, предложен
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
 
   // «Обзор»: the compact card of the month.
-  await sectionShown(page, "Обзор");
+  await sectionShown(page, "Конверты");
   const card = body.getByRole("region", { name: "Бюджет месяца" });
   await card.getByText("Бюджет месяца · Декабрь 2026", { exact: true }).waitFor();
   // The ATM withdrawal not yet confirmed as cash still counts as a debit of the card.

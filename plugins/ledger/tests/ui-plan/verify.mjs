@@ -55,7 +55,7 @@ test("цели, прогноз, «что если», карточка «Обзо
   const token = await unlock();
   await seed(bb, rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-04T09:00:00Z" }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-04T09:00:00Z" }, workspacePath + "/cashflow");
   await page.addStyleTag({ content: ":root { --success: #1f8a5b; --warning: #b26b00; --destructive: #c4314b; }" +
     ":root.dark { --success: #4cc38a; --warning: #f0b357; --destructive: #ff6b81; }" });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
@@ -113,8 +113,8 @@ test("цели, прогноз, «что если», карточка «Обзо
   }
   if (shots) await mkdir(shots, { recursive: true });
 
-  // «Обзор»: the nearest goal and the first dip under the month's budget.
-  await sectionShown(page, "Обзор");
+  // «Конверты»: the nearest goal and the first dip under the month's budget.
+  await sectionShown(page, "Конверты");
   const card = body.getByRole("region", { name: "Бюджет месяца" });
   const plan = card.locator(".ledger-budget-card-plan");
   await plan.first().waitFor();

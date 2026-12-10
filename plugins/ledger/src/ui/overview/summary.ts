@@ -31,6 +31,8 @@ export interface OverviewSummaryProps {
   forecastNote?: string;
   /** Why the forecast has nothing to draw, when the reason is not the accounts («Все» without a rate). */
   forecastEmpty?: string;
+  /** Stage C: opens the regions' envelopes — what the free sum consists of («Состав суммы» on the first figure). */
+  onComposition?(): void;
   /** Stage B: «Требует внимания», beside the forecast; with it the accounts move to the second row. */
   attention?: ReactNode;
   /** Stage B: «Счета и поступления», beside the accounts in the second row; absent where no invoices are issued. */
@@ -51,13 +53,14 @@ function part<T>(data: Resource<T>, loadingText: string, render: (value: T) => R
   return render(data.value);
 }
 
-function Figure({ figure, icon, navigate }: { figure: SummaryFigure; icon?: ReactNode; navigate: OverviewSummaryProps["navigate"] }) {
+function Figure({ figure, icon, navigate, onComposition }: { figure: SummaryFigure; icon?: ReactNode; navigate: OverviewSummaryProps["navigate"]; onComposition?(): void }) {
   const target = figure.target;
   return h("article", { className: "ledger-summary-figure", "data-figure": figure.id, "data-tone": figure.tone, "aria-label": figure.label },
     h("p", { className: "ledger-summary-label" }, icon, figure.label),
     h("strong", { className: "ledger-summary-value" }, figure.value),
     h("p", { className: "ledger-summary-note" }, figure.note),
     target && h("button", { type: "button", className: "ledger-text-link", onClick: () => navigate(target) }, targetActions[target]),
+    figure.id === "free" && onComposition && h("button", { type: "button", className: "ledger-text-link", onClick: onComposition }, "Состав суммы"),
     figure.parts.length > 0 && h("div", {
       className: "ledger-summary-parts", role: "img",
       "aria-label": figure.parts.map(row => `${partLabels[row.id]} ${Math.round(row.share * 100)} %`).join(", "),
@@ -85,7 +88,7 @@ function goalBlock({ goal, currency }: SummaryGoal): ReactNode {
     h("p", { className: "ledger-summary-muted" }, line.text));
 }
 
-export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, forecastEmpty, attention, invoices, icons, navigate }: OverviewSummaryProps) {
+export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, forecastEmpty, attention, invoices, icons, navigate, onComposition }: OverviewSummaryProps) {
   const accounts = h("section", { className: "ledger-summary-card", "aria-label": "Счета и накопления" },
     h("header", { className: "ledger-summary-card-head" },
       h("div", null, h("h2", null, "Счета и накопления"), h("p", { className: "ledger-summary-muted" }, "Остатки по банкам"))),
@@ -97,7 +100,7 @@ export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, fo
       h(Segmented, { label: "Регион", options: regions, value: region, onChange: id => onRegion(id as SummaryRegion) })),
     equivalent && part(equivalent, "Загрузка курса ЦБ РФ…", text => h("p", { className: "ledger-summary-equivalent" }, text)),
     part(cash, "Загрузка сводки…", value => h("div", { className: "ledger-summary-figures" },
-      summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, icon: icons?.[figure.id], navigate })))),
+      summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, icon: icons?.[figure.id], navigate, onComposition })))),
     h("div", { className: "ledger-summary-lower" },
       h("section", { className: "ledger-summary-card", "aria-label": "Прогноз остатка" },
         h("header", { className: "ledger-summary-card-head" },
