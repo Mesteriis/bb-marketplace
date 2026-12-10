@@ -3,10 +3,8 @@
 import type { TaxLinkInput } from "../../core/budget/contract.ts";
 import { useState } from "react";
 import type { BudgetMonthView } from "../../core/budget/contract.ts";
-import type { ForecastView } from "../../core/forecast/contract.ts";
 import type { GoalsListView } from "../../core/goals/contract.ts";
 import { Tabs } from "../kit/tabs.tsx";
-import { ForecastPanel, type ForecastActions } from "./forecast.tsx";
 import { GoalsPanel, type GoalActions } from "./goals.tsx";
 import { MonthSwitcher } from "../kit/month-switcher.tsx";
 import { Notice } from "../kit/notice.tsx";
@@ -21,18 +19,15 @@ import "./budget.css";
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 type Region = "ES" | "RU";
 
-export type BudgetTab = "month" | "goals" | "forecast";
-export interface BudgetScreenProps extends LimitActions, CashActions, CashBlockActions, ExchangeActions, GoalActions, ForecastActions {
+export type BudgetTab = "month" | "goals";
+export interface BudgetScreenProps extends LimitActions, CashActions, CashBlockActions, ExchangeActions, GoalActions {
   tab: BudgetTab;
   onTab(tab: BudgetTab): void;
   goals: Resource<GoalsListView>;
   showArchived: boolean;
   onShowArchived(value: boolean): void;
-  forecast: Resource<ForecastView>;
   /** The month's exchange deals (small slice 18); absent — the earlier pairs' form only. */
   exchangeDeals?: ExchangeDealsData | null;
-  forecastRegion: Region;
-  onForecastRegion(region: Region): void;
   month: string;
   onMonth(month: string): void;
   data: Resource<BudgetMonthView>;
@@ -64,11 +59,10 @@ export function BudgetScreen(props: BudgetScreenProps) {
   const view = data.status === "ready" ? data.value : null;
   return <section className="ledger-budget" aria-label="Бюджет">
     <Tabs label="Разделы бюджета" active={props.tab} onChange={id => props.onTab(id as BudgetTab)}
-      tabs={[{ id: "month", label: "Месяц" }, { id: "goals", label: "Цели" }, { id: "forecast", label: "Прогноз" }]}>
+      tabs={[{ id: "month", label: "Месяц" }, { id: "goals", label: "Цели" }]}>
       {error && props.tab !== "month" && <Notice tone="error">{error}</Notice>}
       {props.tab === "goals" && <GoalsPanel data={props.goals} archived={props.showArchived} onArchived={props.onShowArchived} actions={props}
         act={run => void act(run)} />}
-      {props.tab === "forecast" && <ForecastPanel data={props.forecast} region={props.forecastRegion} onRegion={props.onForecastRegion} actions={props} />}
       {props.tab === "month" && <MonthTab {...props} open={open} setOpen={setOpen} error={error} act={act} />}
     </Tabs>
   </section>;

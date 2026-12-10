@@ -5,6 +5,7 @@ export const ledgerSectionIcons = {
   overview: "GridView",
   history: "TimeSchedule",
   personal: "Wallet",
+  forecast: "ChartColumn",
   budget: "ChartColumn",
   cashflow: "Wallet",
   subscriptions: "Calendar03",

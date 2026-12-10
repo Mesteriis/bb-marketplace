@@ -1,16 +1,20 @@
-// «Прогноз»: 12 months of one region — start, receipts, mandatory payments, taxes, budget, goal contributions and the
-// end — with the balance line, dips marked, every figure opened to its sources and a «что если» beside the base.
+// «Прогноз» (the area «Cash Flow»): 12 months of one region — the opening, the end of the chosen period and a scenario's
+// effect as three figures, the balance line with «что если» beside it, and the plan by month with every figure opened to
+// its sources. The layout is the prototype's `02-cash-flow.png`; the figures and the notices are the forecast's own.
 import { useState } from "react";
 import type { ForecastView, RegionForecastView } from "../../core/forecast/contract.ts";
 import { Button } from "../kit/button.tsx";
 import { DataTable, type TableRow } from "../kit/data-table.tsx";
-import { Disclosure } from "../kit/disclosure.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
+import { LineChart } from "../kit/line-chart.ts";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
+import { Segmented } from "../kit/segmented.ts";
+import { forecastPlan, type Horizon } from "../overview/forecast-model.ts";
 import { regionTitles } from "./model.ts";
 import { dipText, emptyScenario, monthShort, scenarioOf, signedAmount, type ScenarioForm } from "./plan-model.ts";
+import "./forecast.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 type Region = "ES" | "RU";
@@ -23,27 +27,8 @@ const terms = [
   { key: "exchange", label: "Обмен валюты" },
 ] as const;
 
-/** The end balances as a line; the table under it carries the same figures for screen readers. */
-function BalanceLine({ base, scenario }: { base: RegionForecastView; scenario: RegionForecastView | null }) {
-  const values = [...base.rows, ...scenario?.rows ?? []].flatMap(row => row.endMinor === null ? [] : [Number(BigInt(row.endMinor) / 100n)]);
-  if (!values.length) return null;
-  const top = Math.max(0, ...values);
-  const bottom = Math.min(0, ...values);
-  const span = top - bottom || 1;
-  const width = 600;
-  const height = 120;
-  const x = (index: number) => 8 + index * (width - 16) / (base.rows.length - 1);
-  const y = (value: number) => 8 + (top - value) * (height - 16) / span;
-  const path = (forecast: RegionForecastView) => forecast.rows.map((row, index) => row.endMinor === null ? "" :
-    `${index ? "L" : "M"}${x(index).toFixed(1)},${y(Number(BigInt(row.endMinor) / 100n)).toFixed(1)}`).join(" ");
-  return <svg className="ledger-forecast-line" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img"
-    aria-label={`Остаток на конец месяца · ${regionTitles[base.region]}: ${base.rows.map(row => `${monthShort(row.month)} ${signedAmount(row.endMinor, base.currency)}`).join(", ")}`}>
-    {bottom < 0 && <rect className="ledger-forecast-below" x={0} y={y(0)} width={width} height={height - y(0)} />}
-    <line className="ledger-forecast-zero" x1={0} x2={width} y1={y(0)} y2={y(0)} />
-    <path className="ledger-forecast-base" d={path(base)} />
-    {scenario && <path className="ledger-forecast-scenario" d={path(scenario)} />}
-  </svg>;
-}
+const regionOptions = [{ id: "ES", label: "Испания" }, { id: "RU", label: "Россия" }];
+const horizonOptions = [{ id: "1", label: "Месяц" }, { id: "3", label: "Квартал" }, { id: "12", label: "Год" }];
 
 function Sources({ row, currency }: { row: RegionForecastView["rows"][number]; currency: string }) {
   return <dl className="ledger-budget-count" aria-label={`Источники · ${monthShort(row.month)}`}>
@@ -59,6 +44,7 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
 }) {
   const [opened, setOpened] = useState<string | null>(null);
   const [form, setForm] = useState<ScenarioForm | null>(null);
+  const [horizon, setHorizon] = useState<Horizon>(3);
   if (data.status === "loading") return <p role="status" className="ledger-overview-muted">Считаю прогноз…</p>;
   if (data.status === "error") return <Notice tone="error" label="Прогноз">{data.message}</Notice>;
   const view = data.value;
@@ -95,66 +81,96 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
     </> : undefined,
   }));
   const goals = view.goals.filter(row => row.region === region);
-  return <div className="ledger-budget-plan">
-    <div className="ledger-budget-toolbar" role="group" aria-label="Регион прогноза">
-      {(["ES", "RU"] as const).map(item => <Button key={item} rank={item === region ? "secondary" : "quiet"} aria-pressed={item === region}
-        onClick={() => onRegion(item)}>{regionTitles[item]} · {item === "ES" ? "EUR" : "RUB"}</Button>)}
+  const plan = forecastPlan(base, scenario, horizon);
+  const shown = scenario ? forecastPlan(scenario, null, horizon).figures[1] : plan.figures[1];
+  const sign = currency === "EUR" ? "€" : "₽";
+  return <div className="ledger-plan">
+    <div className="ledger-plan-bar">
+      <Segmented label="Регион прогноза" options={regionOptions} value={region} onChange={id => onRegion(id as Region)} />
       <p className="ledger-overview-muted">Испания и Россия отдельно, без пересчёта. Налоги — оценка, ждёт PBA.</p>
     </div>
     {view.notes.filter(note => region === "RU" ? note.startsWith("Россия:") : !note.startsWith("Россия:"))
       .map(note => <Notice key={note} tone="warning">{note}</Notice>)}
-    <section className="ledger-budget-region" aria-label={`Прогноз · ${regionTitles[region]}`}>
-      <header className="ledger-budget-head">
-        <h2>{regionTitles[region]} · 12 месяцев</h2>
-        <span className="ledger-overview-muted">Свободно на начало {signedAmount(base.opening.minor, currency)}
-          {base.opening.lines.length ? ` = ${base.opening.lines.map(line => `${line.label} ${amount(line.minor, currency)}`).join(" ")}` : ""}</span>
-      </header>
+    <section className="ledger-plan-region" aria-label={`Прогноз · ${regionTitles[region]}`}>
+      <div className="ledger-plan-figures">
+        {plan.figures.map(figure => <article key={figure.id} className="ledger-plan-figure" data-figure={figure.id} data-tone={figure.tone} aria-label={figure.label}>
+          <p className="ledger-plan-label">{figure.label}</p>
+          <strong className="ledger-plan-value">{figure.value}</strong>
+          <p className="ledger-plan-note">{figure.note}</p>
+        </article>)}
+      </div>
       {base.incomeGap && <Notice tone="warning">Нет данных о поступлениях с {monthShort(base.incomeGap)}: остаток не считается, провал не объявляется.
         Загрузите листки или выписки — или задайте доход в «Что если».</Notice>}
       {dipText(base) ? <Notice tone="warning">{dipText(base)}{scenario ? ` · что если: ${dipText(scenario) ?? "провала нет"}` : ""}</Notice>
         : base.incomeGap ? null : <p className="ledger-overview-muted">Провала нет{scenario ? ` · что если: ${dipText(scenario) ?? "провала нет"}` : ""}.</p>}
       {base.opening.minor === null && <EmptyState>Нет данных об остатках: загрузите выписку — без неё остатки месяцев не считаются.</EmptyState>}
-      <BalanceLine base={base} scenario={scenario} />
-      {scenario && <p className="ledger-overview-muted">Сплошная линия — базовый прогноз, пунктир — «что если».</p>}
-      <p className="ledger-overview-muted">Месяц в таблице раскрывает источники каждого числа.</p>
-      <div className="ledger-forecast-table"><DataTable label={`Прогноз по месяцам · ${regionTitles[region]}`} columns={[
-        { key: "month", label: "Месяц" }, { key: "start", label: "Начало", align: "end" }, { key: "income", label: "Поступления", align: "end" },
-        { key: "mandatory", label: "Обязательные", align: "end" }, { key: "taxes", label: "Налоги", align: "end" },
-        ...exchangeShown ? [{ key: "exchange", label: "Обмен", align: "end" as const }] : [],
-        { key: "budget", label: "Бюджет", align: "end" }, { key: "goals", label: "Взносы", align: "end" }, { key: "end", label: "Конец", align: "end" },
-        ...scenario ? [{ key: "scenario", label: "Что если", align: "end" as const }] : [],
-      ]} groups={[{ id: "months", rows }]} /></div>
-    </section>
-    <Disclosure label="Что если" defaultOpen={Boolean(scenario)}>
-      <p className="ledger-overview-muted">Сценарий только считается рядом с базовым и не сохраняется.</p>
-      <FieldGrid>
-        <Field label="Поступления">{control => <select {...control} value={values.incomeMode}
-          onChange={event => set({ incomeMode: event.currentTarget.value as ScenarioForm["incomeMode"] })}>
-          <option value="none">Без изменений</option><option value="percent">Изменить на %</option><option value="sum">Изменить на сумму в месяц</option>
-        </select>}</Field>
-        {values.incomeMode !== "none" && <Field label={values.incomeMode === "percent" ? "Процент, ±" : `Сумма в месяц, ± ${currency === "EUR" ? "€" : "₽"}`}>
-          {control => <input {...control} inputMode="decimal" value={values.incomeValue} onChange={event => set({ incomeValue: event.currentTarget.value })} />}</Field>}
-        {values.incomeMode !== "none" && <Field label="С месяца">{control => <select {...control} value={values.incomeFrom}
-          onChange={event => set({ incomeFrom: event.currentTarget.value })}>{view.months.map(month => <option key={month} value={month}>{monthShort(month)}</option>)}</select>}</Field>}
-        <Field label={`Разовая трата, ${currency === "EUR" ? "€" : "₽"}`} hint="Пусто — без неё.">{control => <input {...control} inputMode="decimal"
-          value={values.oneOffSum} onChange={event => set({ oneOffSum: event.currentTarget.value })} />}</Field>
-        <Field label="В месяце">{control => <select {...control} value={values.oneOffMonth} onChange={event => set({ oneOffMonth: event.currentTarget.value })}>
-          {view.months.map(month => <option key={month} value={month}>{monthShort(month)}</option>)}</select>}</Field>
-        <Field label="Что за трата">{control => <input {...control} maxLength={80} value={values.oneOffLabel} onChange={event => set({ oneOffLabel: event.currentTarget.value })} />}</Field>
-        {goals.length > 0 && <Field label="Взнос в цель">{control => <select {...control} value={values.goal} onChange={event => set({ goal: event.currentTarget.value })}>
-          <option value="">Без изменений</option>{goals.map(goal => <option key={goal.id} value={goal.id}>{goal.title}</option>)}</select>}</Field>}
-        <Field label="Обмен: ушло ₽ в месяц" hint="Россия; пусто — по среднему.">{control => <input {...control} inputMode="decimal"
-          value={values.exchangeRub} onChange={event => set({ exchangeRub: event.currentTarget.value })} />}</Field>
-        <Field label="Обмен: пришло € в месяц" hint="Испания; без пересчёта курса.">{control => <input {...control} inputMode="decimal"
-          value={values.exchangeEur} onChange={event => set({ exchangeEur: event.currentTarget.value })} />}</Field>
-        {values.goal && <Field label={`Новый взнос, ${currency === "EUR" ? "€" : "₽"}`} hint="0 — без взноса.">{control => <input {...control} inputMode="decimal"
-          value={values.goalSum} onChange={event => set({ goalSum: event.currentTarget.value })} />}</Field>}
-      </FieldGrid>
-      {parsed.error && <Notice tone="error">{parsed.error}</Notice>}
-      <div className="ledger-budget-actions">
-        <Button rank="secondary" disabled={!parsed.scenario} onClick={() => actions.onScenario(parsed.scenario)}>Посчитать</Button>
-        <Button rank="quiet" disabled={!scenario && !form} onClick={() => { setForm(null); actions.onScenario(null); }}>Сбросить</Button>
+      <div className="ledger-plan-grid">
+        <section className="ledger-plan-card" aria-label="Прогноз остатка">
+          <header className="ledger-plan-head">
+            <div><h2>Прогноз остатка</h2><p className="ledger-plan-note">Остаток по месяцам: поступления минус платежи, налоги и цели</p></div>
+            <Segmented label="Горизонт прогноза" options={horizonOptions} value={String(horizon)} onChange={id => setHorizon(Number(id) as Horizon)} />
+          </header>
+          <p className="ledger-plan-result">
+            <strong className="ledger-plan-result-value">{shown.value}</strong>
+            <span className="ledger-badge" data-tone={scenario ? undefined : "success"}>{scenario ? "Сценарий" : "Прогноз"}</span>
+          </p>
+          <p className="ledger-plan-note">{shown.note}</p>
+          <LineChart label={`Остаток на конец месяца · ${regionTitles[region]}`} series={plan.series} legend="Базовый прогноз"
+            compare={plan.compare ? { label: "Что если", points: plan.compare } : undefined}
+            empty="Прогнозу не от чего считать: нет остатка на счетах." format={minor => amount(minor, currency)} />
+        </section>
+        <section className="ledger-plan-card" aria-label="Что если">
+          <header className="ledger-plan-head">
+            <div><h2>Что если</h2><p className="ledger-plan-note">Сценарий только считается рядом с базовым и не сохраняется.</p></div>
+            {scenario && <span className="ledger-badge">Активен</span>}
+          </header>
+          <FieldGrid>
+            <Field label="Поступления">{control => <select {...control} value={values.incomeMode}
+              onChange={event => set({ incomeMode: event.currentTarget.value as ScenarioForm["incomeMode"] })}>
+              <option value="none">Без изменений</option><option value="percent">Изменить на %</option><option value="sum">Изменить на сумму в месяц</option>
+            </select>}</Field>
+            {values.incomeMode !== "none" && <Field label={values.incomeMode === "percent" ? "Процент, ±" : `Сумма в месяц, ± ${sign}`}>
+              {control => <input {...control} inputMode="decimal" value={values.incomeValue} onChange={event => set({ incomeValue: event.currentTarget.value })} />}</Field>}
+            {values.incomeMode !== "none" && <Field label="С месяца">{control => <select {...control} value={values.incomeFrom}
+              onChange={event => set({ incomeFrom: event.currentTarget.value })}>{view.months.map(month => <option key={month} value={month}>{monthShort(month)}</option>)}</select>}</Field>}
+            <Field label={`Разовая трата, ${sign}`} hint="Пусто — без неё.">{control => <input {...control} inputMode="decimal"
+              value={values.oneOffSum} onChange={event => set({ oneOffSum: event.currentTarget.value })} />}</Field>
+            <Field label="В месяце">{control => <select {...control} value={values.oneOffMonth} onChange={event => set({ oneOffMonth: event.currentTarget.value })}>
+              {view.months.map(month => <option key={month} value={month}>{monthShort(month)}</option>)}</select>}</Field>
+            <Field label="Что за трата">{control => <input {...control} maxLength={80} value={values.oneOffLabel} onChange={event => set({ oneOffLabel: event.currentTarget.value })} />}</Field>
+            {goals.length > 0 && <Field label="Взнос в цель">{control => <select {...control} value={values.goal} onChange={event => set({ goal: event.currentTarget.value })}>
+              <option value="">Без изменений</option>{goals.map(goal => <option key={goal.id} value={goal.id}>{goal.title}</option>)}</select>}</Field>}
+            <Field label="Обмен: ушло ₽ в месяц" hint="Россия; пусто — по среднему.">{control => <input {...control} inputMode="decimal"
+              value={values.exchangeRub} onChange={event => set({ exchangeRub: event.currentTarget.value })} />}</Field>
+            <Field label="Обмен: пришло € в месяц" hint="Испания; без пересчёта курса.">{control => <input {...control} inputMode="decimal"
+              value={values.exchangeEur} onChange={event => set({ exchangeEur: event.currentTarget.value })} />}</Field>
+            {values.goal && <Field label={`Новый взнос, ${sign}`} hint="0 — без взноса.">{control => <input {...control} inputMode="decimal"
+              value={values.goalSum} onChange={event => set({ goalSum: event.currentTarget.value })} />}</Field>}
+          </FieldGrid>
+          {parsed.error && <Notice tone="error">{parsed.error}</Notice>}
+          <div className="ledger-budget-actions">
+            <Button rank="quiet" disabled={!scenario && !form} onClick={() => { setForm(null); actions.onScenario(null); }}>Сбросить</Button>
+            <Button rank="secondary" disabled={!parsed.scenario} onClick={() => actions.onScenario(parsed.scenario)}>Посчитать</Button>
+          </div>
+          {scenario && <div className="ledger-plan-scenario" data-tone={plan.figures[2].tone} role="status">
+            <p className="ledger-plan-note">Прогноз по сценарию</p>
+            <strong className="ledger-plan-result-value">{shown.value}</strong>
+            <p className="ledger-plan-note">{plan.figures[2].value} относительно базового</p>
+          </div>}
+        </section>
       </div>
-    </Disclosure>
+      <section className="ledger-plan-card" aria-label="План движения денег">
+        <header className="ledger-plan-head">
+          <div><h2>План движения денег</h2><p className="ledger-plan-note">Месяц в таблице раскрывает источники каждого числа.</p></div>
+        </header>
+        <div className="ledger-forecast-table"><DataTable label={`Прогноз по месяцам · ${regionTitles[region]}`} columns={[
+          { key: "month", label: "Месяц" }, { key: "start", label: "Начало", align: "end" }, { key: "income", label: "Поступления", align: "end" },
+          { key: "mandatory", label: "Обязательные", align: "end" }, { key: "taxes", label: "Налоги", align: "end" },
+          ...exchangeShown ? [{ key: "exchange", label: "Обмен", align: "end" as const }] : [],
+          { key: "budget", label: "Бюджет", align: "end" }, { key: "goals", label: "Взносы", align: "end" }, { key: "end", label: "Конец", align: "end" },
+          ...scenario ? [{ key: "scenario", label: "Что если", align: "end" as const }] : [],
+        ]} groups={[{ id: "months", rows }]} /></div>
+      </section>
+    </section>
   </div>;
 }

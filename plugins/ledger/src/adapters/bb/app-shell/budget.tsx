@@ -1,4 +1,5 @@
 // «Бюджет»: budget.* and the wallets' accounts.* behind the screen, and the compact card of «Обзор».
+import { ForecastPanel } from "../../../ui/budget/forecast.tsx";
 import { useEffect, useRef, useState } from "react";
 import { cashRpcSchemas } from "../../../core/accounts/cash-contract.ts";
 import { budgetRpcSchemas } from "../../../core/budget/contract.ts";
@@ -50,6 +51,23 @@ function useLazyData<T>(load: () => Promise<T>, active: boolean) {
   return { data, refresh: () => loaded.current ? refresh() : Promise.resolve() };
 }
 
+/** «Прогноз» of «Cash Flow»: the 12 months with «что если». The scenario lives while the screen is open and is never saved. */
+export function ConnectedForecast({ call, session }: LedgerScreenProps) {
+  if (!session.scopes.includes("archive")) return <Notice tone="warning">Прогноз доступен с правом на архив.</Notice>;
+  return <ForecastData call={call} />;
+}
+
+function ForecastData({ call }: Pick<LedgerScreenProps, "call">) {
+  const [region, setRegion] = useState<"ES" | "RU">("ES");
+  const scenario = useRef<object | null>(null);
+  const { data, refresh } = useFinanceData(async () => forecastRpcSchemas["forecast.view"].output.parse(
+    await explained(call("forecast.view", scenario.current ? { scenario: scenario.current } : {}))));
+  return <ForecastPanel data={data} region={region} onRegion={setRegion} actions={{ onScenario: value => {
+    scenario.current = value;
+    void refresh();
+  } }} />;
+}
+
 export function ConnectedBudget({ call, session, navigate, setContext }: LedgerScreenProps) {
   if (!session.scopes.includes("archive")) return <Notice tone="warning">Бюджет доступен с правом на архив.</Notice>;
   return <BudgetData call={call} navigate={navigate} setContext={setContext} />;
@@ -66,12 +84,8 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
   }, [month]);
   const [tab, setTab] = useState<BudgetTab>("month");
   const [showArchived, setShowArchived] = useState(false);
-  const [forecastRegion, setForecastRegion] = useState<"ES" | "RU">("ES");
-  const scenario = useRef<object | null>(null);
   const goals = useLazyData(async () => goalsRpcSchemas["goals.list"].output.parse(
     await call("goals.list", { includeArchived: showArchived })), tab === "goals");
-  const forecast = useLazyData(async () => forecastRpcSchemas["forecast.view"].output.parse(
-    await explained(call("forecast.view", scenario.current ? { scenario: scenario.current } : {}))), tab === "forecast");
   // The month's exchange deals (small slice 18), loaded beside the month.
   const deals = useLazyData(async () => exchangeDealRpcSchemas["personal.exchangeDeals"].output.parse(
     await call("personal.exchangeDeals", { month })), true);
@@ -87,15 +101,11 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
   }, [showArchived]);
   const change = async (method: string, input: object) => {
     await explained(call(method, input));
-    await Promise.all([refresh(), goals.refresh(), forecast.refresh(), deals.refresh()]);
+    await Promise.all([refresh(), goals.refresh(), deals.refresh()]);
   };
   return <BudgetScreen month={month} onMonth={setMonth} data={data}
     tab={tab} onTab={setTab} goals={goals.data} showArchived={showArchived} onShowArchived={setShowArchived}
-    forecast={forecast.data} exchangeDeals={deals.data.status === "ready" ? deals.data.value : null} forecastRegion={forecastRegion} onForecastRegion={setForecastRegion}
-    onScenario={value => {
-      scenario.current = value;
-      void forecast.refresh();
-    }}
+    exchangeDeals={deals.data.status === "ready" ? deals.data.value : null}
     saveGoal={input => change("goals.save", input)}
     archiveGoal={(id, archived) => change("goals.archive", { id, archived })}
     allocate={(account, rows) => change("goals.allocate", { account, rows })}
