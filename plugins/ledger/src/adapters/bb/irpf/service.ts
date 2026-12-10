@@ -44,6 +44,8 @@ import { taxJournalDetail } from "../registry/journal-privacy.ts";
 import { filed130Quarters, openFiledPeriods } from "../spain-tax/filed-periods.ts";
 import { buildBooks } from "../../../core/books/build.ts";
 import { booksIrpf, type BooksIrpf } from "../../../core/books/irpf.ts";
+import { withholdingShare } from "../../../core/irpf/withholding-share.ts";
+import type { BookLine } from "../../../core/books/model.ts";
 import { readBookSources } from "../books/sources.ts";
 import { applyFiledDeductions } from "../../../core/irpf/filed-period.ts";
 import { filingFor, type FamilyStatus, type FamilyStatusReader, type FilingKind } from "../../../core/irpf/family.ts";
@@ -304,7 +306,7 @@ export function createIrpf(deps: IrpfDeps) {
    * K2b: the IRPF of the record books by cash — the lines K2a posts, derived the same way (posted or not); a closed year and
    * a filed 130 quarter keep what was fixed.
    */
-  async function booksOf(today: string): Promise<BooksIrpf> {
+  async function booksOf(today: string): Promise<{ books: BooksIrpf; lines: readonly BookLine[] }> {
     // K3c-7 review: a preview of «Снять остатки закрытия года» reads the books' assets with those write-offs taken off too.
     const off = releasedAssets.getStore();
     const reading = off ? { ...store, assets: { ...store.assets, all: () => store.assets.all().map(asset => {
@@ -315,8 +317,8 @@ export function createIrpf(deps: IrpfDeps) {
     const sources = readBookSources(db, reading, await deps.spainTax.bookContext(), today);
     const { lines, running } = buildBooks(sources);
     const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
-    return booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears, criterionNotes: criterionChangeNotes(sources),
-      filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) });
+    return { lines, books: booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears, criterionNotes: criterionChangeNotes(sources),
+      filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) }) };
   }
 
   /** The tax target of 130 of a year as «IRPF» counts it (the year's end, or today within it). */
@@ -342,6 +344,21 @@ export function createIrpf(deps: IrpfDeps) {
       .filter(row => row.date >= from && row.date <= through);
   }
 
+  /**
+   * Model 130 facts of each year as the owner entered them (casillas 06 and 13) and the share of income with a withholding
+   * (art. 109.1 RIRPF) — from the issued book of the year before, the owner's figure without it.
+   */
+  function advanceFactsOf(lines: readonly BookLine[], startsOn: string | null, year: number): Map<number, AdvanceFacts> {
+    const rows = store.years.all();
+    const years = new Set([...rows.map(row => row.year), year - 1, year]);
+    return new Map([...years].map(own => {
+      const row = rows.find(item => item.year === own);
+      const share = withholdingShare(lines, own, startsOn, row?.previousWithholdingShareBps);
+      return [own, { ...row?.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},
+        ...row?.previousNet ? { previousNet: row.previousNet } : {}, ...share ? { withholdingShare: share } : {} }] as const;
+    }));
+  }
+
   async function countExtras(cash: CashflowInput): Promise<Extras> {
     const year = Number(cash.today.slice(0, 4));
     const views = await Promise.all([year - 1, year].map(async item => (await deductionsOf(item, cash))));
@@ -349,6 +366,7 @@ export function createIrpf(deps: IrpfDeps) {
     const liveViews = await Promise.all(views.map(async (item, at) => item.liveView ? item.liveView
       : (await liveDeductionsOf(year - 1 + at, cash)).view));
     const titles = views[1].titles;
+    const { books, lines } = await booksOf(cash.today);
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     const titleOf = (account: string | null) => account ? titles.get(account) ?? account : "Счёт поставщика";
     // RIRPF 110.1.a: an open quarter's 130 counts the filed quarters' costs as they are now; a closed year keeps its own.
@@ -356,15 +374,13 @@ export function createIrpf(deps: IrpfDeps) {
     const filed = (date: string) => filed130.has(`${Number(date.slice(0, 4))}:${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1}`);
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews, filed),
       annualDeductions: taxDeductions(liveViews, assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
-      advanceRates: rates, incomeRecognition: await recognitionOf(cash), books: await booksOf(cash.today),
+      advanceRates: rates, incomeRecognition: await recognitionOf(cash), books,
       // K3b: the filed 130 quarters' income as filed (a closed year counts from its own snapshot).
       filedIncome: new Map(filedPeriods.all("130").filter(row => row.income && !frozenOf(row.year)).map(row => [`${row.year}:${row.quarter}`,
         // The day of the snapshot in Ledger's time zone, as every day of Ledger (K3 tails): never the UTC one.
         { rows: row.income!, reason: row.incomeReason ?? "declaration", at: civilDay(new Date(row.incomeAt ?? row.at), deps.timeZone ?? "Europe/Madrid") }] as const)),
       // Model 130 casillas 06 and 13 as the owner entered them.
-      advanceFacts: new Map(store.years.all().map(row => [row.year, {
-        ...row.withholdingQuartersMinor ? { withholdingQuartersMinor: row.withholdingQuartersMinor } : {},
-        ...row.previousNet ? { previousNet: row.previousNet } : {} }] as const)) };
+      advanceFacts: advanceFactsOf(lines, cash.regime.startsOn, year) };
   }
 
   /** The asset an input describes: from a Ledger expense its cost is the expense's IRPF amount. */
@@ -940,7 +956,7 @@ export function createIrpf(deps: IrpfDeps) {
         // K3c-1, dry mode (the owner's question 3, preliminary): the year's decisions changed while a quarter of it is
         // closed or filed — the criterion, the advance rate, the withholdings, Russia.
         const decisions = (own: Partial<IrpfYearSettings>) => JSON.stringify([own.incomeCriterion ?? null, own.advanceRatePercent ?? null,
-          own.withholdingMinor ?? null, own.withholdingQuartersMinor ?? null, own.foreign ?? null]);
+          own.withholdingMinor ?? null, own.withholdingQuartersMinor ?? null, own.foreign ?? null, own.previousWithholdingShareBps ?? null]);
         if (changed && decisions(before) !== decisions(settings)) {
           const sources = stateSources(db);
           const held = [1, 2, 3, 4].map(quarter => ({ quarter, state: dayState(sources, `${settings.year}-${String(quarter * 3 - 2).padStart(2, "0")}-01`) }))

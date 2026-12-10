@@ -13,6 +13,7 @@ import type { TaxTarget } from "./contract.ts";
 import { settleTaxObligations, type ArchiveTaxPayment, type BankTaxDebit, type TaxLink, type TaxObligation, type TaxSettlement } from "../taxes/settlement.ts";
 import { russiaIncomeDecision } from "../russia-tax/decision.ts";
 import { euro } from "../spain-tax/text.ts";
+import { percentText, type WithholdingShare } from "../irpf/withholding-share.ts";
 
 export type CashOperation = {
   account: string; id: string; date: string; minor: string; currency: string; description: string; accountTitle: string;
@@ -144,6 +145,8 @@ type TargetInput = {
 export type AdvanceFacts = {
   withholdingQuartersMinor?: readonly [string, string, string, string] | readonly string[];
   previousNet?: { kind: "none" } | { kind: "amount"; minor: string };
+  /** Art. 109.1 RIRPF: the share of the income with a withholding (`withholding-share.ts`); absent — unknown, 0 % as before. */
+  withholdingShare?: WithholdingShare;
 };
 
 /** Casilla 13 (art. 110.3.c RIRPF): EUR 100/75/50/25 a quarter by last year's net income up to 9/10/11/12 thousand. */
@@ -474,6 +477,9 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   const currentQuarter = today <= yearEnd ? Math.ceil(Number(today.slice(5, 7)) / 3) : 4;
   const issues = new Set<string>();
   const facts = input.advanceFacts?.get(year);
+  const share = regime.activity === "professional" ? facts?.withholdingShare : undefined;
+  const shareOf = (quarter: number) => !share ? 0 : share.source === "start" ? share.quarters[quarter - 1] ?? 0 : share.bps;
+  const exemptQuarters: number[] = [];
   const reduction = smallIncomeReduction(facts?.previousNet);
   // Art. 110.3.a RIRPF: the withholdings are deducted by professional activities. A business activity (confirmed) does not;
   // not confirmed — as the owner entered them, and the accountant is asked (review 1 of the second queue, finding 8).
@@ -498,14 +504,18 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     const result = forecastTax({
       rule: "irpf-direct", basis: scenario, territory: "common", date: on, method: regime.method, activity: regime.activity,
       ...ownerRate ? { ownerRatePercent: ownerRate } : {},
-      withholdingShareBps: 0, netBeforeAllowanceMinor: (frozenAt(period.through) ? netThrough(on, expenses, filedGains) : netThrough(on, yearCosts)).toString(), withholdingYtdMinor: "0",
+      withholdingShareBps: shareOf(quarter), netBeforeAllowanceMinor: (frozenAt(period.through) ? netThrough(on, expenses, filedGains) : netThrough(on, yearCosts)).toString(), withholdingYtdMinor: "0",
       ...regime.method === "simplified" ? { excludeSimplifiedAllowance: false } : {},
       priorAdvanceBeforeReductionMinor: "0", previousNetIncomeMinor: previousAboveReduction,
     });
     let estimate: bigint | null = null;
     let box07: bigint | null = null;
     let taken = 0n;
-    if (!result.estimate || cumulative === null) {
+    if (result.applicability === "not-applicable" && cumulative !== null) {
+      // Art. 109.1 RIRPF: no obligation this quarter — nothing accrues, nothing goes to casilla 05 of the later ones.
+      exemptQuarters.push(quarter);
+      estimate = 0n;
+    } else if (!result.estimate || cumulative === null) {
       for (const issue of result.issues) issues.add(issue);
       cumulative = null;
     } else {
@@ -632,6 +642,16 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     : criterion === "cash"
       ? `Критерий ${year}: кассовый (cobros y pagos, ст. 7.2 RIRPF) — выбор в декларации, для доходов и расходов, не меньше трёх лет; расходы в Ledger пока по дате счёта — сверьте с датой оплаты, ждёт бухгалтера.`
       : `Критерий признания доходов ${year} не задан: доход 130 и 100 — по дате оплаты. При начислении (devengo, ст. 14.1.b LIRPF) счёт декабря, оплаченный в январе, — доход декабря; кассовый критерий — выбор в декларации на три года (ст. 7.2 RIRPF). Укажите в «IRPF» → «Решения года» — ждёт бухгалтера.`);
+  if (share && share.source !== "start" && exemptQuarters.length) {
+    notes.push(`Обязательного аванса 130 нет: ${percentText(share.bps)} дохода деятельности ${year - 1} — с удержанием IRPF (не меньше 70 %, ст. 109.1 RIRPF; `
+      + `${share.source === "books" ? `доля по книге выданных счетов ${year - 1}` : "доля из «Решений года»"}). Платить аванс можно по желанию; налог года остаётся в годовой декларации.`);
+  } else if (share?.source === "start") {
+    for (const quarter of exemptQuarters) notes.push(`Обязательного аванса 130 за ${romanQuarter[quarter - 1]} квартал нет: начало деятельности в ${year} — `
+      + `${percentText(share.quarters[quarter - 1]!)} дохода квартала с удержанием IRPF (не меньше 70 %, ст. 109.1 RIRPF). Платить аванс можно по желанию; налог года остаётся в годовой декларации.`);
+  } else if (!share && regime.activity === "professional") {
+    notes.push(`Доля дохода с удержанием IRPF за ${year - 1} неизвестна: в Ledger нет выданных счетов ${year - 1} — считается 0 %, аванс 130 обязателен. `
+      + `При доле не меньше 70 % (ст. 109.1 RIRPF) аванса нет — укажите долю в «IRPF» → «Решения года».`);
+  }
   if (!facts?.previousNet) {
     notes.push(`Уменьшение аванса (графа 13, ст. 110.3.c RIRPF) не применяется: чистый доход деятельности ${year - 1} не внесён. При доходе до 12 000 € — от 25 до 100 € в квартал; если деятельности в ${year - 1} не было, доход считается 0 — 100 €. Внесите в «IRPF» → «Решения года» — ждёт бухгалтера.`);
   } else if (reduction > 0n) notes.push(`Графа 13: уменьшение ${reduction / 100n} € в квартал (ст. 110.3.c RIRPF) по доходу ${year - 1} из «Решений года».`);

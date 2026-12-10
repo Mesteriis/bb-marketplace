@@ -50,6 +50,11 @@ export const irpfYearSettings = z.strictObject({
   startReduction: z.enum(["yes", "no"]).optional(),
   /** Art. 62.2 RIRPF: model 100 paid whole or split 60/40 (the second part by 5 November); absent — not set (split, as before). */
   annualPayment: z.enum(["whole", "split"]).optional(),
+  /**
+   * Art. 109.1 RIRPF: the share of the activity's income of the year before subject to withholding, basis points — the
+   * owner's figure when Ledger has no issued invoices of that year (otherwise the book counts it); absent — not entered.
+   */
+  previousWithholdingShareBps: z.number().int().min(0).max(10_000).optional(),
   previousNet: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("none") }),
     z.strictObject({ kind: z.literal("amount"), minor: unsignedMinor })]).optional(),
 });
