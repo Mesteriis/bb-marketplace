@@ -61,10 +61,14 @@ test("области: ссылка на подраздел, клавиатура
   assert.deepEqual(await current(sub), ["Прогноз"]);
   await body.getByRole("heading", { name: "Cash Flow — Прогноз", level: 1, exact: true }).waitFor();
 
-  // «Новый счёт» of the top bar leads to «Счета» from anywhere.
+  // «Новый счёт» of the top bar opens the sheet over any screen and leaves the screen where it was.
   await body.getByRole("button", { name: "Новый счёт", exact: true }).click();
-  await sectionShown(page, "Счета");
-  assert.deepEqual(await current(nav), ["Работа и счета"]);
+  const sheet = body.getByRole("dialog", { name: "Новый счёт", exact: true });
+  await sheet.waitFor();
+  assert.deepEqual(await current(sub), ["Прогноз"]);
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "detached" });
+  assert.deepEqual(await current(nav), ["Cash Flow"]);
   // «Перенос MacTower» is offered nowhere.
   await nav.getByRole("button", { name: "Настройки", exact: true }).click();
   await sectionShown(page, "Резервные копии");

@@ -11,6 +11,8 @@ import { areaOf } from "../../../ui/shell/areas.ts";
 import { PageHead } from "../../../ui/shell/page-head.ts";
 import { SubNav } from "../../../ui/shell/sub-nav.ts";
 import { TopBar } from "../../../ui/shell/top-bar.ts";
+import { sheetAllowed } from "../../../ui/invoice-sheet/model.ts";
+import { ConnectedInvoiceSheet } from "./invoice-sheet.tsx";
 import { contextFreeSections, sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
 import { ConnectedWork } from "./work.tsx";
@@ -41,6 +43,8 @@ function isWorkSection(section: LedgerSection): section is WorkSection {
 
 export function Workspace({ client, session, screens, work, navigation, onLogout, settingsLink, newInvoiceIcon }: WorkspaceProps) {
   const [localSection, selectSection] = useState<LedgerSection>("overview");
+  const [sheet, setSheet] = useState(false);
+  const [epoch, setEpoch] = useState(0);
   const [localContext, selectContext] = useState<LedgerContext>({});
   const section = navigation?.section ?? localSection;
   const context = navigation?.context ?? localContext;
@@ -195,7 +199,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   } else {
     const Screen = screens[section];
     screen = Screen
-      ? h(Screen, { key: section, session, context, setContext, navigate, call })
+      // The epoch changes when the sheet «Новый счёт» saved a draft or issued an invoice: the screen reads anew.
+      ? h(Screen, { key: `${section}:${epoch}`, session, context, setContext, navigate, call })
       : h("p", { role: "status" }, "Этот раздел недоступен.");
   }
 
@@ -212,8 +217,13 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     }, h("p", null, "Изменения в форме не сохранены. Открыть другого клиента без сохранения?")));
 
   if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
-    h(TopBar, { area: areaOf(section), action: h(Button, { rank: "primary", type: "button", onClick: () => navigate("invoices") },
-      newInvoiceIcon, "Новый счёт") }),
+    // «Новый счёт» opens the sheet from any screen; a session that may not issue invoices is led to «Счета», as before.
+    h(TopBar, { area: areaOf(section), action: h(Button, { rank: "primary", type: "button",
+      onClick: () => sheetAllowed(session.scopes) ? setSheet(true) : navigate("invoices") }, newInvoiceIcon, "Новый счёт") }),
+    sheet && h(ConnectedInvoiceSheet, { session, context, setContext, navigate, call, onClose: changed => {
+      setSheet(false);
+      if (changed) setEpoch(value => value + 1);
+    } }),
     h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1, "data-section-title": sectionTitles[section] },
       h(PageHead, { titleId, area: areaOf(section), section, actions }),
       h(SubNav, { area: areaOf(section), section, onNavigate: navigate }),

@@ -1,0 +1,41 @@
+/* «Новый счёт»: a modal sheet at the right edge (the prototype's side panel), the whole width on a phone. */
+.ledger-sheet {
+  position: fixed; inset: 0 0 0 auto; box-sizing: border-box; margin: 0; padding: 0;
+  inline-size: min(510px, 100vw); max-inline-size: 100vw; block-size: 100dvh; max-block-size: 100dvh;
+  border: 0; border-inline-start: 1px solid var(--ledger-line, GrayText);
+  background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText); font-size: var(--ledger-text, 13px);
+}
+.ledger-sheet:not([open]) { display: none; }
+.ledger-sheet[open] { display: flex; flex-direction: column; }
+.ledger-sheet::backdrop { background: color-mix(in oklab, black 45%, transparent); }
+.ledger-sheet p { margin: 0; }
+.ledger-sheet-head, .ledger-sheet-foot {
+  display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px);
+  padding: var(--ledger-space-4, 16px) 22px; border-block-end: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-sheet-head h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: 650; }
+.ledger-sheet-foot { flex-wrap: wrap; justify-content: flex-end; border-block-end: 0; border-block-start: 1px solid var(--ledger-line, GrayText); }
+.ledger-sheet-body { display: grid; flex: 1; align-content: start; gap: var(--ledger-gap, 12px); min-block-size: 0; padding: 22px; overflow-y: auto; }
+.ledger-sheet-note { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+:where(.ledger-shell, .ledger-theme) .ledger-sheet .ledger-text-link {
+  min-block-size: var(--ledger-control-compact, 24px); padding: 0; border: 0; background: none; font: inherit; font-weight: 650; cursor: pointer;
+}
+
+.ledger-sheet-document {
+  display: grid; gap: var(--ledger-space-2, 8px); padding: 22px;
+  border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius, 10px); background: var(--ledger-wash, Canvas);
+}
+.ledger-sheet-number { font-size: var(--ledger-title-section, 15px); font-weight: 650; }
+.ledger-sheet-client { font-size: var(--ledger-text-secondary, 12px); font-weight: 600; }
+.ledger-sheet-lines { inline-size: 100%; border-collapse: collapse; font-size: var(--ledger-text-secondary, 12px); }
+.ledger-sheet-lines th, .ledger-sheet-lines td { padding: 8px 8px 8px 0; border-block-end: 1px solid var(--ledger-line, GrayText); text-align: start; vertical-align: top; }
+.ledger-sheet-lines th { font-size: var(--ledger-text-caption, 11px); font-weight: 600; }
+.ledger-sheet-lines :is(th, td):not(:first-child) { text-align: end; white-space: nowrap; }
+.ledger-sheet-lines :is(th, td):last-child { padding-inline-end: 0; }
+.ledger-sheet-totals { display: grid; margin: 0; font-size: var(--ledger-text-secondary, 12px); }
+.ledger-sheet-totals > div { display: flex; justify-content: flex-end; gap: var(--ledger-gap, 12px); }
+.ledger-sheet-totals dt { color: var(--ledger-muted, inherit); }
+.ledger-sheet-totals dd { margin: 0; min-inline-size: 96px; text-align: end; font-variant-numeric: tabular-nums; }
+.ledger-sheet-sum { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--ledger-gap, 12px); }
+.ledger-sheet-total { font-size: var(--ledger-metric, 20px); font-weight: 650; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+.ledger-sheet-done { font-size: var(--ledger-title-section, 15px); font-weight: 650; }
