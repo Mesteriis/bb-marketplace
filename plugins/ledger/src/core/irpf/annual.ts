@@ -231,9 +231,11 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
   {
     if (figures) {
       const gross = BigInt(figures.incomeMinor);
-      const workBefore = gross > workExpensesMinor ? gross - workExpensesMinor : 0n;
-      // Art. 20 LIRPF (tax audit of 10.12.2026, item 2): the activity's positive income is the «other income».
-      const workNet = workBefore - workReduction(workBefore, net > 0n ? net : 0n);
+      // Art. 20 LIRPF (tax audit of 10.12.2026, item 2; review A, finding 1): the scale reads the work income less the
+      // expenses a)–e) of art. 19.2 only (none for this salary in Ledger); the 2 000 € of 19.2.f are deducted apart; the
+      // activity's positive income is the «other income»; the balance is never negative.
+      const left = gross - workExpensesMinor - workReduction(gross, net > 0n ? net : 0n);
+      const workNet = left > 0n ? left : 0n;
       // Art. 48 LIRPF (item 1): an individual return integrates the activity's loss with the work income, without limit;
       // a joint one keeps its own base, a year counted by earlier rules keeps them.
       const general = option.selected === "joint" && jointBase !== null ? jointBase : input.earlierRules ? base : net;
