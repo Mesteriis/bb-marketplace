@@ -8,15 +8,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { wideHistory } from "../books/wide-history.ts";
 import { calls, canonical } from "./answers.ts";
+import { withoutAuditNotes } from "../support/audit-notes.ts";
 
-/**
- * Tax audit item 3: by cash a note says how many expenses wait for a statement to confirm their day of payment — a note, no
- * figure; the figures are compared byte for byte as before.
- */
-const paymentNote = /^Кассовый критерий \d{4}: расходов без привязанного списания/u;
-const withoutPaymentNote = (value: unknown): unknown => Array.isArray(value)
-  ? value.filter(item => !(typeof item === "string" && paymentNote.test(item))).map(withoutPaymentNote)
-  : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutPaymentNote(item)])) : value;
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/cash-51d41733.json", import.meta.url), "utf8")) as Record<string, Record<string, unknown>>;
 
 test("K2b, этап 3: по кассе ответы расчётов побайтно как в 51d41733 (20 историй, 10 RPC)", { timeout: 3_600_000 }, async t => {
@@ -25,7 +18,7 @@ test("K2b, этап 3: по кассе ответы расчётов побай�
     const history = await wideHistory(t, Number(seed), "cash");
     for (const [method, input] of calls) {
       const key = `${method} ${JSON.stringify(input)}`;
-      assert.equal(JSON.stringify(withoutPaymentNote(canonical(await history.call(method, input)))), JSON.stringify(fixture[seed][key]), `история ${seed}: ${key}`);
+      assert.equal(JSON.stringify(withoutAuditNotes(canonical(await history.call(method, input)))), JSON.stringify(fixture[seed][key]), `история ${seed}: ${key}`);
     }
   });
 });

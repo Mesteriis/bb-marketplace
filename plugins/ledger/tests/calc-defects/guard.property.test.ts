@@ -7,6 +7,7 @@
 //   forecast that set money aside for it) — and with a fee without IVA the target's income less expenses is the same.
 // Devengo (item 4) and closed years have their literal tests (accrual.test.ts, closed-year.test.ts). PROFILES (default 20).
 import { withoutVatSource } from "../support/vat-source.ts";
+import { withoutAuditNotes } from "../support/audit-notes.ts";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
@@ -100,7 +101,8 @@ test(`страж дефектов расчёта: ${profiles} профилей �
     delete target.source;
     delete target.sourceReason;
     if (target.sources) target.sources = { income: { count: 0, rows: [] }, expenses: { count: 0, rows: [] }, payments: target.sources.payments };
-    return JSON.stringify(view);
+    // Tax audit of 10.12.2026: the two notes of items 3 and 5 only; the figures are compared as before.
+    return JSON.stringify(withoutAuditNotes(view));
   };
   for (const name of Object.keys(got)) for (const method of Object.keys(got[name])) {
     got[name][method] = strip(method, got[name][method]);
