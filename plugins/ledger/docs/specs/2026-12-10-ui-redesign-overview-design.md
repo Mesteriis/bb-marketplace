@@ -29,6 +29,27 @@ Type sizes follow BB's scale with one addition: 33 px for the first figure (`--l
 use 27 px, the forecast's figure 22 px, card titles 15 px, tags and notes 11 px. Colours: the existing `--ledger-*` roles.
 Icons of the cards come from the adapter (the host's icons); `src/ui` receives them as nodes.
 
+## A2: «Все» — one sum in euros «в эквиваленте»
+
+The owner's decision of 10.12.2026: in the combined mode roubles and euros are shown as one sum in euros at the Bank of
+Russia rate, marked «в эквиваленте»; taxes and books stay separate. Nothing is stored and no calculation changes: the
+sum is made on the screen from the two regions' own figures.
+
+- The switch reads «Все / Испания / Россия»; «Все» is chosen at opening, as in the prototype.
+- The rate is the Bank of Russia's official euro rate Ledger already keeps as history (rates history slice). A new read
+  `russiaTax.eurRateToday {}` answers `{ today, rate: { setOn, value, nominal } | null }`: the last rate set on today or
+  before that the history holds, inside its covered span and not older than the bank's longest break (14 days); `null`
+  otherwise. No network, no write, no table created by the read.
+- Under the switch one line says the rate and its day: «Рубли пересчитаны в евро по курсу ЦБ РФ на 09.12.2026: 91,2345 ₽
+  за 1 €. Суммы в эквиваленте; налоги и книги считаются раздельно.» Without a rate: «Курса ЦБ РФ нет: сводная сумма
+  недоступна. Обновите курсы ЦБ в «Настройках».» — and every figure that needs roubles reads «нет данных».
+- A figure of «Все» is Spain's sum plus Russia's converted with `rubToEur` (half a cent up, the sign kept); its note names
+  both parts in their own currencies. A side without data makes the figure «нет данных», never a partial sum.
+  «Ожидается по счетам» is Spain's: invoices are counted there.
+- The forecast of «Все» adds the two regions' month ends, the roubles at today's rate (said in its caption); a month one
+  side cannot count has no value.
+- The accounts and the goals of «Все» are both regions' rows, each in its own currency, not converted.
+
 ## Rules
 
 - Spain and Russia are never added up outside «Все»; every sum carries its currency.
