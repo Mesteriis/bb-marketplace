@@ -123,10 +123,15 @@ test("сводка «Обзора»: четыре цифры региона, п�
       const clipped = [...root.querySelectorAll(".ledger-summary-value, .ledger-summary-forecast-figure")]
         .filter(node => node.scrollWidth > node.clientWidth + 1).length;
       const controls = [...root.querySelectorAll("button")].map(node => node.getBoundingClientRect().height);
+      const lower = [...root.querySelectorAll(".ledger-summary-card")].map(node => node.getBoundingClientRect());
+      const ratio = (a, b) => Math.round(a / b * 100) / 100;
       return { row: cards.every(card => Math.abs(card.top - cards[0].top) < 1), first: cards[0].width > cards[1].width,
+        grid: [ratio(cards[0].width, cards[1].width), Math.round(cards[1].left - cards[0].right), ratio(lower[0].width, lower[1].width), Math.round(lower[1].left - lower[0].right)],
         sizes: [...new Set(sizes)], clipped, tallest: Math.max(...controls) };
     });
     if (width >= 1163) assert.deepEqual([layout.row, layout.first], [true, true], `четыре цифры в ряд, первая шире · ${width}`);
+    // The prototype's grids: the first figure 1.48 of another, the forecast 1.9 of the card beside it, 14 px between.
+    if (width === 1440) assert.deepEqual(layout.grid, [1.48, 14, 1.9, 14], "сетка прототипа · 1440");
     if (width === 390) assert.equal(layout.row, false, "цифры друг под другом · 390");
     assert.ok(layout.sizes.every(size => scale.has(size)), `шкала текста ${layout.sizes} · ${width} ${theme}`);
     assert.equal(layout.clipped, 0, `обрезанные суммы · ${width}`);
@@ -138,7 +143,11 @@ test("сводка «Обзора»: четыре цифры региона, п�
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
 
   // Russia: every sum in rubles; invoices are not counted there; the card's debt keeps its minus; no goal.
-  await summary.getByRole("radiogroup", { name: "Регион" }).getByRole("radio", { name: "Россия" }).click();
+  // By the keyboard: the arrow moves the choice, the figures follow, the focus stays on the switch.
+  await summary.getByRole("radiogroup", { name: "Регион" }).getByRole("radio", { name: "Испания" }).focus();
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.getAttribute("role"), document.activeElement.textContent,
+    document.activeElement.getAttribute("aria-checked")]), ["radio", "Россия", "true"]);
   assert.deepEqual(await figures(), [["Свободно сейчас", `59${nb}701,00${nb}₽`], ["На счетах", `60${nb}000,00${nb}₽`],
     ["Ожидается по счетам", "—"], ["Резервы и обязательства", `299,00${nb}₽`]]);
   await summary.getByText("Счета клиентов учитываются в Испании.", { exact: true }).waitFor();
@@ -151,5 +160,27 @@ test("сводка «Обзора»: четыре цифры региона, п�
   // A figure leads to its source.
   await summary.getByRole("button", { name: "К счетам" }).click();
   await sectionShown(page, "Банковские счета");
+  assert.deepEqual(errors, []);
+});
+
+// Review Focus of the plan: a new Ledger without a single account.
+test("сводка без счетов: «нет данных» вместо нулей, графику нечего рисовать, ошибок нет", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { post, rpc } = await setup(t);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const summary = page.locator("#body").getByRole("region", { name: "Сводка денег" });
+  await summary.locator(".ledger-summary-value").first().waitFor();
+  for (const region of ["Испания", "Россия"]) {
+    await summary.getByRole("radio", { name: region }).click();
+    // Spain's reserves wait for the taxes and the quota; Russia's are its subscriptions, and none is a known zero.
+    assert.deepEqual(await summary.locator(".ledger-summary-value").allTextContents(), region === "Испания"
+      ? ["нет данных", "нет данных", `0,00${nb}€`, "нет данных"] : ["нет данных", "нет данных", "—", `0,00${nb}₽`], region);
+    assert.equal(await summary.locator(".ledger-summary-forecast-figure").textContent(), "нет данных");
+    await summary.getByText("Прогнозу не от чего считать: нет остатка на счетах.", { exact: true }).waitFor();
+    await summary.getByText("Счетов в этом регионе нет.", { exact: true }).waitFor();
+    assert.equal(await summary.locator("svg, [role=progressbar], .ledger-summary-parts").count(), 0);
+  }
   assert.deepEqual(errors, []);
 });

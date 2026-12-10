@@ -104,5 +104,6 @@
 
 @container (min-width: 900px) {
   .ledger-summary-figures { grid-template-columns: minmax(0, 1.48fr) repeat(3, minmax(0, 1fr)); }
-  .ledger-summary-lower { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+  /* The prototype's chart row: the forecast keeps this width when «Требует внимания» takes the place beside it. */
+  .ledger-summary-lower { grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); }
 }
