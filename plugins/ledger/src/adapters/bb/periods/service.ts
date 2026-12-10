@@ -10,6 +10,7 @@ import { moneyText } from "../../../core/money.ts";
 import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { loadedEarly } from "../../../core/tax-archive/model.ts";
+import { replacementFindings } from "../tax-archive/replacement.ts";
 import { createHash } from "node:crypto";
 import { registryTransaction } from "../registry/migration.ts";
 import { currentFreezes, moveJournal, openPeriodJournal, periodJournalDdl } from "./journal.ts";
@@ -322,6 +323,7 @@ export function createPeriods(deps: PeriodsDeps) {
       const unfixed = activeCloses().filter(row => !row.snapshot).map(row => ({ period: qTitle(row.year, row.quarter),
         text: "Квартал закрыт без подачи, а состав закрытия не зафиксирован: «изменено после закрытия» не с чем сравнить. Перезапустите плагин; если повторится — сообщите." }));
       // K3d-6b, decision 3: a declaration an earlier build let in before its period ended — kept, named.
+      const replaced = tableExists(db, "ledger_tax_archive") ? replacementFindings(db) : [];
       const early = tableExists(db, "ledger_tax_archive") ? db.prepare(`SELECT json_extract(d.body, '$.model') AS model, json_extract(p.body, '$.year') AS year,
           json_extract(p.body, '$.code') AS code, d.recorded_at AS at FROM ledger_tax_archive d JOIN ledger_tax_archive p ON p.id = d.period_id AND p.kind = 'period'
           WHERE d.kind = 'declaration' ORDER BY d.sequence`).all().flatMap(row => {
@@ -329,8 +331,8 @@ export function createPeriods(deps: PeriodsDeps) {
         const text = loadedEarly({ model: String(row.model), year: Number(row.year), code, loadedOn: civilDay(new Date(String(row.at)), "Europe/Madrid") });
         return text ? [{ period: code.endsWith("T") ? qTitle(Number(row.year), Number(code[0])) : `${code} ${row.year}`, text }] : [];
       }) : [];
-      return { ok: found.ok && journal.length === 0 && !move.length && !unfixed.length && !early.length,
-        findings: [...move, ...found.findings, ...early, ...journal, ...unfixed] };
+      return { ok: found.ok && journal.length === 0 && !move.length && !unfixed.length && !early.length && !replaced.length,
+        findings: [...move, ...found.findings, ...early, ...replaced, ...journal, ...unfixed] };
     },
     async previewCloseQuarter(year: number, quarter: number) {
       const { refs: _refs, closed: _closed, composition: _composition, ...preview } = await closePreview(year, quarter);

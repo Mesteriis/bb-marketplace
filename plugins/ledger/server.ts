@@ -45,6 +45,7 @@ import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composit
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes, type ArchivePrepare } from "./src/adapters/bb/tax-archive/routes.ts";
 import { asIfFiled, whileFiling } from "./src/adapters/bb/tax-archive/pending.ts";
+import { recordReplacement } from "./src/adapters/bb/tax-archive/replacement.ts";
 import type { ArchiveDeclaration } from "./src/core/cashflow/view.ts";
 import { quarterCode } from "./src/adapters/bb/cashflow/source.ts";
 import { TaxArchiveError } from "./src/core/tax-archive/model.ts";
@@ -470,6 +471,9 @@ export default function plugin(bb: BbPluginApi) {
   archiveAdded = (record, actorId, prepared) => {
     if (record.kind !== "declaration") return;
     const model = record.model ?? "";
+    // K3d-6b, decision 2: a second declaration of the model and period is a replacement — journalled, the first one's
+    // composition stays.
+    archiveStep(model, "запись декларации-замены", () => recordReplacement(db, (record as { id?: string }).id ?? "", actorId));
     // The earlier freezes the journal lacks enter it as the move first (the declaration itself is the owner's).
     archiveStep(model, "журнал периода", () => moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`])));
     // K3d-3: a 130's quarter is filed by its rows, written later in this transaction — the write-offs it freezes read the
