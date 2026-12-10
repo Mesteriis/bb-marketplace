@@ -198,8 +198,8 @@ test("Расходы → «Изменить» у счёта поданной 303
   const row = body.locator("tbody tr").filter({ hasText: "Synthtools SL" }).first();
   await row.getByRole("button", { name: "Изменить", exact: true }).click();
   const form = page.getByRole("form", { name: "Изменить расход Synthtools SL" });
-  // Slice A: the deduction follows the invoice's date; the date of receipt is a fact and the form says Ledger does not count it.
-  await form.getByText("Сведение: вычет IVA — по дате счёта; с квартала получения (ст. 99.Tres–Cuatro LIVA) Ledger пока не считает; пусто — не задано", { exact: true }).waitFor();
+  // Tax audit item 6 (art. 99.Cuatro LIVA): the deduction follows the day the invoice was received; empty — the invoice's date.
+  await form.getByText("Вычет IVA — с квартала получения счёта (ст. 99.Tres–Cuatro LIVA); пусто — не задано, вычет по дате счёта", { exact: true }).waitFor();
   assert.equal(await form.getByText("Счёт в составе 303", { exact: false }).count(), 0);
   assert.equal(await form.getByText("остаток", { exact: false }).count(), 0);
   await layout(page, form, "expense-filed");

@@ -36,7 +36,7 @@ import { ecbRateRequest, parseEcbCsv, proposeEcbRate } from "../../../core/spain
 import { saleEuro } from "../../../core/spain-tax/sale-rate.ts";
 import type { SpainTaxStore } from "./store.ts";
 import { manualTaxRows, withDeclaredBases } from "./manual-sales.ts";
-import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
+import { filings, in349, listsOf, placePurchase, placePurchase349, placeSales, purchaseDay, rowKey, type Filing, type Held, type Model } from "./placed-sales.ts";
 import { form349Of } from "../../../core/spain-tax/form349.ts";
 import { dayText, euro } from "../../../core/spain-tax/text.ts";
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
@@ -228,11 +228,13 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const counted = sales(extra, without);
     // IVA counts each purchase in the period the filings give it (review 3), none while a provisional list holds it back
     // (review 4); IRPF reads the natural dates.
-    const placed = <T extends { date: string }>(rows: readonly T[], id: (row: T) => string) => rows.flatMap(row => {
-      const date = placePurchase(id(row), row.date, counted.lists, counted.held);
+    // A purchase's own day for IVA is the day its IVA is borne: a domestic invoice received later — the day of receipt
+    // (art. 99.Cuatro LIVA, tax audit item 6).
+    const placed = <T extends { date: string }>(rows: readonly T[], id: (row: T) => string, day: (row: T) => string = row => row.date) => rows.flatMap(row => {
+      const date = placePurchase(id(row), day(row), counted.lists, counted.held);
       return date === null ? [] : [{ ...row, date }];
     });
-    const vatExpenses = placed(matched.expenses, row => row.expenseId);
+    const vatExpenses = placed(matched.expenses, row => row.expenseId, row => purchaseDay(row.expenseId, row, counted.lists));
     const vatDebits = placed(matched.debits, row => row.id);
     // 349 (key I) places a purchase by its own filings: where that differs from 303, its form is counted apart.
     const by349 = new Map<string, { date: string; late?: { year: number; quarter: number } } | null>();
@@ -316,7 +318,7 @@ export function createSpainTax(deps: SpainTaxDeps) {
   function candidates(ctx: Context, model: Model, year: number, quarter: number) {
     // Each row's own day: a correction's day, not the corrected invoice's; a purchase's own date.
     const natural = new Map(ctx.natural.map(({ sale }) => [`sale:${sale.id}`, sale.date]));
-    for (const row of ctx.expenses) natural.set(`purchase:${row.expenseId}`, row.date);
+    for (const row of ctx.expenses) natural.set(`purchase:${row.expenseId}`, purchaseDay(row.expenseId, row, ctx.lists));
     for (const row of ctx.debits) natural.set(`purchase:${row.id}`, row.date);
     const live = liveQuarterFrom(ctx, year, quarter);
     // A sale of an earlier filed period its 303 did not hold is that period's, not a document of this filing.

@@ -3,6 +3,7 @@
 // depreciation of closed quarters (depreciation.ts) — and the suplidos. The period of an IVA part is where placement put
 // the document (shared with 303 and 349, the only shared rule); an IRPF-only line stands in the quarter of its own day.
 import { purchaseAmounts, purchaseEuro, saleAmounts } from "./amounts.ts";
+import { deductionDay } from "../spain-tax/placement.ts";
 import { saleEuro, type RateDirection } from "../spain-tax/sale-rate.ts";
 import { periodOfDay, quarterQuotas, type QuarterQuota } from "./depreciation.ts";
 import type { BookSources, Placed, PurchaseDocument, SaleDocument } from "./documents.ts";
@@ -68,7 +69,8 @@ function purchaseLine(purchase: PurchaseDocument, activityFrom: string | null): 
   }
   const amounts = purchaseAmounts(purchase, amount);
   const eu = amounts.treatment === "eu_services";
-  const at = where(purchase.placed, purchase.date, eu);
+  // IVA: the day its IVA is borne (art. 99.Cuatro LIVA); the IRPF expense below keeps the invoice's day.
+  const at = where(purchase.placed, deductionDay(purchase), eu);
   const vat: VatPart | null = at.held ? null : { treatment: amounts.treatment, baseMinor: amounts.baseMinor, rate: amounts.rate, quotaMinor: amounts.quotaMinor,
     deductibleMinor: amounts.deductibleMinor, boxes: amounts.boxes,
     ...eu ? { form349: form349(purchase.placed, "I", purchase.supplier?.country ?? null, purchase.supplier?.taxId ?? null) } : {},

@@ -205,7 +205,7 @@ function inEuro(minor: string, rate: string) {
   const value = BigInt(minor) * BigInt(whole + fraction);
   return ((value * 2n + (value < 0n ? -scale : scale)) / (2n * scale)).toString();
 }
-export const receivedNote = (day: string) => `Дата получения ${dayText(day)} отличается от даты счёта: по ст. 99.Tres–Cuatro LIVA вычет возможен с квартала получения и в последующих четырёх годах — Ledger этого пока не считает, ждёт бухгалтера.`;
+export const receivedNote = (day: string) => `Дата получения ${dayText(day)} позже даты счёта: вычет IVA — с квартала получения (ст. 99.Tres–Cuatro LIVA), ждёт бухгалтера.`;
 const fxNote = (fx: NonNullable<VatExpense["fx"]>) => `База в EUR по курсу ${fx.rate} на ${dayText(fx.on)} (${fx.source}; ст. 79.Once LIVA).`;
 
 function expenseRow(expense: VatExpense, input: Purchases, known: ReadonlyMap<string, KnownSupplier>): VatRow {

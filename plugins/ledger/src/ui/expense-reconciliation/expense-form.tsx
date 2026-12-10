@@ -149,7 +149,7 @@ export function ExpenseForm({ initial, initialClient, place: initialPlace, proje
           <Field label="IVA">{control => <input {...control} name="iva" inputMode="decimal" required maxLength={24} value={iva}
             onChange={event => setEditedVat(event.currentTarget.value)} />}</Field>
           <Field label="Сумма">{control => <input {...control} value={total} readOnly />}</Field>
-          <Field label="Счёт получен" hint="Сведение: вычет IVA — по дате счёта; с квартала получения (ст. 99.Tres–Cuatro LIVA) Ledger пока не считает; пусто — не задано">{control =>
+          <Field label="Счёт получен" hint="Вычет IVA — с квартала получения счёта (ст. 99.Tres–Cuatro LIVA); пусто — не задано, вычет по дате счёта">{control =>
             <DateField {...control} name="receivedOn" defaultValue={initial?.vat?.receivedOn} />}</Field>
           <Field label="Доля делового использования, %" hint="Пусто — не задано (вычет полный); легковой авто — презумпция 50 % (ст. 95 LIVA)">{control =>
             <input {...control} name="businessPercent" inputMode="numeric" maxLength={3} defaultValue={initial?.vat?.businessPercent?.toString()} />}</Field>

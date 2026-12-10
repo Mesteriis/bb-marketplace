@@ -66,6 +66,8 @@ test("K2a, проверка 1: книги не импортируют функц
     "src/adapters/bb/settlements/schema.ts#settlementPaymentsTable",
     "src/adapters/bb/spain-tax/placed-sales.ts#filings", "src/adapters/bb/spain-tax/placed-sales.ts#placePurchase",
     "src/adapters/bb/spain-tax/placed-sales.ts#placePurchase349", "src/adapters/bb/spain-tax/placed-sales.ts#placeSales",
+    // Tax audit item 6: a purchase's IVA day (the day its invoice was received, art. 99.Cuatro LIVA) — placement, no sum.
+    "src/adapters/bb/spain-tax/placed-sales.ts#purchaseDay",
     // FX income, slice 3: the owner's rate of an invoice in another currency — the owner's word, read by both, counted by neither.
     "src/adapters/bb/spain-tax/sale-rates.ts#readSaleRates",
     "src/adapters/bb/spain-tax/schema.ts#spainJournalTable",
@@ -73,7 +75,7 @@ test("K2a, проверка 1: книги не импортируют функц
     // K2b: the register's payments as it derives them from its documents, posted or not (the same moves it posts).
     "src/core/settlements/contract.ts#settlementPayment", "src/core/settlements/payment.ts#euroShares",
     "src/core/settlements/posting.ts#movesOf",
-    "src/core/spain-tax/invoices.ts#invoiceId", "src/core/spain-tax/places.ts#isEuCountry", "src/core/spain-tax/purchases.ts#matchDebits",
+    "src/core/spain-tax/invoices.ts#invoiceId", "src/core/spain-tax/placement.ts#deductionDay", "src/core/spain-tax/places.ts#isEuCountry", "src/core/spain-tax/purchases.ts#matchDebits",
     // ECB rate slice: the owner's rate of a sale turned into EUR — one conversion for 303, the books and IRPF alike.
     "src/core/spain-tax/sale-rate.ts#saleEuro",
     "src/core/spain-tax/scope.ts#outsideExpenseKinds", "src/core/spain-tax/suppliers.ts#supplierKey", "src/core/spain-tax/suppliers.ts#supplierTitle",

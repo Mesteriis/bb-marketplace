@@ -16,16 +16,16 @@ const quarter = (year: number, q: number, expenses: VatExpense[], invoices: Map<
   vatQuarter({ year, quarter: q, sales: [], expenses, debits: [], decisions: new Map(), invoices,
     filed: [{ year: 2026, quarter: q - 1 || 4, resultMinor: "0", pendingMinor: "0" }], ...extra });
 
-// Slice A (review 4 of the second queue): the deduction stays in the quarter of the invoice's date, as in 2e388b8d; the date
-// of receipt is a fact and a note — Ledger does not count art. 99.Tres–Cuatro LIVA yet.
-test("автомобиль: счёт 30.09, получен 12.10, доля 50 % — вычет 2 100 € в III квартале, в IV ничего; заметка о дате получения", () => {
+// The quarter itself counts the rows it is given by their days; the plugin places a purchase by the day of receipt (tax audit
+// item 6, art. 99.Cuatro LIVA — tests/tax-audit-b/iva-received.test.ts). Given the invoice's day, the row keeps its note.
+test("ядро квартала по переданной дате счёта: автомобиль 30.09 (получен 12.10), доля 50 % — 2 100 € в III квартале, в IV ничего; заметка о дате получения", () => {
   const invoices = decided(car, "es_vat");
   const q3 = quarter(2026, 3, [car], invoices);
   // The base of box 28 follows the deductible share (29 = 21 % of 28).
   assert.deepEqual([box(q3, "28"), box(q3, "29")], ["1000000", "210000"]);
   assert.equal(box(quarter(2026, 4, [car], invoices), "29"), "0");
   assert.deepEqual(quarter(2026, 4, [car], invoices).rows, []);
-  assert.equal(q3.rows[0].note, "Доля делового использования 50 % (ст. 95 LIVA). Дата получения 12.10.2026 отличается от даты счёта: по ст. 99.Tres–Cuatro LIVA вычет возможен с квартала получения и в последующих четырёх годах — Ledger этого пока не считает, ждёт бухгалтера.");
+  assert.equal(q3.rows[0].note, "Доля делового использования 50 % (ст. 95 LIVA). Дата получения 12.10.2026 позже даты счёта: вычет IVA — с квартала получения (ст. 99.Tres–Cuatro LIVA), ждёт бухгалтера.");
 });
 
 test("дата получения совпадает с датой счёта — заметки о дате получения нет", () => {

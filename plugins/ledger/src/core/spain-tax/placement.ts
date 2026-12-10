@@ -58,3 +58,14 @@ export function place(row: { key: string; date: string; origin?: { date: string 
   const target = fromIndex(at);
   return { ...target, date: at === index(own) ? row.date : firstDay(target), moved: true };
 }
+
+/**
+ * The day the input IVA of a purchase is borne (LIVA art. 99.Cuatro: «se entenderán soportadas las cuotas deducibles en el
+ * momento en que el empresario… reciba la correspondiente factura»; art. 99.Tres: deducted in that period or later; tax
+ * audit item 6): the day its invoice was received when later than the invoice's own date and the invoice states IVA;
+ * otherwise its own date — no day of receipt set reads as before. The IRPF expense keeps its own day.
+ */
+export function deductionDay(row: { date: string; vat?: { vatMinor: string; receivedOn?: string | null } | null }) {
+  const received = row.vat && row.vat.vatMinor !== "0" ? row.vat.receivedOn ?? null : null;
+  return received && received > row.date ? received : row.date;
+}
