@@ -30,7 +30,7 @@ const reads: [string, object][] = [
   ["irpf.annual", { year: 2026 }], ["irpf.deductions", { year: 2026 }], ["cashflow.view", {}], ["budget.month", { month: "2026-03" }],
   ["forecast.card", {}], ["forecast.view", {}], ["personal.operations", {}], ["books.reconcile", {}],
   ["spainTax.quarter", { year: 2026, quarter: 1 }], ["periods.view", {}], ["accounts.list", {}], ["accounts.transfers", {}],
-  ["russiaTax.year", { year: 2026 }], ["russiaTax.rates", {}], ["russiaTax.cbrHistory", {}], ["spainTax.ecbRates", {}], ["workspace.overview", { ...employment, month: "2026-03" }],
+  ["russiaTax.year", { year: 2026 }], ["russiaTax.rates", {}], ["russiaTax.cbrHistory", {}], ["russiaTax.eurRateToday", {}], ["spainTax.ecbRates", {}], ["workspace.overview", { ...employment, month: "2026-03" }],
   ["payroll.view", employment], ["accounts.get", { id: "employment-account" }], ["accounts.cashSuggestions", {}],
 ];
 

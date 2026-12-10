@@ -55,6 +55,13 @@ export const cbrHistoryView = z.strictObject({
 
 export type CbrHistoryRatesView = z.output<typeof cbrHistoryView>;
 
+/** The euro rate «Обзор» shows a sum «в эквиваленте» with: `value` roubles for `nominal` euros, set by the bank on `setOn`. */
+export const eurRateToday = z.strictObject({
+  today: z.iso.date(),
+  rate: z.strictObject({ setOn: z.iso.date(), value: z.string().regex(/^[1-9]\d{0,5}\.\d{1,4}$/u), nominal: z.int().min(1).max(1_000_000) }).nullable(),
+});
+export type EurRateToday = z.output<typeof eurRateToday>;
+
 export const russiaTaxRpcSchemas = {
   "russiaTax.year": { input: z.strictObject({ year: z.int().min(2000).max(2100) }), output: russiaYearView },
   "russiaTax.rates": { input: z.strictObject({}), output: cbrRatesView },
@@ -63,4 +70,6 @@ export const russiaTaxRpcSchemas = {
   "russiaTax.cbrHistory": { input: z.strictObject({}), output: cbrHistoryView },
   /** The owner's «Обновить»: the history step now, even when the day is loaded. */
   "russiaTax.refreshCbrHistory": { input: z.strictObject({}), output: cbrHistoryView },
+  /** Read only: the last rate set on today or before that the history holds; no network, nothing stored. */
+  "russiaTax.eurRateToday": { input: z.strictObject({}), output: eurRateToday },
 } as const;
