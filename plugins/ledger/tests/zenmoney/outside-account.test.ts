@@ -19,7 +19,7 @@ async function stand(t: TestContext) {
   await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva });
   env.zm.transaction({ id: tx("40"), date: "2026-11-05", income: 40, outcome: 40, incomeAccount: "zm-bbva", outcomeAccount: "zm-cash",
     incomeInstrument: 3, outcomeInstrument: 3 });
-  await env.call("zenmoney.sync");
+  assert.equal((await env.call<{ decisions: number }>("zenmoney.sync")).decisions, 1);
   const view = () => env.call<View>("zenmoney.view");
   const sphere = async (id: string) => (await env.call<{ rows: { id: string; sphere: string }[] }>("personal.operations", {})).rows.find(row => row.id === id)?.sphere;
   const income = async (month: string) => (await env.call<{ ES: { income: { actualMinor: string } } }>("budget.month", { month })).ES.income.actualMinor;
@@ -36,7 +36,8 @@ test("срез 20: первый перевод с непривязанного �
   assert.equal(await s.income("2026-11"), "4000");
   // A second transfer from the same account: still one question.
   s.zm.transaction({ id: tx("41"), date: "2026-11-20", income: 15, outcome: 15, incomeAccount: "zm-bbva", outcomeAccount: "zm-cash", incomeInstrument: 3, outcomeInstrument: 3 });
-  await s.call("zenmoney.sync");
+  // The sync that brought the question said «требует решения 1» (the stand's own sync); this one adds none.
+  assert.equal((await s.call<{ decisions: number }>("zenmoney.sync")).decisions, 0);
   assert.equal((await s.view()).decisions.filter(row => row.kind === "outside").length, 1);
 });
 

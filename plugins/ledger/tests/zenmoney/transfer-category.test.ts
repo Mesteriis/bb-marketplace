@@ -37,7 +37,8 @@ for (const [tag, expected] of [
     env.zm.transaction({ id: tx("2"), date: "2026-11-12", income: 500, outcome: 500, incomeAccount: "zm-kop", outcomeAccount: "zm-tb",
       incomeInstrument: 2, outcomeInstrument: 2, ...tags });
     const counts = await env.call<{ linked: number; created: number; decisions: number }>("zenmoney.sync");
-    assert.deepEqual([counts.linked, counts.created, counts.decisions], [2, 0, 0]);
+    // Small slice 20: «Инвесткопилка» is not mapped — one question «чей это счёт».
+    assert.deepEqual([counts.linked, counts.created, counts.decisions], [2, 0, 1]);
     assert.deepEqual(await rows(), expected);
   });
 }

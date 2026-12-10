@@ -58,7 +58,8 @@ test("сопоставление: подсказки, без сопоставл�
   assert.deepEqual(env.operations(env.accounts.bbva), []);
   assert.equal(view.status.hold, 1);
 
-  assert.deepEqual(await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva }), counts({ created: 2, hold: 1 }));
+  // Small slice 20: the transfer's other side is on «zm-rev-eur», not mapped yet — one question «чей это счёт».
+  assert.deepEqual(await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: env.accounts.bbva }), counts({ created: 2, decisions: 1, hold: 1 }));
   assert.deepEqual(env.operations(env.accounts.bbva), [
     { id: `zm:${tx("1")}`, date: "2026-11-03", minor: "-1250", currency: "EUR", description: "Mercadona" },
     { id: `zm:${tx("3")}:out`, date: "2026-11-05", minor: "-10000", currency: "EUR", description: "Перевод ZenMoney" },

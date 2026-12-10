@@ -46,9 +46,12 @@ export function createZenmoneyService(deps: {
 
   async function applied() {
     const before = new Set(ledger.links().map(link => link.key));
-    const counts = await ledger.run(ledgerAccounts());
-    // Small slice 20: what came from an account answered «свои деньги вне Ledger» is counted so at once (new ones only).
+    const asked = outside.questions().length;
+    const run = await ledger.run(ledgerAccounts());
+    // Small slice 20: what came from an account answered «свои деньги вне Ledger» is counted so at once (new ones only); a
+    // question about a new such account is one more thing «требует решения».
     outside.afterSync(before);
+    const counts = { ...run, decisions: run.decisions + Math.max(0, outside.questions().length - asked) };
     if (counts.created || counts.linked) {
       try {
         deps.stored();
