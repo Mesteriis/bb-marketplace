@@ -179,7 +179,7 @@ test("раздел в рамке BB без навигации BB прокруч�
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   await page.getByLabel("Ключ доступа").fill(credential);
   await page.getByRole("button", { name: "Войти", exact: true }).click();
-  const nav = page.getByRole("navigation", { name: "Разделы" });
+  const nav = page.getByRole("navigation", { name: "Разделы", exact: true });
   await openSection(page, "Расходы и компенсации");
   await page.getByRole("table", { name: "Расходы за ноябрь 2026" }).waitFor();
   for (const theme of ["light", "dark"]) {

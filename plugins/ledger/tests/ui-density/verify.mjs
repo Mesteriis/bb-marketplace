@@ -8,7 +8,7 @@ import { openLedger, settingsPath, workspacePath, openSection, sectionShown } fr
 import { setup } from "../server/fixture.ts";
 
 // The scale from src/ui/theme/theme.css, written out as literals on purpose.
-const allowedFontSizes = [11, 12, 13, 15, 20, 22];
+const allowedFontSizes = [11, 12, 13, 15, 20, 22, 27];
 const desktopControlMax = 30;
 const touchControlMin = 40;
 const sections = [

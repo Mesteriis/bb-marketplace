@@ -1,3 +1,4 @@
+@import "./area-shell.css";
 .ledger-shell {
   --ledger-ink: #242132;
   --ledger-muted: #655f73;
@@ -50,6 +51,8 @@
   align-self: start;
   box-sizing: border-box;
   /* The pane BB gives the section (set by the host adapter); in an ordinary document the window is the pane. */
+  /* As tall as the pane even with eight areas: the column is one surface from top to bottom. */
+  min-height: min(var(--ledger-pane-height, 100dvh), 100dvh);
   max-height: min(var(--ledger-pane-height, 100dvh), 100dvh);
   /* A navigation as tall as the pane: the shell's height is fractional, so at the end of the scroll its bottom sits a
      fraction of a pixel above the pane's and would push the pinned navigation up by that fraction. */
@@ -256,6 +259,7 @@
 
   .ledger-sidebar {
     position: static;
+    min-height: 0;
     margin-bottom: 0;
     padding: 0;
   }

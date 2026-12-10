@@ -1,3 +1,5 @@
+@import "../../../ui/shell/area-shell.css";
+
 /*
  * BB puts a plugin section into a fixed-height flex column with `overflow: hidden` (a `display: contents` element in
  * between), so the section is its own scroll area. In an ordinary document the height stays automatic and the page
@@ -82,9 +84,18 @@
 
 /* The work area takes the pane's full width up to a readable maximum; columns come from container queries. */
 .ledger-app.ledger-theme .ledger-main {
-  max-width: 1100px;
+  max-width: var(--ledger-page-width);
   margin-inline: auto;
-  padding: var(--ledger-space-4);
+  padding: 25px var(--ledger-page-gutter) 34px;
+}
+
+/* A narrow pane keeps BB's own 16 px gutters and a lower bar. */
+@container (max-width: 700px) {
+  .ledger-app.ledger-theme .ledger-main { padding: var(--ledger-space-4); }
+  .ledger-app .ledger-topbar-row {
+    min-block-size: var(--ledger-topbar-height-compact);
+    padding-inline: var(--ledger-space-4);
+  }
 }
 
 .ledger-app .ledger-content > form.ledger-manual-rate {

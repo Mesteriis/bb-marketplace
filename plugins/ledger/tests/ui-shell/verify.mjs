@@ -33,10 +33,10 @@ try {
     await page.addStyleTag({ content: css.text });
     await page.addScriptTag({ content: js.text });
     const main = page.getByRole("main");
-    const nav = page.getByRole("navigation", { name: "Разделы" });
+    const nav = page.getByRole("navigation", { name: "Разделы", exact: true });
     const menu = page.getByRole("button", { name: "Меню разделов" });
     const overview = nav.getByRole("button", { name: "Обзор" });
-    const history = nav.getByRole("button", { name: "История" });
+    const inbox = nav.getByRole("button", { name: "Inbox" });
     const focused = locator => locator.evaluate(element => element === document.activeElement);
     const noOverflow = async () => assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth), width,
@@ -82,24 +82,26 @@ try {
     }
 
     await page.keyboard.press("Tab");
-    assert.equal(await focused(history), true);
+    assert.equal(await focused(inbox), true);
     await page.keyboard.press("Enter");
-    await main.getByRole("heading", { name: "История", level: 1 }).waitFor();
+    await main.getByRole("heading", { name: "Inbox", level: 1 }).waitFor();
+    // The area opens on its first section, marked in the sub-navigation of the page.
+    assert.equal(await main.getByRole("navigation", { name: "Подразделы" }).getByRole("button", { name: "Время и встречи" }).getAttribute("aria-current"), "page");
     await main.getByRole("heading", { name: "События", level: 2 }).waitFor();
-    assert.equal(await page.getByRole("alert").textContent(), "История недоступна");
+    assert.equal(await page.getByRole("alert").textContent(), "Встречи недоступны");
     assert.equal(await focused(main), true);
     if (width === 390) {
       assert.equal(await nav.isVisible(), false);
       await menu.focus();
       await page.keyboard.press("Enter");
-      assert.equal(await focused(history), true);
+      assert.equal(await focused(inbox), true);
       await main.getByRole("button", { name: "Действие экрана" }).focus();
       await page.keyboard.press("Escape");
       assert.equal(await menu.getAttribute("aria-expanded"), "false");
       assert.equal(await focused(menu), true);
       await page.keyboard.press("Enter");
     }
-    assert.equal(await history.getAttribute("aria-current"), "page");
+    assert.equal(await inbox.getAttribute("aria-current"), "page");
     await noOverflow();
     assert.deepEqual(errors, []);
     await page.close();

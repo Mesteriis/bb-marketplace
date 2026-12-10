@@ -119,7 +119,8 @@ test("обзор: показатели, движение денег, ближа�
     await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
     await page.waitForTimeout(150);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `ширина ${width}`);
-    assert.deepEqual(await body.locator('[data-rank="primary"], .ledger-record-primary, .lw-primary').filter({ visible: true }).allTextContents(),
+    // One primary action on the screen; «Новый счёт» of the top bar belongs to the shell, not to the screen.
+    assert.deepEqual(await body.locator("main").locator('[data-rank="primary"], .ledger-record-primary, .lw-primary').filter({ visible: true }).allTextContents(),
       ["К сверке"], `одна главная кнопка · ${width}`);
     const layout = await body.locator(".ledger-overview-grid").evaluate(grid => {
       const [main, aside] = [grid.querySelector(".ledger-overview-main"), grid.querySelector(".ledger-overview-side")].map(node => node.getBoundingClientRect());

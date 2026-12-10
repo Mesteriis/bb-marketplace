@@ -117,7 +117,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   // Kit button ranks hold inside the old work screens: the primary wears the accent, the quiet one has no border.
   for (const section of ["Время и встречи", "Клиенты", "Договоры"]) {
     await go(section);
-    const body = page.locator("#body");
+    const body = page.locator("#body main");
     await body.locator('.ledger-button[data-rank="primary"]').first().waitFor();
     const ranks = await body.evaluate(root => {
       const accent = getComputedStyle(root.querySelector(".ledger-shell, .ledger-theme") ?? root).getPropertyValue("--ledger-accent").trim();
@@ -193,7 +193,7 @@ test("Ledger frame: shared context, Russian controls, wide content", { timeout: 
   assert.equal(await rateDate.getAttribute("aria-invalid"), null);
   assert.equal(await dateError.count(), 0);
   // At most one primary action on «Договоры», even with every block open.
-  assert.ok(await page.locator("#body").locator(".lw-primary, .ledger-record-primary, [data-rank='primary']")
+  assert.ok(await page.locator("#body main").locator(".lw-primary, .ledger-record-primary, [data-rank='primary']")
     .filter({ visible: true }).count() <= 1);
 
   // «Счета»: a lone card spans the row; the contour badge stands apart from the bar and reads clearly.

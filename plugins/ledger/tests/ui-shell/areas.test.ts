@@ -34,6 +34,10 @@ test("sub-sections: none when the only section carries the area's title, otherwi
     ["Налоги Испании", "IRPF", "Налоговое планирование", "Книги", "Периоды", "Квартальный пакет", "Архив AEAT", "Фискальный радар"]);
 });
 
+test("«Перенос MacTower» belongs to «Настройки» and is not offered: it has no place in the navigation", () => {
+  assert.deepEqual(subSections("settings").map(row => row.id), ["backup", "history"]);
+});
+
 test("every area has a one-line subtitle", () => {
   assert.equal(areas.find(area => area.id === "work")?.subtitle, "От выполненной работы до денег на счёте");
   assert.ok(areas.every(area => area.subtitle.length > 0));

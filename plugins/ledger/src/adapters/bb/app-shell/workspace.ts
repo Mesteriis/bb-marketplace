@@ -7,6 +7,10 @@ import { WorkSelection } from "../../../ui/work/index.tsx";
 import { ConfirmDialog } from "../../../ui/kit/dialog.tsx";
 import { LedgerContentHeading } from "../../../ui/shell/content-heading.ts";
 import { LedgerShell } from "../../../ui/shell/ledger-shell.ts";
+import { areaOf } from "../../../ui/shell/areas.ts";
+import { PageHead } from "../../../ui/shell/page-head.ts";
+import { SubNav } from "../../../ui/shell/sub-nav.ts";
+import { TopBar } from "../../../ui/shell/top-bar.ts";
 import { contextFreeSections, sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
 import { ConnectedWork } from "./work.tsx";
@@ -35,7 +39,7 @@ function isWorkSection(section: LedgerSection): section is WorkSection {
   return section === "clients" || section === "contracts" || section === "time";
 }
 
-export function Workspace({ client, session, screens, work, navigation, onLogout, settingsLink }: WorkspaceProps) {
+export function Workspace({ client, session, screens, work, navigation, onLogout, settingsLink, newInvoiceIcon }: WorkspaceProps) {
   const [localSection, selectSection] = useState<LedgerSection>("overview");
   const [localContext, selectContext] = useState<LedgerContext>({});
   const section = navigation?.section ?? localSection;
@@ -208,8 +212,11 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     }, h("p", null, "Изменения в форме не сохранены. Открыть другого клиента без сохранения?")));
 
   if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
-    h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1 },
-      h("header", { className: "ledger-intro ledger-page-heading" }, h("h1", { id: titleId }, sectionTitles[section]), actions),
+    h(TopBar, { area: areaOf(section), action: h(Button, { rank: "primary", type: "button", onClick: () => navigate("invoices") },
+      newInvoiceIcon, "Новый счёт") }),
+    h("main", { className: "ledger-main", "aria-labelledby": titleId, tabIndex: -1, "data-section-title": sectionTitles[section] },
+      h(PageHead, { titleId, area: areaOf(section), actions }),
+      h(SubNav, { area: areaOf(section), section, onNavigate: navigate }),
       bar,
       h("div", { className: "ledger-content ledger-page-content" }, content),
     ),

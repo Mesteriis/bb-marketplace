@@ -27,10 +27,13 @@ export function areaById(id: LedgerArea) {
   return areas.find(area => area.id === id)!;
 }
 
+/** «Перенос MacTower» is opened only by its own link: it has no place in the navigation. */
+const unlisted: ReadonlySet<LedgerSection> = new Set<LedgerSection>(["migration"]);
+
 /** The sub-navigation of an area: nothing when its only section carries the area's own title. */
 export function subSections(id: LedgerArea): readonly { id: LedgerSection; title: string }[] {
   const area = areaById(id);
-  const sections: readonly LedgerSection[] = area.sections;
+  const sections = (area.sections as readonly LedgerSection[]).filter(section => !unlisted.has(section));
   if (sections.length === 1 && sectionTitles[sections[0]] === area.title) return [];
   return sections.map(section => ({ id: section, title: sectionTitles[section] }));
 }

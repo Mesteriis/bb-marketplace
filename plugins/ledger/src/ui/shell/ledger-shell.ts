@@ -1,6 +1,8 @@
 import { createElement as h, useId, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { sectionGroups, sectionTitles } from "./sections.ts";
+import { areaById, areaOf, areas } from "./areas.ts";
+import { sectionTitles } from "./sections.ts";
+import { SubNav } from "./sub-nav.ts";
 import type { LedgerSection } from "./sections.ts";
 import "./ledger-shell.css";
 
@@ -34,6 +36,13 @@ export function LedgerShell({
   const menu = useRef<HTMLButtonElement>(null);
   const activeSection = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLElement>(null);
+
+  const area = areaOf(section);
+  const open = (next: LedgerSection) => {
+    onNavigate(next);
+    setMenuOpen(false);
+    main.current?.focus();
+  };
 
   useLayoutEffect(() => {
     if (menuOpen) activeSection.current?.focus();
@@ -85,36 +94,28 @@ export function LedgerShell({
           "Макош Расчёты",
         ),
         h("nav", { id: navId, "aria-label": "Разделы" },
-          sectionGroups.map(({ title, items }, index) => {
-            const groupId = instance + "-group-" + index;
-            return h("div", { className: "ledger-nav-group", key: title, role: "group", "aria-labelledby": groupId },
-              h("p", { id: groupId }, title),
-              items.filter(item => item.id !== "migration").map(({ id, title, symbol }) => h("button", {
-                key: id,
-                type: "button",
-                ref: id === section ? activeSection : undefined,
-                "aria-current": id === section ? "page" : undefined,
-                onClick: () => {
-                  onNavigate(id);
-                  setMenuOpen(false);
-                  main.current?.focus();
-                },
-              }, h("span", { "aria-hidden": true }, symbol), title)),
-            );
-          }),
+          h("div", { className: "ledger-nav-group" }, areas.map(({ id, title, sections }) => h("button", {
+            key: id,
+            type: "button",
+            ref: id === area ? activeSection : undefined,
+            "aria-current": id === area ? "page" : undefined,
+            onClick: () => open(sections[0]),
+          }, title))),
         ),
       ),
       h("main", {
         id: mainId,
         className: "ledger-main",
         "aria-labelledby": titleId,
+        "data-section-title": sectionTitles[section],
         tabIndex: -1,
         ref: main,
       },
         h("div", { className: "ledger-intro" },
-          h("h1", { id: titleId }, sectionTitles[section]),
+          h("h1", { id: titleId }, areaById(area).title),
           description && h("p", null, description),
         ),
+        h(SubNav, { area, section, onNavigate: open }),
         h("div", { className: "ledger-announcement", role: "status" },
           message?.kind === "status" && h("p", null, message.text),
         ),
