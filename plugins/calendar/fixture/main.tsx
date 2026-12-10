@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { CalendarPage } from "../src/app/calendar-page";
 import { UncertainLinks } from "../src/app/uncertain-links";
+import "../src/app/calendar.css";
 import "./style.css";
 const calendar = {
   source: "google" as const,
@@ -38,7 +39,7 @@ const event = {
   attendees: [{ email: "example@example.test" }],
 };
 createRoot(document.getElementById("root")!).render(
-  <>
+  <div className="mk-calendar">
     <CalendarPage
       calendars={[calendar, mac]}
       events={[event]}
@@ -76,5 +77,5 @@ createRoot(document.getElementById("root")!).render(
       events={[event]}
       onResolve={() => {}}
     />
-  </>,
+  </div>,
 );

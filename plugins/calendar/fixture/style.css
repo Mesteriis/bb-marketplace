@@ -1,1 +1,1 @@
-*{box-sizing:border-box}body{margin:0;font:15px system-ui;color:#222;background:#fafafa} main{padding:24px}button,input,select{font:inherit;margin:4px;padding:8px;border:1px solid #ccc;border-radius:6px;background:white} section,aside{border:1px solid #ddd;border-radius:8px;padding:12px;margin:12px 0} header,.flex{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}.grid{display:grid;gap:12px}.text-muted-foreground{color:#777} label{display:inline-block}h1{margin:0}
+body { margin: 0; background: #191923; }

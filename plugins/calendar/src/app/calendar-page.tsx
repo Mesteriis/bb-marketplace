@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { calendarColor } from "./calendar-color";
+import { CalendarViews } from "./calendar-views";
 import type {
   CalendarEvent,
   CalendarRef,
   EventDraft,
 } from "../core/calendar-provider";
 
-type ScreenEvent = CalendarEvent & {
+export type ScreenEvent = CalendarEvent & {
   meetingIds?: string[];
   alternatives?: CalendarEvent[];
   writeTarget?: CalendarEvent | null;
@@ -61,6 +63,7 @@ type Props = {
   onLinkCalendars?: (left: CalendarRef, right: CalendarRef) => void;
   hiddenCalendarKeys?: string[];
   onRange?: (from: string, to: string) => void;
+  onRefresh?: () => void;
 };
 const key = (c: CalendarRef) => `${c.source}:${c.accountId}:${c.calendarId}`;
 const dateKey = (d: Date) =>
@@ -80,16 +83,6 @@ const inputTime = (value: string, allDay: boolean) => {
   const hours = String(date.getHours()).padStart(2, "0");
   const minutes = String(date.getMinutes()).padStart(2, "0");
   return `${dateKey(date)}T${hours}:${minutes}`;
-};
-const occursOn = (event: CalendarEvent, day: Date) => {
-  if (event.allDay) {
-    const date = dateKey(day);
-    return event.start.slice(0, 10) <= date && date < event.end.slice(0, 10);
-  }
-  const start = new Date(day);
-  start.setHours(0, 0, 0, 0);
-  const end = addDays(start, 1);
-  return Date.parse(event.start) < end.getTime() && Date.parse(event.end) > start.getTime();
 };
 const validateSeries = (occurrence: CalendarEvent, master: CalendarEvent) => {
   if (!occurrence.recurringEventId || master.id !== occurrence.recurringEventId || master.provider !== occurrence.provider || master.accountId !== occurrence.accountId || master.calendarId !== occurrence.calendarId || master.recurringEventId || !master.version) throw new Error('Серия не соответствует событию или не имеет версии');
@@ -122,9 +115,11 @@ export function CalendarPage({
   onLinkCalendars,
   hiddenCalendarKeys,
   onRange,
+  onRefresh,
 }: Props) {
+  const settingsRef = useRef<HTMLDetailsElement>(null);
   const [date, setDate] = useState(initialDate ?? new Date());
-  const [view, setView] = useState<"day" | "week">("day");
+  const [view, setView] = useState<"day" | "week">("week");
   const [hidden, setHidden] = useState<string[]>(hiddenCalendarKeys ?? []);
   useEffect(() => {
     if (hiddenCalendarKeys) setHidden(hiddenCalendarKeys);
@@ -186,7 +181,7 @@ export function CalendarPage({
   );
   const next = [...visible]
     .filter((e) => Date.parse(e.end) >= Date.now())
-    .sort((a, b) => a.start.localeCompare(b.start))[0];
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))[0];
   const refFor = (e: CalendarEvent) =>
     calendars.find(
       (c) =>
@@ -422,12 +417,13 @@ export function CalendarPage({
           <button onClick={onConnectMac} disabled={!onConnectMac}>
             Подключить Mac
           </button>{" "}
-          <button onClick={onConnectGoogle} disabled={!onConnectGoogle}>
+          <button onClick={() => { if (settingsRef.current) settingsRef.current.open = true; onConnectGoogle?.(); }} disabled={!onConnectGoogle}>
             Подключить Google
           </button>{" "}
           <button onClick={onSkip}>Пропустить</button>
         </section>
       )}
+      <details className="calendar-settings" ref={settingsRef}><summary>Настройки</summary>{onRefresh && <button onClick={onRefresh}>Обновить календарь</button>}
       {!firstRun && (onConnectMac || onConnectGoogle) && <section aria-label="Источники календаря"><h2>Источники календаря</h2>{onConnectMac && <button onClick={onConnectMac}>Подключить Mac</button>}{onConnectGoogle && <button onClick={onConnectGoogle}>Обновить аккаунты Google из Mail</button>}</section>}
       {onAccount && (
         <label>
@@ -490,6 +486,7 @@ export function CalendarPage({
           </button>
         </details>
       )}
+      </details>
       {(error || (!editing && failure)) && <p role="alert">{error || failure}</p>}
       <div className="my-5 flex flex-wrap gap-2">
         <button onClick={() => setDate(new Date())}>Сегодня</button>
@@ -513,13 +510,13 @@ export function CalendarPage({
           }).format(date)}
         </strong>
         <button aria-pressed={view === "day"} onClick={() => setView("day")}>
-          День
+          Повестка
         </button>
         <button aria-pressed={view === "week"} onClick={() => setView("week")}>
           Неделя
         </button>
       </div>
-      <div className="flex flex-wrap gap-2" aria-label="Календари">
+      <details className="calendar-filters"><summary>Календари</summary><div className="flex flex-wrap gap-2" aria-label="Календари">
         {calendars.map((c) => (
           <label key={key(c)}>
             <input
@@ -534,10 +531,12 @@ export function CalendarPage({
                 onSelectCalendar?.(c, e.target.checked);
               }}
             />{" "}
-            {c.name}
+            <span aria-hidden="true" style={{ color: calendarColor(c) }}>●</span> {c.name} <span aria-hidden="true">· {c.source === "google" ? "Google" : "Mac"}</span>
           </label>
         ))}
       </div>
+      </details>
+      <details className="calendar-links"><summary>Связи календарей</summary>
       {onLinkCalendars && (
         <details open>
           <summary>Связать зеркала календарей</summary>
@@ -597,6 +596,7 @@ export function CalendarPage({
           </select>
         </label>
       )}
+      </details>
       {next && (
         <p className="my-4 text-sm">
           Ближайшая встреча:{" "}
@@ -605,47 +605,10 @@ export function CalendarPage({
           </button>
         </p>
       )}
-      <div
-        className="grid gap-3 my-5"
-        style={{ gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))" }}
-      >
-        {days.map((day) => (
-          <section key={dateKey(day)} className="rounded-lg border p-3">
-            <h2 className="font-semibold">
-              {new Intl.DateTimeFormat("ru-RU", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-              }).format(day)}
-            </h2>
-            {visible
-                .filter((e) => occursOn(e, day))
-              .sort((a, b) => a.start.localeCompare(b.start))
-              .map((e) => (
-                <button
-                  className="mt-3 block w-full rounded border p-3 text-left"
-                  disabled={editing}
-                  key={`${e.provider}:${e.calendarId}:${e.id}:${e.originalStart}`}
-                  onClick={() => openEvent(e)}
-                >
-                  <small>
-                    {e.allDay
-                      ? "Весь день"
-                      : new Intl.DateTimeFormat("ru-RU", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        }).format(new Date(e.start))}
-                  </small>
-                  <br />
-                  {e.title || "Без названия"}
-                </button>
-              ))}
-          </section>
-        ))}
-      </div>
+      <CalendarViews view={view} date={date} days={days} events={visible} calendars={calendars} editing={editing} onDate={setDate} onOpen={openEvent} />
       {selected && !editing && (
-        <aside aria-label="Карточка события" className="rounded-lg border p-4">
-          <h2>{selected.title}</h2>
+        <aside aria-label="Карточка события" className="calendar-detail rounded-lg border p-4">
+          <h2 style={{ color: calendarColor(selected) }}>{selected.title}</h2>
           {selected.alternatives && selected.alternatives.length > 1 && (
             <label>
               Источник записи{" "}
@@ -685,7 +648,7 @@ export function CalendarPage({
             </label>
           )}
           <p>
-            {selected.start} — {selected.end}
+            {new Date(selected.start).toLocaleString("ru-RU")} — {new Date(selected.end).toLocaleString("ru-RU")}
           </p>
           <p>{selected.location}</p>
           <p>{selected.description}</p>

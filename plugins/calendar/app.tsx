@@ -8,6 +8,8 @@ import { aggregateAgenda } from "./src/core/agenda";
 import type { CalendarLink } from "./src/core/event-linking";
 import { UncertainLinks } from "./src/app/uncertain-links";
 
+import "./src/app/calendar.css";
+
 export function CalendarPanel() {
   const currentRpc = useRpc<typeof rpcContract>();
   const rpcRef = useRef(currentRpc);
@@ -23,6 +25,7 @@ export function CalendarPanel() {
   const [meetingCalendar, setMeetingCalendar] = useState("");
   const [googleAccountId, setGoogleAccountId] = useState("");
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [mailError, setMailError] = useState("");
   const [accounts, setAccounts] = useState<Array<{ accountId: string; label: string }>>([]);
   const [uncertain, setUncertain] = useState<
     Array<{
@@ -53,7 +56,6 @@ export function CalendarPanel() {
       const prefs = await rpc.call("preferences", null);
       setFirstRun(prefs.firstRun);
       setGoogleAccountId(prefs.googleAccountId);
-      setAccounts(await rpc.call("mailAccounts", null));
       setHidden(await rpc.call("hiddenCalendars", null));
       const result = await rpc.call("calendars", null);
       setCalendars(result.calendars);
@@ -79,6 +81,23 @@ export function CalendarPanel() {
       );
     }
   }, [rpc]);
+  const mailRequest = useRef(0);
+  const refreshAccounts = useCallback(async () => {
+    const request = ++mailRequest.current;
+    try {
+      const result = await rpc.call("mailAccounts", null);
+      if (request === mailRequest.current) {
+        setAccounts(result);
+        setMailError("");
+      }
+    } catch {
+      if (request === mailRequest.current) setMailError("Не удалось загрузить список аккаунтов Mail.");
+    }
+  }, [rpc]);
+  useEffect(() => {
+    void refreshAccounts();
+    return () => { mailRequest.current++; };
+  }, [refreshAccounts, refreshVersion]);
   useEffect(() => {
     void load();
   }, [load, refreshVersion]);
@@ -175,12 +194,12 @@ export function CalendarPanel() {
     };
   });
   return (
-    <>
-      <button onClick={() => setRefreshVersion((version) => version + 1)}>Обновить календарь</button>
+    <div className="mk-calendar">
       <CalendarPage
+        onRefresh={() => setRefreshVersion((version) => version + 1)}
         calendars={calendars}
         events={display}
-        error={error}
+        error={error || mailError}
         firstRun={firstRun}
         accounts={accounts}
         googleAccountId={googleAccountId}
@@ -218,12 +237,7 @@ export function CalendarPanel() {
             )
             .catch((e) => setError(String(e)));
         }}
-        onConnectGoogle={() => {
-          void rpc
-            .call("mailAccounts", null)
-            .then(setAccounts)
-            .catch((e) => setError(String(e)));
-        }}
+        onConnectGoogle={refreshAccounts}
         onRequestMailAccess={() => {
           void rpc
             .call("requestMailAccess", null)
@@ -410,7 +424,7 @@ export function CalendarPanel() {
           </button>
         </section>
       )}
-    </>
+    </div>
   );
 }
 export default definePluginApp((app) => {
