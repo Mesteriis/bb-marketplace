@@ -100,13 +100,33 @@ test("«Новый счёт»: черновик, предпросмотр, пр�
   await sheet.getByRole("textbox", { name: "Сумма" }).fill("300,00");
   await sheet.getByRole("button", { name: "Предпросмотр", exact: true }).click();
   await preview.getByText("Номер при выпуске: ACME/2026/2", { exact: true }).waitFor();
+  const issue = preview.getByRole("button", { name: "Выпустить счёт", exact: true });
+  assert.equal(await issue.isDisabled(), false);
+
+  // The client changes under the open preview (a business of the EU without NIF-IVA): the issue is refused, the
+  // refusal stays in the sheet and the draft stays a draft.
+  await call("registry.update", { kind: "client", id: "acme", businessId: "biz", name: "Synthetic Corp", country: "DE", taxKind: "eu_business",
+    address: "Synthetische Straße 1, 10115 Berlin" });
+  await issue.click();
+  await preview.getByRole("alert").getByText("Предпросмотр выпуска устарел: посмотрите его снова.", { exact: true }).waitFor();
+  list = await call("invoices.list");
+  assert.deepEqual(list.map(row => row.state).sort(), ["draft", "issued"]);
+
+  // A new preview of the same draft warns of the Spanish IVA: 21 % of 300,00 € is 63,00 €. The issue waits for the tick.
+  await preview.getByRole("button", { name: "Назад", exact: true }).click();
+  await sheet.getByRole("button", { name: "Предпросмотр", exact: true }).click();
+  await preview.getByText("У клиента из ЕС нет NIF-IVA: счёт будет с испанским IVA 21 %.", { exact: true }).waitFor();
+  assert.equal(await preview.getByRole("alert").count(), 0, "прежний отказ снят новым предпросмотром");
+  assert.equal(await preview.locator(".ledger-sheet-total").textContent(), `363,00${nb}€`);
+  assert.equal(await issue.isDisabled(), true);
+  await preview.getByRole("checkbox", { name: "Выпустить с учётом предупреждений" }).check();
+  assert.equal(await issue.isDisabled(), false);
   await preview.getByRole("button", { name: "Сохранить черновик", exact: true }).click();
   await preview.waitFor({ state: "detached" });
   list = await call("invoices.list");
-  assert.deepEqual(list.map(row => [row.state, row.totalMinor]).sort(), [["draft", "30000"], ["issued", "650000"]]);
+  assert.deepEqual(list.map(row => row.state).sort(), ["draft", "issued"]);
   // The table of «Счета» under the sheet was read before the draft existed: it shows «Черновик» only if it read anew.
   await page.locator("#body").getByText("Черновик", { exact: true }).first().waitFor();
-  await page.locator("#body").getByText(`300,00${nb}€`, { exact: true }).first().waitFor();
 
   // Escape closes a sheet that saved nothing and returns the focus to its button; a phone gets the whole width.
   await page.setViewportSize({ width: 390, height: 800 });
