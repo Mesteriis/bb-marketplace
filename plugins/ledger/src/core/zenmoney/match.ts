@@ -235,8 +235,17 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     // A run: two operations and two rows at least (one of either is item 1's case above, or a question).
     const synced = ordered.length > 1 && lined.length > 1 && ordered.every(side => side.synced === true);
     const sameCategory = oneCategory(ordered);
+    // Ход 2, п. 3 (review 2 of small slice 17): a nameless operation's «sure» edge is only its day window, not alike
+    // descriptions — among operations of different categories it is as weak as a named one's pair by the day.
+    // Weak only when an operation of another category also has that row in its window: between operations of one category the
+    // choice cannot move spending.
+    const tagsOf = (side: ZenmoneySide) => [...side.tags ?? []].sort().join("\u0000");
+    const rivals = (side: ZenmoneySide, rowId: string) => ordered.some(other => other !== side && tagsOf(other) !== tagsOf(side)
+      && edges.get(other.key)!.some(edge => edge.row.id === rowId));
+    const sure = (side: ZenmoneySide, edge: Edge) => edge.strong
+      && (sameCategory || transferSide(side) || !plainSide(side) || !rivals(side, edge.row.id));
     if (synced) {
-      const byDay = dayPairs(ordered, lined, edges, sameCategory);
+      const byDay = dayPairs(ordered, lined, edges, sameCategory, sure);
       if (byDay) {
         for (const [key, rowId] of byDay) take(key, rowId);
         continue;
@@ -250,12 +259,14 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     // (review of small slice 17, item 1) — dropping them before the alignment would leave a rival's row free and make another
     // operation's pair the only one. So the guard never sets a pair 2d431b07 did not: a sure pair by alike descriptions and a
     // single candidate stay as they were.
-    const weak = (key: string, rowId: string) => !edges.get(key)!.some(edge => edge.row.id === rowId && edge.strong);
+    const weak = (side: ZenmoneySide, rowId: string) => !edges.get(side.key)!.some(edge => edge.row.id === rowId && sure(side, edge));
     const aligned = synced
       ? sureAlignment(ordered, lined, edges, (side, edge) => edge.strong
         || (daysBetween(edge.row.date, side.date) <= 1 && !otherPayee(side.text, edge.row.description)))
       : sureAlignment(ordered.filter(side => !plainSide(side)), lined, edges, (_, edge) => edge.strong);
-    for (const [key, rowId] of aligned) if (sameCategory || !synced || !weak(key, rowId)) take(key, rowId);
+    for (const [key, rowId] of aligned) {
+      if (sameCategory || !synced || !weak(ordered.find(side => side.key === key)!, rowId)) take(key, rowId);
+    }
     // Plain operations: the only free candidate in the window on both sides, the nearest day first.
     const claimers = new Map<string, string[]>();
     for (const side of ordered) {
@@ -309,7 +320,8 @@ const payeeText = (side: ZenmoneySide) => plainSide(side) ? "" : spaced(side.tex
  * stays a question when its operations name different payees and its rows read differently too — there is something to
  * mix up — or when a pair's descriptions say another payee. Null when a day has fewer rows than operations.
  */
-function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, Edge[]>, sameCategory = true) {
+function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, Edge[]>, sameCategory: boolean,
+  sure: (side: ZenmoneySide, edge: Edge) => boolean) {
   const days = new Map<string, { sides: ZenmoneySide[]; rows: StatementRow[] }>();
   const day = (date: string) => {
     let found = days.get(date);
@@ -329,7 +341,7 @@ function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[],
     if (rowsDiffer && new Set(item.sides.map(payeeText)).size > 1) continue;
     const fits = item.sides.every((side, index) => {
       const row = item.rows[index]!;
-      return edges.get(side.key)!.some(edge => edge.row.id === row.id && edge.strong) || (sameCategory && !otherPayee(side.text, row.description));
+      return edges.get(side.key)!.some(edge => edge.row.id === row.id && sure(side, edge)) || (sameCategory && !otherPayee(side.text, row.description));
     });
     if (fits) item.sides.forEach((side, index) => pairs.set(side.key, item.rows[index]!.id));
   }
