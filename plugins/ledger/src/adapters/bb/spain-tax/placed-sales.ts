@@ -2,7 +2,7 @@
 // the quarter's package and its check read the period of each document from here, never from dates of the archive.
 import { clientTreatment } from "../../../core/spain-tax/clients.ts";
 import type { VatQuarterView, VatRow } from "../../../core/spain-tax/contract.ts";
-import { place, quarterOf, type Compositions, type Provisional } from "../../../core/spain-tax/placement.ts";
+import { deductionDay, place, quarterOf, type Compositions, type Provisional } from "../../../core/spain-tax/placement.ts";
 import type { VatSale } from "../../../core/spain-tax/quarter.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -94,6 +94,17 @@ export function placeSales(rows: readonly { sale: VatSale; origin?: { date: stri
 }
 
 /** A purchase's date as 303 counts it; `null` — held by a provisional list. */
+/**
+ * A purchase's own day for IVA: the day its IVA is borne (`deductionDay`, art. 99.Cuatro LIVA; tax audit item 6) — unless a
+ * filed 303 of its invoice's quarter lists it: a filed composition is never recounted, the purchase stays where it was filed.
+ */
+export function purchaseDay(id: string, row: Parameters<typeof deductionDay>[0], lists: Lists) {
+  const day = deductionDay(row);
+  if (day === row.date) return day;
+  const filed = quarterOf(row.date);
+  return lists["303"].get(`${filed.year}:${filed.quarter}`)?.has(`purchase:${id}`) ? row.date : day;
+}
+
 export function placePurchase(id: string, date: string, lists: Lists, held?: Held) {
   const row = { key: `purchase:${id}`, date };
   const at = place(row, lists["303"], lists.provisional["303"]);

@@ -22,3 +22,15 @@ test("два договора, у одного нет листка за меся
 test("пояснение договора называет ст. 23.1.a: зачёт только по доходам, которые договор позволяет облагать в России", () => {
   assert.match(treatyNote, /ст\. 23\.1\.a договора Испания засчитывает налог России только по доходам, которые договор позволяет облагать в России/u);
 });
+
+test("аудит, п. 11: смена работодателя — январь А (с 01.2026), февраль Б (с 02.2026): оба месяца прочитаны; «Общий облагаемый доход» Б не сбрасывает базу года", async () => {
+  // Each payslip states its employer's own taxable income to date: A 1 000 000 in January, B 1 000 000 in February.
+  const months = [slip("a", "2026-01", "100000000", "13000000", "100000000"), slip("b", "2026-02", "100000000", "13000000", "100000000")];
+  const russia = createRussiaTax({ today: () => "2026-03-05", residence: { all: () => [] }, eurRate: async () => null, residenceJournal: () => [],
+    payroll: { taxMonths: async () => ({ months, startMonth: "2026-01", contracts: [{ id: "a", startMonth: "2026-01" }, { id: "b", startMonth: "2026-02" }] }) } });
+  const view = await russia.year(actor, 2026);
+  assert.deepEqual(view.ndfl.months.map(row => [row.month, row.state, row.baseMinor, row.baseFrom]),
+    [["2026-01", "ok", "100000000", "taxable"], ["2026-02", "ok", "100000000", "taxable"]]);
+  assert.deepEqual([view.ndfl.baseMinor, view.ndfl.taxMinor, view.ndfl.withheldMinor, view.ndfl.differenceMinor, view.ndfl.complete],
+    ["200000000", "26000000", "26000000", "0", true]);
+});

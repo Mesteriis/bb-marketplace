@@ -124,7 +124,7 @@ async function run(setup: typeof setupHere, t: any, steps: Step[], withReceipts:
   return result;
 }
 
-test(`срез А, RPC: наборы ${from}..${from + sets - 1} — 303, IRPF, 130 и 100 при датах получения как ${base ? `в эталоне ${base.split("/").slice(-3, -2)[0]}` : "без дат получения"}; подача «всё вошло» ничего не меняет`, { timeout: 3_600_000 }, async t => {
+test(`срез А, RPC: наборы ${from}..${from + sets - 1} — IRPF, 130 и 100 при датах получения как ${base ? `в эталоне ${base.split("/").slice(-3, -2)[0]}` : "без дат получения"}; поданный 303 не меняется, подача «всё вошло» ничего не меняет`, { timeout: 3_600_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2027-07-20T10:00:00Z") });
   const bad: string[] = [];
   let receipts = 0;
@@ -136,7 +136,9 @@ test(`срез А, RPC: наборы ${from}..${from + sets - 1} — 303, IRPF, 
     const got = await run(setupHere, t, steps, true, bad, set);
     const want = await run(setupReference, t, steps, false, bad, set);
     if (process.env.DUMP) console.log(got.join("\n"));
-    got.forEach((line, i) => { if (line !== want[i]) bad.push(`набор ${set}: ${line} ≠ ${want[i]}`); });
+    // Tax audit item 6 (art. 99.Cuatro LIVA): the day of receipt moves the IVA deduction of an open quarter by design; IRPF,
+    // 130 and 100 stay as without it, filed quarters stay as filed (checked above).
+    got.forEach((line, i) => { if (!/^(303 |после подачи )/u.test(line) && line !== want[i]) bad.push(`набор ${set}: ${line} ≠ ${want[i]}`); });
     if (got.length !== want.length) bad.push(`набор ${set}: строк ${got.length} ≠ ${want.length}`);
   }
   const count = (pattern: RegExp) => bad.filter(line => pattern.test(line)).length;

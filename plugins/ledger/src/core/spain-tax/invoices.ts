@@ -48,6 +48,7 @@ export function readInvoiceDecision(value: unknown): InvoiceDecision | null {
 
 export const invoiceId = (key: { projectId: string; expenseId: string }) => `${key.projectId}\u0000${key.expenseId}`;
 
+
 export type InvoiceExpense = {
   projectId: string; expenseId: string; supplier: string; basis: string;
   /** `receivedOn` — the day the invoice was received (art. 99.Cuatro LIVA); `businessPercent` — the share of business use (art. 95). */

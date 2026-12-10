@@ -1,0 +1,205 @@
+{
+ "year": 2026,
+ "review": "needs_review",
+ "status": "estimated",
+ "residence": {
+  "country": "ES",
+  "source": "Синтетика: решение владельца",
+  "includeForeign": true,
+  "stored": true
+ },
+ "source": "books",
+ "sourceReason": null,
+ "incomeMinor": "0",
+ "expensesMinor": "0",
+ "netPreviousMinor": "0",
+ "allowanceMinor": "0",
+ "netMinor": "0",
+ "baseMinor": "0",
+ "minimumMinor": "555000",
+ "state": {
+  "label": "Estatal",
+  "scaleMinor": "0",
+  "minimumScaleMinor": "0",
+  "cuotaMinor": "0"
+ },
+ "region": {
+  "label": "Cataluña",
+  "scaleMinor": "0",
+  "minimumScaleMinor": "0",
+  "cuotaMinor": "0"
+ },
+ "cuotaMinor": "0",
+ "advancesMinor": "0",
+ "withholdingMinor": "0",
+ "resultMinor": "0",
+ "advances": [
+  {
+   "quarter": 1,
+   "filedMinor": null,
+   "estimateMinor": "0",
+   "note": "Ещё не подан."
+  },
+  {
+   "quarter": 2,
+   "filedMinor": null,
+   "estimateMinor": null,
+   "note": "Ещё не подан."
+  },
+  {
+   "quarter": 3,
+   "filedMinor": null,
+   "estimateMinor": null,
+   "note": "Ещё не подан."
+  },
+  {
+   "quarter": 4,
+   "filedMinor": null,
+   "estimateMinor": null,
+   "note": "Ещё не подан."
+  }
+ ],
+ "lines": [
+  {
+   "key": "income",
+   "label": "Ingresos de la actividad",
+   "minor": "0",
+   "note": null
+  },
+  {
+   "key": "expenses",
+   "label": "Gastos deducibles y amortizaciones",
+   "minor": "0",
+   "note": null
+  },
+  {
+   "key": "previous",
+   "label": "Rendimiento neto previo",
+   "minor": "0",
+   "note": null
+  },
+  {
+   "key": "allowance",
+   "label": "Provisiones y gastos de difícil justificación",
+   "minor": "0",
+   "note": "10 %, не больше 3 000 € (DA 67 LIRPF)"
+  },
+  {
+   "key": "net",
+   "label": "Rendimiento neto",
+   "minor": "0",
+   "note": null
+  },
+  {
+   "key": "base",
+   "label": "Base liquidable general",
+   "minor": "0",
+   "note": null
+  },
+  {
+   "key": "minimum",
+   "label": "Mínimo personal y familiar",
+   "minor": "555000",
+   "note": "Mínimo del contribuyente 5 550 €. Отдельные минимумы Cataluña не применяются — ждёт бухгалтера."
+  },
+  {
+   "key": "state",
+   "label": "Cuota íntegra estatal",
+   "minor": "0",
+   "note": null
+  },
+  {
+   "key": "region",
+   "label": "Cuota íntegra autonómica (Cataluña)",
+   "minor": "0",
+   "note": null
+  },
+  {
+   "key": "cuota",
+   "label": "Cuota líquida",
+   "minor": "0",
+   "note": "Без вычетов (deducciones) — ждёт PBA."
+  },
+  {
+   "key": "advances",
+   "label": "Pagos fraccionados (modelo 130)",
+   "minor": "0",
+   "note": "Поданные в архиве AEAT."
+  },
+  {
+   "key": "withholding",
+   "label": "Retenciones",
+   "minor": "0",
+   "note": null
+  },
+  {
+   "key": "foreign",
+   "label": "Rendimientos del trabajo del extranjero (Rusia), cuota adicional",
+   "minor": "0",
+   "note": "Учтено владельцем («Учитывать в расчётах»)."
+  },
+  {
+   "key": "credit",
+   "label": "Deducción por doble imposición internacional (art. 80 LIRPF)",
+   "minor": "0",
+   "note": "Вариант владельца: с зачётом по ст. 80 LIRPF."
+  },
+  {
+   "key": "result",
+   "label": "Resultado: a ingresar",
+   "minor": "0",
+   "note": "С учётом дохода из России."
+  }
+ ],
+ "foreign": {
+  "state": "counted",
+  "incomeMinor": "0",
+  "taxMinor": "0",
+  "source": "Расчётные листки трудового договора; курс евро ЦБ РФ на дату выплаты",
+  "workNetMinor": "0",
+  "baseWithMinor": "0",
+  "cuotaWithMinor": "0",
+  "averageRateBps": 0,
+  "creditMinor": "0",
+  "extraMinor": "0",
+  "noCredit": {
+   "extraMinor": "0",
+   "resultMinor": "0"
+  },
+  "variant": "art80",
+  "resultWithMinor": "0",
+  "included": true,
+  "complete": false
+ },
+ "filing": {
+  "available": false,
+  "selected": "individual",
+  "chosen": false,
+  "reason": "Общая подача: заполните анкету семьи.",
+  "individual": {
+   "baseMinor": "0",
+   "minimumMinor": "555000",
+   "cuotaMinor": "0",
+   "resultMinor": "0"
+  },
+  "joint": null,
+  "differenceMinor": null,
+  "children": 0
+ },
+ "assumptions": [
+  "Испанская часть: доход деятельности — оплаты счетов клиентам в EUR; вычеты — модель вычетов IRPF и амортизация (срез B).",
+  "Gastos de difícil justificación 2026: 10 % чистого дохода, не больше 3 000 € (DA 67 LIRPF; AEAT связывает 10 % для 2026 и с RDL 22/2026; RDL 43/2026 ждёт convalidación в Конгрессе) — ждёт PBA, перепроверить после convalidación.",
+  "Reducciones ст. 32.2 LIRPF не применяются; ст. 32.3 (20 % при начале деятельности) и минимум по детям (ст. 58) — только по слову владельца в «Решениях года»; mínimo personal 5 550 € (ст. 57 LIRPF), при общей подаче — один на семью (ст. 84.2.2.º); убыток деятельности при общей подаче интегрируется в общую базу (ст. 48).",
+  "Общая подача (tributación conjunta): база уменьшается на 3 400 € — сначала общая, без отрицательной, остаток — база сбережений (ст. 84.2.3.º LIRPF); доход супруги — по анкете; база сбережений в оценке 0.",
+  "Шкалы 2026: государственная (ст. 63 LIRPF) и Cataluña (ст. 611-1 libro sexto Codi tributari, Decret-llei 5/2025).",
+  "Авансы — поданные 130 года из архива AEAT (сумма платежей); неподанные кварталы не вычитаются.",
+  "Удержания — поле владельца (по умолчанию 0: клиенты не удерживают IRPF).",
+  "По решению владельца от 06.12.2026 доход из России в испанских расчётах не учитывается."
+ ],
+ "notes": [
+  "Данные года по 10.03.2026: год ещё идёт.",
+  "Критерий признания доходов 2026 не задан: доход 130 и 100 — по дате оплаты. При начислении (devengo, ст. 14.1.b LIRPF) счёт декабря, оплаченный в январе, — доход декабря; кассовый критерий — выбор в декларации на три года (ст. 7.2 RIRPF). Укажите в «IRPF» → «Решения года» — ждёт бухгалтера.",
+  "Доход из России учтён не полностью (нет листков или курса) — итог неполный.",
+  "Включён учёт дохода из России за 2026 — противоречит решению от 06.12.2026. Решение за владельцем: выключить — во вкладке «Россия и резидентство»."
+ ]
+}

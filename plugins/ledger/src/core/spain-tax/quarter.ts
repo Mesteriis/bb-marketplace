@@ -28,7 +28,8 @@ export type VatDebit = {
 /** A Ledger expense — the supplier's invoice — counted by its own date; `debit` is the bank debit that paid it (EUR). */
 export type VatExpense = InvoiceExpense & {
   date: string; currency: string; minor: string; category: string;
-  debit: { account: string; id: string; minor: string; currency: string } | null;
+  /** The bank debit the owner linked to the expense; `date` — its day (by cash the IRPF expense's day, tax audit item 3). */
+  debit: { account: string; id: string; minor: string; currency: string; date?: string } | null;
 };
 export type VatSale = {
   id: string; number: string; date: string; client: VatClient | null; currency: string; minor: string;
@@ -205,7 +206,7 @@ function inEuro(minor: string, rate: string) {
   const value = BigInt(minor) * BigInt(whole + fraction);
   return ((value * 2n + (value < 0n ? -scale : scale)) / (2n * scale)).toString();
 }
-export const receivedNote = (day: string) => `Дата получения ${dayText(day)} отличается от даты счёта: по ст. 99.Tres–Cuatro LIVA вычет возможен с квартала получения и в последующих четырёх годах — Ledger этого пока не считает, ждёт бухгалтера.`;
+export const receivedNote = (day: string) => `Дата получения ${dayText(day)} позже даты счёта: вычет IVA — с квартала получения (ст. 99.Tres–Cuatro LIVA), ждёт бухгалтера.`;
 const fxNote = (fx: NonNullable<VatExpense["fx"]>) => `База в EUR по курсу ${fx.rate} на ${dayText(fx.on)} (${fx.source}; ст. 79.Once LIVA).`;
 
 function expenseRow(expense: VatExpense, input: Purchases, known: ReadonlyMap<string, KnownSupplier>): VatRow {

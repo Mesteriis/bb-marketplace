@@ -26,7 +26,7 @@ import { movesOf } from "../../../core/settlements/posting.ts";
 import { euroShares } from "../../../core/settlements/payment.ts";
 import { settlementPayment } from "../../../core/settlements/contract.ts";
 import { settlementPaymentsTable } from "../settlements/schema.ts";
-import { placePurchase, placePurchase349, placeSales, type Held, type Lists } from "../spain-tax/placed-sales.ts";
+import { placePurchase, placePurchase349, placeSales, purchaseDay, type Held, type Lists } from "../spain-tax/placed-sales.ts";
 
 /** What «Налоги Испании» holds as documents (spainTax.bookContext): no sums of its own. */
 export type BookContext = {
@@ -185,7 +185,8 @@ export function readBookSources(db: ImportDatabase, store: IrpfStore, context: B
         businessPercent: expense.vat.businessPercent ?? null, receivedOn: expense.vat.receivedOn ?? null } : null,
       regime: decision?.regime ?? regimeOf(supplier), basis: decision ? "invoice" : supplier && supplier.place !== "unknown" ? "supplier" : "none",
       compensation, asset: assetOf.get(invoiceId(expense)) ?? null,
-      placed: placePurchaseDocument(key, expense.expenseId, expense.date, context.lists, held) });
+      ...expense.debit?.date ? { paid: { date: expense.debit.date, minor: expense.debit.minor, currency: expense.debit.currency } } : {},
+      placed: placePurchaseDocument(key, expense.expenseId, purchaseDay(expense.expenseId, expense, context.lists), context.lists, held) });
   }
   for (const debit of context.debits) {
     const key = `purchase:${debit.id}`;
