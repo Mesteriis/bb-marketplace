@@ -389,9 +389,7 @@ export function CalendarPage({
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Календарь</h1>
-          <p className="text-sm text-muted-foreground">
-            Ваши встречи и события
-          </p>
+
         </div>
         <button
           onClick={() => edit(null)}
@@ -416,74 +414,10 @@ export function CalendarPage({
           <button onClick={onSkip}>Пропустить</button>
         </section>
       )}
-      <details className="calendar-settings" ref={settingsRef}><summary>Настройки</summary>{onRefresh && <button onClick={onRefresh}>Обновить календарь</button>}
-      {!firstRun && (onConnectMac || onConnectGoogle) && <section aria-label="Источники календаря"><h2>Источники календаря</h2>{onConnectMac && <button onClick={onConnectMac}>Подключить Mac</button>}{onConnectGoogle && <button onClick={onConnectGoogle}>Обновить аккаунты Google из Mail</button>}</section>}
-      {onAccount && (
-        <label>
-          Аккаунт Google из Mail{" "}
-          <select value={googleAccountId} onChange={(e) => onAccount(e.target.value)}>
-            <option value="">Выберите аккаунт</option>
-            {accounts.map((a) => (
-              <option key={a.accountId} value={a.accountId}>
-                {a.label ?? "Аккаунт Google"}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {onRequestMailAccess && (
-        <button onClick={onRequestMailAccess}>
-          Запросить доступ к Google через Mail
-        </button>
-      )}
-      {onOAuth && (
-        <details>
-          <summary>Отдельное подключение Google</summary>
-          <label>
-            Адрес Google{" "}
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <label>
-            Client ID{" "}
-            <input
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-            />
-          </label>
-          <label>
-            Client Secret{" "}
-            <input
-              type="password"
-              value={clientSecret}
-              onChange={(e) => setClientSecret(e.target.value)}
-            />
-          </label>
-          <button
-            onClick={() => {
-              const input = { accountId: email, clientId, clientSecret };
-              setClientSecret("");
-              void onOAuth(input).catch((e) =>
-                setFailure(
-                  e instanceof Error
-                    ? e.message
-                    : "Не удалось подключить Google",
-                ),
-              );
-            }}
-          >
-            Начать OAuth
-          </button>
-        </details>
-      )}
-      </details>
       {(error || (!editing && failure)) && <p role="alert">{error || failure}</p>}
       <div className="my-5 flex flex-wrap gap-2">
         <button onClick={() => setDate(civilDate(zoneDay(new Date(), timeZone)))}>Сегодня</button>
-        <label>Часовой пояс <select disabled={editing} value={timeZone} onChange={(e) => { setTimeZone(e.target.value); localStorage.setItem("calendar.timeZone", e.target.value); }}>{ZONES.map((zone) => <option key={zone.id} value={zone.id}>{zoneLabel(zone.id, new Date(zonedInstant(`${dateKey(date)}T12:00`, zone.id)))}</option>)}</select></label>
+        <label><select aria-label="Часовой пояс" disabled={editing} value={timeZone} onChange={(e) => { setTimeZone(e.target.value); localStorage.setItem("calendar.timeZone", e.target.value); }}>{ZONES.map((zone) => <option key={zone.id} value={zone.id}>{zoneLabel(zone.id, new Date(zonedInstant(`${dateKey(date)}T12:00`, zone.id)))}</option>)}</select></label>
         <button
           aria-label="Назад"
           onClick={() => setDate(addDays(date, view === "week" ? -7 : -1))}
@@ -503,13 +437,16 @@ export function CalendarPage({
             year: "numeric",
           }).format(date)}
         </strong>
+        <div className="calendar-view-switch">
         <button aria-pressed={view === "day"} onClick={() => setView("day")}>
           Повестка
         </button>
         <button aria-pressed={view === "week"} onClick={() => setView("week")}>
           Неделя
         </button>
+        </div>
       </div>
+      <div className="calendar-options">
       <details className="calendar-filters"><summary>Календари</summary><div className="flex flex-wrap gap-2" aria-label="Календари">
         {calendars.map((c) => (
           <label key={key(c)}>
@@ -591,6 +528,71 @@ export function CalendarPage({
         </label>
       )}
       </details>
+      <details className="calendar-settings" ref={settingsRef}><summary>Настройки</summary>{onRefresh && <button onClick={onRefresh}>Обновить календарь</button>}
+      {!firstRun && (onConnectMac || onConnectGoogle) && <section aria-label="Источники календаря"><h2>Источники календаря</h2>{onConnectMac && <button onClick={onConnectMac}>Подключить Mac</button>}{onConnectGoogle && <button onClick={onConnectGoogle}>Обновить аккаунты Google из Mail</button>}</section>}
+      {onAccount && (
+        <label>
+          Аккаунт Google из Mail{" "}
+          <select value={googleAccountId} onChange={(e) => onAccount(e.target.value)}>
+            <option value="">Выберите аккаунт</option>
+            {accounts.map((a) => (
+              <option key={a.accountId} value={a.accountId}>
+                {a.label ?? "Аккаунт Google"}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {onRequestMailAccess && (
+        <button onClick={onRequestMailAccess}>
+          Запросить доступ к Google через Mail
+        </button>
+      )}
+      {onOAuth && (
+        <details>
+          <summary>Отдельное подключение Google</summary>
+          <label>
+            Адрес Google{" "}
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+          <label>
+            Client ID{" "}
+            <input
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+            />
+          </label>
+          <label>
+            Client Secret{" "}
+            <input
+              type="password"
+              value={clientSecret}
+              onChange={(e) => setClientSecret(e.target.value)}
+            />
+          </label>
+          <button
+            onClick={() => {
+              const input = { accountId: email, clientId, clientSecret };
+              setClientSecret("");
+              void onOAuth(input).catch((e) =>
+                setFailure(
+                  e instanceof Error
+                    ? e.message
+                    : "Не удалось подключить Google",
+                ),
+              );
+            }}
+          >
+            Начать OAuth
+          </button>
+        </details>
+      )}
+      </details>
+      </div>
       {next && (
         <p className="my-4 text-sm">
           Ближайшая встреча:{" "}

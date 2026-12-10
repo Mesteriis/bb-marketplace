@@ -87,3 +87,14 @@ it('переключает часовой пояс и запрашивает г�
   fireEvent.change(within(container).getByLabelText('Часовой пояс'), { target: { value: 'Europe/Moscow' } });
   expect(onRange).toHaveBeenLastCalledWith('2026-12-06T21:00:00.000Z', '2026-12-13T21:00:00.000Z');
 });
+
+it('группирует плотные встречи и открывает выбранную карточку', () => {
+  const base = { provider: 'google' as const, accountId: 'a', calendarId: 'c', allDay: false };
+  const events = ['Первая', 'Вторая', 'Третья'].map((title, i) => ({ ...base, id: String(i), title, start: '2026-12-10T09:00:00Z', end: '2026-12-10T10:00:00Z' }));
+  const { container } = render(<CalendarPage initialDate={new Date(2026, 11, 10)} events={events} calendars={[{ source: 'google', accountId: 'a', calendarId: 'c', name: 'Команда', canRead: true, canWrite: false }]} />);
+  fireEvent.click(within(container).getByRole('button', { name: /3 встречи/ }));
+  const dialog = within(container).getByRole('dialog');
+  expect(within(dialog).getAllByText('Команда')).toHaveLength(3);
+  fireEvent.click(within(dialog).getByRole('button', { name: /Вторая/ }));
+  expect(within(container).getByLabelText('Карточка события').textContent).toContain('Вторая');
+});

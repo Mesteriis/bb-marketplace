@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { CalendarCluster } from "./calendar-cluster";
 import { zoneDay, zoneTime } from "./calendar-zone";
 import type { CalendarRef } from "../core/calendar-provider";
 import type { ScreenEvent } from "./calendar-page";
@@ -13,11 +14,15 @@ function occurs(e: ScreenEvent, day: Date, zone: string) {
   const key = dateKey(day);
   if (e.allDay) return e.start.slice(0, 10) <= key && e.end.slice(0, 10) > key;
   // Providers represent the end of each timed event as an exclusive instant.
-  return zoneDay(e.start, zone) <= key && zoneDay(new Date(Date.parse(e.end) - 1), zone) >= key;
+  return (
+    zoneDay(e.start, zone) <= key &&
+    zoneDay(new Date(Date.parse(e.end) - 1), zone) >= key
+  );
 }
 const identity = (e: ScreenEvent) =>
   `${e.provider}:${e.accountId}:${e.calendarId}:${e.id}:${e.originalStart ?? ""}`;
-const time = (event: ScreenEvent, zone: string) => event.allDay ? "Весь день" : zoneTime(event.start, zone);
+const time = (event: ScreenEvent, zone: string) =>
+  event.allDay ? "Весь день" : zoneTime(event.start, zone);
 function minutes(value: Date | string, zone: string) {
   const [hours, mins] = zoneTime(value, zone).split(":").map(Number);
   return hours * 60 + mins;
@@ -46,6 +51,28 @@ export function CalendarViews({
   onDate,
   onOpen,
 }: Props) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const grid = gridRef.current;
+    const hour = grid?.querySelector<HTMLElement>(".calendar-week-hour");
+    if (grid && hour) grid.scrollTop = hour.getBoundingClientRect().height * 8;
+  }, [view]);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [columnWidth, setColumnWidth] = useState(Infinity);
+  const [cluster, setCluster] = useState<ScreenEvent[] | null>(null);
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) =>
+      setColumnWidth(Math.max(0, (entries[0].contentRect.width - 44) / 7)),
+    );
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [view]);
+  const closeCluster = () => {
+    setCluster(null);
+    triggerRef.current?.focus();
+  };
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -121,9 +148,12 @@ export function CalendarViews({
     <section className="calendar-week" aria-label="Неделя">
       <p className="calendar-work-legend">Рабочее время: пн–пт, 09:00–17:00</p>
       <div className="calendar-week-header">
-        <span>Время суток</span>
+        <span aria-label="Время">Часы</span>
         {days.map((day) => (
-          <strong key={dateKey(day)} aria-current={dateKey(day) === today ? "date" : undefined}>
+          <strong
+            key={dateKey(day)}
+            aria-current={dateKey(day) === today ? "date" : undefined}
+          >
             {new Intl.DateTimeFormat("ru-RU", {
               weekday: "short",
               day: "numeric",
@@ -152,7 +182,10 @@ export function CalendarViews({
       </div>
       <div
         className="calendar-week-grid"
-        style={{ gridTemplateRows: `repeat(${last - first}, var(--calendar-hour-height, 32px))` }}
+        ref={gridRef}
+        style={{
+          gridTemplateRows: `repeat(${last - first}, var(--calendar-hour-height, 32px))`,
+        }}
       >
         {Array.from({ length: last - first }, (_, i) => (
           <div
@@ -193,7 +226,14 @@ export function CalendarViews({
           let firstInGroup = 0;
           let groupEnd = 0;
           const laneEnds: number[] = [];
+          const clusters: Array<typeof positions> = [];
           function finishGroup(until: number) {
+            if (
+              until > firstInGroup &&
+              laneEnds.length > 1 &&
+              (laneEnds.length >= 3 || columnWidth / laneEnds.length < 90)
+            )
+              clusters.push(positions.slice(firstInGroup, until));
             for (let i = firstInGroup; i < until; i++)
               positions[i].count = laneEnds.length;
             firstInGroup = until;
@@ -219,37 +259,95 @@ export function CalendarViews({
               }}
             >
               {dateKey(day) === today && (
-                <div className="calendar-now" style={{ top: (minutes(now, timeZone) / 1440 * 100) + "%" }}>
-                  <time aria-label={"Текущее время " + zoneTime(now, timeZone)}>{zoneTime(now, timeZone)}</time>
+                <div
+                  className="calendar-now"
+                  style={{ top: (minutes(now, timeZone) / 1440) * 100 + "%" }}
+                >
+                  <time aria-label={"Текущее время " + zoneTime(now, timeZone)}>
+                    {zoneTime(now, timeZone)}
+                  </time>
                 </div>
               )}
-              {positions.map(({ e, start, end, lane: index, count }) => {
+              {clusters.map((group) => {
+                const start = Math.min(...group.map((item) => item.start));
+                const end = Math.max(...group.map((item) => item.end));
+                const count = group.length;
+                const noun =
+                  count % 10 === 1 && count % 100 !== 11
+                    ? "встреча"
+                    : count % 10 >= 2 &&
+                        count % 10 <= 4 &&
+                        !(count % 100 >= 12 && count % 100 <= 14)
+                      ? "встречи"
+                      : "встреч";
                 return (
                   <button
-                    key={identity(e)}
-                    className="calendar-week-event"
-                    title={time(e, timeZone) + " · " + (e.title || "Без названия")}
+                    key={identity(group[0].e)}
+                    className="calendar-week-cluster"
                     disabled={editing}
-                    onClick={() => onOpen(e)}
+                    onClick={(event) => {
+                      triggerRef.current = event.currentTarget;
+                      setCluster(group.map((item) => item.e));
+                    }}
                     style={{
                       position: "absolute",
-                      top: `${(Math.max(0, start - first * 60) / 1440) * 100}%`,
+                      top: `${(start / 1440) * 100}%`,
                       height: `${((end - start) / 1440) * 100}%`,
-                      left: `${(index * 100) / count}%`,
-                      width: `${100 / count}%`,
-                      borderColor: calendarColor(e),
-                      color: calendarColor(e),
+                      left: 0,
+                      width: "100%",
                     }}
                   >
-                    <small>{time(e, timeZone)}</small> {e.title || "Без названия"}
+                    {count} {noun}
                   </button>
                 );
               })}
+              {positions
+                .filter(
+                  (position) =>
+                    !clusters.some((group) => group.includes(position)),
+                )
+                .map(({ e, start, end, lane: index, count }) => {
+                  return (
+                    <button
+                      key={identity(e)}
+                      className="calendar-week-event"
+                      title={
+                        time(e, timeZone) + " · " + (e.title || "Без названия")
+                      }
+                      disabled={editing}
+                      onClick={() => onOpen(e)}
+                      style={{
+                        position: "absolute",
+                        top: `${(Math.max(0, start - first * 60) / 1440) * 100}%`,
+                        height: `${((end - start) / 1440) * 100}%`,
+                        left: `${(index * 100) / count}%`,
+                        width: `${100 / count}%`,
+                        borderColor: calendarColor(e),
+                        color: calendarColor(e),
+                      }}
+                    >
+                      <strong>{e.title || "Без названия"}</strong>{" "}
+                      <small>{time(e, timeZone)}</small>
+                    </button>
+                  );
+                })}
             </div>
           );
         })}
       </div>
-
+      {cluster && (
+        <CalendarCluster
+          calendarColor={calendarColor}
+          events={cluster}
+          calendars={calendars}
+          timeZone={timeZone}
+          onClose={closeCluster}
+          onOpen={(event) => {
+            closeCluster();
+            onOpen(event);
+          }}
+        />
+      )}
     </section>
   );
 }
