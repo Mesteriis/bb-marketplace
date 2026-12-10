@@ -57,10 +57,8 @@ function byPayment(row: DeductionRow, expense: VatExpense | undefined, criteria:
   if (criterion(row.date) !== "cash" || criterion(paid.date) !== "cash") return [row];
   const cost = BigInt(row.irpfMinor);
   if (cost <= 0n) return [row];
-  // A debit in another currency than the invoice pays it whole (old tails of the tax audit, item 2; as the books).
-  const gross = BigInt(expense.minor);
-  const part = paid.currency !== "EUR" || expense.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross ? cost
-    : (cost * BigInt(paid.minor) * 2n + gross) / (2n * gross);
+  const gross = expense.currency === "EUR" ? BigInt(expense.minor) : paid.currency === "EUR" ? BigInt(paid.minor) : 0n;
+  const part = paid.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross ? cost : (cost * BigInt(paid.minor) * 2n + gross) / (2n * gross);
   const moved: DeductionRow = { ...row, date: paid.date, quarter: quarterOfDate(paid.date), irpfMinor: part.toString(),
     note: [row.note, `Кассовый критерий: расход по дате списания ${dayOf(paid.date)}.`].filter(Boolean).join(" ") };
   if (part === cost) return [moved];
@@ -113,7 +111,10 @@ function businessShare(row: DeductionRow, percent: number | undefined): Deductio
     note: [row.note, `Расход IRPF — доля делового использования ${percent} %: оценка владельца, требует подтверждения бухгалтера.`].filter(Boolean).join(" ") };
 }
 
-export function irpfDeductions(input: DeductionsInput): DeductionsView {
+export function irpfDeductions(given: DeductionsInput): DeductionsView {
+  // IRPF reads an expense in another currency by the euros its debit paid, not the owner's rate of 303 — until the
+  // accountant answers which one it is (old tails of the tax audit, review 1 of move 1; accountant's question № 5).
+  const input = { ...given, expenses: given.expenses.map(({ fx: _rate, ...row }) => row) };
   const { year } = input;
   const inYear = (date: string) => date.startsWith(`${year}-`);
   const started = (date: string) => !input.activityFrom || date >= input.activityFrom;

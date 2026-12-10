@@ -67,9 +67,8 @@ function paidShare(purchase: PurchaseDocument, amount: string, cost: bigint, cri
   const paid = purchase.paid;
   if (purchase.kind !== "expense" || !paid || criterion(purchase.date) !== "cash" || criterion(paid.date) !== "cash" || cost <= 0n) return null;
   const gross = BigInt(amount);
-  // A debit in another currency than the invoice gives no share: its sum differs from the invoice's by the exchange, not by
-  // a part left unpaid — the whole expense on its day (old tails of the tax audit, item 2; as `irpf.deductions`).
-  if (paid.currency !== "EUR" || purchase.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross) return { date: paid.date, minor: cost, rest: 0n };
+  // A debit in another currency gives no share in EUR: the whole expense on its day.
+  if (paid.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross) return { date: paid.date, minor: cost, rest: 0n };
   const part = (cost * BigInt(paid.minor) * 2n + gross) / (2n * gross);
   return { date: paid.date, minor: part, rest: cost - part };
 }
@@ -93,11 +92,14 @@ function purchaseLine(purchase: PurchaseDocument, activityFrom: string | null, c
     ...eu ? { form349: form349(purchase.placed, "I", purchase.supplier?.country ?? null, purchase.supplier?.taxId ?? null) } : {},
     ...at.held303 ? { held303: true as const } : {} };
   if (vat && !vat.form349) delete vat.form349;
+  // IRPF of an expense in another currency: the euros its debit paid, none without one (the owner's rate is for 303 only).
+  const paid = purchase.kind === "expense" && purchase.currency !== "EUR" ? purchase.paidEuro ?? null : amount;
+  const cost = paid === null ? null : paid === amount ? amounts.costMinor : purchaseAmounts(purchase, paid).costMinor;
   // A cost before the activity began, or one turned into a fixed asset, is no IRPF expense (the asset is depreciated).
-  const counted = !purchase.asset && (!activityFrom || purchase.date >= activityFrom);
-  const share = counted ? paidShare(purchase, amount, BigInt(amounts.costMinor), criterion) : null;
+  const counted = cost !== null && !purchase.asset && (!activityFrom || purchase.date >= activityFrom);
+  const share = counted ? paidShare(purchase, paid!, BigInt(cost), criterion) : null;
   const line: BookLine = { ...head, period: at.period, currency: "EUR", vat,
-    irpf: !counted ? null : share ? { minor: share.minor.toString(), date: share.date } : { minor: amounts.costMinor, date: purchase.date },
+    irpf: !counted ? null : share ? { minor: share.minor.toString(), date: share.date } : { minor: cost, date: purchase.date },
     ...at.held ? { held: true as const } : {}, ...purchase.placed.filed303 ? { filed: true as const } : {} };
   if (!share || share.rest === 0n) return [line];
   // The part no debit paid: on the invoice's day, as an expense without a statement.
