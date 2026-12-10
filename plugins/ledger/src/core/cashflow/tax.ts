@@ -443,6 +443,8 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   // Only a payment tells the filed sum: a declaration without one is counted as not filed and asks for its payment
   // (a payment of 0 marks a negativa).
   const filed = new Map<number, bigint>();
+  /** The entered result of a filed quarter with its sign (casilla 19): a negative one still had its positive 07 (audit, 4). */
+  const filedResult = new Map<number, bigint>();
   const unpaidDeclarations = new Set<number>();
   /** Quarters whose filed sum is only what their payments carry: the result of the form is not entered. */
   const byPayments = new Set<number>();
@@ -452,6 +454,7 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     if (declaration.resultMinor !== undefined) {
       const result = BigInt(declaration.resultMinor);
       filed.set(declaration.quarter, (filed.get(declaration.quarter) ?? 0n) + (result > 0n ? result : 0n));
+      filedResult.set(declaration.quarter, (filedResult.get(declaration.quarter) ?? 0n) + result);
       continue;
     }
     const own = archive.filter(row => row.declarationId === declaration.id);
@@ -520,7 +523,11 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
     const own = filedSum ?? estimate;
     accrued.push(own);
     // Casilla 05 of the later quarters: this quarter's positive 07. A filed sum stands for it with what 13 and 15 took.
-    if (filedSum !== undefined) accruedBefore += filedSum > 0n ? filedSum + reduction + taken : 0n;
+    // An entered result (19 = 07 − 13 − 15, signed) gives back its 07 — a negative one too (AEAT, casilla 05: the positive 07
+    // of earlier quarters; tax audit of 10.12.2026, item 4).
+    const signed = filedResult.get(quarter);
+    if (signed !== undefined) accruedBefore += positive(signed + reduction + taken);
+    else if (filedSum !== undefined) accruedBefore += filedSum > 0n ? filedSum + reduction + taken : 0n;
     else if (box07 !== null) accruedBefore += positive(box07);
   }
 
