@@ -88,3 +88,12 @@ test("a region alone has no line about the rate; a rate still loading or failed 
   const failed = elements(h(OverviewSummary, { ...base, region: "ALL", equivalent: { status: "error", message: "Курс недоступен" } }));
   assert.deepEqual(failed.filter(node => node.props.role === "alert").map(node => node.text), ["Курс недоступен"]);
 });
+
+// Review of A2: without a rate the combined forecast has nothing to draw, and the reason is the rate, not the accounts.
+test("an empty chart says the reason it is given", () => {
+  const nothing = { currency: "EUR", incomeGap: null, opening: { minor: null }, rows: [{ month: "2026-12", endMinor: null }] };
+  const said = (props: Partial<OverviewSummaryProps>) => elements(h(OverviewSummary, { ...base, forecast: ready(nothing), ...props }))
+    .filter(node => node.props.className === "ledger-line-empty").map(node => node.text);
+  assert.deepEqual(said({}), ["Прогнозу не от чего считать: нет остатка на счетах."]);
+  assert.deepEqual(said({ region: "ALL", forecastEmpty: "Нет курса ЦБ РФ: сводный прогноз не считается." }), ["Нет курса ЦБ РФ: сводный прогноз не считается."]);
+});

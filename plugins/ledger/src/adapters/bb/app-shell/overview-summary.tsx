@@ -45,5 +45,6 @@ export function OverviewSummaryPanel({ call, cash, navigate }: Pick<LedgerScreen
   return <OverviewSummary region="ALL" onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
     cash={pair(cash, rate, (view, quote) => combinedCash(view.spain, view.russia, quote.rate))}
     forecast={pair(forecast, rate, (view, quote) => combinedForecast(view.ES.base, view.RU.base, quote.rate))}
-    goals={goals} equivalent={pick(rate, quote => rateLine(quote.rate))} forecastNote="рубли по курсу на сегодня" navigate={navigate} />;
+    goals={goals} equivalent={pick(rate, quote => rateLine(quote.rate))} forecastNote="рубли по курсу на сегодня"
+    forecastEmpty={rate.status === "ready" && !rate.value.rate ? "Нет курса ЦБ РФ: сводный прогноз не считается." : undefined} navigate={navigate} />;
 }

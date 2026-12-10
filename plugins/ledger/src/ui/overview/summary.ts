@@ -29,6 +29,8 @@ export interface OverviewSummaryProps {
   equivalent?: Resource<string> | null;
   /** Added to the forecast's caption («Все»: which rate the future roubles are taken at). */
   forecastNote?: string;
+  /** Why the forecast has nothing to draw, when the reason is not the accounts («Все» without a rate). */
+  forecastEmpty?: string;
   /** Marks of the figures' labels: the host's icons, which `src/ui` cannot import. */
   icons?: Partial<Record<SummaryFigure["id"], ReactNode>>;
   navigate(target: CashflowTarget): void;
@@ -79,7 +81,7 @@ function goalBlock({ goal, currency }: SummaryGoal): ReactNode {
     h("p", { className: "ledger-summary-muted" }, line.text));
 }
 
-export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, icons, navigate }: OverviewSummaryProps) {
+export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, forecastEmpty, icons, navigate }: OverviewSummaryProps) {
   return h("section", { className: "ledger-summary", "aria-label": "Сводка денег" },
     h("div", { className: "ledger-summary-bar" },
       h(Segmented, { label: "Регион", options: regions, value: region, onChange: id => onRegion(id as SummaryRegion) })),
@@ -99,7 +101,7 @@ export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, fo
               h("span", { className: "ledger-badge", "data-tone": "success" }, "Прогноз")),
             series.caption && h("p", { key: "caption", className: "ledger-summary-forecast-caption" }, [series.caption, forecastNote].filter(Boolean).join(" · ")),
             h(LineChart, { key: "chart", label: "Свободные деньги по месяцам", series,
-              empty: "Прогнозу не от чего считать: нет остатка на счетах.", format: minor => amount(minor, value.currency) }),
+              empty: forecastEmpty ?? "Прогнозу не от чего считать: нет остатка на счетах.", format: minor => amount(minor, value.currency) }),
           ];
         })),
       h("section", { className: "ledger-summary-card", "aria-label": "Счета и накопления" },

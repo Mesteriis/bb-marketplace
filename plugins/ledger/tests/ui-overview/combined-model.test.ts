@@ -27,7 +27,7 @@ test("«Все»: евро Испании плюс рубли России по 
   assert.deepEqual([all.region, all.title, all.currency], ["ES", "Все", "EUR"]);
   // 24 824,00 € + 318 400,00 ₽ / 100 = 28 008,00 €; 244,00 € + 29 900,00 ₽ / 100 = 543,00 €; 10 780,00 € + 288 500,00 ₽ / 100 = 13 665,00 €.
   assert.deepEqual(minors(all), { accounts: "2800800", taxes: "1300000", social: "80000", subscriptions: "54300", receivable: "1160000", free: "1366500" });
-  assert.equal(all.envelopes[0].note, `Испания 24${nb}824,00${nb}€ + Россия 318${nb}400,00${nb}₽, в эквиваленте`);
+  assert.equal(all.envelopes[0].note, `Испания 24${nb}824,00${nb}€ + Россия 318${nb}400,00${nb}₽, в эквиваленте. Испания: Откуда На счетах Россия: Откуда На счетах`);
   assert.deepEqual(all.envelopes.map(row => row.currency), Array(6).fill("EUR"));
   assert.deepEqual(all.lines.map(row => [row.account, row.currency]), [["bbva", "EUR"], ["tbank", "RUB"]]);
 });
@@ -54,9 +54,9 @@ test("пересчёт: полцента вверх, знак сохраняет
 test("сторона без данных: цифра — «нет данных», а не сумма другой стороны", () => {
   const noRussia = combinedCash(spain(), russia([envelope("accounts", "На счетах", "RUB", null), envelope("free", "Свободно", "RUB", null)]), rate);
   assert.deepEqual([minors(noRussia).accounts, minors(noRussia).free], [null, null]);
-  assert.equal(noRussia.envelopes[0].note, "Нет данных: Россия");
+  assert.equal(noRussia.envelopes[0].note, "Нет данных: Россия. Россия: Откуда На счетах");
   const noSpain = combinedCash(spain([envelope("accounts", "На счетах", "EUR", null), envelope("free", "Свободно", "EUR", null)]), russia(), rate);
-  assert.deepEqual([minors(noSpain).accounts, noSpain.envelopes[0].note], [null, "Нет данных: Испания"]);
+  assert.deepEqual([minors(noSpain).accounts, noSpain.envelopes[0].note], [null, "Нет данных: Испания. Испания: Откуда На счетах"]);
   assert.deepEqual(summaryFigures(noRussia).slice(0, 2).map(row => row.value), ["нет данных", "нет данных"]);
 });
 
@@ -83,4 +83,14 @@ test("строка о курсе: день установки и курс; бе�
     `Рубли пересчитаны в евро по курсу ЦБ РФ на 09.12.2026: 91,2345${nb}₽ за 1${nb}€. Суммы в эквиваленте; налоги и книги считаются раздельно.`);
   assert.equal(rateLine({ setOn: "2026-12-08", value: "912.3450", nominal: 10 }).includes(`912,3450${nb}₽ за 10${nb}€`), true);
   assert.equal(rateLine(null), "Курса ЦБ РФ нет: сводная сумма недоступна. Обновите «Официальные курсы» в настройках Ledger.");
+});
+
+// Review of A2: the regions' own notes say what a sum leaves out (dollars apart, a stale balance, an account without a
+// statement, the card's debt). The combined note keeps them, each under its region's name.
+test("«Все» не теряет предупреждения регионов о неполноте суммы", () => {
+  const es = spain([envelope("accounts", "На счетах", "EUR", "1000000", { note: "Есть устаревшие остатки — даты у счетов. USD — отдельно, не пересчитано." })]);
+  const ru = russia([envelope("accounts", "На счетах", "RUB", "6000000", { note: "Не по всем счетам есть выписка. Долг по кредитке — со знаком минус, уже вычтен." })]);
+  assert.equal(combinedCash(es, ru, rate).envelopes[0].note, `Испания 10${nb}000,00${nb}€ + Россия 60${nb}000,00${nb}₽, в эквиваленте. `
+    + "Испания: Есть устаревшие остатки — даты у счетов. USD — отдельно, не пересчитано. "
+    + "Россия: Не по всем счетам есть выписка. Долг по кредитке — со знаком минус, уже вычтен.");
 });

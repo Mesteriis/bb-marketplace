@@ -30,8 +30,13 @@ function both(spain: Envelope, russia: Envelope, rate: EurRate | null): Envelope
     ...spain, currency: "EUR", minor, lines: [],
     // A reserve without a rate names its reason where the summary lists what is missing.
     title: rate ? spain.title : `${spain.title} (нет курса ЦБ РФ)`,
-    note: !rate ? noRate : spain.minor === null ? "Нет данных: Испания" : russia.minor === null ? "Нет данных: Россия"
-      : `Испания ${amount(spain.minor, spain.currency)} + Россия ${amount(russia.minor, russia.currency)}, в эквиваленте`,
+    // The regions' own notes say what a sum leaves out (dollars apart, a stale balance, an account without a statement):
+    // they stay, each under its region's name (review of A2).
+    note: !rate ? noRate
+      : spain.minor === null ? `Нет данных: Испания. Испания: ${spain.note}`
+      : russia.minor === null ? `Нет данных: Россия. Россия: ${russia.note}`
+      : `Испания ${amount(spain.minor, spain.currency)} + Россия ${amount(russia.minor, russia.currency)}, в эквиваленте. `
+        + `Испания: ${spain.note} Россия: ${russia.note}`,
   };
 }
 

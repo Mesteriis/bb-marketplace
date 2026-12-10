@@ -131,7 +131,9 @@ test("сводка «Обзора»: четыре цифры региона, п�
     ["Ожидается по счетам", `0,00${nb}€`], ["Резервы и обязательства", "нет данных"]]);
   await summary.getByText(`Рубли пересчитаны в евро по курсу ЦБ РФ на 03.12.2026: 100,0000${nb}₽ за 1${nb}€. Суммы в эквиваленте; налоги и книги считаются раздельно.`,
     { exact: true }).waitFor();
-  await summary.getByText(`Испания 10${nb}000,00${nb}€ + Россия 60${nb}000,00${nb}₽, в эквиваленте`, { exact: true }).waitFor();
+  // The sum's note keeps what each region's own note warns of: the dollars are not in it, a balance is stale, the card's debt is.
+  await summary.getByText(`Испания 10${nb}000,00${nb}€ + Россия 60${nb}000,00${nb}₽, в эквиваленте. `
+    + "Испания: Есть устаревшие остатки — даты у счетов. USD — отдельно, не пересчитано. Россия: Долг по кредитке — со знаком минус, уже вычтен.", { exact: true }).waitFor();
   assert.equal(await summary.locator('[data-figure="free"]').getAttribute("data-tone"), "neutral");
   // The accounts of both regions, each in its own currency, not converted.
   assert.deepEqual((await summary.locator(".ledger-summary-accounts > li > strong").allTextContents()).sort(),
@@ -230,6 +232,7 @@ test("сводка без счетов: «нет данных» вместо н�
   await summary.getByText("Курса ЦБ РФ нет: сводная сумма недоступна. Обновите «Официальные курсы» в настройках Ledger.", { exact: true }).waitFor();
   assert.deepEqual(await summary.locator(".ledger-summary-value").allTextContents(), ["нет данных", "нет данных", `0,00${nb}€`, "нет данных"]);
   assert.equal(await summary.locator(".ledger-summary-forecast-figure").textContent(), "нет данных");
+  await summary.getByText("Нет курса ЦБ РФ: сводный прогноз не считается.", { exact: true }).waitFor();
   for (const region of ["Испания", "Россия"]) {
     await summary.getByRole("radio", { name: region }).click();
     // Spain's reserves wait for the taxes and the quota; Russia's are its subscriptions, and none is a known zero.
