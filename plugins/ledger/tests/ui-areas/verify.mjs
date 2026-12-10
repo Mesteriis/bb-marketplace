@@ -26,7 +26,7 @@ test("области: ссылка на подраздел, клавиатура
   assert.deepEqual(await current(nav), ["Налоги"]);
   assert.deepEqual(await current(sub), ["IRPF"]);
   assert.deepEqual(await sub.getByRole("button").allTextContents(),
-    ["Налоги Испании", "IRPF", "Налоговое планирование", "Книги", "Периоды", "Квартальный пакет", "Архив AEAT", "Фискальный радар"]);
+    ["Сводка", "Налоги Испании", "IRPF", "Налоговое планирование", "Книги", "Периоды", "Квартальный пакет", "Архив AEAT", "Фискальный радар"]);
   // The heading reads the area and, for a screen reader, the section after it; the eye sees the area alone.
   await body.getByRole("heading", { name: "Налоги — IRPF", level: 1, exact: true }).waitFor();
   assert.equal(await body.getByRole("main").getAttribute("aria-labelledby"), await body.getByRole("heading", { level: 1 }).getAttribute("id"));
@@ -71,8 +71,9 @@ test("области: ссылка на подраздел, клавиатура
   assert.deepEqual(await sub.getByRole("button").allTextContents(), ["Резервные копии", "История"]);
 
   // Widths and themes: the page never scrolls sideways; on a narrow page the sub-navigation scrolls inside itself.
+  // «Налоги» opens on its digest, «Сводка».
   await nav.getByRole("button", { name: "Налоги", exact: true }).click();
-  await sectionShown(page, "Налоги Испании");
+  await sectionShown(page, "Сводка");
   for (const [width, theme] of [[1440, "light"], [1440, "dark"], [1280, "light"], [1163, "light"], [390, "light"], [390, "dark"]]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");

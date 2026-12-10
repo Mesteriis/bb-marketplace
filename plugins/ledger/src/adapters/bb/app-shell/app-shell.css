@@ -98,8 +98,9 @@
 @container (max-width: 1211px) {
   .ledger-app.ledger-theme .ledger-main { padding: var(--ledger-space-4); }
   .ledger-app .ledger-topbar-row { padding-inline: var(--ledger-space-4); }
-  /* The eight sub-sections of «Налоги» fit a 942 px pane without scrolling. */
+  /* The nine sub-sections of «Налоги» fit a 942 px pane without scrolling: a narrower gap and the secondary text size. */
   .ledger-app .ledger-subnav { gap: var(--ledger-space-4); }
+  .ledger-app.ledger-theme .ledger-subnav > button { font-size: var(--ledger-text-secondary); }
 }
 
 @container (max-width: 700px) {

@@ -10,7 +10,7 @@ export const areas = [
   { id: "finance", title: "Финансы", subtitle: "Счета, операции и подписки",
     sections: ["personal", "accounts", "subscriptions", "zenmoney", "bank"] },
   { id: "taxes", title: "Налоги", subtitle: "Резервы, прогноз, уплата и сроки",
-    sections: ["spainTax", "irpf", "tax", "books", "periods", "quarter", "archive", "radar"] },
+    sections: ["taxHome", "spainTax", "irpf", "tax", "books", "periods", "quarter", "archive", "radar"] },
   { id: "documents", title: "Документы", subtitle: "Договоры, счета и файлы", sections: ["documents"] },
   { id: "settings", title: "Настройки", subtitle: "Копии, история и перенос", sections: ["backup", "history", "migration"] },
 ] as const satisfies readonly { id: string; title: string; subtitle: string; sections: readonly LedgerSection[] }[];

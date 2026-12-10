@@ -21,6 +21,7 @@ export const ledgerSectionIcons = {
   invoices: "File",
   expenses: "FolderOpen",
   bank: "Repeat",
+  taxHome: "GridView",
   tax: "ChartColumn",
   spainTax: "ChartColumn",
   radar: "ChartColumn",
