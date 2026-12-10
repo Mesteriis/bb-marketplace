@@ -226,7 +226,8 @@ export function createSpainTax(deps: SpainTaxDeps) {
     const raw = new Map(deps.expenses.all().map(row => [invoiceId({ projectId: row.projectId, expenseId: row.id }), row]));
     const expenses: VatExpense[] = [...raw.entries()].map(([id, row]) => ({ projectId: row.projectId, expenseId: row.id, supplier: row.supplier,
       basis: row.basis, vat: row.vat ?? null, date: row.date, currency: row.currency, minor: row.minor, category: row.category,
-      debit: paidBy.get(id) ?? null }));
+      // The owner's devengo rate of an invoice in another currency (art. 79.Once LIVA), recorded by the expense form.
+      ...row.currency !== "EUR" && row.fx ? { fx: row.fx } : {}, debit: paidBy.get(id) ?? null }));
     const matched = matchDebits(expenses, debits);
     const invoices = new Map(store.invoices.all().map(row => [invoiceId(row), row]));
     const counted = sales(extra, without);

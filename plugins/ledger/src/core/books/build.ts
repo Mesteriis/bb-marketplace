@@ -67,8 +67,9 @@ function paidShare(purchase: PurchaseDocument, amount: string, cost: bigint, cri
   const paid = purchase.paid;
   if (purchase.kind !== "expense" || !paid || criterion(purchase.date) !== "cash" || criterion(paid.date) !== "cash" || cost <= 0n) return null;
   const gross = BigInt(amount);
-  // A debit in another currency gives no share in EUR: the whole expense on its day.
-  if (paid.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross) return { date: paid.date, minor: cost, rest: 0n };
+  // A debit in another currency than the invoice gives no share: its sum differs from the invoice's by the exchange, not by
+  // a part left unpaid — the whole expense on its day (old tails of the tax audit, item 2; as `irpf.deductions`).
+  if (paid.currency !== "EUR" || purchase.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross) return { date: paid.date, minor: cost, rest: 0n };
   const part = (cost * BigInt(paid.minor) * 2n + gross) / (2n * gross);
   return { date: paid.date, minor: part, rest: cost - part };
 }

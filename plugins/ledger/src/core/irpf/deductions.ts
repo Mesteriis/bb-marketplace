@@ -57,8 +57,10 @@ function byPayment(row: DeductionRow, expense: VatExpense | undefined, criteria:
   if (criterion(row.date) !== "cash" || criterion(paid.date) !== "cash") return [row];
   const cost = BigInt(row.irpfMinor);
   if (cost <= 0n) return [row];
-  const gross = expense.currency === "EUR" ? BigInt(expense.minor) : paid.currency === "EUR" ? BigInt(paid.minor) : 0n;
-  const part = paid.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross ? cost : (cost * BigInt(paid.minor) * 2n + gross) / (2n * gross);
+  // A debit in another currency than the invoice pays it whole (old tails of the tax audit, item 2; as the books).
+  const gross = BigInt(expense.minor);
+  const part = paid.currency !== "EUR" || expense.currency !== "EUR" || gross <= 0n || BigInt(paid.minor) >= gross ? cost
+    : (cost * BigInt(paid.minor) * 2n + gross) / (2n * gross);
   const moved: DeductionRow = { ...row, date: paid.date, quarter: quarterOfDate(paid.date), irpfMinor: part.toString(),
     note: [row.note, `Кассовый критерий: расход по дате списания ${dayOf(paid.date)}.`].filter(Boolean).join(" ") };
   if (part === cost) return [moved];
