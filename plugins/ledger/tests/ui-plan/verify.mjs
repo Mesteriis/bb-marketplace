@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_PLAN_SHOTS;
@@ -114,7 +114,7 @@ test("цели, прогноз, «что если», карточка «Обзо
   if (shots) await mkdir(shots, { recursive: true });
 
   // «Обзор»: the nearest goal and the first dip under the month's budget.
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   const card = body.getByRole("region", { name: "Бюджет месяца" });
   const plan = card.locator(".ledger-budget-card-plan");
   await plan.first().waitFor();
@@ -129,7 +129,7 @@ test("цели, прогноз, «что если», карточка «Обзо
   assert.deepEqual(regions, [["Испания", 1], ["Россия", 1]]);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await card.getByRole("button", { name: "Открыть бюджет" }).click();
-  await body.getByRole("heading", { name: "Бюджет", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Бюджет");
   const tabs = body.getByRole("tablist", { name: "Разделы бюджета" });
 
   // «Цели»: 6 000 − 1 500 = 4 500 over December–June, 7 contributions: 642,86 → 650 €.
@@ -199,8 +199,8 @@ test("цели, прогноз, «что если», карточка «Обзо
   assert.equal(await text(ru.locator("tbody tr").nth(1).locator("td").nth(5)), "−120 000,00 ₽ · по среднему");
 
   // «IRPF» → «Модель 100»: both filings side by side; the owner's choice moves the main result.
-  await nav.getByRole("button", { name: "IRPF", exact: true }).click();
-  await body.getByRole("heading", { name: "IRPF", level: 1, exact: true }).waitFor();
+  await openSection(page, "IRPF");
+  await sectionShown(page, "IRPF");
   await body.getByRole("tab", { name: "Модель 100" }).click();
   const filing = body.getByRole("region", { name: "Индивидуальная / общая" });
   await filing.getByRole("table", { name: "Варианты подачи 2026" }).waitFor();

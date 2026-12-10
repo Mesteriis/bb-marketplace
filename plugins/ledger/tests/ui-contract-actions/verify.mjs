@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, sectionShown } from "../native-workspace/stand.mjs";
 import { reviewProfile, until } from "../contract-review/fixture.ts";
 import { docxOf, honestAssessment, servicesText } from "../contract-review/fixtures.ts";
 import { honestPackage } from "../contract-actions/fixtures.ts";
@@ -43,7 +43,7 @@ test("быстрое действие «Расторгнуть договор»:
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   // No client chosen: «Обзор» shows the lines of the whole workspace (one client with one contract would open its card).
 
   async function look(tag, root) {

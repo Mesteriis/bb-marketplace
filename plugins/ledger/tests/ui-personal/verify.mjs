@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_PERSONAL_SHOTS;
@@ -60,8 +60,8 @@ test("личные финансы: операции, разметка пачко
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Личные финансы", exact: true }).click();
-  await body.getByRole("heading", { name: "Личные финансы", level: 1, exact: true }).waitFor();
+  await openSection(page, "Личные финансы");
+  await sectionShown(page, "Личные финансы");
   const table = body.getByRole("table", { name: "Операции всех счетов" });
   await table.waitFor();
   const rowsOf = locator => locator.locator("tbody tr:not(.ledger-table-detail)").evaluateAll(rows => rows

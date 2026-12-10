@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, settingsPath, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, settingsPath, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_SCREENSHOTS && resolve(process.env.LEDGER_SCREENSHOTS, "business-card");
@@ -36,7 +36,7 @@ test("карточка организации: клиент и предприн�
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
 
   async function look(tag, root) {
     for (const width of [1280, 390]) {
@@ -64,8 +64,8 @@ test("карточка организации: клиент и предприн�
   }
 
   // The client's card: «Реквизиты для договора».
-  await nav.getByRole("button", { name: "Клиенты", exact: true }).click();
-  await body.getByRole("heading", { name: "Клиенты", level: 1, exact: true }).waitFor();
+  await openSection(page, "Клиенты");
+  await sectionShown(page, "Клиенты");
   await body.getByRole("button", { name: "Открыть клиента Cliente Sintético", exact: true }).click();
   const clientCard = body.getByRole("region", { name: "Клиент Cliente Sintético", exact: true });
   await clientCard.getByText("Реквизиты для договора", { exact: true }).click();

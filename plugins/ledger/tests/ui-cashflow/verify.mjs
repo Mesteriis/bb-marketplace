@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_CASHFLOW_SHOTS;
@@ -130,7 +130,7 @@ test("кешфлоу: регионы порознь, конверты, нало�
 
   // A figure leads to its source: «Подписки» of Spain opens the subscriptions.
   await spain.getByRole("button", { name: "К подпискам: Подписки" }).click();
-  await body.getByRole("heading", { name: "Подписки", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Подписки");
   assert.deepEqual(errors, []);
 });
 

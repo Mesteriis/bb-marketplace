@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
 import { sessionRefusedMessage } from "../../src/adapters/bb/access/session-refusal.ts";
+import { areas } from "../../src/ui/shell/areas.ts";
+import { sectionGroups } from "../../src/ui/shell/sections.ts";
 
 const require = createRequire(import.meta.url);
 const nodePaths = (process.env.LEDGER_TEST_MODULES ?? process.env.UI_NODE_MODULES ?? "").split(":");
@@ -140,4 +142,31 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
   await page.addStyleTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".css")).text });
   await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith(".js")).text });
   return { page, errors, calls };
+}
+
+const sectionIds = Object.fromEntries(sectionGroups.flatMap(group => group.items.map(item => [item.title, item.id])));
+
+/** Opens a section by its title wherever its button lives: BB's side panel lists the areas, the content its sub-sections. */
+export async function openSection(page, title) {
+  const id = sectionIds[title];
+  if (!id) throw new Error(`Нет раздела «${title}»`);
+  const area = areas.find(row => row.sections.includes(id));
+  const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
+  // The side panel appears with the session; a narrow page keeps it behind BB's own toggle.
+  await nav.waitFor({ state: "attached" });
+  const toggle = page.getByRole("button", { name: "Панель разделов BB" });
+  if (!(await nav.isVisible()) && await toggle.isVisible()) await toggle.click();
+  const areaButton = nav.getByRole("button", { name: area.title, exact: true });
+  // The shell before the areas: the section's own button sits in the side panel.
+  if (title !== area.title && !(await areaButton.count())) return nav.getByRole("button", { name: title, exact: true }).click();
+  if (title === area.title && !(await page.locator("#body main[data-section-title]").count())) return areaButton.click();
+  await areaButton.click();
+  const sub = page.locator("#body").getByRole("navigation", { name: "Подразделы" }).getByRole("button", { name: title, exact: true });
+  if (title !== area.title || await sub.count()) await sub.click();
+}
+
+/** Waits until the section with this title is the one shown. */
+export async function sectionShown(page, title) {
+  const body = page.locator("#body");
+  await body.locator(`main[data-section-title="${title}"]`).or(body.getByRole("heading", { name: title, level: 1, exact: true })).first().waitFor();
 }

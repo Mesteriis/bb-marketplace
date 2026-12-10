@@ -2,7 +2,7 @@
 // owner chooses the debit that paid it, says «не оплачено» for the other, and takes that word back.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const sepa = { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX" };
@@ -29,8 +29,8 @@ test("бюджет: два 303 по 210 € и одно списание — о�
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Бюджет", exact: true }).click();
+  await sectionShown(page, "Обзор");
+  await openSection(page, "Бюджет");
   const spain = body.getByRole("region", { name: "Испания · EUR" });
   const second = spain.getByRole("group", { name: "Что оплатило: Модель 303 · II квартал 2026" });
   const third = spain.getByRole("group", { name: "Что оплатило: Модель 303 · III квартал 2026" });
@@ -72,8 +72,8 @@ test("бюджет: «не оплачено» по сроку «требует �
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Бюджет", exact: true }).click();
+  await sectionShown(page, "Обзор");
+  await openSection(page, "Бюджет");
   const spain = body.getByRole("region", { name: "Испания · EUR" });
   const choose = spain.getByRole("group", { name: "Что оплатило: Модель 303 · III квартал 2026" });
   await choose.getByRole("button", { name: "Не оплачено" }).click();

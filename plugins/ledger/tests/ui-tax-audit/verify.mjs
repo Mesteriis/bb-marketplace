@@ -2,7 +2,7 @@
 // casillas 06 and 13.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 /** No element leaves the block at 390 and 1280 px; a screenshot of each when LEDGER_SHOTS names a folder. */
@@ -21,8 +21,8 @@ async function enter(t, host, time) {
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
-  const go = async name => page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name, exact: true }).click();
+  await sectionShown(page, "Обзор");
+  const go = name => openSection(page, name);
   return { page, errors, body, go };
 }
 

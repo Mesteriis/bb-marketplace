@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_REGISTRY_SHOTS;
@@ -72,13 +72,13 @@ test("реестр и документы: колонки, форматы, дей
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   await bar.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client");
   await bar.getByText("Договор проверки").first().waitFor();
   const open = async section => {
     if (!(await nav.isVisible())) await page.getByRole("button", { name: "Панель разделов BB" }).click();
-    await nav.getByRole("button", { name: section, exact: true }).click();
-    await body.getByRole("heading", { name: section, level: 1, exact: true }).waitFor();
+    await openSection(page, section);
+    await sectionShown(page, section);
   };
   const button = (name, scope = body) => scope.getByRole("button", { name, exact: true });
   const since = () => { const start = calls.log.length; return () => calls.log.slice(start); };

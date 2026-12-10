@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 import { bbvaWorkbook } from "../accounts/bbva-fixture.ts";
 import { santanderRows, santanderWorkbook } from "../accounts/santander-fixture.ts";
@@ -75,8 +75,8 @@ test("банковские счета: список, карточка, рекв�
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Банковские счета", exact: true }).click();
-  await body.getByRole("heading", { name: "Банковские счета", level: 1, exact: true }).waitFor();
+  await openSection(page, "Банковские счета");
+  await sectionShown(page, "Банковские счета");
   const list = body.getByRole("table", { name: "Счета владельца" });
   await list.waitFor();
   const rowsOf = table => table.locator("tr").evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.innerText.trim()))
@@ -237,7 +237,7 @@ test("банковские счета: список, карточка, рекв�
   await body.getByText("Т-Банк копилка", { exact: true }).first().waitFor();
 
   // The contract's settlement account is one of the owner's accounts.
-  await nav.getByRole("button", { name: "Клиенты", exact: true }).click();
+  await openSection(page, "Клиенты");
   await body.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client");
   await body.getByText("Изменить настройки расчётов", { exact: true }).click();
   const choice = body.getByRole("combobox", { name: "Расчётный счёт" });

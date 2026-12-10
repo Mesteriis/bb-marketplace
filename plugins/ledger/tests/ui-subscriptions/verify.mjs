@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_SUBSCRIPTIONS_SHOTS;
@@ -72,8 +72,8 @@ test("подписки: найденные, прогноз, карточка, с
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Подписки", exact: true }).click();
-  await body.getByRole("heading", { name: "Подписки", level: 1, exact: true }).waitFor();
+  await openSection(page, "Подписки");
+  await sectionShown(page, "Подписки");
   // A section free of the client and month: no context bar above it.
   assert.equal(await body.getByRole("region", { name: "Контекст расчётов" }).count(), 0);
   const spain = body.getByRole("table", { name: "Подписки · Испания" });
@@ -216,7 +216,7 @@ test("подписки: найденные, прогноз, карточка, с
   await spain.getByRole("button", { name: "Открыть подписку AMZN Mktp ES" }).waitFor();
 
   // «Личные финансы» show each operation's subscription.
-  await nav.getByRole("button", { name: "Личные финансы", exact: true }).click();
+  await openSection(page, "Личные финансы");
   const operations = body.getByRole("table", { name: "Операции всех счетов" });
   await operations.getByText("Подписка: STREAMLY SINTETICO", { exact: true }).first().waitFor();
   assert.deepEqual(errors, []);

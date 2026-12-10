@@ -3,7 +3,7 @@
 // Variables: tests/native-workspace/README.md.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openLedger } from "../native-workspace/stand.mjs";
+import { openLedger, openSection } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 import { civilDay } from "../../src/core/time/calendar.ts";
 
@@ -18,7 +18,7 @@ test("доверенный BB: сеанс не кончается, переза�
   const utc = new Date().toISOString().slice(0, 10);
   const today = utc.startsWith(month) ? utc : `${month}-01`;
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
-  await nav.getByRole("button", { name: "Расходы и компенсации", exact: true }).click();
+  await openSection(page, "Расходы и компенсации");
   await page.getByText(/^За .* расходов нет\.$/).waitFor();
   const ended = page.getByText("Сеанс Ledger завершён.", { exact: true });
   // An unsaved form, then six minutes: the five-minute session has long ended on its own.

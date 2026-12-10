@@ -10,7 +10,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, settingsPath, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, settingsPath, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_MONEY_SHOTS;
@@ -102,11 +102,11 @@ test("деньги и отчётность: таблицы, валюты, зап
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
   const client = bar.getByRole("combobox", { name: "Клиент", exact: true });
   const taxpayer = bar.getByRole("combobox", { name: "Предприниматель", exact: true });
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   const open = async section => {
     if (!(await nav.isVisible())) await page.getByRole("button", { name: "Панель разделов BB" }).click();
-    await nav.getByRole("button", { name: section, exact: true }).click();
-    await body.getByRole("heading", { name: section, level: 1, exact: true }).waitFor();
+    await openSection(page, section);
+    await sectionShown(page, section);
   };
   const button = (name, scope = body) => scope.getByRole("button", { name, exact: true });
   const byCall = (a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b));

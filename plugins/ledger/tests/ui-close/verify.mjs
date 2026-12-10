@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection, sectionShown } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_CLOSE_SHOTS;
@@ -64,8 +64,8 @@ test("закрытие месяца: ведомый путь, встречи д�
       item.querySelector(".ledger-step-detail")?.textContent ?? ""]));
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const go = async section => {
-    await nav.getByRole("button", { name: section, exact: true }).click();
-    await body.getByRole("heading", { name: section, level: 1, exact: true }).waitFor();
+    await openSection(page, section);
+    await sectionShown(page, section);
   };
 
   // November is over on the stand's clock; the bar opens on December.
@@ -142,6 +142,6 @@ test("закрытие месяца: ведомый путь, встречи д�
   assert.deepEqual(close, [{ contractId: "direct", month: "2026-11" }]);
   if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, "close-closed-1440-light.png") });
   await path.getByRole("button", { name: "Перейти к счетам", exact: true }).click();
-  await body.getByRole("heading", { name: "Счета", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Счета");
   assert.deepEqual(errors, []);
 });

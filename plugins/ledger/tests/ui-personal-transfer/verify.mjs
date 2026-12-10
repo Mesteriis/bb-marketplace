@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, openSection } from "../native-workspace/stand.mjs";
 import { setup } from "../server/fixture.ts";
 
 const shots = process.env.LEDGER_PERSONAL_SHOTS;
@@ -37,7 +37,7 @@ test("личные финансы: «обмен» на подтверждённ�
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
-  await page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" }).getByRole("button", { name: "Личные финансы", exact: true }).click();
+  await openSection(page, "Личные финансы");
   const table = body.getByRole("table", { name: "Операции всех счетов" });
   await table.waitFor();
   if (shots) await mkdir(shots, { recursive: true });

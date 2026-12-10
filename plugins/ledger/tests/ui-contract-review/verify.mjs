@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { openLedger, workspacePath } from "../native-workspace/stand.mjs";
+import { openLedger, workspacePath, sectionShown } from "../native-workspace/stand.mjs";
 import { projectId, reviewProfile } from "../contract-review/fixture.ts";
 import { docxOf, honestAssessment, leaseText, scanPdf, servicesText } from "../contract-review/fixtures.ts";
 
@@ -91,7 +91,7 @@ test("юридическая оценка: шесть состояний, стр
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
-  await body.getByRole("heading", { name: "Обзор", level: 1, exact: true }).waitFor();
+  await sectionShown(page, "Обзор");
   await bar.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("cl");
 
   async function look(tag, root) {
@@ -124,7 +124,7 @@ test("юридическая оценка: шесть состояний, стр
   await ready.getByText("Готова юридическая оценка договора Д-готово (Клиент оценки).").waitFor();
   await look("обзор", body);
   await ready.getByRole("button", { name: "Открыть оценку", exact: true }).click();
-  await body.getByRole("heading", { name: "Договоры", level: 1, exact: true }).waitFor().catch(() => undefined);
+  await sectionShown(page, "Договоры").catch(() => undefined);
   const card = reference => body.getByRole("region", { name: `Договор ${reference}`, exact: true });
   const tab = async reference => {
     const own = card(reference);
