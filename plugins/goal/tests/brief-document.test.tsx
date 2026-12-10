@@ -54,6 +54,8 @@ function mountPanel() {
     reconcile: vi.fn(),
     decision: vi.fn(),
     execute: vi.fn(async () => {}),
+    resumeTeam: vi.fn(),
+    resumeStage: vi.fn(),
     card: vi.fn(),
     openReviewer: vi.fn(),
     discuss: null,
@@ -171,5 +173,39 @@ it("dispatches the displayed brief from the panel", async () => {
   const { view, props } = mountPanel();
   fireEvent.click(view.getByRole("button", { name: "Выполнить бриф v1" }));
   await waitFor(() => expect(props.execute).toHaveBeenCalledWith(1));
+  view.unmount();
+});
+
+it("shows team evidence, opens the pair's threads and resumes only an active execution", async () => {
+  const { view, props } = mountPanel();
+  const run: NonNullable<View["teamRun"]> = {
+    final: "waiting", evidence: "", issue: "Доставка не подтверждена", active: true,
+    stages: [{
+      stage: 1, name: "Фильтр", attempt: 2, state: "escalated", evidence: "Нужен формат даты",
+      workerThreadId: "worker", reviewerThreadId: "reviewer",
+    }],
+  };
+  const state = { ...initial, current: { ...edition, revision: 2 }, teamRun: run };
+  view.rerender(<BriefPanel {...props} state={state} />);
+  expect(view.getByText("Нужен формат даты")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Тред исполнителя" }));
+  fireEvent.click(view.getByRole("button", { name: "Тред ревьюера" }));
+  expect(props.openReviewer.mock.calls).toEqual([["worker"], ["reviewer"]]);
+  fireEvent.change(view.getByRole("textbox", { name: "Решение по этапу 1" }), { target: { value: " ISO " } });
+  fireEvent.click(view.getByRole("button", { name: "Вернуть этап в работу" }));
+  await waitFor(() => expect(props.resumeStage).toHaveBeenCalledWith(1, 1, 2, "ISO"));
+  fireEvent.click(view.getByRole("button", { name: "Сверить и продолжить" }));
+  await waitFor(() => expect(props.resumeTeam).toHaveBeenCalledWith(1));
+  view.rerender(<BriefPanel {...props} state={{ ...state, teamRun: { ...run, active: false } }} />);
+  expect(view.queryByRole("button", { name: "Вернуть этап в работу" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Сверить и продолжить" })).toBeNull();
+
+  view.rerender(<BriefPanel {...props} state={{ ...initial, shown: state.current, current: state.current,
+    review: null, activeTeamRevision: 1 }} />);
+  fireEvent.click(view.getByRole("button", { name: "Открыть выполняемую v1" }));
+  expect(props.show).toHaveBeenCalledWith(1);
+
+  view.rerender(<BriefPanel {...props} state={{ ...initial, teamRun: run }} />);
+  expect(view.queryByRole("button", { name: /Выполнить бриф|Запустить команду/ })).toBeNull();
   view.unmount();
 });

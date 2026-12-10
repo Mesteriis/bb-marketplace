@@ -6,11 +6,24 @@ export class BriefExecution {
     db.exec("CREATE TABLE IF NOT EXISTS brief_dispatch(root TEXT, revision INTEGER, sent INTEGER NOT NULL, PRIMARY KEY(root,revision))");
   }
 
+  latest(root: string): number | null {
+    return this.db.prepare<[string], { revision: number | null }>(
+      "SELECT MAX(revision) AS revision FROM brief_dispatch WHERE root=?",
+    ).get(root)?.revision ?? null;
+  }
+
   status(root: string, revision: number): "pending" | "sent" | null {
     const row = this.db.prepare<[string, number], { sent: number }>(
       "SELECT sent FROM brief_dispatch WHERE root=? AND revision=?",
     ).get(root, revision);
     return row ? (row.sent ? "sent" : "pending") : null;
+  }
+
+  beginInChat(root: string, revision: number) {
+    if (this.briefs.read(root)?.revision !== revision) throw new Error("Эта редакция устарела.");
+    const claim = this.db.prepare("INSERT OR IGNORE INTO brief_dispatch VALUES(?,?,1)").run(root, revision);
+    if (!claim.changes) return "Эта редакция уже запускалась. Проверьте goal_stage_progress перед продолжением.";
+    return "Выполняй эту редакцию в основном треде. По этапам записывай результаты проверок через goal_stage_report.";
   }
 
   async send(bb: BbPluginApi, threadId: string, revision: number) {

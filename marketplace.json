@@ -828,7 +828,7 @@
     {
       "id": "makosh-goal",
       "displayName": "Makosh Goal",
-      "description": "Versioned goal briefs, independent model review, pinned ADRs and review history in the thread panel.",
+      "description": "Versioned goal briefs, plan review, parallel Git stages with paired workers and reviewers, and final acceptance in the main thread.",
       "icon": "Target",
       "author": {
         "name": "Mesteriis"

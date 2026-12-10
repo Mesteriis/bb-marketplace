@@ -20,11 +20,16 @@ import { reportSchema, reviewSchema } from "./src/core/brief-review";
 import { stageReport } from "./src/core/stage-progress";
 import { StageReports } from "./src/adapters/bb/stage-reports";
 import { BriefExecution } from "./src/adapters/bb/execute-brief";
+import { TeamExecution } from "./src/adapters/bb/team-execution";
+import { finalReport, reviewerStep, workerStep } from "./src/core/team-handoff";
 import { Decisions } from "./src/adapters/bb/decisions";
 import { listAdrs, modelOptions } from "./src/adapters/bb/library";
 import { differences, viewSchema } from "./src/core/view";
 import { pinSchema } from "./src/core/brief";
 const option = z.object({ id: key, label: z.string() });
+const resumeInput = versionInput.extend({
+  stage: z.number().int().positive(), attempt: z.number().int().positive(), answer: z.string().trim().min(1).max(4000),
+});
 export const rpcContract = defineRpcContract({
   read: {
     input: rootInput.extend({
@@ -41,6 +46,8 @@ export const rpcContract = defineRpcContract({
     input: rootInput.extend({ providerId: key.optional() }),
     output: z.object({ providers: z.array(option), models: z.array(option) }),
   },
+  resumeTeam: { input: versionInput, output: z.null() },
+  resumeStage: { input: resumeInput, output: z.null() },
   execute: { input: versionInput, output: z.null() },
   present: { input: versionInput, output: z.null() },
   requestReview: { input: versionInput, output: reviewSchema },
@@ -77,6 +84,8 @@ export default function plugin(bb: BbPluginApi) {
   bb.onDispose(() => lifecycle.abort());
   const changed = (threadId: string) =>
     bb.realtime.publish("brief", { threadId });
+  const teams = new TeamExecution(bb, store, execution, changed);
+  void teams.restore().catch((e) => bb.log.error(String(e)));
   const reviews = new Reviews(bb, store, changed);
   void reviews.restore().catch((e) => bb.log.error(String(e)));
   const read = ({
@@ -91,6 +100,8 @@ export default function plugin(bb: BbPluginApi) {
       revision === undefined ? current : store.read(threadId, revision);
     const dispatch = shown && execution.status(threadId, shown.revision);
     return {
+      activeTeamRevision: teams.activeRevision(threadId),
+      teamRun: shown ? teams.view(threadId, shown.revision) : null,
       progress: shown && dispatch ? reports.list(threadId, shown.revision, shown.brief) : [],
       current,
       shown,
@@ -145,10 +156,19 @@ export default function plugin(bb: BbPluginApi) {
     models: inThreadPanel(({ threadId, providerId }) =>
       modelOptions(bb, threadId, providerId),
     ),
+    resumeTeam: inThreadPanel(async ({ threadId, revision }) => {
+      await teams.recover(threadId, revision);
+      return null;
+    }),
+    resumeStage: inThreadPanel(async ({ threadId, revision, stage, attempt, answer }) => {
+      await teams.resume(threadId, revision, stage, attempt, answer);
+      return null;
+    }),
     execute: inThreadPanel(async ({ threadId, revision }) => {
       await assertAvailable(bb, threadId);
       try {
-        await execution.send(bb, threadId, revision);
+        if (store.read(threadId, revision)?.brief.team) await teams.start(threadId, revision);
+        else await execution.send(bb, threadId, revision);
       } finally {
         changed(threadId);
       }
@@ -246,7 +266,7 @@ export default function plugin(bb: BbPluginApi) {
     description:
       "Во время работы над брифом сохраняй ответы владельца из текущего чата. Прочитай goal_brief: при null передай expectedRevision 0, иначе обнови прочитанную редакцию, сохранив остальные поля. Предложения без решения оставляй вопросами.",
     instructions:
-      "При работе над целью Makosh Goal через /plan сначала обсуди идею в основном чате. Когда план составлен, перенеси его в бриф через goal_brief и goal_revise в разрешённом для записи режиме. Сохрани результат, границы, этапы, критерии и открытые вопросы из плана. Открой бриф через goal_open и покажи владельцу номер редакции для чтения и правок. Редактирование из чата и панели меняет один бриф: перечитывай его перед каждой правкой. Сохранение брифа, выход из режима планирования и получение ревью сами по себе не запускают реализацию. Когда владелец явно попросит выполнять показанный бриф, перечитай его. Если редакция изменилась, покажи изменения и дождись решения по новой версии; иначе выполняй согласованную редакцию в основном треде.",
+      "При работе над целью Makosh Goal через /plan сначала обсуди идею в основном чате. Когда план составлен, перенеси его в бриф через goal_brief и goal_revise в разрешённом для записи режиме. Сохрани результат, границы, этапы, критерии и открытые вопросы из плана. Открой бриф через goal_open и покажи владельцу номер редакции для чтения и правок. Редактирование из чата и панели меняет один бриф: перечитывай его перед каждой правкой. Сохранение брифа, выход из режима планирования и получение ревью сами по себе не запускают реализацию. Когда владелец явно попросит выполнять показанный бриф, перечитай его. Если редакция изменилась, покажи изменения и дождись решения по новой версии; для запуска в любом режиме вызови goal_execute с подтверждённой редакцией и следуй результату.",
     parameters: editInput.omit({ threadId: true }).strict(),
     execute: async (input, ctx) => {
       if (!ctx.threadId || !ctx.projectId) throw new Error("Нет контекста BB.");
@@ -257,13 +277,108 @@ export default function plugin(bb: BbPluginApi) {
       return JSON.stringify(edition);
     },
   });
+  const caller = (ctx: { threadId?: string | null }) => {
+    if (!ctx.threadId) throw new Error("Нет текущего треда.");
+    return ctx.threadId;
+  };
+  bb.agents.registerTool({
+    name: "goal_execute",
+    description:
+      "По явному запросу владельца запустить показанную редакцию в основном треде.",
+    parameters: versionInput.omit({ threadId: true }).strict(),
+    execute: async ({ revision }, ctx) => {
+      const root = caller(ctx);
+      await assertAvailable(bb, root);
+      if (!store.read(root, revision)?.brief.team) {
+        const response = execution.beginInChat(root, revision);
+        changed(root);
+        return response;
+      }
+      await teams.start(root, revision);
+      const issue = teams.view(root, revision)?.issue;
+      return issue
+        ? "Нужна сверка доставки в панели цели. " + issue
+        : "Команда запущена. Дождись вопроса или финальной приёмки.";
+    },
+  });
+  bb.agents.registerTool({
+    name: "goal_team_step",
+    description:
+      "Сдать один шаг назначенного исполнителя на ревью или передать вопрос владельцу.",
+    parameters: workerStep,
+    execute: async (input, ctx) => {
+      await teams.step(input, caller(ctx));
+      return "Шаг записан.";
+    },
+  });
+  bb.agents.registerTool({
+    name: "goal_team_review",
+    description:
+      "Записать вердикт назначенного проверяющего по конкретному шагу и SHA.",
+    parameters: reviewerStep,
+    execute: async (input, ctx) => {
+      await teams.review(input, caller(ctx));
+      return "Вердикт записан.";
+    },
+  });
+  bb.agents.registerTool({
+    name: "goal_team_resume",
+    description:
+      "Из главного треда передать решение владельца по остановленному этапу.",
+    parameters: resumeInput.omit({ threadId: true }).strict(),
+    execute: async ({ revision, stage, attempt, answer }, ctx) => {
+      await teams.resume(caller(ctx), revision, stage, attempt, answer);
+      return "Ответ передан исполнителю.";
+    },
+  });
+  bb.agents.registerTool({
+    name: "goal_team_finish",
+    description:
+      "Из главного треда записать итог проверки объединённого результата или причину остановки.",
+    parameters: finalReport,
+    execute: async (input, ctx) => {
+      await teams.finish(caller(ctx), input);
+      return "Итог приёмки сохранён.";
+    },
+  });
   bb.agents.registerTool({
     name: "goal_stage_progress",
-    description: "Прочитать этапы запущенной редакции текущего треда, последние результаты и номера попыток.",
-    parameters: versionInput.omit({ threadId: true }).strict(),
-    execute: ({ revision }, ctx) => {
-      if (!ctx.threadId) throw new Error("Нет текущего треда.");
-      return JSON.stringify(read({ threadId: ctx.threadId, revision }).progress);
+    description:
+      "Прочитать состояния этапов текущего треда. Для команды stage возвращает отчёты одного этапа, начиная с последних трёх попыток. beforeAttempt открывает более ранние.",
+    parameters: versionInput
+      .omit({ threadId: true })
+      .extend({
+        stage: z.number().int().positive().optional(),
+        beforeAttempt: z.number().int().positive().optional(),
+      })
+      .strict(),
+    execute: ({ revision, stage, beforeAttempt }, ctx) => {
+      const root = caller(ctx);
+      const run = teams.view(root, revision);
+      if (!run)
+        return JSON.stringify(read({ threadId: root, revision }).progress);
+      if (stage !== undefined) {
+        const entries = teams
+          .history(root, revision, stage)
+          .filter((row) => !beforeAttempt || row.attempt < beforeAttempt);
+        return JSON.stringify({
+          active: run.active,
+          stage,
+          entries: entries.slice(-3),
+          hasEarlier: entries.length > 3,
+        });
+      }
+      return JSON.stringify({
+        active: run.active,
+        final: run.final,
+        issue: run.issue,
+        stages: run.stages.map(({ stage, name, attempt, state }) => ({
+          stage,
+          name,
+          attempt,
+          state,
+        })),
+      });
     },
   });
   bb.agents.registerTool({

@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-makosh-goal",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "keywords": [
     "bb-plugin"
@@ -11,11 +11,12 @@
   },
   "bb": {
     "name": "Makosh Goal",
-    "description": "Versioned goal briefs, independent model review, pinned ADRs and review history in the thread panel.",
+    "description": "Versioned goal briefs, plan review, parallel Git stages with paired workers and reviewers, and final acceptance in the main thread.",
     "branding": {
       "icon": "Target"
     },
     "server": "./server.ts",
+    "host": "./host.ts",
     "app": "./app.tsx",
     "skills": [
       "skills"
@@ -72,5 +73,5 @@
     "test": "vitest run",
     "check": "npm run typecheck && npm test"
   },
-  "description": "Versioned goal briefs, independent model review, pinned ADRs and review history in the thread panel."
+  "description": "Versioned goal briefs, plan review, parallel Git stages with paired workers and reviewers, and final acceptance in the main thread."
 }

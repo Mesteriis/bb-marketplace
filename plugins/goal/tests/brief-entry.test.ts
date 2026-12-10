@@ -162,6 +162,8 @@ it("rejects foreign and unscoped panel calls before reading goal data or startin
       models: {},
       present: { revision: 1 },
       execute: { revision: 1 },
+      resumeTeam: { revision: 1 },
+      resumeStage: { revision: 1, stage: 1, attempt: 1, answer: "Решение владельца" },
       requestReview: { revision: 1 },
       reconcile: { revision: 1 },
     } satisfies Record<Exclude<keyof typeof rpcContract, "adrs">, unknown>;

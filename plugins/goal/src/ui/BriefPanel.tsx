@@ -1,7 +1,8 @@
+import { TeamProgress } from "./TeamProgress";
 import { ExecutionStages } from "./ExecutionStages";
 import React, { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { blankBrief, type Brief, type Pin } from "../core/brief";
+import { briefSchema, blankBrief, type Brief, type Pin } from "../core/brief";
 import { differences, type View } from "../core/view";
 import { BriefEditor, type Catalog } from "./BriefEditor";
 import { Choice } from "./Choice";
@@ -29,6 +30,8 @@ type Props = {
   request: (revision: number) => Promise<unknown>;
   reconcile: (revision: number) => Promise<unknown>;
   execute: (revision: number) => Promise<unknown>;
+  resumeTeam: (revision: number) => Promise<unknown>;
+  resumeStage: (revision: number, stage: number, attempt: number, answer: string) => Promise<unknown>;
   decision: (revision: number) => Promise<unknown>;
   card: (
     revision: number,
@@ -48,6 +51,8 @@ export function BriefPanel({
   reconcile,
   decision,
   execute,
+  resumeTeam,
+  resumeStage,
   discuss,
   card,
   openReviewer,
@@ -113,7 +118,7 @@ export function BriefPanel({
           ? null
           : review
             ? "Ожидаем отчёт модели"
-            : "Бриф у автора";
+            : state.teamRun ? null : "Бриф у автора";
   const canRequest =
     isCurrent && (!review || review.status === "retryable") && !draft;
 
@@ -151,6 +156,11 @@ export function BriefPanel({
               Архивная редакция · текущая v{current?.revision}
             </p>
           )}
+          {!!state.activeTeamRevision && shown?.revision !== state.activeTeamRevision && (
+            <Button size="sm" variant="link" disabled={!!draft || busy} onClick={() => show(state.activeTeamRevision!)}>
+              Открыть выполняемую v{state.activeTeamRevision}
+            </Button>
+          )}
           {shown && review?.report && draft?.mode !== "full" && (
             <button
               type="button"
@@ -169,16 +179,21 @@ export function BriefPanel({
               {status}
             </p>
           )}
-          {shown && isCurrent && !draft && !state.execution && (
+          {shown && isCurrent && !draft && !state.execution && !state.teamRun && (
             <Button disabled={busy} onClick={() => action(() => execute(shown.revision))}>
-              Выполнить бриф v{shown.revision}
+              {shown.brief.team ? "Запустить команду" : "Выполнить бриф"} v{shown.revision}
             </Button>
           )}
-          {state.execution && (
+          {state.execution && !state.teamRun && (
             <p role="status">{state.execution === "sent" ? "Запрос на выполнение передан в чат" : "Отправка пока не подтверждена. Проверьте очередь треда."}</p>
           )}
         </header>
-        {!!state.progress?.length && <ExecutionStages stages={state.progress} />}
+        {state.teamRun && shown ? <TeamProgress
+          key={shown.revision} run={state.teamRun} active={state.teamRun.active ?? isCurrent}
+          busy={busy} open={openReviewer}
+          resume={() => void action(() => resumeTeam(shown.revision))}
+          answer={(stage, attempt, answer) => void action(() => resumeStage(shown.revision, stage, attempt, answer))}
+        /> : !!state.progress?.length && <ExecutionStages stages={state.progress} />}
 
         {draft?.mode === "full" ? (
           <BriefEditor
@@ -373,8 +388,7 @@ export function BriefPanel({
                   disabled={
                     busy ||
                     conflict ||
-                    !draft.brief.outcome.trim() ||
-                    draft.brief.stages.some((s) => !s.name.trim())
+                    !briefSchema.safeParse(draft.brief).success
                   }
                   onClick={saveDraft}
                 >

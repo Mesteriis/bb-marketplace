@@ -82,6 +82,12 @@ export function BriefDetails({ brief, revision, card }: Props) {
                   : "Не выбраны"}
               </dd>
             </div>
+            {brief.team && <div>
+              <dt className="text-xs font-medium text-muted-foreground">Команда</dt>
+              <dd>Исполнитель · {brief.team.worker.model} ({brief.team.worker.providerId})</dd>
+              <dd>Ревьюер этапа · {brief.team.reviewer.model} ({brief.team.reviewer.providerId})</dd>
+              <dd>Финальная приёмка · модель главного треда</dd>
+            </div>}
             {brief.stages.length > 0 && (
               <div>
                 <dt className="text-xs font-medium text-muted-foreground">
@@ -93,6 +99,7 @@ export function BriefDetails({ brief, revision, card }: Props) {
                       <li key={i}>
                         <div role="group" aria-label={stage.name}>
                           <span className="font-medium">{stage.name}</span>
+                          {brief.team && !!stage.dependsOn?.length && <p className="text-xs text-muted-foreground">После этапов {stage.dependsOn.join(", ")}</p>}
                           {distinctPins([...stage.adrs, ...brief.adrs]).map(
                             renderPin,
                           )}

@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { type Brief, type Pin } from "../core/brief";
-import { Choice, type Option } from "./Choice";
+import { Choice } from "./Choice";
+import { ModelChoice, type Catalog } from "./ModelChoice";
+import { StageEditor } from "./StageEditor";
 import { AdrPicker } from "./AdrPicker";
 
 export const fields = {
@@ -13,9 +13,7 @@ export const fields = {
   criteria: "Критерии готовности",
   questions: "Открытые вопросы",
 } as const;
-export type Catalog = (
-  providerId?: string,
-) => Promise<{ providers: Option[]; models: Option[] }>;
+export type { Catalog } from "./ModelChoice";
 export function BriefEditor({
   brief,
   change,
@@ -27,30 +25,7 @@ export function BriefEditor({
   models: Catalog;
   adrs: () => Promise<Pin[]>;
 }) {
-  const [scope, setScope] = useState(-1),
-    [catalog, setCatalog] = useState<{ providers: Option[]; models: Option[] }>(
-      { providers: [], models: [] },
-    );
-  const [loadError, setLoadError] = useState(""),
-    [attempt, setAttempt] = useState(0);
-  const lastModels = useRef(models);
-  lastModels.current = models;
-  useEffect(() => {
-    let active = true;
-    setLoadError("");
-    setCatalog((prev) => ({ ...prev, models: [] }));
-    lastModels.current(brief.providerId || undefined).then(
-      (v) => {
-        if (active) setCatalog(v);
-      },
-      (e) => {
-        if (active) setLoadError(String(e));
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [brief.providerId, attempt]);
+  const [scope, setScope] = useState(-1);
   const at = scope < brief.stages.length ? scope : -1;
   return (
     <div className="space-y-3">
@@ -65,51 +40,54 @@ export function BriefEditor({
           />
         </label>
       ))}
-      <fieldset>
-        <legend>Этапы</legend>
-        {brief.stages.map((s, i) => (
-          <div key={i} className="flex items-center gap-1">
-            <Input
-              aria-label={`Название этапа ${i + 1}`}
-              value={s.name}
-              onChange={(e) =>
-                change({
-                  ...brief,
-                  stages: brief.stages.map((row, n) =>
-                    n === i ? { ...row, name: e.target.value } : row,
-                  ),
-                })
+      <fieldset className="space-y-2">
+        <legend>Исполнение</legend>
+        <label className="flex items-center gap-2">
+          <Checkbox
+            checked={!!brief.team}
+            onCheckedChange={(checked) => {
+              if (checked === true) {
+                change({ ...brief, team: {
+                  worker: { providerId: "", model: "" }, reviewer: { providerId: "", model: "" },
+                } });
+              } else {
+                const { team: _team, ...single } = brief;
+                change(single);
+              }
+            }}
+          />
+          Команда по этапам
+        </label>
+        {brief.team && (
+          <>
+            <ModelChoice
+              role="исполнителя"
+              selected={brief.team.worker}
+              load={models}
+              change={(worker) =>
+                change({ ...brief, team: { ...brief.team!, worker } })
               }
             />
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Убрать этап ${i + 1}`}
-              onClick={() => {
-                setScope(-1);
-                change({
-                  ...brief,
-                  stages: brief.stages.filter((_, n) => n !== i),
-                });
-              }}
-            >
-              Убрать
-            </Button>
-          </div>
-        ))}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            change({
-              ...brief,
-              stages: [...brief.stages, { name: "", adrs: [] }],
-            })
-          }
-        >
-          Добавить этап
-        </Button>
+            <ModelChoice
+              role="ревьюера этапа"
+              selected={brief.team.reviewer}
+              load={models}
+              change={(reviewer) =>
+                change({ ...brief, team: { ...brief.team!, reviewer } })
+              }
+            />
+            <p className="text-xs text-muted-foreground">
+              Финальную приёмку проводит модель главного треда.
+            </p>
+          </>
+        )}
       </fieldset>
+      <StageEditor
+        stages={brief.stages}
+        team={!!brief.team}
+        change={(stages) => change({ ...brief, stages })}
+        onRemove={() => setScope(-1)}
+      />
       <Choice
         label="Область действия ADR"
         value={String(at)}
@@ -152,27 +130,12 @@ export function BriefEditor({
           </label>
         ))}
       </fieldset>
-      <Choice
-        label="Провайдер ревью"
-        value={brief.providerId}
-        options={catalog.providers}
-        change={(id) => change({ ...brief, providerId: id, model: "" })}
+      <ModelChoice
+        role="ревью брифа"
+        selected={brief}
+        load={models}
+        change={(selection) => change({ ...brief, ...selection })}
       />
-      <Choice
-        label="Модель ревью"
-        value={brief.model}
-        options={brief.providerId ? catalog.models : []}
-        disabled={!brief.providerId}
-        change={(id) => change({ ...brief, model: id })}
-      />
-      {loadError && (
-        <p role="alert">
-          {loadError}{" "}
-          <button onClick={() => setAttempt((n) => n + 1)}>
-            Повторить загрузку моделей
-          </button>
-        </p>
-      )}
     </div>
   );
 }

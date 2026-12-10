@@ -127,6 +127,14 @@ function ThreadBrief({ threadId }: { threadId: string }) {
             try { await rpc.call("execute", { threadId, revision }); }
             finally { await refresh(); }
           }}
+          resumeTeam={async (revision) => {
+            try { await rpc.call("resumeTeam", { threadId, revision }); }
+            finally { await refresh(); }
+          }}
+          resumeStage={async (revision, stage, attempt, answer) => {
+            try { await rpc.call("resumeStage", { threadId, revision, stage, attempt, answer }); }
+            finally { await refresh(); }
+          }}
           decision={async (revision) => {
             await rpc.call("present", { threadId, revision });
             await refresh();
@@ -176,7 +184,12 @@ function ResponseForm({
     ]),
     ["Проверки", brief.checks.join(", ")],
     ["ADR цели", pins(brief.adrs)],
-    ["Провайдер и модель", brief.providerId + " · " + brief.model],
+    ["Ревью брифа", [brief.providerId, brief.model].filter(Boolean).join(" · ")],
+    ...(brief.team ? [
+      ["Исполнитель", brief.team.worker.providerId + " · " + brief.team.worker.model],
+      ["Ревьюер этапа", brief.team.reviewer.providerId + " · " + brief.team.reviewer.model],
+      ["Финальная приёмка", "Модель главного треда"],
+    ] : []),
   ];
   return (
     <section className="space-y-2 p-2">
@@ -197,6 +210,7 @@ function ResponseForm({
           {brief.stages.map((s, i) => (
             <li key={i}>
               {s.name}
+              {brief.team && !!s.dependsOn?.length && " · после этапов " + s.dependsOn.join(", ")}
               {s.adrs.length > 0 && " · " + pins(s.adrs)}
             </li>
           ))}

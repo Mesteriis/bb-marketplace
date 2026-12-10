@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { teamRunSchema } from "./team-run";
 import { stageProgress } from "./stage-progress";
 import { editionSchema } from "./brief";
 import { reviewSchema } from "./brief-review";
@@ -15,6 +16,8 @@ export const viewSchema = z.object({
   previous: editionSchema.nullable(),
   review: reviewSchema.nullable(),
   progress: z.array(stageProgress).optional(),
+  teamRun: teamRunSchema.nullish(),
+  activeTeamRevision: z.number().int().positive().nullish(),
   execution: z.enum(["pending", "sent"]).nullish(),
   decision: decisionSchema.nullable(),
 });
@@ -28,6 +31,7 @@ export const fieldLabels = {
   checks: "Проверки",
   adrs: "ADR",
   stages: "Этапы",
+  team: "Модели команды",
   providerId: "Провайдер",
   model: "Модель",
 } as const;
