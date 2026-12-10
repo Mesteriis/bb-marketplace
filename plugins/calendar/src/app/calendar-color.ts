@@ -1,14 +1,22 @@
 import type { CalendarEvent, CalendarRef } from "../core/calendar-provider";
 
-const palette = ["#9fbaff", "#d4adff", "#83d5ae", "#f4bd80", "#ff9ba7", "#80d9df", "#e7d980", "#b8c5a0"];
-
 type Identity = Pick<CalendarRef, "accountId" | "calendarId"> &
   (Pick<CalendarRef, "source"> | Pick<CalendarEvent, "provider">);
 
-export function calendarColor(calendar: Identity): string {
+const palette = [
+  "#4ca6ff", "#ff963d", "#42d699", "#e875f4", "#f7d33c", "#ff6578", "#3ed8ef",
+  "#a591ff", "#a9d943", "#fa99bb", "#e9c29b", "#9eb5cf", "#4bb9ad",
+];
+
+function key(calendar: Identity): string {
   const provider = "source" in calendar ? calendar.source : calendar.provider;
-  const identity = JSON.stringify([provider, calendar.accountId, calendar.calendarId]);
-  let hash = 2166136261;
-  for (const char of identity) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-  return palette[(hash >>> 0) % palette.length];
+  return JSON.stringify([provider, calendar.accountId, calendar.calendarId]);
+}
+
+export function assignCalendarColors(calendars: readonly Identity[]) {
+  const keys = [...new Set(calendars.map(key))].sort();
+  const colors = new Map(keys.map((id, index) => [
+    id, palette[index] ?? `hsl(${(index * 137.508) % 360} 80% 68%)`,
+  ]));
+  return (calendar: Identity) => colors.get(key(calendar)) ?? "#b3bccb";
 }

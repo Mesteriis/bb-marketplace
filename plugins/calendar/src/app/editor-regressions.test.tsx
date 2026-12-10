@@ -54,3 +54,22 @@ it('приглашённый без прав не получает кнопку 
  const fetcher=vi.fn(async()=>new Response(JSON.stringify({items:[event]}),{status:200,headers:{'content-type':'application/json'}}));
  const provider=createGoogleCalendarProvider({accountId:'a',mailToken:async()=>({accessToken:'synthetic',expiresAt:Date.now()+60000}),checkMailGrant:async()=>true,fetch:fetcher});const [result]=await provider.listEvents(c);expect(result).toMatchObject({canEditEvent:false,canAddGuests:false,canRemoveGuests:false});render(<CalendarPage calendars={[c]} events={[result]} initialDate={new Date(2025,0,9)} onUpdate={vi.fn()} onDelete={vi.fn()}/>);click(/Чужая встреча/);expect(screen.queryByRole('button',{name:'Изменить'})).toBeNull();expect(screen.queryByRole('button',{name:'Удалить'})).toBeNull();
 });
+
+it("редактирует московскую серию из Мадрида, сохраняя исходный пояс повторов", async () => {
+  const occurrence = {...a, recurringEventId:"master", originalStart:a.start};
+  const master = {...a, id:"master", timeZone:"Europe/Moscow"};
+  const update = vi.fn().mockResolvedValue(undefined);
+  render(<CalendarPage calendars={[c]} events={[occurrence]} initialDate={new Date(2025,0,9)} onGetSeries={async()=>master} onUpdate={update} />);
+  fireEvent.change(screen.getByLabelText('Часовой пояс'), {target:{value:'Europe/Madrid'}});
+  click(/Первое/); click('Изменить');
+  fireEvent.change(screen.getByLabelText('Изменить'), {target:{value:'series'}});
+  await screen.findByText('Серия: Первое');
+  fireEvent.change(screen.getByLabelText('Начало'), {target:{value:'2025-01-09T11:15'}});
+  click('Сохранить');
+  await vi.waitFor(()=>expect(update).toHaveBeenCalledWith(c, expect.objectContaining({id:"master"}), expect.objectContaining({start:"2025-01-09T10:15:00.000Z", timeZone:"Europe/Moscow"})));
+});
+
+it("пропускает событие с отсутствующей датой и показывает остальные", () => {
+  render(<CalendarPage calendars={[c]} events={[{...a,start:""},b]} initialDate={new Date(2025,0,9)} />);
+  expect(screen.getByRole('button',{name:/Второе/})).toBeTruthy();
+});

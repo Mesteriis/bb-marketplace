@@ -52,15 +52,15 @@
 }
 .mk-calendar .calendar-week-header { color: var(--muted); align-items: center; min-height: 44px; font-size: 12px; }
 .mk-calendar .calendar-week-header strong { text-align: center; }
-.mk-calendar .calendar-week-grid { grid-auto-rows: 56px; }
+.mk-calendar .calendar-week-grid { --calendar-hour-height: 32px; }
 .mk-calendar .calendar-week-hour { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .mk-calendar .calendar-week-cell { border: solid var(--line); border-width: 1px 0 0 1px; }
 .mk-calendar .calendar-week-event {
-  z-index: 1; min-width: 0; overflow: hidden; align-self: stretch; margin: 1px;
-  padding: 3px 4px; border: 0; border-left: 3px solid; border-radius: 4px; text-align: left;
-  background: color-mix(in srgb, currentColor 14%, var(--surface)); font-size: 12px; line-height: 1.2;
+  z-index: 1; min-width: 0; min-height: 0; overflow: hidden; align-self: stretch; margin: 0; box-shadow: inset 0 0 0 1px var(--surface);
+  padding: 0 3px; border: 0; border-left: 4px solid; border-radius: 4px; text-align: left;
+  background: color-mix(in srgb, currentColor 27%, var(--surface)); font-size: 12px; line-height: 1.2;
 }
-.mk-calendar .calendar-week-event small { display: block; color: inherit; font-size: 10px; }
+.mk-calendar .calendar-week-event small { display: inline; color: inherit; font-size: 10px; }
 .mk-calendar .calendar-day-strip { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; margin: 12px 0; }
 .mk-calendar .calendar-day-strip button { padding: 6px 2px; border-color: transparent; }
 .mk-calendar .calendar-agenda-row {
@@ -82,8 +82,24 @@
 .mk-calendar .calendar-week-allday > span { font-size: 10px; color: var(--muted); align-self: center; }
 .mk-calendar .calendar-week-allday > div { min-height: 28px; border-left: 1px solid var(--line); }
 .mk-calendar .calendar-week-allday button { width: 100%; padding: 2px 3px; border-width: 0 0 0 3px; font-size: 11px; text-align: left; }
-.mk-calendar .calendar-week-cell { background: repeating-linear-gradient(to bottom,transparent 0 59px,var(--line) 59px 60px); }
+.mk-calendar .calendar-week-cell { background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--calendar-hour-height) - 1px), var(--line) calc(var(--calendar-hour-height) - 1px) var(--calendar-hour-height)); }
+.mk-calendar .calendar-week-cell--workday { background: linear-gradient(to bottom, transparent 0 37.5%, color-mix(in srgb, var(--muted) 18%, transparent) 37.5% 70.833%, transparent 70.833%), repeating-linear-gradient(to bottom, transparent 0 calc(var(--calendar-hour-height) - 1px), var(--line) calc(var(--calendar-hour-height) - 1px) var(--calendar-hour-height)); }
+.mk-calendar .calendar-work-legend { color: var(--muted); font-size: 11px; margin: 8px 0; }
 .mk-calendar .calendar-settings, .mk-calendar .calendar-filters, .mk-calendar .calendar-links { margin-block: 4px; }
 .mk-calendar details section { margin: 8px 0; }
 .mk-calendar .calendar-settings button { margin: 3px; }
 @container (max-width: 540px) { .mk-calendar .calendar-week-allday { min-width: 510px; } }
+.mk-calendar .calendar-week-event { white-space: nowrap; text-overflow: ellipsis; }
+.mk-calendar .calendar-week-header [aria-current=date] { color: #ff828c; }
+.mk-calendar .calendar-now {
+  position: absolute; z-index: 3; left: 0; right: 0; height: 2px;
+  background: #ff596a; pointer-events: none;
+}
+.mk-calendar .calendar-now::before {
+  content: ""; position: absolute; top: -3px; left: 0; width: 8px; height: 8px;
+  border-radius: 50%; background: inherit;
+}
+.mk-calendar .calendar-now time {
+  position: absolute; right: 2px; bottom: 1px; border-radius: 4px; background: #ac2438;
+  color: white; padding: 1px 4px; font-size: 10px; font-variant-numeric: tabular-nums;
+}

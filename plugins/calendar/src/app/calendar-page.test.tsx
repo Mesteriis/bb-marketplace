@@ -747,3 +747,21 @@ it("синхронно отклоняет двойное сохранение", 
 it('показывает продолжающееся многодневное событие на следующий день',()=>{
  const c={source:'google' as const,accountId:'a',calendarId:'c',name:'Работа',canRead:true,canWrite:true};const event={provider:'google' as const,accountId:'a',calendarId:'c',id:'e',title:'Отпуск',start:'2026-12-08',end:'2026-12-11',allDay:true};render(<CalendarPage calendars={[c]} events={[event]} initialDate={new Date(2026,11,9)}/>);expect(within(document.querySelector('.calendar-week-allday')!).getAllByRole('button',{name:/Отпуск/})).toHaveLength(3);
 });
+it('сохраняет неизменённый повторный час при редактировании в выбранной зоне', async () => {
+  localStorage.setItem('calendar.timeZone', 'Europe/Madrid');
+  const c = { source: 'google' as const, accountId: 'a', calendarId: 'c', name: 'Работа', canRead: true, canWrite: true };
+  const event = { provider: 'google' as const, accountId: 'a', calendarId: 'c', id: 'repeat', title: 'Повтор', start: '2026-10-25T02:10:00+01:00', end: '2026-10-25T02:40:00+01:00', timeZone: 'Europe/Moscow', allDay: false, canEditEvent: true };
+  const update = vi.fn().mockResolvedValue(undefined);
+  render(<CalendarPage calendars={[c]} events={[event]} initialDate={new Date(2026, 9, 25)} onUpdate={update} />);
+  fireEvent.click(screen.getByRole('button', { name: /Повтор/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить' }));
+  expect(screen.getByLabelText('Начало')).toHaveProperty('value', '2026-10-25T02:10');
+  expect(screen.getByLabelText('Часовой пояс')).toHaveProperty('disabled', true);
+  fireEvent.change(screen.getByLabelText('Название'), { target: { value: 'Новое' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await vi.waitFor(() => expect(update).toHaveBeenCalledOnce());
+  expect(update.mock.calls[0][2]).not.toHaveProperty('start');
+  expect(update.mock.calls[0][2]).not.toHaveProperty('end');
+  expect(update.mock.calls[0][2]).not.toHaveProperty('timeZone');
+  localStorage.removeItem('calendar.timeZone');
+});

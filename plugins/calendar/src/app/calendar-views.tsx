@@ -1,6 +1,7 @@
+import { useState, useEffect } from "react";
+import { zoneDay, zoneTime } from "./calendar-zone";
 import type { CalendarRef } from "../core/calendar-provider";
 import type { ScreenEvent } from "./calendar-page";
-import { calendarColor } from "./calendar-color";
 const dateKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const addDays = (d: Date, n: number) => {
@@ -8,24 +9,22 @@ const addDays = (d: Date, n: number) => {
   result.setDate(result.getDate() + n);
   return result;
 };
-const occurs = (e: ScreenEvent, d: Date) => {
-  const start = new Date(d);
-  start.setHours(0, 0, 0, 0);
-  const end = addDays(start, 1);
-  return e.allDay
-    ? e.start.slice(0, 10) <= dateKey(d) && e.end.slice(0, 10) > dateKey(d)
-    : Date.parse(e.start) < +end && Date.parse(e.end) > +start;
-};
+function occurs(e: ScreenEvent, day: Date, zone: string) {
+  const key = dateKey(day);
+  if (e.allDay) return e.start.slice(0, 10) <= key && e.end.slice(0, 10) > key;
+  // Providers represent the end of each timed event as an exclusive instant.
+  return zoneDay(e.start, zone) <= key && zoneDay(new Date(Date.parse(e.end) - 1), zone) >= key;
+}
 const identity = (e: ScreenEvent) =>
   `${e.provider}:${e.accountId}:${e.calendarId}:${e.id}:${e.originalStart ?? ""}`;
-const time = (e: ScreenEvent) =>
-  e.allDay
-    ? "Весь день"
-    : new Intl.DateTimeFormat("ru-RU", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(new Date(e.start));
+const time = (event: ScreenEvent, zone: string) => event.allDay ? "Весь день" : zoneTime(event.start, zone);
+function minutes(value: Date | string, zone: string) {
+  const [hours, mins] = zoneTime(value, zone).split(":").map(Number);
+  return hours * 60 + mins;
+}
 type Props = {
+  timeZone: string;
+  calendarColor: (event: ScreenEvent) => string;
   view: "week" | "day";
   date: Date;
   days: Date[];
@@ -36,6 +35,8 @@ type Props = {
   onOpen: (event: ScreenEvent) => void;
 };
 export function CalendarViews({
+  calendarColor,
+  timeZone,
   view,
   date,
   days,
@@ -45,6 +46,18 @@ export function CalendarViews({
   onDate,
   onOpen,
 }: Props) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      const current = new Date();
+      setNow(current);
+      timer = setTimeout(tick, 60000 - (current.getTime() % 60000));
+    }
+    tick();
+    return () => clearTimeout(timer);
+  }, []);
+  const today = zoneDay(now, timeZone);
   const week = Array.from({ length: 7 }, (_, i) =>
     addDays(date, i - ((date.getDay() + 6) % 7)),
   );
@@ -66,7 +79,7 @@ export function CalendarViews({
           ))}
         </div>
         {events
-          .filter((e) => occurs(e, date))
+          .filter((e) => occurs(e, date, timeZone))
           .sort(
             (a, b) =>
               Number(b.allDay) - Number(a.allDay) ||
@@ -80,7 +93,7 @@ export function CalendarViews({
               onClick={() => onOpen(e)}
               style={{ borderColor: calendarColor(e) }}
             >
-              <time>{time(e)}</time>
+              <time>{time(e, timeZone)}</time>
               <strong>{e.title || "Без названия"}</strong>
               <span>
                 {
@@ -94,54 +107,23 @@ export function CalendarViews({
               </span>
             </button>
           ))}
-        {!events.some((e) => occurs(e, date)) && (
+        {!events.some((e) => occurs(e, date, timeZone)) && (
           <p>Событий на этот день нет</p>
         )}
       </section>
     );
-  const minutes = (value: string) => {
-    const d = new Date(value);
-    return d.getHours() * 60 + d.getMinutes();
-  };
   const timed = events.filter(
-    (e) => !e.allDay && days.some((d) => occurs(e, d)),
+    (e) => !e.allDay && days.some((d) => occurs(e, d, timeZone)),
   );
-  const first = Math.max(
-    0,
-    Math.min(
-      9,
-      ...timed.flatMap((e) =>
-        days
-          .filter((d) => occurs(e, d))
-          .map((d) =>
-            dateKey(new Date(e.start)) === dateKey(d)
-              ? Math.floor(minutes(e.start) / 60)
-              : 0,
-          ),
-      ),
-    ),
-  );
-  const last = Math.min(
-    24,
-    Math.max(
-      17,
-      ...timed.flatMap((e) =>
-        days
-          .filter((d) => occurs(e, d))
-          .map((d) =>
-            dateKey(new Date(e.end)) === dateKey(d)
-              ? Math.ceil(minutes(e.end) / 60)
-              : 24,
-          ),
-      ),
-    ),
-  );
+  const first = 0;
+  const last = 24;
   return (
     <section className="calendar-week" aria-label="Неделя">
+      <p className="calendar-work-legend">Рабочее время: пн–пт, 09:00–17:00</p>
       <div className="calendar-week-header">
-        <span>Время</span>
+        <span>Время суток</span>
         {days.map((day) => (
-          <strong key={dateKey(day)}>
+          <strong key={dateKey(day)} aria-current={dateKey(day) === today ? "date" : undefined}>
             {new Intl.DateTimeFormat("ru-RU", {
               weekday: "short",
               day: "numeric",
@@ -154,7 +136,7 @@ export function CalendarViews({
         {days.map((day) => (
           <div key={dateKey(day)}>
             {events
-              .filter((e) => e.allDay && occurs(e, day))
+              .filter((e) => e.allDay && occurs(e, day, timeZone))
               .map((e) => (
                 <button
                   key={identity(e)}
@@ -170,7 +152,7 @@ export function CalendarViews({
       </div>
       <div
         className="calendar-week-grid"
-        style={{ gridTemplateRows: `repeat(${last - first}, 60px)` }}
+        style={{ gridTemplateRows: `repeat(${last - first}, var(--calendar-hour-height, 32px))` }}
       >
         {Array.from({ length: last - first }, (_, i) => (
           <div
@@ -183,20 +165,22 @@ export function CalendarViews({
         ))}
         {days.map((day, column) => {
           const positions = timed
-            .filter((e) => occurs(e, day))
+            .filter((e) => occurs(e, day, timeZone))
             .map((e) => {
               const start =
-                dateKey(new Date(e.start)) === dateKey(day)
-                  ? minutes(e.start)
+                zoneDay(e.start, timeZone) === dateKey(day)
+                  ? minutes(e.start, timeZone)
                   : 0;
               const finish =
-                dateKey(new Date(e.end)) === dateKey(day)
-                  ? minutes(e.end)
+                zoneDay(e.end, timeZone) === dateKey(day)
+                  ? minutes(e.end, timeZone)
                   : 1440;
+              // Reserve one readable line, including for events ending at midnight.
+              const visualStart = Math.min(start, 1440 - 30);
               return {
                 e,
-                start,
-                end: Math.max(start + 20, finish),
+                start: visualStart,
+                end: Math.min(1440, Math.max(visualStart + 30, finish)),
                 lane: 0,
                 count: 1,
               };
@@ -227,34 +211,37 @@ export function CalendarViews({
           return (
             <div
               key={dateKey(day)}
-              className="calendar-week-cell"
+              className={`calendar-week-cell${day.getDay() !== 0 && day.getDay() !== 6 ? " calendar-week-cell--workday" : ""}`}
               style={{
                 gridColumn: column + 2,
                 gridRow: `1 / span ${last - first}`,
                 position: "relative",
               }}
             >
+              {dateKey(day) === today && (
+                <div className="calendar-now" style={{ top: (minutes(now, timeZone) / 1440 * 100) + "%" }}>
+                  <time aria-label={"Текущее время " + zoneTime(now, timeZone)}>{zoneTime(now, timeZone)}</time>
+                </div>
+              )}
               {positions.map(({ e, start, end, lane: index, count }) => {
                 return (
                   <button
                     key={identity(e)}
                     className="calendar-week-event"
+                    title={time(e, timeZone) + " · " + (e.title || "Без названия")}
                     disabled={editing}
                     onClick={() => onOpen(e)}
                     style={{
                       position: "absolute",
-                      top: Math.max(0, start - first * 60),
-                      height: Math.max(
-                        20,
-                        Math.min(last * 60, end) - Math.max(first * 60, start),
-                      ),
+                      top: `${(Math.max(0, start - first * 60) / 1440) * 100}%`,
+                      height: `${((end - start) / 1440) * 100}%`,
                       left: `${(index * 100) / count}%`,
                       width: `${100 / count}%`,
                       borderColor: calendarColor(e),
                       color: calendarColor(e),
                     }}
                   >
-                    <small>{time(e)}</small> {e.title || "Без названия"}
+                    <small>{time(e, timeZone)}</small> {e.title || "Без названия"}
                   </button>
                 );
               })}
@@ -262,6 +249,7 @@ export function CalendarViews({
           );
         })}
       </div>
+
     </section>
   );
 }

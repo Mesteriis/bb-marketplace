@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { calendarColor } from "./calendar-color";
+import { ZONES, zoneDay, zoneTime, zonedInstant, zoneLabel } from "./calendar-zone";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { assignCalendarColors } from "./calendar-color";
 import { CalendarViews } from "./calendar-views";
 import type {
   CalendarEvent,
@@ -77,13 +78,9 @@ const nextDate = (value: string) => {
   const [year, month, day] = value.slice(0, 10).split('-').map(Number);
   return dateKey(new Date(year, month - 1, day + 1, 12));
 };
-const inputTime = (value: string, allDay: boolean) => {
-  if (allDay) return value.slice(0, 10);
-  const date = new Date(value);
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${dateKey(date)}T${hours}:${minutes}`;
-};
+const inputTime = (value: string, allDay: boolean, zone: string) =>
+  allDay ? value.slice(0, 10) : `${zoneDay(value, zone)}T${zoneTime(value, zone)}`;
+const civilDate = (value: string) => { const [year, month, day] = value.split("-").map(Number); return new Date(year, month - 1, day, 12); };
 const validateSeries = (occurrence: CalendarEvent, master: CalendarEvent) => {
   if (!occurrence.recurringEventId || master.id !== occurrence.recurringEventId || master.provider !== occurrence.provider || master.accountId !== occurrence.accountId || master.calendarId !== occurrence.calendarId || master.recurringEventId || !master.version) throw new Error('Серия не соответствует событию или не имеет версии');
   return master;
@@ -117,8 +114,14 @@ export function CalendarPage({
   onRange,
   onRefresh,
 }: Props) {
+  const calendarColor = useMemo(() => assignCalendarColors(calendars), [calendars]);
   const settingsRef = useRef<HTMLDetailsElement>(null);
-  const [date, setDate] = useState(initialDate ?? new Date());
+  const [timeZone, setTimeZone] = useState(() => {
+    const stored = localStorage.getItem("calendar.timeZone");
+    const system = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return ZONES.find((zone) => zone.id === stored)?.id ?? ZONES.find((zone) => zone.id === system)?.id ?? "Europe/Madrid";
+  });
+  const [date, setDate] = useState(() => initialDate ?? civilDate(zoneDay(new Date(), timeZone)));
   const [view, setView] = useState<"day" | "week">("week");
   const [hidden, setHidden] = useState<string[]>(hiddenCalendarKeys ?? []);
   useEffect(() => {
@@ -171,13 +174,12 @@ export function CalendarPage({
         )
       : [date];
   useEffect(() => {
-    const start = new Date(days[0]);
-    start.setHours(0, 0, 0, 0);
-    const end = addDays(start, days.length);
-    onRange?.(start.toISOString(), end.toISOString());
-  }, [date.getTime(), view, onRange]);
+    const start = dateKey(days[0]);
+    const end = dateKey(addDays(days[0], days.length));
+    onRange?.(zonedInstant(`${start}T00:00`, timeZone), zonedInstant(`${end}T00:00`, timeZone));
+  }, [date.getTime(), view, onRange, timeZone]);
   const visible = events.filter(
-    (e) => !hidden.includes(`${e.provider}:${e.accountId}:${e.calendarId}`),
+    (e) => Number.isFinite(Date.parse(e.start)) && Date.parse(e.end) > Date.parse(e.start) && !hidden.includes(`${e.provider}:${e.accountId}:${e.calendarId}`),
   );
   const next = [...visible]
     .filter((e) => Date.parse(e.end) >= Date.now())
@@ -192,7 +194,7 @@ export function CalendarPage({
   const mayEditEvent = (event: CalendarEvent) => event.provider === 'eventkit' || event.canEditEvent === true;
   const mayEditGuests = (event: CalendarEvent) => event.provider === 'google' && (event.canAddGuests === true || event.canRemoveGuests === true);
   const fieldsFor = (event: CalendarEvent): EditorFields => ({
-    title: event.title, start: inputTime(event.start, event.allDay), end: inputTime(event.end, event.allDay),
+    title: event.title, start: inputTime(event.start, event.allDay, timeZone), end: inputTime(event.end, event.allDay, timeZone),
     guests: event.attendees?.map((a) => a.email).join(', ') ?? '', allDay: event.allDay,
   });
   const applyFields = (fields: EditorFields) => {
@@ -237,8 +239,8 @@ export function CalendarPage({
     }
     setSelected(snapshot);
     setTitle(e?.title ?? "");
-    setStart(e ? inputTime(e.start, e.allDay) : `${dateKey(date)}T09:00`);
-    setEnd(e ? inputTime(e.end, e.allDay) : `${dateKey(date)}T10:00`);
+    setStart(e ? inputTime(e.start, e.allDay, timeZone) : `${dateKey(date)}T09:00`);
+    setEnd(e ? inputTime(e.end, e.allDay, timeZone) : `${dateKey(date)}T10:00`);
     setGuests(e?.attendees?.map((a) => a.email).join(", ") ?? "");
     setAllDay(e?.allDay ?? false);
     setCalendarId(
@@ -275,10 +277,7 @@ export function CalendarPage({
       !title.trim() ||
       !start ||
       !end ||
-      (!allDay &&
-        (!Number.isFinite(Date.parse(start)) ||
-          !Number.isFinite(Date.parse(end)))) ||
-      normalizedEnd <= normalizedStart
+      (allDay && normalizedEnd <= normalizedStart)
     ) {
       setFailure("Укажите название и корректное время окончания");
       return;
@@ -288,29 +287,23 @@ export function CalendarPage({
     if (target?.event && !original) { setFailure('Сначала загрузите серию'); return; }
     const unchanged = original && original.allDay === allDay;
     const startUnchanged =
-      unchanged && start === inputTime(original.start, allDay);
-    const endUnchanged = unchanged && end === inputTime(original.end, allDay);
+      unchanged && start === inputTime(original.start, allDay, timeZone);
+    const endUnchanged = unchanged && end === inputTime(original.end, allDay, timeZone);
+    let resolvedStart: string;
+    let resolvedEnd: string;
+    try {
+      resolvedStart = startUnchanged ? original.start : allDay ? start.slice(0, 10) : zonedInstant(start, timeZone, original?.start);
+      resolvedEnd = endUnchanged ? original.end : allDay ? end.slice(0, 10) : zonedInstant(end, timeZone, original?.end);
+      if (!allDay && Date.parse(resolvedEnd) <= Date.parse(resolvedStart)) throw new Error("invalid interval");
+    } catch { setFailure("Укажите существующее время и корректное окончание"); return; }
     const draft: EventDraft = {
       accountId: c.accountId,
       calendarId: c.calendarId,
       title,
-      start: startUnchanged
-        ? original.start
-        : allDay
-          ? start.slice(0, 10)
-          : new Date(start).toISOString(),
-      end: endUnchanged
-        ? original.end
-        : allDay
-          ? end.slice(0, 10)
-          : new Date(end).toISOString(),
+      start: resolvedStart,
+      end: resolvedEnd,
       allDay,
-      timeZone:
-        startUnchanged && endUnchanged
-          ? original.timeZone
-          : allDay
-            ? undefined
-            : Intl.DateTimeFormat().resolvedOptions().timeZone,
+      timeZone: allDay ? undefined : original?.timeZone ?? timeZone,
       idempotencyKey: target?.event ? undefined : draftKey.current,
       attendees:
         c.source === "eventkit"
@@ -489,7 +482,8 @@ export function CalendarPage({
       </details>
       {(error || (!editing && failure)) && <p role="alert">{error || failure}</p>}
       <div className="my-5 flex flex-wrap gap-2">
-        <button onClick={() => setDate(new Date())}>Сегодня</button>
+        <button onClick={() => setDate(civilDate(zoneDay(new Date(), timeZone)))}>Сегодня</button>
+        <label>Часовой пояс <select disabled={editing} value={timeZone} onChange={(e) => { setTimeZone(e.target.value); localStorage.setItem("calendar.timeZone", e.target.value); }}>{ZONES.map((zone) => <option key={zone.id} value={zone.id}>{zoneLabel(zone.id, new Date(zonedInstant(`${dateKey(date)}T12:00`, zone.id)))}</option>)}</select></label>
         <button
           aria-label="Назад"
           onClick={() => setDate(addDays(date, view === "week" ? -7 : -1))}
@@ -605,7 +599,7 @@ export function CalendarPage({
           </button>
         </p>
       )}
-      <CalendarViews view={view} date={date} days={days} events={visible} calendars={calendars} editing={editing} onDate={setDate} onOpen={openEvent} />
+      <CalendarViews timeZone={timeZone} calendarColor={calendarColor} view={view} date={date} days={days} events={visible} calendars={calendars} editing={editing} onDate={setDate} onOpen={openEvent} />
       {selected && !editing && (
         <aside aria-label="Карточка события" className="calendar-detail rounded-lg border p-4">
           <h2 style={{ color: calendarColor(selected) }}>{selected.title}</h2>
@@ -648,7 +642,7 @@ export function CalendarPage({
             </label>
           )}
           <p>
-            {new Date(selected.start).toLocaleString("ru-RU")} — {new Date(selected.end).toLocaleString("ru-RU")}
+            {selected.allDay ? selected.start.slice(0, 10) : `${zoneDay(selected.start, timeZone)} ${zoneTime(selected.start, timeZone)}`} — {selected.allDay ? selected.end.slice(0, 10) : `${zoneDay(selected.end, timeZone)} ${zoneTime(selected.end, timeZone)}`}
           </p>
           <p>{selected.location}</p>
           <p>{selected.description}</p>

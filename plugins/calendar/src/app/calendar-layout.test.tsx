@@ -25,11 +25,11 @@ it('размещает пересечения и ночные события в�
   const second = container.querySelectorAll('.calendar-week-event')[1] as HTMLButtonElement;
   expect(first.style.left).not.toBe(second.style.left);
   expect(first.style.color).not.toBe('');
-  expect(container.querySelector('.calendar-week-grid')?.getAttribute('style')).toContain('repeat(24, 60px)');
-  const night = screen.getAllByRole('button', { name: /Ночное/ });
+  expect(container.querySelector('.calendar-week-grid')?.getAttribute('style')).toContain('repeat(24, var(--calendar-hour-height, 32px))');
+  const night = within(container.querySelector<HTMLElement>('.calendar-week-grid')!).getAllByRole('button', { name: /Ночное/ });
   expect(night).toHaveLength(2);
-  expect((night[0] as HTMLElement).style.top).toBe('1380px');
-  expect((night[1] as HTMLElement).style.top).toBe('0px');
+  expect((night[0] as HTMLElement).style.top).toBe('95.83333333333334%');
+  expect((night[1] as HTMLElement).style.top).toBe('0%');
 });
 
 it('разводит повторяющийся осенью местный час по колонкам', () => {
@@ -70,4 +70,20 @@ it('сортирует повестку по моменту начала с уч
   const {container} = render(<CalendarPage initialDate={new Date(2026, 11, 10)} events={events} />);
   fireEvent.click(container.querySelector('button[aria-pressed=false]')!);
   expect(Array.from(container.querySelectorAll('.calendar-agenda-row strong')).map(e => e.textContent)).toEqual(['Раньше', 'Позже']);
+});
+
+it('показывает все часы и выделяет рабочее время только в будни', () => {
+  const { container } = render(<CalendarPage initialDate={new Date(2026, 11, 10)} />);
+  expect(container.querySelectorAll('.calendar-week-hour')).toHaveLength(24);
+  expect(container.querySelector('.calendar-week-hour')?.textContent).toBe('00:00');
+  expect(container.querySelectorAll('.calendar-week-hour')[23].textContent).toBe('23:00');
+  expect(container.querySelectorAll('.calendar-week-cell--workday')).toHaveLength(5);
+  expect(container.textContent).toContain('Рабочее время: пн–пт, 09:00–17:00');
+});
+
+it('переключает часовой пояс и запрашивает границы недели в выбранной зоне', async () => {
+  const onRange = vi.fn();
+  const { container } = render(<CalendarPage initialDate={new Date(2026, 11, 10)} onRange={onRange} />);
+  fireEvent.change(within(container).getByLabelText('Часовой пояс'), { target: { value: 'Europe/Moscow' } });
+  expect(onRange).toHaveBeenLastCalledWith('2026-12-06T21:00:00.000Z', '2026-12-13T21:00:00.000Z');
 });
