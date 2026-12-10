@@ -60,3 +60,16 @@ it("marks unshown events differently for missing and incomplete snapshots", () =
   expect(absent.unmatched[0].status).toBe("snapshot-absent");
   expect(partial.unmatched[0].status).toBe("snapshot-incomplete");
 });
+
+it("shows a uniquely matching call recording with its scheduled meeting, preserving the scheduled write target", () => {
+  const g: CalendarRef = {source:"google", accountId:"g", calendarId:"g", name:"Work", canRead:true, canWrite:true};
+  const m: CalendarRef = {...g, source:"eventkit", calendarId:"m"};
+  const a: CalendarEvent = {provider:"google", accountId:"g", calendarId:"g", id:"scheduled", title:"Design review", start:"2026-01-01T10:00:00Z", end:"2026-01-01T11:00:00Z", allDay:false};
+  const r: CalendarEvent = {...a, provider:"eventkit",calendarId:"m",id:"recorded",meetingId:"call",start:"2026-01-01T10:07:00Z",end:"2026-01-01T10:45:00Z"};
+  const cards = (events: CalendarEvent[]) => aggregateAgenda(events,[g,m],[]).cards;
+  expect(cards([r,a]).map(c=>[c.displayEvent.id,c.writeEvent?.id,c.recordings?.map(x=>x.id)])).toEqual([["scheduled","scheduled",["recorded"]]]);
+  expect(cards([r,a,{...a,id:"other"}])).toHaveLength(3);
+  expect(cards([r,{...a,title:"Budget"}])).toHaveLength(2);
+  expect(cards([r,{...a,end:r.start}])).toHaveLength(2);
+  expect(cards([r])).toHaveLength(1);
+});

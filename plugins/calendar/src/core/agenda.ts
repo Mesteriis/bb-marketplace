@@ -1,7 +1,8 @@
+import { groupAgendaRecordings } from "./agenda-recordings.ts";
 import type { CalendarEvent, CalendarRef } from "./calendar-provider.ts";
 import { deduplicateEvents, eventKey, type CalendarLink } from "./event-linking.ts";
 
-export type AgendaCard = { key: string; events: CalendarEvent[]; displayEvent: CalendarEvent; writeRoute: CalendarRef | null; writeEvent: CalendarEvent | null };
+export type AgendaCard = { key: string; recordings?: CalendarEvent[]; events: CalendarEvent[]; displayEvent: CalendarEvent; writeRoute: CalendarRef | null; writeEvent: CalendarEvent | null };
 export type AgendaFailure = { source: string; message: string };
 export type CalendarSnapshot = { calendar: CalendarRef; status: "complete" | "partial" | "absent" };
 export type UnmatchedEvent = { event: CalendarEvent; status: "awaiting-mirror" | "snapshot-incomplete" | "snapshot-absent" | "snapshot-unknown" };
@@ -50,5 +51,5 @@ export function aggregateAgenda(events: CalendarEvent[], calendars: CalendarRef[
       if (!linked.some((link) => (identity(link.left) === identity(google) && identity(link.right) === identity(mac)) || (identity(link.right) === identity(google) && identity(link.left) === identity(mac)))) calendarCandidates.push({ left: google, right: mac });
     }
   }
-  return { cards, ambiguous: result.ambiguous, failures, calendarCandidates, unmatchedEvents, unmatched };
+  return { cards: groupAgendaRecordings(cards), ambiguous: result.ambiguous, failures, calendarCandidates, unmatchedEvents, unmatched };
 }

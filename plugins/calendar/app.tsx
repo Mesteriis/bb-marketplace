@@ -185,10 +185,10 @@ export function CalendarPanel() {
   );
   const display = agenda.cards.map((card) => {
     const base = card.displayEvent;
-    const all = card.events as Array<CalendarEvent & { meetingIds?: string[] }>;
+    const all = [...card.events, ...(card.recordings ?? [])] as Array<CalendarEvent & { meetingIds?: string[] }>;
     return {
       ...base,
-      meetingIds: [...new Set(all.flatMap((e) => e.meetingIds ?? []))],
+      meetingIds: [...new Set(all.flatMap((e) => [...(e.meetingIds ?? []), ...(e.meetingId ? [e.meetingId] : [])]))],
       alternatives: card.events,
       writeTarget: card.writeEvent,
     };
