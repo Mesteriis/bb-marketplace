@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { definePluginApp, useRpc, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
 import type { CalendarEvent, CalendarRef } from "./src/core/calendar-provider";
@@ -8,8 +8,11 @@ import { aggregateAgenda } from "./src/core/agenda";
 import type { CalendarLink } from "./src/core/event-linking";
 import { UncertainLinks } from "./src/app/uncertain-links";
 
-function CalendarPanel() {
-  const rpc = useRpc<typeof rpcContract>();
+export function CalendarPanel() {
+  const currentRpc = useRpc<typeof rpcContract>();
+  const rpcRef = useRef(currentRpc);
+  rpcRef.current = currentRpc;
+  const rpc = useMemo(() => ({ call: (...args: Parameters<typeof currentRpc.call>) => rpcRef.current.call(...args) }) as typeof currentRpc, []);
   const navigate = useBbNavigate();
   const [calendars, setCalendars] = useState<CalendarRef[]>([]);
   const [events, setEvents] = useState<
@@ -18,6 +21,8 @@ function CalendarPanel() {
   const [error, setError] = useState<string | null>(null);
   const [firstRun, setFirstRun] = useState(false);
   const [meetingCalendar, setMeetingCalendar] = useState("");
+  const [googleAccountId, setGoogleAccountId] = useState("");
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [accounts, setAccounts] = useState<Array<{ accountId: string }>>([]);
   const [uncertain, setUncertain] = useState<
     Array<{
@@ -45,13 +50,15 @@ function CalendarPanel() {
   );
   const load = useCallback(async () => {
     try {
-      const prefs = await rpc.call("preferences");
+      const prefs = await rpc.call("preferences", null);
       setFirstRun(prefs.firstRun);
-      setHidden(await rpc.call("hiddenCalendars"));
-      const result = await rpc.call("calendars");
+      setGoogleAccountId(prefs.googleAccountId);
+      setAccounts(await rpc.call("mailAccounts", null));
+      setHidden(await rpc.call("hiddenCalendars", null));
+      const result = await rpc.call("calendars", null);
       setCalendars(result.calendars);
-      setLinks(await rpc.call("calendarLinks"));
-      setDismissedLinks(await rpc.call("dismissedCalendarLinks"));
+      setLinks(await rpc.call("calendarLinks", null));
+      setDismissedLinks(await rpc.call("dismissedCalendarLinks", null));
       const selected = result.calendars.find(
         (c) =>
           JSON.stringify([c.source, c.accountId, c.calendarId]) ===
@@ -74,11 +81,11 @@ function CalendarPanel() {
   }, [rpc]);
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refreshVersion]);
   useEffect(() => {
     let active = true;
     void rpc
-      .call("uncertainLinks")
+      .call("uncertainLinks", null)
       .then((links) => {
         if (active) setUncertain(links);
       })
@@ -89,7 +96,7 @@ function CalendarPanel() {
     return () => {
       active = false;
     };
-  }, [rpc]);
+  }, [rpc, refreshVersion]);
   useEffect(() => {
     let active = true;
     setEvents([]);
@@ -115,7 +122,7 @@ function CalendarPanel() {
     return () => {
       active = false;
     };
-  }, [rpc, calendars, hidden, range]);
+  }, [rpc, calendars, hidden, range, refreshVersion]);
   const hiddenKeys = useMemo(
     () =>
       calendars
@@ -169,12 +176,14 @@ function CalendarPanel() {
   });
   return (
     <>
+      <button onClick={() => setRefreshVersion((version) => version + 1)}>Обновить календарь</button>
       <CalendarPage
         calendars={calendars}
         events={display}
         error={error}
         firstRun={firstRun}
         accounts={accounts}
+        googleAccountId={googleAccountId}
         onLinkCalendars={(a, b) => {
           const identity = (c: CalendarRef) => ({
             source: c.source,
@@ -201,7 +210,7 @@ function CalendarPanel() {
         }}
         onConnectMac={() => {
           void rpc
-            .call("connectMac")
+            .call("connectMac", null)
             .then((r) =>
               r.granted
                 ? load()
@@ -211,13 +220,13 @@ function CalendarPanel() {
         }}
         onConnectGoogle={() => {
           void rpc
-            .call("mailAccounts")
+            .call("mailAccounts", null)
             .then(setAccounts)
             .catch((e) => setError(String(e)));
         }}
         onRequestMailAccess={() => {
           void rpc
-            .call("requestMailAccess")
+            .call("requestMailAccess", null)
             .then(() =>
               setError(
                 "Запрос отправлен в Mail. Подтвердите доступ и обновите список аккаунтов.",
@@ -367,7 +376,7 @@ function CalendarPanel() {
               originalStart: event.originalStart ?? null,
             })
             .then(async () => {
-              setUncertain(await rpc.call("uncertainLinks"));
+              setUncertain(await rpc.call("uncertainLinks", null));
               await load();
             })
             .catch((e) => setError(String(e)));

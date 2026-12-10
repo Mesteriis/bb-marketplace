@@ -56,6 +56,7 @@ type Props = {
     clientSecret: string;
   }) => Promise<void>;
   accounts?: Array<{ accountId: string }>;
+  googleAccountId?: string;
   onAccount?: (id: string) => void;
   onLinkCalendars?: (left: CalendarRef, right: CalendarRef) => void;
   hiddenCalendarKeys?: string[];
@@ -115,6 +116,7 @@ export function CalendarPage({
   meetingCalendar = "",
   onOAuth,
   accounts = [],
+  googleAccountId = "",
   onAccount,
   onGetSeries,
   onLinkCalendars,
@@ -430,7 +432,7 @@ export function CalendarPage({
       {onAccount && (
         <label>
           Аккаунт Google из Mail{" "}
-          <select defaultValue="" onChange={(e) => onAccount(e.target.value)}>
+          <select value={googleAccountId} onChange={(e) => onAccount(e.target.value)}>
             <option value="">Выберите аккаунт</option>
             {accounts.map((a) => (
               <option key={a.accountId} value={a.accountId}>
