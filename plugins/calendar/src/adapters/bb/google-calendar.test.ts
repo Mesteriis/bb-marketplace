@@ -261,3 +261,19 @@ it("does not reconcile when an in-flight create is aborted", async () => {
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('listCalendars exposes only allowlisted Google 403 reasons', async () => {
+  const provider = createGoogleCalendarProvider({ accountId: 'a', vaultToken: async () => ({ accessToken: 'secret', expiresAt: Date.now() + 100000 }), fetch: async () => new Response(JSON.stringify({ error: { message: 'secret', errors: [{ reason: 'insufficientPermissions' }, { reason: 'secret' }] } }), { status: 403 }) });
+  await expect(provider.listCalendars()).rejects.toThrow('Google Calendar request failed (403): insufficientPermissions');
+});
+
+
+it.each([
+  [{ error: { errors: [{ reason: "secret" }], message: "secret" } }, "Google Calendar request failed (403)"],
+  [{ error: { details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "domainPolicy" }], errors: [{ reason: "quotaExceeded" }] } }, "Google Calendar request failed (403): domainPolicy"],
+  [{ error: { errors: [{ reason: "quotaExceeded" }] } }, "Google Calendar request failed (403): quotaExceeded"],
+])('sanitizes and prioritizes Google error reasons', async (body, expected) => {
+  const provider = createGoogleCalendarProvider({ accountId: "a", vaultToken: async () => ({ accessToken: "secret", expiresAt: Date.now() + 100000 }), fetch: async () => new Response(JSON.stringify(body), { status: 403 }) });
+  await expect(provider.listCalendars()).rejects.toThrow(expected);
+  try { await provider.listCalendars(); } catch (error) { expect((error as Error).message).toBe(expected); }
+});

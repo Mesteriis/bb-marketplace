@@ -2,7 +2,20 @@ import type { CalendarCreateOutcome, CalendarEvent, CalendarProvider, CalendarRe
 
 type GoogleEvent = Record<string, any>;
 type GoogleCalendar = Record<string, any>;
-class GoogleRequestError extends Error { constructor(readonly status: number) { super(`Google Calendar request failed (${status})`); } }
+class GoogleRequestError extends Error { constructor(readonly status: number, reason?: string) { super(`Google Calendar request failed (${status})${reason ? `: ${reason}` : ""}`); } }
+const googleReasons = new Set(["insufficientPermissions", "forbidden", "accessNotConfigured", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded", "domainPolicy", "quotaExceeded", "PERMISSION_DENIED", "SERVICE_DISABLED", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "API_KEY_SERVICE_BLOCKED", "CONSUMER_INVALID", "RATE_LIMIT_EXCEEDED", "QUOTA_EXCEEDED"]);
+async function googleErrorReason(response: Response): Promise<string | undefined> {
+  try {
+    const body = await response.json();
+    const details = Array.isArray(body?.error?.details) ? body.error.details : [];
+    const errors = Array.isArray(body?.error?.errors) ? body.error.errors : [];
+    const candidates = [
+      ...details.filter((detail: any) => detail?.["@type"] === "type.googleapis.com/google.rpc.ErrorInfo").map((detail: any) => detail.reason),
+      ...errors.map((error: any) => error?.reason),
+    ];
+    return candidates.find((candidate) => typeof candidate === "string" && googleReasons.has(candidate));
+  } catch { return undefined; }
+}
 type Token = { accessToken: string; expiresAt?: number };
 const activeCreates = new Set<string>();
 export type GoogleCalendarDependencies = {
@@ -52,7 +65,11 @@ export function createGoogleCalendarProvider(deps: GoogleCalendarDependencies): 
     init?.signal?.throwIfAborted();
     if (deps.mailToken && (!deps.checkMailGrant || !(await deps.checkMailGrant(deps.accountId)))) throw new Error("Google Calendar Mail grant is not available");
     const response = await request(`${api}${path}`, { ...init, headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json", ...init?.headers } });
-    if (!response.ok) throw new GoogleRequestError(response.status);
+    if (!response.ok) {
+      const reason = response.status === 403 && path.startsWith("/users/me/calendarList?")
+        ? await googleErrorReason(response) : undefined;
+      throw new GoogleRequestError(response.status, reason);
+    }
     return response.status === 204 ? null : response.json();
   }
   async function allPages<T>(path: string, field: string, signal?: AbortSignal): Promise<T[]> {
