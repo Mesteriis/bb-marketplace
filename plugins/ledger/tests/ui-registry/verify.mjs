@@ -65,14 +65,14 @@ test("реестр и документы: колонки, форматы, дей
   }
   await seed(rpc, token, bb);
   await post("/owner/revoke", token);
-  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath);
+  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-12-02T10:00:00Z" }, workspacePath + "/month");
   if (shots) await mkdir(shots, { recursive: true });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
   const nav = page.locator("#left").getByRole("navigation", { name: "Разделы Ledger" });
   const bar = page.getByRole("region", { name: "Контекст расчётов" });
-  await sectionShown(page, "Обзор");
+  await sectionShown(page, "Месяц договора");
   await bar.getByRole("combobox", { name: "Клиент", exact: true }).selectOption("client");
   await bar.getByText("Договор проверки").first().waitFor();
   const open = async section => {

@@ -45,7 +45,7 @@ test("налоги Испании: 303 по casillas, классификация
   const token = await unlock();
   await seed(rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath + "/cashflow");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   const body = page.locator("#body");
@@ -169,7 +169,7 @@ test("налоги Испании: 303 по casillas, классификация
 test("налоги Испании: пустой профиль — пустые состояния, без ошибок, ширины", { timeout: 180_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
   const { post, rpc } = await setup(t);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath + "/cashflow");
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
   await page.locator("#body").locator('[data-envelope="taxes"]').getByText("IVA не считается: нет данных", { exact: true }).waitFor();
