@@ -29,5 +29,5 @@ test("п. 8: расход без средства и средство дешев
   await purchase("paper", { supplier: "Synthtools SL", date: "2026-10-11", minor: "12100", vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" },
     regime: "es_vat", country: "ES", vatNumber: null });
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
-  assert.deepEqual(["28", "29", "30", "31"].map(id => [id, box(fourth, id)]), [["28", "60000"], ["29", "12600"], ["30", "0"], ["31", "0"]]);
+  assert.deepEqual(["28", "29", "30", "31"].map(id => [id, box(fourth, id)]), [["28", "60000"], ["29", "12600"], ["30", null], ["31", null]]);
 });

@@ -85,8 +85,9 @@ export function placeSales(rows: readonly { sale: VatSale; origin?: { date: stri
     const moved349 = eu && for349?.moved ? origin ? { rectifies: { ...home, declaredMinor: "0" } } : { late: home } : {};
     // A sale its filed 303 did not hold at all — not a correction — is an autoliquidación of its own period (review 5).
     const moved303 = for303?.moved && !origin ? { late303: { ...home, date: sale.date } } : {};
-    // A correction carries the devengo of the invoice it corrects: in a later quarter it modifies the base (303 boxes 14/15).
-    const corrects = origin ? { correctionOf: origin.date } : {};
+    // A correction of an invoice whose quarter's 303 is filed carries that invoice's devengo: in a later quarter it modifies
+    // the base (303 boxes 14/15; tax audit of 10.12.2026, item 9). A correction of a quarter not filed yet stays as it was.
+    const corrects = origin && lists["303"].has(`${home.year}:${home.quarter}`) ? { correctionOf: origin.date } : {};
     if (for303 && for349 && for303.year === for349.year && for303.quarter === for349.quarter && for303.date === for349.date) {
       return [{ ...sale, date: for303.date, ...moved349, ...moved303, ...corrects }];
     }

@@ -44,7 +44,8 @@ export type VatSale = {
   fxNote?: string;
   /** A voided sale of a filed earlier quarter: the quarter it corrects and the base declared there. */
   rectifies?: { year: number; quarter: number; declaredMinor: string };
-  /** A correction (a rectifying invoice, a void): the devengo of the invoice it corrects (tax audit of 10.12.2026, item 9). */
+  /** A correction (a rectifying invoice, a void) of an invoice whose quarter's 303 is filed: that invoice's devengo (tax audit
+   *  of 10.12.2026, item 9). */
   correctionOf?: string;
   /** Counts in this model only: a void placed apart for 303 and 349 when only one of them was filed. */
   form?: "303" | "349";
@@ -388,8 +389,10 @@ export function vatQuarter(input: Input): VatQuarterView {
     money("27", "Total cuota devengada", domestic + euOut + ispOut),
     money("28", "Cuotas soportadas en operaciones interiores corrientes · base", interior("28", "baseMinor")),
     money("29", "Cuotas soportadas en operaciones interiores corrientes · cuota", interior("28", "deductibleMinor")),
-    money("30", "Cuotas soportadas en operaciones interiores con bienes de inversión · base", interior("30", "baseMinor")),
-    money("31", "Cuotas soportadas en operaciones interiores con bienes de inversión · cuota", interior("30", "deductibleMinor")),
+    // Shown only when used, as the reduced rates: a quarter without capital goods keeps its form as it was.
+    ...vat303.some(row => row.boxes.includes("30")) ? [
+      money("30", "Cuotas soportadas en operaciones interiores con bienes de inversión · base", interior("30", "baseMinor")),
+      money("31", "Cuotas soportadas en operaciones interiores con bienes de inversión · cuota", interior("30", "deductibleMinor"))] : [],
     money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(vat303, "baseMinor", ["eu_services"])),
     money("37", "Adquisiciones intracomunitarias de bienes y servicios corrientes · cuota", euDeductible),
     money("45", "Total a deducir", interiorDeductible + euDeductible),
