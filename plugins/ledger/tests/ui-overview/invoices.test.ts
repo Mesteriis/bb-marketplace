@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createElement as h } from "react";
 import type { InvoiceView } from "../../src/core/invoices/model.ts";
 import { InvoicesCard } from "../../src/ui/overview/invoices-card.ts";
-import { invoiceRows, latestInvoices, receivedLine } from "../../src/ui/overview/invoices-model.ts";
+import { invoiceRows, latestInvoices, receivedLine, receivedOf } from "../../src/ui/overview/invoices-model.ts";
 import { elements } from "../ui-kit/tree.ts";
 
 const nb = " ";
@@ -69,4 +69,23 @@ test("the card without invoices, loading and failed", () => {
   assert.deepEqual([empty.filter(node => node.type === "table").length, empty.some(node => node.text === "Счетов пока нет.")], [0, true]);
   assert.deepEqual(card({ status: "loading" }).filter(node => node.props.role === "status").map(node => node.text), ["Загрузка счетов…"]);
   assert.deepEqual(card({ status: "error", message: "Нет доступа" }).filter(node => node.props.role === "alert").map(node => node.text), ["Нет доступа"]);
+});
+
+// Review of stage B, finding 1: «Получено» is the money that came — payments and advances; the bank's fee covers a part
+// of an invoice but never came, an advance set off later is not new money, a reversed payment takes itself back.
+test("what came: payments and advances, without the bank's fee, a set-off or a reversed payment", () => {
+  const move = (kind: string, minor: string, currency = "EUR") => ({ kind, minor, currency });
+  // 100,00 € invoiced; the client paid, the bank kept 2,00 €: 98,00 € came. Then 500,00 € in advance.
+  assert.deepEqual(receivedOf([move("invoice", "10000"), move("payment", "-9800"), move("fee", "-200"), move("advance", "-50000")]),
+    [{ currency: "EUR", minor: "59800" }]);
+  assert.deepEqual(receivedOf([move("payment", "-10000"), move("payment", "10000"), move("offset", "-3000"), move("rectification", "-2000"), move("void", "-10000")]),
+    [{ currency: "EUR", minor: "0" }]);
+  assert.deepEqual(receivedOf([move("payment", "-10000"), move("payment", "-370000", "USD")]), [{ currency: "EUR", minor: "10000" }, { currency: "USD", minor: "370000" }]);
+});
+
+// Finding 2: a rectifying invoice lowers what is to pay without a payment — the rest below the first total is not «оплачен частично».
+test("a part rectified is not a part paid", () => {
+  const rectified = invoice("6", "2026-12-01", "100000", { rectifications: [{ id: "r", reference: "ACME/2026/R/1", on: "2026-12-02", reason: "Скидка", amountMinor: "-30000", lines: [] }] });
+  const state = (restMinor: string) => invoiceRows([{ invoice: rectified, restMinor }], clients)[0].state.text;
+  assert.deepEqual([state("70000"), state("50000"), state("0")], ["Ждёт оплаты", "Оплачен частично", "Оплачен"]);
 });

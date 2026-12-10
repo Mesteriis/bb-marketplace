@@ -25,7 +25,20 @@ function stateOf(invoice: InvoiceView, restMinor: string | null): InvoiceRow["st
   if (restMinor === null) return { text: "нет данных об оплате", tone: "neutral" };
   const rest = BigInt(restMinor);
   if (rest <= 0n) return { text: "Оплачен", tone: "success" };
-  return { text: rest < BigInt(invoice.totalMinor) ? "Оплачен частично" : "Ждёт оплаты", tone: "warning" };
+  // A rectifying invoice lowers what is to pay without a payment: the rest is compared with the total after them.
+  const due = (invoice.rectifications ?? []).reduce((sum, row) => sum + BigInt(row.amountMinor), BigInt(invoice.totalMinor));
+  return { text: rest < due ? "Оплачен частично" : "Ждёт оплаты", tone: "warning" };
+}
+
+/**
+ * The money that came by the settlements' moves, by currency: payments and advances (a move lowers the client's debt,
+ * so it is negative). The bank's fee closes a part of an invoice but never came; an advance set off is not new money; a
+ * reversed payment takes itself back by its own opposite move.
+ */
+export function receivedOf(moves: readonly { kind: string; currency: string; minor: string }[]): { currency: string; minor: string }[] {
+  const sums = new Map<string, bigint>();
+  for (const move of moves) if (move.kind === "payment" || move.kind === "advance") sums.set(move.currency, (sums.get(move.currency) ?? 0n) - BigInt(move.minor));
+  return [...sums].sort(([a], [b]) => a.localeCompare(b)).map(([currency, minor]) => ({ currency, minor: minor.toString() }));
 }
 
 export function invoiceRows(items: readonly { invoice: InvoiceView; restMinor: string | null }[], clients: ReadonlyMap<string, string>): InvoiceRow[] {

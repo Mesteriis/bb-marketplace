@@ -247,7 +247,7 @@ test("сводка без счетов: «нет данных» вместо н�
 });
 
 // Stage B: what waits for the owner and the clients' invoices. Synthetic: a client paying in euros, one invoice paid in
-// full on 02.12, one not paid, and a transfer between two own accounts the owner has not confirmed.
+// full on 02.12 less the bank's fee, one not paid, and a transfer between two own accounts the owner has not confirmed.
 test("этап B: «Требует внимания» и «Счета и поступления»", { timeout: 180_000 }, async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
@@ -271,7 +271,7 @@ test("этап B: «Требует внимания» и «Счета и пос�
     const preview = await call("accounts.previewImport", { id, format: "csv", content });
     await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
   };
-  await csv(business, ["r1,2026-12-02,5500.00,EUR,Synthetic Corp payment", "t1,2026-12-01,-1000.00,EUR,Traspaso a cuenta propia"]);
+  await csv(business, ["r1,2026-12-02,5490.00,EUR,Synthetic Corp payment", "t1,2026-12-01,-1000.00,EUR,Traspaso a cuenta propia"]);
   await csv(personal, ["t2,2026-12-01,1000.00,EUR,Traspaso desde cuenta propia"]);
   const issue = async (issuedOn, minor) => {
     const draft = await call("invoices.createDraft", { requestId: crypto.randomUUID(), fields: { clientId: "acme", contractId: "acme", issuedOn, period: null,
@@ -281,7 +281,7 @@ test("этап B: «Требует внимания» и «Счета и пос�
   };
   const paid = await issue("2026-12-01", "550000");
   await issue("2026-12-02", "780000");
-  const payment = { operation: { account: business, id: "r1" }, clientId: "acme", contractId: "acme", feeMinor: "0", allocations: [{ invoiceId: paid.id, minor: "550000" }] };
+  const payment = { operation: { account: business, id: "r1" }, clientId: "acme", contractId: "acme", feeMinor: "1000", allocations: [{ invoiceId: paid.id, minor: "550000" }] };
   await call("settlements.applyPayment", { requestId: crypto.randomUUID(), ...payment, confirmation: (await call("settlements.previewPayment", payment)).token });
   assert.equal((await call("accounts.transfers")).suggested.length, 1, "посев: один предложенный перевод");
   await post("/owner/revoke", token);
@@ -298,10 +298,10 @@ test("этап B: «Требует внимания» и «Счета и пос�
   // One thing waits: the transfer. Nothing else of the seed asks for a decision.
   assert.deepEqual(await attention.getByRole("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))), ["Переводы между своими счетами: 1"]);
   assert.equal(await attention.locator(".ledger-badge").textContent(), "1 задача");
-  // 5 500,00 € came on 02.12; the invoice of 7 800,00 € waits.
+  // The client paid 5 500,00 € on 02.12, the bank kept 10,00 €: 5 490,00 € came and the invoice is paid. 7 800,00 € wait.
   await invoices.locator("table").waitFor();
   assert.deepEqual(await invoices.locator("dl > div").evaluateAll(nodes => nodes.map(node => [node.querySelector("dt").textContent, node.querySelector("dd").textContent])),
-    [["Получено в декабре", `5${nb}500,00${nb}€`], ["Ожидается", `7${nb}800,00${nb}€`]]);
+    [["Получено в декабре", `5${nb}490,00${nb}€`], ["Ожидается", `7${nb}800,00${nb}€`]]);
   assert.deepEqual(await invoices.locator("tbody tr").evaluateAll(rows => rows.map(row => [...row.children].map(cell => cell.textContent))), [
     ["Synthetic CorpACME/2026/2", "02.12.2026", "Ждёт оплаты", `7${nb}800,00${nb}€`], ["Synthetic CorpACME/2026/1", "01.12.2026", "Оплачен", `5${nb}500,00${nb}€`]]);
   // «Ожидается по счетам» above says the same sum.

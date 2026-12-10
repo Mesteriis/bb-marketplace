@@ -11,7 +11,7 @@ import type { Resource } from "../../../ui/billing-archive/index.ts";
 import { Attention } from "../../../ui/overview/attention.ts";
 import type { AttentionId } from "../../../ui/overview/attention-model.ts";
 import { InvoicesCard, type InvoicesData } from "../../../ui/overview/invoices-card.ts";
-import { invoiceRows, latestInvoices, receivedLine } from "../../../ui/overview/invoices-model.ts";
+import { invoiceRows, latestInvoices, receivedLine, receivedOf } from "../../../ui/overview/invoices-model.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
@@ -65,9 +65,9 @@ export function OverviewInvoices({ call, navigate, clients, today, expected }: P
       restMinor: settlementSchemas["invoices.get"].output.parse(await call("invoices.get", { id: invoice.id })).restMinor })));
     // The payments of the month: the settlements register by client, from the first day of the month through today.
     const payers = [...new Set(list.flatMap(row => row.state !== "draft" && row.clientId ? [row.clientId] : []))];
-    const turnover = await Promise.all(payers.map(async clientId => settlementSchemas["settlements.moves"].output
-      .parse(await call("settlements.moves", { clientId, from: `${today.slice(0, 7)}-01`, through: today })).turnover));
-    return { rows: invoiceRows(latest, clients), received: receivedLine(turnover.flat().map(row => ({ currency: row.currency, minor: row.paidMinor })), today) };
+    const moves = await Promise.all(payers.map(async clientId => settlementSchemas["settlements.moves"].output
+      .parse(await call("settlements.moves", { clientId, from: `${today.slice(0, 7)}-01`, through: today })).moves));
+    return { rows: invoiceRows(latest, clients), received: receivedLine(receivedOf(moves.flat()), today) };
   });
   const card: Resource<InvoicesData> = data.status !== "ready" ? data : expected.status !== "ready" ? expected
     : { status: "ready", value: { ...data.value, expected: expected.value } };
