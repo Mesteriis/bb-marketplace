@@ -55,3 +55,11 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A second line (a scenario beside the base): solid, in the ink of the fact, no area under it. */
+.ledger-line-compare { fill: none; stroke: var(--ledger-chart-actual, CanvasText); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.ledger-line-mark-compare { border-color: var(--ledger-chart-actual, CanvasText); }
+.ledger-line-legend { display: flex; flex-wrap: wrap; grid-column: 2; gap: var(--ledger-space-1, 4px) var(--ledger-gap, 12px); margin-block-start: var(--ledger-space-2, 8px); }
+.ledger-line-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.ledger-line-legend > span::before { content: ""; inline-size: 16px; border-block-start: 2px dashed var(--ledger-chart-forecast, Highlight); }
+.ledger-line-legend > [data-line="compare"]::before { border-block-start: 2px solid var(--ledger-chart-actual, CanvasText); }
