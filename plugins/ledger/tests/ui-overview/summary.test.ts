@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createElement as h } from "react";
+import type { Envelope, RegionCash } from "../../src/core/cashflow/contract.ts";
+import type { RegionForecastView } from "../../src/core/forecast/contract.ts";
+import { OverviewSummary, type OverviewSummaryProps } from "../../src/ui/overview/summary.ts";
+import { elements } from "../ui-kit/tree.ts";
+
+const nb = " ";
+const envelope = (id: Envelope["id"], title: string, minor: string, target: Envelope["target"] = null): Envelope =>
+  ({ id, title, currency: "EUR", minor, note: `Откуда ${title}`, lines: [], target, review: null, incoming: false });
+const cash: RegionCash = { region: "ES", title: "Испания", currency: "EUR", totals: [], note: null,
+  lines: [{ account: "bbva", title: "BBVA · Бизнес", currency: "EUR", minor: "1544000", on: "2026-12-09", stale: false, debt: false }],
+  envelopes: [envelope("accounts", "На счетах", "2482400", "accounts"), envelope("taxes", "Налоги", "1404400", "tax"),
+    envelope("receivable", "Взаиморасчёты", "1160000", "invoices"), envelope("free", "Свободно", "1078000")] };
+const forecast = { region: "ES", currency: "EUR", opening: { minor: "1078000", lines: [] }, cushionMinor: null, firstDip: null,
+  rows: [{ month: "2026-12", endMinor: "2064400" }, { month: "2027-01", endMinor: "2424400" }, { month: "2027-02", endMinor: "2784400" }] } as unknown as RegionForecastView;
+const goal = { title: "Первоначальный взнос", savedMinor: "400000", targetMinor: "5000000", deadline: null, state: "on_track" as const };
+const ready = <T>(value: T) => ({ status: "ready" as const, value });
+const base: OverviewSummaryProps = { region: "ES", onRegion: () => undefined, horizon: 3, onHorizon: () => undefined,
+  cash: ready(cash), forecast: ready(forecast), goal: ready(goal), navigate: () => undefined };
+const texts = (props: OverviewSummaryProps, type: string) => elements(h(OverviewSummary, props)).filter(node => node.type === type).map(node => node.text);
+
+test("the summary: the region switch, four figures, the forecast with its horizon, the accounts and the goal", () => {
+  const all = elements(h(OverviewSummary, base));
+  assert.deepEqual([all[0].type, all[0].props["aria-label"]], ["section", "Сводка денег"]);
+  assert.deepEqual(all.filter(node => node.props.role === "radiogroup").map(node => node.props["aria-label"]), ["Регион", "Горизонт прогноза"]);
+  assert.deepEqual(all.filter(node => node.props.role === "radio").map(node => [node.text, node.props["aria-checked"]]),
+    [["Испания", true], ["Россия", false], ["Месяц", false], ["Квартал", true], ["Год", false]]);
+  assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-value").map(node => node.text),
+    [`10${nb}780,00${nb}€`, `24${nb}824,00${nb}€`, `11${nb}600,00${nb}€`, `14${nb}044,00${nb}€`]);
+  assert.deepEqual(texts(base, "h2"), ["Прогноз свободных денег", "Счета и накопления"]);
+  assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-forecast-figure").map(node => node.text), [`27${nb}844,00${nb}€`]);
+  assert.equal(all.filter(node => node.type === "svg").length, 1);
+  assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-account-title").map(node => node.text), ["BBVA · Бизнес"]);
+  // The bank's mark is decoration: its first letter, hidden from a screen reader that already hears the title.
+  assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-account-badge").map(node => [node.text, node.props["aria-hidden"]]), [["B", true]]);
+  const bar = all.find(node => node.props.role === "progressbar");
+  assert.deepEqual([bar?.props["aria-label"], bar?.props["aria-valuenow"]], ["Первоначальный взнос", 8]);
+});
+
+test("a figure leads to its source; the choice of the region and of the horizon is reported", () => {
+  const seen: string[] = [];
+  const all = elements(h(OverviewSummary, { ...base, navigate: target => seen.push(target), onRegion: id => seen.push(id), onHorizon: value => seen.push(String(value)) }));
+  const links = all.filter(node => node.type === "button" && node.props.className === "ledger-text-link");
+  assert.deepEqual(links.map(node => node.text), ["К счетам", "К взаиморасчётам", "К налогам"]);
+  for (const link of links) (link.props.onClick as () => void)();
+  const radios = all.filter(node => node.props.role === "radio");
+  (radios[1].props.onClick as () => void)();
+  (radios[4].props.onClick as () => void)();
+  assert.deepEqual(seen, ["accounts", "invoices", "tax", "RU", "12"]);
+});
+
+test("the money is still loading: one status line; the forecast does not wait for it", () => {
+  const all = elements(h(OverviewSummary, { ...base, cash: { status: "loading" } }));
+  assert.deepEqual(all.filter(node => node.props.role === "status").map(node => node.text), ["Загрузка сводки…"]);
+  assert.equal(all.filter(node => node.props.className === "ledger-summary-value").length, 0);
+  assert.equal(all.filter(node => node.type === "svg").length, 1);
+});
+
+test("a part that failed names itself in place; the rest is shown", () => {
+  const all = elements(h(OverviewSummary, { ...base, forecast: { status: "error", message: "Прогноз недоступен" }, goal: ready(null) }));
+  assert.deepEqual(all.filter(node => node.props.role === "alert").map(node => node.text), ["Прогноз недоступен"]);
+  assert.equal(all.filter(node => node.props.className === "ledger-summary-value").length, 4);
+  assert.equal(all.filter(node => node.props.role === "progressbar").length, 0);
+});

@@ -38,6 +38,8 @@
   --ledger-page-width: 1156px;
   --ledger-page-head-gap: 21px;
   --ledger-title-area: 27px;
+  /* The one figure above the scale: «Свободно сейчас» on «Обзор». */
+  --ledger-figure-hero: 33px;
   --ledger-title-area-tracking: -.85px;
   --ledger-subnav-gap: 22px;
   --ledger-subnav-inset: 18px;

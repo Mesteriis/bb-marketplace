@@ -45,3 +45,12 @@ test("a month the forecast cannot count keeps its place without a value; the fig
 test("nothing to draw: no opening and no months", () => {
   assert.deepEqual(forecastSeries(view(null, []), 3), { points: [], figure: "нет данных", caption: "", ticks: [] });
 });
+
+// Without receipts the forecast stops counting: the caption says from which month instead of naming an end.
+test("no receipts data inside the horizon: the caption says where the count stops", () => {
+  const gap = { ...view("850000", [row("2026-12", "900000"), row("2027-01", null), row("2027-02", null)]), incomeGap: "2027-01" } as RegionForecastView;
+  const series = forecastSeries(gap, 3);
+  assert.deepEqual([series.figure, series.caption], ["нет данных", "Нет данных о поступлениях (январь 2027 и далее): остаток не считается."]);
+  // The gap lies beyond the chosen horizon: the month is counted as usual.
+  assert.deepEqual([forecastSeries(gap, 1).figure, forecastSeries(gap, 1).caption], [`9${nb}000,00${nb}€`, "На конец периода: декабрь 2026"]);
+});

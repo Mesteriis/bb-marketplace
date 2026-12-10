@@ -29,6 +29,14 @@ function plain(id: SummaryFigure["id"], label: string, envelope: Envelope | unde
     note: envelope?.note ?? "Нет данных о счетах.", tone: "neutral", target: envelope?.target ?? null, parts: [] };
 }
 
+/** The cashflow sends the envelope only while a client owes: without it nothing is owed. Invoices belong to Spain. */
+function expected(region: RegionCash, envelope: Envelope | undefined): SummaryFigure {
+  const label = "Ожидается по счетам";
+  if (region.region !== "ES") return { id: "expected", label, value: "—", note: "Счета клиентов учитываются в Испании.", tone: "neutral", target: null, parts: [] };
+  if (!envelope) return { id: "expected", label, value: amount("0", region.currency), note: "Неоплаченных счетов нет.", tone: "neutral", target: "invoices", parts: [] };
+  return { ...plain("expected", label, envelope), target: "invoices" };
+}
+
 /** «Свободно сейчас», «На счетах», «Ожидается по счетам», «Резервы и обязательства» of one region. */
 export function summaryFigures(region: RegionCash): SummaryFigure[] {
   const find = (id: Envelope["id"]) => region.envelopes.find(row => row.id === id);
@@ -51,7 +59,7 @@ export function summaryFigures(region: RegionCash): SummaryFigure[] {
     { ...plain("free", "Свободно сейчас", free), parts,
       tone: freeMinor === null || freeMinor === 0n ? "neutral" : freeMinor < 0n ? "error" : "success" },
     plain("accounts", "На счетах", accounts),
-    plain("expected", "Ожидается по счетам", find("receivable")),
+    expected(region, find("receivable")),
     { id: "reserves", label: "Резервы и обязательства", tone: "neutral", parts: [],
       value: reserved === null ? noData : amount(reserved.toString(), region.currency),
       note: missing.length ? `${noData}: ${missing.map(row => row.title).join(", ")}`
@@ -65,7 +73,7 @@ export interface AccountRow { id: string; title: string; note: string; value: st
 /** The accounts of a region: the balance and the day it is known on. */
 export function accountRows(region: RegionCash): AccountRow[] {
   return region.lines.map(line => ({
-    id: line.account, title: line.title, note: balanceStatus(line),
+    id: `${line.account}/${line.currency}`, title: line.title, note: balanceStatus(line),
     value: line.minor === null ? noData : amount(line.minor, line.currency), debt: line.debt,
   }));
 }

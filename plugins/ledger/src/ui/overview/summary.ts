@@ -1,0 +1,101 @@
+// The summary on top of «Обзор» (stage A1 of docs/specs/2026-12-10-ui-redesign-overview-design.md): four figures of one
+// region, the forecast of its free money and its accounts with the goal. State-free: the adapter owns the choices.
+import { createElement as h, type ReactNode } from "react";
+import type { CashflowTarget, RegionCash } from "../../core/cashflow/contract.ts";
+import type { ForecastCardView, RegionForecastView } from "../../core/forecast/contract.ts";
+import { targetActions } from "../cashflow/model.ts";
+import { LineChart } from "../kit/line-chart.ts";
+import { amount } from "../kit/money.ts";
+import { Segmented } from "../kit/segmented.ts";
+import { forecastSeries, type Horizon } from "./forecast-model.ts";
+import { accountRows, goalLine, summaryFigures, type SummaryFigure } from "./summary-model.ts";
+
+type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
+export type SummaryRegion = "ES" | "RU";
+
+export interface OverviewSummaryProps {
+  region: SummaryRegion;
+  onRegion(region: SummaryRegion): void;
+  horizon: Horizon;
+  onHorizon(horizon: Horizon): void;
+  /** The chosen region's money. */
+  cash: Resource<RegionCash>;
+  forecast: Resource<RegionForecastView>;
+  goal: Resource<ForecastCardView["ES"]["goal"]>;
+  /** Marks of the figures' labels: the host's icons, which `src/ui` cannot import. */
+  icons?: Partial<Record<SummaryFigure["id"], ReactNode>>;
+  navigate(target: CashflowTarget): void;
+}
+
+const regions = [{ id: "ES", label: "Испания" }, { id: "RU", label: "Россия" }];
+const horizons = [{ id: "1", label: "Месяц" }, { id: "3", label: "Квартал" }, { id: "12", label: "Год" }];
+const partLabels = { free: "свободно", reserves: "резервы", other: "прочее" } as const;
+
+/** Each block shows or fails on its own: a failed part names itself in place. */
+function part<T>(data: Resource<T>, loadingText: string, render: (value: T) => ReactNode): ReactNode {
+  if (data.status === "loading") return h("p", { role: "status", className: "ledger-summary-muted" }, loadingText);
+  if (data.status === "error") return h("p", { role: "alert", className: "ledger-summary-problem" }, data.message);
+  return render(data.value);
+}
+
+function Figure({ figure, icon, navigate }: { figure: SummaryFigure; icon?: ReactNode; navigate: OverviewSummaryProps["navigate"] }) {
+  const target = figure.target;
+  return h("article", { className: "ledger-summary-figure", "data-figure": figure.id, "data-tone": figure.tone, "aria-label": figure.label },
+    h("p", { className: "ledger-summary-label" }, icon, figure.label),
+    h("strong", { className: "ledger-summary-value" }, figure.value),
+    h("p", { className: "ledger-summary-note" }, figure.note),
+    target && h("button", { type: "button", className: "ledger-text-link", onClick: () => navigate(target) }, targetActions[target]),
+    figure.parts.length > 0 && h("div", {
+      className: "ledger-summary-parts", role: "img",
+      "aria-label": figure.parts.map(row => `${partLabels[row.id]} ${Math.round(row.share * 100)} %`).join(", "),
+    }, figure.parts.map(row => h("i", { key: row.id, "data-part": row.id, style: { flexGrow: row.share } }))),
+  );
+}
+
+function accountList(cash: RegionCash): ReactNode {
+  const rows = accountRows(cash);
+  return rows.length
+    ? h("ul", { className: "ledger-summary-accounts" }, rows.map(row => h("li", { key: row.id, "data-debt": row.debt || undefined },
+      h("span", { className: "ledger-summary-account-badge", "aria-hidden": true }, [...row.title.trim()][0]?.toUpperCase() ?? ""),
+      h("div", null, h("span", { className: "ledger-summary-account-title" }, row.title), h("span", { className: "ledger-summary-muted" }, row.note)),
+      h("strong", null, row.value))))
+    : h("p", { className: "ledger-summary-muted" }, "Счетов в этом регионе нет.");
+}
+
+export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goal, icons, navigate }: OverviewSummaryProps) {
+  return h("section", { className: "ledger-summary", "aria-label": "Сводка денег" },
+    h("div", { className: "ledger-summary-bar" },
+      h(Segmented, { label: "Регион", options: regions, value: region, onChange: id => onRegion(id as SummaryRegion) })),
+    part(cash, "Загрузка сводки…", value => h("div", { className: "ledger-summary-figures" },
+      summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, icon: icons?.[figure.id], navigate })))),
+    h("div", { className: "ledger-summary-lower" },
+      h("section", { className: "ledger-summary-card", "aria-label": "Прогноз свободных денег" },
+        h("header", { className: "ledger-summary-card-head" },
+          h("div", null, h("h2", null, "Прогноз свободных денег"), h("p", { className: "ledger-summary-muted" }, "Остаток по месяцам: поступления минус платежи, налоги и цели")),
+          h(Segmented, { label: "Горизонт прогноза", options: horizons, value: String(horizon), onChange: id => onHorizon(Number(id) as Horizon) })),
+        part(forecast, "Загрузка прогноза…", value => {
+          const series = forecastSeries(value, horizon);
+          return [
+            h("p", { key: "figure", className: "ledger-summary-forecast" },
+              h("strong", { className: "ledger-summary-forecast-figure" }, series.figure),
+              h("span", { className: "ledger-badge", "data-tone": "success" }, "Прогноз")),
+            series.caption && h("p", { key: "caption", className: "ledger-summary-muted" }, series.caption),
+            h(LineChart, { key: "chart", label: "Свободные деньги по месяцам", series,
+              empty: "Прогнозу не от чего считать: нет остатка на счетах.", format: minor => amount(minor, value.currency) }),
+          ];
+        })),
+      h("section", { className: "ledger-summary-card", "aria-label": "Счета и накопления" },
+        h("header", { className: "ledger-summary-card-head" },
+          h("div", null, h("h2", null, "Счета и накопления"), h("p", { className: "ledger-summary-muted" }, "Остатки по банкам"))),
+        // The figures above already say that the money is loading or failed: the list does not repeat it.
+        cash.status === "ready" && accountList(cash.value),
+        part(goal, "Загрузка цели…", value => {
+          const line = goalLine(value, cash.status === "ready" ? cash.value.currency : region === "ES" ? "EUR" : "RUB");
+          return line && h("div", { className: "ledger-summary-goal" },
+            h("p", { className: "ledger-summary-goal-head" }, h("strong", null, line.title),
+              line.percent !== null && h("span", { className: "ledger-summary-muted" }, `${line.percent} %`)),
+            line.percent !== null && h("div", { role: "progressbar", "aria-label": line.title, "aria-valuemin": 0, "aria-valuemax": 100,
+              "aria-valuenow": line.percent, className: "ledger-summary-progress" }, h("i", { style: { inlineSize: `${line.percent}%` } })),
+            h("p", { className: "ledger-summary-muted" }, line.text));
+        }))));
+}

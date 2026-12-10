@@ -48,8 +48,24 @@ test("more is reserved than there is: the free sum keeps its minus and loses the
   assert.deepEqual([figures[0].value, figures[0].tone, figures[0].parts], [`−50,00${nb}€`, "error", []]);
 });
 
-test("a region without envelopes: four figures without data", () => {
-  assert.deepEqual(summaryFigures(spain([])).map(row => [row.value, row.tone]), Array(4).fill(["нет данных", "neutral"]));
+test("a region without envelopes: no data, but no envelope of receipts means that nothing is owed", () => {
+  assert.deepEqual(summaryFigures(spain([])).map(row => [row.value, row.tone]),
+    [["нет данных", "neutral"], ["нет данных", "neutral"], [`0,00${nb}€`, "neutral"], ["нет данных", "neutral"]]);
+});
+
+// The cashflow sends «Ожидаемые поступления» only while a client owes, and its link only with a warning.
+test("expected receipts: nothing owed is a zero that still leads to the settlements", () => {
+  const paid = summaryFigures(spain(full.filter(row => row.id !== "receivable")))[2];
+  assert.deepEqual([paid.value, paid.note, paid.target], [`0,00${nb}€`, "Неоплаченных счетов нет.", "invoices"]);
+  const owed = summaryFigures(spain(full.map(row => row.id === "receivable" ? { ...row, target: null } : row)))[2];
+  assert.deepEqual([owed.value, owed.target], [`11${nb}600,00${nb}€`, "invoices"]);
+});
+
+test("Russia issues no invoices: the figure says where they are counted instead of a sum", () => {
+  const russia: RegionCash = { region: "RU", title: "Россия", currency: "RUB", lines: [], totals: [], note: null,
+    envelopes: [{ ...envelope("accounts", "На счетах", "6000000"), currency: "RUB" }, { ...envelope("free", "Свободно", "6000000"), currency: "RUB" }] };
+  const expected = summaryFigures(russia)[2];
+  assert.deepEqual([expected.value, expected.note, expected.target], ["—", "Счета клиентов учитываются в Испании.", null]);
 });
 
 test("the accounts' rows: the balance, its day, a missing statement", () => {
@@ -59,9 +75,9 @@ test("the accounts' rows: the balance, its day, a missing statement", () => {
     { account: "new", title: "Новый счёт", currency: "EUR", minor: null, on: null, stale: false, debt: false },
   ]));
   assert.deepEqual(rows, [
-    { id: "bbva", title: "BBVA · Бизнес", note: "на 09.12.2026", value: `15${nb}440,00${nb}€`, debt: false },
-    { id: "card", title: "Кредитка", note: "устарел: на 01.11.2026", value: `−200,00${nb}€`, debt: true },
-    { id: "new", title: "Новый счёт", note: "нет данных: загрузите выписку", value: "нет данных", debt: false },
+    { id: "bbva/EUR", title: "BBVA · Бизнес", note: "на 09.12.2026", value: `15${nb}440,00${nb}€`, debt: false },
+    { id: "card/EUR", title: "Кредитка", note: "устарел: на 01.11.2026", value: `−200,00${nb}€`, debt: true },
+    { id: "new/EUR", title: "Новый счёт", note: "нет данных: загрузите выписку", value: "нет данных", debt: false },
   ]);
 });
 
@@ -73,4 +89,13 @@ test("the goal: per cent saved, rounded down, and «saved of target»", () => {
   assert.equal(goalLine(null, "EUR"), null);
   // Over the target the bar is full, not more.
   assert.equal(goalLine({ ...goal, savedMinor: "6000000" }, "EUR")?.percent, 100);
+});
+
+// One account holds several currencies: each is a row of its own, and the rows must stay apart when the region changes.
+test("the accounts' rows: two currencies of one account are two rows with their own ids", () => {
+  const rows = accountRows(spain([], [
+    { account: "revolut", title: "Revolut", currency: "EUR", minor: "700000", on: "2026-12-09", stale: false, debt: false },
+    { account: "revolut", title: "Revolut", currency: "USD", minor: "50000", on: "2026-12-09", stale: false, debt: false },
+  ]));
+  assert.deepEqual(rows.map(row => [row.id, row.value]), [["revolut/EUR", `7${nb}000,00${nb}€`], ["revolut/USD", `500,00${nb}$`]]);
 });

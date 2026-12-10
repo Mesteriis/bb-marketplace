@@ -62,7 +62,10 @@ export function forecastSeries(view: RegionForecastView, horizon: Horizon): Fore
   return {
     points,
     figure: end === null ? noData : amount(end, view.currency),
-    caption: last ? `На конец периода: ${monthTitle(last.month).toLowerCase()}` : "Сегодня",
+    // Without receipts the balance is not counted from the gap on: the caption names the month instead of an end.
+    caption: !last ? "Сегодня"
+      : view.incomeGap && view.incomeGap <= last.month ? `Нет данных о поступлениях (${monthTitle(view.incomeGap).toLowerCase()} и далее): остаток не считается.`
+      : `На конец периода: ${monthTitle(last.month).toLowerCase()}`,
     ticks: grid(points.flatMap(point => point.minor === null ? [] : [Number(point.minor)])),
   };
 }
