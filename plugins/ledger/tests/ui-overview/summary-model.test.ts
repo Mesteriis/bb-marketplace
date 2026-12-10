@@ -102,3 +102,9 @@ test("the accounts' rows: two currencies of one account are two rows with their 
   ]));
   assert.deepEqual(rows.map(row => [row.id, row.value]), [["revolut/EUR", `7${nb}000,00${nb}€`], ["revolut/USD", `500,00${nb}$`]]);
 });
+
+// «Все» converts each sum on its own: a cent of rounding between them is not a part of the money worth a stripe.
+test("the composition: a remainder too small to show is not a part", () => {
+  const cent = full.map(row => row.id === "free" ? { ...row, minor: "1077999" } : row);
+  assert.deepEqual(summaryFigures(spain(cent))[0].parts.map(row => row.id), ["free", "reserves"]);
+});

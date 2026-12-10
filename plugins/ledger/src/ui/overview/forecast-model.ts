@@ -1,9 +1,13 @@
 // The forecast of free money on «Обзор»: the points of the line, the figure at the end of the horizon and the grid.
-import type { RegionForecastView } from "../../core/forecast/contract.ts";
 import { monthTitle } from "../kit/dates.ts";
 import { amount } from "../kit/money.ts";
 
 export type Horizon = 1 | 3 | 12;
+/** What the line reads of a forecast: a region's own (`RegionForecastView` fits) or the combined one of «Все». */
+export type ForecastInput = {
+  currency: string; incomeGap: string | null; opening: { minor: string | null };
+  rows: readonly { month: string; endMinor: string | null }[];
+};
 
 export interface ForecastSeries {
   /** Today and the ends of the months; a month the forecast cannot count keeps its place with `null`. */
@@ -50,7 +54,7 @@ function grid(values: readonly number[]): ForecastSeries["ticks"] {
 }
 
 /** The base forecast of a region over the horizon: today's opening and the ends of the next months. */
-export function forecastSeries(view: RegionForecastView, horizon: Horizon): ForecastSeries {
+export function forecastSeries(view: ForecastInput, horizon: Horizon): ForecastSeries {
   const rows = view.rows.slice(0, horizon);
   if (view.opening.minor === null && !rows.length) return { points: [], figure: noData, caption: "", ticks: [] };
   const points = [
