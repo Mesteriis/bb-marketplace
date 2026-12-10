@@ -9,9 +9,11 @@ import type { Resource } from "../../../ui/billing-archive/index.ts";
 import { combinedCash, combinedForecast, rateLine } from "../../../ui/overview/combined-model.ts";
 import type { Horizon } from "../../../ui/overview/forecast-model.ts";
 import { OverviewSummary, type SummaryGoal, type SummaryRegion } from "../../../ui/overview/summary.ts";
+import { amount } from "../../../ui/kit/money.ts";
 import "../../../ui/overview/summary.css";
 import { useFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
+import { OverviewAttention, OverviewInvoices } from "./overview-cards.tsx";
 
 function pick<T, R>(data: Resource<T>, take: (value: T) => R): Resource<R> {
   return data.status === "ready" ? { status: "ready", value: take(data.value) } : data;
@@ -24,9 +26,15 @@ function pair<A, B, R>(first: Resource<A>, second: Resource<B>, take: (a: A, b: 
   return { status: "ready", value: take(first.value, second.value) };
 }
 
-export function OverviewSummaryPanel({ call, cash, navigate }: Pick<LedgerScreenProps, "call"> & {
+export function OverviewSummaryPanel({ call, session, setContext, open, cash, navigate, clients, today }: Pick<LedgerScreenProps, "call" | "session" | "setContext"> & {
   cash: Resource<CashflowView>;
   navigate(target: CashflowTarget): void;
+  /** Any section: the rows of «Требует внимания» lead beyond the cashflow's targets. */
+  open: LedgerScreenProps["navigate"];
+  /** The clients' names for the invoices card. */
+  clients: ReadonlyMap<string, string>;
+  /** Ledger's day: the month of «Получено». */
+  today: string;
 }) {
   const [region, setRegion] = useState<SummaryRegion>("ALL");
   const [horizon, setHorizon] = useState<Horizon>(3);
@@ -37,12 +45,16 @@ export function OverviewSummaryPanel({ call, cash, navigate }: Pick<LedgerScreen
     const goal = view[id].goal;
     return goal ? [{ goal, currency: view[id].currency }] : [];
   }));
+  // Stage B: what waits for the owner does not depend on the region; invoices are issued in Spain and shown with it.
+  const attention = <OverviewAttention call={call} session={session} navigate={open} setContext={setContext} />;
+  const invoices = <OverviewInvoices call={call} navigate={open} clients={clients} today={today}
+    expected={pick(cash, view => amount(view.spain.envelopes.find(row => row.id === "receivable")?.minor ?? "0", "EUR"))} />;
   if (region !== "ALL") {
-    return <OverviewSummary region={region} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
+    return <OverviewSummary region={region} attention={attention} invoices={region === "ES" ? invoices : undefined} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
       cash={pick(cash, view => region === "ES" ? view.spain : view.russia)}
       forecast={pick(forecast, view => view[region].base)} goals={goals} navigate={navigate} />;
   }
-  return <OverviewSummary region="ALL" onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
+  return <OverviewSummary region="ALL" attention={attention} invoices={invoices} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
     cash={pair(cash, rate, (view, quote) => combinedCash(view.spain, view.russia, quote.rate))}
     forecast={pair(forecast, rate, (view, quote) => combinedForecast(view.ES.base, view.RU.base, quote.rate))}
     goals={goals} equivalent={pick(rate, quote => rateLine(quote.rate))} forecastNote="рубли по курсу на сегодня"

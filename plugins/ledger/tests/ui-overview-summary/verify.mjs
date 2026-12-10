@@ -245,3 +245,99 @@ test("сводка без счетов: «нет данных» вместо н�
   }
   assert.deepEqual(errors, []);
 });
+
+// Stage B: what waits for the owner and the clients' invoices. Synthetic: a client paying in euros, one invoice paid in
+// full on 02.12 less the bank's fee, one not paid, and a transfer between two own accounts the owner has not confirmed.
+test("этап B: «Требует внимания» и «Счета и поступления»", { timeout: 180_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T10:00:00Z") });
+  const { post, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call = (method, input = {}) => rpc(method, { token, ...input });
+  const sepa = iban => ({ scheme: "sepa", iban, bic: "BBVAESMMXXX" });
+  const { id: business } = await call("accounts.create", { bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "business", kind: "current",
+    currencies: ["EUR"], requisites: sepa("ES7921000813610123456789") });
+  const { id: personal } = await call("accounts.create", { bank: "Revolut", holder: "Synthetic Holder", country: "ES", purpose: "personal", kind: "current",
+    currencies: ["EUR"], requisites: sepa("ES9121000418450200051332") });
+  for (const row of [
+    { kind: "business", id: "biz", name: "Synthetic Autónomo", taxId: "X1234567L", address: "Calle Sintética 1, 46001 València" },
+    { kind: "client", id: "acme", businessId: "biz", name: "Synthetic Corp", country: "US", taxId: "US000000000", taxKind: "non_eu_business", address: "1 Synthetic Street, Austin TX" },
+    { kind: "contract", id: "acme", clientId: "acme", reference: "Services 2026", conversion: { kind: "none" } },
+  ]) await call("registry.add", row);
+  await call("registry.setSettlement", { clientId: "acme", contractId: "acme", contour: "autonomo", currency: "EUR", accountId: business });
+  const series = { contractId: "acme", code: "ACME", lastBefore: { year: 2026, n: 0 } };
+  await call("invoices.setSeries", { ...series, confirmation: (await call("invoices.previewSeries", series)).token });
+  const csv = async (id, lines) => {
+    const content = ["id,date,amount,currency,description", ...lines].join("\n") + "\n";
+    const preview = await call("accounts.previewImport", { id, format: "csv", content });
+    await call("accounts.applyImport", { id, format: "csv", content, confirmation: preview.token });
+  };
+  await csv(business, ["r1,2026-12-02,5490.00,EUR,Synthetic Corp payment", "t1,2026-12-01,-1000.00,EUR,Traspaso a cuenta propia"]);
+  await csv(personal, ["t2,2026-12-01,1000.00,EUR,Traspaso desde cuenta propia"]);
+  const issue = async (issuedOn, minor) => {
+    const draft = await call("invoices.createDraft", { requestId: crypto.randomUUID(), fields: { clientId: "acme", contractId: "acme", issuedOn, period: null,
+      currency: "EUR", note: "", lines: [{ vat: "client", description: "Development", minor }] } });
+    const id = draft.id.slice("manual:".length);
+    return call("invoices.issue", { id, confirmation: (await call("invoices.previewIssue", { id })).token });
+  };
+  const paid = await issue("2026-12-01", "550000");
+  await issue("2026-12-02", "780000");
+  const payment = { operation: { account: business, id: "r1" }, clientId: "acme", contractId: "acme", feeMinor: "1000", allocations: [{ invoiceId: paid.id, minor: "550000" }] };
+  await call("settlements.applyPayment", { requestId: crypto.randomUUID(), ...payment, confirmation: (await call("settlements.previewPayment", payment)).token });
+  assert.equal((await call("accounts.transfers")).suggested.length, 1, "посев: один предложенный перевод");
+  await post("/owner/revoke", token);
+
+  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  await page.setViewportSize({ width: 1440, height: 1150 });
+  await page.getByLabel("Ключ доступа").fill("A".repeat(43));
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  const summary = page.locator("#body").getByRole("region", { name: "Сводка денег" });
+  const attention = summary.getByRole("region", { name: "Требует внимания" });
+  const invoices = summary.getByRole("region", { name: "Счета и поступления" });
+  await attention.getByRole("button").first().waitFor();
+
+  // One thing waits: the transfer. Nothing else of the seed asks for a decision.
+  assert.deepEqual(await attention.getByRole("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))), ["Переводы между своими счетами: 1"]);
+  assert.equal(await attention.locator(".ledger-badge").textContent(), "1 задача");
+  // The client paid 5 500,00 € on 02.12, the bank kept 10,00 €: 5 490,00 € came and the invoice is paid. 7 800,00 € wait.
+  await invoices.locator("table").waitFor();
+  assert.deepEqual(await invoices.locator("dl > div").evaluateAll(nodes => nodes.map(node => [node.querySelector("dt").textContent, node.querySelector("dd").textContent])),
+    [["Получено в декабре", `5${nb}490,00${nb}€`], ["Ожидается", `7${nb}800,00${nb}€`]]);
+  assert.deepEqual(await invoices.locator("tbody tr").evaluateAll(rows => rows.map(row => [...row.children].map(cell => cell.textContent))), [
+    ["Synthetic CorpACME/2026/2", "02.12.2026", "Ждёт оплаты", `7${nb}800,00${nb}€`], ["Synthetic CorpACME/2026/1", "01.12.2026", "Оплачен", `5${nb}500,00${nb}€`]]);
+  // «Ожидается по счетам» above says the same sum.
+  assert.equal(await summary.locator('[data-figure="expected"] .ledger-summary-value').textContent(), `7${nb}800,00${nb}€`);
+
+  // The prototype's rows at 1440: the forecast 1.9 of «Требует внимания», the invoices 1.35 of the accounts.
+  const ratio = async (a, b) => Math.round((await a.boundingBox()).width / (await b.boundingBox()).width * 100) / 100;
+  const forecast = summary.getByRole("region", { name: "Прогноз остатка" });
+  const accounts = summary.getByRole("region", { name: "Счета и накопления" });
+  assert.deepEqual([await ratio(forecast, attention), await ratio(invoices, accounts)], [1.9, 1.35]);
+  assert.ok((await invoices.boundingBox()).y > (await forecast.boundingBox()).y + 50, "счета — второй ряд");
+  for (const [width, theme] of [[1440, "light"], [1163, "light"], [1163, "dark"], [390, "light"], [390, "dark"]]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `горизонтальная прокрутка · ${width}`);
+    const sizes = await summary.evaluate(root => [...new Set([...root.querySelectorAll("*")].filter(node => [...node.childNodes].some(child =>
+      child.nodeType === 3 && child.textContent.trim()) && node.getClientRects().length).map(node => parseFloat(getComputedStyle(node).fontSize)))]);
+    assert.ok(sizes.every(size => scale.has(size)), `шкала текста ${sizes} · ${width} ${theme}`);
+    if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `summary-b-${width}-${theme}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+
+  // Russia issues no invoices: the card leaves, the accounts take the row; «Требует внимания» does not depend on the region.
+  await summary.getByRole("radio", { name: "Россия" }).click();
+  await invoices.waitFor({ state: "detached" });
+  assert.equal(await attention.getByRole("button").count(), 1);
+  await summary.getByRole("radio", { name: "Все" }).click();
+  await invoices.locator("table").waitFor();
+
+  // A row opens its place; «Все счета» opens the invoices.
+  await invoices.getByRole("button", { name: "Все счета" }).click();
+  await sectionShown(page, "Счета");
+  await page.goBack();
+  await page.locator("#body").getByRole("region", { name: "Требует внимания" }).getByRole("button", { name: "Переводы между своими счетами: 1" }).click();
+  await sectionShown(page, "Банковские счета");
+  assert.deepEqual(errors, []);
+});

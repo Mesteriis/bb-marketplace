@@ -50,6 +50,34 @@ sum is made on the screen from the two regions' own figures.
   side cannot count has no value.
 - The accounts and the goals of «Все» are both regions' rows, each in its own currency, not converted.
 
+## B: «Требует внимания» and «Счета и поступления»
+
+No new server code: every figure comes from a read that exists. The layout becomes the prototype's: the forecast with
+«Требует внимания» beside it (`1.9fr / minmax(280px, 1fr)`), under them «Счета и поступления» with «Счета и накопления»
+(`1.35fr / 1fr`). In «Россия» there are no invoices: «Счета и накопления» takes the row.
+
+«Требует внимания» lists what waits for the owner's decision, one row a source, only sources with something to do:
+
+| Row | Count | Opens |
+|---|---|---|
+| «Вопросы ZenMoney» | `zenmoney.view` → `decisions` | «ZenMoney» |
+| «Переводы между своими счетами» | `accounts.transfers` → `suggested` | «Банковские счета» |
+| «Расхождения периодов» | `periods.check` → `findings` | «Периоды» |
+| «Строки сухого режима» | `periods.view` → `dryCount` | «Периоды» |
+| «Оценки договоров» | `contractReview.pending` → `items` | the first contract's review |
+| «Сроки комплектов» | `contractActions.pending` → `items` | the first contract |
+| «Очередь радара» | `radar.summary` → laws and opportunities in the queue | «Фискальный радар» |
+
+A tag says the total («7 задач»); nothing to do — «Всё разобрано.»; a source that failed keeps its row with «не удалось
+прочитать» and no count; sources still loading are said once. The card does not depend on the region switch.
+
+«Счета и поступления»: «Получено в <месяце>» — the payments the settlements register posted from the first day of the
+month through today (`settlements.moves` of each client with invoices, `turnover.paidMinor`), euros; other currencies
+are listed beside in their own. «Ожидается» — the cashflow's «Ожидаемые поступления по счетам» (0,00 € without a debt).
+Under them the three latest invoices that are not drafts: the client and the number, the day, the state («Оплачен» —
+nothing left to pay; «Оплачен частично»; «Ждёт оплаты»; «Аннулирован»; «нет данных об оплате» when the register has no
+rest) and the sum in the invoice's currency. «Все счета» opens «Счета».
+
 ## Rules
 
 - Spain and Russia are never added up outside «Все»; every sum carries its currency.

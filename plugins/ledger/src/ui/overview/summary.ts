@@ -31,6 +31,10 @@ export interface OverviewSummaryProps {
   forecastNote?: string;
   /** Why the forecast has nothing to draw, when the reason is not the accounts («Все» without a rate). */
   forecastEmpty?: string;
+  /** Stage B: «Требует внимания», beside the forecast; with it the accounts move to the second row. */
+  attention?: ReactNode;
+  /** Stage B: «Счета и поступления», beside the accounts in the second row; absent where no invoices are issued. */
+  invoices?: ReactNode;
   /** Marks of the figures' labels: the host's icons, which `src/ui` cannot import. */
   icons?: Partial<Record<SummaryFigure["id"], ReactNode>>;
   navigate(target: CashflowTarget): void;
@@ -81,7 +85,13 @@ function goalBlock({ goal, currency }: SummaryGoal): ReactNode {
     h("p", { className: "ledger-summary-muted" }, line.text));
 }
 
-export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, forecastEmpty, icons, navigate }: OverviewSummaryProps) {
+export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, forecastEmpty, attention, invoices, icons, navigate }: OverviewSummaryProps) {
+  const accounts = h("section", { className: "ledger-summary-card", "aria-label": "Счета и накопления" },
+    h("header", { className: "ledger-summary-card-head" },
+      h("div", null, h("h2", null, "Счета и накопления"), h("p", { className: "ledger-summary-muted" }, "Остатки по банкам"))),
+    // The figures above already say that the money is loading or failed: the list does not repeat it.
+    cash.status === "ready" && accountList(cash.value),
+    part(goals, "Загрузка цели…", value => value.map(goalBlock)));
   return h("section", { className: "ledger-summary", "aria-label": "Сводка денег" },
     h("div", { className: "ledger-summary-bar" },
       h(Segmented, { label: "Регион", options: regions, value: region, onChange: id => onRegion(id as SummaryRegion) })),
@@ -99,15 +109,12 @@ export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, fo
             h("p", { key: "figure", className: "ledger-summary-forecast" },
               h("strong", { className: "ledger-summary-forecast-figure" }, series.figure),
               h("span", { className: "ledger-badge", "data-tone": "success" }, "Прогноз")),
-            series.caption && h("p", { key: "caption", className: "ledger-summary-forecast-caption" }, [series.caption, forecastNote].filter(Boolean).join(" · ")),
+            series.caption && h("p", { key: "caption", className: "ledger-summary-forecast-caption" }, // The note (which rate) goes with a counted end only.
+              [series.caption, series.figure === "нет данных" ? "" : forecastNote].filter(Boolean).join(" · ")),
             h(LineChart, { key: "chart", label: "Свободные деньги по месяцам", series,
               empty: forecastEmpty ?? "Прогнозу не от чего считать: нет остатка на счетах.", format: minor => amount(minor, value.currency) }),
           ];
         })),
-      h("section", { className: "ledger-summary-card", "aria-label": "Счета и накопления" },
-        h("header", { className: "ledger-summary-card-head" },
-          h("div", null, h("h2", null, "Счета и накопления"), h("p", { className: "ledger-summary-muted" }, "Остатки по банкам"))),
-        // The figures above already say that the money is loading or failed: the list does not repeat it.
-        cash.status === "ready" && accountList(cash.value),
-        part(goals, "Загрузка цели…", value => value.map(goalBlock)))));
+      attention ?? accounts),
+    attention && h("div", { className: "ledger-summary-second", "data-single": !invoices || undefined }, invoices, accounts));
 }
