@@ -87,6 +87,10 @@ test("сводка «Обзора»: четыре цифры региона, п�
   assert.deepEqual(await figures(), [["Свободно сейчас", `7${nb}117,80${nb}€`], ["На счетах", `10${nb}000,00${nb}€`],
     ["Ожидается по счетам", `0,00${nb}€`], ["Резервы и обязательства", "нет данных"]]);
   await summary.getByText("нет данных: Соцстрах", { exact: true }).waitFor();
+  // «Соцстрах» is not subtracted from the free sum: the figure says so and is not green (review of A1, finding 1).
+  const free = summary.locator('[data-figure="free"]');
+  assert.equal(await free.getAttribute("data-tone"), "neutral");
+  await free.getByText("Не вычтено (нет данных): Соцстрах", { exact: true }).waitFor();
   assert.equal(await summary.locator(".ledger-summary-parts").count(), 0);
   // The accounts with their days, the goal a quarter full.
   const accounts = summary.getByRole("region", { name: "Счета и накопления" });
@@ -99,7 +103,7 @@ test("сводка «Обзора»: четыре цифры региона, п�
   await accounts.getByText(`1${nb}500,00${nb}€ из 6${nb}000,00${nb}€`, { exact: true }).waitFor();
 
   // The forecast: the quarter by default — today and three months; the figure is the end of the last month.
-  const card = summary.getByRole("region", { name: "Прогноз свободных денег" });
+  const card = summary.getByRole("region", { name: "Прогноз остатка" });
   const horizon = card.getByRole("radiogroup", { name: "Горизонт прогноза" });
   assert.deepEqual(await horizon.getByRole("radio", { checked: true }).allTextContents(), ["Квартал"]);
   assert.equal(await marks(), 4);
@@ -152,6 +156,8 @@ test("сводка «Обзора»: четыре цифры региона, п�
     ["Ожидается по счетам", "—"], ["Резервы и обязательства", `299,00${nb}₽`]]);
   await summary.getByText("Счета клиентов учитываются в Испании.", { exact: true }).waitFor();
   assert.equal(await summary.locator(".ledger-summary-parts").count(), 1);
+  // Every reserve of Russia is known: the free sum is whole and green.
+  assert.equal(await free.getAttribute("data-tone"), "success");
   await accounts.getByText(`−30${nb}000,00${nb}₽`, { exact: true }).waitFor();
   assert.equal(await accounts.getByRole("progressbar").count(), 0);
   assert.equal(await card.locator(".ledger-summary-forecast-figure").textContent(), money(end("RU", 1), "₽"));

@@ -41,6 +41,9 @@ test("a reserve without data makes the sum of the reserves unknown, never a part
   const figures = summaryFigures(spain(full.map(row => row.id === "taxes" ? { ...row, minor: null } : row)));
   assert.deepEqual([figures[3].value, figures[3].note], ["нет данных", "нет данных: Налоги"]);
   assert.deepEqual(figures[0].parts, []);
+  // The cashflow counts an unknown reserve as nothing: the free sum is then too large. It is shown, but says what it
+  // lacks and is not green (review of A1, finding 1).
+  assert.deepEqual([figures[0].value, figures[0].tone, figures[0].note], [`10${nb}780,00${nb}€`, "neutral", "Не вычтено (нет данных): Налоги"]);
 });
 
 test("more is reserved than there is: the free sum keeps its minus and loses the success ink", () => {

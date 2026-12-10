@@ -29,7 +29,7 @@ test("the summary: the region switch, four figures, the forecast with its horizo
     [["Испания", true], ["Россия", false], ["Месяц", false], ["Квартал", true], ["Год", false]]);
   assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-value").map(node => node.text),
     [`10${nb}780,00${nb}€`, `24${nb}824,00${nb}€`, `11${nb}600,00${nb}€`, `14${nb}044,00${nb}€`]);
-  assert.deepEqual(texts(base, "h2"), ["Прогноз свободных денег", "Счета и накопления"]);
+  assert.deepEqual(texts(base, "h2"), ["Прогноз остатка", "Счета и накопления"]);
   assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-forecast-figure").map(node => node.text), [`27${nb}844,00${nb}€`]);
   assert.equal(all.filter(node => node.type === "svg").length, 1);
   assert.deepEqual(all.filter(node => node.props.className === "ledger-summary-account-title").map(node => node.text), ["BBVA · Бизнес"]);

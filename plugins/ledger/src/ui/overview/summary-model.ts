@@ -56,8 +56,11 @@ export function summaryFigures(region: RegionCash): SummaryFigure[] {
   }
 
   return [
+    // The cashflow counts a reserve without data as nothing, so the free sum is then too large: it says what it lacks
+    // and is not shown as a success.
     { ...plain("free", "Свободно сейчас", free), parts,
-      tone: freeMinor === null || freeMinor === 0n ? "neutral" : freeMinor < 0n ? "error" : "success" },
+      ...freeMinor !== null && missing.length ? { note: `Не вычтено (${noData}): ${missing.map(row => row.title).join(", ")}` } : {},
+      tone: freeMinor === null || freeMinor === 0n ? "neutral" : freeMinor < 0n ? "error" : missing.length ? "neutral" : "success" },
     plain("accounts", "На счетах", accounts),
     expected(region, find("receivable")),
     { id: "reserves", label: "Резервы и обязательства", tone: "neutral", parts: [],
