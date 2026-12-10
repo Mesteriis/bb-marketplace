@@ -23,7 +23,7 @@ export function CalendarPanel() {
   const [meetingCalendar, setMeetingCalendar] = useState("");
   const [googleAccountId, setGoogleAccountId] = useState("");
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [accounts, setAccounts] = useState<Array<{ accountId: string }>>([]);
+  const [accounts, setAccounts] = useState<Array<{ accountId: string; label: string }>>([]);
   const [uncertain, setUncertain] = useState<
     Array<{
       meetingId: string;

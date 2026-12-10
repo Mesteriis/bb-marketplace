@@ -55,7 +55,7 @@ type Props = {
     clientId: string;
     clientSecret: string;
   }) => Promise<void>;
-  accounts?: Array<{ accountId: string }>;
+  accounts?: Array<{ accountId: string; label?: string }>;
   googleAccountId?: string;
   onAccount?: (id: string) => void;
   onLinkCalendars?: (left: CalendarRef, right: CalendarRef) => void;
@@ -436,7 +436,7 @@ export function CalendarPage({
             <option value="">Выберите аккаунт</option>
             {accounts.map((a) => (
               <option key={a.accountId} value={a.accountId}>
-                {a.accountId}
+                {a.label ?? "Аккаунт Google"}
               </option>
             ))}
           </select>

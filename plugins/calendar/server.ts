@@ -1,3 +1,4 @@
+import { mailAccountLabels } from "./src/adapters/bb/mail-account-labels.ts";
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { fileURLToPath } from "node:url";
@@ -225,7 +226,7 @@ export const rpcContract = defineRpcContract({
   },
   mailAccounts: {
     input: z.null(),
-    output: z.array(z.object({ accountId: z.string() })),
+    output: z.array(z.object({ accountId: z.string(), label: z.string() })),
   },
   requestMailAccess: { input: z.null(), output: z.null() },
   hiddenCalendars: { input: z.null(), output: z.array(z.string()) },
@@ -540,9 +541,10 @@ export default async function register(bb: BbPluginApi): Promise<void> {
           ),
         }),
       });
-      return info.grants
-        .filter((grant) => grant.right === "google.calendar")
-        .map(({ accountId }) => ({ accountId }));
+      return mailAccountLabels(
+        info.grants.filter((grant) => grant.right === "google.calendar").map(({ accountId }) => accountId),
+        (accountId) => auth.mailToken(accountId, "google.calendar"),
+      );
     },
     async requestMailAccess() {
       await bb.sdk.plugins.callRpc({
