@@ -169,7 +169,8 @@ test("цели, прогноз, «что если», карточка «Обзо
   // 12 months, the dip marked, the sources of a month, «что если» beside the base.
   const table = body.getByRole("table", { name: "Прогноз по месяцам · Испания" });
   await table.locator("tbody tr").first().waitFor();
-  assert.equal(await table.locator("tbody tr").count(), 12);
+  // The plan shows the months of the chosen period: a quarter at opening.
+  assert.equal(await table.locator("tbody tr").count(), 3);
   assert.equal(await text(table.locator("tbody tr").first().locator("td").first()), "дек 2026");
   assert.equal(await table.getByRole("button", { name: "Источники: дек 2026" }).innerText(), "дек 2026");
   const region = body.getByRole("region", { name: "Прогноз · Испания" });
@@ -177,7 +178,7 @@ test("цели, прогноз, «что если», карточка «Обзо
   const figures = () => region.locator(".ledger-plan-figure").evaluateAll(cards => cards.map(card =>
     [card.querySelector(".ledger-plan-label").textContent, card.querySelector(".ledger-plan-value").textContent, card.dataset.tone]));
   const before = await figures();
-  assert.deepEqual(before.map(row => row[0]), ["Свободно на начало", "Прогноз на конец периода", "Эффект сценария"]);
+  assert.deepEqual(before.map(row => row[0]), ["Остаток на начало", "Прогноз на конец периода", "Эффект сценария"]);
   assert.deepEqual(before[2].slice(1), ["—", "neutral"]);
   const chart = region.getByRole("region", { name: "Прогноз остатка" });
   const marks = () => chart.locator(".ledger-line-mark:not(.ledger-line-mark-compare)").count();
@@ -185,6 +186,7 @@ test("цели, прогноз, «что если», карточка «Обзо
   assert.equal(await marks(), 4);
   await chart.getByRole("radio", { name: "Год" }).click();
   assert.equal(await marks(), 13);
+  assert.equal(await table.locator("tbody tr").count(), 12);
   await chart.getByRole("radio", { name: "Квартал" }).click();
   assert.equal(await chart.locator(".ledger-line-compare").count(), 0);
   assert.equal(await chart.locator(".ledger-badge").textContent(), "Прогноз");

@@ -96,6 +96,7 @@ export function forecastPlan(base: PlanInput, scenario: PlanInput | null, horizo
   const other = scenario && forecastSeries(scenario, horizon);
   const known = [...own.points, ...other?.points ?? []].flatMap(point => point.minor === null ? [] : [Number(point.minor)]);
   const end = (view: PlanInput) => (view.rows.slice(0, horizon).at(-1) ?? { endMinor: view.opening.minor }).endMinor;
+  const last = base.rows.slice(0, horizon).at(-1);
   const baseEnd = end(base);
   const scenarioEnd = scenario ? end(scenario) : null;
   const difference = baseEnd !== null && scenarioEnd !== null ? BigInt(scenarioEnd) - BigInt(baseEnd) : null;
@@ -103,7 +104,8 @@ export function forecastPlan(base: PlanInput, scenario: PlanInput | null, horizo
   return {
     series: { ...own, ticks: grid(known) }, compare: other ? other.points : null,
     figures: [
-      { id: "opening", label: "Свободно на начало", tone: "neutral",
+      // The forecast opens from the accounts less the goals' money — a balance, not the free sum of «Обзор».
+      { id: "opening", label: "Остаток на начало", tone: "neutral",
         value: base.opening.minor === null ? noData : amount(base.opening.minor, base.currency),
         note: base.opening.minor === null ? "Нет данных об остатках: загрузите выписку"
           : lines.length ? lines.map(line => `${line.label} ${amount(line.minor, base.currency)}`).join(" · ") : "Остатки счетов" },
@@ -112,7 +114,7 @@ export function forecastPlan(base: PlanInput, scenario: PlanInput | null, horizo
         : difference === null ? { id: "effect", label: "Эффект сценария", value: noData, tone: "neutral",
           note: baseEnd === null ? "Базовый прогноз на конец периода не посчитан" : "Сценарий на конец периода не посчитан" }
         : { id: "effect", label: "Эффект сценария", value: signed(difference, base.currency),
-          note: `Сценарий: ${amount(scenarioEnd!, base.currency)} на конец периода`, tone: difference > 0n ? "success" : difference < 0n ? "error" : "neutral" },
+          note: `Сценарий на конец периода (${monthTitle(last!.month).toLowerCase()}): ${amount(scenarioEnd!, base.currency)}`, tone: difference > 0n ? "success" : difference < 0n ? "error" : "neutral" },
     ],
   };
 }

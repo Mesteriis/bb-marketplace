@@ -61,7 +61,8 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
   const exchangeShown = [...base.rows, ...scenario?.rows ?? []].some(row => row.exchangeMinor !== null);
   const exchangeCell = (row: RegionForecastView["rows"][number]) => row.exchangeMinor === null ? "—"
     : `${row.exchangeMinor.startsWith("-") ? "" : "+"}${amount(row.exchangeMinor, currency)}${row.exchangeByAverage ? " · по среднему" : ""}`;
-  const rows: TableRow[] = base.rows.map((row, index) => ({
+  // The plan shows the months of the chosen period, so the figures above and the table say one thing.
+  const rows: TableRow[] = base.rows.slice(0, horizon).map((row, index) => ({
     id: row.month,
     cells: {
       month: <Button rank="quiet" aria-expanded={opened === row.month} aria-label={`Источники: ${monthShort(row.month)}`}
@@ -121,7 +122,7 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
         </section>
         <section className="ledger-plan-card" aria-label="Что если">
           <header className="ledger-plan-head">
-            <div><h2>Что если</h2><p className="ledger-plan-note">Сценарий только считается рядом с базовым и не сохраняется.</p></div>
+            <div><h2>Что если</h2><p className="ledger-plan-note">Сценарий только считается рядом с базовым и не сохраняется: уход с экрана его сбрасывает.</p></div>
             {scenario && <span className="ledger-badge">Активен</span>}
           </header>
           <FieldGrid>
@@ -161,7 +162,7 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
       </div>
       <section className="ledger-plan-card" aria-label="План движения денег">
         <header className="ledger-plan-head">
-          <div><h2>План движения денег</h2><p className="ledger-plan-note">Месяц в таблице раскрывает источники каждого числа.</p></div>
+          <div><h2>План движения денег</h2><p className="ledger-plan-note">Месяцы выбранного периода. Месяц в таблице раскрывает источники каждого числа.</p></div>
         </header>
         <div className="ledger-forecast-table"><DataTable label={`Прогноз по месяцам · ${regionTitles[region]}`} columns={[
           { key: "month", label: "Месяц" }, { key: "start", label: "Начало", align: "end" }, { key: "income", label: "Поступления", align: "end" },

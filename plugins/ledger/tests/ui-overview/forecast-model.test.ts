@@ -64,7 +64,7 @@ test("the plan without a scenario: the opening with what it is made of, the end 
   const { forecastPlan } = await import("../../src/ui/overview/forecast-model.ts");
   const { figures, compare, series } = forecastPlan(baseline, null, 3);
   assert.deepEqual(figures, [
-    { id: "opening", label: "Свободно на начало", value: `10${nb}780,00${nb}€`, note: `Счета 11${nb}000,00${nb}€ · Цели −220,00${nb}€`, tone: "neutral" },
+    { id: "opening", label: "Остаток на начало", value: `10${nb}780,00${nb}€`, note: `Счета 11${nb}000,00${nb}€ · Цели −220,00${nb}€`, tone: "neutral" },
     { id: "end", label: "Прогноз на конец периода", value: `27${nb}844,00${nb}€`, note: "На конец периода: февраль 2027", tone: "neutral" },
     { id: "effect", label: "Эффект сценария", value: "—", note: "Сценарий не задан", tone: "neutral" },
   ]);
@@ -75,7 +75,7 @@ test("the plan without a scenario: the opening with what it is made of, the end 
 test("a scenario below the base: the effect keeps its minus and the error ink; above — a plus and success", async () => {
   const { forecastPlan } = await import("../../src/ui/overview/forecast-model.ts");
   const lower = forecastPlan(baseline, plan("1078000", ["2064400", "2221400", "2678400"]), 3);
-  assert.deepEqual(lower.figures[2], { id: "effect", label: "Эффект сценария", value: `−1${nb}060,00${nb}€`, note: `Сценарий: 26${nb}784,00${nb}€ на конец периода`, tone: "error" });
+  assert.deepEqual(lower.figures[2], { id: "effect", label: "Эффект сценария", value: `−1${nb}060,00${nb}€`, note: `Сценарий на конец периода (февраль 2027): 26${nb}784,00${nb}€`, tone: "error" });
   assert.deepEqual(lower.compare?.map(point => [point.label, point.minor]), [["Сегодня", "1078000"], ["Дек", "2064400"], ["Янв", "2221400"], ["Фев", "2678400"]]);
   const higher = forecastPlan(baseline, plan("1078000", ["2064400", "2424400", "2834400"]), 3);
   assert.deepEqual([higher.figures[2].value, higher.figures[2].tone], [`+500,00${nb}€`, "success"]);
@@ -98,6 +98,16 @@ test("an end the forecast cannot count: «нет данных» for the end and 
   const { figures } = forecastPlan(gap, plan("1078000", ["2064400", "2221400", "2678400"]), 3);
   assert.deepEqual(figures.slice(1).map(row => [row.value, row.note]), [
     ["нет данных", "Нет данных о поступлениях (январь 2027 и далее): остаток не считается."], ["нет данных", "Базовый прогноз на конец периода не посчитан"]]);
-  assert.deepEqual(forecastPlan(plan(null, [null, null, null]), null, 3).figures[0], { id: "opening", label: "Свободно на начало", value: "нет данных",
+  assert.deepEqual(forecastPlan(plan(null, [null, null, null]), null, 3).figures[0], { id: "opening", label: "Остаток на начало", value: "нет данных",
     note: "Нет данных об остатках: загрузите выписку", tone: "neutral" });
+});
+
+// Review of «Cash Flow»: the effect belongs to the chosen period — its note names the period's last month, so a change
+// beyond it (a one-off cost in a later month) is not read as «no effect at all».
+test("the effect names the period it is counted for", async () => {
+  const { forecastPlan } = await import("../../src/ui/overview/forecast-model.ts");
+  const later = plan("1078000", ["2064400", "2424400", "2484400"]);
+  assert.deepEqual(forecastPlan(baseline, later, 1).figures[2], { id: "effect", label: "Эффект сценария", value: `0,00${nb}€`,
+    note: `Сценарий на конец периода (декабрь 2026): 20${nb}644,00${nb}€`, tone: "neutral" });
+  assert.equal(forecastPlan(baseline, later, 3).figures[2].value, `−3${nb}000,00${nb}€`);
 });
