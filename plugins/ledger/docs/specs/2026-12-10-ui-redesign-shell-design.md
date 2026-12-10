@@ -4,7 +4,7 @@ Source: the owner's prototype of 10.12.2026 (`ledger-prototype.html` and seven m
 thread storage of the plugin's main thread, not in the repository). Owner's decisions of 10.12.2026:
 
 1. The layout and structure come from the prototype; the colours stay BB's theme tokens, light and dark.
-2. Eight areas replace the 29 sections in the navigation; the old sections become sub-sections of an area and keep
+2. Eight areas replace the 25 sections in the navigation; the old sections become sub-sections of an area and keep
    their present look until their own redesign.
 3. Delivery in parts: the shell and «Обзор» first, then screen by screen, each compared with its mockup in a browser.
 4. In the combined mode «Все» roubles and euros are shown as one sum in euros at the Bank of Russia rate, marked
