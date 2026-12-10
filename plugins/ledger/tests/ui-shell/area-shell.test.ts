@@ -20,12 +20,12 @@ function elements(node: ReactNode, out: Node[] = []): Node[] {
 }
 const noop = () => undefined;
 
-test("the sub-navigation of «Работа и счета»: five buttons, the current one marked", () => {
+test("the sub-navigation of «Работа и счета»: six buttons, the current one marked", () => {
   const all = elements(h(SubNav, { area: "work", section: "clients", onNavigate: noop }));
   assert.deepEqual([all[0].type, all[0].props["aria-label"]], ["nav", "Подразделы"]);
   const buttons = all.filter(node => node.type === "button");
-  assert.deepEqual(buttons.map(node => node.text), ["Счета", "Клиенты", "Договоры", "Расходы и компенсации", "Закрытие месяца"]);
-  assert.deepEqual(buttons.map(node => node.props["aria-current"]), [undefined, "page", undefined, undefined, undefined]);
+  assert.deepEqual(buttons.map(node => node.text), ["Счета", "Месяц договора", "Клиенты", "Договоры", "Расходы и компенсации", "Закрытие месяца"]);
+  assert.deepEqual(buttons.map(node => node.props["aria-current"]), [undefined, undefined, "page", undefined, undefined, undefined]);
   assert.ok(buttons.every(node => node.props.type === "button"));
 });
 
