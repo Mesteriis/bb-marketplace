@@ -10,7 +10,8 @@ export interface InvoiceRow {
   sum: string;
 }
 
-const inMonth = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
+/** «в декабре»: the month in the prepositional case. */
+export const inMonth = ["январе", "феврале", "марте", "апреле", "мае", "июне", "июле", "августе", "сентябре", "октябре", "ноябре", "декабре"];
 
 /** The latest invoices that are not drafts: by day, then by number, newest first. */
 export function latestInvoices(list: readonly InvoiceView[], limit = 3): InvoiceView[] {
@@ -21,6 +22,7 @@ export function latestInvoices(list: readonly InvoiceView[], limit = 3): Invoice
 
 /** What is left to pay says the state; no rest in the register is «нет данных», never «оплачен». */
 function stateOf(invoice: InvoiceView, restMinor: string | null): InvoiceRow["state"] {
+  if (invoice.state === "draft") return { text: "Черновик", tone: "neutral" };
   if (invoice.state === "void") return { text: "Аннулирован", tone: "neutral" };
   if (restMinor === null) return { text: "нет данных об оплате", tone: "neutral" };
   const rest = BigInt(restMinor);
@@ -44,7 +46,7 @@ export function receivedOf(moves: readonly { kind: string; currency: string; min
 export function invoiceRows(items: readonly { invoice: InvoiceView; restMinor: string | null }[], clients: ReadonlyMap<string, string>): InvoiceRow[] {
   return items.map(({ invoice, restMinor }) => ({
     id: invoice.id, title: (invoice.clientId && clients.get(invoice.clientId)) || "Клиент не указан",
-    reference: invoice.reference ?? `№ ${invoice.number}`, day: formatDay(invoice.issuedOn),
+    reference: invoice.state === "draft" ? "Черновик" : invoice.reference ?? `№ ${invoice.number}`, day: formatDay(invoice.issuedOn),
     state: stateOf(invoice, restMinor), sum: amount(invoice.totalMinor, invoice.currency),
   }));
 }
