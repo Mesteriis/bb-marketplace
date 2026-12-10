@@ -26,7 +26,8 @@ export function taxHome(view: CashflowView): TaxHomeView {
     // Every tax figure is an estimate until the gestoría confirms the regime.
     tag: "Оценка, ждёт PBA",
     figures: [
-      !aside ? { id: "reserved", label: "Зарезервировано", value: "—", note: "Авансов к сроку нет" }
+      // No «Отложить в этом месяце» in the cashflow means the advances cannot be counted — not that there are none.
+      !aside ? { id: "reserved", label: "Зарезервировано", value: "не считается", note: "Авансы Modelo 130 не считаются: нет данных для расчёта" }
         : aside.reservedMinor === null ? { id: "reserved", label: "Зарезервировано", value: noData, note: "Нет остатка счетов autónomo: загрузите выписку" }
         : { id: "reserved", label: "Зарезервировано", value: eur(aside.reservedMinor), note: "На счетах autónomo, в пределах нужного к сроку" },
       { id: "due", label: "Прогноз к уплате", value: target.dueMinor === null ? "не считается" : eur(target.dueMinor), note: `Modelo 130 · до конца ${target.year} года` },

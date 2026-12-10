@@ -50,7 +50,7 @@ export function TaxHome({ data, onOpen }: { data: Resource<CashflowView>; onOpen
           h("dl", { key: "rows", className: "ledger-taxhome-pairs" }, view.coverage.rows.map(([label, value]) => h("div", { key: label }, h("dt", null, label), h("dd", null, value)))),
           view.coverage.overdue && h("p", { key: "overdue", className: "ledger-taxhome-problem" }, view.coverage.overdue),
           h("p", { key: "text", className: "ledger-taxhome-note" }, view.coverage.text),
-        ] : h("p", { className: "ledger-taxhome-note" }, "Откладывать не нужно: авансов к сроку нет."))),
+        ] : h("p", { className: "ledger-taxhome-note" }, "Покрытие не считается: авансы Modelo 130 не посчитаны."))),
     h("section", { className: "ledger-taxhome-card", "aria-label": "Отчётность и бухгалтерия" },
       h("header", null, h("h2", null, "Отчётность и бухгалтерия"), h("p", { className: "ledger-taxhome-note" }, "Разделы области — открываются по необходимости")),
       h("ul", { className: "ledger-taxhome-rows" }, reporting.map(([section, title, detail]) => h("li", { key: section },

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import type { CashflowView, Envelope } from "../../src/core/cashflow/contract.ts";
+import { taxesEnvelope } from "../../src/core/cashflow/envelopes.ts";
 import { TaxHome } from "../../src/ui/tax-home/index.ts";
 import { taxHome } from "../../src/ui/tax-home/model.ts";
 import { elements } from "../ui-kit/tree.ts";
@@ -31,14 +32,18 @@ test("three figures: what is set aside, what is to pay, what is paid — the cas
   ]);
 });
 
-test("the figures without data say so; payments known are a sum; nothing more to keep is a dash", () => {
+test("the figures without data say so; payments known are a sum; taxes that cannot be counted are «не считается», never «nothing to keep»", () => {
   const noBalance = taxHome(view({ aside: { overdueMinor: "0", neededMinor: "287221", reservedMinor: null, monthlyMinor: "287221", months: 0, dueOn: "2027-02-01", review: "needs_review" } }));
   assert.deepEqual([noBalance.figures[0].value, noBalance.figures[0].note], ["нет данных", "Нет остатка счетов autónomo: загрузите выписку"]);
   assert.equal(noBalance.coverage?.percent, null);
   const paid = taxHome(view({ target: { paidKnown: true, paidMinor: "920000", otherPaidMinor: "0", dueMinor: null }, aside: null }));
-  assert.deepEqual(paid.figures.map(row => [row.value, row.note]), [["—", "Авансов к сроку нет"], ["не считается", "Modelo 130 · до конца 2026 года"],
-    [`9${nb}200,00${nb}€`, "Авансы Modelo 130"]]);
+  // The cashflow gives no «Отложить в этом месяце» only when the advances cannot be counted (review of the page, finding 1).
+  assert.deepEqual(paid.figures.map(row => [row.value, row.note]), [["не считается", "Авансы Modelo 130 не считаются: нет данных для расчёта"],
+    ["не считается", "Modelo 130 · до конца 2026 года"], [`9${nb}200,00${nb}€`, "Авансы Modelo 130"]]);
   assert.equal(paid.coverage, null);
+  // Every advance paid and nothing accrues: the cashflow says it with zeros, and the page with «Откладывать не нужно».
+  const done = taxHome(view({ aside: { overdueMinor: "0", neededMinor: "0", reservedMinor: "0", monthlyMinor: "0", months: 0, dueOn: null, review: "needs_review" } }));
+  assert.deepEqual([done.figures[0].value, done.coverage?.percent, done.coverage?.text], [`0,00${nb}€`, 100, "Откладывать не нужно: авансы 130 внесены"]);
 });
 
 test("the calendar is the lines of the envelope «Налоги»: a debt and a check keep their word and tone; IVA leads to its section", () => {
@@ -84,11 +89,24 @@ test("the page: the tag, three figures, the calendar with «Детали», the 
   assert.deepEqual(opened, ["cashflow", "cashflow", "spainTax", "spainTax", "irpf", "tax", "books", "periods", "quarter", "archive", "radar"]);
 });
 
-test("the page loading, failed, and with every advance paid", () => {
+test("the page loading, failed, and with advances that cannot be counted", () => {
   const page = (data: Parameters<typeof TaxHome>[0]["data"]) => elements(h(TaxHome, { data, onOpen: () => undefined }));
   assert.deepEqual(page({ status: "loading" }).filter(node => node.props.role === "status").map(node => node.text), ["Загрузка налогов…"]);
   assert.deepEqual(page({ status: "error", message: "Нет доступа" }).filter(node => node.props.role === "alert").map(node => node.text), ["Нет доступа"]);
-  const done = page({ status: "ready", value: view({ aside: null, lines: [{ label: "Авансы 130 за 2026 внесены", minor: "0" }] }) });
-  assert.equal(done.filter(node => node.props.role === "progressbar").length, 0);
-  assert.equal(done.some(node => node.text === "Откладывать не нужно: авансов к сроку нет."), true);
+  const uncounted = page({ status: "ready", value: view({ aside: null, lines: [{ label: "IVA не считается: нет данных", minor: null }] }) });
+  assert.equal(uncounted.filter(node => node.props.role === "progressbar").length, 0);
+  assert.equal(uncounted.some(node => node.text === "Покрытие не считается: авансы Modelo 130 не посчитаны."), true);
+});
+
+// The tone and the way of a row are read from the line's first words: this test builds the lines with the cashflow's own
+// `taxesEnvelope`, so a reworded line there fails here instead of silently losing its tone.
+test("the calendar reads the cashflow's own lines: every state of a quarter and the IVA line", () => {
+  const quarter = (index: number, state: string, unpaidMinor: string) => ({ quarter: index, state, dueOn: `2026-0${index * 3 + 1 > 9 ? 9 : index * 3 + 1}-20`, unpaidMinor });
+  const target = { year: 2026, advanceMinor: "500000", quarter: null, carryover: [{ year: 2025, quarter: 4, dueOn: "2026-01-30", unpaidMinor: "10000" }],
+    quarters: [quarter(1, "overdue", "20000"), quarter(2, "review", "30000"), { ...quarter(3, "due", "40000"), dueOn: "2026-10-20" }, { quarter: 4, state: "accruing", dueOn: "2027-02-01", unpaidMinor: "50000" }] };
+  const lines = taxesEnvelope(target as never, { minor: "21000", label: "IVA за IV квартал, срок 01.02.2027" }).lines;
+  assert.deepEqual(taxHome(view({ lines })).calendar.map(row => [row.tone, row.target]), [
+    ["error", "cashflow"], ["error", "cashflow"], ["warning", "cashflow"], ["warning", "cashflow"], ["neutral", "cashflow"], ["neutral", "spainTax"]]);
+  assert.deepEqual(taxHome(view({ lines: taxesEnvelope({ ...target, carryover: [{ ...target.carryover[0], review: true }] } as never, null).lines })).calendar
+    .map(row => row.tone).filter((_, index) => index === 0 || index === 5), ["warning", "neutral"]);
 });
