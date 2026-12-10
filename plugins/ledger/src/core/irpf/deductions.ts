@@ -111,10 +111,7 @@ function businessShare(row: DeductionRow, percent: number | undefined): Deductio
     note: [row.note, `Расход IRPF — доля делового использования ${percent} %: оценка владельца, требует подтверждения бухгалтера.`].filter(Boolean).join(" ") };
 }
 
-export function irpfDeductions(given: DeductionsInput): DeductionsView {
-  // IRPF reads an expense in another currency by the euros its debit paid, not the owner's rate of 303 — until the
-  // accountant answers which one it is (old tails of the tax audit, review 1 of move 1; accountant's question № 5).
-  const input = { ...given, expenses: given.expenses.map(({ fx: _rate, ...row }) => row) };
+export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const { year } = input;
   const inYear = (date: string) => date.startsWith(`${year}-`);
   const started = (date: string) => !input.activityFrom || date >= input.activityFrom;
