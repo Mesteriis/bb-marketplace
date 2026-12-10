@@ -500,14 +500,16 @@ export function createSpainTax(deps: SpainTaxDeps) {
 
   /**
    * 349 is monthly once the EU operations of the quarter or of any of the four before it exceed 50 000 € without IVA
-   * (RIVA art. 81, tax audit 22): a warning only — Ledger keeps showing the quarter, the owner's gestoría decides.
+   * (RIVA art. 81, tax audit 22): a warning only — Ledger keeps showing the quarter, the owner's gestoría decides. Only
+   * the deliveries and the services rendered count (key S; tax audit of 10.12.2026, item 10 — AEAT, Manual IVA 2026: «las
+   * entregas de bienes y prestaciones de servicios»): a service bought from the EU (key I) is shown, not counted.
    */
   function monthly349(ctx: Context, year: number, quarter: number) {
     for (let back = 0; back <= 4; back++) {
       const index = year * 4 + quarter - 1 - back;
       const at = { year: Math.floor(index / 4), quarter: index % 4 + 1 };
       const rows = vatQuarter({ year: at.year, quarter: at.quarter, sales: ctx.sales, expenses: ctx.vatExpenses, debits: ctx.vatDebits, decisions: ctx.decisions,
-        invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom }).form349.rows;
+        invoices: ctx.invoices, filed: ctx.filed, residence: ctx.residence, activityFrom: ctx.activityFrom }).form349.rows.filter(row => row.key === "S");
       const total = rows.reduce((sum, row) => sum + BigInt(row.baseMinor), 0n);
       if (total > 5_000_000n) {
         const digits = total.toString();
