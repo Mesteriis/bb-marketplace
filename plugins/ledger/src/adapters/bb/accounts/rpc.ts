@@ -1,6 +1,9 @@
 // The owner's accounts RPC; `bb` is already scoped to the owner's archive right.
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { balanceSummary } from "../../../core/accounts/balances.ts";
+import { currentBalances } from "../../../core/accounts/current.ts";
+import type { AccountView } from "../../../core/accounts/model.ts";
+import type { ZenmoneyBalanceFacts } from "../zenmoney/balances.ts";
 import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
 import { AccountError, type AccountInput } from "../../../core/accounts/model.ts";
 import { ReconciliationError } from "../../../core/reconciliation/payment.ts";
@@ -20,6 +23,8 @@ export function registerAccounts(bb: BbPluginApi, deps: {
   exchange?(): Promise<(key: OperationKey) => boolean>;
   /** After an import has committed: the new operations' labels and accounts follow it (small slice 12), not a read. */
   stored?(): void;
+  /** What ZenMoney adds to the current balance (owner's decision of 11.12.2026); reads only. */
+  zenmoney?(): ZenmoneyBalanceFacts;
 }) {
   const { db, store, imports, transfers, resolveActor } = deps;
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
@@ -36,6 +41,16 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       json_extract(body, '$.contractId') AS contractId, json_extract(body, '$.contour') AS contour
     FROM ledger_registry_records WHERE kind='settlement' AND json_extract(body, '$.accountId')=? ORDER BY sequence`).all(id)
     .map(row => ({ clientId: String(row.clientId), contractId: String(row.contractId), contour: row.contour as "autonomo" | "employment" }));
+  /** The current balances of open accounts by id (a cash wallet keeps its count: none). Reads only. */
+  function currentOf(accounts: readonly AccountView[]) {
+    const facts = deps.zenmoney?.() ?? { operations: [], zenmoney: [], syncedAt: null, only: [] };
+    const all = currentBalances({ statements: store.balances(), operations: facts.operations, zenmoney: facts.zenmoney, syncedAt: facts.syncedAt });
+    const of = (account: AccountView) => account.archived || account.kind === "cash" ? [] : account.currencies.flatMap(currency => {
+      const row = all.get(`${account.id}\u0000${currency}`);
+      return row ? [{ ...row, debtMinor: account.kind === "credit" && BigInt(row.minor) < 0n ? (-BigInt(row.minor)).toString() : null }] : [];
+    });
+    return { of, only: facts.only };
+  }
   const involves = (id: string) => (row: { from: { account: string }; to: { account: string } }) => row.from.account === id || row.to.account === id;
 
   bb.rpc.register(defineRpcContract(accountsRpcSchemas), {
@@ -43,7 +58,11 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       const problems = store.problems();
       const accounts = store.views();
       // Archived accounts (only in replaced settlement history) keep no balances.
-      return { accounts, balances: balanceSummary(accounts.filter(account => !account.archived), store.balances()), problems };
+      const current = currentOf(accounts);
+      const byId = new Map(accounts.map(account => [account.id, account]));
+      const balances = balanceSummary(accounts.filter(account => !account.archived), store.balances()).map(group => ({ ...group,
+        accounts: group.accounts.map(row => ({ ...row, current: current.of(byId.get(row.id)!) })) }));
+      return { accounts, balances, problems, zenmoneyOnly: current.only };
     }),
     "accounts.get": ({ id }) => run(async () => {
       const account = store.view(id);
@@ -54,7 +73,7 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       }));
       const [own] = balanceSummary([account], store.balances().filter(row => row.account === id));
       return {
-        account, balances: own?.accounts[0]?.rows ?? [], settlements: settlementsOf(id),
+        account, balances: own?.accounts[0]?.rows ?? [], current: currentOf([account]).of(account), settlements: settlementsOf(id),
         operations: rows.slice(0, pageSize), more: rows.length > pageSize,
         transfers: (await transfers.suggestedWithReasons(deps.exchange)).filter(involves(id)), decided: transfers.decided().filter(involves(id)),
       };

@@ -42,6 +42,7 @@ import { useLedgerZone } from "./src/adapters/bb/periods/state-sources.ts";
 import { followJournal, moveJournal } from "./src/adapters/bb/periods/journal.ts";
 import { registryTransaction } from "./src/adapters/bb/registry/migration.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
+import { zenmoneyBalanceFacts } from "./src/adapters/bb/zenmoney/balances.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes, type ArchivePrepare, type ArchivePreview } from "./src/adapters/bb/tax-archive/routes.ts";
 import { asIfFiled, whileFiling } from "./src/adapters/bb/tax-archive/pending.ts";
@@ -371,6 +372,7 @@ export default function plugin(bb: BbPluginApi) {
       return key => sides.has(`${key.account}\u0000${key.id}`);
     },
     imports: createAccountImport({ store: accounts, bank, accounting }), stored: () => { followRegistry?.(); labelNew?.(); },
+    zenmoney: () => zenmoneyBalanceFacts(db, zenmoney.store),
   });
   let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
   // Bound once the subscriptions open below: «Личные финансы» show each operation's subscription.

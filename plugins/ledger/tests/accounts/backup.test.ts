@@ -65,9 +65,12 @@ test("резервная копия: полный новый снимок со �
     { id: "legacy-pool", bank: "legacy-pool", origin: "migrated", mask: null, complete: false, currencies: ["EUR"] },
   ]);
   assert.deepEqual(restored.balances, [
-    { country: "ES", accounts: [{ id: "legacy-pool", rows: [] }] },
+    { country: "ES", accounts: [{ id: "legacy-pool", rows: [], current: [] }] },
     { country: "LT", accounts: [{ id: account.id, rows: [
-      { currency: "EUR", product: "Текущий", on: "2026-08-01", minor: "10000", debtMinor: null }] }] },
+      { currency: "EUR", product: "Текущий", on: "2026-08-01", minor: "10000", debtMinor: null }],
+    // The current balance (owner's decision of 11.12.2026): no ZenMoney here — the statement's alone.
+    current: [{ currency: "EUR", source: "statement", minor: "10000", statement: { on: "2026-08-01", minor: "10000" },
+      after: { count: 0, minor: "0", lastOn: null }, zenmoney: null, debtMinor: null }] }] },
   ]);
   const reveal = await target.call("accounts.reveal", { id: account.id }) as { requisites: { iban: string } };
   assert.equal(reveal.requisites.iban, "LT43325000012345678901");

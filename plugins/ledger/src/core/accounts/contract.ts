@@ -9,9 +9,19 @@ const minor = z.string().regex(/^(0|[1-9][0-9]*)$/);
 const balanceRow = z.strictObject({
   currency: accountCurrency, product: z.string(), on: z.iso.date(), minor: signedMinor, debtMinor: minor.nullable(),
 });
-export const countryBalances = z.strictObject({
-  country: z.string(), accounts: z.array(z.strictObject({ id: accountKey, rows: balanceRow.array() })),
+/** The current balance of an account and currency (owner's decision of 11.12.2026): `core/accounts/current.ts`. */
+const currentRow = z.strictObject({
+  currency: accountCurrency, source: z.enum(["statement", "zenmoney"]), minor: signedMinor,
+  statement: z.strictObject({ on: z.iso.date(), minor: signedMinor }).nullable(),
+  after: z.strictObject({ count: z.int().nonnegative(), minor: signedMinor, lastOn: z.iso.date().nullable() }),
+  zenmoney: z.strictObject({ minor: signedMinor, diffMinor: signedMinor, syncedAt: z.iso.datetime().nullable() }).nullable(),
+  debtMinor: minor.nullable(),
 });
+export const countryBalances = z.strictObject({
+  country: z.string(), accounts: z.array(z.strictObject({ id: accountKey, rows: balanceRow.array(), current: currentRow.array() })),
+});
+/** A ZenMoney account bound to no owner account: shown apart, never in Ledger's totals. */
+const zenmoneyOnly = z.strictObject({ zmAccount: z.string(), title: z.string(), type: z.string(), currency: z.string().nullable(), minor: signedMinor.nullable() });
 const operation = operationKey.extend({ date: z.iso.date(), minor: signedMinor, currency: accountCurrency, description: z.string() });
 export const transferSuggestion = z.strictObject({
   from: operationKey, to: operationKey, minor, currency: accountCurrency, fromDate: z.iso.date(), toDate: z.iso.date(),
@@ -51,12 +61,13 @@ const settlementRef = z.strictObject({ clientId: z.string(), contractId: z.strin
 export const accountsRpcSchemas = {
   "accounts.list": {
     input: z.strictObject({}),
-    output: z.strictObject({ accounts: accountView.array(), balances: countryBalances.array(), problems: z.array(z.string()) }),
+    output: z.strictObject({ accounts: accountView.array(), balances: countryBalances.array(), problems: z.array(z.string()),
+      zenmoneyOnly: zenmoneyOnly.array() }),
   },
   "accounts.get": {
     input: z.strictObject({ id: accountKey }),
     output: z.strictObject({
-      account: accountView, balances: balanceRow.array(), settlements: settlementRef.array(),
+      account: accountView, balances: balanceRow.array(), current: currentRow.array(), settlements: settlementRef.array(),
       operations: operation.array(), more: z.boolean(), transfers: transferSuggestion.array(), decided: transferRecord.array(),
     }),
   },
