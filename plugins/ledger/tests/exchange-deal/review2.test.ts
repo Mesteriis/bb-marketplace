@@ -115,3 +115,21 @@ test("перепроверка 2, п. 3: «обмен» по правилу, к�
   const row = (await s.call("forecast.view", {})).ES.base.rows[0];
   assert.deepEqual(row.sources.exchange.map((x: any) => [x.label, x.minor]), [["Обмен: ожидается по выписке Banco B Sintético •• 6789", "83000"]]);
 });
+
+// Recheck 3 of small slice 18, M25: a deal closed in its own month is no «closed later» — the closing credit is the month's
+// exchange done, as before the fix: January's «среднее − уже обменяно» falls by it.
+test("перепроверка 3, M25: сделка 10.01 закрыта поступлением 15.01 — в январе «уже обменяно» 830,00, обмен прогноза 900,00 − 830,00", async t => {
+  const s = await stand(t, "2027-01-20T10:00:00Z");
+  await s.load(s.a, ["h1,2026-10-10,900.00,EUR,Hist one", "h2,2026-11-10,900.00,EUR,Hist two", "h3,2026-12-10,900.00,EUR,Hist three"]);
+  await s.load(s.ru, ["r2,2027-01-10,-150000.00,RUB,Перевод · Знакомый"]);
+  await s.call("personal.label", { operations: [{ account: s.a, id: "h1" }, { account: s.a, id: "h2" }, { account: s.a, id: "h3" },
+    { account: s.ru, id: "r2" }], sphere: "exchange" });
+  const deal = await s.call("personal.createExchangeDeal", { debits: [{ account: s.ru, id: "r2" }], credits: [], expected: [{ account: s.b, minor: "83000" }] });
+  await s.load(s.b, ["s2,2027-01-15,830.00,EUR,Internal transfer to contract"]);
+  assert.equal((await s.call("personal.exchangeDeals", { month: "2027-01" })).deals.find((x: any) => x.id === deal.id).state, "closed");
+  const row = (await s.call("forecast.view", {})).ES.base.rows[0];
+  assert.equal(row.month, "2027-01");
+  assert.deepEqual(row.sources.exchange.map((x: any) => [x.label, x.minor]), [["Обмен валюты: среднее за 10.2026–12.2026 (пришло − ушло)", "90000"],
+    ["Уже обменяно в этом месяце", "-83000"]]);
+  assert.equal(row.exchangeMinor, "7000");
+});

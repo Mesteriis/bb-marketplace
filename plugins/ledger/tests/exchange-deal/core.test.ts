@@ -141,4 +141,7 @@ test("перепроверка 2, п. 3: оплата клиента, расхо
   assert.deepEqual(closingCandidates([row("p")], { transfers: new Set<string>(), salary: new Set(["acct-b"]) }), []);
   // A side of a suggested transfer between the owner's accounts: never.
   assert.deepEqual(closingCandidates([row("p")], { transfers: new Set(["acct-b\u0000p"]), salary: new Set<string>() }), []);
+  // Recheck 3 of small slice 18, M28: a row the owner's rule labelled «деятельность» (or employment) — never a candidate.
+  assert.deepEqual(closingCandidates([row("p", { sphere: "business", source: "rule" })], none), []);
+  assert.deepEqual(closingCandidates([row("p", { sphere: "employment", source: "rule" })], none), []);
 });
