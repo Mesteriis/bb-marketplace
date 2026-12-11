@@ -81,6 +81,20 @@ const qName = (year: number, quarter: number) => `${romanQuarter[quarter - 1]} �
  * (a profile of an earlier layout; after K3d-6a they are one transaction). Not a second «filed»: the closed date and the
  * counts stay by the rows; a write dated in that quarter is refused, naming the failure. `null` — the day's quarter has none.
  */
+/**
+ * K3d-7: the same for 303 and 349 — in the archive without the list its load writes: F3, the operation's day refuse naming it
+ * (no second «filed»: the state reads the filings). `null` — none for the day's quarter.
+ */
+export function unmovedList(sources: { filings: readonly { model: string; year: number; quarter: number | null }[];
+  archive: readonly { model: string; year: number; quarter: number | null }[] }, day: string): string | null {
+  const year = Number(day.slice(0, 4));
+  const quarter = Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1;
+  const model = (["303", "349"] as const).find(own => sources.archive.some(row => row.model === own && row.year === year && row.quarter === quarter)
+    && !sources.filings.some(row => row.model === own && row.year === year && row.quarter === quarter));
+  return model ? `Декларация ${model} за ${qName(year, quarter)} в архиве AEAT, а её список не записан (перенос не выполнен): запись в этот квартал не принимается — `
+    + "перезапустите Ledger, перенос повторится." : null;
+}
+
 export function unmovedFiling(sources: { filings: readonly { model: string; year: number; quarter: number | null }[];
   archive: readonly { model: string; year: number; quarter: number | null }[] }, day: string): string | null {
   const year = Number(day.slice(0, 4));

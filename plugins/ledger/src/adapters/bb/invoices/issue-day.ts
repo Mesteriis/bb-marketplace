@@ -3,7 +3,8 @@
 // never recomputed); not before the last invoice the series numbered in that year (numbers and dates in one order).
 import { ledgerDay } from "../../../core/settlements/ledger-day.ts";
 import { SettlementError } from "../../../core/settlements/payment.ts";
-import { archiveDeclarations } from "../cashflow/source.ts";
+import { unmovedList } from "../../../core/periods/state.ts";
+import { stateSources } from "../periods/state-sources.ts";
 import type { ImportDatabase } from "../import.ts";
 import { openInvoiceSeries } from "./series.ts";
 
@@ -16,13 +17,14 @@ const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_40
  * or provisional from the archive (review 6 of the K1 audit, 2: the quarter is protected the same way with or without a PDF).
  */
 function filedModels(db: ImportDatabase, year: number, quarter: number) {
-  const archived = archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.year === year && row.quarter === quarter)
-    .map(row => row.model);
-  const recorded = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_filed_periods'").get()
-    ? db.prepare("SELECT json_extract(body, '$.model') AS model FROM ledger_filed_periods WHERE json_extract(body, '$.year')=? AND json_extract(body, '$.quarter')=?")
-      .all(year, quarter).map(row => String(row.model)).filter(model => model === "303" || model === "349")
-    : [];
-  return [...new Set([...archived, ...recorded])].sort();
+  // K3d-7: «подано» as «Периоды» read it (stateSources: the recorded filings and the provisional lists the archive writes).
+  return [...new Set(stateSources(db).filings.filter(row => (row.model === "303" || row.model === "349") && row.year === year && row.quarter === quarter)
+    .map(row => row.model))].sort();
+}
+/** K3d-7: a 303/349 in the archive without its list (a failed move) refuses a write of its quarter, naming the failure. */
+function refuseUnmoved(db: ImportDatabase, day: string) {
+  const text = unmovedList(stateSources(db), day);
+  if (text) throw new SettlementError("invalid", text);
 }
 
 export function requireIssueDay(db: ImportDatabase, contractId: string, issuedOn: string, now: string) {
@@ -30,6 +32,7 @@ export function requireIssueDay(db: ImportDatabase, contractId: string, issuedOn
   if (issuedOn > today) throw new SettlementError("invalid", `Дата выпуска позже сегодняшней (${dayText(today)}).`);
   const year = Number(issuedOn.slice(0, 4));
   const quarter = Math.floor((Number(issuedOn.slice(5, 7)) - 1) / 3) + 1;
+  refuseUnmoved(db, issuedOn);
   const filed = filedModels(db, year, quarter);
   if (filed.length) {
     // The first open day: after the run of filed quarters from this one (the period rule's day, K3c-3 review, gate.ts:100).
@@ -53,6 +56,7 @@ export function requireOperationDay(db: ImportDatabase, operationOn: string | nu
   if (!operationOn) return;
   const year = Number(operationOn.slice(0, 4));
   const quarter = Math.floor((Number(operationOn.slice(5, 7)) - 1) / 3) + 1;
+  refuseUnmoved(db, operationOn);
   const filed = filedModels(db, year, quarter);
   if (filed.length) {
     // The invoice must be issued (RD 1619/2012) — not by Ledger into a filed period; the refusal says how it gets counted
