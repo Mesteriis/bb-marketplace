@@ -40,3 +40,17 @@ test("303 II в архиве без своего списка (перенос н
   const done = await s.call("invoices.void", { requestId: randomUUID(), ...input, confirmation: (await s.call("invoices.previewVoid", input)).token });
   assert.equal(done.invoice?.state ?? done.state, "void", "аннулирование датой открытого III — как и было");
 });
+
+test("ревью хода 3, п. 1: 303 II в архиве без списка — правило K3c отказывает расходу датой II квартала, называя сбой (сухой режим — строка)", async t => {
+  const s = await settlementStand(t, [], "2026-07-10T10:00:00Z");
+  await archive(s, "2T", "303");
+  const db = s.bb.storage.database() as unknown as ImportDatabase & { exec(sql: string): void };
+  db.exec("DELETE FROM ledger_filed_periods WHERE id = '303:2026:2'");
+  const gate = periodGate(stateSources(db), "2026-05-20", "expense.create");
+  assert.deepEqual([gate.kind, gate.path, gate.text], ["refuse", "Перезапустить Ledger",
+    "Декларация 303 за II квартал 2026 в архиве AEAT, а её список не записан (перенос не выполнен): запись в этот квартал не принимается — перезапустите Ledger, перенос повторится."]);
+  await s.call("expenses.create", { clientId: null, expense: { projectId: "_general", id: "late", supplier: "SYNTHTOOLS SL", category: "other", date: "2026-05-20",
+    minor: "12100", currency: "EUR", basis: "Licencia (sintética)", vat: { baseMinor: "10000", rate: "21", vatMinor: "2100" } } });
+  const { dryLines } = await import("../../src/adapters/bb/periods/dry.ts");
+  assert.ok(dryLines(db as never).some(row => row.text === gate.text), "строка сухого режима");
+});
