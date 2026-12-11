@@ -221,6 +221,7 @@ test("цели, прогноз, «что если», карточка «Обзо
       chart: Math.round(box(".ledger-line-field").height) };
   }), { side: 460, gap: 14, edge: 0, level: 0, ratio: 1.4, plan: 0, chart: 300 });
   assert.equal(await text(inspector.getByRole("heading", { level: 2 })), "Январь 2027");
+  assert.equal(await inspector.getAttribute("aria-live"), "polite", "смена месяца в колонке произносится");
   await inspector.getByLabel("Выбранный месяц · янв 2027").getByText(/Аренда квартиры/u).waitFor();
   // The neighbours under it, each with its screen's own sum. «Конверты»: 4 000,00 € on the account less the rent of
   // 1 500,00 € due within the month — 2 500,00 € free.
@@ -229,7 +230,9 @@ test("цели, прогноз, «что если», карточка «Обзо
   await near("Бюджет").locator(".ledger-near-value").waitFor();
   assert.deepEqual(await context.locator(".ledger-near h2").allTextContents(), ["Бюджет", "Конверты"]);
   assert.equal(await near("Конверты").locator(".ledger-near-value").textContent(), `2${nb}500,00${nb}€`);
-  assert.equal(await near("Конверты").locator(".ledger-near-note").textContent(), "Свободно · Испания");
+  // The seed has no RETA quota, so the social reserve has no data and is not subtracted: the card says so beside the
+  // sum, as «Обзор» does (review of W2a).
+  assert.equal(await near("Конверты").locator(".ledger-near-note").textContent(), "Свободно · Испания · Не вычтено (нет данных): Соцстрах");
   // «Бюджет»: the usual receipt of 2 000,00 € less the rent of 1 500,00 € — 500,00 € stay free in December.
   assert.deepEqual([await near("Бюджет").locator(".ledger-near-note").textContent(), await near("Бюджет").locator(".ledger-near-value").textContent()],
     ["Остаётся свободным · декабрь 2026", `500,00${nb}€`]);

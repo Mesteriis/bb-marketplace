@@ -37,6 +37,16 @@ function expected(region: RegionCash, envelope: Envelope | undefined): SummaryFi
   return { ...plain("expected", label, envelope), target: "invoices" };
 }
 
+/**
+ * What «Свободно» does not subtract: the cashflow counts a reserve without data as nothing, so the free sum is then too
+ * large. `null` — every reserve is known, or the free sum itself is not. Said wherever the sum is shown (review of W2a).
+ */
+export function notSubtracted(region: RegionCash): string | null {
+  const find = (id: Envelope["id"]) => region.envelopes.find(row => row.id === id);
+  const missing = reserveIds.flatMap(id => find(id) ?? []).filter(row => row.minor === null);
+  return find("free")?.minor != null && missing.length ? `Не вычтено (${noData}): ${missing.map(row => row.title).join(", ")}` : null;
+}
+
 /** «Свободно сейчас», «На счетах», «Ожидается по счетам», «Резервы и обязательства» of one region. */
 export function summaryFigures(region: RegionCash): SummaryFigure[] {
   const find = (id: Envelope["id"]) => region.envelopes.find(row => row.id === id);
@@ -60,7 +70,7 @@ export function summaryFigures(region: RegionCash): SummaryFigure[] {
     // The cashflow counts a reserve without data as nothing, so the free sum is then too large: it says what it lacks
     // and is not shown as a success.
     { ...plain("free", "Свободно сейчас", free), parts,
-      ...freeMinor !== null && missing.length ? { note: `Не вычтено (${noData}): ${missing.map(row => row.title).join(", ")}` } : {},
+      ...notSubtracted(region) ? { note: notSubtracted(region)! } : {},
       tone: freeMinor === null || freeMinor === 0n ? "neutral" : freeMinor < 0n ? "error" : missing.length ? "neutral" : "success" },
     plain("accounts", "На счетах", accounts),
     expected(region, find("receivable")),

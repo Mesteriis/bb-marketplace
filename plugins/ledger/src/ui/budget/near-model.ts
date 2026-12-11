@@ -5,7 +5,7 @@ import type { RegionCash } from "../../core/cashflow/contract.ts";
 import { monthTitle } from "../kit/dates.ts";
 import { amount } from "../kit/money.ts";
 import type { NearView } from "../shell/near.ts";
-import { summaryFigures } from "../overview/summary-model.ts";
+import { notSubtracted, summaryFigures } from "../overview/summary-model.ts";
 import { freeFigure } from "./model.ts";
 
 
@@ -20,5 +20,7 @@ export function nearBudget(view: BudgetMonthView, region: "ES" | "RU"): NearView
 /** «Конверты» beside: the region's free money and the figures of «Обзор» it comes from. */
 export function nearEnvelopes(region: RegionCash): NearView {
   const [free, ...others] = summaryFigures(region);
-  return { value: free.value, tone: free.tone, note: `Свободно · ${region.title}`, rows: others.map(figure => ({ label: figure.label, value: figure.value })) };
+  // A reserve without data leaves the sum too large: the card says it beside the sum, as «Обзор» does.
+  return { value: free.value, tone: free.tone, note: [`Свободно · ${region.title}`, notSubtracted(region)].filter(Boolean).join(" · "),
+    rows: others.map(figure => ({ label: figure.label, value: figure.value })) };
 }

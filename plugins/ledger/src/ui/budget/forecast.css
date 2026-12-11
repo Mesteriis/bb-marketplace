@@ -57,5 +57,5 @@
   .ledger-plan-card { --ledger-line-chart-height: 300px; }
   .ledger-forecast-table .ledger-table-detail { display: none; }
   /* The opened month is marked in the plan: the right column says whose numbers it shows. */
-  .ledger-forecast-table tr:has(> td button[aria-expanded="true"]) { background: var(--ledger-hover, transparent); }
+  .ledger-forecast-table tr:has(> td button[aria-expanded="true"]) { background: var(--ledger-hover, transparent); box-shadow: inset 3px 0 0 var(--ledger-accent, Highlight); }
 }

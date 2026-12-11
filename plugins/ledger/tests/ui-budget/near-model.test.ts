@@ -41,3 +41,11 @@ test("«Конверты» beside without data: «нет данных», never a
     rows: [{ label: "На счетах", value: "нет данных" }, { label: "Ожидается по счетам", value: `0,00${nb}€` }, { label: "Резервы и обязательства", value: "нет данных" }],
   });
 });
+
+test("«Конверты» beside with a reserve that has no data: the sum is too large and says what is not subtracted, as «Обзор» does", () => {
+  assert.deepEqual(nearEnvelopes(cash([envelope("accounts", "На счетах", "400000"), envelope("social", "Соцстрах", null),
+    envelope("subscriptions", "Подписки", "150000"), envelope("free", "Свободно", "250000")])), {
+    value: `2${nb}500,00${nb}€`, tone: "neutral", note: "Свободно · Испания · Не вычтено (нет данных): Соцстрах",
+    rows: [{ label: "На счетах", value: `4${nb}000,00${nb}€` }, { label: "Ожидается по счетам", value: `0,00${nb}€` }, { label: "Резервы и обязательства", value: "нет данных" }],
+  });
+});
