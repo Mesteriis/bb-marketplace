@@ -27,3 +27,29 @@
 .ledger-settlement-period { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ledger-space-2, 8px) var(--ledger-gap, 12px); }
 .ledger-settlement-period .ledger-field-grid { flex: 1 1 320px; }
 .ledger-settlements .ledger-data-table td[data-align="end"] { white-space: nowrap; }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W3a). The page's blocks keep their order in a
+   centre; on a wide page (the script marks it: the opened card is written once) a 460 px column beside it holds the
+   opened invoice's card, and from 1900 px of the screen the two tables stand side by side. */
+.ledger-settlement-centre, .ledger-settlement-tables, .ledger-settlement-tables > div, .ledger-settlement-context {
+  display: grid; align-content: start; gap: var(--ledger-gap, 12px); min-width: 0;
+}
+.ledger-settlements[data-wide] { grid-template-columns: minmax(0, 1fr) 460px; column-gap: var(--ledger-card-gap, 14px); align-items: start; }
+.ledger-settlement-context { position: sticky; inset-block-start: var(--ledger-sticky-top, 0px); }
+.ledger-settlement-inspector {
+  display: grid; align-content: start; gap: var(--ledger-space-2, 8px); min-width: 0; padding: 17px 19px 13px;
+  border: 1px solid color-mix(in oklab, var(--ledger-accent, Highlight) 45%, var(--ledger-line, GrayText));
+  border-radius: var(--ledger-radius-card, 12px); background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
+}
+.ledger-settlement-inspector h3 { margin: 0; font-size: var(--ledger-title-section, 15px); line-height: var(--ledger-leading-tight, 1.25); }
+.ledger-settlement-inspector-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-settlement-pair { display: flex; flex-wrap: wrap; gap: var(--ledger-space-1, 4px) 28px; margin: 0; }
+.ledger-settlement-pair dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-settlement-pair dd { margin: 0; font-size: var(--ledger-metric, 20px); font-weight: 650; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+/* The opened invoice is marked in the table: the column says whose card it shows. */
+.ledger-settlements[data-wide] .ledger-data-table tr:has(> td button[aria-expanded="true"]) {
+  background: var(--ledger-hover, transparent); box-shadow: inset 3px 0 0 var(--ledger-accent, Highlight);
+}
+@container (min-width: 1900px) {
+  .ledger-settlements[data-wide] .ledger-settlement-tables { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+}

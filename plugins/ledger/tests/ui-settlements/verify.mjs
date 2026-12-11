@@ -157,6 +157,46 @@ try {
   // 5 moves, 3 reversals of the unlinked payment, the stray one and its reversal.
   await page.getByText("Регистр сверен с документами: движений 10.", { exact: true }).waitFor();
 
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W3a). At 1280 the card unfolds in the table
+  // and there is no column. On a wide page — 1800 px here, 1768 px of the screen — the opened invoice's card stands in a
+  // 460 px column 14 px from the centre and on its level, the row is marked and the table does not unfold.
+  const invoiceTable = page.getByRole("table", { name: "Счета договора" });
+  const column = page.getByRole("complementary", { name: "Выбранный счёт" });
+  await button("Карточка счёта № DEAL/2026/2").click();
+  await invoiceTable.locator("tr.ledger-table-detail").waitFor();
+  assert.equal(await column.count(), 0, "1280: карточка в таблице, колонки нет");
+  await page.setViewportSize({ width: 1800, height: 1000 });
+  const inspector = column.getByRole("region", { name: "Карточка выбранного счёта" });
+  await inspector.getByRole("heading", { name: "Счёт № DEAL/2026/2" }).waitFor();
+  assert.equal(await invoiceTable.locator("tr.ledger-table-detail").count(), 0, "1800: таблица не раскрыта");
+  const widePlace = () => page.locator(".ledger-settlements").evaluate(root => {
+    const box = selector => root.querySelector(selector).getBoundingClientRect();
+    const [centre, side] = [".ledger-settlement-centre", ".ledger-settlement-context"].map(box);
+    const [invoices, moves] = [...root.querySelectorAll(".ledger-settlement-tables > div")].map(node => node.getBoundingClientRect());
+    return { side: Math.round(side.width), gap: Math.round(side.left - centre.right), level: Math.round(side.top - centre.top),
+      marked: [...root.querySelectorAll(".ledger-settlement-tables > div:first-child tbody tr")].filter(row => getComputedStyle(row).boxShadow !== "none")
+        .map(row => row.cells[0].textContent),
+      tablesBeside: moves.left >= invoices.right, scroll: document.documentElement.scrollWidth <= innerWidth };
+  });
+  assert.deepEqual(await widePlace(), { side: 460, gap: 14, level: 0, marked: ["DEAL/2026/2"], tablesBeside: false, scroll: true });
+  // The card is whole there: the sum, the rest and the state above its lines, and its own actions.
+  assert.deepEqual(await inspector.locator(".ledger-settlement-pair dt").allTextContents(), ["Сумма", "Остаток", "Состояние"]);
+  assert.equal((await inspector.locator(".ledger-settlement-pair dd").first().textContent()).replace(/\s/gu, " "), "2 500,00 €");
+  await inspector.getByRole("button", { name: "Печать счёта", exact: true }).waitFor();
+  await inspector.getByRole("list", { name: "Движения счёта" }).waitFor();
+  await page.screenshot({ path: resolve(shots, "settlements-wide.png") });
+  // From 1900 px of the screen the two tables stand side by side.
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await widePlace(), { side: 460, gap: 14, level: 0, marked: ["DEAL/2026/2"], tablesBeside: true, scroll: true });
+  await page.screenshot({ path: resolve(shots, "settlements-wide-2560.png") });
+  // «Закрыть» empties the column and unmarks the row; back at 1280 the column is gone.
+  await inspector.getByRole("button", { name: "Закрыть" }).click();
+  await inspector.getByRole("heading", { name: "Счёт договора" }).waitFor();
+  assert.deepEqual((await widePlace()).marked, []);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await column.waitFor({ state: "detached" });
+
   // Narrow pane: nothing runs off to the side.
   await page.setViewportSize({ width: 390, height: 844 });
   await button("Новый счёт").click();

@@ -28,8 +28,9 @@ prototype's grids, as before; from 1500 px the wide layout.
 |---|---|---|
 | W1 | The frame (S1) and «Обзор» (S5) | shipped, 3fad0017 |
 | W2a | Cash Flow → «Прогноз» (S2–S4; the opened month of the plan in the right column) | shipped, 0d38d3a7 |
-| W2b | Cash Flow → «Бюджет», «Конверты» (S2, S4) | this change |
-| W3 | «Работа и счета»: «Счета» with the chosen invoice in the right column, then the other tabs | after W2 |
+| W2b | Cash Flow → «Бюджет», «Конверты» (S2, S4) | shipped, d063fdfc |
+| W3a | «Работа и счета» → «Счета»: the opened invoice's card in the right column (S2, S3) | this change |
+| W3b | «Работа и счета»: the neighbours of «Счета» (S4) and the other tabs | next |
 | W4 | «Финансы», «Налоги» | after W3 |
 | W5 | Inbox, «Документы», «Настройки»; the list of S1 becomes every section and goes away | last |
 
@@ -86,6 +87,25 @@ its own width, so they do not fall one under another on the narrowest wide pane.
 Not in W2b: the budget's and the envelopes' own blocks re-arranged inside a region; a chosen category or envelope in the
 right column (S3) — these pages have no row that unfolds.
 
+## W3a: «Счета»
+
+The reference is «Итог · Счета». The invoice's card is not a list of numbers: it holds the draft's form, the rate's
+form, the prints and the actions with their dialogs. Written twice with one copy hidden, as the month of «Прогноз» is,
+it would keep two states. So here the script places it: `useOwnWide` (`src/ui/shell/pane-width.ts`) measures the
+screen's own width, and the card is written once — in the table's row below 1444 px (the 1500 px pane less the page's
+gutters), in the right column from there. A page that keeps the readable column is never wide, whatever the pane.
+
+| id | Region | Reference | In Ledger |
+|---|---|---|---|
+| I1 | Columns | the centre and a 460 px column, 14 px apart, on one level | `.ledger-settlements[data-wide]`; the column sticks under the top bar. |
+| I2 | Opened invoice | a card on the right: the number, the sum, the rest and the state, then the lines, the moves, the documents and the actions; the row marked; the table does not unfold | «Карточка выбранного счёта»: the same card as in the row, under a head with «Закрыть» and the three figures. Nothing opened — a line saying how to open one. A polite live region. |
+| I3 | Tables | «Счета договора» 7 : 5 with «Взаиморасчёты» | side by side from 1900 px of the screen (the centre is then 1426 px); one under another below. |
+| I4 | Editing | — | While a draft is being changed the card keeps its place: a pane resized across the threshold does not throw the typed lines away. |
+
+Below 1444 px of the screen nothing changes: the card unfolds in the table. No server change, no new read.
+
+Not in W3a: the neighbours «Месяц договора» and «Расходы и компенсации» (W3b); the contracts as a list on the left.
+
 ## Checks
 
 - `tests/ui-shell/wide.test.ts`: the list of S1 by name.
@@ -106,3 +126,7 @@ right column (S3) — these pages have no row that unfolds.
   `tests/ui-budget/verify.mjs` and `tests/ui-cashflow/verify.mjs`: the neighbours under the page at 1440 px; at 2560 px
   the column 460 px wide, 14 px away, on the page's level, the regions side by side, no horizontal scroll; on «Бюджет»
   the cards' texts and sums from the seed (900,00 € short of 300,00 € in the wallet and a rent of 1 200,00 €).
+- W3a — `tests/ui-shell/pane-width.test.ts`: the threshold by literals. `tests/ui-settlements/verify.mjs`: at 1280 px
+  the card in the table and no column; at 1800 px the column 460 px wide, 14 px away, on the centre's level, the table
+  not unfolded, the row marked, the card's figures (2 500,00 €) and its own actions and moves; at 2560 px the two tables
+  side by side; «Закрыть» empties the column and unmarks the row; back at 1280 px the column is gone.

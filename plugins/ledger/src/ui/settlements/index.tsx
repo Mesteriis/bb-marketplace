@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { InvoiceView, ManualInvoiceFields } from "../../core/invoices/model.ts";
 import { accessStatus, useScreenAction, type Access, type Resource } from "../billing-archive/controls.ts";
 import { Button } from "../kit/button.tsx";
@@ -11,6 +11,7 @@ import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { formatDay } from "../kit/dates.ts";
 import { Notice } from "../kit/notice.tsx";
+import { useOwnWide } from "../shell/pane-width.ts";
 import { InvoiceForm, type DueExpense } from "./invoice-form.tsx";
 
 const monthNames = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
@@ -135,6 +136,13 @@ export function SettlementsScreen(props: SettlementsProps) {
   const [opened, setOpened] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>();
   const [period, setPeriod] = useState({ from: "", through: "", reset: 0 });
+  // The wide dashboard: on a wide page the opened invoice's card stands in the right column and the table does not
+  // unfold. The card holds forms, so it is written once, here or there. While a draft is being changed the card keeps
+  // its place: a resized pane does not throw the typed lines away.
+  const [root, measuredWide] = useOwnWide();
+  const placed = useRef(measuredWide);
+  if (editing === undefined) placed.current = measuredWide;
+  const wide = placed.current;
   if (access !== "allowed") return accessStatus(access);
   if (action.denied) return accessStatus("denied");
   if (data.status === "loading") return <p role="status">Загрузка взаиморасчётов…</p>;
@@ -236,8 +244,9 @@ export function SettlementsScreen(props: SettlementsProps) {
       action: <Button rank="quiet" aria-expanded={opened === invoice.id} aria-label={invoice.state === "draft" ? `Карточка черновика от ${formatDay(invoice.issuedOn)}` : `Карточка счёта № ${invoiceNumberText(invoice)}`}
         onClick={() => setOpened(current => current === invoice.id ? undefined : invoice.id)}>{opened === invoice.id ? "Свернуть" : "Карточка"}</Button>,
     },
-    detail: invoiceDetail(invoice),
+    detail: wide ? undefined : invoiceDetail(invoice),
   }));
+  const chosen = opened === undefined ? undefined : byId.get(opened);
   const moves = movesOf(value.moves, period.from, period.through);
   const moveRows: TableRow[] = moves.map(move => ({
     id: move.id,
@@ -251,7 +260,8 @@ export function SettlementsScreen(props: SettlementsProps) {
     },
   }));
 
-  return <section className="ledger-settlements" aria-label="Документы и взаиморасчёты">
+  return <section className="ledger-settlements" aria-label="Документы и взаиморасчёты" ref={root} data-wide={wide || undefined}>
+   <div className="ledger-settlement-centre">
     <div className="ledger-settlement-head">
       <Metrics label="Остаток по договору" items={balanceItems(value.balances)} />
       <div className="ledger-settlement-actions">
@@ -315,9 +325,13 @@ export function SettlementsScreen(props: SettlementsProps) {
         return "Поступление связано со счетами.";
       })} />}
     {action.feedback}
+    <div className="ledger-settlement-tables">
+    <div>
     <h3 id="ledger-settlement-documents" className="ledger-settlement-title">Счета договора</h3>
     {invoiceRows.length ? <DataTable label="Счета договора" columns={invoiceColumns} groups={[{ id: "invoices", rows: invoiceRows }]} />
       : <EmptyState>Счетов по договору нет. «Новый счёт» заводит счёт на любую сумму.</EmptyState>}
+    </div>
+    <div>
     <h3 className="ledger-settlement-title">Взаиморасчёты</h3>
     <div className="ledger-settlement-period" key={period.reset}>
       <FieldGrid>
@@ -328,6 +342,29 @@ export function SettlementsScreen(props: SettlementsProps) {
     </div>
     {moveRows.length ? <DataTable label="Движения взаиморасчётов" columns={moveColumns} groups={[{ id: "moves", rows: moveRows }]} />
       : <EmptyState>{value.moves.length ? "За выбранный период движений нет." : "Движений нет: они появятся после выпуска счёта или оплаты."}</EmptyState>}
+    </div>
+    </div>
+   </div>
+    {wide && <aside className="ledger-settlement-context" aria-label="Выбранный счёт">
+      {/* Opening a card changes this column, not the place of the focus: the change is said aloud. */}
+      <section className="ledger-settlement-inspector" aria-label="Карточка выбранного счёта" aria-live="polite">
+        {chosen ? <>
+          <header className="ledger-settlement-inspector-head">
+            <h3>{chosen.state === "draft" ? `Черновик от ${formatDay(chosen.issuedOn)}` : `Счёт № ${invoiceNumberText(chosen)}`}</h3>
+            <Button rank="quiet" onClick={() => setOpened(undefined)}>Закрыть</Button>
+          </header>
+          <dl className="ledger-settlement-pair">
+            <div><dt>Сумма</dt><dd>{money(chosen.totalMinor, chosen.currency)}</dd></div>
+            <div><dt>Остаток</dt><dd>{value.rests[chosen.id] === null || value.rests[chosen.id] === undefined ? "—" : money(value.rests[chosen.id]!, chosen.currency)}</dd></div>
+            <div><dt>Состояние</dt><dd>{invoiceState(chosen, value.rests[chosen.id] ?? null)}</dd></div>
+          </dl>
+          {invoiceDetail(chosen)}
+        </> : <>
+          <h3>Счёт договора</h3>
+          <p className="ledger-settlement-muted">Откройте «Карточку» счёта в таблице: здесь встанут его строки, движения, документы и действия.</p>
+        </>}
+      </section>
+    </aside>}
     {dialog && <SettlementDialog dialog={dialog} busy={action.busy} props={props} close={() => setDialog(undefined)} run={action.run} />}
   </section>;
 }
