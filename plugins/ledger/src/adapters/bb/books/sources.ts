@@ -181,6 +181,7 @@ export function readBookSources(db: ImportDatabase, store: IrpfStore, context: B
         : supplier ? { name: expense.supplier, country: supplier.country, taxId: supplier.vatNumber } : null,
       minor: expense.minor, currency: expense.currency,
       euro: expense.fx ? { fxRate: expense.fx.rate } : expense.debit?.currency === "EUR" ? { debitMinor: expense.debit.minor } : null,
+      paidEuro: expense.debit?.currency === "EUR" ? expense.debit.minor : null,
       vat: expense.vat ? { baseMinor: expense.vat.baseMinor, vatMinor: expense.vat.vatMinor, rate: expense.vat.rate,
         businessPercent: expense.vat.businessPercent ?? null, receivedOn: expense.vat.receivedOn ?? null } : null,
       regime: decision?.regime ?? regimeOf(supplier), basis: decision ? "invoice" : supplier && supplier.place !== "unknown" ? "supplier" : "none",

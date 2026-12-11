@@ -228,6 +228,9 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
   const figures = input.foreignWork ?? (settings.foreign ? { ...settings.foreign, complete: true } : null);
   let foreign: AnnualView["foreign"] = { state: residence.includeForeign ? "missing" : "off" };
   let main = result;
+  // The general base before it is cut to 0 (art. 48: the activity, the spouse's income in a joint return, the work income).
+  const joint = option.selected === "joint" && jointBase !== null;
+  let beforeCut = joint ? integrated : net;
   {
     if (figures) {
       const gross = BigInt(figures.incomeMinor);
@@ -240,6 +243,7 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
       // a joint one keeps its own base, a year counted by earlier rules keeps them.
       const general = option.selected === "joint" && jointBase !== null ? jointBase : input.earlierRules ? base : net;
       const sum = general + workNet;
+      beforeCut = (joint ? integrated : net) + workNet;
       const baseWith = sum > 0n ? sum : 0n;
       const cuotaWith = cuotaIntegra(scales.state, baseWith, minimum) + cuotaIntegra(scales.catalonia, baseWith, minimum);
       // Art. 80 LIRPF: the lesser of the tax paid abroad and the average effective rate on the part taxed abroad; the
@@ -272,6 +276,10 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
       }
     }
   }
+  // Art. 50.3 LIRPF: a negative general base may be set off against the next four years' positive ones; Ledger keeps no
+  // such carry-forward, and says so (old tails of the tax audit, item 6). A year counted by earlier rules keeps its notes.
+  if (beforeCut < 0n && !input.earlierRules) notes.push(`Отрицательная база ${input.year}: ${euro(beforeCut.toString())}. По ст. 50.3 LIRPF её можно зачесть`
+    + " в положительные базы следующих четырёх лет; Ledger этот перенос не ведёт и в следующих годах не вычитает — укажите его в декларации и сверьте с бухгалтером.");
   // On for this year (with figures or not): never turned off silently — the owner decides (decision of 06.12.2026).
   if (residence.includeForeign) notes.push(russiaIncludedWarning(input.year));
   return { ...common, status: "estimated", state, region, cuotaMinor: cuota.toString(), resultMinor: main.toString(), lines, foreign, notes };

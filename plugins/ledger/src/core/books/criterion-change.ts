@@ -1,7 +1,8 @@
 // K2b, stage 3, art. 7.4 RIRPF: on a change of the criterion of imputation «en ningún caso … que algún gasto o ingreso quede
 // sin computar o que se impute nuevamente en otro ejercicio». The norm names the result, not the way: the calculation and
-// the books count each year by its own criterion and the accountant is asked. What it does to an invoice is said, never
-// changed: issued in a year by cash and paid in a year by devengo — counted in no year; the other way round — in both.
+// the books count each year by its own criterion. Issued in a year by devengo and paid in a year by cash, the invoice is
+// counted once, in the year of devengo (old tails of the tax audit, move 3; `buildBooks`), and said; issued in a year by
+// cash and paid in a year by devengo it is counted in no year — said, never changed, the accountant is asked.
 import { euro } from "../spain-tax/text.ts";
 import type { BookSources } from "./documents.ts";
 import { collections, invoiceTotals } from "./income.ts";
@@ -32,14 +33,14 @@ export function criterionChangeNotes(sources: Pick<BookSources, "sales" | "supli
   const invoices = [...found.values()].sort((a, b) => a.on.localeCompare(b.on) || a.number.localeCompare(b.number)).map(row => ({ years: [row.from, row.to] as const,
     text: `При смене критерия счёт № ${row.number} (${dayText(row.on)}, ${euro(row.minor.toString())}) ${row.lost
       ? `не учтён ни в одном году: выставлен в ${row.from} (по кассе), оплачен в ${row.to} (по начислению)`
-      : `учтён в обоих годах: в ${row.from} по начислению, в ${row.to} по кассе`}${withheldText(row)} — ст. 7.4 RIRPF, вопрос бухгалтеру.` }));
+      : `учтён один раз — в ${row.from} по начислению; оплата в ${row.to} (по кассе) доходом не считается`}${withheldText(row)} — ст. 7.4 RIRPF${row.lost ? ", вопрос бухгалтеру" : ""}.` }));
   return [...invoices, ...advanceNotes(sources, issued, criterion)];
 }
 
 /** The retention goes with the income in the books' column «Удержано IRPF» (small slice 8, item 4): said with it, never
  *  applied — model 100's withholdings are the owner's line. */
-const withheldText = (row: { withheld: bigint; lost: boolean }) => row.withheld === 0n ? ""
-  : `; удержание IRPF ${euro(row.withheld.toString())} в книге ${row.lost ? "не показано ни в одном году" : "показано в обоих годах"} так же`;
+const withheldText = (row: { withheld: bigint; lost: boolean; from: number }) => row.withheld === 0n ? ""
+  : row.lost ? `; удержание IRPF ${euro(row.withheld.toString())} в книге не показано ни в одном году так же` : `; удержание IRPF ${euro(row.withheld.toString())} — в ${row.from}, с доходом`;
 
 /**
  * The client's advance (small slice 8, item 3; review of K2b stage 3, finding 2): by cash it is income on receipt, by

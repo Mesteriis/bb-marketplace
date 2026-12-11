@@ -70,6 +70,11 @@ export type PurchaseDocument = {
   minor: string; currency: string;
   /** EUR of a foreign invoice: the owner's devengo rate, or the EUR debit that paid it. */
   euro: { fxRate: string } | { debitMinor: string } | null;
+  /**
+   * The IRPF part of an expense in another currency: the euros its linked EUR debit paid; none without one — the owner's
+   * rate is for 303 only until the accountant's answer (old tails of the tax audit, review 1 of move 1).
+   */
+  paidEuro?: string | null;
   /** The IVA the invoice states (EUR invoices), the share of business use (art. 95 LIVA), the day it was received. */
   vat: { baseMinor: string; vatMinor: string; rate: string; businessPercent: number | null; receivedOn: string | null } | null;
   /** The owner's word: on the invoice first, otherwise the supplier's place; `null` — not decided. */

@@ -333,10 +333,12 @@ export function vatQuarter(input: Input): VatQuarterView {
   ].sort((a, b) => a.kind.localeCompare(b.kind, "en") * -1 || a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const books = input.books;
   const counted = books ? own.map(row => keptReason(row) ? row : fromBooks(row, books.get(`${row.kind}:${row.id}`))) : own;
-  // A capital good's interior deduction is in 30/31 (item 8 of the tax audit): the same base and quota, other boxes.
+  // A capital good's deduction: interior in 30/31 (item 8 of the tax audit), intra-EU in 38/39 (old tails, item 3) — the
+  // same base and quota, other boxes; the self-assessed quota stays in 10/11.
   const investment = input.investment ?? new Set<string>();
-  const rows = investment.size ? counted.map(row => (row.treatment === "es_vat" || row.treatment === "isp") && row.expense && investment.has(invoiceId(row.expense))
-    ? { ...row, boxes: row.boxes.map(box => box === "28" ? "30" : box === "29" ? "31" : box) } : row) : counted;
+  const capital: Record<string, string> = { "28": "30", "29": "31", "36": "38", "37": "39" };
+  const rows = investment.size ? counted.map(row => (row.treatment === "es_vat" || row.treatment === "isp" || row.treatment === "eu_services")
+    && row.expense && investment.has(invoiceId(row.expense)) ? { ...row, boxes: row.boxes.map(box => capital[box] ?? box) } : row) : counted;
   const calculationRows = books ? own.flatMap(row => {
     const reason = keptReason(row);
     return reason ? [{ key: `${row.kind}:${row.id}`, reason }] : [];
@@ -362,6 +364,9 @@ export function vatQuarter(input: Input): VatQuarterView {
   const interior = (box: "28" | "30", field: "baseMinor" | "deductibleMinor") => vat303
     .filter(row => (row.treatment === "es_vat" || row.treatment === "isp") && row.boxes.includes(box)).reduce((sum, row) => sum + BigInt(row[field]), 0n);
   const euDeductible = sumOf(vat303, "deductibleMinor", ["eu_services"]);
+  /** Intra-EU deductions by the box their row carries: 36/37 current, 38/39 capital goods. */
+  const intraEu = (box: "36" | "38", field: "baseMinor" | "deductibleMinor") => vat303
+    .filter(row => row.treatment === "eu_services" && row.boxes.includes(box)).reduce((sum, row) => sum + BigInt(row[field]), 0n);
   const money = (box: string, label: string, minor: bigint | null): VatBox => ({ box, label, minor: minor === null ? null : minor.toString(), text: null });
   const text = (box: string, label: string, value: string): VatBox => ({ box, label, minor: null, text: value });
   const after = (value: (general: bigint) => bigint) => general === null ? null : value(general);
@@ -394,8 +399,12 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...vat303.some(row => row.boxes.includes("30")) ? [
       money("30", "Cuotas soportadas en operaciones interiores con bienes de inversión · base", interior("30", "baseMinor")),
       money("31", "Cuotas soportadas en operaciones interiores con bienes de inversión · cuota", interior("30", "deductibleMinor"))] : [],
-    money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", sumOf(vat303, "baseMinor", ["eu_services"])),
-    money("37", "Adquisiciones intracomunitarias de bienes y servicios corrientes · cuota", euDeductible),
+    money("36", "Adquisiciones intracomunitarias de bienes y servicios corrientes · base", intraEu("36", "baseMinor")),
+    money("37", "Adquisiciones intracomunitarias de bienes y servicios corrientes · cuota", intraEu("36", "deductibleMinor")),
+    // Shown only when used, as 30/31.
+    ...vat303.some(row => row.boxes.includes("38")) ? [
+      money("38", "Adquisiciones intracomunitarias de bienes de inversión · base", intraEu("38", "baseMinor")),
+      money("39", "Adquisiciones intracomunitarias de bienes de inversión · cuota", intraEu("38", "deductibleMinor"))] : [],
     money("45", "Total a deducir", interiorDeductible + euDeductible),
     money("46", "Resultado régimen general", general),
     money("59", "Entregas intracomunitarias de bienes y servicios", sumOf(vat303, "baseMinor", ["eu_b2b"])),

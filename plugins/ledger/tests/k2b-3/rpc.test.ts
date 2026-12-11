@@ -33,15 +33,19 @@ test("K2b, этап 3, ст. 7.4 RIRPF: 2026 по кассе, 2027 по начи
   assert.deepEqual([reconcile.ok, reconcile.transition], [true, []]);
 });
 
-test("K2b, этап 3, ст. 7.4 RIRPF: 2026 по начислению, 2027 по кассе — тот же счёт: доход 2026 — 1 000,00 (дата счёта), оплата 10.01.2027 по кассе — ещё 1 000,00 в 2027: дважды; так считает и расчёт, и книга — вопрос бухгалтеру", async t => {
+// Old tails of the tax audit, move 3, item 2: art. 7.4 RIRPF (BOE-A-2007-6820, https://www.boe.es/buscar/act.php?id=BOE-A-2007-6820#a7):
+// «En ningún caso, los cambios de criterio de imputación temporal … comportarán que algún gasto o ingreso quede sin computar
+// o que se impute nuevamente en otro ejercicio». Counted in 2026 by devengo, the invoice's payment in 2027 by cash is no
+// income a second time.
+test("хвост 6 (ст. 7.4 RIRPF): 2026 по начислению, 2027 по кассе — счёт 05.12.2026 на 1 000,00, оплачен 10.01.2027: доход 2026 — 1 000,00, в 2027 оплата доходом не считается — учтён один раз", async t => {
   const { y2026, reconcile, stand, notes } = await crossYear(t, { 2026: "accrual", 2027: "cash" });
   assert.equal(y2026, "100000");
-  const twice = "При смене критерия счёт № DEAL/2026/1 (05.12.2026, 1 000,00 €) учтён в обоих годах: в 2026 по начислению, в 2027 по кассе — ст. 7.4 RIRPF, вопрос бухгалтеру.";
-  assert.deepEqual([await notes(2026), await notes(2027)], [[twice], [twice]]);
-  assert.ok((await stand.call("cashflow.view")).taxTarget.notes.includes(twice));
-  // 2027 by cash: the collection of 10.01.2027 is income of 2027 — in the books' line and in the calculation's former selection.
+  const once = "При смене критерия счёт № DEAL/2026/1 (05.12.2026, 1 000,00 €) учтён один раз — в 2026 по начислению; оплата в 2027 (по кассе) доходом не считается — ст. 7.4 RIRPF.";
+  assert.deepEqual([await notes(2026), await notes(2027)], [[once], [once]]);
+  assert.ok((await stand.call("cashflow.view")).taxTarget.notes.includes(once));
   const target = (await stand.call("cashflow.view")).taxTarget;
-  assert.deepEqual([target.year, target.incomeMinor, target.source], [2027, "100000", "books"]);
+  assert.deepEqual([target.year, target.incomeMinor, target.source], [2027, "0", "books"]);
+  assert.equal((await stand.call("irpf.annual", { year: 2027 })).incomeMinor, "0");
   assert.deepEqual([reconcile.ok, reconcile.transition], [true, []]);
 });
 

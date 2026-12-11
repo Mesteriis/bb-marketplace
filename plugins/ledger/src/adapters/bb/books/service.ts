@@ -131,7 +131,7 @@ export function createBooks(deps: BooksDeps) {
      * what waits for «Провести» is no difference — the books are counted from the documents, not from the entries.
      */
     async reconcile() {
-      const { lines, running, criteria, context } = await count();
+      const { lines, running, criteria, context, countedOnce } = await count();
       // The invoice a hint row was counted from and its share of business use: what the calculation cut (finding 1 of the
       // review of small slice 7) — the comparison explains exactly that.
       const sharedExpenses = new Map(context.expenses.flatMap(row => row.vat?.businessPercent !== undefined
@@ -222,7 +222,22 @@ export function createBooks(deps: BooksDeps) {
       const transition: Difference[] = [];
       if (deps.formerYearTotals) {
         // A differing document is already listed with the target: not again for the former selection.
-        const former = await Promise.all(collected.map(async row => ({ ...row, mismatches: [], calc: await deps.formerYearTotals!(row.year) })));
+        // Art. 7.4 RIRPF (old tails of the tax audit, move 3): the former selection counted a cash year's collection of an
+        // invoice counted by devengo the year before; the books no longer do — that part of the difference is the rule's.
+        const withoutOnce = <T extends { incomeMinor: string; income?: readonly { date: string; minor: string }[] }>(calc: T, year: number, end: string) => {
+          const own = countedOnce.filter(item => item.date.startsWith(`${year}-`) && item.date <= end);
+          if (!own.length) return calc;
+          const left = [...own];
+          const income = calc.income?.filter(item => {
+            const at = left.findIndex(once => once.date === item.date && once.minor === item.minor);
+            if (at < 0) return true;
+            left.splice(at, 1);
+            return false;
+          });
+          return { ...calc, incomeMinor: (BigInt(calc.incomeMinor) - own.reduce((sum, item) => sum + BigInt(item.minor), 0n)).toString(), ...income ? { income } : {} };
+        };
+        const former = await Promise.all(collected.map(async row => ({ ...row, mismatches: [],
+          calc: withoutOnce(await deps.formerYearTotals!(row.year), row.year, `${row.year}-12-31`) })));
         transition.push(...reconcileIrpfYears(former, "прежний расчёт 130", criteria).differences.filter(row => row.explained === null));
         // By devengo a year that differs names its documents: the books' income of each sale against the calculation's row
         // of the invoice (K2b, stage 3).
@@ -239,7 +254,7 @@ export function createBooks(deps: BooksDeps) {
             const end = `${row.year}-${String(quarter * 3).padStart(2, "0")}-${quarter === 1 ? "31" : "30"}`;
             if (end >= cut) break;
             const live = await deps.yearTotals(row.year, end);
-            quarters.push({ quarter, held: live.held ?? [], calc: await deps.formerYearTotals(row.year, end),
+            quarters.push({ quarter, held: live.held ?? [], calc: withoutOnce(await deps.formerYearTotals(row.year, end), row.year, end),
               book: irpfOfYear(lines, row.year, running.filter(item => item.period.year === row.year && item.period.quarter <= quarter)
                 .map(item => ({ year: item.period.year, minor: item.minor })), end) });
           }

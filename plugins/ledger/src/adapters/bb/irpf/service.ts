@@ -222,7 +222,9 @@ export function createIrpf(deps: IrpfDeps) {
   async function liveDeductionsOf(year: number, cash?: CashflowInput):
     Promise<{ view: DeductionsView; titles: ReadonlyMap<string, string>; activityFrom: string | null }> {
     const purchases = await deps.spainTax.purchases(cash);
-    const view = irpfDeductions({ year, expenses: purchases.expenses, debits: purchases.debits, outside: purchases.outside,
+    // IRPF takes the euros a debit paid for an invoice in another currency, not the owner's 303 rate, until the accountant
+    // answers which one it is (old tails of the tax audit, review 1 of move 1; accountant's question № 5).
+    const view = irpfDeductions({ year, expenses: purchases.expenses.map(({ fx: _rate, ...row }) => row), debits: purchases.debits, outside: purchases.outside,
       decisions: purchases.decisions, invoices: purchases.invoices, assets: assetsForReading(), activityFrom: purchases.activityFrom,
       compensations: compensationsOf(purchases.expenses), rules: rules(), earlierRuleYears: earlierRuleYears(),
       // Tax audit item 3: by cash an expense is a cost of its linked debit's day, as the books count it.

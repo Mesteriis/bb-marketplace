@@ -96,16 +96,21 @@ export function placeSales(rows: readonly { sale: VatSale; origin?: { date: stri
   });
 }
 
-/** A purchase's date as 303 counts it; `null` — held by a provisional list. */
 /**
  * A purchase's own day for IVA: the day its IVA is borne (`deductionDay`, art. 99.Cuatro LIVA; tax audit item 6) — unless a
- * filed 303 of its invoice's quarter lists it: a filed composition is never recounted, the purchase stays where it was filed.
+ * filed 303 lists it: a filed composition is never recounted, the purchase stays in the earliest filed quarter that lists
+ * it, whatever its invoice day or day of receipt became afterwards (old tails of the tax audit, item 1: deducted once,
+ * art. 99.Tres LIVA). There it keeps its day of receipt or invoice day when either falls in that quarter, else the
+ * quarter's first day.
  */
 export function purchaseDay(id: string, row: Parameters<typeof deductionDay>[0], lists: Lists) {
   const day = deductionDay(row);
-  if (day === row.date) return day;
-  const filed = quarterOf(row.date);
-  return lists["303"].get(`${filed.year}:${filed.quarter}`)?.has(`purchase:${id}`) ? row.date : day;
+  const listed = [...lists["303"]].filter(([, documents]) => documents.has(`purchase:${id}`))
+    .map(([period]) => period.split(":").map(Number) as [number, number]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (!listed.length) return day;
+  const [year, quarter] = listed[0];
+  const within = (date: string) => { const at = quarterOf(date); return at.year === year && at.quarter === quarter; };
+  return within(day) ? day : within(row.date) ? row.date : `${year}-${String(quarter * 3 - 2).padStart(2, "0")}-01`;
 }
 
 export function placePurchase(id: string, date: string, lists: Lists, held?: Held) {
