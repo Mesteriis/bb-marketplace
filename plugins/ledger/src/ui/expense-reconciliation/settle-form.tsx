@@ -3,14 +3,14 @@
 // by default; each way says what it means for the tax.
 import { useEffect, useState } from "react";
 import type { CompensationWay, InvoiceLink, BankLink } from "../../core/expenses/compensation.ts";
-import { reductionOf, suggestInvoice } from "../../core/expenses/compensation-way.ts";
+import { reductionOf } from "../../core/expenses/compensation-way.ts";
 import type { CompensationInvoice, CompensationReceipt, ExpenseLedgerRow } from "../../core/expenses/marks-contract.ts";
 import { Button } from "../kit/button.tsx";
 import { DateField } from "../kit/date-field.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
-import { invoiceKey, invoiceLabel, receiptsNear } from "./settle-model.ts";
+import { initialInvoice, invoiceKey, invoiceLabel, receiptsNear } from "./settle-model.ts";
 
 export type SettleInput = { way: CompensationWay; on: string; invoice?: InvoiceLink; receipt?: BankLink };
 export type SettleChoices = { invoices: readonly CompensationInvoice[]; receipts: readonly CompensationReceipt[] };
@@ -37,8 +37,7 @@ export function SettleForm(props: {
   const invoices = choices.status === "ready" ? choices.invoices : [];
   // The invoice already holding the expense (a confirmed calculation) is the only one.
   const held = row.compensation.state === "invoiced" ? row.compensation.invoice : null;
-  const suggested = held ?? (on ? suggestInvoice(invoices.map(item => ({ ...item })), on, expense.date) : null);
-  const invoice = picked ?? (suggested ? invoiceKey(suggested) : "");
+  const invoice = initialInvoice({ invoices, held, on, expenseDate: expense.date, picked });
   const near = choices.status === "ready" && on ? receiptsNear(choices.receipts, on) : [];
   const money = (minor: string) => amount(minor, expense.currency);
   const name = `way-${expense.projectId}-${expense.id}`;
