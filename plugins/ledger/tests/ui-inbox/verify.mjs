@@ -51,6 +51,23 @@ test("Inbox: группы со счётчиками, цифры, строка о
   await inbox.getByRole("region", { name: "Встречи к разбору" }).getByRole("alert").getByText(/^Очередь встреч может быть неполной: Плагин встреч недоступен/u).waitFor();
   assert.deepEqual(await queue.getByRole("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))), ["Переводы между своими счетами: 1"]);
   if (shots) await page.screenshot({ path: resolve(shots, "inbox-1440.png"), fullPage: true });
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W5). At 2560 px the page is the pane less
+  // its gutters (2283 px); the queue and the meetings to sort stand side by side under the figures, 14 px apart and
+  // equal: (2283 − 14) / 2 px. At 1440 px the meetings stand under the queue, as before.
+  const cards = () => inbox.evaluate(root => {
+    const [queue, meetings] = [...root.querySelectorAll(":scope > .ledger-inbox-card")].map(node => node.getBoundingClientRect());
+    const figures = root.querySelector(".ledger-inbox-figures").getBoundingClientRect();
+    return { page: Math.round(root.getBoundingClientRect().width), figures: Math.round(figures.width), queue: Math.round(queue.width), meetings: Math.round(meetings.width),
+      gap: Math.round(meetings.left - queue.right), beside: meetings.top === queue.top, underFigures: queue.top >= figures.bottom,
+      scroll: document.documentElement.scrollWidth <= innerWidth };
+  });
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await cards(), { page: 2283, figures: 2283, queue: 1135, meetings: 1135, gap: 14, beside: true, underFigures: true, scroll: true });
+  if (shots) await page.screenshot({ path: resolve(shots, "inbox-2560.png") });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await cards(), { page: 1163, figures: 1163, queue: 1163, meetings: 1163, gap: -1163, beside: false, underFigures: true, scroll: true });
 
   // The keyboard: arrows move the choice of the group and the list follows it.
   await groups.getByRole("radio", { name: "Все · не меньше 1" }).focus();

@@ -54,3 +54,10 @@
 @container (min-width: 720px) {
   .ledger-inbox-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W5): from 1500 px of the pane the queue and
+   the meetings to sort stand side by side under the figures; alone, the queue keeps the whole width. */
+@container (min-width: 1500px) {
+  .ledger-inbox:has(> .ledger-inbox-card + .ledger-inbox-card) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .ledger-inbox:has(> .ledger-inbox-card + .ledger-inbox-card) > :not(.ledger-inbox-card) { grid-column: 1 / -1; }
+}

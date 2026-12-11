@@ -215,6 +215,23 @@ test("подписки: найденные, прогноз, карточка, с
   await review.waitFor({ state: "detached" });
   await spain.getByRole("button", { name: "Открыть подписку AMZN Mktp ES" }).waitFor();
 
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4). At 2560 px the screen is the pane less
+  // its gutters (2283 px) and the two countries stand side by side, 28 px apart; from a screen below 2200 px (a window
+  // of 2476 px) each takes the whole width, as before.
+  const countries = () => page.evaluate(() => {
+    const [es, ru] = [...document.querySelectorAll(".ledger-subscriptions > .ledger-subscriptions-regions > .ledger-subscriptions-region")].map(node => node.getBoundingClientRect());
+    return { screen: Math.round(document.querySelector(".ledger-subscriptions").getBoundingClientRect().width), beside: ru.top === es.top, gap: Math.round(ru.left - es.right),
+      scroll: document.documentElement.scrollWidth <= innerWidth };
+  });
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await countries(), { screen: 2283, beside: true, gap: 28, scroll: true });
+  if (shots) await page.screenshot({ path: resolve(shots, "subscriptions-2560-light.png") });
+  await page.setViewportSize({ width: 2476, height: 1200 });
+  await page.waitForTimeout(150);
+  assert.deepEqual([(await countries()).screen, (await countries()).beside], [2199, false]);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
   // «Личные финансы» show each operation's subscription.
   await openSection(page, "Личные финансы");
   const operations = body.getByRole("table", { name: "Операции всех счетов" });

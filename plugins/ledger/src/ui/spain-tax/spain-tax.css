@@ -30,3 +30,16 @@
 
 .ledger-spain-tax-filing { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); align-items: end; }
 .ledger-spain-tax-choice { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); align-items: center; padding: 4px 0; }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4): on a wide screen the four parts of the
+   303 stand side by side — two in a row from 1444 px of the screen, all four from 1900 px — so a casilla's sum is read
+   beside its name and not a screen away. */
+@container (min-width: 1444px) {
+  .ledger-spain-tax .ledger-spain-tax-block:has(> .ledger-spain-tax-boxes) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; align-items: start;
+  }
+  .ledger-spain-tax .ledger-spain-tax-block:has(> .ledger-spain-tax-boxes) > :not(.ledger-spain-tax-boxes) { grid-column: 1 / -1; }
+}
+@container (min-width: 1900px) {
+  .ledger-spain-tax .ledger-spain-tax-block:has(> .ledger-spain-tax-boxes) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

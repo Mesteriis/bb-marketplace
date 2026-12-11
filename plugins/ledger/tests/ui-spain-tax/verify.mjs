@@ -141,8 +141,28 @@ test("налоги Испании: 303 по casillas, классификация
     if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `spain-tax-${width}-${theme}.png`) });
     console.log(`PASS ${width} ${theme}: кегли ${layout.sizes.sort((a, b) => a - b).join("/")}`);
   }
-  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4). At 2560 px the screen is the pane less
+  // its gutters and the four parts of the 303 stand side by side, 28 px apart: a casilla's sum is read 550 px from its
+  // code, not 2 283 px. On the border pane of 1500 px (a window of 1721 px) they stand two in a row, 708 px each. At
+  // 1440 px they stand one under another, as before.
+  const parts = () => page.evaluate(() => {
+    const boxes = [...document.querySelectorAll(".ledger-spain-tax .ledger-spain-tax-boxes")].map(node => node.getBoundingClientRect());
+    return { screen: Math.round(document.querySelector(".ledger-spain-tax").getBoundingClientRect().width), count: boxes.length,
+      row: boxes.every(box => box.top === boxes[0].top), pair: boxes[1].top === boxes[0].top && boxes[2].top > boxes[0].top,
+      width: Math.round(boxes[0].width), gap: Math.round(boxes[1].left - boxes[0].right),
+      scroll: document.documentElement.scrollWidth <= innerWidth };
+  });
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await parts(), { screen: 2283, count: 4, row: true, pair: false, width: 550, gap: 28, scroll: true });
+  if (shots) await page.screenshot({ path: resolve(shots, "spain-tax-2560-light.png") });
+  await page.setViewportSize({ width: 1721, height: 1000 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await parts(), { screen: 1444, count: 4, row: false, pair: true, width: 708, gap: 28, scroll: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await parts(), { screen: 1163, count: 4, row: false, pair: false, width: 1163, gap: -1163, scroll: true });
 
   // The quarter switcher: the III quarter shows its own boxes.
   await screen.getByRole("button", { name: "Предыдущий квартал" }).click();

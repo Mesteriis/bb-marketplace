@@ -88,8 +88,26 @@ test("сводка налогов: три цифры, календарь, пок
     if (width >= 1163) assert.ok(facts.tallest <= 30, `элементы управления не выше 30 px: ${facts.tallest}`);
     if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `taxhome-${width}-${theme}.png`) });
   }
-  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4). At 2560 px the page is the pane less
+  // its gutters (2283 px); the area's sections stand in a 460 px column 14 px from the centre and on the figures' level,
+  // the calendar and the reserve under the figures in the centre of 1809 px. At 1440 px the list is under them, as before.
+  const place = () => page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const [figures, grid, list] = [".ledger-taxhome-figures", ".ledger-taxhome-grid", ".ledger-taxhome > .ledger-taxhome-card:last-child"].map(box);
+    return { list: Math.round(list.width), centre: Math.round(figures.width), gap: Math.round(list.left - figures.right), level: Math.round(list.top - figures.top),
+      gridUnderFigures: grid.top >= figures.bottom, listUnderGrid: list.top >= grid.bottom, scroll: document.documentElement.scrollWidth <= innerWidth };
+  });
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await place(), { list: 460, centre: 1809, gap: 14, level: 0, gridUnderFigures: true, listUnderGrid: false, scroll: true });
+  if (shots) await page.screenshot({ path: resolve(shots, "taxhome-2560-light.png") });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await place(), { list: 1163, centre: 1163, gap: -1163, level: await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    return Math.round(box(".ledger-taxhome > .ledger-taxhome-card:last-child").top - box(".ledger-taxhome-figures").top);
+  }), gridUnderFigures: true, listUnderGrid: true, scroll: true });
 
   // «Детали» of a quarter opens the tax target in «Конверты»; of IVA — «Налоги Испании»; «Открыть» — its section.
   await calendar.getByRole("button", { name: "Детали: Требует сверки: III квартал 2026, срок 20.10.2026" }).click();

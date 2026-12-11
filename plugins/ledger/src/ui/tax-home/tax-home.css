@@ -56,3 +56,13 @@
 @container (min-width: 900px) {
   .ledger-taxhome-grid { grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); }
 }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4): from 1500 px of the pane the area's
+   sections («Отчётность и бухгалтерия») stand in a 460 px column beside the figures, the calendar and the reserve. The
+   last row takes what the column needs beyond the centre, so the centre's blocks keep their own heights. */
+@container (min-width: 1500px) {
+  .ledger-taxhome { grid-template-columns: minmax(0, 1fr) 460px; grid-template-rows: auto auto auto 1fr; align-items: start; }
+  .ledger-taxhome > * { grid-column: 1; }
+  .ledger-taxhome > .ledger-taxhome-bar { grid-column: 1 / -1; }
+  .ledger-taxhome > .ledger-taxhome-card:last-child { grid-column: 2; grid-row: 2 / -1; }
+}

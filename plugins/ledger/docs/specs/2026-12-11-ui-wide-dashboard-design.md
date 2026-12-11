@@ -13,7 +13,7 @@ downwards, a form under the chart. The combined system keeps the blocks and the 
 
 | id | Rule | From |
 |---|---|---|
-| S1 | A page laid out for it takes the pane's whole width; the others keep the column until their slice. The list is `src/ui/shell/wide.ts`. | — |
+| S1 | Every page takes the pane's whole width. (Until the last slice a page joined a list, `src/ui/shell/wide.ts`, with the slice that laid it out; the list is gone.) | — |
 | S2 | The centre is a grid of the page's own blocks: what stood one under another stands side by side. | system 1 |
 | S3 | From 1500 px of the pane a right column appears. With a row chosen it shows the row's content and actions, and the table does not unfold; below 1500 px the row unfolds in place, as today. | system 2 |
 | S4 | The same right column, under the chosen row: the neighbouring sub-pages of the area in a short form, each with «Открыть». Below 1500 px they go under the centre; the tabs stay at every width. | system 3 |
@@ -30,15 +30,15 @@ prototype's grids, as before; from 1500 px the wide layout.
 | W2a | Cash Flow → «Прогноз» (S2–S4; the opened month of the plan in the right column) | shipped, 0d38d3a7 |
 | W2b | Cash Flow → «Бюджет», «Конверты» (S2, S4) | shipped, d063fdfc |
 | W3a | «Работа и счета» → «Счета»: the opened invoice's card in the right column (S2, S3) | shipped, 16e0277d |
-| W3b | «Работа и счета»: the neighbours of «Счета» (S4) and the other tabs | this change |
-| W4 | «Финансы», «Налоги» | next |
-| W5 | Inbox, «Документы», «Настройки»; the list of S1 becomes every section and goes away | last |
+| W3b | «Работа и счета»: the neighbours of «Счета» (S4) and the other tabs | shipped |
+| W4 | «Финансы», «Налоги» | this change |
+| W5 | Inbox, «Документы», «Настройки»; the list of S1 becomes every section and goes away | this change |
 
 ## W1: the frame and «Обзор»
 
 | id | Region | Reference («Итог · Обзор», 2560 px) | In Ledger |
 |---|---|---|---|
-| F1 | Frame | the content from the side panel to the pane's edge, 28 px gutters | `data-wide` on the app root for a section of `wide.ts`; it lifts `--ledger-page-width`. The top bar follows. |
+| F1 | Frame | the content from the side panel to the pane's edge, 28 px gutters | `data-wide` on the app root for a section of `wide.ts` lifted `--ledger-page-width` (since W5 the token is `none` for every section). The top bar follows. |
 | O1 | Tasks | a strip of tiles on top: the count first, the title, the hint | the card «Требует внимания» without its frame; a row is a tile, at most 460 px wide, the count in 27 px first, no chevron. One component, the same buttons and names. |
 | O2 | Figures | the left column: the four figures one under another, «Свободно сейчас» first and larger | `.ledger-summary-figures` as one column; the first figure in 40 px (`--ledger-figure-wide`). Order and texts unchanged. |
 | O3 | Ahead | the middle column: «Прогноз остатка» over «Счета и поступления» | the two cards in one column, 14 px apart; the chart 300 px high (160 px in the prototype's grid). |
@@ -152,9 +152,42 @@ Not in W3b: neighbours on «Клиенты» and «Договоры» (they show
 contract's month); the steps of the close as a strip; a chosen expense in the right column; the side column of «Месяц
 договора» made sticky.
 
+## W4: «Финансы» and «Налоги»
+
+The fourteen tabs of the two areas join the sections laid out for the whole width. Most of them are a table with its
+filters and take the width as they are: a long description of an operation is read whole, a nine-column table does not
+squeeze. Three pages change their layout (S2, S4):
+
+| id | Page | On a wide pane | In Ledger |
+|---|---|---|---|
+| T1 | «Налоги» → «Сводка» | the figures, the calendar and the reserve in the centre; «Отчётность и бухгалтерия» — the area's sections, each with «Открыть» — in a 460 px column 14 px away, on the figures' level | `tax-home.css`, from 1500 px of the pane; the grid's last row takes what the column needs beyond the centre |
+| T2 | «Налоги Испании» | the parts of the 303 (devengado, deducible, resultado, información adicional) side by side, 28 px apart: a casilla's sum stands by its name | `spain-tax.css`: two in a row from 1444 px of the screen, all four from 1900 px |
+| F1 | «Подписки» | the two countries side by side, 28 px apart | `subscriptions.css`, from 2200 px of the screen: each table has nine columns and needs 1100 px |
+
+«Личные финансы» → «Итоги» already stood its two countries side by side.
+
+Not in W4: a chosen row in the right column (S3) for the tables whose rows unfold — the operations of «Личные финансы»,
+a subscription's card, an account's card; it is one mechanism for all of them and a slice of its own. Neighbours in a
+short form (S4) on the other tabs of the two areas: the sums they would show come from the heavy reads of «Конверты»
+and of each screen, one more read per tab; «Сводка» carries the way to every section of «Налоги» instead.
+
+## W5: Inbox, «Документы», «Настройки» — and the end of the list
+
+The last five sections take the pane's whole width, so the list of S1 has nothing left to tell apart: `wide.ts`, its
+test and `data-wide` on the app root are gone, and `--ledger-page-width` is `none` in the theme — in BB's workspace and
+in Ledger's own shell alike. A new section is wide from its first day; `tests/ui-wide-pages/verify.mjs` names every
+section and fails for one that scrolls sideways or keeps a column.
+
+| id | Page | On a wide pane | In Ledger |
+|---|---|---|---|
+| N1 | Inbox → «Очередь» | the queue and «Встречи к разбору» side by side under the figures; without meetings the queue keeps the whole width | `inbox.css`, from 1500 px of the pane |
+| N2 | «Время и встречи», «Документы», «Резервные копии», «История» | the tables and the cards as they are, the whole width («Резервные копии» already stood its two cards side by side) | — |
+
+Not in W5: the same things as in W4 — a chosen row in the right column for the tables whose rows unfold (time entries,
+the documents' archive, the history) and neighbours in a short form.
+
 ## Checks
 
-- `tests/ui-shell/wide.test.ts`: the list of S1 by name.
 - `tests/ui-overview-summary/verify.mjs`, 2560 px, both themes, with a task waiting: the page's width (the pane less
   the gutters), the figures as one column, three columns on one level, the tasks above them, the invoices 14 px under
   the forecast, the right column to the page's edge, the first figure in 40 px, no clipped sum, the text scale; with
@@ -186,3 +219,8 @@ contract's month); the steps of the close as a strip; a chosen expense in the ri
   «Закрытие месяца». The borders: a pane of 1500 px has the column and the two-column card, 1499 px has neither. At
   1440 px the neighbours under the page, two in a row; at 390 px one column, nothing sideways. On «Счета», «Расходы и
   компенсации» and «Закрытие месяца» a page left alone for 1,5 s makes no call.
+- W4 and W5 — `tests/ui-wide-pages/verify.mjs`: every section by name at 2560 px and at the border pane of 1500 px —
+  the pane less its gutters (2283 and 1444 px), nothing sideways. `tests/ui-tax-home/verify.mjs`: at 2560 px the area's sections in a column 460 px wide,
+  14 px from a centre of 1809 px and on the figures' level; at 1440 px under the calendar. `tests/ui-spain-tax/verify.mjs`:
+  the four parts of the 303 in a row, 550 px each, 28 px apart; two in a row on the border pane; at 1440 px one under another.
+  `tests/ui-subscriptions/verify.mjs`: the countries side by side at 2560 px, one under another on a screen of 2199 px.

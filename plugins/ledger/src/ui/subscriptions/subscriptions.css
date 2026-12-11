@@ -55,3 +55,9 @@
 @container (max-width: 640px) {
   .ledger-subscriptions .ledger-subscriptions-end-actions { justify-content: flex-start; }
 }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4): from 2200 px of the screen each country
+   has the 1100 px its nine columns need, and the two stand side by side. */
+@container (min-width: 2200px) {
+  .ledger-subscriptions > .ledger-subscriptions-regions { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+}

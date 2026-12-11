@@ -84,7 +84,8 @@
 }
 
 
-/* The work area takes the pane's full width up to a readable maximum; columns come from container queries. */
+/* The work area takes the pane's whole width (the wide dashboard, 11.12.2026: `--ledger-page-width` is `none`); every
+   screen's own container queries place its blocks side by side. */
 .ledger-app.ledger-theme .ledger-main {
   max-width: var(--ledger-page-width);
   margin-inline: auto;
@@ -92,10 +93,6 @@
   /* What a screen pins sits below the shell's pinned top bar (its height and its border). */
   --ledger-sticky-top: calc(var(--ledger-topbar-height) + 1px);
 }
-
-/* The wide dashboard (11.12.2026): a section laid out for it (src/ui/shell/wide.ts) takes the pane's whole width;
-   its own container queries place the blocks side by side. */
-.ledger-app[data-wide] { --ledger-page-width: none; }
 
 /* The prototype's 28 px gutters only where the pane is wider than the column: below that the screens keep the 16 px
    they were laid out with, so nothing that sat side by side wraps. A narrow pane also gets a lower bar. */
