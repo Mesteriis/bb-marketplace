@@ -166,7 +166,9 @@ function ContractDetails({ contract, registry, projects, projectId }: {
     </Form> : undefined,
   }));
 
-  const details = <>
+  // The wide dashboard, W3b: the contract's terms and its records (versions, rates) stand side by side on a wide page.
+  const details = <div className="ledger-contract-body">
+    <div className="ledger-contract-terms">
     {edit && editing ? <ContractForm rank="secondary" value={contract} operations={operations} records={registry.records} onDone={() => setEditing(false)} />
       : <dl className="ledger-contract-facts">
         <div><dt>Номер</dt><dd>{contract.reference}</dd></div>
@@ -178,7 +180,8 @@ function ContractDetails({ contract, registry, projects, projectId }: {
       </dl>}
     <Feedback mutation={mutation} />
     {seriesPort && <ContractSeries contractId={contract.id} port={seriesPort} canEdit={canEdit} />}
-
+    </div>
+    <div className="ledger-contract-records">
     <div className="ledger-contract-head"><h3>Версии договора</h3>
       {canEdit && <Button aria-expanded={isOpen("version")} onClick={() => toggle({ what: "version" })}>Новая версия</Button>}</div>
     {canEdit && isOpen("version") && <Form rank="secondary" label="Сохранить версию" pending={mutation.pending} submit={async data => {
@@ -227,7 +230,8 @@ function ContractDetails({ contract, registry, projects, projectId }: {
     ]} groups={[{ id: "rates", rows: rateRows }]} /> : <Empty>Для выбранных проектов ставок пока нет.</Empty>}
     {operations.rateOn && !!projects.length && <RateLookup key={`rate-lookup:${projectId ?? ""}`} contractId={contract.id}
       projectId={projectId} projects={projects} lookup={operations.rateOn} />}
-  </>;
+    </div>
+  </div>;
   return <section className="lw-card ledger-contract" aria-label={`Договор ${contract.reference}`}>
     <div className="lw-card-head"><h2>{contract.reference}</h2>
       {edit && <Button rank="quiet" aria-expanded={editing} onClick={() => setEditing(previous => !previous)}>Изменить договор</Button>}</div>

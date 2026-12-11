@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { InvoiceView, ManualInvoiceFields } from "../../core/invoices/model.ts";
 import { accessStatus, useScreenAction, type Access, type Resource } from "../billing-archive/controls.ts";
 import { Button } from "../kit/button.tsx";
@@ -97,6 +97,10 @@ export interface SettlementsProps {
   /** A payment unlinked from the invoice's card: the reversals it posts, then the unlink. */
   onPreviewUnlink(paymentId: string, on: string, reason: string): Promise<{ moves: { date: string; kind: string; minor: string; currency: string }[]; token: string }>;
   onUnlink(paymentId: string, on: string, reason: string, token: string): Promise<void>;
+  /** The wide dashboard, W3b: what the page shows above the settlements (the year's invoices); it stands in the centre. */
+  lead?: ReactNode;
+  /** The neighbouring sub-pages in a short form: under the opened invoice on a wide page, under the centre on a narrow one. */
+  near?: ReactNode;
 }
 export type NumberChoice = "ledger" | "imported" | "both";
 const choiceText: Record<NumberChoice, string> = {
@@ -143,10 +147,21 @@ export function SettlementsScreen(props: SettlementsProps) {
   const placed = useRef(measuredWide);
   if (editing === undefined) placed.current = measuredWide;
   const wide = placed.current;
-  if (access !== "allowed") return accessStatus(access);
-  if (action.denied) return accessStatus("denied");
-  if (data.status === "loading") return <p role="status">Загрузка взаиморасчётов…</p>;
-  if (data.status === "error") return <Notice tone="error">{data.message}</Notice>;
+  // One frame in every state: what stands above the settlements and beside them keeps its place (and its own state)
+  // while the settlements load or fail.
+  const frame = (centre: ReactNode, card?: ReactNode, dialogs?: ReactNode) =>
+    <section className="ledger-settlements" aria-label="Документы и взаиморасчёты" ref={root} data-wide={wide || undefined}>
+      <div className="ledger-settlement-centre">{props.lead}{centre}</div>
+      {(wide || props.near) && <div className="ledger-settlement-side">
+        {wide && card}
+        {props.near && <aside className="ledger-settlement-near" aria-label="Соседние разделы">{props.near}</aside>}
+      </div>}
+      {dialogs}
+    </section>;
+  if (access !== "allowed") return frame(accessStatus(access));
+  if (action.denied) return frame(accessStatus("denied"));
+  if (data.status === "loading") return frame(<p role="status">Загрузка взаиморасчётов…</p>);
+  if (data.status === "error") return frame(<Notice tone="error">{data.message}</Notice>);
   const value = data.value;
   const byId = new Map(value.invoices.map(row => [row.id, row]));
   const check = checkText(value.check);
@@ -260,8 +275,7 @@ export function SettlementsScreen(props: SettlementsProps) {
     },
   }));
 
-  return <section className="ledger-settlements" aria-label="Документы и взаиморасчёты" ref={root} data-wide={wide || undefined}>
-   <div className="ledger-settlement-centre">
+  return frame(<>
     <div className="ledger-settlement-head">
       <Metrics label="Остаток по договору" items={balanceItems(value.balances)} />
       <div className="ledger-settlement-actions">
@@ -344,8 +358,8 @@ export function SettlementsScreen(props: SettlementsProps) {
       : <EmptyState>{value.moves.length ? "За выбранный период движений нет." : "Движений нет: они появятся после выпуска счёта или оплаты."}</EmptyState>}
     </div>
     </div>
-   </div>
-    {wide && <aside className="ledger-settlement-context" aria-label="Выбранный счёт">
+  </>,
+    <aside className="ledger-settlement-context" aria-label="Выбранный счёт">
       <section className="ledger-settlement-inspector" aria-label="Карточка выбранного счёта">
         {chosen ? <>
           {/* Opening a card changes this column, not the place of the focus: whose card it is, is said aloud — the head
@@ -365,9 +379,8 @@ export function SettlementsScreen(props: SettlementsProps) {
           <p className="ledger-settlement-muted">Откройте «Карточку» счёта в таблице: здесь встанут его строки, движения, документы и действия.</p>
         </>}
       </section>
-    </aside>}
-    {dialog && <SettlementDialog dialog={dialog} busy={action.busy} props={props} close={() => setDialog(undefined)} run={action.run} />}
-  </section>;
+    </aside>,
+    dialog && <SettlementDialog dialog={dialog} busy={action.busy} props={props} close={() => setDialog(undefined)} run={action.run} />);
 }
 
 function SettlementDialog({ dialog, busy, props, close, run }: {

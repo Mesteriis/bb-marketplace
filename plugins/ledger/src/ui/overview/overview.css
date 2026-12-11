@@ -28,3 +28,13 @@
   .ledger-overview-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); }
 }
 .ledger-overview-stack { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W3b): from 1444 px of the screen (the 1500 px
+   pane less the page's gutters) the side column is 460 px, 14 px away, and «Ближайшие сверки» stand beside the chart. */
+@container (min-width: 1444px) {
+  .ledger-overview-grid { grid-template-columns: minmax(0, 1fr) 460px; gap: var(--ledger-card-gap, 14px); }
+  .ledger-overview-main { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+  .ledger-overview-main > * { grid-column: 1 / -1; }
+  .ledger-overview-main > .ledger-bar-chart { grid-column: 1; }
+  .ledger-overview-main > .ledger-bar-chart + .ledger-overview-card { grid-column: 2; }
+}

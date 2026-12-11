@@ -151,7 +151,9 @@ function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate
       <h2>{client.name}</h2>
       {canUpdate && <Button rank="quiet" onClick={() => toggle({ kind: "client", id: client.id })}>Изменить клиента</Button>}
     </div>
-    {summary}
+    {/* The wide dashboard, W3b: the client's money and what the client is stand side by side on a wide page. */}
+    {summary && <div className="ledger-client-money">{summary}</div>}
+    <div className="ledger-client-about">
     <dl className="ledger-contract-facts" aria-label="Реквизиты клиента">
       {facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
     </dl>
@@ -176,6 +178,7 @@ function ClientCard({ registry, client, editor, meetings, canEditTime, canUpdate
     {jira && <JiraConnections clientId={client.id} jira={jira} canEdit={canEdit} projects={projects}
       items={connections.items} error={connections.error} refresh={connections.refresh} />}
     {children}
+    </div>
   </section>;
 }
 

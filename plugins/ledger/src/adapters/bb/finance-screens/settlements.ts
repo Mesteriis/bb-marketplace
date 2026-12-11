@@ -1,6 +1,6 @@
 // «Документы и взаиморасчёты» of the chosen contract wired to `invoices.*`, `settlements.*` and the bank's unmatched
 // receipts. Every write goes through its preview's token; request ids are made here once per action.
-import { createElement as h } from "react";
+import { createElement as h, type ReactNode } from "react";
 import { z } from "zod";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
 import { settlementSchemas as schemas } from "../../../core/settlements/contract.ts";
@@ -22,7 +22,9 @@ async function drafted<T>(request: Promise<T>) {
 }
 
 type Contract = { id: string; clientId: string };
-type PanelProps = { client: FinanceClient; contract: Contract; account: string | null; currency: string };
+type PanelProps = { client: FinanceClient; contract: Contract; account: string | null; currency: string;
+  /** The wide dashboard, W3b: the page's block above the settlements and the neighbouring sub-pages beside them. */
+  lead?: ReactNode; near?: ReactNode };
 
 export function SettlementsPanel({ client, ...props }: PanelProps) {
   return h(FinanceBoundary, {
@@ -44,7 +46,7 @@ const manualId = (id: string) => {
   return id.slice("manual:".length);
 };
 
-function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, "client"> & { rpc: FinanceRpc }) {
+function SettlementsData({ rpc, contract, account, currency, lead, near }: Omit<PanelProps, "client"> & { rpc: FinanceRpc }) {
   const scope = { clientId: contract.clientId, contractId: contract.id };
   const { data, refresh } = useFinanceData<SettlementsData>(async () => {
     const invoices = await rpc("invoices.list", scope, schemas["invoices.list"].output);
@@ -78,7 +80,7 @@ function SettlementsData({ rpc, contract, account, currency }: Omit<PanelProps, 
       balances: balances.filter(row => row.contractId === contract.id), receipts, ...saleRates ? { saleRates } : {}, ...rateNotes ? { rateNotes } : {} };
   });
   return h(SettlementsScreen, {
-    access: "allowed", clientId: contract.clientId, contractId: contract.id, data,
+    access: "allowed", clientId: contract.clientId, contractId: contract.id, data, lead, near,
     async onCreate(fields) {
       await drafted(rpc("invoices.createDraft", { requestId: uuid(), fields }, schemas["invoices.createDraft"].output));
       await refresh();

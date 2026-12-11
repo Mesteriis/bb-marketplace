@@ -196,7 +196,8 @@ try {
   // «Аннулировать» comes into view whole.
   await page.setViewportSize({ width: 1800, height: 300 });
   await page.waitForTimeout(150);
-  assert.deepEqual(await column.evaluate(node => [Math.round(node.getBoundingClientRect().height), node.scrollHeight > node.clientHeight]), [284, true]);
+  // W3b: the column is the card with the neighbours under it (none on this stand); it is what sticks and scrolls.
+  assert.deepEqual(await page.locator(".ledger-settlement-side").evaluate(node => [Math.round(node.getBoundingClientRect().height), node.scrollHeight > node.clientHeight]), [284, true]);
   await inspector.getByRole("button", { name: "Аннулировать", exact: true }).scrollIntoViewIfNeeded();
   assert.deepEqual(await inspector.getByRole("button", { name: "Аннулировать", exact: true }).evaluate(node => {
     const box = node.getBoundingClientRect();

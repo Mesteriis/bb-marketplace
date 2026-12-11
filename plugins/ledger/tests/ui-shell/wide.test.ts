@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isWide, wideSections } from "../../src/ui/shell/wide.ts";
 
-test("«Обзор», the three sub-pages of «Cash Flow» and «Счета» take the whole width; a section not laid out for it keeps the column", () => {
-  assert.deepEqual([...wideSections], ["overview", "forecast", "budget", "cashflow", "invoices"]);
+test("«Обзор», the sub-pages of «Cash Flow» and of «Работа и счета» take the whole width; a section not laid out for it keeps the column", () => {
+  assert.deepEqual([...wideSections], ["overview", "forecast", "budget", "cashflow", "invoices", "month", "clients", "contracts", "expenses", "close"]);
   assert.equal(isWide("overview"), true);
   assert.equal(isWide("cashflow"), true);
   assert.equal(isWide("invoices"), true);
-  assert.equal(isWide("month"), false);
+  assert.equal(isWide("month"), true);
+  assert.equal(isWide("close"), true);
+  assert.equal(isWide("personal"), false);
   assert.equal(isWide("taxHome"), false);
 });

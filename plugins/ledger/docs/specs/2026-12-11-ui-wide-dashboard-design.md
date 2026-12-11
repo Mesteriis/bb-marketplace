@@ -29,9 +29,9 @@ prototype's grids, as before; from 1500 px the wide layout.
 | W1 | The frame (S1) and «Обзор» (S5) | shipped, 3fad0017 |
 | W2a | Cash Flow → «Прогноз» (S2–S4; the opened month of the plan in the right column) | shipped, 0d38d3a7 |
 | W2b | Cash Flow → «Бюджет», «Конверты» (S2, S4) | shipped, d063fdfc |
-| W3a | «Работа и счета» → «Счета»: the opened invoice's card in the right column (S2, S3) | this change |
-| W3b | «Работа и счета»: the neighbours of «Счета» (S4) and the other tabs | next |
-| W4 | «Финансы», «Налоги» | after W3 |
+| W3a | «Работа и счета» → «Счета»: the opened invoice's card in the right column (S2, S3) | shipped, 16e0277d |
+| W3b | «Работа и счета»: the neighbours of «Счета» (S4) and the other tabs | this change |
+| W4 | «Финансы», «Налоги» | next |
 | W5 | Inbox, «Документы», «Настройки»; the list of S1 becomes every section and goes away | last |
 
 ## W1: the frame and «Обзор»
@@ -111,6 +111,42 @@ readable column (`.ledger-readable`).
 
 Not in W3a: the neighbours «Месяц договора» and «Расходы и компенсации» (W3b); the contracts as a list on the left.
 
+## W3b: the rest of «Работа и счета»
+
+Every tab of the area joins the sections laid out for the whole width. No reference was drawn for these tabs: the
+rules S2–S4 are applied to the blocks each page already had.
+
+| id | Page | On a wide pane | In Ledger |
+|---|---|---|---|
+| R1 | «Счета» | the year's invoices in the centre, above the settlements; the right column starts on their level and holds the opened invoice's card and, under it, «Месяц договора» and «Расходы и компенсации» | `SettlementsScreen` takes `lead` and `near`; one frame in every state, so the year's panel keeps its place and its state while the settlements load. The column that sticks and scrolls is `.ledger-settlement-side`. Below 1444 px of the screen the neighbours stand under the settlements, two in a row from 700 px. |
+| R2 | «Расходы и компенсации» | the table in the centre; «Месяц договора» and «Счета» in a 460 px column | `WidePage` |
+| R3 | «Закрытие месяца» | the steps in the centre; «Месяц договора», «Счета», «Расходы и компенсации» in the column | `WidePage` |
+| R4 | «Месяц договора» | its own side column 460 px wide, 14 px away; «Ближайшие сверки» beside the chart, 7 : 5 | `overview.css`, from 1444 px of the screen |
+| R5 | «Клиенты» | the list 320 px; in the card the client's money (figures, debt, invoices) beside what the client is (requisites, projects, Jira, settlements), equal | two wrappers that dissolve (`display: contents`) below 1444 px of the screen |
+| R6 | «Договоры» | in a contract's card the terms and the series beside the versions and the rates, 5 : 7 | the same way |
+
+The neighbours (`src/ui/overview/near-model.ts`, `src/adapters/bb/app-shell/work-near.tsx`) are three cards from one
+read, the month's own (`workspace.overview` of the chosen contract and the context bar's month), written as «Месяц
+договора» writes it:
+
+| Card | Sum | Lines |
+|---|---|---|
+| «Месяц договора» | the month's receipts | the expenses, the difference; expenses in another currency (never added); receipts waiting for the bank's reconciliation |
+| «Счета» | what the client owes on the contract by the register; an advance is named an advance | invoices not paid and paid in part (the reporting catalogue the page already read); an advance not set off; a debt in another currency |
+| «Расходы и компенсации» | the month's expenses in the contract's currency | what waits for compensation, by currency; other currencies; general expenses not shared |
+
+A part that was not read says «нет данных» and the reason, never a zero. Without a chosen contract with settlements
+there are no neighbours and the page is the centre alone.
+
+A page changes what its neighbours show (a linked payment, a saved expense). The page's calls are counted
+(`usePageActivity`) and the neighbours are read again 300 ms after they settle, the old sums staying on screen until
+the new ones come: two different numbers never stand side by side. One more read per burst of the page's activity; no
+server change.
+
+Not in W3b: neighbours on «Клиенты» and «Договоры» (they show every contract of the client, a neighbour is one
+contract's month); the steps of the close as a strip; a chosen expense in the right column; the side column of «Месяц
+договора» made sticky.
+
 ## Checks
 
 - `tests/ui-shell/wide.test.ts`: the list of S1 by name.
@@ -135,3 +171,12 @@ Not in W3a: the neighbours «Месяц договора» and «Расходы 
   the card in the table and no column; at 1800 px the column 460 px wide, 14 px away, on the centre's level, the table
   not unfolded, the row marked, the card's figures (2 500,00 €) and its own actions and moves; at 2560 px the two tables
   side by side; «Закрыть» empties the column and unmarks the row; back at 1280 px the column is gone.
+- W3b — `tests/ui-overview/near-model.test.ts`: the three cards by literals — sums, an advance, another currency, «нет
+  данных». `tests/ui-work-wide/verify.mjs` on the native stand, 2560 px: the page's width; on «Счета» the year's
+  invoices in the centre, the column 460 px wide, 14 px away and on the centre's level, the neighbours under the card and
+  their sums from the seed (5 490,00 € received, one receipt waiting); a second receipt linked on the page makes them
+  10 490,00 € without a reload; the previous month shows 1 340,00 € of expenses; «Открыть» leads to «Месяц договора»,
+  which says the same sum; its side column, the chart 1.4 of «Ближайшие сверки»; the client's and the contract's cards
+  in two columns; the neighbours of «Расходы и компенсации» (the debt 2 800,00 €, one invoice paid in part) and of
+  «Закрытие месяца». The borders: a pane of 1500 px has the column and the two-column card, 1499 px has neither. At
+  1440 px the neighbours under the page, two in a row; at 390 px one column, nothing sideways.

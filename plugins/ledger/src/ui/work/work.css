@@ -112,3 +112,16 @@
 .ledger-client-business { margin: 0; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
 .ledger-text-link { color: var(--ledger-paper-ink, CanvasText); font-weight: 650; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 35%, transparent); text-underline-offset: 3px; }
 .ledger-text-link:hover { text-decoration-color: currentColor; }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W3b). Below 1444 px of the screen (the
+   1500 px pane less the page's gutters) the wrappers dissolve and the cards are what they were: one column. */
+.ledger-client-money, .ledger-client-about, .ledger-contract-body, .ledger-contract-terms, .ledger-contract-records { display: contents; }
+@container (min-width: 1444px) {
+  .ledger-clients { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); }
+  .ledger-client { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
+  .ledger-client > .ledger-clients-head { grid-column: 1 / -1; }
+  .ledger-client-money, .ledger-client-about, .ledger-contract-terms, .ledger-contract-records { display: grid; align-content: start; gap: var(--ledger-gap, 12px); min-width: 0; }
+  /* Without the money (no right to the invoices) the card stays one column. */
+  .ledger-client > .ledger-client-about:nth-child(2) { grid-column: 1 / -1; }
+  .ledger-contract-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--ledger-gap, 12px) 28px; align-items: start; min-width: 0; }
+}

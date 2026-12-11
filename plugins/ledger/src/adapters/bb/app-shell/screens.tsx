@@ -40,6 +40,9 @@ import { ConnectedPeriods } from "./periods.tsx";
 import { ConnectedInbox } from "./inbox.tsx";
 import { ConnectedRadar } from "./radar.tsx";
 import { ConnectedZenmoney } from "./zenmoney.tsx";
+import { usePageActivity, WorkNeighbours, type WorkNeighbour } from "./work-near.tsx";
+import { WidePage } from "../../../ui/shell/wide-page.ts";
+import "../../../ui/shell/wide-page.css";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
 
@@ -89,7 +92,10 @@ function ConnectedContractScreen(props: ConnectedProps) {
 }
 
 function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?: Contract }) {
-  const { call, session, section, client, navigate, context, records, selected } = props;
+  const { call, session, section, navigate, context, records, selected } = props;
+  // The wide dashboard, W3b: the page's calls are counted, and its neighbours are read again once they settle.
+  const activity = usePageActivity();
+  const client = useMemo(() => ({ ...props.client, call: activity.watch(props.client.call) }), [props.client, activity.watch]);
   const scope = selected && { clientId: selected.clientId, contractId: selected.id };
   const { data: reporting, refresh } = useFinanceData(async () => session.scopes.includes("archive") && (!context.client || scope)
     ? reportingSchema.parse(await call("workspace.reporting", scope ?? {})) : undefined);
@@ -127,6 +133,12 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     : binding?.contour === "employment" ? "Расчёт месяца доступен договорам autónomo."
       : "Сначала выберите контур и расчётный счёт договора.");
   const common = { client, period, projectIds, projectId: project?.id, bankAccounts, invoiceKeys };
+  const unpaid = catalog?.insights[0]?.payments;
+  /** The neighbouring sub-pages of the chosen contract's month in a short form; nothing without a contract with settlements. */
+  const near = (show: readonly WorkNeighbour[]) => selected && binding && session.scopes.includes("registry")
+    ? <WorkNeighbours call={call} clientId={selected.clientId} contractId={selected.id} month={month} revision={activity.revision}
+      unpaid={unpaid && { unpaid: unpaid.unpaid, partial: unpaid.partial }} show={show} navigate={navigate} />
+    : null;
   let panel;
   switch (section) {
     case "month":
@@ -168,7 +180,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         initialTab: project?.id, initialDueOnly: context.expenseFilter === "compensation",
         today: civilDay(new Date(), records?.timeZone ?? "Europe/Moscow"),
       };
-      panel = <ExpenseScope visible={allowGeneral && documents} general={generalExpenses} onChange={setGeneral}>
+      panel = <WidePage near={near(["month", "invoices"])}><ExpenseScope visible={allowGeneral && documents} general={generalExpenses} onChange={setGeneral}>
         <div className="ledger-expense-screen">
           <div className="ledger-expense-sources">
             <Button rank="secondary" aria-pressed={documents} onClick={() => setDocuments(value => !value)}>
@@ -186,7 +198,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
             }} />
           </>}
         </div>
-      </ExpenseScope>;
+      </ExpenseScope></WidePage>;
       break;
     }
     case "bank":
@@ -212,7 +224,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
       break;
     case "close":
       panel = contract
-        ? <MonthChecks key={month} {...props} month={month} contractId={contract.id}>
+        ? <WidePage near={near(["month", "invoices", "expenses"])}><MonthChecks key={month} {...props} month={month} contractId={contract.id}>
             {(ready, checks) => <CloseWithCompensations client={client} clientId={contract.clientId} contract={contract} month={month}
               closeAllowed={ready} checks={checks}
               onAction={action => {
@@ -223,7 +235,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
               }}
               projects={projects.filter(row => row.clientId === contract.clientId).map(row => row.id)}
               projectName={id => projects.find(row => row.id === id)?.name ?? id} />}
-          </MonthChecks>
+          </MonthChecks></WidePage>
         : billingUnavailable();
       break;
     case "invoices":
@@ -234,10 +246,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         : billingUnavailable();
       // K1: every invoice of the contract, manual ones on any amount, payments over invoices and the settlements register.
       if (selected && binding && session.scopes.includes("archive")) {
-        // The wide dashboard, W3a: the settlements take the page's width; the year's panel above is not laid out for it
-        // yet and keeps the readable column.
-        panel = <><div className="ledger-readable">{panel}</div>
-          <SettlementsPanel client={client} contract={selected} account={binding.accountId} currency={binding.currency} /></>;
+        // The wide dashboard, W3b: the year's invoices stand in the settlements' centre, the neighbours beside them.
+        panel = <SettlementsPanel client={client} contract={selected} account={binding.accountId} currency={binding.currency}
+          lead={panel} near={near(["month", "expenses"])} />;
       }
       break;
   }
