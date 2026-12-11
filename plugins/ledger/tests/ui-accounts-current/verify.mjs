@@ -97,9 +97,11 @@ test("текущий остаток на «Банковские счета»: B,
   // F: made by the sync, «по ZenMoney», its card to check.
   const rowF = await texts("Накопительный");
   assert.ok(rowF.includes(`6${nb}302,47${nb}₽`) && rowF.includes("по ZenMoney") && rowF.includes("создан из ZenMoney, проверьте карточку"), rowF.join(" | "));
-  // «расходится»: 100,00 + 10,00 against ZenMoney's 111,00.
+  // Review of the slice: its operations come from the day the sync made it (the server's day of the stand run).
+  assert.ok(rowF.some(text => /^операции учитываются с \d\d\.\d\d\.\d{4}$/u.test(text)), rowF.join(" | "));
+  // «расходится»: 100,00 + 10,00 against ZenMoney's 111,00; its last operation (02.12) is older than the sync — the reason.
   const rowD = await texts("Banco D");
-  assert.ok(rowD.includes(`110,00${nb}€`) && rowD.includes(`расходится с ZenMoney на 1,00${nb}€ (в ZenMoney 111,00${nb}€)`), rowD.join(" | "));
+  assert.ok(rowD.includes(`110,00${nb}€`) && rowD.includes(`расходится с ZenMoney на 1,00${nb}€ (в ZenMoney 111,00${nb}€) — ZenMoney мог ещё не получить операции банка`), rowD.join(" | "));
   // «Только в ZenMoney»: the account called «чужой», outside Ledger's totals; binding goes to the ZenMoney section.
   const rowX = await texts("Счёт сестры");
   assert.ok(rowX.includes(`50,00${nb}€`) && rowX.includes("по ZenMoney · не входит в итоги"), rowX.join(" | "));
