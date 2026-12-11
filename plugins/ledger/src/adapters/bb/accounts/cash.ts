@@ -22,7 +22,7 @@ import type { AccountStore } from "./store.ts";
 type Actor = { id: string };
 type Key = { account: string; id: string };
 export type CashDeps = {
-  db: ImportDatabase; accounts: AccountStore;
+  db: ImportDatabase; accounts: Pick<AccountStore, "views" | "walletFor" | "recordBalances">;
   personal: { all(): Promise<PersonalOperation[]>; categories(): { categories: Category[] } };
 };
 

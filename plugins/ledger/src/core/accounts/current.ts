@@ -18,6 +18,11 @@ export type CurrentInput = {
   statements: readonly StoredBalance[]; operations: readonly ZenmoneyOperation[]; zenmoney: readonly ZenmoneyBalance[];
   /** The last ZenMoney sync, ISO time; `null` — never. */
   syncedAt: string | null;
+  /**
+   * The cash wallets' ids (review of 6fd32df9): a wallet's balance is its last count, nothing else — a ZenMoney account
+   * bound to it adds no balance, no operations and no «расходится»; a wallet without a count has none.
+   */
+  wallets?: readonly string[];
 };
 export type CurrentBalance = {
   currency: string;
@@ -37,6 +42,9 @@ const keyOf = (account: string, currency: string) => `${account}\u0000${currency
 
 /** Current balances by `account\u0000currency`; an account and currency with neither a statement nor ZenMoney has none. */
 export function currentBalances(input: CurrentInput): Map<string, CurrentBalance> {
+  const wallets = new Set(input.wallets ?? []);
+  const own = <T extends { account: string }>(rows: readonly T[]) => rows.filter(row => !wallets.has(row.account));
+  input = { ...input, statements: own(input.statements), operations: own(input.operations), zenmoney: own(input.zenmoney) };
   const zenmoney = new Map(input.zenmoney.map(row => [keyOf(row.account, row.currency), row]));
   const statements = new Map(input.statements.filter(row => mainProducts.has(row.product)).map(row => [keyOf(row.account, row.currency), row]));
   const result = new Map<string, CurrentBalance>();
@@ -67,7 +75,7 @@ export function currentBalances(input: CurrentInput): Map<string, CurrentBalance
 /**
  * Where an account's balance comes from, for the line that shows it (the owner's word of 11.12.2026): the statement and
  * the operations added after it, or ZenMoney's balance; `diffMinor` — «Ledger − ZenMoney» (`null` — not bound);
- * `bound` — bound to ZenMoney (its balance is as of the sync, never «устарел»).
+ * `bound` — bound to ZenMoney (its balance is as of the sync; «устарел» when the sync is old).
  */
 export type BalanceOrigin = { kind: "statement" | "zenmoney"; statementOn: string | null; count: number; diffMinor: string | null; bound: boolean };
 /** A balance row as the money calculations take it; the account's own product carries its current balance and origin. */

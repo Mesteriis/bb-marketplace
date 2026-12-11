@@ -40,10 +40,10 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       json_extract(body, '$.contractId') AS contractId, json_extract(body, '$.contour') AS contour
     FROM ledger_registry_records WHERE kind='settlement' AND json_extract(body, '$.accountId')=? ORDER BY sequence`).all(id)
     .map(row => ({ clientId: String(row.clientId), contractId: String(row.contractId), contour: row.contour as "autonomo" | "employment" }));
-  /** The current balances of open accounts by id (a cash wallet keeps its count: none). Reads only. */
+  /** The current balances of open accounts by id (a cash wallet keeps its count: the assembly gives it none). Reads only. */
   function currentOf(accounts: readonly AccountView[]) {
     const { facts, current: all, statements } = deps.balances.assemble(accounts);
-    const of = (account: AccountView) => account.archived || account.kind === "cash" ? [] : account.currencies.flatMap(currency => {
+    const of = (account: AccountView) => account.archived ? [] : account.currencies.flatMap(currency => {
       const row = all.get(`${account.id}\u0000${currency}`);
       return row ? [{ ...row, debtMinor: account.kind === "credit" && BigInt(row.minor) < 0n ? (-BigInt(row.minor)).toString() : null }] : [];
     });

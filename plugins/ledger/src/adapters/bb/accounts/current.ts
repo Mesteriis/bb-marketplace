@@ -6,6 +6,7 @@ import { currentBalances, currentStatementRows, type CurrentBalance, type Curren
 import type { StoredBalance } from "../../../core/accounts/balances.ts";
 import type { AccountView } from "../../../core/accounts/model.ts";
 import type { ZenmoneyBalanceFacts } from "../zenmoney/balances.ts";
+import type { AccountStore } from "./store.ts";
 
 const none: ZenmoneyBalanceFacts = { operations: [], zenmoney: [], syncedAt: null, only: [], created: [] };
 
@@ -17,7 +18,8 @@ export function openAccountBalances(deps: {
   function assemble(views: readonly AccountView[] = deps.store.views()) {
     const facts = deps.zenmoney?.(views) ?? none;
     const statements = deps.store.balances();
-    const current: Map<string, CurrentBalance> = currentBalances({ statements, operations: facts.operations, zenmoney: facts.zenmoney, syncedAt: facts.syncedAt });
+    const current: Map<string, CurrentBalance> = currentBalances({ statements, operations: facts.operations, zenmoney: facts.zenmoney, syncedAt: facts.syncedAt,
+      wallets: views.filter(view => view.kind === "cash").map(view => view.id) });
     return { facts, statements, current };
   }
   return {
@@ -33,3 +35,13 @@ export function openAccountBalances(deps: {
 export type AccountBalances = ReturnType<typeof openAccountBalances>;
 /** What a money calculation needs of the accounts: their views and the one source of their balances. */
 export type CurrentSource = { views(): AccountView[]; currentBalances(): CurrentRow[] };
+
+/**
+ * The accounts as the money calculations get them (review of 6fd32df9): the store without its stored statement balances
+ * (`balances()` is not on it, so none can read them past the assembly) and the one source of the current balance.
+ */
+export type MoneyAccounts = Omit<AccountStore, "balances"> & CurrentSource;
+export function moneyAccounts(store: AccountStore, balances: Pick<AccountBalances, "rows">): MoneyAccounts {
+  const port = Object.fromEntries(Object.entries(store).filter(([key]) => key !== "balances")) as Omit<AccountStore, "balances">;
+  return { ...port, currentBalances: () => balances.rows() };
+}

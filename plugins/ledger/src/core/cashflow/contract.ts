@@ -15,7 +15,7 @@ export const balanceLine = z.strictObject({
   account: z.string(), title: z.string(), currency: z.string(),
   /** `null` — no statement yet («нет данных»), never 0. A credit card's debt is negative. */
   minor: signedMinor.nullable(), on: day.nullable(),
-  /** Older than seven days on today, on an account not bound to ZenMoney. */
+  /** Older than seven days on today: the statement's day, or the last sync's on an account bound to ZenMoney. */
   stale: z.boolean(), debt: z.boolean(),
   /** Where the balance comes from (`core/accounts/current.ts`); `null` — a stored row as it is (a wallet's count). */
   origin: z.strictObject({ kind: z.enum(["statement", "zenmoney"]), statementOn: day.nullable(), count: z.int().nonnegative(),

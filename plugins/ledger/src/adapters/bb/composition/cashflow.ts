@@ -1,8 +1,7 @@
 // «Кешфлоу» wired to the accounts, «Личные финансы», the subscriptions, the compensations and the AEAT archive.
-import type { CurrentSource } from "../accounts/current.ts";
+import type { MoneyAccounts } from "../accounts/current.ts";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Actor } from "../../../core/registry/model.ts";
-import type { AccountStore } from "../accounts/store.ts";
 import { cashflowState, registerCashflow } from "../cashflow/rpc.ts";
 import type { CashflowSourceDeps } from "../cashflow/source.ts";
 import { openTaxLinks } from "../taxes/links.ts";
@@ -12,7 +11,7 @@ import { retentionNotes } from "../settlements/unaccounted.ts";
 import type { Subscriptions } from "../subscriptions/service.ts";
 
 export function registerCashflowRpc(bb: BbPluginApi, deps: {
-  db: ImportDatabase; today(): string; accounts: AccountStore & CurrentSource; personal: Personal; subscriptions: Subscriptions;
+  db: ImportDatabase; today(): string; accounts: MoneyAccounts; personal: Personal; subscriptions: Subscriptions;
   tax: CashflowSourceDeps["tax"];
   /** The IVA line of «Налоги» from «Налоги Испании» when no confirmed snapshot covers the quarter. */
   vatLine?: CashflowSourceDeps["vatLine"];

@@ -49,9 +49,38 @@ test("происхождение строки: выписка + операции
   ]);
 });
 
-test("«устарел» — только у счёта без привязки к ZenMoney и с выпиской старше 7 дней; привязанный со старой выпиской — нет", () => {
+test("«устарел» у счёта без ZenMoney — по выписке старше 7 дней; привязанный со старой выпиской и свежей синхронизацией — нет", () => {
   const old = [{ account: "n", currency: "EUR", product: "", on: "2026-11-30", minor: "79084" }, { account: "a", currency: "EUR", product: "", on: "2026-11-30", minor: "152679" }];
   const now = currentBalances({ statements: old, syncedAt, operations: [], zenmoney: [{ account: "a", currency: "EUR", minor: "152679" }] });
   const money = regionLines([account("a", ["EUR"]), account("n", ["EUR"])], currentStatementRows(old, now), "2026-12-11");
   assert.deepEqual(money.ES.lines.map(line => [line.account, line.on, line.stale]), [["a", "2026-12-11", false], ["n", "2026-11-30", true]]);
+});
+
+// Review of 6fd32df9: a cash wallet's balance is its last count (as on «Банковские счета»); a ZenMoney account bound to
+// it adds no second row and no «расходится». The rule lives in the core's assembly.
+test("кошелёк с пересчётом 30 000,00 ₽ и привязанным ZenMoney 29 000,00 ₽ — одна строка 30 000,00 ₽; «На счетах» RUB 42 154,01 ₽", () => {
+  const rows = [{ account: "w", currency: "RUB", product: "cash", on: "2026-12-04", minor: "3000000" },
+    { account: "r", currency: "RUB", product: "", on: "2026-12-10", minor: "1215401" }];
+  const now = currentBalances({ statements: rows, syncedAt, wallets: ["w"],
+    operations: [op("w", "RUB", "2026-12-06", "-100000")], zenmoney: [{ account: "w", currency: "RUB", minor: "2900000" }] });
+  const russia = (id: string, kind: "current" | "cash" = "current") => ({ ...account(id, ["RUB"], kind), country: "RU" as const });
+  const money = regionLines([russia("r"), russia("w", "cash")], currentStatementRows(rows, now), "2026-12-11");
+  assert.deepEqual(money.RU.lines.map(line => [line.account, line.minor, line.origin]), [
+    ["r", "1215401", { kind: "statement", statementOn: "2026-12-10", count: 0, diffMinor: null, bound: false }], ["w", "3000000", null]]);
+  assert.deepEqual(money.RU.totals, [{ currency: "RUB", minor: "4215401", partial: false }]);
+  assert.equal(now.has("w\u0000RUB"), false);
+});
+
+test("кошелёк без пересчёта с привязкой ZenMoney — строки нет: ZenMoney молча не подставляется", () => {
+  const now = currentBalances({ statements: [], syncedAt, wallets: ["w"], operations: [], zenmoney: [{ account: "w", currency: "RUB", minor: "2900000" }] });
+  assert.deepEqual(currentStatementRows([], now), []);
+});
+
+// Review of 6fd32df9: an account bound to ZenMoney is stale when the last sync is older than 7 days (the statement's threshold).
+test("«устарел» у привязанного счёта по дню синхронизации: 03.12.2026 при сегодня 11.12.2026 — да, 05.12.2026 — нет", () => {
+  const rows = [{ account: "a", currency: "EUR", product: "", on: "2026-11-30", minor: "152679" }];
+  const at = (synced: string) => regionLines([account("a", ["EUR"])], currentStatementRows(rows, currentBalances({ statements: rows, syncedAt: synced,
+    operations: [], zenmoney: [{ account: "a", currency: "EUR", minor: "152679" }] })), "2026-12-11").ES.lines.map(line => [line.on, line.stale]);
+  assert.deepEqual(at("2026-12-03T18:00:00.000Z"), [["2026-12-03", true]]);
+  assert.deepEqual(at("2026-12-05T08:00:00.000Z"), [["2026-12-05", false]]);
 });

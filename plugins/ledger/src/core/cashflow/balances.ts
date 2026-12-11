@@ -34,8 +34,8 @@ export function regionLines(accounts: readonly CashAccount[], balances: readonly
       result[regionOf(account.country)].lines.push({
         account: account.id, title: account.title, currency,
         minor: rows.length ? rows.reduce((sum, row) => sum + BigInt(row.minor), 0n).toString() : null,
-        // «устарел» only without ZenMoney: a bound account's balance is as of the sync (the owner's word of 11.12.2026).
-        on, stale: on !== null && on < staleBefore && !origin?.bound, debt: account.kind === "credit", origin,
+        // A bound account's day is its last sync: «устарел» when the sync is older too (review of 6fd32df9).
+        on, stale: on !== null && on < staleBefore, debt: account.kind === "credit", origin,
       });
     }
   }

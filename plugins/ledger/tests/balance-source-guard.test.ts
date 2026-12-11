@@ -8,6 +8,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { moneyAccounts } from "../src/adapters/bb/accounts/current.ts";
+import type { AccountStore } from "../src/adapters/bb/accounts/store.ts";
 
 const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -27,7 +29,12 @@ const allowed: Record<string, string> = {
   "src/adapters/bb/spain-tax/ecb-history.ts": "currencies only",
   "src/adapters/bb/russia-tax/cbr-history.ts": "currencies only",
 };
-const reads = /ledger_account_balances|accountBalancesTable|\bstore\.balances\(\)|\baccounts\.balances\(\)|\bcurrentBalances\(\{|\bcurrentStatementRows\(/u;
+// Any receiver's `.balances()` (`accountStore.balances()`, `deps.accounts.balances()`), a `balances` taken out of the
+// accounts by destructuring, the table, the core's assembly (review of 6fd32df9).
+const reads = new RegExp([
+  "ledger_account_balances", "accountBalancesTable", String.raw`\.balances\(`, String.raw`\{[^{}]*\bbalances\b[^{}]*\}\s*=\s*[\w.]*[Aa]ccount`,
+  String.raw`\bcurrentBalances\(\{`, String.raw`\bcurrentStatementRows\(`,
+].join("|"), "u");
 
 function sources(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -42,4 +49,21 @@ test("остаток счёта — один источник: сохранён�
     .map(path => ({ name: relative(pluginRoot, path).split(sep).join("/"), text: readFileSync(path, "utf8") }));
   const found = files.filter(file => reads.test(file.text)).map(file => file.name).sort();
   assert.deepEqual(found, Object.keys(allowed).sort());
+});
+
+test("страж ловит обходы: accountStore.balances(), деструктуризацию { balances } из счетов", () => {
+  for (const text of ["const rows = accountStore.balances();", "const rows = deps.accounts.balances();",
+    "const { views, balances } = deps.accounts;", "const { balances } = accountStore;"]) assert.equal(reads.test(text), true, text);
+  for (const text of ["deps.balances.assemble(views)", "const { balances, problems } = summary;"]) assert.equal(reads.test(text), false, text);
+});
+
+// The consumers get a port without the stored statement balances: `balances()` is not on it.
+test("потребители получают счета без balances(): порт moneyAccounts и server.ts отдаёт им только его", () => {
+  const store = { views: () => [], balances: () => { throw new Error("read"); }, find: () => null, recordBalances: () => {} } as unknown as AccountStore;
+  const port = moneyAccounts(store, { rows: () => [] } as never);
+  assert.deepEqual(Object.keys(port).sort(), ["currentBalances", "find", "recordBalances", "views"]);
+  assert.deepEqual(port.currentBalances(), []);
+  const server = readFileSync(join(pluginRoot, "server.ts"), "utf8");
+  assert.match(server, /const money = moneyAccounts\(accounts, accountBalances\);/u);
+  assert.doesNotMatch(server, /\.\.\.accounts\b/u);
 });
