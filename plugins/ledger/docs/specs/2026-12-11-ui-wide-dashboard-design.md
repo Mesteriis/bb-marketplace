@@ -1,0 +1,61 @@
+# Ledger UI: the wide dashboard — pages that use the pane's whole width
+
+Source: the owner's word of 11.12.2026 on a 3000 px pane («это должен быть dashboard, который адаптивно всё
+располагает»; «переосмыслить страницы под эти вводные»; «в целом всё нравится, совмещай и реализуй»). Three layout
+systems were drawn on three pages each (`design/ledger-wide-pages`, rows 1–3); the owner took all three combined. The
+reference is the row «Итог» of that design: `final-overview.html`, `final-cashflow.html`, `final-invoices.html`, at
+2560 and 1100 px. The data of the reference is synthetic.
+
+## The system
+
+Every page was one readable column (`--ledger-page-width`, 1156 px): figures, under them a table whose row unfolds
+downwards, a form under the chart. The combined system keeps the blocks and the data and changes where they stand.
+
+| id | Rule | From |
+|---|---|---|
+| S1 | A page laid out for it takes the pane's whole width; the others keep the column until their slice. The list is `src/ui/shell/wide.ts`. | — |
+| S2 | The centre is a grid of the page's own blocks: what stood one under another stands side by side. | system 1 |
+| S3 | From 1500 px of the pane a right column appears. With a row chosen it shows the row's content and actions, and the table does not unfold; below 1500 px the row unfolds in place, as today. | system 2 |
+| S4 | The same right column, under the chosen row: the neighbouring sub-pages of the area in a short form, each with «Открыть». Below 1500 px they go under the centre; the tabs stay at every width. | system 3 |
+| S5 | «Обзор»: the tasks lie as a strip on top, the page stands in three columns. | systems 1 and 3 |
+
+Breakpoints are the pane's (container queries), not the window's: below 700 px one column; 700–1499 px the
+prototype's grids, as before; from 1500 px the wide layout.
+
+## Slices
+
+| Slice | Pages | State |
+|---|---|---|
+| W1 | The frame (S1) and «Обзор» (S5) | this change |
+| W2 | Cash Flow: «Прогноз», «Бюджет», «Конверты» (S2–S4; the chosen month of the plan in the right column) | next |
+| W3 | «Работа и счета»: «Счета» with the chosen invoice in the right column, then the other tabs | after W2 |
+| W4 | «Финансы», «Налоги» | after W3 |
+| W5 | Inbox, «Документы», «Настройки»; the list of S1 becomes every section and goes away | last |
+
+## W1: the frame and «Обзор»
+
+| id | Region | Reference («Итог · Обзор», 2560 px) | In Ledger |
+|---|---|---|---|
+| F1 | Frame | the content from the side panel to the pane's edge, 28 px gutters | `data-wide` on the app root for a section of `wide.ts`; it lifts `--ledger-page-width`. The top bar follows. |
+| O1 | Tasks | a strip of tiles on top: the count first, the title, the hint | the card «Требует внимания» without its frame; a row is a tile, at most 460 px wide, the count in 27 px first, no chevron. One component, the same buttons and names. |
+| O2 | Figures | the left column: the four figures one under another, «Свободно сейчас» first and larger | `.ledger-summary-figures` as one column; the first figure in 40 px (`--ledger-figure-wide`). Order and texts unchanged. |
+| O3 | Ahead | the middle column: «Прогноз остатка» over «Счета и поступления» | the two cards in one column, 14 px apart; the chart 300 px high (160 px in the prototype's grid). |
+| O4 | Money | the right column: «Счета и накопления» with the goal | the same card, the whole height of the page's body. |
+| O5 | Columns | .9 : 1.35 : 1.35 | `grid-template-columns` of `.ledger-summary`; the wrappers of the prototype's two rows dissolve (`display: contents`) so a column packs on its own. |
+
+Not in W1, and said so in the hand-over: the composition of «Свободно» inside the first figure (stays behind «Состав
+суммы»); the accounts grouped by country with a sum per country (the combined money of «Все» carries no country on a
+line); the region switch and the rate line on the right of the page head.
+
+No server change, no new read. Below 1500 px of the pane «Обзор» is what it was: the prototype's grid and its
+proven ratios (1.48, 1.9, 1.35, 14 px).
+
+## Checks
+
+- `tests/ui-shell/wide.test.ts`: the list of S1 by name.
+- `tests/ui-overview-summary/verify.mjs`, 2560 px, both themes, with a task waiting: the page's width (the pane less
+  the gutters), the figures as one column, three columns on one level, the tasks above them, the invoices 14 px under
+  the forecast, the right column to the page's edge, the first figure in 40 px, no clipped sum, the text scale; with
+  the seed's money: the chart 300 px high at 2560 px and 160 px at 1440 px.
+- The prototype's grid at 1440, 1163 and 390 px: the assertions of stages A1–B, unchanged.
+- The guards `ui-frame`, `ui-density`, `ui-scroll`, `ui-money`, `ui-context`, `ui-areas`.

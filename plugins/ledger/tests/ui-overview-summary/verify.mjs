@@ -146,6 +146,19 @@ test("сводка «Обзора»: четыре цифры региона, п�
   await summary.getByText("На конец периода: февраль 2027 · рубли по курсу на сегодня", { exact: true }).waitFor();
   assert.equal(await marks(), 4);
   await widths("all");
+  // The wide dashboard with the seed's money: the chart stands 300 px high in its column (160 px in the prototype's
+  // grid); the columns themselves are proven below, with a task waiting.
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.waitForTimeout(150);
+  assert.equal(await summary.locator(".ledger-line-field").evaluate(node => Math.round(node.getBoundingClientRect().height)), 300);
+  if (shots) {
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: resolve(shots, "summary-all-2560-dark.png") });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  assert.equal(await summary.locator(".ledger-line-field").evaluate(node => Math.round(node.getBoundingClientRect().height)), 160);
   await regionSwitch.getByRole("radio", { name: "Испания" }).click();
   await summary.getByText(`7${nb}117,80${nb}€`, { exact: true }).waitFor();
   assert.equal(await summary.getByText("Рубли пересчитаны", { exact: false }).count(), 0, "строка о курсе только во «Все»");
@@ -334,6 +347,51 @@ test("этап B: «Требует внимания» и «Счета и пос�
     assert.ok(sizes.every(size => scale.has(size)), `шкала текста ${sizes} · ${width} ${theme}`);
     if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `summary-b-${width}-${theme}.png`) });
   }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+
+  // The wide dashboard (design/ledger-wide-pages «Итог · Обзор»): the page takes the pane's whole width; from 1500 px the
+  // tasks lie as a strip on top, then three columns — the four figures, the forecast over the invoices, the accounts.
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 2560, height: 1440 });
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), theme === "dark");
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `горизонтальная прокрутка · 2560 ${theme}`);
+    const wide = await summary.evaluate(root => {
+      const box = selector => root.querySelector(selector).getBoundingClientRect();
+      const figures = [...root.querySelectorAll(".ledger-summary-figure")].map(node => node.getBoundingClientRect());
+      const [tasks, forecast, invoices, accounts] = [".ledger-attention", ".ledger-summary-forecast-card", ".ledger-invoices-card", ".ledger-summary-accounts-card"].map(box);
+      const sizes = [...new Set([...root.querySelectorAll("*")].filter(node => [...node.childNodes].some(child =>
+        child.nodeType === 3 && child.textContent.trim()) && node.getClientRects().length).map(node => parseFloat(getComputedStyle(node).fontSize)))];
+      return {
+        width: Math.round(root.getBoundingClientRect().width),
+        rail: figures.every(figure => Math.abs(figure.left - figures[0].left) < 1) && figures.every((figure, index) => !index || figure.top > figures[index - 1].bottom),
+        columns: figures[0].right < forecast.left && forecast.right < accounts.left,
+        level: new Set([figures[0].top, forecast.top, accounts.top].map(Math.round)).size,
+        tasksOnTop: tasks.bottom < figures[0].top,
+        invoicesUnderForecast: Math.abs(invoices.left - forecast.left) < 1 && Math.round(invoices.top - forecast.bottom),
+        edge: Math.round(root.getBoundingClientRect().right - accounts.right),
+        hero: parseFloat(getComputedStyle(root.querySelector('[data-figure="free"] .ledger-summary-value')).fontSize),
+        sizes, clipped: [...root.querySelectorAll(".ledger-summary-value, .ledger-summary-forecast-figure")].filter(node => node.scrollWidth > node.clientWidth + 1).length,
+      };
+    });
+    // 2560 less the stand's side panel (221 px) and the two 28 px gutters; 14 px between the forecast and the invoices;
+    // the first figure in 40 px.
+    assert.deepEqual([wide.width, wide.rail, wide.columns, wide.level, wide.tasksOnTop, wide.invoicesUnderForecast, wide.edge, wide.hero, wide.clipped],
+      [2283, true, true, 1, true, 14, 0, 40, 0], `три колонки под полосой задач · 2560 ${theme}`);
+    assert.ok(wide.sizes.every(size => scale.has(size) || size === 40), `шкала текста ${wide.sizes} · 2560 ${theme}`);
+    if (shots) await page.screenshot({ path: resolve(shots, `summary-wide-2560-${theme}.png`) });
+  }
+  // The strip: the one task's tile is 460 px wide and does not stretch across the page; five tasks stand in one row
+  // (the page's 2283 px less four 14 px gaps, by five: 445 px each). The four more tiles are copies of the first, made
+  // here and taken away: the seed has one task.
+  const tiles = () => attention.locator(".ledger-attention-rows > li").evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect(); return [Math.round(box.width), Math.round(box.top)]; }));
+  assert.deepEqual((await tiles()).map(([width]) => width), [460]);
+  await attention.locator(".ledger-attention-rows").evaluate(list => { for (let index = 0; index < 4; index++) list.append(Object.assign(list.firstElementChild.cloneNode(true), { className: "test-copy" })); });
+  const five = await tiles();
+  assert.deepEqual([five.map(([width]) => width), new Set(five.map(([, top]) => top)).size], [[445, 445, 445, 445, 445], 1], "пять задач в один ряд");
+  await attention.locator(".test-copy").evaluateAll(nodes => nodes.forEach(node => node.remove()));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
 

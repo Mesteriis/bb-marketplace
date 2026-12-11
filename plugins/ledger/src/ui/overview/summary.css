@@ -160,3 +160,41 @@
 :where(.ledger-shell, .ledger-theme) .ledger-summary-unavailable .ledger-text-link {
   min-block-size: var(--ledger-control-compact, 24px); padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
 }
+
+/* The wide dashboard (11.12.2026, design/ledger-wide-pages «Итог · Обзор»): from 1500 px of the pane the tasks lie as a
+   strip on top and the page stands in three columns — the four figures, what is ahead, where the money is. The rows'
+   wrappers dissolve, so each column packs on its own; below 1500 px the prototype's grid above stays as it was. */
+@container (min-width: 1500px) {
+  .ledger-summary {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.35fr) minmax(0, 1.35fr);
+    grid-template-rows: auto auto auto auto auto 1fr;
+    grid-template-areas: "bar bar bar" "note note note" "tasks tasks tasks" "figures forecast accounts" "figures invoices accounts" "figures . accounts";
+    align-items: start;
+  }
+  .ledger-summary > * { grid-column: 1 / -1; }
+  .ledger-summary-bar { grid-area: bar; }
+  .ledger-summary-equivalent { grid-area: note; }
+  .ledger-summary-lower, .ledger-summary-second { display: contents; }
+  .ledger-summary-figures { grid-area: figures; grid-template-columns: minmax(0, 1fr); }
+  /* The chart has the column's width to itself: it stands 300 px high. */
+  .ledger-summary-forecast-card { grid-area: forecast; --ledger-line-chart-height: 300px; }
+  .ledger-invoices-card { grid-area: invoices; }
+  .ledger-summary-accounts-card { grid-area: accounts; }
+  .ledger-summary-figure[data-figure="free"] .ledger-summary-value { font-size: var(--ledger-figure-wide, 40px); }
+
+  /* «Требует внимания» as a strip: the card's frame goes, each row is a tile with its count first. */
+  .ledger-attention { grid-area: tasks; padding: 0; border: 0; background: none; }
+  /* One row whatever the number of tasks (there are at most seven sources): a tile is at most 460 px wide, so one
+     task does not stretch across the page, and it narrows to 190 px before the row would wrap. */
+  .ledger-attention-rows { grid-auto-flow: column; grid-auto-columns: minmax(190px, 460px); justify-content: start; gap: var(--ledger-card-gap, 14px); }
+  .ledger-attention-rows > li + li { border-block-start: 0; }
+  :where(.ledger-shell, .ledger-theme) .ledger-attention-row {
+    block-size: 100%; padding: 12px 14px; border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-card, 12px);
+    background: var(--ledger-paper, Canvas);
+  }
+  .ledger-attention-count {
+    order: -1; min-inline-size: 34px; padding: 0; background: none; color: inherit;
+    font-size: var(--ledger-title-area, 27px); font-weight: 650; letter-spacing: -1px; text-align: start;
+  }
+  .ledger-attention-chevron { display: none; }
+}

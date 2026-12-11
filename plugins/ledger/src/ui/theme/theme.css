@@ -40,6 +40,8 @@
   --ledger-title-area: 27px;
   /* The one figure above the scale: «Свободно сейчас» on «Обзор». */
   --ledger-figure-hero: 33px;
+  /* The same figure where «Обзор» stands in three columns (the wide dashboard). */
+  --ledger-figure-wide: 40px;
   --ledger-title-area-tracking: -.85px;
   --ledger-subnav-gap: 22px;
   --ledger-subnav-inset: 18px;

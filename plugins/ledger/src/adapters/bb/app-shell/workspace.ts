@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../../../ui/kit/dialog.tsx";
 import { LedgerContentHeading } from "../../../ui/shell/content-heading.ts";
 import { LedgerShell } from "../../../ui/shell/ledger-shell.ts";
 import { areaOf } from "../../../ui/shell/areas.ts";
+import { isWide } from "../../../ui/shell/wide.ts";
 import { PageHead } from "../../../ui/shell/page-head.ts";
 import { SubNav } from "../../../ui/shell/sub-nav.ts";
 import { TopBar } from "../../../ui/shell/top-bar.ts";
@@ -224,7 +225,9 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       onConfirm: () => { unsaved.current = false; setContext(pendingContext); setPendingContext(undefined); },
     }, h("p", null, "Изменения в форме не сохранены. Открыть другого клиента без сохранения?")));
 
-  if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
+  if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground",
+    // A section laid out for it takes the pane's whole width (src/ui/shell/wide.ts); the others keep the column.
+    "data-wide": isWide(section) || undefined },
     // «Новый счёт» opens the sheet from any screen; a session that may not issue invoices is led to «Счета», as before.
     h(TopBar, { area: areaOf(section), action: h(Button, { rank: "primary", type: "button",
       onClick: () => sheetAllowed(session.scopes) ? setSheet(true) : navigate("invoices") }, newInvoiceIcon, "Новый счёт") }),

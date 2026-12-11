@@ -89,7 +89,7 @@ function goalBlock({ goal, currency }: SummaryGoal): ReactNode {
 }
 
 export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, forecastEmpty, attention, invoices, icons, navigate, onComposition }: OverviewSummaryProps) {
-  const accounts = h("section", { className: "ledger-summary-card", "aria-label": "Счета и накопления" },
+  const accounts = h("section", { className: "ledger-summary-card ledger-summary-accounts-card", "aria-label": "Счета и накопления" },
     h("header", { className: "ledger-summary-card-head" },
       h("div", null, h("h2", null, "Счета и накопления"), h("p", { className: "ledger-summary-muted" }, "Остатки по банкам"))),
     // The figures above already say that the money is loading or failed: the list does not repeat it.
@@ -102,7 +102,7 @@ export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, fo
     part(cash, "Загрузка сводки…", value => h("div", { className: "ledger-summary-figures" },
       summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, icon: icons?.[figure.id], navigate, onComposition })))),
     h("div", { className: "ledger-summary-lower" },
-      h("section", { className: "ledger-summary-card", "aria-label": "Прогноз остатка" },
+      h("section", { className: "ledger-summary-card ledger-summary-forecast-card", "aria-label": "Прогноз остатка" },
         h("header", { className: "ledger-summary-card-head" },
           h("div", null, h("h2", null, "Прогноз остатка"), h("p", { className: "ledger-summary-muted" }, "Остаток по месяцам: поступления минус платежи, налоги и цели")),
           h(Segmented, { label: "Горизонт прогноза", options: horizons, value: String(horizon), onChange: id => onHorizon(Number(id) as Horizon) })),
