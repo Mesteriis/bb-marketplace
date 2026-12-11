@@ -167,7 +167,7 @@ export function Expenses(props: ExpensesProps) {
     cells: {
       date: row.date, supplier: <span className="ledger-expense-supplier"><strong>{row.supplier}</strong><small>{row.basis}</small></span>,
       amount: row.vat ? <span className="ledger-expense-supplier"><span>{row.amount}</span><small>{row.vat}</small></span> : row.amount,
-      spent: <span className="ledger-expense-mark" aria-label={row.spent === "✓ выписка" ? "Потрачено, связано со списанием из выписки" : "Оплата не подтверждена: списание из выписки не связано"}>{row.spent}</span>,
+      spent: <span className="ledger-expense-mark" aria-label={row.spent === "✓ выписка" ? "Потрачено, связано со списанием из выписки" : "Расход учтён; оплата не привязана к списанию в выписке"}>{row.spent}</span>,
       invoice: row.original && props.openOriginal
         ? <span className="ledger-expense-mark"><span aria-hidden="true">✓</span>
           <Button rank="quiet" disabled={action.busy} aria-label={`Открыть инвойс ${row.original.name}`}

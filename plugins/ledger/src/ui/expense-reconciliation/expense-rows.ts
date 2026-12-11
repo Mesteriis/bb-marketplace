@@ -27,8 +27,8 @@ export interface ExpenseRow {
   amount: string;
   /** «IVA 21 %: 21,00 € с базы 100,00 €» for an expense with IVA, otherwise empty. */
   vat: string;
-  /** «Потрачено»: paid when a statement debit is linked; otherwise its payment is not confirmed (old tails, item 5). */
-  spent: "✓ выписка" | "не подтверждено";
+  /** «Потрачено»: «✓ выписка» when a statement debit is linked; otherwise «без выписки» — counted, not linked (old tails). */
+  spent: "✓ выписка" | "без выписки";
   /** «Инвойс»: any original of the expense; the first one opens. */
   invoice: boolean;
   original?: Original;
@@ -83,7 +83,7 @@ export function ledgerRows({ rows, tab, dueOnly, month, clients }: {
       minor: row.expense.minor, currency: row.expense.currency, amount: money(row.expense.minor, row.expense.currency),
       vat: row.expense.vat ? `IVA ${row.expense.vat.rate} %: ${money(row.expense.vat.vatMinor, row.expense.currency)} с базы ${
         money(row.expense.vat.baseMinor, row.expense.currency)}` : "",
-      spent: row.spent ? "✓ выписка" : "не подтверждено", invoice: row.originals.length > 0,
+      spent: row.spent ? "✓ выписка" : "без выписки", invoice: row.originals.length > 0,
       ...row.originals[0] ? { original: row.originals[0] } : {},
       compensation: compensationCell(row, clients), actions: actionsOf(row),
     }));
