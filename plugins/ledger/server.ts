@@ -478,7 +478,9 @@ export default function plugin(bb: BbPluginApi) {
       WHERE d.kind = 'declaration' AND d.id <> ? AND json_extract(d.body, '$.model') = ? AND json_extract(p.body, '$.year') = ? AND json_extract(p.body, '$.code') = ?`)
       .get(input.id, input.model, year, code);
     if (earlier) return { title, fixed: [], superseded: null, findings: [`Декларация-замена: Modelo ${input.model} за ${code} ${year} уже в архиве. `
-      + "Состав квартала остаётся по первой декларации — после загрузки сверьте состав с заменой. Результат замены — то, что она добавляет (casilla 19 = 17 − 18)."] };
+      + "Состав квартала остаётся по первой декларации — после загрузки сверьте состав с заменой"
+      // AEAT, model 130: casilla 19 = 17 − 18; 303 and 349 replace otherwise — a question to the accountant (review of move 1, 2).
+      + (input.model === "130" ? ". Результат замены — то, что она добавляет (casilla 19 = 17 − 18)." : " по поданной форме.")] };
     if (input.model === "100") return { title, fixed: [`${year} год закрывается моделью 100: входы года и оценка 100 фиксируются на день загрузки.`], superseded: null, findings: [] };
     const quarter = quarterCode(code);
     const counted = (await archivePrepare!(input))?.prepared as ArchiveCount | undefined;

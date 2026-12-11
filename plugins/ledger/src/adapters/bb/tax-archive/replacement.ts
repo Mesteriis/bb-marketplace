@@ -1,10 +1,11 @@
 // K3d-6b, decision 2: a declaration of the same model and period as an earlier one in the AEAT archive (complementaria,
 // sustitutiva) is a replacement. The first one's composition stays (the filed rows and lists are written once); the
-// replacement is a tax journal entry, and «Периоды» name it until the owner checks it — the finding never closes itself.
+// replacement is a tax journal entry, and «Периоды» name it at its period as a note for the reconciliation (review of move 1:
+// no finding of the guard — it would stay red for every complementaria; the owner's «сверено» is deferred).
 import { spainJournalTable } from "../spain-tax/schema.ts";
 import type { ImportDatabase } from "../import.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
-import { periodName } from "../../../core/periods/journal.ts";
+import { loadedEarly } from "../../../core/tax-archive/model.ts";
 
 const action = "taxArchive.replacement";
 type Row = { id: string; model: string; year: number; code: string; at: string };
@@ -27,12 +28,24 @@ export function recordReplacement(db: ImportDatabase, declarationId: string, act
     JSON.stringify({ declarationId: own.id, replaces: first.id, model: own.model, year: own.year, code: own.code }));
 }
 
-const periodOf = (row: Row) => row.code.endsWith("T") ? periodName(`${row.year}-Q${row.code[0]}`) : row.code === "0A" ? `${row.year} год` : `${row.code} ${row.year}`;
+/** The quarter of a period code (a month's — its quarter); `null` — the year (0A). */
+const quarterOf = (code: string) => code === "0A" ? null : code.endsWith("T") ? Number(code[0]) : Math.ceil(Number(code.slice(-2)) / 3);
+const madridDay = (at: string) => civilDay(new Date(at), "Europe/Madrid");
 
-/** Every replacement in the archive, named — the owner checks the composition against it. */
-export function replacementFindings(db: ImportDatabase): { period: string; text: string }[] {
+/**
+ * The notes for the reconciliation of the archive's declarations, at their period: a replacement (the composition stays the
+ * first one's) and a declaration an earlier build let in before its period ended (K3d-6b, decisions 2 and 3).
+ */
+export function archiveNotes(db: ImportDatabase): { year: number; quarter: number | null; text: string }[] {
   const rows = declarations(db);
-  return rows.filter((row, index) => rows.slice(0, index).some(earlier => same(earlier, row))).map(row => ({ period: periodOf(row),
-    text: `Декларация-замена Modelo ${row.model} за ${row.code} ${row.year} загружена ${civilDay(new Date(row.at), "Europe/Madrid").split("-").reverse().join(".")}: `
-      + "состав квартала зафиксирован по первой декларации и не меняется — сверьте состав с заменой. Результат замены — то, что она добавляет (casilla 19 = 17 − 18)." }));
+  const replaced = rows.filter((row, index) => rows.slice(0, index).some(earlier => same(earlier, row))).map(row => ({ year: row.year, quarter: quarterOf(row.code),
+    text: `Декларация-замена Modelo ${row.model} за ${row.code} ${row.year} загружена ${madridDay(row.at).split("-").reverse().join(".")}: `
+      + "состав квартала зафиксирован по первой декларации и не меняется — "
+      // AEAT, model 130: casilla 19 = 17 − 18 (18 — the earlier results); 303 and 349 replace otherwise — a question to the accountant.
+      + (row.model === "130" ? "сверьте состав с заменой. Результат замены — то, что она добавляет (casilla 19 = 17 − 18)." : "сверьте состав с заменой по поданной форме.") }));
+  const early = rows.flatMap(row => {
+    const text = loadedEarly({ model: row.model, year: row.year, code: row.code, loadedOn: madridDay(row.at) });
+    return text ? [{ year: row.year, quarter: quarterOf(row.code), text }] : [];
+  });
+  return [...early, ...replaced];
 }

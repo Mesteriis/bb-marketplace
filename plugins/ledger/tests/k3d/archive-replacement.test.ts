@@ -21,6 +21,8 @@ async function declare(s: Stand, id: string, model: string, period: string, resu
 }
 const db = (s: Stand) => s.bb.storage.database() as unknown as ImportDatabase;
 const filedRow = (s: Stand, id: string) => db(s).prepare("SELECT body, at FROM ledger_filed_periods WHERE id=?").get(id);
+const notes = async (s: Stand, quarter: number) => (await s.call("periods.view")).years.find((row: { year: number }) => row.year === 2026)
+  .quarters.find((row: { quarter: number }) => row.quarter === quarter).notes ?? [];
 const journal = (s: Stand) => db(s).prepare("SELECT detail FROM ledger_spain_tax_journal WHERE action='taxArchive.replacement' ORDER BY sequence").all()
   .map(row => JSON.parse(String(row.detail)));
 
@@ -39,10 +41,12 @@ test("130 II и её complementaria: состав первой не меняет
   assert.deepEqual(journal(s), [{ declarationId: "d2", replaces: "d1", model: "130", year: 2026, code: "2T" }]);
   const text = "Декларация-замена Modelo 130 за 2T 2026 загружена 20.07.2026: состав квартала зафиксирован по первой декларации и не меняется — "
     + "сверьте состав с заменой. Результат замены — то, что она добавляет (casilla 19 = 17 − 18).";
-  assert.deepEqual((await s.call("periods.check")).findings.filter((row: { text: string }) => row.text.startsWith("Декларация-замена")), [{ period: "II квартал 2026", text }]);
-  // The finding does not close by itself: a later read still has it.
+  // Review of move 1, Important 1: a note for the reconciliation at its quarter, never a finding of the guard (no «ok: false»,
+  // nothing in «Требует внимания»); it stays — a later read still has it.
+  assert.deepEqual(await s.call("periods.check"), { ok: true, findings: [] });
+  assert.deepEqual(await notes(s, 2), [text]);
   await s.travel("2026-08-01");
-  assert.equal((await s.call("periods.check")).findings.filter((row: { text: string }) => row.text === text).length, 1);
+  assert.deepEqual(await notes(s, 2), [text]);
 });
 
 test("303 III и замена: предварительный список первой не переписывается", async t => {
@@ -54,7 +58,17 @@ test("303 III и замена: предварительный список пе�
   assert.ok(before);
   await s.issue("2026-10-05", [{ description: "Работы IV", minor: "50000", vat: "domestic" }]);
   await s.travel("2026-10-10");
+  await s.call("taxArchive.add", { kind: "document", id: "f-v2", periodId: "p3T", name: "303-v2.pdf", contentType: "application/pdf", contentBase64: "YWJj", issuedOn: null });
+  const shown = await s.call("taxArchive.previewDeclaration", { kind: "declaration", id: "v2", periodId: "p3T", model: "303", formVersion: "2026", documentId: "f-v2",
+    filingYear: 2026, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
+  // Review of move 1, 2: no casillas of 130 for a 303.
+  assert.deepEqual(shown.findings, ["Декларация-замена: Modelo 303 за 3T 2026 уже в архиве. Состав квартала остаётся по первой декларации — после загрузки "
+    + "сверьте состав с заменой по поданной форме."]);
   await declare(s, "v2", "303", "p3T");
   assert.deepEqual(filedRow(s, "303:2026:3"), before);
   assert.deepEqual(journal(s), [{ declarationId: "v2", replaces: "v1", model: "303", year: 2026, code: "3T" }]);
+  // Review of move 1: the ordinary complementaria of 303 keeps the guard green; the note (no casillas of 130) at III.
+  assert.equal((await s.call("periods.check")).ok, true);
+  assert.deepEqual(await notes(s, 3), ["Декларация-замена Modelo 303 за 3T 2026 загружена 10.10.2026: состав квартала зафиксирован по первой декларации и не меняется — "
+    + "сверьте состав с заменой по поданной форме."]);
 });

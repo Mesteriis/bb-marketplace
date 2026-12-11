@@ -45,9 +45,10 @@ test("уже лежащая декларация за незакончивший
   const db = s.bb.storage.database() as unknown as ImportDatabase & { exec(sql: string): void };
   // As an earlier build let it in: loaded on 15.06.2026.
   db.exec("UPDATE ledger_tax_archive SET recorded_at='2026-06-15T09:00:00.000Z' WHERE id='d303'");
-  const check = await s.call("periods.check");
-  assert.deepEqual(check.findings.filter((row: { text: string }) => row.text.includes("до конца периода")), [{ period: "II квартал 2026",
-    text: "Декларация Modelo 303 за 2T 2026 загружена в архив 15.06.2026, до конца периода (30.06.2026): квартал закрыт раньше срока — сверьте с поданной формой." }]);
+  // Review of move 1, Important 1: a note at its quarter for the reconciliation, never a finding of the guard.
+  assert.deepEqual(await s.call("periods.check"), { ok: true, findings: [] });
+  const second = (await s.call("periods.view")).years.find((row: { year: number }) => row.year === 2026).quarters.find((row: { quarter: number }) => row.quarter === 2);
+  assert.deepEqual(second.notes, ["Декларация Modelo 303 за 2T 2026 загружена в архив 15.06.2026, до конца периода (30.06.2026): квартал закрыт раньше срока — сверьте с поданной формой."]);
 });
 
 test("модель, которая квартал не закрывает (годовой режим, 999 за 2027), посреди года принимается, как раньше", async t => {

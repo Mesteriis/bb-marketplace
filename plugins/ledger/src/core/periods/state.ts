@@ -21,6 +21,8 @@ export type PeriodSources = {
    * `migration` — moved at an update, not on the filing's day.
    */
   compositions?: readonly { model: Model; year: number; quarter: number; on: string; migration: boolean; text: string }[];
+  /** K3d-6b: notes for the reconciliation at their period (`quarter: null` — the year): never a finding of the guard. */
+  notes?: readonly { year: number; quarter: number | null; text: string }[];
   /** Declarations in the AEAT archive (F10). */
   archive: readonly { model: Model | "100"; year: number; quarter: number | null }[];
   /** What changed after a freeze, by its period (a quarter's «после подачи», a year's «по действующему правилу было бы»,
@@ -126,6 +128,10 @@ export function levelStates(sources: Pick<PeriodSources, "closedYears" | "filing
 }
 
 export function periodStates(sources: PeriodSources): PeriodsView {
+  const yearNotes = (year: number) => {
+    const own = (sources.notes ?? []).filter(row => row.year === year && row.quarter === null).map(row => row.text);
+    return own.length ? { notes: own } : {};
+  };
   const today = sources.today;
   const thisYear = Number(today.slice(0, 4));
   const years = [thisYear, ...sources.months.map(row => Number(row.month.slice(0, 4))), ...sources.closedYears.map(row => row.year),
@@ -190,13 +196,14 @@ export function periodStates(sources: PeriodSources): PeriodsView {
           journal: lines(sources, month), contracts: worked.size ? { closed: closedContracts.size, total: worked.size } : null });
       }
       if (!months.length) continue;
-      quarters.push({ quarter, state: quarterState, frozen: quarterFrozen, ...dryOf(year, quarter),
+      const quarterNotes = (sources.notes ?? []).filter(row => row.year === year && row.quarter === quarter).map(row => row.text);
+      quarters.push({ quarter, state: quarterState, frozen: quarterFrozen, ...dryOf(year, quarter), ...quarterNotes.length ? { notes: quarterNotes } : {},
         changed: sources.changed.filter(row => row.year === year && row.quarter === quarter && row.month === null).map(strip),
         journal: lines(sources, `${year}-Q${quarter}`), months });
     }
     result.push({ year, state: yearState, frozen: yearFrozen, changed: [...sources.changed.filter(row => row.year === year && row.quarter === null && row.month === null).map(strip),
       ...leftover ? [{ kind: "reopen" as const, text: leftoverText(leftover), document: null }] : []],
-      journal: lines(sources, String(year)), quarters: quarters.reverse(), ...dryOf(year, null) });
+      journal: lines(sources, String(year)), quarters: quarters.reverse(), ...dryOf(year, null), ...yearNotes(year) });
   }
   return { today, years: result, dryCount: sources.dry?.length ?? 0 };
 }

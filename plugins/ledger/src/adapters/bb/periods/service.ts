@@ -9,8 +9,7 @@ import { dryLines } from "./dry.ts";
 import { moneyText } from "../../../core/money.ts";
 import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
-import { loadedEarly } from "../../../core/tax-archive/model.ts";
-import { replacementFindings } from "../tax-archive/replacement.ts";
+import { archiveNotes } from "../tax-archive/replacement.ts";
 import { createHash } from "node:crypto";
 import { registryTransaction } from "../registry/migration.ts";
 import { currentFreezes, moveJournal, openPeriodJournal, periodJournalDdl } from "./journal.ts";
@@ -215,7 +214,9 @@ export function createPeriods(deps: PeriodsDeps) {
       if (own.length) leftovers.push({ year, quarters: [], writeOffs: own.length, names });
     }
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
-    return { today, months, closedYears, filings: filed, archive, compositions: state.compositions, changed, work, quarterCloses, journal, leftovers,
+    return { today, months, closedYears, filings: filed, archive, compositions: state.compositions,
+      // K3d-6b: notes for the reconciliation (a replacement, an early declaration) at their period — never the guard's findings.
+      notes: tableExists(db, "ledger_tax_archive") ? archiveNotes(db) : [], changed, work, quarterCloses, journal, leftovers,
       // K3 tails: the freezes of documents and dates; the years with documents start the ribbon too.
       documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"),
       // K3c-1: the lines «отказал бы» of the dry mode, shown at their period; nothing is refused.
@@ -335,17 +336,7 @@ export function createPeriods(deps: PeriodsDeps) {
       // K3c-3: a quarter closed without filing whose composition is not fixed (the start's move did not run or failed).
       const unfixed = activeCloses().filter(row => !row.snapshot).map(row => ({ period: qTitle(row.year, row.quarter),
         text: "Квартал закрыт без подачи, а состав закрытия не зафиксирован: «изменено после закрытия» не с чем сравнить. Перезапустите плагин; если повторится — сообщите." }));
-      // K3d-6b, decision 3: a declaration an earlier build let in before its period ended — kept, named.
-      const replaced = tableExists(db, "ledger_tax_archive") ? replacementFindings(db) : [];
-      const early = tableExists(db, "ledger_tax_archive") ? db.prepare(`SELECT json_extract(d.body, '$.model') AS model, json_extract(p.body, '$.year') AS year,
-          json_extract(p.body, '$.code') AS code, d.recorded_at AS at FROM ledger_tax_archive d JOIN ledger_tax_archive p ON p.id = d.period_id AND p.kind = 'period'
-          WHERE d.kind = 'declaration' ORDER BY d.sequence`).all().flatMap(row => {
-        const code = String(row.code);
-        const text = loadedEarly({ model: String(row.model), year: Number(row.year), code, loadedOn: civilDay(new Date(String(row.at)), "Europe/Madrid") });
-        return text ? [{ period: code.endsWith("T") ? qTitle(Number(row.year), Number(code[0])) : `${code} ${row.year}`, text }] : [];
-      }) : [];
-      return { ok: found.ok && journal.length === 0 && !move.length && !unfixed.length && !early.length && !replaced.length,
-        findings: [...move, ...found.findings, ...early, ...replaced, ...journal, ...unfixed] };
+      return { ok: found.ok && journal.length === 0 && !move.length && !unfixed.length, findings: [...move, ...found.findings, ...journal, ...unfixed] };
     },
     async previewCloseQuarter(year: number, quarter: number) {
       const { refs: _refs, closed: _closed, composition: _composition, ...preview } = await closePreview(year, quarter);

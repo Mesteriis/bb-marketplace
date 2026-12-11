@@ -229,6 +229,7 @@ export function PeriodsScreen({ view, check, open, actions, loadDry }: PeriodsSc
       <section key={year.year} className="ledger-periods-year" aria-label={`${year.year} год`}>
         <h2 id={`ledger-periods-year-${year.year}`} tabIndex={-1}>{year.year} год <span className="ledger-periods-state" data-state={year.state}>{stateNames[year.state]}</span></h2>
         {year.frozen.length > 0 && <RowList label={`Заморозки ${year.year} года`} items={year.frozen.map((row, index) => ({ id: String(index), title: freezeText(row) }))} />}
+        {year.notes?.length ? <RowList label={`Сверить с поданной формой: ${year.year} год`} items={year.notes.map((row, index) => ({ id: String(index), title: row }))} /> : null}
         <Changes label={`Изменено после заморозки ${year.year} года`} rows={year.changed} open={open} />
         {actions && year.changed.some(row => row.kind === "reopen") && <YearRelease year={year.year} actions={actions} released={setLanding} />}
         <Journal label={`Журнал ${year.year} года`} rows={year.journal} />
@@ -239,6 +240,8 @@ export function PeriodsScreen({ view, check, open, actions, loadDry }: PeriodsSc
           return <Disclosure key={quarter.quarter} label={`${name} · ${stateNames[quarter.state]}${changed ? ` · изменено после заморозки: ${changed}` : ""}${quarter.dryTotal ? ` · K3c отказал бы: ${quarter.dryTotal}` : ""}`}>
             {quarter.frozen.length > 0 && <RowList label={`Заморозки: ${name}`} items={quarter.frozen.map((row, index) => ({ id: String(index), title: freezeText(row),
               ...row.provisional ? { meta: "не подтверждено" } : {} }))} />}
+            {/* K3d-6b: a replacement or an early declaration — a note for the reconciliation, no state of the guard. */}
+            {quarter.notes?.length ? <RowList label={`Сверить с поданной формой: ${name}`} items={quarter.notes.map((row, index) => ({ id: String(index), title: row }))} /> : null}
             <Changes label={`Изменено после заморозки: ${name}`} rows={quarter.changed} open={open} />
             <WouldRefuse key={dryKey(quarter.dry, quarter.dryTotal)} name={name} rows={quarter.dry} total={quarter.dryTotal} more={dryOf(year.year, quarter.quarter)} />
             {actions && year.state !== "closed_year" && <QuarterActions year={year.year} quarter={quarter.quarter} name={name} actions={actions}
