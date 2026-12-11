@@ -153,10 +153,19 @@ export const zmOutsideOperationsTable = "ledger_zenmoney_outside_operations";
 export const zenmoneyOutsideTables = [zmOutsideTable, zmOutsideOperationsTable] as const;
 /**
  * The marks that count: an account bound in Ledger since is one mechanism, the transfer between accounts (review of money
- * pass 1, item 2) — its marks stay stored (they count again if it is unbound) but do not label anything.
+ * pass 1, item 2) — its marks stay stored (they count again if it is unbound) but do not label anything. An account the
+ * sync bound by itself keeps them: its operations before that day stay in ZenMoney, nothing earlier is recounted.
  */
+/**
+ * The ZenMoney accounts the sync bound by itself and the day it did (review of the current-balance slice, item 3): the
+ * journal entry «createAccount» with no later binding of the owner («map»). Their operations come from that day on.
+ */
+export const autoBoundSql = `SELECT json_extract(c.detail, '$.zmAccount') AS zm_account, substr(c.at, 1, 10) AS since FROM ${zmJournalTable} c
+  WHERE c.action='createAccount' AND NOT EXISTS (SELECT 1 FROM ${zmJournalTable} m WHERE m.action='map' AND m.sequence > c.sequence
+    AND json_extract(m.detail, '$.zmAccount')=json_extract(c.detail, '$.zmAccount'))`;
 export const countedOutsideSql = `SELECT account, id FROM ${zmOutsideOperationsTable}
-  WHERE zm_account NOT IN (SELECT zm_account FROM ${zmMappingsTable})`;
+  WHERE zm_account NOT IN (SELECT zm_account FROM ${zmMappingsTable}
+    WHERE zm_account NOT IN (SELECT zm_account FROM (${autoBoundSql})))`;
 export const zenmoneyOutsideDdl = `
   CREATE TABLE IF NOT EXISTS ${zmOutsideTable} (
     zm_account TEXT PRIMARY KEY NOT NULL, answer TEXT NOT NULL CHECK(answer IN ('own', 'foreign')), at TEXT NOT NULL, actor TEXT NOT NULL

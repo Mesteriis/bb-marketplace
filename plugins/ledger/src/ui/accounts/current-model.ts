@@ -48,3 +48,6 @@ export function currentLines(row: CurrentRow, limitMinor: string | null, timeZon
   return { main, detail, check: { tone: "warning",
     text: `расходится с ZenMoney на ${amount((diff < 0n ? -diff : diff).toString(), row.currency)} (в ZenMoney ${amount(row.zenmoney.minor, row.currency)})` } };
 }
+
+/** An account the sync made: its operations come from the day it was made on (the earlier ones stay in ZenMoney). */
+export const sinceText = (day: string) => `операции учитываются с ${formatDay(day)}`;

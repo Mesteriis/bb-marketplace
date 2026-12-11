@@ -6,12 +6,12 @@ import { pairStatements, statementWindow, type StatementRow } from "../../../cor
 /** The question «в выписке нет»: the statement already covers the day and holds no pair. */
 export const missingReason = "в выписке за этот день операции нет";
 import { settlementLinked } from "../settlements/linked.ts";
-import { planTransaction, type PlannedOperation } from "../../../core/zenmoney/plan.ts";
+import { boundAccount, planTransaction, type PlannedOperation } from "../../../core/zenmoney/plan.ts";
 import type { ZmTransaction } from "../../../core/zenmoney/api.ts";
 import type { BankOperation } from "../../../core/reconciliation/csv.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { decisionBody, plannedOperation, zmAccountsTable, zmDecisionsTable, zmLinksTable, zmOutsideOperationsTable, zmPendingTable, zmTwinsTable } from "./schema.ts";
+import { decisionBody, plannedOperation, zmAccountsTable, zmDecisionsTable, zmLinksTable, zmOutsideOperationsTable, zmPendingTable, zmTwinsTable, autoBoundSql } from "./schema.ts";
 import type { ZenmoneyStore } from "./store.ts";
 
 export type ApplyCounts = {
@@ -163,6 +163,7 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
       instruments: store.instruments(),
       accounts: new Map(store.accounts().map(row => [row.id, { type: row.type, instrument: row.instrument }])),
       mapping: new Map([...store.mappings()].map(([zm, row]) => [zm, row.account])),
+      since: new Map(db.prepare(autoBoundSql).all().map(row => [String(row.zm_account), String(row.since)])),
     };
   }
   /**
@@ -354,8 +355,8 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
             if (!db.prepare(`SELECT 1 FROM ${zmLinksTable} WHERE key=?`).get(planned.key)) fresh.set(planned.account,
               [...fresh.get(planned.account) ?? [], planned]);
           }
-        } else if (!tx.deleted && (link.applied.zmAccount ?? side) === side && !context.mapping.has(side)) {
-          // Unmapped since: the operation stays as it was taken over.
+        } else if (!tx.deleted && (link.applied.zmAccount ?? side) === side && !boundAccount(context, side, tx.date)) {
+          // Unmapped since (or bound by the sync later than its day): the operation stays as it was taken over.
           touched.add(link.key);
         } else {
           remove(link);

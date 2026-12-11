@@ -9,6 +9,11 @@ export type PlanContext = {
   accounts: ReadonlyMap<string, { type: string; instrument: number | null }>;
   /** ZenMoney account id → owner account id. */
   mapping: ReadonlyMap<string, string>;
+  /**
+   * ZenMoney account id → the day the sync bound it by itself (review of the current-balance slice): an operation of an
+   * earlier day stays in ZenMoney, as on an account bound nowhere.
+   */
+  since?: ReadonlyMap<string, string>;
 };
 export type PlannedOperation = {
   /** The transaction id, or `<id>:out` / `<id>:in` for a transfer's sides. */
@@ -34,6 +39,12 @@ function describe(tx: ZmTransaction, transfer: boolean, original: { amount: numb
   return text.slice(0, maxDescription);
 }
 
+/** The owner account a ZenMoney account's operation of `date` goes to: none when unbound or before the sync's binding. */
+export function boundAccount(context: PlanContext, zmAccount: string, date: string) {
+  const day = context.since?.get(zmAccount);
+  return day !== undefined && date < day ? undefined : context.mapping.get(zmAccount);
+}
+
 export function planTransaction(tx: ZmTransaction, context: PlanContext): Plan {
   if (tx.deleted) return { kind: "ops", ops: [] };
   if (tx.hold === true) return { kind: "hold" };
@@ -44,10 +55,11 @@ export function planTransaction(tx: ZmTransaction, context: PlanContext): Plan {
   const match = [tx.payee, tx.originalPayee, tx.comment].map(value => value?.trim() ?? "").filter(Boolean).join(" · ");
   const operation = (key: string, zmAccount: string, account: string, minor: string, currency: string, description: string): PlannedOperation =>
     ({ key, account, id: `zm:${key}`, date: tx.date, minor, currency, description, tags, zmAccount, match });
+  const bound = (zmAccount: string) => boundAccount(context, zmAccount, tx.date);
   const unknown = (): Plan => ({ kind: "problem",
     reason: `операция ${tx.id}: неизвестная валюта ZenMoney ${!income ? tx.incomeInstrument : tx.outcomeInstrument}` });
   if (tx.incomeAccount === tx.outcomeAccount) {
-    const account = context.mapping.get(tx.incomeAccount);
+    const account = bound(tx.incomeAccount);
     if (!account) return { kind: "ops", ops: [] };
     if (!income || !outcome) return unknown();
     if (tx.income > 0 && tx.outcome > 0 && income !== outcome) {
@@ -60,8 +72,8 @@ export function planTransaction(tx: ZmTransaction, context: PlanContext): Plan {
     return { kind: "ops", ops: [operation(tx.id, tx.incomeAccount, account, minor.toString(), minor < 0n ? outcome : income,
       describe(tx, false, original, context.instruments))] };
   }
-  const from = context.mapping.get(tx.outcomeAccount);
-  const to = context.mapping.get(tx.incomeAccount);
+  const from = bound(tx.outcomeAccount);
+  const to = bound(tx.incomeAccount);
   if ((from && !outcome) || (to && !income)) return unknown();
   const ops: PlannedOperation[] = [];
   if (from && outcome && tx.outcome > 0) {

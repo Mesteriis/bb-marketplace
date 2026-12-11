@@ -64,7 +64,7 @@ export const accountsRpcSchemas = {
     output: z.strictObject({ accounts: accountView.array(), balances: countryBalances.array(), problems: z.array(z.string()),
       zenmoneyOnly: zenmoneyOnly.array(),
       /** Accounts the ZenMoney sync made: «создан из ZenMoney, проверьте карточку». */
-      fromZenmoney: accountKey.array() }),
+      fromZenmoney: z.strictObject({ account: accountKey, since: z.iso.date().nullable() }).array() }),
   },
   "accounts.get": {
     input: z.strictObject({ id: accountKey }),

@@ -7,7 +7,7 @@ import { zenmoneyServer } from "./server-fixture.ts";
 
 type View = { id: string; bank: string; country: string; kind: string; currencies: string[]; complete: boolean; origin: string };
 type List = { accounts: View[]; balances: { accounts: { id: string; current: { source: string; minor: string }[] }[] }[];
-  zenmoneyOnly: { zmAccount: string }[]; fromZenmoney: string[] };
+  zenmoneyOnly: { zmAccount: string }[]; fromZenmoney: { account: string; since: string | null }[] };
 
 async function stand(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-11T10:00:00Z") });
@@ -36,7 +36,7 @@ test("checking RUB 6 302,47 — после синхронизации счёт R
   const current = (await s.list()).balances.flatMap(group => group.accounts).find(row => row.id === created.id)!.current;
   assert.deepEqual(current.map(row => [row.source, row.minor]), [["zenmoney", "630247"]]);
   assert.ok(counts.accounts?.includes("Инвесткопилка"));
-  assert.ok((await s.list()).fromZenmoney.includes(created.id));
+  assert.ok((await s.list()).fromZenmoney.some(row => row.account === created.id));
   // The journal names it.
   assert.equal((s.db.prepare("SELECT count(*) AS n FROM ledger_zenmoney_journal WHERE action='createAccount' AND json_extract(detail, '$.zmAccount')='zm-kop'").get() as { n: number }).n, 1);
   // Debt and archive: not created, not shown apart.
@@ -93,4 +93,79 @@ test("ревью: cash RUB с тремя операциями — счетов �
   assert.deepEqual(walletRow(), before);
   assert.equal((s.db.prepare("SELECT count(*) AS n FROM ledger_bank_operations WHERE account=?").get(wallet.id) as { n: number }).n, 0);
   assert.ok((await s.list()).zenmoneyOnly.some(row => row.zmAccount === "zm-cash-rub"));
+});
+
+// Review of the slice, item 3: nothing is recounted silently — an account the sync makes takes ZenMoney's operations from
+// the day it is made on; earlier ones stay in ZenMoney (not in «Личные финансы», the budget or past months). Its balance is
+// right anyway: without a statement it is ZenMoney's. The screen says «операции учитываются с …».
+test("ревью: автосозданный счёт — операции только с дня создания (11.12.2026); прошлые не переносятся; строка «операции учитываются с 11.12.2026»", async t => {
+  const s = await stand(t);
+  const on = { incomeAccount: "zm-kop", outcomeAccount: "zm-kop", incomeInstrument: 2, outcomeInstrument: 2 };
+  s.zm.transaction({ ...on, id: "00000000-0000-4000-8000-000000000081", date: "2026-11-20", income: 0, outcome: 1500, payee: "Ноябрь" });
+  s.zm.transaction({ ...on, id: "00000000-0000-4000-8000-000000000082", date: "2026-12-10", income: 0, outcome: 700, payee: "Вчера" });
+  s.zm.transaction({ ...on, id: "00000000-0000-4000-8000-000000000083", date: "2026-12-11", income: 0, outcome: 250, payee: "Сегодня" });
+  await s.call("zenmoney.sync");
+  const created = (await s.list()).accounts.find(row => row.bank === "Инвесткопилка")!;
+  const ops = s.db.prepare("SELECT date, minor FROM ledger_bank_operations WHERE account=? ORDER BY date").all(created.id).map(row => ({ ...row }));
+  assert.deepEqual(ops, [{ date: "2026-12-11", minor: "-25000" }]);
+  assert.deepEqual((await s.list()).fromZenmoney, [{ account: created.id, since: "2026-12-11" }]);
+  // Its balance: ZenMoney's, whatever came before.
+  const current = (await s.list()).balances.flatMap(group => group.accounts).find(row => row.id === created.id)!.current;
+  assert.deepEqual(current.map(row => [row.source, row.minor]), [["zenmoney", "630247"]]);
+  // A later sync keeps the rule; the owner's own binding (the existing way) takes the whole history as before.
+  await s.call("zenmoney.sync");
+  assert.equal((s.db.prepare("SELECT count(*) AS n FROM ledger_bank_operations WHERE account=?").get(created.id) as { n: number }).n, 1);
+  await s.call("zenmoney.map", { zmAccount: "zm-kop", account: null });
+  await s.call("zenmoney.map", { zmAccount: "zm-kop", account: created.id });
+  assert.equal((s.db.prepare("SELECT count(*) AS n FROM ledger_bank_operations WHERE account=?").get(created.id) as { n: number }).n, 3);
+});
+
+// Item 3, an account answered «свои деньги» before it is made: its earlier transfers stay counted as they were — the
+// budget's and «Личные финансы» past months are equal to the cent, nothing of past dates lands on the new account.
+test("ревью: счёт с ответом «свои деньги» создаётся без прошлой истории; перевод 1 000,00 и суммы прошлых месяцев те же до копейки", async t => {
+  const s = await stand(t);
+  // The account is archived in ZenMoney at first (so the sync leaves it), the owner answers «свои деньги» and applies it.
+  s.zm.change("account", "zm-kop", { archive: true });
+  await s.call("zenmoney.sync");
+  await s.call("zenmoney.map", { zmAccount: "zm-bbva", account: s.accounts.bbva });
+  s.zm.transaction({ id: "00000000-0000-4000-8000-000000000091", date: "2026-11-10", income: 1000, outcome: 1000, incomeAccount: "zm-kop",
+    outcomeAccount: "zm-bbva", incomeInstrument: 2, outcomeInstrument: 3 });
+  await s.call("zenmoney.sync");
+  await s.call("zenmoney.answerOutside", { zmAccount: "zm-kop", answer: "own" });
+  const preview = await s.call<{ token: string; operations: number }>("zenmoney.previewOutside", { zmAccount: "zm-kop" });
+  assert.equal(preview.operations, 1);
+  await s.call("zenmoney.applyOutside", { zmAccount: "zm-kop", confirmation: preview.token });
+  // The budget of November and the operations' rows (the list of accounts to filter by gains the new one — not a figure).
+  const figures = async () => JSON.stringify(await Promise.all([s.call("budget.month", { month: "2026-11" }),
+    s.call<{ rows: unknown[] }>("personal.operations", {}).then(view => view.rows)]));
+  const sphere = async () => (await s.call<{ rows: { id: string; sphere: string }[] }>("personal.operations", { account: s.accounts.bbva })).rows
+    .find(row => row.id === "zm:00000000-0000-4000-8000-000000000091:out")?.sphere;
+  assert.equal(await sphere(), "transfer");
+  const before = await figures();
+  // Unarchived in ZenMoney: the next sync makes it.
+  s.zm.change("account", "zm-kop", { archive: false });
+  await s.call("zenmoney.sync");
+  const created = (await s.list()).accounts.find(row => row.bank === "Инвесткопилка")!;
+  assert.equal((s.db.prepare("SELECT count(*) AS n FROM ledger_bank_operations WHERE account=?").get(created.id) as { n: number }).n, 0);
+  assert.equal(await sphere(), "transfer");
+  assert.equal(await figures(), before);
+});
+
+// The owner's own unbinding is the owner's decision too: the sync never makes an account for a ZenMoney account the owner
+// unbound (bound by hand before, then «Не сопоставлен»), and its operations already taken over stay where they are.
+test("ревью: счёт ZenMoney, который владелец сам отвязал, синхронизация не создаёт; прежние операции остаются", async t => {
+  const s = await stand(t);
+  await s.call("zenmoney.sync");
+  await s.call("zenmoney.map", { zmAccount: "zm-rev-eur", account: s.accounts.revolut });
+  s.zm.transaction({ id: "00000000-0000-4000-8000-000000000095", date: "2026-11-03", income: 0, outcome: 5, incomeAccount: "zm-rev-eur", outcomeAccount: "zm-rev-eur",
+    incomeInstrument: 3, outcomeInstrument: 3, payee: "Uno" });
+  await s.call("zenmoney.sync");
+  await s.call("accounts.close", { id: s.accounts.revolut, closedOn: "2026-11-10" });
+  await s.call("zenmoney.map", { zmAccount: "zm-rev-eur", account: null });
+  await s.call("zenmoney.sync");
+  // (Revolut USD, matching no open Ledger account any more, is made by the rule — not the one the owner unbound.)
+  assert.ok(!(await s.list()).accounts.some(row => row.bank === "Revolut EUR"));
+  assert.ok(!s.mapped().some(row => row.zm_account === "zm-rev-eur"));
+  assert.deepEqual(s.db.prepare("SELECT id FROM ledger_bank_operations WHERE account=?").all(s.accounts.revolut).map(row => (row as { id: string }).id),
+    ["zm:00000000-0000-4000-8000-000000000095"]);
 });

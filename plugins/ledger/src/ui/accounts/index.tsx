@@ -15,7 +15,7 @@ import { FileField } from "../kit/file-field.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { amount } from "../kit/money.ts";
 import { AccountForm, type AccountPayload } from "./account-form.tsx";
-import { currentLines, type CurrentRow } from "./current-model.ts";
+import { currentLines, sinceText, type CurrentRow } from "./current-model.ts";
 import {
   accountNumber, accountTitle, balanceText, countryName, decisionText, formatLabels, kindLabels, purposeLabels, type BalanceRow,
   type TransferDecision,
@@ -28,7 +28,7 @@ type CountryCurrent = { country: string; accounts: readonly (CountryBalances["ac
 /** A ZenMoney account bound to no Ledger account: shown apart, outside Ledger's totals. */
 export type ZenmoneyOnly = { zmAccount: string; title: string; type: string; currency: string | null; minor: string | null };
 export type AccountList = { accounts: readonly AccountView[]; balances: readonly CountryCurrent[]; problems: readonly string[];
-  zenmoneyOnly?: readonly ZenmoneyOnly[]; fromZenmoney?: readonly string[] };
+  zenmoneyOnly?: readonly ZenmoneyOnly[]; fromZenmoney?: readonly { account: string; since: string | null }[] };
 export type AccountCard = {
   account: AccountView; balances: readonly BalanceRow[]; current?: readonly CurrentRow[];
   settlements: readonly { clientId: string; contractId: string; contour: "autonomo" | "employment" }[];
@@ -137,13 +137,14 @@ function ExpectedExchange({ rows, account }: { rows?: AccountsScreenProps["expec
 
 function AccountTable({ value, select, expectedExchange, openZenmoney }: AccountsScreenProps & { value: AccountList }) {
   const byId = new Map(value.accounts.map(account => [account.id, account]));
-  const made = new Set(value.fromZenmoney ?? []);
+  const made = new Map((value.fromZenmoney ?? []).map(row => [row.account, row.since]));
   const row = (account: AccountView, rows: readonly BalanceRow[], current?: readonly CurrentRow[]): TableRow => ({
     id: account.id, muted: Boolean(account.closedOn),
     cells: {
       bank: <span className="ledger-account-lines"><strong>{account.bank}</strong>
         {account.holder && <span className="ledger-account-muted">{account.holder}</span>}
-        {made.has(account.id) && <span className="ledger-badge" data-tone="warning">создан из ZenMoney, проверьте карточку</span>}</span>,
+        {made.has(account.id) && <span className="ledger-badge" data-tone="warning">создан из ZenMoney, проверьте карточку</span>}
+        {made.get(account.id) && <span className="ledger-account-muted">{sinceText(made.get(account.id)!)}</span>}</span>,
       number: accountNumber(account),
       purpose: `${purposeLabels[account.purpose]} · ${account.currencies.join(", ")}${account.kind === "credit" ? " · кредитная карта" : ""}`,
       balance: account.archived ? <span className="ledger-account-muted">Только в истории договора</span>

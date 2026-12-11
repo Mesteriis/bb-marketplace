@@ -6,12 +6,12 @@ import type { AccountView } from "../../../core/accounts/model.ts";
 import { suggestAccount } from "../../../core/zenmoney/match.ts";
 import { minorOf } from "../../../core/zenmoney/money.ts";
 import type { ImportDatabase } from "../import.ts";
-import { zmJournalTable, zmLinksTable, zmTwinsTable } from "./schema.ts";
+import { autoBoundSql, zmJournalTable, zmLinksTable, zmTwinsTable } from "./schema.ts";
 import type { ZenmoneyStore } from "./store.ts";
 
 export type ZenmoneyOnlyAccount = { zmAccount: string; title: string; type: string; currency: string | null; minor: string | null };
 export type ZenmoneyBalanceFacts = { operations: ZenmoneyOperation[]; zenmoney: ZenmoneyBalance[]; syncedAt: string | null;
-  only: ZenmoneyOnlyAccount[]; created: string[] };
+  only: ZenmoneyOnlyAccount[]; created: { account: string; since: string | null }[] };
 
 /** ZenMoney accounts a Ledger account matches — the binding's suggestion: they wait to be bound, not «only in ZenMoney». */
 export function suggestedZenmoney(store: ZenmoneyStore, views: readonly AccountView[]) {
@@ -48,7 +48,10 @@ export function zenmoneyBalanceFacts(db: ImportDatabase, store: ZenmoneyStore, v
     })
     .sort((a, b) => a.title.localeCompare(b.title, "ru") || a.zmAccount.localeCompare(b.zmAccount));
   // The accounts the sync made (their card waits for the owner's check).
-  const created = db.prepare(`SELECT json_extract(detail, '$.account') AS account FROM ${zmJournalTable}
-    WHERE action='createAccount' AND json_extract(detail, '$.kind')='create'`).all().map(row => String(row.account));
+  // `since` — the day its operations are taken from while the sync's binding stands (the owner's own binding: none).
+  const auto = new Map(db.prepare(autoBoundSql).all().map(row => [String(row.zm_account), String(row.since)]));
+  const created = db.prepare(`SELECT json_extract(detail, '$.account') AS account, json_extract(detail, '$.zmAccount') AS zm FROM ${zmJournalTable}
+    WHERE action='createAccount' AND json_extract(detail, '$.kind')='create'`).all()
+    .map(row => ({ account: String(row.account), since: auto.get(String(row.zm)) ?? null }));
   return { operations, zenmoney, syncedAt: store.state().lastSyncAt, only, created };
 }

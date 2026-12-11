@@ -130,8 +130,9 @@ export function createZenmoneyService(deps: {
     const views = deps.accounts().filter(view => !view.archived);
     const instruments = store.instruments();
     const accounts = store.accounts();
-    const created = new Set(db.prepare(`SELECT json_extract(detail, '$.zmAccount') AS zm FROM ${zmJournalTable} WHERE action='createAccount'`).all()
-      .map(row => String(row.zm)));
+    // Never again: what the sync made before, and what the owner unbound by hand (their decision, review of the slice).
+    const created = new Set(db.prepare(`SELECT json_extract(detail, '$.zmAccount') AS zm FROM ${zmJournalTable}
+      WHERE action='createAccount' OR (action='map' AND json_extract(detail, '$.account') IS NULL)`).all().map(row => String(row.zm)));
     const suggested = suggestedZenmoney(store, views);
     const foreign = new Set([...outside.answers()].filter(([, answer]) => answer === "foreign").map(([id]) => id));
     const plans = planZenmoneyAccounts(accounts, instruments, { mapped: store.mappings(), foreign, created, suggested });

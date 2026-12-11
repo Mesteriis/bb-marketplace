@@ -3,7 +3,7 @@
 // account without a statement. Literals: cases B, E, F and «расходится» of the task.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { currentLines, operationsWord } from "../../src/ui/accounts/current-model.ts";
+import { currentLines, operationsWord, sinceText } from "../../src/ui/accounts/current-model.ts";
 
 const nb = " ";
 const synced = "2026-12-11T09:30:00.000Z";
@@ -42,4 +42,8 @@ test("расходится: выписка 100,00 + операции +10,00, Zen
 test("без привязки к ZenMoney — без строки сверки; падежи: 1 операция, 2 операции, 5 операций, 21 операция", () => {
   assert.equal(currentLines(row({ minor: "5100", statement: { on: "2026-12-01", minor: "5000" }, after: { count: 2, minor: "100", lastOn: "2026-12-02" } }), null, "UTC").check, null);
   assert.deepEqual([1, 2, 5, 11, 21, 22, 25].map(operationsWord), ["операция", "операции", "операций", "операций", "операция", "операции", "операций"]);
+});
+
+test("автосозданный счёт: «операции учитываются с 11.12.2026»", () => {
+  assert.equal(sinceText("2026-12-11"), "операции учитываются с 11.12.2026");
 });
