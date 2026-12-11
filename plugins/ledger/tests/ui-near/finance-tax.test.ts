@@ -30,6 +30,14 @@ test("«Личные финансы» beside: a second currency of the country i
   assert.deepEqual(nearPersonal(month([])), { value: "—", tone: "neutral", note: "За ноябрь 2026 операций нет.", rows: [] });
 });
 
+test("«Личные финансы» beside: a further currency of the second country is not dropped — a line named by its country and currency", () => {
+  assert.deepEqual(nearPersonal(month([{ region: "ES", currencies: [totals("EUR", "100000", "30000", "70000")] },
+    { region: "RU", currencies: [totals("RUB", "0", "29900", "-29900"), totals("USD", "5000", "0", "5000")] }])), {
+    value: `700,00${nb}€`, tone: "success", note: "Разница · ноябрь 2026 · Испания",
+    rows: [{ label: "Доходы", value: `1${nb}000,00${nb}€` }, { label: "Расходы", value: `300,00${nb}€` }, { label: "Разница · Россия, USD", value: `50,00${nb}$` }],
+    also: { note: "Разница · Россия", value: `−299,00${nb}₽`, tone: "error" } });
+});
+
 const total = (region: "ES" | "RU", sphere: "personal" | "business", currency: string, minor: string, count: number, reimbursableMinor = "0") =>
   ({ region, sphere, currency, minor, count, reimbursableMinor });
 const forecast = (rows: unknown[], doubtful: unknown[] = []): Forecast =>
@@ -48,7 +56,7 @@ test("«Подписки» beside: nothing expected is said in words", () => {
 });
 
 const quarter = (over: Partial<VatQuarterView>): VatQuarterView => ({ year: 2026, quarter: 4, resultMinor: "-2100", complete: false, dueOn: "2027-02-01",
-  boxes: [{ box: "27", minor: "0" }, { box: "45", minor: "2100" }], ...over } as unknown as VatQuarterView);
+  boxes: [{ box: "27", minor: "0", text: null }, { box: "45", minor: "2100", text: null }], ...over } as unknown as VatQuarterView);
 
 test("«Налоги Испании» beside: the quarter's result of the 303 as the screen says it, the two sums behind it, the state and the deadline", () => {
   assert.deepEqual(nearSpainTax(quarter({})), { value: `−21,00${nb}€`, tone: "success", note: "Результат 303 · 4 квартал 2026 · a compensar",
@@ -57,4 +65,6 @@ test("«Налоги Испании» beside: the quarter's result of the 303 as
   assert.deepEqual(nearSpainTax(quarter({ resultMinor: "30000", complete: true, dueOn: null })), { value: `300,00${nb}€`, tone: "neutral", note: "Результат 303 · 4 квартал 2026 · к уплате",
     rows: [{ label: "Начислено (27)", value: `0,00${nb}€` }, { label: "К вычету (45)", value: `21,00${nb}€` }, { label: "Данные квартала", value: "полные" }] });
   assert.deepEqual(nearSpainTax(quarter({ resultMinor: null })).value, "не считается");
+  // A casilla the quarter does not hold is not written as a zero.
+  assert.deepEqual(nearSpainTax(quarter({ boxes: [{ box: "45", minor: "2100", text: null }] } as never)).rows.map(row => row.label), ["К вычету (45)", "Данные квартала", "Срок"]);
 });

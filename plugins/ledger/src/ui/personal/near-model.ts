@@ -18,7 +18,10 @@ export function nearPersonal(summary: MonthSummary): NearView {
   return {
     value: amount(main.netMinor, main.currency), tone: tone(main.netMinor), note: `Разница · ${month} · ${regionLabels[first.region]}`,
     rows: [{ label: "Доходы", value: amount(main.incomeMinor, main.currency) }, { label: "Расходы", value: amount(main.expensesMinor, main.currency) },
-      ...more.map(row => ({ label: `Разница, ${row.currency}`, value: amount(row.netMinor, row.currency) }))],
+      ...more.map(row => ({ label: `Разница, ${row.currency}`, value: amount(row.netMinor, row.currency) })),
+      // Nothing is dropped: what the second sum does not hold — a further currency, a further country — is a line named for it.
+      ...others.flatMap((region, at) => region.currencies.slice(at === 0 ? 1 : 0).map(row =>
+        ({ label: `Разница · ${regionLabels[region.region]}, ${row.currency}`, value: amount(row.netMinor, row.currency) })))],
     ...second ? { also: { note: `Разница · ${regionLabels[others[0].region]}`, value: amount(second.netMinor, second.currency), tone: tone(second.netMinor) } } : {},
   };
 }

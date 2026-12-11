@@ -3,16 +3,16 @@
 // quarter's data and the deadline.
 import type { VatQuarterView } from "../../core/spain-tax/contract.ts";
 import { formatDay } from "../kit/dates.ts";
-import { amount } from "../kit/money.ts";
 import type { NearView } from "../shell/near.ts";
-import { resultText } from "./model.ts";
+import { boxValue, resultText } from "./model.ts";
 
 export function nearSpainTax(view: VatQuarterView): NearView {
-  const box = (code: string) => view.boxes.find(row => row.box === code)?.minor ?? "0";
+  // A casilla the quarter does not hold is not written as a zero.
+  const box = (code: string, label: string) => view.boxes.filter(row => row.box === code).map(row => ({ label, value: boxValue(row) }));
   const result = resultText(view);
   return {
     value: result.value, tone: result.tone === "success" ? "success" : "neutral", note: `Результат 303 · ${view.quarter} квартал ${view.year} · ${result.note}`,
-    rows: [{ label: "Начислено (27)", value: amount(box("27"), "EUR") }, { label: "К вычету (45)", value: amount(box("45"), "EUR") },
+    rows: [...box("27", "Начислено (27)"), ...box("45", "К вычету (45)"),
       { label: "Данные квартала", value: view.complete ? "полные" : "неполные" },
       ...view.dueOn ? [{ label: "Срок", value: formatDay(view.dueOn) }] : []],
   };

@@ -280,6 +280,13 @@ The count of a page's finished calls lives outside its render (`usePageActivity`
 what follows it): only the neighbours are drawn again by it. Drawn again after every call, a screen that reads whenever
 it is drawn read in a circle — the scenario caught it on «Архив AEAT». The pages of W3b use the same store.
 
+After the review of W8: `WidePage` is the same frame with neighbours and without — only the aside comes and goes — so
+a page keeps its place in the tree and what it holds (an opened card, a tab, a half-filled form) when a contract with
+settlements is chosen or left. In «Личные финансы» a further currency of the second country is a line of its own, not
+dropped. In «Налоги Испании» a casilla the quarter does not hold is not written as a zero; a casilla's value is said by
+the screen's own function. Left as they are: a sum to pay carries no accent; the card's quarter is today's by UTC, as
+the screen's own; the cards add reads — one per card on a tab's opening and after each burst of its activity.
+
 On «Клиенты» the card's two columns now need 1444 px of the screen beside the neighbours' column — a pane of 1974 px.
 
 ## Checks
