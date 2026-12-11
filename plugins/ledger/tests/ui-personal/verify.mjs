@@ -217,5 +217,45 @@ test("личные финансы: операции, разметка пачко
   await body.getByText("Правил пока нет.", { exact: true }).waitFor();
   await body.getByRole("button", { name: "Удалить неисправное правило «a|»" }).click();
   await body.getByRole("status", { name: "Неисправные правила" }).waitFor({ state: "detached" });
+
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W6). On a wide pane the opened operation
+  // stands in a 460 px column 14 px from the table and on its level; the table does not unfold, the row is marked.
+  await body.getByRole("tab", { name: "Операции", exact: true }).click();
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  const wideTable = body.getByRole("table", { name: "Операции всех счетов" });
+  const column = body.getByRole("complementary", { name: "Выбранная операция" });
+  await column.getByText("Нажмите «Разметить» в строке операции: здесь встанут её сфера, категория и действия.", { exact: true }).waitFor();
+  const salary = wideTable.getByRole("button", { name: /^Разметить операцию 25\.11\.2026/u });
+  await salary.click();
+  const opened = column.getByRole("group", { name: "Разметка операции" });
+  await opened.getByText("Nómina sintética", { exact: true }).waitFor();
+  const placed = () => page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const [centre, side] = [".ledger-detail-centre", ".ledger-detail-column"].map(box);
+    return { side: Math.round(side.width), gap: Math.round(side.left - centre.right), level: Math.round(side.top - centre.top),
+      unfolded: document.querySelectorAll(".ledger-personal tr.ledger-table-detail").length,
+      marked: [...document.querySelectorAll(".ledger-personal tbody tr")].filter(row => getComputedStyle(row).boxShadow !== "none").map(row => row.cells[1].textContent),
+      scroll: document.documentElement.scrollWidth <= innerWidth };
+  });
+  assert.deepEqual(await placed(), { side: 460, gap: 14, level: 0, unfolded: 0, marked: ["25.11.2026"], scroll: true });
+  assert.equal(await column.getByText(/^Нажмите «Разметить»/u).count(), 0, "подсказка уходит, когда строка открыта");
+  assert.equal(await column.getByRole("status").textContent(), "Выбранная операция: открыто в колонке справа от таблицы.");
+  if (shots) await page.screenshot({ path: resolve(shots, "personal-operations-2560.png") });
+  // A half-filled form keeps its place while the pane is resized across the border: nothing typed is thrown away.
+  await opened.getByRole("combobox", { name: "Категория" }).selectOption("groceries");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForTimeout(200);
+  assert.equal(await opened.getByRole("combobox", { name: "Категория" }).inputValue(), "groceries");
+  // The table that no longer fits beside the column scrolls inside the centre and does not run under the column.
+  assert.deepEqual(await page.evaluate(() => {
+    const [table, centre, side] = [".ledger-personal .ledger-data-table", ".ledger-detail-centre", ".ledger-detail-column"].map(selector => document.querySelector(selector));
+    return [centre.scrollWidth > centre.clientWidth, Math.round(centre.getBoundingClientRect().right) <= Math.round(side.getBoundingClientRect().left), table.getBoundingClientRect().width > centre.clientWidth];
+  }), [true, true, true]);
+  // Closed and opened again on the narrow pane, the row unfolds in the table and there is no column.
+  await salary.click();
+  await column.waitFor({ state: "detached" });
+  await salary.click();
+  await wideTable.locator("tr.ledger-table-detail").getByRole("group", { name: "Разметка операции" }).waitFor();
+  assert.equal(await column.count(), 0);
   assert.deepEqual(errors, []);
 });

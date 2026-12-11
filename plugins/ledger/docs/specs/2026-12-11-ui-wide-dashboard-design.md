@@ -190,6 +190,30 @@ of a form (`field.css`) at most 360 px, a wide one 760 px; below 1500 px both ar
 Not in W5: the same things as in W4 — a chosen row in the right column for the tables whose rows unfold (time entries,
 the documents' archive, the history) and neighbours in a short form.
 
+## W6: a table's opened row in the right column
+
+S3 for the tables of the kit. `DataTable` unfolded a row's form or explanation under the row at every width. A screen
+now opts in by standing its table inside `DetailColumn` (`src/ui/kit/detail-column.tsx`): from 1444 px of the screen's
+own width the opened row's content stands as a card in a 460 px column 14 px from the table, the table does not unfold
+and the row is marked; below, the row unfolds in place, as before. `DataTable` finds the column by itself; a table
+outside a `DetailColumn` is what it was.
+
+| id | Rule | In Ledger |
+|---|---|---|
+| D1 | The content is drawn once, by the script: under the row or in the column. | `RowDetail` hands the row's content to the column through a context; no portal (the plugin has no `react-dom` of its own), so the content reads the contexts above the column. |
+| D2 | While a row is open its place is kept: a pane resized across the border does not throw a half-filled form away. | the open rows are counted; the measured width is taken only with none open |
+| D3 | A pane narrowed with a row open keeps the column; the table that no longer fits scrolls inside the centre and never runs under the column. | `overflow-x: auto` on the centre of a wide frame |
+| D4 | The column sticks under the top bar, is never higher than the pane and scrolls by itself. | as the other right columns |
+| D5 | Empty, the column says how a row is opened; opening one is said aloud once, without the card's text. | a hint; a status line for assistive technology |
+
+The first screen: «Личные финансы» → «Операции» — «Разметить» opens the operation's sphere, category and actions in
+the column «Выбранная операция».
+
+Not in W6: the other tables whose rows unfold — rules and categories of «Личные финансы», a subscription's card (its
+two countries already share the width), expenses and time entries (their pages carry neighbours in the right column;
+whether the opened row joins that column is its own decision), the archive, the history. Each is one wrapper and its
+own look at the screen.
+
 ## Checks
 
 - `tests/ui-overview-summary/verify.mjs`, 2560 px, both themes, with a task waiting: the page's width (the pane less
@@ -230,3 +254,7 @@ the documents' archive, the history) and neighbours in a short form.
   `tests/ui-subscriptions/verify.mjs`: the countries side by side at 2560 px, one under another on a screen of 2199 px.
   After the review: on «Налоги Испании» at 2560 px every plate is under 1 300 px wide (the page's width at 1440 px); the
   three filters of «Подписки» are 360 px each.
+- W6 — `tests/ui-personal/verify.mjs`, 2560 px: the empty column's hint; «Разметить» puts the operation's panel into the
+  column 460 px wide, 14 px from the table and on its level, the table not unfolded, the row marked, the status line;
+  a category chosen in the panel survives the pane narrowed to 1440 px, where the table scrolls inside the centre and
+  does not run under the column; closed and opened again there, the row unfolds in the table and there is no column.

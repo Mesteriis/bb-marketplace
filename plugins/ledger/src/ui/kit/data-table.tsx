@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import { RowDetail } from "./detail-column.tsx";
 import "./data-table.css";
 
 export interface TableColumn {
@@ -35,11 +36,12 @@ export function DataTable({ label, columns, groups }: { label: string; columns: 
     {groups.map(group => <tbody key={group.id}>
       {group.label && <tr className="ledger-table-group"><th scope="rowgroup" colSpan={columns.length}>{group.label}</th></tr>}
       {group.rows.map(row => <Fragment key={row.id}>
-        <tr data-muted={row.muted || undefined}>
+        <tr data-muted={row.muted || undefined} data-open={row.detail ? "" : undefined}>
           {columns.map(column => <td key={column.key} data-label={column.label} data-align={column.align}
             data-nowrap={isDay(row.cells[column.key]) || undefined}>{row.cells[column.key]}</td>)}
         </tr>
-        {row.detail && <tr className="ledger-table-detail"><td colSpan={columns.length}>{row.detail}</td></tr>}
+        {/* Inside a `DetailColumn` on a wide screen the content stands in its column; otherwise under the row. */}
+        {row.detail && <RowDetail id={`${label}:${group.id}:${row.id}`} inline={content => <tr className="ledger-table-detail"><td colSpan={columns.length}>{content}</td></tr>}>{row.detail}</RowDetail>}
       </Fragment>)}
     </tbody>)}
   </table>;

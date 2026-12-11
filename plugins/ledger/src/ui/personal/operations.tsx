@@ -6,6 +6,7 @@ import type { RuleBody } from "../../core/personal/rules.ts";
 import { useAction } from "../expense-reconciliation/controls.ts";
 import { expenseCategories } from "../expense-reconciliation/expense-rows.ts";
 import { Button } from "../kit/button.tsx";
+import { DetailColumn } from "../kit/detail-column.tsx";
 import { DataTable } from "../kit/data-table.tsx";
 import { formatDay, monthTitle } from "../kit/dates.ts";
 import { EmptyState } from "../kit/empty-state.tsx";
@@ -36,7 +37,9 @@ export function OperationsTab(props: Props) {
     <Filters {...props} />
     {operations.status === "loading" && <p role="status">Загрузка операций…</p>}
     {operations.status === "error" && <Notice tone="error">{operations.message}</Notice>}
-    {operations.status === "ready" && <>
+    {/* The wide dashboard, W6: on a wide screen the opened operation stands in a column beside the table. */}
+    {operations.status === "ready" && <DetailColumn label="Выбранная операция"
+      hint="Нажмите «Разметить» в строке операции: здесь встанут её сфера, категория и действия.">
       {selected.size > 0 && <BatchBar {...props} catalog={list} keys={[...selected].map(value => {
         const [account, id] = JSON.parse(value) as [string, string];
         return { account, id };
@@ -51,7 +54,7 @@ export function OperationsTab(props: Props) {
           return next;
         })}
         setOpen={key => setOpen(current => current === key ? undefined : key)} />
-    </>}
+    </DetailColumn>}
   </div>;
 }
 
