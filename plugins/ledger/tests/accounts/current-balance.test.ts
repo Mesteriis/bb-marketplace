@@ -18,7 +18,7 @@ test("A: выписка 1 526,79 на 30.11 + 4 операции ZenMoney на +
     op("a", "EUR", "2026-12-09", "60924"), op("a", "EUR", "2026-11-29", "-99999")];
   assert.deepEqual(one({ statements: [statement("a", "EUR", "2026-11-30", "152679")], operations: ops, zenmoney: [zm("a", "EUR", "1213603")] }, "a", "EUR"), {
     currency: "EUR", source: "statement", minor: "1213603", statement: { on: "2026-11-30", minor: "152679" },
-    after: { count: 4, minor: "1060924", lastOn: "2026-12-09" }, zenmoney: { minor: "1213603", diffMinor: "0", syncedAt },
+    after: { count: 4, minor: "1060924", lastOn: "2026-12-09", doubted: 0 }, zenmoney: { minor: "1213603", diffMinor: "0", syncedAt, hold: 0, lastOn: null },
   });
 });
 
@@ -28,7 +28,7 @@ test("B: три операции в день выписки (+0,14; −5,00; −
     op("b", "EUR", "2026-12-02", "-1234", true),
     ...Array.from({ length: 14 }, (_, i) => op("b", "EUR", `2026-12-${String(3 + (i % 8)).padStart(2, "0")}`, i === 13 ? "75783" : "-100"))];
   const row = one({ statements: [statement("b", "EUR", "2026-12-02", "10314")], operations: ops, zenmoney: [zm("b", "EUR", "83851")] }, "b", "EUR");
-  assert.deepEqual([row?.minor, row?.after, row?.zenmoney?.diffMinor], ["83851", { count: 17, minor: "73537", lastOn: "2026-12-10" }, "0"]);
+  assert.deepEqual([row?.minor, row?.after, row?.zenmoney?.diffMinor], ["83851", { count: 17, minor: "73537", lastOn: "2026-12-10", doubted: 0 }, "0"]);
 });
 
 test("C: мультивалютный — EUR 19,00 − 6,00 = 13,00; USD без выписки и без привязки — остатка нет", () => {
@@ -47,13 +47,13 @@ test("D: рубли, две операции в день выписки (−2 99
 
 test("E: кредитная без операций после выписки — −194 085,79, после неё 0 операций", () => {
   const row = one({ statements: [statement("e", "RUB", "2026-12-03", "-19408579")], zenmoney: [zm("e", "RUB", "-19408579")] }, "e", "RUB");
-  assert.deepEqual([row?.minor, row?.after, row?.zenmoney?.diffMinor], ["-19408579", { count: 0, minor: "0", lastOn: null }, "0"]);
+  assert.deepEqual([row?.minor, row?.after, row?.zenmoney?.diffMinor], ["-19408579", { count: 0, minor: "0", lastOn: null, doubted: 0 }, "0"]);
 });
 
 test("F: выписки нет, счёт привязан к ZenMoney — 6 302,47 «по ZenMoney»", () => {
   assert.deepEqual(one({ zenmoney: [zm("f", "RUB", "630247")], operations: [op("f", "RUB", "2026-12-01", "-100")] }, "f", "RUB"), {
-    currency: "RUB", source: "zenmoney", minor: "630247", statement: null, after: { count: 0, minor: "0", lastOn: null },
-    zenmoney: { minor: "630247", diffMinor: "0", syncedAt },
+    currency: "RUB", source: "zenmoney", minor: "630247", statement: null, after: { count: 0, minor: "0", lastOn: null, doubted: 0 },
+    zenmoney: { minor: "630247", diffMinor: "0", syncedAt, hold: 0, lastOn: null },
   });
 });
 
@@ -68,4 +68,17 @@ test("без привязки к ZenMoney: только выписка, без �
   const row = one(input, "h", "EUR");
   assert.deepEqual([row?.minor, row?.zenmoney, row?.statement], ["5100", null, { on: "2026-12-01", minor: "5000" }]);
   assert.equal(one(input, "w", "EUR"), null);
+});
+
+// Review of the slice, item 4: a ZenMoney operation with an open question «дубль?» against a statement row is not added
+// (it may be the statement's own row); the line says how many wait. Item 5: why «расходится», when it is known.
+test("дубль под вопросом: выписка 100,00, операция +10,00 ждёт решения, ZenMoney 100,00 — текущий 100,00, сверено, 1 ждёт решения", () => {
+  const row = one({ statements: [statement("g", "EUR", "2026-12-01", "10000")], operations: [{ ...op("g", "EUR", "2026-12-02", "1000"), doubted: true }],
+    zenmoney: [zm("g", "EUR", "10000")] }, "g", "EUR");
+  assert.deepEqual([row?.minor, row?.after, row?.zenmoney?.diffMinor], ["10000", { count: 0, minor: "0", lastOn: null, doubted: 1 }, "0"]);
+});
+
+test("расходится с причиной: на удержании в ZenMoney 2 операции; последняя операция ZenMoney старше синхронизации на сутки", () => {
+  const held = one({ statements: [statement("g", "EUR", "2026-12-01", "10000")], zenmoney: [{ ...zm("g", "EUR", "10500"), hold: 2, lastOn: "2026-12-10" }] }, "g", "EUR");
+  assert.deepEqual(held?.zenmoney, { minor: "10500", diffMinor: "-500", syncedAt, hold: 2, lastOn: "2026-12-10" });
 });

@@ -6,7 +6,7 @@ import type { AccountView } from "../../../core/accounts/model.ts";
 import { suggestAccount } from "../../../core/zenmoney/match.ts";
 import { minorOf } from "../../../core/zenmoney/money.ts";
 import type { ImportDatabase } from "../import.ts";
-import { autoBoundSql, zmJournalTable, zmLinksTable, zmTwinsTable } from "./schema.ts";
+import { autoBoundSql, zmDecisionsTable, zmJournalTable, zmLinksTable, zmTwinsTable } from "./schema.ts";
 import type { ZenmoneyStore } from "./store.ts";
 
 export type ZenmoneyOnlyAccount = { zmAccount: string; title: string; type: string; currency: string | null; minor: string | null };
@@ -25,19 +25,33 @@ export function suggestedZenmoney(store: ZenmoneyStore, views: readonly AccountV
 }
 
 export function zenmoneyBalanceFacts(db: ImportDatabase, store: ZenmoneyStore, views: readonly AccountView[]): ZenmoneyBalanceFacts {
+  // `doubted`: an open question «дубль?» on it (review of the slice) — it may be a statement row's own.
   const operations = db.prepare(`SELECT o.account, o.currency, o.date, o.minor,
-      EXISTS (SELECT 1 FROM ${zmTwinsTable} t WHERE t.account=o.account AND t.id=o.id) AS covered
+      EXISTS (SELECT 1 FROM ${zmTwinsTable} t WHERE t.account=o.account AND t.id=o.id) AS covered,
+      EXISTS (SELECT 1 FROM ${zmDecisionsTable} d WHERE d.key=l.key AND d.kind='duplicate') AS doubted
     FROM ledger_bank_operations o JOIN ${zmLinksTable} l ON l.account=o.account AND l.id=o.id
     WHERE l.origin='zenmoney' AND l.state='active'`).all()
-    .map(row => ({ account: String(row.account), currency: String(row.currency), date: String(row.date), minor: String(row.minor), covered: Boolean(row.covered) }));
+    .map(row => ({ account: String(row.account), currency: String(row.currency), date: String(row.date), minor: String(row.minor),
+      covered: Boolean(row.covered), doubted: Boolean(row.doubted) }));
   const instruments = store.instruments();
   const mappings = store.mappings();
   const accounts = store.accounts();
+  // Why ZenMoney's balance may differ (review of the slice): its held operations and the day of its last one, by account.
+  const held = new Map<string, number>();
+  const last = new Map<string, string>();
+  for (const tx of store.transactions()) {
+    if (tx.deleted) continue;
+    for (const side of new Set([tx.incomeAccount, tx.outcomeAccount])) {
+      if (tx.hold === true) held.set(side, (held.get(side) ?? 0) + 1);
+      else if (tx.date > (last.get(side) ?? "")) last.set(side, tx.date);
+    }
+  }
   const zenmoney: ZenmoneyBalance[] = [];
   for (const [zmAccount, mapping] of mappings) {
     const account = accounts.find(row => row.id === zmAccount);
     if (!account || account.balance === null || account.removed) continue;
-    zenmoney.push({ account: mapping.account, currency: mapping.currency, minor: minorOf(account.balance, mapping.currency) });
+    zenmoney.push({ account: mapping.account, currency: mapping.currency, minor: minorOf(account.balance, mapping.currency),
+      hold: held.get(zmAccount) ?? 0, lastOn: last.get(zmAccount) ?? null });
   }
   // Bound nowhere and not taken over (the owner called it «чужой», or unbound or closed what the sync made): shown apart.
   const suggested = suggestedZenmoney(store, views);

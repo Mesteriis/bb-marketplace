@@ -13,8 +13,9 @@ const balanceRow = z.strictObject({
 const currentRow = z.strictObject({
   currency: accountCurrency, source: z.enum(["statement", "zenmoney"]), minor: signedMinor,
   statement: z.strictObject({ on: z.iso.date(), minor: signedMinor }).nullable(),
-  after: z.strictObject({ count: z.int().nonnegative(), minor: signedMinor, lastOn: z.iso.date().nullable() }),
-  zenmoney: z.strictObject({ minor: signedMinor, diffMinor: signedMinor, syncedAt: z.iso.datetime().nullable() }).nullable(),
+  after: z.strictObject({ count: z.int().nonnegative(), minor: signedMinor, lastOn: z.iso.date().nullable(), doubted: z.int().nonnegative() }),
+  zenmoney: z.strictObject({ minor: signedMinor, diffMinor: signedMinor, syncedAt: z.iso.datetime().nullable(), hold: z.int().nonnegative(),
+    lastOn: z.iso.date().nullable() }).nullable(),
   debtMinor: minor.nullable(),
 });
 export const countryBalances = z.strictObject({

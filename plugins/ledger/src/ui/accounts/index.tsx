@@ -92,6 +92,7 @@ function Balances({ rows, current, limitMinor, currency }: { rows: readonly Bala
         return <span key={row.currency} className="ledger-account-lines">
           <strong>{lines.main}</strong>
           <span className="ledger-account-muted">{lines.detail}</span>
+          {lines.doubts && <span className="ledger-account-muted">{lines.doubts}</span>}
           {lines.check && <span className="ledger-badge" data-tone={lines.check.tone}>{lines.check.text}</span>}
         </span>;
       })}
