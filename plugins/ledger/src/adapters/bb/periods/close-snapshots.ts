@@ -9,6 +9,7 @@ import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
 import { openFiledPeriods } from "../spain-tax/filed-periods.ts";
+import { stateSources } from "./state-sources.ts";
 
 export const closeSnapshotsTable = "ledger_period_close_snapshots";
 export const closeSnapshotsTables = [closeSnapshotsTable] as const;
@@ -71,9 +72,14 @@ export function openCloseSnapshots(db: ImportDatabase) {
  * IRPF (deductions and income). What is filed decides it, not the journal's entries about parts: a close superseded whole by
  * an earlier build keeps comparing the part not filed.
  */
+/**
+ * K3d-4: the models filed for a quarter as «Периоды» count them (`stateSources().filings` — what `levelStates` reads, with the
+ * 349 a recorded 303 holds for an archived 349 of an earlier layout), never the filed periods' table apart.
+ */
 export function filedParts(db: ImportDatabase, year: number, quarter: number) {
-  const filed = openFiledPeriods(db);
-  return { v303: Boolean(filed.get("303", year, quarter)), v349: Boolean(filed.get("349", year, quarter)), irpf: Boolean(filed.get("130", year, quarter)) };
+  const own = stateSources(db).filings.filter(row => row.year === year && row.quarter === quarter);
+  const has = (model: string) => own.some(row => row.model === model);
+  return { v303: has("303"), v349: has("349"), irpf: has("130") };
 }
 const partLabels = { "303": "Квартал закрыт без подачи: часть 303 заменена подачей",
   "349": "Квартал закрыт без подачи: часть 349 (внутрисоюзные операции) заменена подачей", "130": "Квартал закрыт без подачи: часть IRPF (130) заменена подачей" };

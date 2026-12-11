@@ -2,7 +2,7 @@
 // §1): the month's calculation closed (F1), the filed 130/303/349 and their rectificativas (F6–F8), the AEAT archive (F10),
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
-import { dryOfPeriod, pendingMonth, periodChecks, periodStates, thresholdClosed, type PeriodSources } from "../../../core/periods/state.ts";
+import { dryOfPeriod, levelStates, pendingMonth, periodChecks, periodStates, thresholdClosed, type PeriodSources } from "../../../core/periods/state.ts";
 import { documentFreezes, documentYears } from "./documents.ts";
 import { stateSources } from "./state-sources.ts";
 import { dryLines } from "./dry.ts";
@@ -262,8 +262,10 @@ export function createPeriods(deps: PeriodsDeps) {
   async function closePreview(year: number, quarter: number) {
     const all = await sources();
     const name = qTitle(year, quarter);
-    if (all.closedYears.some(row => row.year === year)) throw new PeriodsError("invalid", `Год ${year} закрыт: ${name} уже закрыт годом.`);
-    const filing = all.filings.find(row => row.year === year && row.quarter === quarter && row.model !== "349");
+    // K3d-4: the quarter's level as «Периоды» read it (`levelStates`): the year closed, a filing of the quarter.
+    const level = levelStates(all, year, quarter);
+    if (level.closedYear) throw new PeriodsError("invalid", `Год ${year} закрыт: ${name} уже закрыт годом.`);
+    const filing = level.filed[0];
     if (filing) throw new PeriodsError("invalid", `${name} подан (модель ${filing.model}): закрывать без подачи нечего.`);
     const first = `${year}-${String(quarter * 3 - 2).padStart(2, "0")}`;
     if (first > all.today.slice(0, 7)) throw new PeriodsError("invalid", `${name} ещё не начался: закрывать нечего.`);
@@ -291,7 +293,7 @@ export function createPeriods(deps: PeriodsDeps) {
   async function reopenPreview(year: number, quarter: number) {
     const all = await sources();
     const name = qTitle(year, quarter);
-    const filing = all.filings.find(row => row.year === year && row.quarter === quarter && row.model !== "349");
+    const filing = levelStates(all, year, quarter).filed[0];
     if (filing) throw new PeriodsError("invalid", `${name} подан (модель ${filing.model}): поданный период не переоткрывается — исправление подаётся rectificativa (303) или complementaria (349) за этот квартал.`);
     if (!all.quarterCloses?.some(row => row.year === year && row.quarter === quarter)) throw new PeriodsError("invalid", `${name} не закрыт без подачи: переоткрывать нечего.`);
     const entry = openPeriodJournal(db).all().filter(row => row.key === `close:${year}:${quarter}` && row.action === "closed").at(-1)!;
