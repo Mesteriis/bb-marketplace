@@ -1,5 +1,10 @@
 export function currencyPlaces(currency: string) {
-  return new Intl.NumberFormat("ru-RU", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  try {
+    return new Intl.NumberFormat("ru-RU", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    // A code outside ISO 4217 (USDT in ZenMoney): two places, as ZenMoney's list counted it.
+    return 2;
+  }
 }
 
 /** A term of a money sum: minor units as a string (`null` — unknown, skipped) and its currency. */
