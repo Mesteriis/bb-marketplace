@@ -221,7 +221,7 @@ test("цели, прогноз, «что если», карточка «Обзо
       chart: Math.round(box(".ledger-line-field").height) };
   }), { side: 460, gap: 14, edge: 0, level: 0, ratio: 1.4, plan: 0, chart: 300 });
   assert.equal(await text(inspector.getByRole("heading", { level: 2 })), "Январь 2027");
-  assert.equal(await inspector.getAttribute("aria-live"), "polite", "смена месяца в колонке произносится");
+  assert.equal(await inspector.locator("header").getAttribute("aria-live"), "polite", "смена месяца в колонке произносится: заголовок карточки");
   await inspector.getByLabel("Выбранный месяц · янв 2027").getByText(/Аренда квартиры/u).waitFor();
   // The neighbours under it, each with its screen's own sum. «Конверты»: 4 000,00 € on the account less the rent of
   // 1 500,00 € due within the month — 2 500,00 € free.

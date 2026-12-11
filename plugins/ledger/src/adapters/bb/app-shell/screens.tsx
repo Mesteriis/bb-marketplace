@@ -234,7 +234,10 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         : billingUnavailable();
       // K1: every invoice of the contract, manual ones on any amount, payments over invoices and the settlements register.
       if (selected && binding && session.scopes.includes("archive")) {
-        panel = <>{panel}<SettlementsPanel client={client} contract={selected} account={binding.accountId} currency={binding.currency} /></>;
+        // The wide dashboard, W3a: the settlements take the page's width; the year's panel above is not laid out for it
+        // yet and keeps the readable column.
+        panel = <><div className="ledger-readable">{panel}</div>
+          <SettlementsPanel client={client} contract={selected} account={binding.accountId} currency={binding.currency} /></>;
       }
       break;
   }

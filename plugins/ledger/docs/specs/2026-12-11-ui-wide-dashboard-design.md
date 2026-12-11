@@ -104,6 +104,11 @@ gutters), in the right column from there. A page that keeps the readable column 
 
 Below 1444 px of the screen nothing changes: the card unfolds in the table. No server change, no new read.
 
+After the review of W3a: a right column (here, on «Прогноз» and under `WidePage`) is never higher than the pane it
+sticks in and scrolls by itself, so the last action of a long card is reached without the page's end; the live region is
+the card's head, not the whole card; the year's panel above the settlements, not laid out for the width yet, keeps the
+readable column (`.ledger-readable`).
+
 Not in W3a: the neighbours «Месяц договора» and «Расходы и компенсации» (W3b); the contracts as a list on the left.
 
 ## Checks

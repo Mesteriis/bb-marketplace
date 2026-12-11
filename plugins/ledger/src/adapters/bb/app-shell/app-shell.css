@@ -96,6 +96,8 @@
 /* The wide dashboard (11.12.2026): a section laid out for it (src/ui/shell/wide.ts) takes the pane's whole width;
    its own container queries place the blocks side by side. */
 .ledger-app[data-wide] { --ledger-page-width: none; }
+/* A block of a wide page that is not laid out for the width yet keeps the column the page had. */
+.ledger-readable { display: grid; gap: var(--ledger-gap, 12px); min-width: 0; max-inline-size: 1156px; }
 
 /* The prototype's 28 px gutters only where the pane is wider than the column: below that the screens keep the 16 px
    they were laid out with, so nothing that sat side by side wraps. A narrow pane also gets a lower bar. */

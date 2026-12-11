@@ -51,7 +51,9 @@
 }
 @container (min-width: 1500px) {
   .ledger-plan-region { grid-template-columns: minmax(0, 1fr) 460px; align-items: start; }
-  .ledger-plan-context { grid-template-columns: minmax(0, 1fr); position: sticky; inset-block-start: var(--ledger-sticky-top, 0px); }
+  /* Never higher than the pane, with its own scroll: the lower neighbour is reached without the page's end. */
+  .ledger-plan-context { grid-template-columns: minmax(0, 1fr); position: sticky; inset-block-start: var(--ledger-sticky-top, 0px);
+    max-block-size: calc(min(var(--ledger-pane-height, 100dvh), 100dvh) - var(--ledger-sticky-top, 0px) - var(--ledger-space-4, 16px)); overflow-y: auto; overscroll-behavior: contain; }
   .ledger-plan-inspector { display: grid; }
   .ledger-plan-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
   .ledger-plan-card { --ledger-line-chart-height: 300px; }

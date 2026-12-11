@@ -346,10 +346,11 @@ export function SettlementsScreen(props: SettlementsProps) {
     </div>
    </div>
     {wide && <aside className="ledger-settlement-context" aria-label="Выбранный счёт">
-      {/* Opening a card changes this column, not the place of the focus: the change is said aloud. */}
-      <section className="ledger-settlement-inspector" aria-label="Карточка выбранного счёта" aria-live="polite">
+      <section className="ledger-settlement-inspector" aria-label="Карточка выбранного счёта">
         {chosen ? <>
-          <header className="ledger-settlement-inspector-head">
+          {/* Opening a card changes this column, not the place of the focus: whose card it is, is said aloud — the head
+              only, not the whole card and every change inside it (review of W3a). */}
+          <header className="ledger-settlement-inspector-head" aria-live="polite">
             <h3>{chosen.state === "draft" ? `Черновик от ${formatDay(chosen.issuedOn)}` : `Счёт № ${invoiceNumberText(chosen)}`}</h3>
             <Button rank="quiet" onClick={() => setOpened(undefined)}>Закрыть</Button>
           </header>

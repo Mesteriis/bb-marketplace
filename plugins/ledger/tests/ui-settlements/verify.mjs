@@ -181,6 +181,7 @@ try {
   assert.deepEqual(await widePlace(), { side: 460, gap: 14, level: 0, marked: ["DEAL/2026/2"], tablesBeside: false, scroll: true });
   // The card is whole there: the sum, the rest and the state above its lines, and its own actions.
   assert.deepEqual(await inspector.locator(".ledger-settlement-pair dt").allTextContents(), ["Сумма", "Остаток", "Состояние"]);
+  assert.equal(await inspector.locator("header").getAttribute("aria-live"), "polite", "чья карточка открыта — произносится");
   assert.equal((await inspector.locator(".ledger-settlement-pair dd").first().textContent()).replace(/\s/gu, " "), "2 500,00 €");
   await inspector.getByRole("button", { name: "Печать счёта", exact: true }).waitFor();
   await inspector.getByRole("list", { name: "Движения счёта" }).waitFor();
@@ -190,6 +191,19 @@ try {
   await page.waitForTimeout(150);
   assert.deepEqual(await widePlace(), { side: 460, gap: 14, level: 0, marked: ["DEAL/2026/2"], tablesBeside: true, scroll: true });
   await page.screenshot({ path: resolve(shots, "settlements-wide-2560.png") });
+  // Review of W3a: the column is never higher than the pane and scrolls by itself, so the card's last action is reached
+  // wherever the page stands: in a pane 300 px high the column is 284 px (the pane less 16 px), its card is longer, and
+  // «Аннулировать» comes into view whole.
+  await page.setViewportSize({ width: 1800, height: 300 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await column.evaluate(node => [Math.round(node.getBoundingClientRect().height), node.scrollHeight > node.clientHeight]), [284, true]);
+  await inspector.getByRole("button", { name: "Аннулировать", exact: true }).scrollIntoViewIfNeeded();
+  assert.deepEqual(await inspector.getByRole("button", { name: "Аннулировать", exact: true }).evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return [box.top >= 0, Math.round(box.bottom) <= innerHeight];
+  }), [true, true]);
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  await page.waitForTimeout(150);
   // «Закрыть» empties the column and unmarks the row; back at 1280 the column is gone.
   await inspector.getByRole("button", { name: "Закрыть" }).click();
   await inspector.getByRole("heading", { name: "Счёт договора" }).waitFor();

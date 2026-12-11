@@ -181,13 +181,14 @@ export function ForecastPanel({ data, region, onRegion, actions, near }: {
       </section>
      </div>
      <aside className="ledger-plan-context" aria-label="Выбранный месяц и соседние разделы">
-      {/* Opening a month changes this card, not the place of the focus: the change is said aloud (review of W2a). */}
-      <section className="ledger-plan-card ledger-plan-inspector" aria-label="Выбранный месяц" aria-live="polite">
+      <section className="ledger-plan-card ledger-plan-inspector" aria-label="Выбранный месяц">
         {chosen < 0 ? <>
           <header className="ledger-plan-head"><div><h2>Месяц плана</h2>
             <p className="ledger-plan-note">Выберите месяц в плане: здесь встанут источники каждого его числа.</p></div></header>
         </> : <>
-          <header className="ledger-plan-head">
+          {/* Opening a month changes this card, not the place of the focus: which month it is, is said aloud — the head
+              only, not every number of the card. */}
+          <header className="ledger-plan-head" aria-live="polite">
             <div><h2>{monthTitle(base.rows[chosen].month)}</h2><p className="ledger-plan-note">Источники чисел месяца</p></div>
             <Button rank="quiet" onClick={() => setOpened(null)}>Закрыть</Button>
           </header>

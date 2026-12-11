@@ -35,7 +35,9 @@
   display: grid; align-content: start; gap: var(--ledger-gap, 12px); min-width: 0;
 }
 .ledger-settlements[data-wide] { grid-template-columns: minmax(0, 1fr) 460px; column-gap: var(--ledger-card-gap, 14px); align-items: start; }
-.ledger-settlement-context { position: sticky; inset-block-start: var(--ledger-sticky-top, 0px); }
+/* The column is never higher than the pane it sticks in and scrolls by itself: the last action of a long card is
+   reached without the page (review of W3a). */
+.ledger-settlement-context { position: sticky; inset-block-start: var(--ledger-sticky-top, 0px); max-block-size: calc(min(var(--ledger-pane-height, 100dvh), 100dvh) - var(--ledger-sticky-top, 0px) - var(--ledger-space-4, 16px)); overflow-y: auto; overscroll-behavior: contain; }
 .ledger-settlement-inspector {
   display: grid; align-content: start; gap: var(--ledger-space-2, 8px); min-width: 0; padding: 17px 19px 13px;
   border: 1px solid color-mix(in oklab, var(--ledger-accent, Highlight) 45%, var(--ledger-line, GrayText));

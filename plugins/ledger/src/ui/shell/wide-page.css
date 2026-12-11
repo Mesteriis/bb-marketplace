@@ -6,5 +6,7 @@
 }
 @container (min-width: 1500px) {
   .ledger-wide { grid-template-columns: minmax(0, 1fr) 460px; align-items: start; }
-  .ledger-wide-context { grid-template-columns: minmax(0, 1fr); position: sticky; inset-block-start: var(--ledger-sticky-top, 0px); }
+  /* Never higher than the pane, with its own scroll. */
+  .ledger-wide-context { grid-template-columns: minmax(0, 1fr); position: sticky; inset-block-start: var(--ledger-sticky-top, 0px);
+    max-block-size: calc(min(var(--ledger-pane-height, 100dvh), 100dvh) - var(--ledger-sticky-top, 0px) - var(--ledger-space-4, 16px)); overflow-y: auto; overscroll-behavior: contain; }
 }
