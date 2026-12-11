@@ -7,7 +7,7 @@ import { Field, FieldGrid } from "../kit/field.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import type { SpainTaxScreenProps } from "./index.tsx";
-import { outcomeOptions, outcomeWarning, parseEuro } from "./model.ts";
+import { filedResultField, outcomeOptions, outcomeWarning, parseEuro } from "./model.ts";
 
 const roman = ["I", "II", "III", "IV"];
 const money = (minor: string | null) => minor === null ? "—" : amount(minor, "EUR");
@@ -72,7 +72,7 @@ function FiledForm({ row, declarationId, save }: { row: ReconcileRow; declaratio
     void action.run(() => save({ declarationId, resultMinor, pendingMinor, ...outcome ? { outcome } : {} }));
   }}>
     <FieldGrid>
-      <Field label={row.model === "303" ? "Результат, casilla 71" : "Результат декларации"} hint="Минус — a compensar или к возврату"
+      <Field label={filedResultField(row.model).label} hint={filedResultField(row.model).hint}
         error={error}>{control => <input {...control} value={result} inputMode="decimal" onChange={event => setResult(event.target.value)} />}</Field>
       {row.model === "303" && <Field label="Остаток к зачёту, casilla 87">{control => <input {...control} value={pending} inputMode="decimal"
         onChange={event => setPending(event.target.value)} />}</Field>}

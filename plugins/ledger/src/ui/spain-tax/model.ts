@@ -80,3 +80,13 @@ export function outcomeWarning(outcome: Outcome, resultMinor: string | null): st
   if (outcome === "zero" && sign !== 0n) return `«Ноль» при результате ${text}: проверьте поданную форму.`;
   return null;
 }
+
+/**
+ * The field of a filed declaration's result. 130: casilla 19 — in a complementaria the form's 19 is 17 − 18 (18 — the earlier
+ * results, AEAT instructions of model 130): what it adds, so the quarter's sum is right (review of move 1 of the K3 tails, 3).
+ */
+export function filedResultField(model: string) {
+  return model === "303" ? { label: "Результат, casilla 71", hint: "Минус — a compensar или к возврату" }
+    : model === "130" ? { label: "Результат, casilla 19", hint: "Минус — negativa. В complementaria — её casilla 19 (17 − 18: за вычетом прежних результатов), а не casilla 17." }
+    : { label: "Результат декларации", hint: "Минус — a compensar или к возврату" };
+}
