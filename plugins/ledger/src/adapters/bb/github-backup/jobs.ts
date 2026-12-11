@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
 import { githubBackupContract, githubBackupHistory, githubBackupRecord, githubBackupSchedule } from "./contract.ts";
@@ -9,14 +9,19 @@ import { pruneGithubReleases, publishGithubRelease } from "./publish.ts";
 import { BackupFailure, reasonText } from "./failure.ts";
 
 type Record = z.infer<typeof githubBackupRecord>;
-type Options = { enabled: boolean; dbPath: string; workDir: string; publish?: typeof publishGithubRelease; prune?: typeof pruneGithubReleases };
+type Options = { enabled: boolean; workDir: string; publish?: typeof publishGithubRelease; prune?: typeof pruneGithubReleases };
 const key = "github-backup-history";
 
-async function capture(source: string, target: string, signal: AbortSignal) {
-  const db = new DatabaseSync(source, { readOnly: true, timeout: 5000 });
-  try {
-    await backup(db, target, { progress: () => signal.throwIfAborted() });
-  } finally { db.close(); }
+type HostDatabase = ReturnType<BbPluginApi["storage"]["database"]>;
+
+/**
+ * Copies the plugin's live database through the host's own connection (better-sqlite3's online backup). The live
+ * file is never opened by a second SQLite library in this process: closing such a handle drops every POSIX lock the
+ * process holds on the file, the host's too, and the next connection to close may then delete the live WAL.
+ * The copy is another file, so node:sqlite may open it.
+ */
+async function capture(source: Pick<HostDatabase, "backup">, target: string, signal: AbortSignal) {
+  await source.backup(target, { progress: () => { signal.throwIfAborted(); return 100; } });
   signal.throwIfAborted();
   const copy = new DatabaseSync(target);
   try {
@@ -28,7 +33,7 @@ async function capture(source: string, target: string, signal: AbortSignal) {
 }
 
 export function registerGithubBackups(bb: BbPluginApi, owner: BbPluginApi, {
-  enabled, dbPath, workDir, publish = publishGithubRelease, prune = pruneGithubReleases,
+  enabled, workDir, publish = publishGithubRelease, prune = pruneGithubReleases,
 }: Options) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -55,7 +60,7 @@ export function registerGithubBackups(bb: BbPluginApi, owner: BbPluginApi, {
       for (const name of await readdir(workDir)) if (name.startsWith("run-")) await rm(join(workDir, name), { recursive: true, force: true });
       temporary = await mkdtemp(join(workDir, "run-"));
       const target = join(temporary, "data.sqlite");
-      await capture(dbPath, target, signal);
+      await capture(bb.storage.database(), target, signal);
       failure = "upload_failed";
       const copy = await publish(target, record.startedAt, record.id, signal);
       result = { ...record, status: "uploaded", release: { tag: copy.tag, sizeBytes: copy.sizeBytes, ...copy.hashChecked ? {} : { hash: "unchecked" as const } } };

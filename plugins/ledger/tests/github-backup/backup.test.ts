@@ -10,16 +10,13 @@ import { registerGithubBackups } from "../../src/adapters/bb/github-backup/jobs.
 test("the BB schedule writes a verified database snapshot and stores results in durable plugin history", async t => {
   const root = await mkdtemp(join(tmpdir(), "ledger-github-test-"));
   t.after(() => rm(root, { force: true, recursive: true }));
-  const dbPath = join(root, "data.db");
-  const source = new DatabaseSync(dbPath);
-  source.exec("PRAGMA journal_mode=WAL; CREATE TABLE documents (pdf BLOB NOT NULL); INSERT INTO documents VALUES (x'255044462D');");
-  t.after(() => source.close());
   const { bb, harness } = createFakePluginHost({ pluginId: "ledger", dataDir: root });
   t.after(() => harness.lifecycle.dispose());
+  bb.storage.database().exec("PRAGMA journal_mode=WAL; CREATE TABLE documents (pdf BLOB NOT NULL); INSERT INTO documents VALUES (x'255044462D');");
   let published = 0;
   let fail = false;
   const config = {
-    enabled: true, dbPath, workDir: root,
+    enabled: true, workDir: root,
     async publish(path: string) {
       published++;
       const copy = new DatabaseSync(path, { readOnly: true });
