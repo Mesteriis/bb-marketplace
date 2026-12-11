@@ -18,6 +18,9 @@ const nb = " ";
 const sepa = (iban, bic) => ({ scheme: "sepa", iban, bic });
 
 test("«Конверты» и «Деньги» на текущем остатке: «На счетах» 41 864,83 €, USD отдельно, подписи происхождения", { timeout: 240_000 }, async t => {
+  // The server's day is the page's (11.12.2026), not the day the scenario happens to run on: the sync's day and what
+  // counts as «устарел» are literals below.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-11T05:00:00Z") });
   const zm = createFakeZenmoney();
   zm.instrument({ id: 3, shortTitle: "EUR" });
   zm.instrument({ id: 1, shortTitle: "USD" });
