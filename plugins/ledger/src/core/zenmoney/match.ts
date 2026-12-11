@@ -165,6 +165,8 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
   // Rows by day, so an operation looks only at its window.
   for (const list of buckets.values()) list.sort((a, b) => dayNumber(a.date) - dayNumber(b.date));
   const edges = new Map<string, Edge[]>();
+  // A run repeats the same two texts thousands of times (tails, money 3): each pair of texts is compared once per call.
+  const alike = new Map<string, Map<string, boolean>>();
   // Groups: union-find over operation keys and row ids («z:» and «r:» prefixes keep them apart).
   const parent = new Map<string, string>();
   const find = (node: string): string => {
@@ -174,9 +176,20 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     return root;
   };
   const join = (a: string, b: string) => parent.set(find(a), find(b));
+  // A window is a run of neighbouring rows of the bucket (rows by day): an operation joins the first row of its window, and
+  // neighbouring rows of a window are chained once for the whole call — not every operation with every row (tails, money 3).
+  const chained = new Map<StatementRow[], Uint8Array>();
   for (const side of zenmoney) {
     parent.set(`z:${side.key}`, `z:${side.key}`);
     const found: Edge[] = [];
+    const plain = plainSide(side);
+    let mine = alike.get(side.text);
+    if (!mine) alike.set(side.text, mine = new Map());
+    const similar = (statement: string) => {
+      let found = mine!.get(statement);
+      if (found === undefined) mine!.set(statement, found = similarDescription(side.text, statement));
+      return found;
+    };
     const list = buckets.get(`${side.minor}\u0000${side.currency}`) ?? [];
     const first = dayNumber(side.date) - statementWindow.before;
     let low = 0;
@@ -185,25 +198,34 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
       if (dayNumber(list[middle]!.date) < first) low = middle + 1;
       else high = middle;
     }
+    let links = chained.get(list);
+    if (!links) chained.set(list, links = new Uint8Array(list.length));
+    let previous = -1;
     for (let at = low; at < list.length && offset(side.date, list[at]!.date) <= statementWindow.after; at += 1) {
       const row = list[at]!;
       pairingWork.compared += 1;
       if (!inWindow(side.date, row.date)) continue;
-      const strong = plainSide(side) ? plainWindow(side, row.date) : similarDescription(side.text, row.description);
+      const strong = plain ? plainWindow(side, row.date) : similar(row.description);
       found.push({ row, strong });
       if (!parent.has(`r:${row.id}`)) parent.set(`r:${row.id}`, `r:${row.id}`);
-      join(`z:${side.key}`, `r:${row.id}`);
+      if (previous < 0) join(`z:${side.key}`, `r:${row.id}`);
+      else if (previous === at - 1 && !links[previous]) {
+        join(`r:${list[previous]!.id}`, `r:${row.id}`);
+        links[previous] = 1;
+      } else if (previous !== at - 1) join(`r:${list[previous]!.id}`, `r:${row.id}`);
+      previous = at;
     }
     edges.set(side.key, found);
   }
   const groups = new Map<string, { sides: ZenmoneySide[]; rows: Map<string, StatementRow> }>();
-  for (const side of zenmoney) {
-    const root = find(`z:${side.key}`);
-    const group = groups.get(root) ?? { sides: [] as ZenmoneySide[], rows: new Map<string, StatementRow>() };
-    group.sides.push(side);
-    for (const { row } of edges.get(side.key)!) group.rows.set(row.id, row);
-    groups.set(root, group);
-  }
+  const groupOf = (root: string) => {
+    let group = groups.get(root);
+    if (!group) groups.set(root, group = { sides: [] as ZenmoneySide[], rows: new Map<string, StatementRow>() });
+    return group;
+  };
+  for (const side of zenmoney) groupOf(find(`z:${side.key}`)).sides.push(side);
+  // Each row in some operation's window, once.
+  for (const list of buckets.values()) for (const row of list) if (parent.has(`r:${row.id}`)) groupOf(find(`r:${row.id}`)).rows.set(row.id, row);
   const byDate = <T extends { date: string }>(key: (item: T) => string) => (a: T, b: T) => a.date.localeCompare(b.date) || key(a).localeCompare(key(b));
   const pairs = new Map<string, string>();
   const paired = new Set<string>();
@@ -268,7 +290,9 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     for (const [key, rowId] of aligned) {
       if (sameCategory || !synced || !weak(ordered.find(side => side.key === key)!, rowId)) take(key, rowId);
     }
-    // Plain operations: the only free candidate in the window on both sides, the nearest day first.
+    // Plain operations: the only free candidate in the window on both sides, the nearest day first. A run beyond the
+    // alignment's bound stays questions here too (tails, money 3: 5 000 nameless × 5 000 rows took 14 s, for no pair).
+    if (ordered.length * lined.length > alignmentCells) continue;
     const claimers = new Map<string, string[]>();
     for (const side of ordered) {
       for (const { row } of edges.get(side.key)!) {
