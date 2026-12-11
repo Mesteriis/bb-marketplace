@@ -179,7 +179,8 @@ test("Резервные копии: копия — выпуск GitHub; пра�
 });
 
 test("Расходы → «Изменить» у счёта поданной 303 (срез А): без пометки о составе; подсказка — дата получения только сведение", { timeout: 120_000 }, async t => {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-09-30T10:00:00Z") });
+  // The quarter has ended: a 303 of a period still running is refused at upload (K3d-6b), so the clock stands in October.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-06T10:00:00Z") });
   const host = await setup(t);
   const token = await host.unlock();
   const call = (method, input = {}) => host.rpc(method, { token, ...input });
@@ -188,13 +189,15 @@ test("Расходы → «Изменить» у счёта поданной 303
   await call("expenses.create", { clientId: null, expense });
   await call("spainTax.classifyInvoice", { projectId: "_general", expenseId: "inv-9", regime: "es_vat", supplierName: "Synthtools SL", country: "ES", vatNumber: null, reference: "ST-9" });
   await call("taxArchive.add", { kind: "period", id: "per-3t", taxpayerId: "tp", year: 2026, code: "3T" });
-  await call("taxArchive.add", { kind: "document", id: "doc-303", periodId: "per-3t", name: "303.pdf", contentType: "application/pdf", issuedOn: "2026-09-30",
+  await call("taxArchive.add", { kind: "document", id: "doc-303", periodId: "per-3t", name: "303.pdf", contentType: "application/pdf", issuedOn: "2026-10-06",
     contentBase64: Buffer.from("%PDF-303").toString("base64") });
   await call("taxArchive.add", { kind: "declaration", id: "dec-303", periodId: "per-3t", documentId: "doc-303", model: "303", formVersion: "2026", filingYear: 2026,
     filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
   await call("expenses.update", { projectId: "_general", expenseId: "inv-9", expense: { ...expense, vat: { ...expense.vat, receivedOn: "2026-10-05" } } });
-  const { page, body, go, errors } = await enter(t, host, "2026-09-30T10:00:00Z");
+  const { page, body, go, errors } = await enter(t, host, "2026-10-06T10:00:00Z");
   await go("Расходы и компенсации");
+  // The expense is of September: the bar's month goes one back.
+  await body.getByRole("button", { name: "Предыдущий месяц" }).click();
   const row = body.locator("tbody tr").filter({ hasText: "Synthtools SL" }).first();
   await row.getByRole("button", { name: "Изменить", exact: true }).click();
   const form = page.getByRole("form", { name: "Изменить расход Synthtools SL" });

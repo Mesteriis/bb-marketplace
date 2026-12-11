@@ -133,8 +133,9 @@ test("квартал, закрытый без снимка: страж назы�
 test("копия: снимок закрытия — своя группа (после неё — сделки обмена среза 18 и территория клиента аудита C); восстановление в пустой профиль переносит его как есть", async t => {
   const { capture, decode, restore, snapshotGroups } = await import("../../src/adapters/bb/backup/snapshot.ts");
   const { setup } = await import("../server/fixture.ts");
-  assert.deepEqual(snapshotGroups.slice(-3), [["ledger_period_close_snapshots"], ["ledger_exchange_deals", "ledger_exchange_deal_operations"],
-    ["ledger_client_territory"]]);
+  // The owner's answers about accounts of ZenMoney outside Ledger (small slice 20) came after them, as a group of their own.
+  assert.deepEqual(snapshotGroups.slice(-4), [["ledger_period_close_snapshots"], ["ledger_exchange_deals", "ledger_exchange_deal_operations"],
+    ["ledger_client_territory"], ["ledger_zenmoney_outside", "ledger_zenmoney_outside_operations"]]);
   const { s } = await third(t);
   await close(s);
   const copy = decode(capture(db(s), "2026-10-05T11:00:00.000Z", 50_000_000));
