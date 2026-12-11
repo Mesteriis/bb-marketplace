@@ -28,6 +28,8 @@ export function compensationWayContext(db: ImportDatabase, lenient = false, warn
     }
   }
   const invoices = new Map<string, WayInvoice[]>();
+  /** The day each invoice was issued, by client, contract and month (review of small slice 19: it cannot hold an earlier reimbursement). */
+  const issued = new Map<string, string>();
   let catalog: ReturnType<typeof readInvoiceCatalog>["invoices"] = [];
   try {
     catalog = readInvoiceCatalog(db).invoices;
@@ -40,6 +42,7 @@ export function compensationWayContext(db: ImportDatabase, lenient = false, warn
     const row: WayInvoice = { contractId: invoice.contractId, month: invoice.period ?? invoice.issuedOn.slice(0, 7),
       number: invoice.reference ?? invoice.number, source: invoice.source, paidOn: paid.get(invoice.id) ?? null };
     invoices.set(invoice.clientId, [...invoices.get(invoice.clientId) ?? [], row]);
+    issued.set(JSON.stringify([invoice.clientId, row.contractId, row.month]), invoice.issuedOn);
   }
   const payments = new Map<string, string[]>();
   const add = (client: unknown, day: unknown) => {
@@ -64,6 +67,8 @@ export function compensationWayContext(db: ImportDatabase, lenient = false, warn
     numberOf(clientId: string, link: InvoiceLink) {
       return (invoices.get(clientId) ?? []).find(row => row.contractId === link.contractId && row.month === link.month)?.number ?? null;
     },
+    /** The day the invoice was issued; `null` — no such invoice in the catalog. */
+    issuedOn: (clientId: string, link: InvoiceLink) => issued.get(JSON.stringify([clientId, link.contractId, link.month])) ?? null,
     /** The days of the client's incoming payments other than payments of its invoices. */
     paymentsOf: (clientId: string) => payments.get(clientId) ?? [],
   };

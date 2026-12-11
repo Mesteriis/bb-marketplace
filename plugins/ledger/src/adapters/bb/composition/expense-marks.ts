@@ -44,9 +44,17 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
   }
 
   /** «В составе счёта»: an invoice of the expense's client, as the catalog has it (Ledger's or the archive's). */
-  function requireInvoice(clientId: string, link: InvoiceLink) {
-    if (!compensationWayContext(db).invoicesOf(clientId).some(row => row.contractId === link.contractId && row.month === link.month)) {
+  function requireInvoice(clientId: string, link: InvoiceLink, on: string) {
+    const way = compensationWayContext(db);
+    if (!way.invoicesOf(clientId).some(row => row.contractId === link.contractId && row.month === link.month)) {
       refuse("not_found", "Счёт клиенту за этот месяц не найден: выберите счёт договора этого клиента.");
+    }
+    // Review of small slice 19: an invoice issued after the day of the reimbursement cannot hold it.
+    const issuedOn = way.issuedOn(clientId, link);
+    if (issuedOn && issuedOn > on) {
+      const day = (value: string) => value.split("-").reverse().join(".");
+      refuse("conflict", `Счёт № ${way.numberOf(clientId, link)} за ${link.month.slice(5, 7)}.${link.month.slice(0, 4)} выставлен ${day(issuedOn)}`
+        + ` — позже дня возмещения ${day(on)}: выберите счёт, выставленный до этого дня.`);
     }
   }
 
@@ -151,7 +159,7 @@ export function registerExpenseMarks(bb: BbPluginApi, db: ImportDatabase, expens
       if (!way) refuse("invalid", wayMissingMessage);
       return change(key, (now, stored) => {
         if (receipt) requireOperation(receipt, "credit");
-        if (way === "invoice" && invoice && now.compensation.state !== "none") requireInvoice(now.compensation.clientId, invoice);
+        if (way === "invoice" && invoice && now.compensation.state !== "none") requireInvoice(now.compensation.clientId, invoice, on);
         return withCompensation(stored, settleCompensation(now.compensation, { way, on, invoice, receipt }));
       });
     },
