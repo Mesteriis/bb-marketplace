@@ -35,9 +35,17 @@ export type FreezeKey = Pick<JournalEntry, "key" | "level" | "period" | "ref" | 
 
 /** A label to the journal's limit (review 1, finding 1): never a refusal of a freeze for a long name of the owner's. */
 export const labelLimit = 300;
-export const clipLabel = (text: string) => text.length > labelLimit
-  // A UTF-16 pair at the cut (an emoji) goes whole, never half of it (review 2, low).
-  ? `${text.slice(0, /[\uD800-\uDBFF]/u.test(text[labelLimit - 2]) ? labelLimit - 2 : labelLimit - 1)}…` : text;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** Whole graphemes up to the limit with «…» (tails of K3: an emoji with a skin tone or a ZWJ family goes whole or not at all). */
+export const clipLabel = (text: string) => {
+  if (text.length <= labelLimit) return text;
+  let kept = "";
+  for (const { segment } of graphemes.segment(text)) {
+    if (kept.length + segment.length > labelLimit - 1) break;
+    kept += segment;
+  }
+  return `${kept}…`;
+};
 
 const releasing = new Set<JournalEntry["action"]>(["reopened", "superseded"]);
 /** Keys the journal itself holds (a quarter closed without filing): no other store has them, a follow never releases them. */
