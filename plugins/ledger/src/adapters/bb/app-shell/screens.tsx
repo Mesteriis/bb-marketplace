@@ -133,11 +133,10 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
     : binding?.contour === "employment" ? "Расчёт месяца доступен договорам autónomo."
       : "Сначала выберите контур и расчётный счёт договора.");
   const common = { client, period, projectIds, projectId: project?.id, bankAccounts, invoiceKeys };
-  const unpaid = catalog?.insights[0]?.payments;
   /** The neighbouring sub-pages of the chosen contract's month in a short form; nothing without a contract with settlements. */
   const near = (show: readonly WorkNeighbour[]) => selected && binding && session.scopes.includes("registry")
     ? <WorkNeighbours call={call} clientId={selected.clientId} contractId={selected.id} month={month} revision={activity.revision}
-      unpaid={unpaid && { unpaid: unpaid.unpaid, partial: unpaid.partial }} show={show} navigate={navigate} />
+      show={show} navigate={navigate} />
     : null;
   let panel;
   switch (section) {

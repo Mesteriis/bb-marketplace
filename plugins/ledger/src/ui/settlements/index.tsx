@@ -152,7 +152,7 @@ export function SettlementsScreen(props: SettlementsProps) {
   const frame = (centre: ReactNode, card?: ReactNode, dialogs?: ReactNode) =>
     <section className="ledger-settlements" aria-label="Документы и взаиморасчёты" ref={root} data-wide={wide || undefined}>
       <div className="ledger-settlement-centre">{props.lead}{centre}</div>
-      {(wide || props.near) && <div className="ledger-settlement-side">
+      {(wide && card || props.near) && <div className="ledger-settlement-side">
         {wide && card}
         {props.near && <aside className="ledger-settlement-near" aria-label="Соседние разделы">{props.near}</aside>}
       </div>}

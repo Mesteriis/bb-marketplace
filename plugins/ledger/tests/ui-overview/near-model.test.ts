@@ -32,9 +32,9 @@ test("the month's money not read: «нет данных» and the reason, never 
   assert.deepEqual(nearExpenses(broken), { value: "нет данных", tone: "neutral", note: "Поступления и расходы не прочитаны.", rows: [] });
 });
 
-test("«Счета» beside: what the client owes on the contract and how many invoices wait", () => {
-  assert.deepEqual(nearInvoices(summary(), { unpaid: 1, partial: 0 }), { value: `7${nb}800,00${nb}€`, tone: "neutral", note: "Долг клиента по договору",
-    rows: [{ label: "Не оплачено счетов", value: "1" }, { label: "Оплачено частично", value: "0" }] });
+test("«Счета» beside: what the client owes on the contract — the register's sum alone, nothing from another read beside it", () => {
+  assert.deepEqual(nearInvoices(summary()), { value: `7${nb}800,00${nb}€`, tone: "neutral", note: "Долг клиента по договору", rows: [] });
+  assert.equal(nearInvoices.length, 1);
 });
 
 test("«Счета» beside: an advance is named an advance; one not set off yet and a debt in another currency are lines of their own", () => {

@@ -29,12 +29,10 @@ const titles: Record<WorkNeighbour, string> = { month: "Месяц догово�
 const quietMs = 300;
 
 /** `call` is the page's own, not the watched one: the neighbours' read does not count as the page's activity. */
-export function WorkNeighbours({ call, clientId, contractId, month, revision, unpaid, show, navigate }: {
+export function WorkNeighbours({ call, clientId, contractId, month, revision, show, navigate }: {
   call: Call; clientId: string; contractId: string; month: string;
   /** The page's activity (`usePageActivity`): a new value reads the neighbours again. */
   revision: number;
-  /** The contract's invoices waiting for payment, from the reporting catalogue the page already read. */
-  unpaid?: { unpaid: number; partial: number } | null;
   show: readonly WorkNeighbour[];
   navigate(section: LedgerSection): void;
 }) {
@@ -55,7 +53,7 @@ export function WorkNeighbours({ call, clientId, contractId, month, revision, un
   const view = (render: (summary: OverviewSummary) => NearView): Resource<NearView> =>
     data.status === "ready" ? { status: "ready", value: render(data.value) } : data;
   const views: Record<WorkNeighbour, () => Resource<NearView>> = {
-    month: () => view(nearMonth), invoices: () => view(summary => nearInvoices(summary, unpaid)), expenses: () => view(nearExpenses),
+    month: () => view(nearMonth), invoices: () => view(nearInvoices), expenses: () => view(nearExpenses),
   };
   return <>{show.map(id => <NearCard key={id} title={titles[id]} data={views[id]()} onOpen={() => navigate(id)} />)}</>;
 }

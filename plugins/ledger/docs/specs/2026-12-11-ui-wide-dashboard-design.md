@@ -132,7 +132,7 @@ read, the month's own (`workspace.overview` of the chosen contract and the conte
 | Card | Sum | Lines |
 |---|---|---|
 | «Месяц договора» | the month's receipts | the expenses, the difference; expenses in another currency (never added); receipts waiting for the bank's reconciliation |
-| «Счета» | what the client owes on the contract by the register; an advance is named an advance | invoices not paid and paid in part (the reporting catalogue the page already read); an advance not set off; a debt in another currency |
+| «Счета» | what the client owes on the contract by the register; an advance is named an advance | an advance not set off; a debt in another currency |
 | «Расходы и компенсации» | the month's expenses in the contract's currency | what waits for compensation, by currency; other currencies; general expenses not shared |
 
 A part that was not read says «нет данных» and the reason, never a zero. Without a chosen contract with settlements
@@ -142,6 +142,11 @@ A page changes what its neighbours show (a linked payment, a saved expense). The
 (`usePageActivity`) and the neighbours are read again 300 ms after they settle, the old sums staying on screen until
 the new ones come: two different numbers never stand side by side. One more read per burst of the page's activity; no
 server change.
+
+After the review of W3b: the card «Счета» does not count the invoices waiting for payment — that count came from
+another read, made when the page opened and for a period of its own, and would stand stale beside the fresh debt; a
+card holds what one read gives. A scenario holds that a page left alone asks the server nothing more: the neighbours'
+read does not start the page's reads again.
 
 Not in W3b: neighbours on «Клиенты» and «Договоры» (they show every contract of the client, a neighbour is one
 contract's month); the steps of the close as a strip; a chosen expense in the right column; the side column of «Месяц
@@ -177,6 +182,7 @@ contract's month); the steps of the close as a strip; a chosen expense in the ri
   their sums from the seed (5 490,00 € received, one receipt waiting); a second receipt linked on the page makes them
   10 490,00 € without a reload; the previous month shows 1 340,00 € of expenses; «Открыть» leads to «Месяц договора»,
   which says the same sum; its side column, the chart 1.4 of «Ближайшие сверки»; the client's and the contract's cards
-  in two columns; the neighbours of «Расходы и компенсации» (the debt 2 800,00 €, one invoice paid in part) and of
+  in two columns; the neighbours of «Расходы и компенсации» (the debt 2 800,00 €) and of
   «Закрытие месяца». The borders: a pane of 1500 px has the column and the two-column card, 1499 px has neither. At
-  1440 px the neighbours under the page, two in a row; at 390 px one column, nothing sideways.
+  1440 px the neighbours under the page, two in a row; at 390 px one column, nothing sideways. On «Счета», «Расходы и
+  компенсации» and «Закрытие месяца» a page left alone for 1,5 s makes no call.

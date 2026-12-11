@@ -28,14 +28,13 @@ export function nearMonth(summary: OverviewSummary): NearView {
 }
 
 /** «Счета» beside: what the client owes on the contract by the settlements register; a negative rest is an advance. */
-export function nearInvoices(summary: OverviewSummary, unpaid?: { unpaid: number; partial: number } | null): NearView {
+export function nearInvoices(summary: OverviewSummary): NearView {
   if (!summary.receivable) return { value: "нет данных", tone: "neutral", note: "Взаиморасчёты недоступны.", rows: [] };
   const money = (minor: string, currency: string) => amount(minor.replace("-", ""), currency, currencyPlaces(currency));
   const owed = summary.receivable.filter(row => row.minor !== "0");
   const first = owed.find(row => row.currency === summary.currency) ?? owed[0] ?? { currency: summary.currency, minor: "0", advanceMinor: "0" };
   const title = first.minor.startsWith("-") ? "Аванс клиента по договору" : "Долг клиента по договору";
   return { value: money(first.minor, first.currency), tone: "neutral", note: [title, summary.receivableWarning].filter(Boolean).join(" · "), rows: [
-    ...unpaid ? [{ label: "Не оплачено счетов", value: String(unpaid.unpaid) }, { label: "Оплачено частично", value: String(unpaid.partial) }] : [],
     ...summary.receivable.filter(row => row.advanceMinor !== "0").map(row =>
       ({ label: row.currency === first.currency ? "Аванс, не зачтённый в счёт" : `Аванс в ${row.currency}, не зачтённый в счёт`, value: money(row.advanceMinor, row.currency) })),
     ...owed.filter(row => row !== first).map(row =>

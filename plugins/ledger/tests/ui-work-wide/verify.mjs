@@ -68,7 +68,7 @@ test("«Работа и счета» на широкой панели: сосе�
   const token = await unlock();
   await seed(rpc, token);
   await post("/owner/revoke", token);
-  const { page, errors } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
+  const { page, errors, calls } = await openLedger(t, { post, rpc, time: "2026-12-03T10:00:00Z" }, workspacePath);
   await page.setViewportSize({ width: 2560, height: 1300 });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
   await page.getByRole("button", { name: "Войти", exact: true }).click();
@@ -120,6 +120,16 @@ test("«Работа и счета» на широкой панели: сосе�
   assert.deepEqual(await card(near, "Расходы и компенсации"), { note: "Расходы · ноябрь 2026", value: `1${nb}340,00${nb}€`, rows: [] });
   await page.getByRole("button", { name: "Следующий месяц", exact: true }).click();
 
+  // Review of W3b: the neighbours' read does not start the page's reads again. Left alone, the page asks nothing more.
+  const quiet = async label => {
+    await page.waitForTimeout(700);
+    const before = calls.protected;
+    await page.waitForTimeout(1500);
+    assert.equal(calls.protected - before, 0, `${label}: страница перечитывает сама себя`);
+  };
+  await near.getByRole("region", { name: "Рядом: Месяц договора" }).getByText("Поступления · декабрь 2026", { exact: true }).waitFor();
+  await quiet("Счета");
+
   // «Открыть» leads to the neighbour, which says the same sum.
   await near.getByRole("button", { name: "Открыть: Месяц договора", exact: true }).click();
   await sectionShown(page, "Месяц договора");
@@ -159,11 +169,11 @@ test("«Работа и счета» на широкой панели: сосе�
   // second receipt: 7 800,00 − 5 000,00 €, the invoice paid in part.
   await openSection(page, "Расходы и компенсации");
   const context = body.getByRole("complementary", { name: "Соседние разделы" });
-  assert.deepEqual(await card(context, "Счета"), { note: "Долг клиента по договору", value: `2${nb}800,00${nb}€`,
-    rows: [["Не оплачено счетов", "0"], ["Оплачено частично", "1"]] });
+  assert.deepEqual(await card(context, "Счета"), { note: "Долг клиента по договору", value: `2${nb}800,00${nb}€`, rows: [] });
   assert.deepEqual(await context.getByRole("region").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))),
     ["Рядом: Месяц договора", "Рядом: Счета"]);
   assert.deepEqual(await beside(page, ".ledger-wide-centre", ".ledger-wide-context"), { width: 460, gap: 14, level: 0, scroll: true });
+  await quiet("Расходы и компенсации");
   await shot("expenses-2560");
 
   // «Закрытие месяца»: all three neighbours.
@@ -172,6 +182,7 @@ test("«Работа и счета» на широкой панели: сосе�
   assert.deepEqual(await context.getByRole("region").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))),
     ["Рядом: Месяц договора", "Рядом: Счета", "Рядом: Расходы и компенсации"]);
   assert.deepEqual(await beside(page, ".ledger-wide-centre", ".ledger-wide-context"), { width: 460, gap: 14, level: 0, scroll: true });
+  await quiet("Закрытие месяца");
   await shot("close-2560");
 
   // The border is the pane's 1500 px (a window of 1721 px beside the 221 px panel): the column stands at it and not a
@@ -200,6 +211,14 @@ test("«Работа и счета» на широкой панели: сосе�
   await page.waitForTimeout(150);
   assert.deepEqual(await stacked(), ["grid", "grid"]);
   assert.equal((await beside(page, ".ledger-client-money", ".ledger-client-about")).level, 0);
+  // And for «Месяц договора» (review of W3b: the border is the screen's own width, the same pane for every tab).
+  await openSection(page, "Месяц договора");
+  await overview.locator(".ledger-overview-side").waitFor();
+  const sideWidth = () => page.evaluate(() => Math.round(document.querySelector(".ledger-overview-side").getBoundingClientRect().width));
+  assert.equal(await sideWidth(), 460);
+  await page.setViewportSize({ width: 1720, height: 1000 });
+  await page.waitForTimeout(150);
+  assert.equal(await sideWidth(), 300);
 
   // 1440 px: «Счета» has no column; the neighbours stand under the settlements, two in a row.
   await page.setViewportSize({ width: 1440, height: 1000 });
