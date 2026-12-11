@@ -43,16 +43,16 @@ async function explained<T>(request: Promise<T>, codes: readonly LedgerClientErr
 const statementRefusals = ["conflict", "invalid"] as const;
 
 /** «Банковские счета»: the accounts RPC behind the screen. Requisites reach the page only on «Показать» or «Копировать». */
-export function ConnectedAccounts({ call, session }: LedgerScreenProps) {
+export function ConnectedAccounts({ call, session, navigate }: LedgerScreenProps) {
   const [selected, select] = useState<string>();
   const [revision, setRevision] = useState(0);
   if (!session.scopes.includes("archive")) return <Notice tone="warning">Счета владельца доступны с правом на архив.</Notice>;
-  return <AccountsData key={`${selected ?? ""}:${revision}`} call={call} selected={selected}
+  return <AccountsData key={`${selected ?? ""}:${revision}`} call={call} selected={selected} openZenmoney={() => navigate("zenmoney")}
     select={id => { select(id); setRevision(value => value + 1); }} changed={() => setRevision(value => value + 1)} />;
 }
 
-function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProps, "call"> & {
-  selected?: string; select(id: string | undefined): void; changed(): void;
+function AccountsData({ call, selected, select, changed, openZenmoney }: Pick<LedgerScreenProps, "call"> & {
+  selected?: string; select(id: string | undefined): void; changed(): void; openZenmoney(): void;
 }) {
   const { data: list } = useFinanceData(async () => accountsRpcSchemas["accounts.list"].output.parse(await call("accounts.list", {})));
   const { data: card, refresh } = useFinanceData(async () => selected
@@ -60,6 +60,7 @@ function AccountsData({ call, selected, select, changed }: Pick<LedgerScreenProp
   // Credits expected by exchange deals (small slice 18): a mark beside the balance; nothing when it cannot be read.
   const { data: deals } = useFinanceData(async () => exchangeDealRpcSchemas["personal.exchangeDeals"].output.parse(await call("personal.exchangeDeals", {})));
   const props: AccountsScreenProps = {
+    openZenmoney,
     list, selected, select, today: today(), expectedExchange: deals.status === "ready" ? deals.value.expectedByAccount : [],
     card: card.status === "ready" ? (card.value ? { status: "ready", value: card.value } : undefined) : card,
     async create(payload) {

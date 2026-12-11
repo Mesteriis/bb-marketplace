@@ -15,6 +15,7 @@ import { FileField } from "../kit/file-field.tsx";
 import { Notice } from "../kit/notice.tsx";
 import { amount } from "../kit/money.ts";
 import { AccountForm, type AccountPayload } from "./account-form.tsx";
+import { currentLines, type CurrentRow } from "./current-model.ts";
 import {
   accountNumber, accountTitle, balanceText, countryName, decisionText, formatLabels, kindLabels, purposeLabels, type BalanceRow,
   type TransferDecision,
@@ -23,9 +24,13 @@ import "./accounts.css";
 
 type Data<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 type Key = { account: string; id: string };
-export type AccountList = { accounts: readonly AccountView[]; balances: readonly CountryBalances[]; problems: readonly string[] };
+type CountryCurrent = { country: string; accounts: readonly (CountryBalances["accounts"][number] & { current?: readonly CurrentRow[] })[] };
+/** A ZenMoney account bound to no Ledger account: shown apart, outside Ledger's totals. */
+export type ZenmoneyOnly = { zmAccount: string; title: string; type: string; currency: string | null; minor: string | null };
+export type AccountList = { accounts: readonly AccountView[]; balances: readonly CountryCurrent[]; problems: readonly string[];
+  zenmoneyOnly?: readonly ZenmoneyOnly[]; fromZenmoney?: readonly string[] };
 export type AccountCard = {
-  account: AccountView; balances: readonly BalanceRow[];
+  account: AccountView; balances: readonly BalanceRow[]; current?: readonly CurrentRow[];
   settlements: readonly { clientId: string; contractId: string; contour: "autonomo" | "employment" }[];
   operations: readonly (Key & { date: string; minor: string; currency: string; description: string })[];
   more: boolean; transfers: readonly TransferSuggestion[];
@@ -58,6 +63,8 @@ export interface AccountsScreenProps {
   returnTransfer(row: TransferDecision): Promise<void>;
   /** Links a debit and a credit by hand, e.g. a currency exchange within the account. */
   linkTransfer(from: Key, to: Key): Promise<void>;
+  /** «Привязать в ZenMoney»: the ZenMoney section, where an account is bound. */
+  openZenmoney?(): void;
   today: string;
 }
 
@@ -72,7 +79,25 @@ function State({ account }: { account: Pick<AccountView, "closedOn"> }) {
     : <span className="ledger-badge" data-tone="success">Открыт</span>;
 }
 
-function Balances({ rows, limitMinor, currency }: { rows: readonly BalanceRow[]; limitMinor?: string | null; currency?: string }) {
+/**
+ * The current balance (owner's decision of 11.12.2026): the main figure, the statement and what came after it, the check
+ * against ZenMoney; the statement's other products (Revolut's pockets) as before. Without one — the statement's rows.
+ */
+function Balances({ rows, current, limitMinor, currency }: { rows: readonly BalanceRow[]; current?: readonly CurrentRow[]; limitMinor?: string | null; currency?: string }) {
+  if (current?.length) {
+    const others = rows.filter(row => row.product && row.product !== "Текущий" && row.product !== "Current");
+    return <span className="ledger-account-lines">
+      {current.map(row => {
+        const lines = currentLines(row, limitMinor ?? null);
+        return <span key={row.currency} className="ledger-account-lines">
+          <strong>{lines.main}</strong>
+          <span className="ledger-account-muted">{lines.detail}</span>
+          {lines.check && <span className="ledger-badge" data-tone={lines.check.tone}>{lines.check.text}</span>}
+        </span>;
+      })}
+      {others.map(row => <span key={`${row.product}:${row.currency}`} className="ledger-account-muted">{balanceText(row)}</span>)}
+    </span>;
+  }
   if (!rows.length) {
     return <span className="ledger-account-muted">{limitMinor && currency
       ? `Лимит ${amount(limitMinor, currency)} · нет выписки` : "Нет выписки"}</span>;
@@ -88,7 +113,7 @@ export function AccountsScreen(props: AccountsScreenProps) {
   if (props.selected) return <AccountCardView {...props} id={props.selected} />;
   return <section className="ledger-bank ledger-accounts" aria-label="Банковские счета">
     <div className="ledger-bank-toolbar">
-      <p className="ledger-bank-note">Счета владельца по странам. Остатки — из последней выписки, без пересчёта валют.</p>
+      <p className="ledger-bank-note">Счета владельца по странам. Остаток — последняя выписка и операции после неё из ZenMoney, без пересчёта валют.</p>
       <div className="ledger-bank-actions">
         <Button rank="primary" aria-expanded={creating} onClick={() => setCreating(value => !value)}>Добавить счёт</Button>
       </div>
@@ -110,17 +135,19 @@ function ExpectedExchange({ rows, account }: { rows?: AccountsScreenProps["expec
   return own.length ? <span className="ledger-account-muted">{own.map(row => `ожидается ${amount(row.minor, row.currency)} по обмену`).join(" · ")}</span> : null;
 }
 
-function AccountTable({ value, select, expectedExchange }: AccountsScreenProps & { value: AccountList }) {
+function AccountTable({ value, select, expectedExchange, openZenmoney }: AccountsScreenProps & { value: AccountList }) {
   const byId = new Map(value.accounts.map(account => [account.id, account]));
-  const row = (account: AccountView, rows: readonly BalanceRow[]): TableRow => ({
+  const made = new Set(value.fromZenmoney ?? []);
+  const row = (account: AccountView, rows: readonly BalanceRow[], current?: readonly CurrentRow[]): TableRow => ({
     id: account.id, muted: Boolean(account.closedOn),
     cells: {
       bank: <span className="ledger-account-lines"><strong>{account.bank}</strong>
-        {account.holder && <span className="ledger-account-muted">{account.holder}</span>}</span>,
+        {account.holder && <span className="ledger-account-muted">{account.holder}</span>}
+        {made.has(account.id) && <span className="ledger-badge" data-tone="warning">создан из ZenMoney, проверьте карточку</span>}</span>,
       number: accountNumber(account),
       purpose: `${purposeLabels[account.purpose]} · ${account.currencies.join(", ")}${account.kind === "credit" ? " · кредитная карта" : ""}`,
       balance: account.archived ? <span className="ledger-account-muted">Только в истории договора</span>
-        : <span className="ledger-account-lines"><Balances rows={rows} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} />
+        : <span className="ledger-account-lines"><Balances rows={rows} current={current} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} />
           <ExpectedExchange rows={expectedExchange} account={account.id} /></span>,
       state: <State account={account} />,
       action: <Button rank="quiet" className="ledger-account-open" aria-label={`Открыть счёт ${accountTitle(account)}`}
@@ -130,11 +157,23 @@ function AccountTable({ value, select, expectedExchange }: AccountsScreenProps &
   const groups = value.balances.map(country => ({
     id: country.country,
     label: countryName(country.country),
-    rows: country.accounts.flatMap(({ id, rows }) => {
+    rows: country.accounts.flatMap(({ id, rows, current }) => {
       const account = byId.get(id);
-      return account ? [row(account, rows)] : [];
+      return account ? [row(account, rows, current)] : [];
     }),
   }));
+  // ZenMoney accounts bound nowhere (the owner called them «чужой», or unbound what the sync made): apart, never in totals.
+  const only = value.zenmoneyOnly ?? [];
+  if (only.length) groups.push({ id: "zenmoney-only", label: "Только в ZenMoney", rows: only.map(item => ({ id: `zm:${item.zmAccount}`, cells: {
+    bank: <span className="ledger-account-lines"><strong>{item.title}</strong><span className="ledger-account-muted">Не привязан к счёту Ledger</span></span>,
+    number: "—",
+    purpose: item.currency ?? "—",
+    balance: item.minor !== null && item.currency ? <span className="ledger-account-lines"><strong>{amount(item.minor, item.currency)}</strong>
+      <span className="ledger-account-muted">по ZenMoney · не входит в итоги</span></span> : <span className="ledger-account-muted">—</span>,
+    state: <span className="ledger-badge" data-tone="neutral">В ZenMoney</span>,
+    action: openZenmoney ? <Button rank="quiet" className="ledger-account-open" aria-label={`Привязать в ZenMoney: ${item.title}`}
+      onClick={openZenmoney}>Привязать в ZenMoney</Button> : null,
+  } })) });
   // Accounts known only from replaced settlements: kept for history, without balances.
   const archived = value.accounts.filter(account => account.archived);
   if (archived.length) groups.push({ id: "archive", label: "Архив", rows: archived.map(account => row(account, [])) });
@@ -189,7 +228,7 @@ function CardBody(props: AccountsScreenProps & { value: AccountCard }) {
     <dl className="ledger-account-facts">
       {facts.map(([label, text], index) => <div key={`${label}:${index}`}><dt>{label}</dt><dd>{text}</dd></div>)}
       <div><dt>{account.kind === "credit" ? "Долг" : "Остаток"}</dt>
-        <dd><span className="ledger-account-lines"><Balances rows={value.balances} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} />
+        <dd><span className="ledger-account-lines"><Balances rows={value.balances} current={value.current} limitMinor={account.credit?.limitMinor ?? null} currency={account.currencies[0]} />
           <ExpectedExchange rows={props.expectedExchange} account={account.id} /></span></dd></div>
     </dl>
     <Requisites {...props} account={account} />
