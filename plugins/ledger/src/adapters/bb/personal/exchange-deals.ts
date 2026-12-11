@@ -387,13 +387,15 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
         minor: row.minor, currency: row.currency, account: row.title, region: row.region }));
     },
     /**
-     * The credits that closed an expected credit of a deal of an earlier month (second recheck of small slice 18, item 1),
+     * The credits of a deal of an earlier month dated in a later one — closing an expected credit (second recheck of small slice
+     * 18, item 1) or taken when the deal was made (recheck 3, M26),
      * keys `JSON.stringify([account, id])`: the forecast counted them by the carried line, not in the month's exchange.
      */
     closedLater() {
       const date = db.prepare("SELECT date FROM ledger_bank_operations WHERE account=? AND id=?");
       return new Set(stored().flatMap(deal => deal.body.credits.flatMap(credit => {
-        if (credit.kind !== "operation" || !credit.closed) return [];
+        // Taken when the deal was made or by a closing alike (recheck 3 of small slice 18, M26): the deal's month's exchange.
+        if (credit.kind !== "operation") return [];
         const on = date.get(credit.account, credit.id)?.date;
         return typeof on === "string" && on.slice(0, 7) > deal.body.on.slice(0, 7) ? [JSON.stringify([credit.account, credit.id])] : [];
       })));

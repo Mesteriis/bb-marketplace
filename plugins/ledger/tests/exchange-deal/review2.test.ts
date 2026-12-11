@@ -133,3 +133,19 @@ test("перепроверка 3, M25: сделка 10.01 закрыта пос�
     ["Уже обменяно в этом месяце", "-83000"]]);
   assert.equal(row.exchangeMinor, "7000");
 });
+
+// Recheck 3 of small slice 18, M26: a credit of the next month taken into the deal when it was made (not by a closing) is the
+// deal's month's exchange as a closing credit is — January's «уже обменяно» does not count it.
+test("перепроверка 3, M26: сделка 30.12 с поступлением 02.01, взятым при оформлении, — в январе «уже обменяно» его нет", async t => {
+  const s = await stand(t, "2027-01-20T10:00:00Z");
+  await s.load(s.a, ["h1,2026-10-10,900.00,EUR,Hist one", "h2,2026-11-10,900.00,EUR,Hist two", "h3,2026-12-10,900.00,EUR,Hist three",
+    "e2,2027-01-02,830.00,EUR,Transfer from friend"]);
+  await s.load(s.ru, ["r2,2026-12-30,-75000.00,RUB,Перевод · Знакомый"]);
+  await s.call("personal.label", { operations: [{ account: s.a, id: "h1" }, { account: s.a, id: "h2" }, { account: s.a, id: "h3" },
+    { account: s.a, id: "e2" }, { account: s.ru, id: "r2" }], sphere: "exchange" });
+  await s.call("personal.createExchangeDeal", { debits: [{ account: s.ru, id: "r2" }], credits: [{ account: s.a, id: "e2" }], expected: [] });
+  const row = (await s.call("forecast.view", {})).ES.base.rows[0];
+  assert.equal(row.month, "2027-01");
+  assert.deepEqual(row.sources.exchange.map((x: any) => [x.label, x.minor]), [["Обмен валюты: среднее за 10.2026–12.2026 (пришло − ушло)", "90000"]]);
+  assert.equal(row.exchangeMinor, "90000");
+});
