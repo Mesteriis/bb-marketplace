@@ -1,5 +1,6 @@
 // What «Кешфлоу» reads from the plugin's own stores: accounts and their balances, labelled operations, subscriptions,
 // compensations due, AEAT archive payments and confirmed IVA quotas. Read only.
+import type { CashBalance } from "../../../core/cashflow/balances.ts";
 import { clientExcess, convertedReceipts, ivaIncome, receiptFees, receivablesOf } from "../settlements/receivables.ts";
 import { settlementWarning } from "../settlements/pending.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
@@ -17,7 +18,8 @@ import type { Subscriptions } from "../subscriptions/service.ts";
 
 export type CashflowSourceDeps = TaxStateDeps & {
   db: ImportDatabase; today(): string;
-  accounts: { views(): AccountView[]; balances(): StoredBalance[] };
+  /** The views and the one source of their balances (`accounts/current.ts`): never the stored statement rows. */
+  accounts: { views(): AccountView[]; currentBalances(): CashBalance[] };
   personal: Pick<Personal, "all">; subscriptions: Pick<Subscriptions, "index" | "list">;
   /** Compensations still due by client; empty without the expenses right. */
   compensations(): Compensation[];
@@ -134,7 +136,7 @@ export async function cashflowInput(deps: CashflowSourceDeps): Promise<CashflowI
     today,
     accounts: views.map(view => ({ id: view.id, title: accountTitle(view), country: view.country, kind: view.kind, purpose: view.purpose,
       currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })),
-    balances: deps.accounts.balances(),
+    balances: deps.accounts.currentBalances(),
     operations: rows.map(row => {
       const fx = row.invoice !== null && !row.minor.startsWith("-") ? converted.get(`${row.account}\u0000${row.id}`) : undefined;
       const incomeMinor = fx ? fx.incomeMinor : income.get(`${row.account}\u0000${row.id}`);

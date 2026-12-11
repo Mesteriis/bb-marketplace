@@ -8,7 +8,7 @@ import { Metrics } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
 import { Notice } from "../kit/notice.tsx";
 import { RowList } from "../kit/row-list.tsx";
-import { afterFilingText, balanceStatus, coverage, figure, overdueText, quarterRows, quarterText, setAsideText, sourceDay, targetActions, taxMetrics } from "./model.ts";
+import { afterFilingText, balanceOrigin, balanceStatus, coverage, figure, overdueText, quarterRows, quarterText, setAsideText, sourceDay, targetActions, taxMetrics } from "./model.ts";
 import "./cashflow.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -49,7 +49,7 @@ function Region({ region, navigate, children }: { region: RegionCash; navigate: 
     {region.lines.length
       ? <dl className="ledger-overview-list ledger-cashflow-accounts" aria-label={`Счета · ${region.title}`}>{region.lines.map(line =>
         <div key={`${line.account}:${line.currency}`} data-stale={line.stale || undefined}>
-          <dt>{line.title}<small>{balanceStatus(line)}</small></dt>
+          <dt>{line.title}<small>{balanceStatus(line)}</small>{balanceOrigin(line) && <small>{balanceOrigin(line)}</small>}</dt>
           <dd>{line.minor === null ? "нет данных" : amount(line.minor, line.currency)}</dd>
         </div>)}</dl>
       : <EmptyState>Нет счетов: добавьте счёт и загрузите выписку.</EmptyState>}

@@ -10,7 +10,7 @@ const nb = "\u00a0";
 const rate: EurRate = { setOn: "2026-12-09", value: "100.0000", nominal: 1 };
 const envelope = (id: Envelope["id"], title: string, currency: string, minor: string | null, extra: Partial<Envelope> = {}): Envelope =>
   ({ id, title, currency, minor, note: `Откуда ${title}`, lines: [], target: null, review: null, incoming: false, ...extra });
-const line = (account: string, title: string, currency: string, minor: string) => ({ account, title, currency, minor, on: "2026-12-09", stale: false, debt: false });
+const line = (account: string, title: string, currency: string, minor: string) => ({ account, title, currency, minor, on: "2026-12-09", stale: false, debt: false, origin: null });
 const spain = (envelopes: Envelope[] = [
   envelope("accounts", "На счетах", "EUR", "2482400", { target: "accounts" }), envelope("taxes", "Налоги", "EUR", "1300000", { target: "tax" }),
   envelope("social", "Соцстрах", "EUR", "80000"), envelope("subscriptions", "Подписки", "EUR", "24400"),

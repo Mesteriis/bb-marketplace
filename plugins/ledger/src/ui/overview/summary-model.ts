@@ -2,7 +2,7 @@
 // time, every sum in its own currency; «нет данных» is never shown as zero.
 import type { CashflowTarget, Envelope, RegionCash } from "../../core/cashflow/contract.ts";
 import type { ForecastCardView } from "../../core/forecast/contract.ts";
-import { balanceStatus } from "../cashflow/model.ts";
+import { balanceOrigin, balanceStatus } from "../cashflow/model.ts";
 import { amount } from "../kit/money.ts";
 
 const noData = "нет данных";
@@ -77,7 +77,8 @@ export interface AccountRow { id: string; title: string; note: string; value: st
 /** The accounts of a region: the balance and the day it is known on. */
 export function accountRows(region: RegionCash): AccountRow[] {
   return region.lines.map(line => ({
-    id: `${line.account}/${line.currency}`, title: line.title, note: balanceStatus(line),
+    // The day and, as on «Банковские счета», where the balance comes from (the owner's word of 11.12.2026).
+    id: `${line.account}/${line.currency}`, title: line.title, note: [balanceStatus(line), balanceOrigin(line)].filter(Boolean).join(" · "),
     value: line.minor === null ? noData : amount(line.minor, line.currency), debt: line.debt,
   }));
 }

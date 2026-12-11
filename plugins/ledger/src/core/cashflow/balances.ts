@@ -2,13 +2,15 @@
 // converted; an account without a statement is «нет данных», never 0.
 import { regionOf, type Region } from "../personal/summary.ts";
 import { addDays } from "../subscriptions/dates.ts";
+import type { BalanceOrigin } from "../accounts/current.ts";
 import type { BalanceLine } from "./contract.ts";
 
 export type CashAccount = {
   id: string; title: string; country: string; kind: "current" | "credit" | "cash" | "savings"; purpose: "personal" | "business" | "employment";
   currencies: readonly string[]; closedOn?: string; archived: boolean;
 };
-export type CashBalance = { account: string; currency: string; product: string; on: string; minor: string };
+/** A balance row: the account's own product carries the current balance and its origin (`core/accounts/current.ts`). */
+export type CashBalance = { account: string; currency: string; product: string; on: string; minor: string; origin?: BalanceOrigin };
 export type RegionLines = { lines: BalanceLine[]; totals: { currency: string; minor: string; partial: boolean }[] };
 /** A balance older than this many days is shown with its date as stale. */
 export const staleDays = 7;
@@ -28,10 +30,12 @@ export function regionLines(accounts: readonly CashAccount[], balances: readonly
       const rows = own.filter(row => row.currency === currency);
       // Several products of one currency (a card and its account) add up; the oldest date speaks for them.
       const on = rows.length ? rows.map(row => row.on).sort()[0] : null;
+      const origin = rows.find(row => row.origin)?.origin ?? null;
       result[regionOf(account.country)].lines.push({
         account: account.id, title: account.title, currency,
         minor: rows.length ? rows.reduce((sum, row) => sum + BigInt(row.minor), 0n).toString() : null,
-        on, stale: on !== null && on < staleBefore, debt: account.kind === "credit",
+        // «устарел» only without ZenMoney: a bound account's balance is as of the sync (the owner's word of 11.12.2026).
+        on, stale: on !== null && on < staleBefore && !origin?.bound, debt: account.kind === "credit", origin,
       });
     }
   }

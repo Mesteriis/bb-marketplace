@@ -71,11 +71,17 @@ test("Russia issues no invoices: the figure says where they are counted instead 
   assert.deepEqual([expected.value, expected.note, expected.target], ["—", "Счета клиентов учитываются в Испании.", null]);
 });
 
+test("the accounts' rows: the day and where the balance comes from (the owner's word of 11.12.2026)", () => {
+  const [row] = accountRows(spain([], [{ account: "b", title: "B", currency: "EUR", minor: "562496", on: "2026-12-11", stale: false, debt: false,
+    origin: { kind: "statement", statementOn: "2026-12-02", count: 17, diffMinor: "33488", bound: true } }]));
+  assert.equal(row!.note, `на 11.12.2026 · выписка 02.12 + 17 операций · расходится с ZenMoney на 334,88${nb}€`);
+});
+
 test("the accounts' rows: the balance, its day, a missing statement", () => {
   const rows = accountRows(spain([], [
-    { account: "bbva", title: "BBVA · Бизнес", currency: "EUR", minor: "1544000", on: "2026-12-09", stale: false, debt: false },
-    { account: "card", title: "Кредитка", currency: "EUR", minor: "-20000", on: "2026-11-01", stale: true, debt: true },
-    { account: "new", title: "Новый счёт", currency: "EUR", minor: null, on: null, stale: false, debt: false },
+    { account: "bbva", title: "BBVA · Бизнес", currency: "EUR", minor: "1544000", on: "2026-12-09", stale: false, debt: false, origin: null },
+    { account: "card", title: "Кредитка", currency: "EUR", minor: "-20000", on: "2026-11-01", stale: true, debt: true, origin: null },
+    { account: "new", title: "Новый счёт", currency: "EUR", minor: null, on: null, stale: false, debt: false, origin: null },
   ]));
   assert.deepEqual(rows, [
     { id: "bbva/EUR", title: "BBVA · Бизнес", note: "на 09.12.2026", value: `15${nb}440,00${nb}€`, debt: false },
@@ -97,8 +103,8 @@ test("the goal: per cent saved, rounded down, and «saved of target»", () => {
 // One account holds several currencies: each is a row of its own, and the rows must stay apart when the region changes.
 test("the accounts' rows: two currencies of one account are two rows with their own ids", () => {
   const rows = accountRows(spain([], [
-    { account: "revolut", title: "Revolut", currency: "EUR", minor: "700000", on: "2026-12-09", stale: false, debt: false },
-    { account: "revolut", title: "Revolut", currency: "USD", minor: "50000", on: "2026-12-09", stale: false, debt: false },
+    { account: "revolut", title: "Revolut", currency: "EUR", minor: "700000", on: "2026-12-09", stale: false, debt: false, origin: null },
+    { account: "revolut", title: "Revolut", currency: "USD", minor: "50000", on: "2026-12-09", stale: false, debt: false, origin: null },
   ]));
   assert.deepEqual(rows.map(row => [row.id, row.value]), [["revolut/EUR", `7${nb}000,00${nb}€`], ["revolut/USD", `500,00${nb}$`]]);
 });

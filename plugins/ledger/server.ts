@@ -43,6 +43,7 @@ import { followJournal, moveJournal } from "./src/adapters/bb/periods/journal.ts
 import { registryTransaction } from "./src/adapters/bb/registry/migration.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { zenmoneyBalanceFacts } from "./src/adapters/bb/zenmoney/balances.ts";
+import { openAccountBalances } from "./src/adapters/bb/accounts/current.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
 import { registerTaxArchiveRoutes, type ArchivePrepare, type ArchivePreview } from "./src/adapters/bb/tax-archive/routes.ts";
 import { asIfFiled, whileFiling } from "./src/adapters/bb/tax-archive/pending.ts";
@@ -365,6 +366,9 @@ export default function plugin(bb: BbPluginApi) {
     bb.log.warn(`Счета владельца не перенесены: ${error instanceof Error ? error.message : String(error)}`);
   }
   const transfers = openTransfers(db, () => zenmoney.ledger.transferPairs());
+  // The one source of an account's balance (the owner's word of 11.12.2026): every screen and calculation takes it here.
+  const accountBalances = openAccountBalances({ store: accounts, zenmoney: views => zenmoneyBalanceFacts(db, zenmoney.store, views) });
+  const moneyAccounts = { ...accounts, currentBalances: () => accountBalances.rows() };
   /** Who the accounts journal names for an account the ZenMoney sync made. */
   const zenmoneyAccountActor = { id: "zenmoney:auto", role: "owner" as const };
   registerAccounts(owner.scoped("archive"), {
@@ -374,7 +378,7 @@ export default function plugin(bb: BbPluginApi) {
       return key => sides.has(`${key.account}\u0000${key.id}`);
     },
     imports: createAccountImport({ store: accounts, bank, accounting }), stored: () => { followRegistry?.(); labelNew?.(); },
-    zenmoney: views => zenmoneyBalanceFacts(db, zenmoney.store, views),
+    balances: accountBalances,
   });
   let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
   // Bound once the subscriptions open below: «Личные финансы» show each operation's subscription.
@@ -399,14 +403,14 @@ export default function plugin(bb: BbPluginApi) {
   subscriptionIndex = subscriptions.index;
   recentSubscriptionIndex = subscriptions.recentIndex;
   registerSubscriptionsRpc(owner.scoped("archive"), subscriptions, requireArchive);
-  const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
+  const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts: moneyAccounts, personal,
     schedule: (name, cron, run) => bb.background.schedule(name, cron, run),
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
-  const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), get timeZone() { return timeZone; }, accounts, personal, subscriptions,
+  const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), get timeZone() { return timeZone; }, accounts: moneyAccounts, personal, subscriptions,
     tax: config.tax, spainTax, payroll, actor, schedule: (name, cron, run) => bb.background.schedule(name, cron, run) }, requireArchive);
   // «Книги» (K2a): the record books posted by the owner from the documents 303, 349 and the IRPF of the year count now,
   // reconciled with those calculations; the calculations do not read them yet.
-  const books = openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
+  const books = openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts: moneyAccounts, personal, subscriptions,
     tax: config.tax, spainTax, irpf, actor }, requireArchive);
   // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
   const periods = createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, get timeZone() { return timeZone; },
@@ -612,12 +616,12 @@ export default function plugin(bb: BbPluginApi) {
         + "Причина записана в журнал Ledger.");
     }
   };
-  const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
+  const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts: moneyAccounts, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
     vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input), vatQuarters: input => spainTax.openQuarters(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor,
     annualPayment: year => irpf.settings(year).annualPayment ?? null }, requireArchive);
-  const budgetParts = registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
+  const budgetParts = registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts: moneyAccounts, personal, subscriptions,
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow,
     payslips: () => payroll.payslipPayable(actor),

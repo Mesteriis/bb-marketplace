@@ -1,9 +1,8 @@
 // The owner's accounts RPC; `bb` is already scoped to the owner's archive right.
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { balanceSummary } from "../../../core/accounts/balances.ts";
-import { currentBalances } from "../../../core/accounts/current.ts";
 import type { AccountView } from "../../../core/accounts/model.ts";
-import type { ZenmoneyBalanceFacts } from "../zenmoney/balances.ts";
+import type { AccountBalances } from "./current.ts";
 import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
 import { AccountError, type AccountInput } from "../../../core/accounts/model.ts";
 import { ReconciliationError } from "../../../core/reconciliation/payment.ts";
@@ -23,8 +22,8 @@ export function registerAccounts(bb: BbPluginApi, deps: {
   exchange?(): Promise<(key: OperationKey) => boolean>;
   /** After an import has committed: the new operations' labels and accounts follow it (small slice 12), not a read. */
   stored?(): void;
-  /** What ZenMoney adds to the current balance (owner's decision of 11.12.2026); reads only. */
-  zenmoney?(accounts: readonly AccountView[]): ZenmoneyBalanceFacts;
+  /** The one source of an account's balance (`accounts/current.ts`); reads only. */
+  balances: AccountBalances;
 }) {
   const { db, store, imports, transfers, resolveActor } = deps;
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
@@ -43,13 +42,12 @@ export function registerAccounts(bb: BbPluginApi, deps: {
     .map(row => ({ clientId: String(row.clientId), contractId: String(row.contractId), contour: row.contour as "autonomo" | "employment" }));
   /** The current balances of open accounts by id (a cash wallet keeps its count: none). Reads only. */
   function currentOf(accounts: readonly AccountView[]) {
-    const facts = deps.zenmoney?.(accounts) ?? { operations: [], zenmoney: [], syncedAt: null, only: [], created: [] };
-    const all = currentBalances({ statements: store.balances(), operations: facts.operations, zenmoney: facts.zenmoney, syncedAt: facts.syncedAt });
+    const { facts, current: all, statements } = deps.balances.assemble(accounts);
     const of = (account: AccountView) => account.archived || account.kind === "cash" ? [] : account.currencies.flatMap(currency => {
       const row = all.get(`${account.id}\u0000${currency}`);
       return row ? [{ ...row, debtMinor: account.kind === "credit" && BigInt(row.minor) < 0n ? (-BigInt(row.minor)).toString() : null }] : [];
     });
-    return { of, only: facts.only, created: facts.created };
+    return { of, only: facts.only, created: facts.created, statements };
   }
   const involves = (id: string) => (row: { from: { account: string }; to: { account: string } }) => row.from.account === id || row.to.account === id;
 
@@ -60,7 +58,7 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       // Archived accounts (only in replaced settlement history) keep no balances.
       const current = currentOf(accounts);
       const byId = new Map(accounts.map(account => [account.id, account]));
-      const balances = balanceSummary(accounts.filter(account => !account.archived), store.balances()).map(group => ({ ...group,
+      const balances = balanceSummary(accounts.filter(account => !account.archived), current.statements).map(group => ({ ...group,
         accounts: group.accounts.map(row => ({ ...row, current: current.of(byId.get(row.id)!) })) }));
       return { accounts, balances, problems, zenmoneyOnly: current.only, fromZenmoney: current.created };
     }),
@@ -71,9 +69,10 @@ export function registerAccounts(bb: BbPluginApi, deps: {
         account: String(row.account), id: String(row.id), date: String(row.date), minor: String(row.minor),
         currency: String(row.currency), description: String(row.description),
       }));
-      const [own] = balanceSummary([account], store.balances().filter(row => row.account === id));
+      const current = currentOf([account]);
+      const [own] = balanceSummary([account], current.statements.filter(row => row.account === id));
       return {
-        account, balances: own?.accounts[0]?.rows ?? [], current: currentOf([account]).of(account), settlements: settlementsOf(id),
+        account, balances: own?.accounts[0]?.rows ?? [], current: current.of(account), settlements: settlementsOf(id),
         operations: rows.slice(0, pageSize), more: rows.length > pageSize,
         transfers: (await transfers.suggestedWithReasons(deps.exchange)).filter(involves(id)), decided: transfers.decided().filter(involves(id)),
       };

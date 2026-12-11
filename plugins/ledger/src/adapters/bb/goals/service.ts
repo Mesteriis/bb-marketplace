@@ -1,5 +1,6 @@
 // The savings goals over the owner's accounts and the family budget: saved by balance or allocation, the monthly
 // contribution, the state; every change a version with a journal; reads write nothing.
+import type { CashBalance } from "../../../core/cashflow/balances.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import type { StoredBalance } from "../../../core/accounts/balances.ts";
 import { regionLines } from "../../../core/cashflow/balances.ts";
@@ -22,7 +23,8 @@ export class GoalError extends Error {
 type Actor = { id: string };
 export type GoalsDeps = {
   db: ImportDatabase; store: GoalStore; today(): string;
-  accounts: { views(): AccountView[]; balances(): StoredBalance[] };
+  /** The views and the one source of their balances (`accounts/current.ts`): never the stored statement rows. */
+  accounts: { views(): AccountView[]; currentBalances(): CashBalance[] };
   /** The region's mandatory payments and budget of this month for a cushion; `null` — nothing to count from. */
   cushionBase(): Promise<Record<Region, CushionBase | null>>;
 };
@@ -41,7 +43,7 @@ export function createGoals(deps: GoalsDeps) {
   function balances(): Map<string, GoalBalance> {
     const views = deps.accounts.views();
     const lines = regionLines(views.map(view => ({ id: view.id, title: accountTitle(view), country: view.country, kind: view.kind, purpose: view.purpose,
-      currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })), deps.accounts.balances(), deps.today());
+      currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })), deps.accounts.currentBalances(), deps.today());
     const result = new Map<string, GoalBalance>();
     for (const region of ["ES", "RU"] as const) {
       for (const line of lines[region].lines) {

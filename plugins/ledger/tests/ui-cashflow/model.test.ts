@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { balanceStatus, coverage, figure, overdueText, quarterText, setAsideText, taxMetrics } from "../../src/ui/cashflow/model.ts";
+import { balanceOrigin, balanceStatus, coverage, figure, overdueText, quarterText, setAsideText, taxMetrics } from "../../src/ui/cashflow/model.ts";
 
 const nb = " ";
 const box = { id: "free" as const, title: "Свободно", currency: "EUR", note: "", lines: [], target: null, review: null, incoming: false };
@@ -13,10 +13,23 @@ test("сумма конверта: «нет данных» вместо нуля
 });
 
 test("остаток счёта: дата актуальности, устаревший и без выписки", () => {
-  const line = { account: "a", title: "BBVA", currency: "EUR", debt: false };
+  const line = { account: "a", title: "BBVA", currency: "EUR", debt: false, origin: null };
   assert.equal(balanceStatus({ ...line, minor: null, on: null, stale: false }), "нет данных: загрузите выписку");
   assert.equal(balanceStatus({ ...line, minor: "1", on: "2026-11-20", stale: true }), "устарел: на 20.11.2026");
   assert.equal(balanceStatus({ ...line, minor: "1", on: "2026-12-02", stale: false }), "на 02.12.2026");
+});
+
+// The owner's word of 11.12.2026: under the date — where the balance comes from, as on «Банковские счета».
+test("происхождение остатка: «выписка 02.12 + 17 операций», «по ZenMoney», «расходится с ZenMoney на 334,88 €»; без ZenMoney — только выписка", () => {
+  const line = { account: "b", title: "B", currency: "EUR", debt: false, minor: "562496", on: "2026-12-11", stale: false };
+  assert.equal(balanceStatus({ ...line, origin: { kind: "statement", statementOn: "2026-12-02", count: 17, diffMinor: "33488", bound: true } }), "на 11.12.2026");
+  assert.equal(balanceOrigin({ ...line, origin: { kind: "statement", statementOn: "2026-12-02", count: 17, diffMinor: "33488", bound: true } }),
+    `выписка 02.12 + 17 операций · расходится с ZenMoney на 334,88${nb}€`);
+  assert.equal(balanceOrigin({ ...line, origin: { kind: "statement", statementOn: "2026-11-30", count: 1, diffMinor: "0", bound: true } }), "выписка 30.11 + 1 операция");
+  assert.equal(balanceOrigin({ ...line, origin: { kind: "statement", statementOn: "2026-11-30", count: 0, diffMinor: "0", bound: true } }), "выписка 30.11");
+  assert.equal(balanceOrigin({ ...line, currency: "USD", minor: "0", origin: { kind: "zenmoney", statementOn: null, count: 0, diffMinor: "0", bound: true } }), "по ZenMoney");
+  assert.equal(balanceOrigin({ ...line, origin: { kind: "statement", statementOn: "2026-12-05", count: 0, diffMinor: null, bound: false } }), "выписка 05.12");
+  assert.equal(balanceOrigin({ ...line, origin: null }), null);
 });
 
 test("покрытие и «отложить в этом месяце»; без счёта autónomo — «нет данных о счетах», не «хватает» и не 100 %", () => {

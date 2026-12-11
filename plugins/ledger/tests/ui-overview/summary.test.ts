@@ -10,7 +10,7 @@ const nb = " ";
 const envelope = (id: Envelope["id"], title: string, minor: string, target: Envelope["target"] = null): Envelope =>
   ({ id, title, currency: "EUR", minor, note: `Откуда ${title}`, lines: [], target, review: null, incoming: false });
 const cash: RegionCash = { region: "ES", title: "Испания", currency: "EUR", totals: [], note: null,
-  lines: [{ account: "bbva", title: "BBVA · Бизнес", currency: "EUR", minor: "1544000", on: "2026-12-09", stale: false, debt: false }],
+  lines: [{ account: "bbva", title: "BBVA · Бизнес", currency: "EUR", minor: "1544000", on: "2026-12-09", stale: false, debt: false, origin: null }],
   envelopes: [envelope("accounts", "На счетах", "2482400", "accounts"), envelope("taxes", "Налоги", "1404400", "tax"),
     envelope("receivable", "Взаиморасчёты", "1160000", "invoices"), envelope("free", "Свободно", "1078000")] };
 const forecast = { region: "ES", currency: "EUR", opening: { minor: "1078000", lines: [] }, cushionMinor: null, firstDip: null,

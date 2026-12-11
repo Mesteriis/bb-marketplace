@@ -1,4 +1,5 @@
 // The family budget wired to the accounts, wallets, «Личные финансы», the subscriptions and Spain's tax deadlines.
+import type { CurrentSource } from "../accounts/current.ts";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Actor } from "../../../core/registry/model.ts";
 import { openCash } from "../accounts/cash.ts";
@@ -26,7 +27,7 @@ import { createGoals } from "../goals/service.ts";
 import { openGoalStore } from "../goals/store.ts";
 
 export function registerBudgetRpc(bb: BbPluginApi, deps: {
-  db: ImportDatabase; today(): string; accounts: AccountStore; personal: Personal; subscriptions: Subscriptions;
+  db: ImportDatabase; today(): string; accounts: AccountStore & CurrentSource; personal: Personal; subscriptions: Subscriptions;
   tax: BudgetTaxDeps["tax"]; vatLine?: BudgetTaxDeps["vatLine"]; vatQuarters?: BudgetTaxDeps["vatQuarters"]; targetExtras?: BudgetTaxDeps["targetExtras"]; annual?: BudgetTaxDeps["annual"];
   cashflow?: BudgetTaxDeps["cashflow"];
   /** «К выплате» of the payslips by month, parsed as a read parses: never the cache straight (it is not in backups). */

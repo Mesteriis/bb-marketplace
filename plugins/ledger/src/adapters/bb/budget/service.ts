@@ -1,5 +1,6 @@
 // The family budget over the plugin's own data: labelled operations, subscriptions, the tax deadlines, credit cards,
 // wallets and the owner's limits. Reads write nothing of their own.
+import type { CashBalance } from "../../../core/cashflow/balances.ts";
 import { dataVersion } from "../data-version.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import { balanceSummary, type StoredBalance } from "../../../core/accounts/balances.ts";
@@ -35,7 +36,8 @@ export type BudgetDeps = {
   db: ImportDatabase; store: BudgetStore; cash: Cash; today(): string;
   personal: { all(): Promise<PersonalOperation[]>; categories(): { categories: Category[] } };
   subscriptions: { full(): Promise<{ subscriptions: Subscription[]; bounds: ReadonlyMap<string, { minMinor?: string; maxMinor?: string }> }> };
-  accounts: { views(): AccountView[]; balances(): StoredBalance[] };
+  /** The views and the one source of their balances (`accounts/current.ts`): never the stored statement rows. */
+  accounts: { views(): AccountView[]; currentBalances(): CashBalance[] };
   /** Spain's tax deadlines of the month (130, 303, 100), estimates; `notes` say what could not be counted. */
   taxes?: ((month: string) => Promise<BudgetTaxes>) & { ready?(month: string): Promise<BudgetTaxes> | null };
   exchanges?: { list(month?: string, known?: readonly PersonalOperation[]): Promise<{ pairs: ExchangePairView[] }> };
@@ -63,7 +65,7 @@ export function createBudget(deps: BudgetDeps) {
 
   function credits(): CreditDebt[] {
     const open = deps.accounts.views().filter(view => view.kind === "credit" && !view.archived && !view.closedOn);
-    return balanceSummary(open, deps.accounts.balances()).flatMap(group => group.accounts.flatMap(({ id, rows }) => {
+    return balanceSummary(open, deps.accounts.currentBalances()).flatMap(group => group.accounts.flatMap(({ id, rows }) => {
       const view = open.find(row => row.id === id)!;
       return rows.filter(row => row.debtMinor).map(row => ({ account: id, title: accountTitle(view), region: regionOf(view.country),
         currency: row.currency, debtMinor: row.debtMinor! }));

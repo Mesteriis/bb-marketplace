@@ -3,6 +3,7 @@ import type { BalanceLine, CashflowTarget, CashflowView, Envelope, TaxTarget } f
 import { formatDay } from "../kit/dates.ts";
 import type { MetricItem } from "../kit/metrics.tsx";
 import { amount } from "../kit/money.ts";
+import { operationsWord } from "../accounts/current-model.ts";
 
 const dayText = (date: string) => date.split("-").reverse().join(".");
 const roman = ["I", "II", "III", "IV"];
@@ -16,6 +17,20 @@ export function figure(envelope: Envelope) {
 export function balanceStatus(line: BalanceLine) {
   if (line.minor === null || line.on === null) return "нет данных: загрузите выписку";
   return line.stale ? `устарел: на ${dayText(line.on)}` : `на ${dayText(line.on)}`;
+}
+
+/**
+ * Where the balance comes from, as on «Банковские счета» (the owner's word of 11.12.2026): «выписка ДД.ММ + N операций»,
+ * «по ZenMoney», and «расходится с ZenMoney на …» when ZenMoney's differs; `null` for a stored row as it is (a wallet).
+ */
+export function balanceOrigin(line: BalanceLine) {
+  const origin = line.origin;
+  if (!origin) return null;
+  const short = (day: string) => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
+  const base = origin.kind === "zenmoney" || origin.statementOn === null ? "по ZenMoney"
+    : `выписка ${short(origin.statementOn)}${origin.count ? ` + ${origin.count} ${operationsWord(origin.count)}` : ""}`;
+  const diff = origin.diffMinor === null ? 0n : BigInt(origin.diffMinor);
+  return diff === 0n ? base : `${base} · расходится с ZenMoney на ${amount((diff < 0n ? -diff : diff).toString(), line.currency)}`;
 }
 
 export const targetActions: Record<CashflowTarget, string> = {

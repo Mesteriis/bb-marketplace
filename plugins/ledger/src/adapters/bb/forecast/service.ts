@@ -1,5 +1,6 @@
 // The 12-month forecast over the budget, the goals, the balances and the tax deadlines; Spain and Russia apart. A
 // scenario is counted beside the base and never saved; reads write nothing.
+import type { CashBalance } from "../../../core/cashflow/balances.ts";
 import { accountTitle, type AccountView } from "../../../core/accounts/model.ts";
 import type { StoredBalance } from "../../../core/accounts/balances.ts";
 import { mandatoryMonth, type MandatoryMonth } from "../../../core/budget/mandatory.ts";
@@ -16,7 +17,8 @@ export type ForecastDeps = {
   today(): string;
   budget: Pick<Budget, "plan">;
   goals: { active(): Promise<GoalView[]> };
-  accounts: { views(): AccountView[]; balances(): StoredBalance[] };
+  /** The views and the one source of their balances (`accounts/current.ts`): never the stored statement rows. */
+  accounts: { views(): AccountView[]; currentBalances(): CashBalance[] };
   taxes?: ((month: string) => Promise<BudgetTaxes>) & { ready?(month: string): Promise<BudgetTaxes> | null };
   invoices(): ExpectedReceipt[];
   /** «Взаиморасчёты не сверены…» while the register waits for the owner's correction. */
@@ -63,7 +65,7 @@ export function createForecast(deps: ForecastDeps) {
     const goals = await deps.goals.active();
     const views = deps.accounts.views();
     const money = regionLines(views.map(view => ({ id: view.id, title: accountTitle(view), country: view.country, kind: view.kind, purpose: view.purpose,
-      currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })), deps.accounts.balances(), today);
+      currencies: view.currencies, closedOn: view.closedOn, archived: view.archived })), deps.accounts.currentBalances(), today);
     return { plan, months, mandatory, goals, money, notes, taxesCounted, past, payslips };
   }
 

@@ -63,3 +63,43 @@ export function currentBalances(input: CurrentInput): Map<string, CurrentBalance
   }
   return result;
 }
+
+/**
+ * Where an account's balance comes from, for the line that shows it (the owner's word of 11.12.2026): the statement and
+ * the operations added after it, or ZenMoney's balance; `diffMinor` — «Ledger − ZenMoney» (`null` — not bound);
+ * `bound` — bound to ZenMoney (its balance is as of the sync, never «устарел»).
+ */
+export type BalanceOrigin = { kind: "statement" | "zenmoney"; statementOn: string | null; count: number; diffMinor: string | null; bound: boolean };
+/** A balance row as the money calculations take it; the account's own product carries its current balance and origin. */
+export type CurrentRow = StoredBalance & { origin?: BalanceOrigin };
+
+/**
+ * The stored statement rows with the current balance in place of the account's own product, and rows «по ZenMoney» for an
+ * account without a statement: what every money calculation takes (one source). The day is the sync's for an account
+ * bound to ZenMoney, otherwise the later of the statement's and its last operation's. Other products (Revolut's pockets)
+ * and a wallet's cash count stay as they are.
+ */
+export function currentStatementRows(statements: readonly StoredBalance[], current: ReadonlyMap<string, CurrentBalance>): CurrentRow[] {
+  const rows: CurrentRow[] = [];
+  const used = new Set<string>();
+  const dayOf = (row: CurrentBalance) => row.zenmoney?.syncedAt ? row.zenmoney.syncedAt.slice(0, 10)
+    : [row.statement?.on ?? "", row.after.lastOn ?? ""].sort().at(-1)!;
+  const originOf = (row: CurrentBalance): BalanceOrigin => ({ kind: row.source, statementOn: row.statement?.on ?? null, count: row.after.count,
+    diffMinor: row.zenmoney?.diffMinor ?? null, bound: row.zenmoney !== null });
+  for (const statement of statements) {
+    const key = keyOf(statement.account, statement.currency);
+    const now = mainProducts.has(statement.product) ? current.get(key) : undefined;
+    if (!now || used.has(key)) {
+      rows.push(statement);
+      continue;
+    }
+    used.add(key);
+    rows.push({ ...statement, on: dayOf(now), minor: now.minor, origin: originOf(now) });
+  }
+  for (const [key, now] of current) {
+    if (used.has(key) || now.source !== "zenmoney") continue;
+    const [account] = key.split("\u0000");
+    rows.push({ account: account!, currency: now.currency, product: "", on: dayOf(now), minor: now.minor, origin: originOf(now) });
+  }
+  return rows;
+}
