@@ -90,7 +90,7 @@ function TaxGoal({ view, navigate }: { view: CashflowView; navigate: CashflowPro
   const aside = view.setAside;
   const metrics = taxMetrics(target);
   return <section className="ledger-overview-card ledger-cashflow-tax" aria-label="Налоговая цель года">
-    <h2>Налоговая цель {target.year} <span className="ledger-badge" data-tone="warning">Оценка, ждёт PBA</span></h2>
+    <h2>Налоговая цель {target.year} <span className="ledger-badge" data-tone="warning">Оценка, ждёт бухгалтера</span></h2>
     <p className="ledger-overview-muted">{target.regime.source}</p>
     <p className="ledger-overview-muted" data-source={target.source}>{sourceLine(target)}</p>
     {target.quarter && <p className="ledger-overview-muted">{quarterText(target.quarter)}</p>}

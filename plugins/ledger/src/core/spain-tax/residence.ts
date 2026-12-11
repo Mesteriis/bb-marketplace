@@ -10,7 +10,7 @@ export const taxResidence = z.strictObject({
   /** `daysInRussia` — the owner's count of days in Russia that year (art. 207.2 НК РФ: 183 in 12 months), optional. */
   ru: z.strictObject({ status, daysInRussia: z.int().min(0).max(366).nullable() }),
   source: z.string().trim().min(1).max(500),
-  /** `needs_review` until PBA and the lawyers confirm. */
+  /** `needs_review` until the accountant and the lawyers confirm. */
   review: z.enum(["needs_review", "confirmed"]),
   /** «Учитывать в расчётах»: the foreign part enters the year's model 100 result. Off by default. */
   includeForeign: z.boolean(),
@@ -55,7 +55,7 @@ export function residenceFor(rows: readonly TaxResidence[], year: number): TaxRe
   if (own) return { ...own, country: residenceCountry(own), stored: true };
   return { year, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null }, country: "ES", review: "needs_review",
     includeForeign: false, foreignCredit: null, stored: false,
-    source: "По умолчанию: налоговый резидент Испании, нерезидент России (решение владельца), ждёт PBA и юристов." };
+    source: "По умолчанию: налоговый резидент Испании, нерезидент России (решение владельца), ждёт бухгалтера и юристов." };
 }
 
 /** Days in Russia against the status: 183 or more and «nonresident», or fewer and «resident» — said, never decided. */

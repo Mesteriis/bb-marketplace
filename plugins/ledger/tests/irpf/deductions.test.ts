@@ -54,10 +54,10 @@ test("валюта без суммы в EUR не считается и назв�
     expenses: [invoice("usd", "2026-07-01", "5000", null, { currency: "USD" }), invoice("early", "2026-05-01", "9900", null)],
   }));
   assert.deepEqual(pick(view), [["usd", "foreign_currency", "0", "0", null]]);
-  assert.deepEqual(view.issues, ["Счета в валюте без суммы в EUR: 1 — не вычтены.", "До начала деятельности (02.06.2026): 1 — не вычтены (ждёт PBA)."]);
+  assert.deepEqual(view.issues, ["Счета в валюте без суммы в EUR: 1 — не вычтены.", "До начала деятельности (02.06.2026): 1 — не вычтены (ждёт бухгалтера)."]);
 });
 
-test("возмещаемый клиентом расход без возврата — вычитается полностью, помечен «ждёт PBA»", () => {
+test("возмещаемый клиентом расход без возврата — вычитается полностью, помечен «ждёт бухгалтера»", () => {
   const view = irpfDeductions(input({ debits: [debit("sub", "2026-09-05", "-4000", "SYNTHTOOLS LTD", { reimbursed: true, reason: "subscription" })] }));
   assert.deepEqual(view.rows.map(row => [row.irpfMinor, row.reimbursed, row.reason]), [["4000", true, "subscription"]]);
   assert.match(view.rows[0].note ?? "", /Возмещается клиентом — оформите расходом Ledger и отметьте получение в компенсациях\./u);

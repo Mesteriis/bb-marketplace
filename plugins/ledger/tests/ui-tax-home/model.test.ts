@@ -9,7 +9,7 @@ import { taxHome } from "../../src/ui/tax-home/model.ts";
 import { elements } from "../ui-kit/tree.ts";
 
 const nb = " ";
-const taxes = (lines: Envelope["lines"]): Envelope => ({ id: "taxes", title: "Налоги", currency: "EUR", minor: "287221", note: "Оценка, ждёт PBA · срок 01.02.2027",
+const taxes = (lines: Envelope["lines"]): Envelope => ({ id: "taxes", title: "Налоги", currency: "EUR", minor: "287221", note: "Оценка, ждёт бухгалтера · срок 01.02.2027",
   lines, target: "tax", review: "needs_review", incoming: false });
 const view = (patch: { target?: object; aside?: object | null; lines?: Envelope["lines"]; russia?: string | null } = {}) => ({
   today: "2026-12-03",
@@ -24,7 +24,7 @@ const view = (patch: { target?: object; aside?: object | null; lines?: Envelope[
 
 test("three figures: what is set aside, what is to pay, what is paid — the cashflow's own, estimates said as estimates", () => {
   const { figures, tag } = taxHome(view());
-  assert.equal(tag, "Оценка, ждёт PBA");
+  assert.equal(tag, "Оценка, ждёт бухгалтера");
   assert.deepEqual(figures, [
     { id: "reserved", label: "Зарезервировано", value: `2${nb}872,21${nb}€`, note: "На счетах autónomo, в пределах нужного к сроку" },
     { id: "due", label: "Прогноз к уплате", value: `2${nb}872,21${nb}€`, note: "Modelo 130 · до конца 2026 года" },
@@ -76,7 +76,7 @@ test("the page: the tag, three figures, the calendar with «Детали», the 
   assert.deepEqual([tree[0].type, tree[0].props["aria-label"]], ["section", "Сводка налогов"]);
   assert.deepEqual(tree.filter(node => node.type === "h2").map(node => node.text), ["Календарь обязательств", "Покрытие резерва", "Отчётность и бухгалтерия"]);
   assert.deepEqual(tree.filter(node => node.props.className === "ledger-taxhome-value").map(node => node.text), [`2${nb}872,21${nb}€`, `2${nb}872,21${nb}€`, "нет данных об уплате"]);
-  assert.equal(tree.some(node => node.props.className === "ledger-badge" && node.text === "Оценка, ждёт PBA"), true);
+  assert.equal(tree.some(node => node.props.className === "ledger-badge" && node.text === "Оценка, ждёт бухгалтера"), true);
   const bar = tree.find(node => node.props.role === "progressbar");
   assert.deepEqual([bar?.props["aria-label"], bar?.props["aria-valuenow"]], ["Покрытие резерва", 100]);
   assert.equal(tree.some(node => node.text === "Россия: Налогов нет: НДФЛ удерживает работодатель."), true);

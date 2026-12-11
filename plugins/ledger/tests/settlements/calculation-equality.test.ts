@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { withoutVatSource } from "../support/vat-source.ts";
+import { withoutAuditNotes } from "../support/audit-notes.ts";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
@@ -127,7 +128,9 @@ for (const seed of Object.keys(expected)) {
     }
     for (const [call, answer] of Object.entries(expected[seed])) {
       if (call.startsWith("forecast.view")) assert.equal(withoutSecondQueue(withoutReceipts(actual[call])), withoutSecondQueue(withoutReceipts(answer)), call);
-      else if (call.startsWith("cashflow.view")) assert.equal(withoutBooksSource(withoutSecondQueue(withoutFees(withoutReceivable(actual[call])))), withoutBooksSource(withoutSecondQueue(answer)), call);
+      // The owner's word of 11.12.2026: a balance line names its origin — that field only (`support/audit-notes.ts`).
+      else if (call.startsWith("cashflow.view")) assert.equal(JSON.stringify(withoutAuditNotes(JSON.parse(withoutBooksSource(withoutSecondQueue(withoutFees(withoutReceivable(actual[call]))))))),
+        JSON.stringify(withoutAuditNotes(JSON.parse(withoutBooksSource(withoutSecondQueue(answer))))), call);
       else if (call.startsWith("irpf.annual")) assert.equal(withoutBooksSource(withoutSecondQueue(annualWithoutFees(actual[call], actual["cashflow.view {}"]))), withoutBooksSource(withoutSecondQueue(answer)), call);
       // K2b, stage 2: 303 names its source — those three fields only are left out.
       else if (call.startsWith("spainTax.quarter")) assert.equal(JSON.stringify(withoutVatSource(JSON.parse(withoutSecondQueue(actual[call])))),

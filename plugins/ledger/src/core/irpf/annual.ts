@@ -1,7 +1,7 @@
 // The annual estimate of model 100 for a year, the Spanish part: the net income of the activity, gastos de difícil
 // justificación, the general base less the personal minimum by the State's and Catalonia's scales, less the advances of
 // model 130 filed in the AEAT archive and withholdings. The income from Russia never enters it; when the owner turns it
-// on for the year, it is a separate reference line (art. 80 LIRPF credit, a contour). An estimate waiting for PBA.
+// on for the year, it is a separate reference line (art. 80 LIRPF credit, a contour). An estimate waiting for the accountant.
 import { simplifiedAllowance } from "../tax-forecast/irpf.ts";
 import { ratio } from "../tax-forecast/money.ts";
 import { euro, romanQuarter } from "../spain-tax/text.ts";
@@ -72,7 +72,7 @@ export function workReduction(netMinor: bigint, otherIncomeMinor: bigint): bigin
 
 export const annualAssumptions = [
   "Испанская часть: доход деятельности — оплаты счетов клиентам в EUR; вычеты — модель вычетов IRPF и амортизация (срез B).",
-  "Gastos de difícil justificación 2026: 10 % чистого дохода, не больше 3 000 € (DA 67 LIRPF; AEAT связывает 10 % для 2026 и с RDL 22/2026; RDL 43/2026 ждёт convalidación в Конгрессе) — ждёт PBA, перепроверить после convalidación.",
+  "Gastos de difícil justificación 2026: 10 % чистого дохода, не больше 3 000 € (DA 67 LIRPF; AEAT связывает 10 % для 2026 и с RDL 22/2026; RDL 43/2026 ждёт convalidación в Конгрессе) — ждёт бухгалтера, перепроверить после convalidación.",
   "Reducciones ст. 32.2 LIRPF не применяются; ст. 32.3 (20 % при начале деятельности) и минимум по детям (ст. 58) — только по слову владельца в «Решениях года»; mínimo personal 5 550 € (ст. 57 LIRPF), при общей подаче — один на семью (ст. 84.2.2.º); убыток деятельности при общей подаче интегрируется в общую базу (ст. 48).",
   "Общая подача (tributación conjunta): база уменьшается на 3 400 € — сначала общая, без отрицательной, остаток — база сбережений (ст. 84.2.3.º LIRPF); доход супруги — по анкете; база сбережений в оценке 0.",
   "Шкалы 2026: государственная (ст. 63 LIRPF) и Cataluña (ст. 611-1 libro sexto Codi tributari, Decret-llei 5/2025).",
@@ -166,7 +166,7 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
   if (!scales) {
     return { ...common, status: "unsupported", state: zeroScale("Estatal"), region: zeroScale("Cataluña"), cuotaMinor: null,
       resultMinor: null, lines: [], foreign: { state: "off" },
-      notes: [`Шкалы IRPF ${year} года не заведены: годовая оценка не считается — ждёт PBA.`] };
+      notes: [`Шкалы IRPF ${year} года не заведены: годовая оценка не считается — ждёт бухгалтера.`] };
   }
   const scaleOf = (label: string, scale: Scale) => ({ label, scaleMinor: cuotaOf(scale, selectedBase).toString(),
     minimumScaleMinor: cuotaOf(scale, minimum < selectedBase ? minimum : selectedBase).toString(), cuotaMinor: cuotaIntegra(scale, selectedBase, minimum).toString() });
@@ -185,7 +185,7 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
   if (quarterly !== undefined && quarterly !== withholding) {
     notes.push(`Удержания по кварталам (графа 06 модели 130) — ${euro(quarterly.toString())}, удержания года — ${euro(withholding.toString())}: модель 100 считает удержания года; сверьте в «Решениях года».`);
   }
-  if (option.selected === "joint") notes.push("Общая подача: оценка, ждёт PBA.");
+  if (option.selected === "joint") notes.push("Общая подача: оценка, ждёт бухгалтера.");
   if (children > 0n && settings.childrenMinimum === undefined) {
     notes.push(`Минимум по детям (ст. 58 LIRPF) не применяется: условия не подтверждены. При выполнении — ${euro(children.toString())} (до 25 лет на 31.12, живут с вами, доход ребёнка до 8 000 €, своя декларация не больше 1 800 €; при индивидуальной подаче — пополам с супругом). Отметьте в «IRPF» → «Решения года» — ждёт бухгалтера.`);
   }
@@ -208,7 +208,7 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
     { key: "net", label: "Rendimiento neto", minor: net.toString(), note: null },
     ...option.selected === "joint" && jointView ? [
       ...spouse ? [{ key: "spouse", label: "Rendimientos del cónyuge", minor: spouse.toString(), note: "По анкете семьи." }] : [],
-      { key: "joint", label: "Reducción por tributación conjunta", minor: jointView.reductionMinor, note: "Ст. 84.2.3.º LIRPF: 3 400 € — ждёт PBA." },
+      { key: "joint", label: "Reducción por tributación conjunta", minor: jointView.reductionMinor, note: "Ст. 84.2.3.º LIRPF: 3 400 € — ждёт бухгалтера." },
     ] : [],
     { key: "base", label: "Base liquidable general", minor: selectedBase.toString(), note: null },
     { key: "minimum", label: "Mínimo personal y familiar", minor: minimum.toString(),
@@ -217,7 +217,7 @@ export function annualEstimate(input: AnnualInput): Omit<AnnualView, "source" | 
         "Отдельные минимумы Cataluña не применяются — ждёт бухгалтера."].filter(Boolean).join(" ") },
     { key: "state", label: "Cuota íntegra estatal", minor: state.cuotaMinor, note: null },
     { key: "region", label: "Cuota íntegra autonómica (Cataluña)", minor: region.cuotaMinor, note: null },
-    { key: "cuota", label: "Cuota líquida", minor: cuota.toString(), note: "Без вычетов (deducciones) — ждёт PBA." },
+    { key: "cuota", label: "Cuota líquida", minor: cuota.toString(), note: "Без вычетов (deducciones) — ждёт бухгалтера." },
     { key: "advances", label: "Pagos fraccionados (modelo 130)", minor: advancesTotal.toString(), note: "Поданные в архиве AEAT." },
     { key: "withholding", label: "Retenciones", minor: withholding.toString(), note: null },
     { key: "result", label: result < 0n ? "Resultado: a devolver" : "Resultado: a ingresar", minor: result.toString(), note: null },

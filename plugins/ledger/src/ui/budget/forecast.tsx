@@ -88,7 +88,7 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
   return <div className="ledger-plan">
     <div className="ledger-plan-bar">
       <Segmented label="Регион прогноза" options={regionOptions} value={region} onChange={id => onRegion(id as Region)} />
-      <p className="ledger-overview-muted">Испания и Россия отдельно, без пересчёта. Налоги — оценка, ждёт PBA.</p>
+      <p className="ledger-overview-muted">Испания и Россия отдельно, без пересчёта. Налоги — оценка, ждёт бухгалтера.</p>
     </div>
     {view.notes.filter(note => region === "RU" ? note.startsWith("Россия:") : !note.startsWith("Россия:"))
       .map(note => <Notice key={note} tone="warning">{note}</Notice>)}

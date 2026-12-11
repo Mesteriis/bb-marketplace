@@ -9,7 +9,7 @@ test("маска карт: только номера карт (Луна, 13–19
   // Not a card number: the check digit fails.
   assert.equal(maskCards("Pago con tarjeta · 4111111111111112 MERCHANT"), "Pago con tarjeta · 4111111111111112 MERCHANT");
   // References outside a card operation stay whole.
-  assert.equal(maskCards("Adeudo SEPA · N 4111111111111111 PBA HOLDING"), "Adeudo SEPA · N 4111111111111111 PBA HOLDING");
+  assert.equal(maskCards("Adeudo SEPA · N 4111111111111111 SINTETICA HOLDING"), "Adeudo SEPA · N 4111111111111111 SINTETICA HOLDING");
   assert.equal(maskCards("Transferencia recibida · LIQ. OP. N 999999999999999"), "Transferencia recibida · LIQ. OP. N 999999999999999");
   assert.equal(maskCards("Impuestos · NRC 0123456789012345678901"), "Impuestos · NRC 0123456789012345678901");
   // An IBAN inside a card operation is not a card.

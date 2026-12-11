@@ -52,7 +52,7 @@ test("авансом 130 считается только списание на �
     ["other", "2026-06-30", "150000", null], ["other", "2026-10-15", "33000", null], ["bank", "2026-10-19", "200000", 3],
     ["other", "2026-11-05", "100000", null],
   ]);
-  assert.ok(target.notes.includes("Другие налоговые платежи не отнесены к авансам 130: renta, 303 или иное — ждёт PBA."));
+  assert.ok(target.notes.includes("Другие налоговые платежи не отнесены к авансам 130: renta, 303 или иное — ждёт бухгалтера."));
   assert.deepEqual(target.quarters.map(row => [row.quarter, row.dueOn, row.accruedMinor, row.paidMinor, row.state]), [
     [1, "2026-04-20", "0", "0", "nothing"], [2, "2026-07-20", "0", "0", "nothing"], [3, "2026-10-20", "200000", "200000", "paid"],
     [4, "2027-02-01", "0", "0", "accruing"],
@@ -97,7 +97,7 @@ test("переход года: до срока IV квартала (01.02.2027, 
   assert.equal(march.taxTarget.status, "needs_data");
   assert.equal(march.taxTarget.incomeMinor, "1000000");
   assert.equal(march.taxTarget.advanceMinor, null);
-  assert.ok(march.taxTarget.notes.includes("Ставка аванса 2027 — 19 или 20 %: зависит от оборота 2025 года (ст. 101.11 LIRPF), Ledger его не знает — ждёт PBA. Когда gestoría подтвердит, укажите её в «IRPF» → «Решения года»; до того аванс не считается."));
+  assert.ok(march.taxTarget.notes.includes("Ставка аванса 2027 — 19 или 20 %: зависит от оборота 2025 года (ст. 101.11 LIRPF), Ledger его не знает — ждёт бухгалтера. Когда gestoría подтвердит, укажите её в «IRPF» → «Решения года»; до того аванс не считается."));
   assert.equal(march.spain.envelopes.find(row => row.id === "taxes")!.minor, null);
 });
 

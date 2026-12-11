@@ -50,7 +50,7 @@ test("сводка налогов: три цифры, календарь, пок
     [card.querySelector(".ledger-taxhome-label").textContent, card.querySelector(".ledger-taxhome-value").textContent])), [
     ["Зарезервировано", `2${nb}872,21${nb}€`], ["Прогноз к уплате", `2${nb}872,21${nb}€`], ["Уплачено за год", "нет данных об уплате"]]);
   await home.getByText(`Другие налоговые платежи, не отнесены к 130: 2${nb}817,85${nb}€`, { exact: true }).waitFor();
-  await home.getByText("Оценка, ждёт PBA", { exact: true }).waitFor();
+  await home.getByText("Оценка, ждёт бухгалтера", { exact: true }).waitFor();
   await home.getByText("Россия: Налогов нет: НДФЛ удерживает работодатель.", { exact: true }).waitFor();
 
   // The calendar: the III quarter «требует сверки», the IV accrues, IVA has no data.

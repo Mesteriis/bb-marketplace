@@ -3,7 +3,7 @@
 // IVA 303 of one quarter from what Ledger holds: sales by the client's type, autónomo purchases by the owner's word on
 // the supplier (reverse charge for the EU and third countries), Spanish IVA of Ledger expenses, and the credit carried
 // from the filed 303 before. The general result goes through `forecastTax` (`vat-general`); the rest are the form's
-// boxes. An estimate waiting for the gestoría (PBA).
+// boxes. An estimate waiting for the gestoría.
 import { filingDeadline, periodFor } from "../../src/core/tax-forecast/calendar.ts";
 import { forecastTax, type VatEntry } from "../../src/core/tax-forecast/index.ts";
 import { clientTreatment, type VatClient } from "../../src/core/spain-tax/clients.ts";
@@ -80,9 +80,9 @@ const scenario = { kind: "scenario", id: "spain-tax-303" } as const;
 export const vatAssumptions = [
   "Деловые операции — расходы Ledger, подписки autónomo и операции, размеченные владельцем как autónomo; личное и «под вопросом» не входят.",
   "Покупки у поставщиков ЕС и третьих стран — услуги; IVA 21 % начисляется и вычитается в том же квартале.",
-  "База самоначисления — сумма счёта в EUR; для счёта в валюте — сумма списания в EUR по курсу банка, а не по курсу продажи Banco de España (ст. 79.Once LIVA) — ждёт PBA.",
+  "База самоначисления — сумма счёта в EUR; для счёта в валюте — сумма списания в EUR по курсу банка, а не по курсу продажи Banco de España (ст. 79.Once LIVA) — ждёт бухгалтера.",
   "Квота — по каждой строке (счёту), 21 % с округлением половины цента от нуля.",
-  "Возмещаемые клиентом расходы — как обычные расходы по счёту на владельца; возмещение — отдельная операция (ждёт PBA).",
+  "Возмещаемые клиентом расходы — как обычные расходы по счёту на владельца; возмещение — отдельная операция (ждёт бухгалтера).",
   "Счета MacTower датированы последним днём месяца периода; счета Ledger — датой выпуска.",
   "Номера casillas — модель 303, инструкции AEAT на 2026 год.",
 ];
@@ -160,8 +160,8 @@ function bySupplier(row: Draft, input: Purchases, amount: string, unclassified: 
 }
 export const noInvoiceDeduction = "Счёта поставщика нет: право на вычет — вопрос бухгалтеру (ст. 97 LIVA; C-90/02 Bockemühl, C-95/07 Ecotrade). Ledger считает как раньше.";
 
-const bankRate = "База в EUR по курсу банка из списания, не по курсу продажи Banco de España на дату devengo (ст. 79.Once LIVA) — ждёт PBA.";
-const reimbursedNote = "Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт PBA.";
+const bankRate = "База в EUR по курсу банка из списания, не по курсу продажи Banco de España на дату devengo (ст. 79.Once LIVA) — ждёт бухгалтера.";
+const reimbursedNote = "Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт бухгалтера.";
 
 const empty = { outputMinor: "0", deductibleMinor: "0", boxes: [] as string[], country: null, vatNumber: null, note: null, reference: null };
 
@@ -365,8 +365,8 @@ export function vatQuarter(input: Input): VatQuarterView {
     ...missingVat ? [`Счета с IVA без суммы IVA в расходе: ${missingVat}.`] : [],
     ...charged ? [`IVA начислен поставщиком ЕС без вашего NIF-IVA: ${charged} — к вычету нельзя, попросите исправленный счёт.`] : [],
     ...stateless ? [`Контрагенты ЕС без страны для 349: ${stateless}.`] : [],
-    ...converted ? [`База в валюте по курсу банка, не официальному (ст. 79.Once LIVA): ${converted} — ждёт PBA.`] : [],
-    ...reimbursed ? [`Возмещаемые клиентом расходы: ${reimbursed} — IVA как обычный расход, ждёт PBA.`] : [],
+    ...converted ? [`База в валюте по курсу банка, не официальному (ст. 79.Once LIVA): ${converted} — ждёт бухгалтера.`] : [],
+    ...reimbursed ? [`Возмещаемые клиентом расходы: ${reimbursed} — IVA как обычный расход, ждёт бухгалтера.`] : [],
     ...carry.known ? [] : [carryUnknownIssue],
     ...carry.issue ? [carry.issue] : [],
     ...unreceived ? [`Дата получения счёта не задана: ${unreceived} — вычет взят по дате счёта; по закону — с квартала получения (ст. 99.Cuatro LIVA). Не задано — ждёт бухгалтера.`] : [],

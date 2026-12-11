@@ -56,7 +56,7 @@ test("налоги Испании: 303 по casillas, классификация
 
   await openSection(page, "Налоги Испании");
   const screen = body.getByRole("region", { name: "Налоги Испании" });
-  await screen.getByRole("status", { name: "Оценка, ждёт PBA" }).waitFor();
+  await screen.getByRole("status", { name: "Оценка, ждёт бухгалтера" }).waitFor();
   await screen.getByRole("group", { name: "Квартал" }).getByText("4 квартал 2026", { exact: true }).waitFor();
   const summary = screen.getByRole("region", { name: "Модель 303 · 4 квартал 2026" });
   await summary.waitFor();

@@ -18,7 +18,7 @@ const euroText = (minor: string) => `${minor.slice(0, -2).replace(/\B(?=(\d{3})+
 
 /**
  * The owner's rate of an invoice in another currency at its devengo day (fx income, slice 3): its value, day and source
- * (art. 79.Once LIVA by analogy for a service no sujeta, PBA 77 pending). It gives box 120 of 303 and the income by devengo in
+ * (art. 79.Once LIVA by analogy for a service no sujeta, the accountant's question 77 pending). It gives box 120 of 303 and the income by devengo in
  * EUR; without it the invoice stays «нужна сумма в EUR». Since small slice 15 (the owner's decision of 09.12.2026) Ledger puts
  * the ECB's official rate in by itself, its source saying so; `autoNote` — the invoice waits for it, or why none was put in.
  * «Предложить курс ЕЦБ» (ECB rate slice) asks the network only on the owner's click and only fills the fields: the quote as

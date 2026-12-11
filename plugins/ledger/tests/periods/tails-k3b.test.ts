@@ -61,7 +61,7 @@ test("десятый читатель past.m130: оценка поданного
   await s.pay("r3", [{ invoiceId: late.id, minor: "12100" }]);
   await s.travel("2026-11-15");
   const average = async () => (await s.call("forecast.view", {})).ES.base.rows.flatMap((row: any) => row.sources.taxes)
-    .filter((row: any) => row.label === "Модель 130 · I квартал 2027 — оценка по прошлым кварталам, ждёт PBA").map((row: any) => row.minor);
+    .filter((row: any) => row.label === "Модель 130 · I квартал 2027 — оценка по прошлым кварталам, ждёт бухгалтера").map((row: any) => row.minor);
   // III is the only past quarter with a sum: 20 % × 95 % × 6 400,00 = 1 216,00; with the late 100,00 — 1 235,00.
   assert.deepEqual(await average(), ["121600"]);
   dropSnapshot(s, "130:2026:3");

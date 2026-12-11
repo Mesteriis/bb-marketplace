@@ -153,7 +153,7 @@ test("общая декларация: анкета семьи, 2026 по умо
   await call("irpf.saveSettings", { year: 2026, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review" });
   assert.equal((await call<{ filing?: string }>("irpf.settings", { year: 2026 })).filing, "individual");
   await assert.rejects(call("irpf.saveFiling", { year: 2025, filing: "joint" }),
-    { code: "invalid", message: "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт PBA." });
+    { code: "invalid", message: "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт бухгалтера." });
   await call("irpf.saveSettings", { year: 2027, advanceRatePercent: null, withholdingMinor: "0", foreign: null, review: "needs_review", closed: true });
   await assert.rejects(call("irpf.saveFiling", { year: 2027, filing: "joint" }), { code: "invalid", message: "2027 год закрыт: вариант подачи не меняется." });
 });

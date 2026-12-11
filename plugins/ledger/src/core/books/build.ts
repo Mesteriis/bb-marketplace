@@ -122,7 +122,7 @@ function rateOf(euro: string, minor: string) {
 
 /**
  * A payment in EUR of an invoice in another currency (fx income, slice 3; the owner's decisions of 08.12.2026, the
- * accountant not asked yet — PBA 76–78). The bank's fee is a cost of its day, whole. By cash the income is the euros the
+ * accountant not asked yet — questions 76–78). The bank's fee is a cost of its day, whole. By cash the income is the euros the
  * client's money came to — received plus the fee — in the share of the invoice's base. By devengo the income was the
  * invoice in EUR at its rate; the payment adds the difference of its euros against them, «Курсовая разница» of its day
  * (an income above, a cost below; none without the invoice's rate — the sale is outside then too).

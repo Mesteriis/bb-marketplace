@@ -78,7 +78,7 @@ test("IRPF: вычеты по кварталам, основное средст�
 
   await openSection(page, "IRPF");
   const screen = body.getByRole("region", { name: "IRPF", exact: true });
-  await screen.getByRole("status", { name: "Оценка, ждёт PBA" }).waitFor();
+  await screen.getByRole("status", { name: "Оценка, ждёт бухгалтера" }).waitFor();
   const summary = screen.getByRole("region", { name: "Вычеты IRPF 2026" });
   await summary.waitFor();
   assert.deepEqual(await metrics(summary), [
@@ -183,7 +183,7 @@ test("IRPF: вычеты по кварталам, основное средст�
   await screen.getByRole("region", { name: "Доход из России" }).getByRole("status", { name: "Учёт дохода из России включён" })
     .getByText(/противоречит решению от 06\.12\.2026/u).waitFor();
 
-  // 2027: the advance rate waits for PBA.
+  // 2027: the advance rate waits for the accountant.
   await screen.getByRole("button", { name: "Следующий год" }).click();
   await screen.getByRole("tab", { name: "Решения года" }).click();
   const next = screen.getByRole("form", { name: "Решения 2027 года" });

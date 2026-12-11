@@ -39,8 +39,8 @@ test("D: счёт в валюте — база по курсу банка с п�
   const view = vatQuarter({ ...base, expenses: [usd], invoices: new Map([[invoiceId(usd), { projectId: "p", expenseId: "e1", regime: "eu_reverse",
     supplierName: "Synthmind Ireland Ltd", country: "IE", vatNumber: "IE9999999X", reference: "SM-11" }]]) });
   assert.deepEqual(view.rows.map(row => [row.baseMinor, row.outputMinor, row.note]), [["10000", "2100",
-    "База в EUR по курсу банка из списания, не по курсу продажи Banco de España на дату devengo (ст. 79.Once LIVA) — ждёт PBA."]]);
-  assert.deepEqual(view.issues, ["База в валюте по курсу банка, не официальному (ст. 79.Once LIVA): 1 — ждёт PBA."]);
+    "База в EUR по курсу банка из списания, не по курсу продажи Banco de España на дату devengo (ст. 79.Once LIVA) — ждёт бухгалтера."]]);
+  assert.deepEqual(view.issues, ["База в валюте по курсу банка, не официальному (ст. 79.Once LIVA): 1 — ждёт бухгалтера."]);
 });
 
 test("E: неизвестный перенос делает квартал неполным; до начала деятельности переноса нет", () => {
@@ -60,7 +60,7 @@ test("F: сверка — кварталы до начала деятельно�
   ]);
 });
 
-test("G: возврат поставщика уменьшает базу и вычет своего квартала; возмещаемая клиентом подписка — как обычный расход, ждёт PBA", () => {
+test("G: возврат поставщика уменьшает базу и вычет своего квартала; возмещаемая клиентом подписка — как обычный расход, ждёт бухгалтера", () => {
   const view = vatQuarter({ ...base, decisions: new Map([["synthcloud", { key: "synthcloud", place: "non_eu", country: "US", vatNumber: null }]]),
     debits: [
       { account: "a", id: "d1", date: "2026-10-05", minor: "-20000", currency: "EUR", description: "SYNTHCLOUD INC", reason: "business", reimbursed: true },
@@ -69,8 +69,8 @@ test("G: возврат поставщика уменьшает базу и вы
   assert.deepEqual(view.rows.map(row => [row.id, row.baseMinor, row.outputMinor, row.deductibleMinor]),
     [["d1", "20000", "4200", "4200"], ["r1", "-5000", "-1050", "-1050"]]);
   assert.deepEqual(["12", "13", "28", "29", "46"].map(code => box(view, code)), ["15000", "3150", "15000", "3150", "0"]);
-  assert.equal(view.rows[0].note, "Счёта поставщика нет: право на вычет — вопрос бухгалтеру (ст. 97 LIVA; C-90/02 Bockemühl, C-95/07 Ecotrade). Ledger считает как раньше. Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт PBA.");
-  assert.deepEqual(view.issues, ["Без счёта, по классификации поставщика: 2 — право на вычет без счёта — вопрос бухгалтеру.", "Возмещаемые клиентом расходы: 1 — IVA как обычный расход, ждёт PBA."]);
+  assert.equal(view.rows[0].note, "Счёта поставщика нет: право на вычет — вопрос бухгалтеру (ст. 97 LIVA; C-90/02 Bockemühl, C-95/07 Ecotrade). Ledger считает как раньше. Возмещает клиент: IVA учтён как обычный расход по счёту на владельца — ждёт бухгалтера.");
+  assert.deepEqual(view.issues, ["Без счёта, по классификации поставщика: 2 — право на вычет без счёта — вопрос бухгалтеру.", "Возмещаемые клиентом расходы: 1 — IVA как обычный расход, ждёт бухгалтера."]);
 });
 
 const operation = (extra: Partial<CashOperation>): CashOperation => ({ account: "acc", id: "o", date: "2026-11-05", minor: "5000", currency: "EUR",

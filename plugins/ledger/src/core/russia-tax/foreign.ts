@@ -1,6 +1,6 @@
 // ЭКОС income for the Spanish return: rubles by month and euros by the official rate of the Bank of Russia on the day of
 // the month's salary payment (the rate of the payer's country: the ECB and the Banco de España publish no RUB rate since
-// 2022 — waits for PBA). Rubles and euros are kept apart and never added together.
+// 2022 — waits for the accountant). Rubles and euros are kept apart and never added together.
 
 export type RateQuote = { date: string; value: string; nominal: number; source: string };
 export type ForeignMonth = { month: string; rubMinor: string; ndflRubMinor: string; rateDate: string };

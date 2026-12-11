@@ -1,5 +1,5 @@
 // «Индивидуальная / общая»: both variants of model 100 side by side with the difference, the year's choice, and the
-// family questionnaire (married since, the spouse's residence and income, children). Every figure waits for PBA.
+// family questionnaire (married since, the spouse's residence and income, children). Every figure waits for the accountant.
 import { useState } from "react";
 import type { AnnualView } from "../../core/irpf/contract.ts";
 import type { FamilyStatus } from "../../core/irpf/family.ts";
@@ -37,7 +37,7 @@ export function FilingBlock({ view, actions }: { view: AnnualView; actions: Fili
     }
   };
   return <section className="ledger-irpf-block" aria-label="Индивидуальная / общая">
-    <h2>Индивидуальная / общая · оценка, ждёт PBA</h2>
+    <h2>Индивидуальная / общая · оценка, ждёт бухгалтера</h2>
     {!filing.available && <Notice tone="info">{filing.reason}</Notice>}
     {filing.available && <>
       <div className="ledger-irpf-actions" role="group" aria-label={`Вариант подачи ${view.year}`}>

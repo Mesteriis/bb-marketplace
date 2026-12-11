@@ -178,7 +178,7 @@ test("налоги будущих кварталов: авансы 130 −100 (�
   // (2 817,85 + 1 856,40) / 2 = 2 337,125 → half a cent up: 2 337,13.
   assert.deepEqual(built.map(item => [item.month, item.taxes.minor]).filter(([, minor]) => minor !== "0"),
     [["2027-04", "233713"], ["2027-07", "233713"], ["2027-10", "233713"]]);
-  assert.deepEqual(built[4].taxes.sources, [{ label: "Модель 130 · I квартал 2027 — оценка по прошлым кварталам, ждёт PBA", minor: "233713" }]);
+  assert.deepEqual(built[4].taxes.sources, [{ label: "Модель 130 · I квартал 2027 — оценка по прошлым кварталам, ждёт бухгалтера", minor: "233713" }]);
   // 303 has no past quarters: the month says the tax is not counted.
   assert.deepEqual([built[4].taxesMissing, built[1].taxesMissing], [["Модель 303 · I квартал 2027"], []]);
 });
@@ -191,7 +191,7 @@ test("налоги будущих кварталов: 303 к возмещени�
   const built = forecastMonths({ today: "2026-12-04", region: "ES", operations: [], categories, mandatoryRefs: new Set(), limits: [], mandatory,
     receipts: [], payslips: [], pastTaxes: { m130: ["100000"], m303: ["-5000", "40000", "0", "60000"] } });
   assert.deepEqual(built[4].taxes.sources.map(source => [source.label, source.minor]), [
-    ["Модель 130 · I квартал", "50000"], ["Модель 303 · I квартал 2027 — оценка по прошлым кварталам, ждёт PBA", "50000"]]);
+    ["Модель 130 · I квартал", "50000"], ["Модель 303 · I квартал 2027 — оценка по прошлым кварталам, ждёт бухгалтера", "50000"]]);
   const ru = forecastMonths({ today: "2026-12-04", region: "RU", operations: [], categories, mandatoryRefs: new Set(), limits: [], mandatory: new Map(),
     receipts: [], payslips: [], pastTaxes: { m130: ["100000"], m303: ["40000"] } });
   assert.ok(ru.every(item => item.taxes.minor === "0" && !item.taxesMissing?.length));

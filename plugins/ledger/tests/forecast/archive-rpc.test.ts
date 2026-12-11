@@ -33,7 +33,7 @@ async function filed(t: TestContext, now: string) {
 }
 
 const estimate = (model: string, quarter: string, year: number, minor: string) =>
-  ({ label: `Модель ${model} · ${quarter} квартал ${year} — оценка по прошлым кварталам, ждёт PBA`, minor });
+  ({ label: `Модель ${model} · ${quarter} квартал ${year} — оценка по прошлым кварталам, ждёт бухгалтера`, minor });
 
 test("прогноз: поданные 130 (2 817,85) и 303 (400,00) за III квартал в архиве AEAT → апрель, июль, октябрь 2027 — оценки по прошлым кварталам", async t => {
   const call = await filed(t, "2026-12-03T10:00:00Z");
@@ -41,8 +41,8 @@ test("прогноз: поданные 130 (2 817,85) и 303 (400,00) за III �
   const taxes = (month: string) => view.ES.base.rows.find(row => row.month === month)!;
   for (const [month, quarter] of [["2027-04", "I"], ["2027-07", "II"], ["2027-10", "III"]] as const) {
     assert.deepEqual(taxes(month).sources.taxes, [
-      { label: `Модель 130 · ${quarter} квартал 2027 — оценка по прошлым кварталам, ждёт PBA`, minor: "281785" },
-      { label: `Модель 303 · ${quarter} квартал 2027 — оценка по прошлым кварталам, ждёт PBA`, minor: "40000" },
+      { label: `Модель 130 · ${quarter} квартал 2027 — оценка по прошлым кварталам, ждёт бухгалтера`, minor: "281785" },
+      { label: `Модель 303 · ${quarter} квартал 2027 — оценка по прошлым кварталам, ждёт бухгалтера`, minor: "40000" },
     ]);
     assert.equal(taxes(month).taxesMinor, "321785");
   }

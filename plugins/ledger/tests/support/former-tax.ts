@@ -2,7 +2,7 @@
 // reference of «старый = новый» by devengo: the books may change no figure of it. Only the imports point back into src. Do not edit.
 // «Налоговая цель года» (Spain): the year's IRPF advances by model 130 from what Ledger already holds. Ordinary IRPF,
 // estimación directa normal, 20 % of the net income of the activity year to date, through `tax-forecast`. Every
-// figure is an estimate waiting for the gestoría (PBA). The Russian contour (salary, НДФЛ) never enters.
+// figure is an estimate waiting for the gestoría. The Russian contour (salary, НДФЛ) never enters.
 import type { BooksIrpf } from "../../src/core/books/irpf.ts";
 import { neutralSpheres } from "../../src/core/personal/label.ts";
 import { isAeatTaxPayment } from "../../src/core/personal/tax-payment.ts";
@@ -51,7 +51,7 @@ export type ArchiveDeclaration = { id: string; model: string; year: number; quar
   resultMinor?: string };
 
 const scenario = { kind: "scenario", id: "cashflow-owner-irpf-130" } as const;
-/** No art. 110.3(c) reduction: the last year's net income is taken as above EUR 12,000 (an assumption for PBA). */
+/** No art. 110.3(c) reduction: the last year's net income is taken as above EUR 12,000 (an assumption for the accountant). */
 const previousAboveReduction = "1200001";
 const sourceLimit = 50;
 export function assumptionsFor(regime: TaxRegime, year: number, deductions = false, rate: number | null = null) {
@@ -125,7 +125,7 @@ type TargetInput = {
   today: string; operations: readonly CashOperation[]; subscriptions: ReadonlyMap<string, SubscriptionFact>;
   archivePayments: readonly ArchivePayment[]; archiveDeclarations?: readonly ArchiveDeclaration[]; regime: TaxRegime;
   deductions?: TaxDeductions;
-  /** The owner's advance rate of a year that depends on an earlier one's turnover (2027), waiting for PBA. */
+  /** The owner's advance rate of a year that depends on an earlier one's turnover (2027), waiting for the accountant. */
   advanceRates?: ReadonlyMap<number, 19 | 20>;
   /** What paid the taxes: the one distribution over every obligation (`settleTaxObligations`); absent — over model 130 alone. */
   settlement?: TaxSettlement;
@@ -573,10 +573,10 @@ function countYear(input: TargetInput, year: number): { target: TaxTarget; held:
   if (regime.startsOn && regime.startsOn > today) notes.push("Деятельность ещё не началась: авансов нет.");
   if (status === "unsupported") notes.push(`Правила IRPF ${year} года не заведены: аванс не считается.`);
   else if (status === "needs_data" && issues.has("comparison")) {
-    notes.push(`Ставка аванса ${year} — 19 или 20 %: зависит от оборота ${year - 2} года (ст. 101.11 LIRPF), Ledger его не знает — ждёт PBA. Когда gestoría подтвердит, укажите её в «IRPF» → «Решения года»; до того аванс не считается.`);
-  } else if (status === "needs_data") notes.push(`Аванс не считается: не хватает данных (${[...issues].join(", ")}) — ждёт PBA.`);
+    notes.push(`Ставка аванса ${year} — 19 или 20 %: зависит от оборота ${year - 2} года (ст. 101.11 LIRPF), Ledger его не знает — ждёт бухгалтера. Когда gestoría подтвердит, укажите её в «IRPF» → «Решения года»; до того аванс не считается.`);
+  } else if (status === "needs_data") notes.push(`Аванс не считается: не хватает данных (${[...issues].join(", ")}) — ждёт бухгалтера.`);
   if (!payments.some(row => row.kind === "archive" || row.kind === "bank")) notes.push("Нет данных об уплате авансов: внесено считается 0.");
-  if (other > 0n) notes.push("Другие налоговые платежи не отнесены к авансам 130: renta, 303 или иное — ждёт PBA.");
+  if (other > 0n) notes.push("Другие налоговые платежи не отнесены к авансам 130: renta, 303 или иное — ждёт бухгалтера.");
   for (const [index, reason] of review) {
     if (quarters[index - 1].state !== "review") continue;
     notes.push(`Аванс 130 за ${romanQuarter[index - 1]} квартал требует сверки${reason ? `: ${reason}` : ""} — выберите платёж в «Бюджете» или внесите декларацию в архив AEAT.`);

@@ -74,16 +74,16 @@ export const deductionAssumptions = [
   "Деловые расходы — те же, что у IVA: расходы Ledger по дате счёта, подписки autónomo, операции, размеченные владельцем; связанное со счётом списание второй раз не входит.",
   "Расход IRPF = база строки 303: без IVA, вычтенного в 303; невычтенный IVA (режимы 3 и 5, без счёта) входит в расход.",
   "Seguridad Social (RETA) и комиссии банка autónomo — расход полной суммой.",
-  "Возмещаемые клиентом расходы — по отметкам компенсаций: в счёте клиенту — брутто (расход и доход по оплате счёта, ст. 28.1 LIRPF → правила IS); «компенсировано» вне счёта — нетто 0; без отметки получения — расход полностью. Одинаково в 130 и 100 — ждёт PBA.",
+  "Возмещаемые клиентом расходы — по отметкам компенсаций: в счёте клиенту — брутто (расход и доход по оплате счёта, ст. 28.1 LIRPF → правила IS); «компенсировано» вне счёта — нетто 0; без отметки получения — расход полностью. Одинаково в 130 и 100 — ждёт бухгалтера.",
   "Расходы до начала деятельности не вычитаются; налоги (расход Ledger вида «налог», платежи AEAT) — не расход.",
-  "Амортизация — tabla simplificada (Orden 27.03.1998), максимальный коэффициент группы, по дням; новое до 300 € — целиком в году ввода (ст. 12.3.e LIS, до 25 000 € в год). Ускоренная ERD (ст. 103 LIS) не применяется — ждёт PBA.",
+  "Амортизация — tabla simplificada (Orden 27.03.1998), максимальный коэффициент группы, по дням; новое до 300 € — целиком в году ввода (ст. 12.3.e LIS, до 25 000 € в год). Ускоренная ERD (ст. 103 LIS) не применяется — ждёт бухгалтера.",
 ];
 
 const keyOf = (account: string, id: string) => `${account}\u0000${id}`;
 const quarterOfDate = (date: string) => Math.ceil(Number(date.slice(5, 7)) / 3);
 const reimbursedDebitNote = "Возмещается клиентом — оформите расходом Ledger и отметьте получение в компенсациях.";
 const dueNote = "Возмещается клиентом — отметьте получение в компенсациях.";
-const invoicedNote = "В счёте клиенту: брутто — расход вычитается, возмещение — доход по оплате счёта (ждёт PBA).";
+const invoicedNote = "В счёте клиенту: брутто — расход вычитается, возмещение — доход по оплате счёта (ждёт бухгалтера).";
 
 function rowOf(vat: VatRow, reason: DeductionRow["reason"], reimbursed: boolean, assetId: string | null, candidate: string | null): DeductionRow {
   const foreign = vat.treatment === "foreign_currency";
@@ -192,9 +192,9 @@ export function irpfDeductions(input: DeductionsInput): DeductionsView {
   const frozenInConflict = depreciation.filter(row => row.asset.writeOff?.source.startsWith("конфликт версий")).length;
   const issues = [
     ...foreign ? [`Счета в валюте без суммы в EUR: ${foreign} — не вычтены.`] : [],
-    ...early && input.activityFrom ? [`До начала деятельности (${dayText(input.activityFrom)}): ${early} — не вычтены (ждёт PBA).`] : [],
+    ...early && input.activityFrom ? [`До начала деятельности (${dayText(input.activityFrom)}): ${early} — не вычтены (ждёт бухгалтера).`] : [],
     ...candidates ? [`Похоже на оборудование: ${candidates} ${plural(candidates, "расход", "расхода", "расходов")} — проверьте, не амортизировать ли.`] : [],
-    ...reimbursed ? [`Возмещаемые клиентом: ${reimbursed} — брутто, ждёт PBA.`] : [],
+    ...reimbursed ? [`Возмещаемые клиентом: ${reimbursed} — брутто, ждёт бухгалтера.`] : [],
     ...conflicts ? [`Конфликт версий порога escaso valor: ${conflicts} — укажите приоритет и основание; расчёт неполный.`] : [],
     ...frozenInConflict ? [`Закрыто при конфликте версий порога: ${frozenInConflict} — зафиксировано по таблице.`] : [],
   ];
@@ -215,7 +215,7 @@ function byMark(row: DeductionRow, mark: CompensationMark | undefined, year: num
   if (mark.settledOn > `${year}-12-31` && !earlierRule) return { ...row, reimbursed: true,
     note: note(`Компенсировано клиентом ${dayText(mark.settledOn)} — в следующем году: расход ${year} не меняется, возмещение — доход ${mark.settledOn.slice(0, 4)} года (ст. 28.1 LIRPF) — ждёт бухгалтера.`) };
   return { ...row, reimbursed: true, irpfMinor: "0",
-    note: note(`Компенсировано клиентом ${dayText(mark.settledOn)} вне счёта: нетто 0 (ст. 28.1 LIRPF) — ждёт PBA.`) };
+    note: note(`Компенсировано клиентом ${dayText(mark.settledOn)} вне счёта: нетто 0 (ст. 28.1 LIRPF) — ждёт бухгалтера.`) };
 }
 
 /** What the tax target (model 130) subtracts through a day of the year: dated expense rows and depreciation so far. */

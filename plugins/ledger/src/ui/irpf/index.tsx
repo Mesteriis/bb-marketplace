@@ -60,8 +60,8 @@ export function IrpfScreen(props: IrpfScreenProps) {
   const candidates = props.deductions.status === "ready" ? props.deductions.value.rows.filter(row => row.candidate).length : 0;
   return <section className="ledger-irpf" aria-label="IRPF">
     <div className="ledger-irpf-toolbar"><YearSwitcher year={props.year} onChange={props.setYear} /></div>
-    <Notice tone="warning" label="Оценка, ждёт PBA">
-      <strong>Оценка, ждёт PBA.</strong> Вычеты, амортизация и годовая модель 100 посчитаны по данным Ledger; подаёт декларации
+    <Notice tone="warning" label="Оценка, ждёт бухгалтера">
+      <strong>Оценка, ждёт бухгалтера.</strong> Вычеты, амортизация и годовая модель 100 посчитаны по данным Ledger; подаёт декларации
       gestoría.
     </Notice>
     <Tabs label="IRPF" tabs={tabs.map(item => item.id === "assets" ? { ...item, count: candidates } : item)} active={tab}

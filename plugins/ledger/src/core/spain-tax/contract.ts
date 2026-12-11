@@ -1,5 +1,5 @@
 // Wire contract of «Налоги Испании»: IVA 303 of a quarter from Ledger's data, 349, the owner's classification of
-// suppliers and the reconciliation with what was filed. Every figure is an estimate waiting for the gestoría (PBA).
+// suppliers and the reconciliation with what was filed. Every figure is an estimate waiting for the gestoría.
 import { saleRate } from "./sale-rate.ts";
 import { territories } from "./clients.ts";
 import { z } from "zod";

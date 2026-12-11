@@ -1,5 +1,5 @@
 // «Сверка с поданным»: Ledger's estimate of each quarter's 303 and 130 against what the AEAT archive says was filed, the
-// difference and its likely causes, read from the quarter's own rows. An estimate waiting for the gestoría (PBA).
+// difference and its likely causes, read from the quarter's own rows. An estimate waiting for the gestoría.
 import type { ReconcileRow, ReconcileView, VatQuarterView } from "./contract.ts";
 import { periodFor } from "../tax-forecast/calendar.ts";
 import { dayText, euro } from "./text.ts";

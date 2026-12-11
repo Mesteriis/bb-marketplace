@@ -1,6 +1,6 @@
 // Spain's tax deadlines for the budget: the rows of the one distribution of tax payments over every obligation (models
 // 130, 303, 100 of every period in view), counted once with «Обзор» — a month only picks its own. Also the month's «отложить
-// на налоги» of the tax target. Every figure waits for PBA.
+// на налоги» of the tax target. Every figure waits for the accountant.
 import { dataVersion } from "../data-version.ts";
 import type { TaxDue } from "../../../core/budget/mandatory.ts";
 import { cashflowState, type CashflowState } from "../cashflow/rpc.ts";

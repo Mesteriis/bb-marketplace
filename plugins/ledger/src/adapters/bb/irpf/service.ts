@@ -1023,7 +1023,7 @@ export function createIrpf(deps: IrpfDeps) {
       const { closing: _, ...answer } = result;
       return answer;
     },
-    /** Stored years and, without a record, the current one by default (Spain, waiting for PBA and the lawyers). */
+    /** Stored years and, without a record, the current one by default (Spain, waiting for the accountant and the lawyers). */
     residence() {
       const stored = deps.residence.all();
       const current = Number(deps.today().slice(0, 4));

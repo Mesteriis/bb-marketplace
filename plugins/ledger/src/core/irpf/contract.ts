@@ -1,5 +1,5 @@
 // Wire contract of «IRPF»: the year's deductions under estimación directa simplificada, the fixed assets and their
-// depreciation, the annual estimate of model 100 and the owner's word on the year. Every figure waits for PBA.
+// depreciation, the annual estimate of model 100 and the owner's word on the year. Every figure waits for the accountant.
 import { z } from "zod";
 import { needsReview } from "../cashflow/contract.ts";
 import { vatBasis, vatTreatment } from "../spain-tax/contract.ts";

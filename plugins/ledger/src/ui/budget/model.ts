@@ -14,7 +14,7 @@ export const statusTone = { paid: "success", expected: undefined, overdue: "erro
 export function mandatoryDetail(row: MandatoryRowView) {
   const parts = [row.date ? formatDay(row.date).slice(0, 5) : null, statusText[row.status]];
   if (row.minMinor && row.maxMinor) parts.push(`диапазон ${amount(row.minMinor, row.currency).replace(/\s\S+$/u, "")}–${amount(row.maxMinor, row.currency)}`);
-  if (row.review) parts.push("оценка, ждёт PBA");
+  if (row.review) parts.push("оценка, ждёт бухгалтера");
   return parts.filter(Boolean).join(" · ");
 }
 

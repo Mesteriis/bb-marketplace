@@ -125,7 +125,7 @@ export function taxesEnvelope(target: TaxTarget, vat: { minor: string | null; la
   const deadline = target.quarter ? ` · срок ${dayText(target.quarter.dueOn)}` : "";
   return box({ id: "taxes", title: "Налоги", currency: "EUR",
     minor: advances.length ? sum(known.map(row => BigInt(row.minor!))).toString() : null,
-    note: `Оценка, ждёт PBA${deadline}${partial ? " · часть авансов не считается: нет данных" : ""}`, review: "needs_review", target: "tax", lines });
+    note: `Оценка, ждёт бухгалтера${deadline}${partial ? " · часть авансов не считается: нет данных" : ""}`, review: "needs_review", target: "tax", lines });
 }
 
 export function creditEnvelope(money: RegionLines): Envelope {

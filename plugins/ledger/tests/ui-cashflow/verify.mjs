@@ -80,10 +80,10 @@ test("кешфлоу: регионы порознь, конверты, нало�
   ]);
   await russia.getByText("Налогов нет: НДФЛ удерживает работодатель.", { exact: true }).waitFor();
 
-  // The tax target: an estimate waiting for PBA. The charge differs from Ledger's estimate: the III quarter «требует сверки»
+  // The tax target: an estimate waiting for the accountant. The charge differs from Ledger's estimate: the III quarter «требует сверки»
   // (review 2 of the installed fixes), kept to pay, never «не внесено».
   const goal = body.getByRole("region", { name: "Налоговая цель года" });
-  await goal.getByText("Оценка, ждёт PBA", { exact: true }).waitFor();
+  await goal.getByText("Оценка, ждёт бухгалтера", { exact: true }).waitFor();
   // K2b, check 1, finding 3: where the target comes from — one quiet line.
   await goal.getByText("Источник: книги учёта", { exact: true }).waitFor();
   assert.deepEqual(await goal.locator(".ledger-metric").evaluateAll(items => items.map(item =>

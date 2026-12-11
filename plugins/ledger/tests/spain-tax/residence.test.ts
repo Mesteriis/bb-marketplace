@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readResidence, residenceFor, residenceInput, taxResidence } from "../../src/core/spain-tax/residence.ts";
 import { vatQuarter } from "../../src/core/spain-tax/quarter.ts";
 
-const defaultSource = "По умолчанию: налоговый резидент Испании, нерезидент России (решение владельца), ждёт PBA и юристов.";
+const defaultSource = "По умолчанию: налоговый резидент Испании, нерезидент России (решение владельца), ждёт бухгалтера и юристов.";
 
 test("резидентство по странам: без записи года — ES резидент, RU нерезидент, ждёт юристов; иностранное справочно", () => {
   assert.deepEqual(residenceFor([], 2026), { year: 2026, es: { status: "resident" }, ru: { status: "nonresident", daysInRussia: null },

@@ -121,7 +121,7 @@ test("миграция маскирует номера карт в сохран�
   const first = await start(t);
   first.db.exec(`INSERT INTO ledger_bank_operations VALUES
     ('BBVA autónomo','bbva-card','2026-08-13','-1250','EUR','Pago con tarjeta · 4111111111111111 MERCHANT'),
-    ('BBVA autónomo','bbva-sepa','2026-08-14','-2000','EUR','Adeudo SEPA · N 4111111111111111 PBA HOLDING'),
+    ('BBVA autónomo','bbva-sepa','2026-08-14','-2000','EUR','Adeudo SEPA · N 4111111111111111 SINTETICA HOLDING'),
     ('BBVA autónomo','bbva-liq','2026-08-15','90000','EUR','Transferencia · LIQ. OP. N 999999999999999'),
     ('BBVA autónomo','bbva-grouped','2026-08-16','1500','EUR','Devolución tarjeta 5500 0055 5555 5559')`);
   const second = await restart(first.harness);
@@ -129,7 +129,7 @@ test("миграция маскирует номера карт в сохран�
     { id: "bbva-card", description: "Pago con tarjeta · •• 1111 MERCHANT" },
     { id: "bbva-grouped", description: "Devolución tarjeta •• 5559" },
     { id: "bbva-liq", description: "Transferencia · LIQ. OP. N 999999999999999" },
-    { id: "bbva-sepa", description: "Adeudo SEPA · N 4111111111111111 PBA HOLDING" },
+    { id: "bbva-sepa", description: "Adeudo SEPA · N 4111111111111111 SINTETICA HOLDING" },
   ]);
   const journal = () => second.db.prepare(`SELECT account, action, view FROM ledger_owner_account_journal
     WHERE action='maskCards'`).all();

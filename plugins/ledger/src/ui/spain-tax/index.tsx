@@ -46,8 +46,8 @@ export function SpainTaxScreen(props: SpainTaxScreenProps) {
     <div className="ledger-spain-tax-toolbar">
       <QuarterSwitcher month={props.month} onChange={props.setMonth} />
     </div>
-    <Notice tone="warning" label="Оценка, ждёт PBA">
-      <strong>Оценка, ждёт PBA.</strong> IVA посчитан по данным Ledger: счетам клиентам, расходам и деловым списаниям. Подаёт
+    <Notice tone="warning" label="Оценка, ждёт бухгалтера">
+      <strong>Оценка, ждёт бухгалтера.</strong> IVA посчитан по данным Ledger: счетам клиентам, расходам и деловым списаниям. Подаёт
       декларации gestoría.
     </Notice>
     {quarter.status === "loading" && <p role="status">Загрузка квартала…</p>}

@@ -2,7 +2,7 @@
 // the year's filing — individual or joint (tributación conjunta). Art. 84 LIRPF (BOE-A-2006-20764, checked 2026-12-04):
 // 84.2.3.º — spouses reduce the base by 3 400 € a year, the general base first without going below zero, the rest from
 // the savings base, also not below zero; 84.2.2.º — one personal minimum of art. 57.1 whatever the number of members.
-// Joint filing is not open in the years of the art. 93 regime (2023–2025, model 151 — the owner's word, waits for PBA).
+// Joint filing is not open in the years of the art. 93 regime (2023–2025, model 151 — the owner's word, waits for the accountant).
 import { z } from "zod";
 
 const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,17})$/u);
@@ -47,7 +47,7 @@ export function jointReduction(general: bigint, savings: bigint) {
 export function filingFor(year: number, family: FamilyStatus | null, chosen: FilingKind | null):
   { available: boolean; selected: FilingKind; reason: string | null } {
   let reason: string | null = null;
-  if (article93Years.has(year)) reason = "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт PBA.";
+  if (article93Years.has(year)) reason = "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт бухгалтера.";
   else if (!family) reason = "Общая подача: заполните анкету семьи.";
   else if ((family.marriedOn === null || family.marriedOn > `${year}-12-31`)) reason = `По анкете на 31.12.${year} брака нет: общая подача не предлагается.`;
   else if (!family.spouseResident) reason = "По анкете супруг(а) не налоговый резидент Испании: общая подача не предлагается.";

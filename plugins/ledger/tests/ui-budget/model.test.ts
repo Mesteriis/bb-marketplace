@@ -21,7 +21,7 @@ test("обязательные: дата, состояние, диапазон, 
   const row = { key: "r", kind: "recurring" as const, title: "Аренда", date: "2026-12-28", minor: "120000", minMinor: "115000", maxMinor: "140000",
     currency: "EUR", status: "expected" as const, source: "category" as const, subscriptionId: "r", category: "rent", review: null, note: null };
   assert.equal(mandatoryDetail(row), `28.12 · ожидается · диапазон 1${nb}150,00–1${nb}400,00${nb}€`);
-  assert.equal(mandatoryDetail({ ...row, minMinor: null, maxMinor: null, status: "overdue", review: "needs_review" }), "28.12 · просрочено · оценка, ждёт PBA");
+  assert.equal(mandatoryDetail({ ...row, minMinor: null, maxMinor: null, status: "overdue", review: "needs_review" }), "28.12 · просрочено · оценка, ждёт бухгалтера");
 });
 
 test("суммы владельца: запятая и точка, пробелы, знак валюты; ноль только для остатка", () => {

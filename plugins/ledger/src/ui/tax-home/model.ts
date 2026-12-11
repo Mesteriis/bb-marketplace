@@ -24,7 +24,7 @@ export function taxHome(view: CashflowView): TaxHomeView {
   const lines = view.spain.envelopes.find(row => row.id === "taxes")?.lines ?? [];
   return {
     // Every tax figure is an estimate until the gestoría confirms the regime.
-    tag: "Оценка, ждёт PBA",
+    tag: "Оценка, ждёт бухгалтера",
     figures: [
       // No «Отложить в этом месяце» in the cashflow means the advances cannot be counted — not that there are none.
       !aside ? { id: "reserved", label: "Зарезервировано", value: "не считается", note: "Авансы Modelo 130 не считаются: нет данных для расчёта" }

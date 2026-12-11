@@ -155,7 +155,7 @@ export function forecastMonths(input: {
         const label = `Модель ${model} · ${romans[ahead.quarter - 1]} квартал ${ahead.year}`;
         const average = pastAverage(model === "130" ? input.pastTaxes.m130 : input.pastTaxes.m303);
         if (average === null) taxesMissing.push(label);
-        else taxSources.push({ label: `${label} — оценка по прошлым кварталам, ждёт PBA`, minor: average });
+        else taxSources.push({ label: `${label} — оценка по прошлым кварталам, ждёт бухгалтера`, minor: average });
       }
     }
     const taxes = termOf(taxSources);

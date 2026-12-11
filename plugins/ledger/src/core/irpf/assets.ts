@@ -1,7 +1,7 @@
 // Fixed assets of the autónomo and their depreciation under estimación directa simplificada: the simplified table of
 // the Orden of 27 March 1998 (BOE-A-1998-7200), straight-line by days in service, the maximum rate of the group; new
 // items up to EUR 300 each are written off in the year they start (art. 12.3.e LIS, EUR 25,000 a year, through art.
-// 28.1 LIRPF). An estimate waiting for PBA.
+// 28.1 LIRPF). An estimate waiting for the accountant.
 import { z } from "zod";
 import { euro } from "../spain-tax/text.ts";
 import { chooseRule, conflictNote, freeNote, lawRules, overCapNote, ruleLabel, usedNote, writeOffSnapshot, type LowValueRule } from "./low-value.ts";

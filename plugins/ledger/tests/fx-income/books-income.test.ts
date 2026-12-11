@@ -1,4 +1,4 @@
-// FX income, slice 3, by the owner's decisions of 08.12.2026 (the accountant not asked yet, PBA 76–78):
+// FX income, slice 3, by the owner's decisions of 08.12.2026 (the accountant not asked yet, questions 76–78):
 // 1. by cash, a payment of a USD invoice is income of its day in EUR — the euros received plus the bank's fee, the fee a
 //    cost of its own;
 // 2. by devengo, the income is the invoice in EUR at the owner's rate of its day, and the payment adds the line «Курсовая
@@ -58,14 +58,14 @@ for (const criterion of ["cash", "accrual"] as const) {
   });
 }
 
-test("Правило дохода в валюте названо у IRPF года с источником: решение владельца 08.12.2026, ждёт PBA", async t => {
+test("Правило дохода в валюте названо у IRPF года с источником: решение владельца 08.12.2026, ждёт бухгалтера", async t => {
   const cash = await paid(t, "cash");
   assert.deepEqual(await cash.ruleNotes(), ["Доход в валюте по кассе: полученные EUR плюс комиссия банка, комиссия — расход дня оплаты. "
-    + "Правило fx-income-1 с 01.01.2026 — решение владельца 08.12.2026, ждёт PBA (вопросы 76–78)."]);
+    + "Правило fx-income-1 с 01.01.2026 — решение владельца 08.12.2026, ждёт бухгалтера (вопросы 76–78)."]);
 });
 
 test("При начислении — своё правило той же версии", async t => {
   const accrual = await paid(t, "accrual");
   assert.deepEqual(await accrual.ruleNotes(), ["Доход в валюте при начислении: счёт по курсу владельца на день операции, «Курсовая разница» — в день оплаты. "
-    + "Правило fx-income-1 с 01.01.2026 — решение владельца 08.12.2026, ждёт PBA (вопросы 76–78)."]);
+    + "Правило fx-income-1 с 01.01.2026 — решение владельца 08.12.2026, ждёт бухгалтера (вопросы 76–78)."]);
 });

@@ -23,7 +23,7 @@ export function SettingsBlock(props: IrpfScreenProps) {
         <ul className="ledger-irpf-list ledger-irpf-muted" aria-label="Резидентство по годам">
           {residence.value.map(row => <li key={row.year}>{row.year}: Испания — {statusText[row.es.status]}, Россия — {statusText[row.ru.status]}
             {row.ru.daysInRussia === null ? "" : ` (${row.ru.daysInRussia} дн.)`}{row.stored ? "" : " (по умолчанию)"} ·
-            {" "}{row.review === "confirmed" ? "подтверждено" : "ждёт PBA и юристов"}{row.includeForeign ? " · включён учёт дохода из России — противоречит решению от 06.12.2026" : ""}</li>)}
+            {" "}{row.review === "confirmed" ? "подтверждено" : "ждёт бухгалтера и юристов"}{row.includeForeign ? " · включён учёт дохода из России — противоречит решению от 06.12.2026" : ""}</li>)}
         </ul>
       </>}
     </section>
@@ -96,7 +96,7 @@ function ResidenceForm({ year, row, save }: { year: number; row: ResidenceRow | 
         onChange={event => setSource(event.target.value)} />}</Field>
     </FieldGrid>
     <label className="ledger-irpf-check-row"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
-      Подтверждено PBA и юристами</label>
+      Подтверждено бухгалтером и юристами</label>
     <div className="ledger-irpf-actions"><Button rank="primary" type="submit" disabled={action.busy}>Сохранить резидентство</Button></div>
     {action.feedback}
   </form>;
@@ -122,7 +122,7 @@ function SettingsForm({ settings, save }: { settings: IrpfYearDecisions & { stor
         ${settings.year - 2} год (ст. 101.11 LIRPF). Ledger этот оборот не знает: укажите ставку, когда её подтвердит gestoría. Пока не
         указана, налоговая цель пишет «нет данных».`}>
         {control => <select {...control} value={draft.rate} onChange={set("rate")}>
-          <option value="">Нет данных — ждёт PBA</option><option value="19">19 %</option><option value="20">20 %</option>
+          <option value="">Нет данных — ждёт бухгалтера</option><option value="19">19 %</option><option value="20">20 %</option>
         </select>}</Field> : <p className="ledger-irpf-muted ledger-irpf-wide">Ставка аванса 130 в {settings.year} году — 20 %.</p>}
       <Field label="Критерий признания доходов" wide hint={`Начисление (devengo, ст. 14.1.b LIRPF) — доход по дате счёта: счёт декабря,
         оплаченный в январе, — доход декабря. Кассовый (cobros y pagos, ст. 7.2 RIRPF) — по дате оплаты; выбирается в декларации, для

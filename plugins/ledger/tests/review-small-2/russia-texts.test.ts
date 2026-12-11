@@ -1,5 +1,5 @@
 // Small slice 2, item 1: the owner's decision of 06.12.2026 — income from Russia is not shown in the Spanish calculations.
-// The switch stays and stays off by default; the texts say the decision instead of «ждёт юристов / уточняется с PBA»; a year
+// The switch stays and stays off by default; the texts say the decision instead of «ждёт юристов / уточняется с бухгалтером»; a year
 // with the switch on is never turned off silently — it says it contradicts the decision.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -30,7 +30,7 @@ test("переключатель выключен (по умолчанию): ц�
   const call = await stand(t, false);
   const notes: string[] = (await call("cashflow.view")).taxTarget.notes;
   assert.ok(notes.includes("Годовая декларация 2026: по решению владельца от 06.12.2026 доход из России в испанских расчётах не учитывается."));
-  assert.equal(notes.some(note => note.includes("уточняется с PBA")), false);
+  assert.equal(notes.some(note => note.includes("уточняется с бухгалтером")), false);
   const annual = await call("irpf.annual", { year: 2026 });
   assert.equal(annual.foreign.included, false);
   assert.equal(annual.notes.includes(warning), false);

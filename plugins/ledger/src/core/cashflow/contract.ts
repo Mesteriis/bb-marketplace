@@ -5,7 +5,7 @@ import { z } from "zod";
 const signedMinor = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/u);
 const unsignedMinor = z.string().regex(/^(0|[1-9][0-9]{0,29})$/u);
 const day = z.iso.date();
-/** Every tax figure is an estimate until the gestoría (PBA) confirms the regime. */
+/** Every tax figure is an estimate until the gestoría confirms the regime. */
 export const needsReview = z.literal("needs_review");
 /** Where the envelope's figure comes from: a section the screen opens. */
 export const cashflowTarget = z.enum(["accounts", "subscriptions", "personal", "expenses", "tax", "invoices"]);

@@ -1,7 +1,7 @@
 // The ECB's reference rate offered for an invoice in another currency (ECB rate slice; the owner's decision of 08.12.2026).
 // Banco de España publishes the ECB's rates as the official ones (art. 36 Ley 46/1998; its daily «Resolución … por la que
 // se publican los cambios del euro … publicados por el Banco Central Europeo, que tendrán la consideración de cambios
-// oficiales»); that they are the «tipo vendedor» of art. 79.Once LIVA is a reading, the accountant's question (PBA 77).
+// oficiales»); that they are the «tipo vendedor» of art. 79.Once LIVA is a reading, the accountant's question 77.
 // Only the currency and a range of days go out; the answer is untrusted and read strictly. The quote is kept as published —
 // units of the currency for 1 EUR — and only fills the owner's form: Ledger never writes a rate into an invoice itself.
 

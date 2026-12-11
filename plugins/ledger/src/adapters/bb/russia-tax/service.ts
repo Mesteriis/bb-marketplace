@@ -40,7 +40,7 @@ function switchLog(journal: { at: string; detail: unknown }[], year: number) {
 }
 
 const lastDay = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
-export const rateNote = "Курс: официальный курс евро ЦБ РФ (XML_daily.asp) на дату последней выплаты зарплаты месяца по листку (без выплат — на последний день месяца); BCE и Banco de España курс рубля не публикуют с 2022 года — ждёт PBA.";
+export const rateNote = "Курс: официальный курс евро ЦБ РФ (XML_daily.asp) на дату последней выплаты зарплаты месяца по листку (без выплат — на последний день месяца); BCE и Banco de España курс рубля не публикуют с 2022 года — ждёт бухгалтера.";
 
 export function createRussiaTax(deps: RussiaTaxDeps) {
   /**

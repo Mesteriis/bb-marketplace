@@ -1,4 +1,4 @@
-// The owner's word on an IRPF year: the advance rate of 2027 (19 or 20 %, waits for PBA), withholdings, and the
+// The owner's word on an IRPF year: the advance rate of 2027 (19 or 20 %, waits for the accountant), withholdings, and the
 // figures of the income from Russia for the reference line of the annual estimate.
 import { z } from "zod";
 
@@ -21,7 +21,7 @@ export const irpfYearSettings = z.strictObject({
   /** IRPF withheld by clients over the year, cents. */
   withholdingMinor: unsignedMinor,
   foreign: foreignIncome.nullable(),
-  /** `needs_review` until PBA confirms. */
+  /** `needs_review` until the accountant confirms. */
   review: z.enum(["needs_review", "confirmed"]),
   /** The owner closed the year (the return is filed elsewhere): its deductions are frozen. Absent before thresholds. */
   closed: z.boolean().optional(),

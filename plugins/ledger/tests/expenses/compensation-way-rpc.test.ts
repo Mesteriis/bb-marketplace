@@ -49,7 +49,7 @@ test("срез 19: «в составе счёта» — в вычетах 180,00
     "в счёте № DEAL/2026/1 за 10.2026 — расход вычитается, возмещение в доходе счёта", null]);
   assert.deepEqual(await s.deduction(), [["2026-10-12", "18000"]]);
   assert.equal((await s.call("irpf.deductions", { year: 2026 })).rows[0].note,
-    "В счёте клиенту: брутто — расход вычитается, возмещение — доход по оплате счёта (ждёт PBA).");
+    "В счёте клиенту: брутто — расход вычитается, возмещение — доход по оплате счёта (ждёт бухгалтера).");
   assert.deepEqual(await s.received(), [["purchase:tool", "2026-10-12", "18000"]]);
   assert.equal(await s.answers(), before);
   assert.deepEqual(await s.issues(), []);

@@ -15,7 +15,7 @@ test("ст. 84.2.3.º: 3 400 € сначала из общей базы без 
 
 test("вариант года: 2025 — режим ст. 93, общая недоступна; 2026 — общая по умолчанию; без брака на 31.12 — недоступна", () => {
   assert.deepEqual(filingFor(2025, family, null), { available: false, selected: "individual",
-    reason: "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт PBA." });
+    reason: "Общая подача недоступна в годы режима ст. 93 LIRPF (2023–2025, модель 151) — ждёт бухгалтера." });
   assert.deepEqual(filingFor(2026, family, null), { available: true, selected: "joint", reason: null });
   assert.deepEqual(filingFor(2026, family, "individual"), { available: true, selected: "individual", reason: null });
   assert.deepEqual(filingFor(2026, { ...family, marriedOn: "2027-01-15" }, null),
