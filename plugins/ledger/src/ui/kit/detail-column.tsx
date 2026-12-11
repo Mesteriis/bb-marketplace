@@ -42,7 +42,7 @@ export function DetailColumn({ label, hint, children }: {
   }), []);
   // The same value until the place changes: the column's own renders do not start the table's again.
   const slot = useMemo(() => ({ wide, opened, show }), [wide, opened, show]);
-  return <div className="ledger-detail-frame" ref={root} data-wide={wide || undefined}>
+  return <div className="ledger-detail-frame" ref={root} data-wide={wide || undefined} data-kept={(wide && !measured) || undefined}>
     <div className="ledger-detail-centre"><DetailSlot.Provider value={slot}>{children}</DetailSlot.Provider></div>
     {wide && <aside className="ledger-detail-column" aria-label={label}>
       {/* Opening a row changes this column, not the place of the focus: it is said aloud, once, without the card's text. */}

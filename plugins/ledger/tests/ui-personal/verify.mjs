@@ -241,11 +241,22 @@ test("личные финансы: операции, разметка пачко
   assert.equal(await column.getByText(/^Нажмите «Разметить»/u).count(), 0, "подсказка уходит, когда строка открыта");
   assert.equal(await column.getByRole("status").textContent(), "Выбранная операция: открыто в колонке справа от таблицы.");
   if (shots) await page.screenshot({ path: resolve(shots, "personal-operations-2560.png") });
+  // Review of W6: on a wide screen the centre is not a scroll area of its own — what the page pins (the bar of the
+  // chosen operations) stays pinned to the page.
+  const centreScroll = () => page.evaluate(() => { const style = getComputedStyle(document.querySelector(".ledger-detail-centre")); return [style.overflowX, style.overflowY]; });
+  assert.deepEqual(await centreScroll(), ["visible", "visible"]);
+  // Review of W6: the operations read again with the row open (a filter changed) — the row stays in the column, the
+  // table does not unfold.
+  await body.getByRole("search", { name: "Фильтры операций" }).getByRole("combobox", { name: "Страна" }).selectOption({ label: "Испания" });
+  await wideTable.getByText("Связь синтетика", { exact: true }).waitFor({ state: "detached" });
+  await opened.getByText("Nómina sintética", { exact: true }).waitFor();
+  assert.equal((await placed()).unfolded, 0, "после перечитывания строка осталась в колонке");
   // A half-filled form keeps its place while the pane is resized across the border: nothing typed is thrown away.
   await opened.getByRole("combobox", { name: "Категория" }).selectOption("groceries");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.waitForTimeout(200);
   assert.equal(await opened.getByRole("combobox", { name: "Категория" }).inputValue(), "groceries");
+  assert.equal((await centreScroll())[0], "auto", "удержанная колонка: таблица прокручивается в центре");
   // The table that no longer fits beside the column scrolls inside the centre and does not run under the column.
   assert.deepEqual(await page.evaluate(() => {
     const [table, centre, side] = [".ledger-personal .ledger-data-table", ".ledger-detail-centre", ".ledger-detail-column"].map(selector => document.querySelector(selector));

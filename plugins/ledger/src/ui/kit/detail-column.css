@@ -3,8 +3,9 @@
 .ledger-detail-frame, .ledger-detail-centre, .ledger-detail-column { display: grid; align-content: start; gap: var(--ledger-gap, 12px); min-width: 0; }
 .ledger-detail-frame[data-wide] { grid-template-columns: minmax(0, 1fr) 460px; column-gap: var(--ledger-card-gap, 14px); align-items: start; }
 /* A pane narrowed while a row is open keeps the column (the form is not thrown away), and the table may not fit beside
-   it: it scrolls inside the centre and never runs under the column. */
-.ledger-detail-frame[data-wide] > .ledger-detail-centre { overflow-x: auto; }
+   it: only then (the script marks it) it scrolls inside the centre and never runs under the column. A wide screen's
+   centre is no scroll area of its own: what the page pins stays pinned to the page. */
+.ledger-detail-frame[data-kept] > .ledger-detail-centre { overflow-x: auto; }
 /* Never higher than the pane it sticks in, with its own scroll: the last action of a long form is reached without the page. */
 .ledger-detail-column {
   position: sticky; inset-block-start: var(--ledger-sticky-top, 0px);

@@ -202,12 +202,17 @@ outside a `DetailColumn` is what it was.
 |---|---|---|
 | D1 | The content is drawn once, by the script: under the row or in the column. | `RowDetail` hands the row's content to the column through a context; no portal (the plugin has no `react-dom` of its own), so the content reads the contexts above the column. |
 | D2 | While a row is open its place is kept: a pane resized across the border does not throw a half-filled form away. | the open rows are counted; the measured width is taken only with none open |
-| D3 | A pane narrowed with a row open keeps the column; the table that no longer fits scrolls inside the centre and never runs under the column. | `overflow-x: auto` on the centre of a wide frame |
+| D3 | A pane narrowed with a row open keeps the column; the table that no longer fits scrolls inside the centre and never runs under the column. | `overflow-x: auto` on the centre only in that state (`data-kept`): a wide screen's centre is no scroll area of its own, so what the page pins — the bar of the chosen operations — stays pinned to the page (review of W6) |
 | D4 | The column sticks under the top bar, is never higher than the pane and scrolls by itself. | as the other right columns |
 | D5 | Empty, the column says how a row is opened; opening one is said aloud once, without the card's text. | a hint; a status line for assistive technology |
 
 The first screen: «Личные финансы» → «Операции» — «Разметить» opens the operation's sphere, category and actions in
 the column «Выбранная операция».
+
+After the review of W6: the operations read again with a row open (a filter changed) keep the row in the column — held
+by the scenario. Left as they are: the card stands after the whole table in the reading order, so the keyboard reaches
+its form past the rows, and the button still says «expanded»; the status line does not tell one opened operation from
+the next.
 
 Not in W6: the other tables whose rows unfold — rules and categories of «Личные финансы», a subscription's card (its
 two countries already share the width), expenses and time entries (their pages carry neighbours in the right column;
@@ -258,3 +263,5 @@ own look at the screen.
   column 460 px wide, 14 px from the table and on its level, the table not unfolded, the row marked, the status line;
   a category chosen in the panel survives the pane narrowed to 1440 px, where the table scrolls inside the centre and
   does not run under the column; closed and opened again there, the row unfolds in the table and there is no column.
+  After the review: at 2560 px the centre is no scroll area (`overflow` visible), in the kept state it scrolls sideways;
+  a filter changed with the row open leaves it in the column.
