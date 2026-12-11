@@ -32,7 +32,7 @@ export function createZenmoneyService(deps: {
   accounts(): AccountView[]; categories(): Category[];
   /** Ledger accounts for ZenMoney accounts bound nowhere (the owner's word of 11.12.2026); inside the sync's transaction. */
   autoAccounts?: {
-    create(input: { bank: string; country: string; purpose: "personal"; kind: "current" | "cash"; currencies: [string] }): { id: string };
+    create(input: { bank: string; country: string; purpose: "personal"; kind: "current"; currencies: [string] }): { id: string };
     addCurrency(account: string, currency: string): void;
   };
   /** After operations were added: label them with the owner's rules. */
@@ -134,8 +134,7 @@ export function createZenmoneyService(deps: {
       .map(row => String(row.zm)));
     const suggested = suggestedZenmoney(store, views);
     const foreign = new Set([...outside.answers()].filter(([, answer]) => answer === "foreign").map(([id]) => id));
-    const wallets = new Map(views.filter(view => view.kind === "cash" && !view.closedOn).map(view => [`${view.country}\u0000${view.currencies[0]}`, view.id]));
-    const plans = planZenmoneyAccounts(accounts, instruments, { mapped: store.mappings(), foreign, created, wallets, suggested });
+    const plans = planZenmoneyAccounts(accounts, instruments, { mapped: store.mappings(), foreign, created, suggested });
     if (!plans.length) return [];
     return registryTransaction(db, () => plans.map(plan => {
       const title = accounts.find(row => row.id === plan.zmAccount)?.title ?? plan.zmAccount;

@@ -138,8 +138,7 @@ test("ZenMoney: подключение, сопоставление, синхро
   // The first sync: accounts and tags, nothing in Ledger until mapped.
   await tab("Подключение").click();
   await body.getByRole("button", { name: "Синхронизировать сейчас" }).click();
-  // Fix 1 of the current-balance task: «Кошелёк» matches no Ledger account — the sync makes a Ledger wallet and binds it.
-  await body.getByText("Готово: новых операций 0, связано с выпиской 0, обновлено 0, удалено 0, ожидают подтверждения 1. Создан счёт из ZenMoney: Кошелёк.", { exact: true }).waitFor();
+  await body.getByText("Готово: новых операций 0, связано с выпиской 0, обновлено 0, удалено 0, ожидают подтверждения 1.").waitFor();
   // A broken record is left out with its reason; the rest arrives.
   await body.getByText("операция 2026-02-30 · −1 · BBVA Visa · Сломанная запись: дата 2026-02-30").waitFor();
   assert.equal(await body.getByRole("region", { name: "Контекст расчётов" }).count(), 0);
@@ -152,8 +151,7 @@ test("ZenMoney: подключение, сопоставление, синхро
     ["Revolut USD", `21,50${" "}$`, "0"], ["Т-Банк Black", `−1${" "}200,50${" "}₽`, "0"],
   ]);
   assert.match(before[0][2], /Похоже: BBVA •• 1332/u);
-  assert.doesNotMatch(before[1][2], /Наличные и долги не переносятся/u);
-  assert.equal(await accounts.locator("tbody tr").nth(1).locator("select").evaluate(select => select.selectedOptions[0]?.textContent), "Кошелёк");
+  assert.match(before[1][2], /Наличные и долги не переносятся/u);
   await shoot("accounts");
   await accounts.getByRole("button", { name: "Сопоставить «BBVA Visa» с BBVA •• 1332" }).click();
   // The duplicate and (small slice 20) the question about «Revolut EUR», not bound yet, that operation 5 goes to; binding it

@@ -42,7 +42,8 @@ test("checking RUB 6 302,47 — после синхронизации счёт R
   // Debt and archive: not created, not shown apart.
   const banks = (await s.list()).accounts.map(row => row.bank);
   assert.ok(!banks.includes("Долги") && !banks.includes("Старая карта"));
-  assert.deepEqual((await s.list()).zenmoneyOnly, []);
+  // The cash «Кошелёк» is never made (review of the slice): it stays apart.
+  assert.deepEqual((await s.list()).zenmoneyOnly.map(row => row.zmAccount), ["zm-cash"]);
   // A repeat: nothing new.
   const count = (await s.list()).accounts.length;
   const again = await s.call<{ accounts?: string[] }>("zenmoney.sync");
@@ -51,7 +52,7 @@ test("checking RUB 6 302,47 — после синхронизации счёт R
   await s.call("zenmoney.map", { zmAccount: "zm-kop", account: null });
   await s.call("zenmoney.sync");
   assert.equal((await s.list()).accounts.length, count);
-  assert.deepEqual((await s.list()).zenmoneyOnly.map(row => row.zmAccount), []);
+  assert.deepEqual((await s.list()).zenmoneyOnly.map(row => row.zmAccount), ["zm-cash"]);
   const view = await s.call<{ accounts: { id: string; suggestion: string | null }[] }>("zenmoney.view");
   assert.equal(view.accounts.find(row => row.id === "zm-kop")?.suggestion, created.id);
 });
@@ -65,4 +66,31 @@ test("ответ «чужой счёт» — счёт не создаётся и
   assert.ok(!(await s.list()).accounts.some(row => row.bank === "Инвесткопилка"));
   assert.ok(!s.mapped().some(row => row.zm_account === "zm-kop"));
   assert.ok((await s.list()).zenmoneyOnly.some(row => row.zmAccount === "zm-kop"));
+});
+
+// Review of the slice, item 2: a ZenMoney cash account is never made or bound — the wallet Ledger keeps by counts and
+// withdrawals stays as it is; the money from it asks «чей это счёт» (small slice 20).
+test("ревью: cash RUB с тремя операциями — счетов и привязок столько же, вопрос открыт, кошелёк и его пересчёт без изменений", async t => {
+  const s = await stand(t);
+  const wallet = await s.call<{ id: string }>("accounts.create", { bank: "Наличные RUB", country: "RU", purpose: "personal", kind: "cash", currencies: ["RUB"] });
+  s.db.prepare("INSERT INTO ledger_account_balances (account, currency, product, on_date, minor) VALUES (?, 'RUB', 'cash', '2026-12-01', '500000')").run(wallet.id);
+  s.zm.account({ id: "zm-cash-rub", title: "Наличные", type: "cash", instrument: 2, syncID: null, balance: 3700 });
+  await s.call("zenmoney.sync");
+  await s.call("zenmoney.map", { zmAccount: "zm-tb", account: s.accounts.tbank });
+  const accounts = (await s.list()).accounts.length;
+  const mappings = s.mapped().length;
+  const walletRow = () => s.db.prepare("SELECT on_date, minor FROM ledger_account_balances WHERE account=?").all(wallet.id).map(row => ({ ...row }));
+  const before = walletRow();
+  const base = { incomeInstrument: 2, outcomeInstrument: 2 };
+  s.zm.transaction({ ...base, id: "00000000-0000-4000-8000-000000000071", date: "2026-12-05", income: 1000, outcome: 1000, incomeAccount: "zm-cash-rub", outcomeAccount: "zm-tb" });
+  s.zm.transaction({ ...base, id: "00000000-0000-4000-8000-000000000072", date: "2026-12-06", income: 0, outcome: 300, incomeAccount: "zm-cash-rub", outcomeAccount: "zm-cash-rub", payee: "Рынок" });
+  s.zm.transaction({ ...base, id: "00000000-0000-4000-8000-000000000073", date: "2026-12-07", income: 0, outcome: 200, incomeAccount: "zm-cash-rub", outcomeAccount: "zm-cash-rub", payee: "Кафе" });
+  await s.call("zenmoney.sync");
+  assert.deepEqual([(await s.list()).accounts.length, s.mapped().length], [accounts, mappings]);
+  assert.ok(!s.mapped().some(row => row.zm_account === "zm-cash-rub"));
+  const view = await s.call<{ decisions: { key: string; kind: string }[] }>("zenmoney.view");
+  assert.ok(view.decisions.some(row => row.key === "outside:zm-cash-rub" && row.kind === "outside"));
+  assert.deepEqual(walletRow(), before);
+  assert.equal((s.db.prepare("SELECT count(*) AS n FROM ledger_bank_operations WHERE account=?").get(wallet.id) as { n: number }).n, 0);
+  assert.ok((await s.list()).zenmoneyOnly.some(row => row.zmAccount === "zm-cash-rub"));
 });

@@ -121,8 +121,8 @@ async function ownAccounts(t: TestContext, now: string) {
   await env.connect();
   await env.call("zenmoney.sync");
   // Fix 1 of the current-balance task: the sync made Ledger accounts for the ZenMoney accounts no Ledger account matches
-  // («Копилка», «BBVA autónomo», «Кошелёк»); the owner unbinds them — the test binds its own accounts below.
-  for (const zm of ["zm-kop", "zm-biz", "zm-cash"]) await env.call("zenmoney.map", { zmAccount: zm, account: null });
+  // («Копилка», «BBVA autónomo»; cash never); the owner unbinds them — the test binds its own accounts below.
+  for (const zm of ["zm-kop", "zm-biz"]) await env.call("zenmoney.map", { zmAccount: zm, account: null });
   const move = (n: string, date: string, amount: number, from: string, to: string, instrument: number) => env.zm.transaction({ id: tx(n), date,
     income: amount, outcome: amount, incomeAccount: to, outcomeAccount: from, incomeInstrument: instrument, outcomeInstrument: instrument });
   return { env, savings: savings.id, business: business.id, move, map: async () => {

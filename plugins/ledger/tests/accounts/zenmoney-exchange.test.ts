@@ -86,7 +86,7 @@ test("история с обменом среди переводов: автом
     await env.call("zenmoney.map", { zmAccount: "zm-rev-eur", account: env.accounts.revolut });
     return env;
   };
-  // Fix 1 of the current-balance task: the accounts the sync made in each stand (the wallet «Кошелёк»), named by their bank.
+  // Fix 1 of the current-balance task: the accounts the sync made in each stand (none here since cash is never made), by bank.
   const made = (env: Awaited<ReturnType<typeof exchange>>) => env.db.prepare(`SELECT DISTINCT j.account AS id, json_extract(a.body, '$.bank') AS bank
     FROM ledger_owner_account_journal j JOIN ledger_owner_accounts a ON a.id=j.account WHERE j.actor_id='zenmoney:auto'`).all() as { id: string; bank: string }[];
   const named = (env: Awaited<ReturnType<typeof exchange>>, value: unknown) => made(env).reduce((all, row) => all.replaceAll(row.id, `ZM:${row.bank}`), JSON.stringify(value))

@@ -64,9 +64,8 @@ test("текущий остаток: выписка 103,14 на 02.12 + опер
     after: { count: 0, minor: "0", lastOn: null }, zenmoney: { minor: "-120050", diffMinor: "0", syncedAt: "2026-12-11T10:00:00.000Z" }, debtMinor: null }]);
   // Revolut: neither a statement nor a binding — no current balance.
   assert.deepEqual(await current(env.accounts.revolut), []);
-  // Fix 1: the wallet «Кошелёк» (no Ledger account matches it) became a Ledger wallet at the sync; Revolut's two match the
-  // Ledger Revolut (a suggestion to bind) — nothing is «only in ZenMoney».
-  assert.deepEqual((await list()).zenmoneyOnly, []);
-  const wallet = (await list() as unknown as { accounts: { id: string; bank: string; kind: string }[] }).accounts.find(row => row.bank === "Кошелёк");
-  assert.equal(wallet?.kind, "cash");
+  // The cash «Кошелёк» is never made (review of the slice): bound nowhere, shown apart; Revolut's two match the Ledger
+  // Revolut (a suggestion to bind) — not «only in ZenMoney».
+  assert.deepEqual((await list()).zenmoneyOnly, [{ zmAccount: "zm-cash", title: "Кошелёк", type: "cash", currency: "EUR", minor: "4000" }]);
+  assert.ok(!(await list() as unknown as { accounts: { bank: string }[] }).accounts.some(row => row.bank === "Кошелёк"));
 });
