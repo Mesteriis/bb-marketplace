@@ -382,6 +382,18 @@ test("этап B: «Требует внимания» и «Счета и пос�
     assert.ok(wide.sizes.every(size => scale.has(size) || size === 40), `шкала текста ${wide.sizes} · 2560 ${theme}`);
     if (shots) await page.screenshot({ path: resolve(shots, `summary-wide-2560-${theme}.png`) });
   }
+  // The count stands 12 px from the heading; the line of a loading or failed sum stands where the figures will — at the
+  // left edge, on the columns' level (review of W1). The line is put in by hand, as the component writes it.
+  assert.equal(await attention.evaluate(root => Math.round(root.querySelector(".ledger-badge").getBoundingClientRect().left
+    - root.querySelector(".ledger-summary-card-head > div").getBoundingClientRect().right)), 12);
+  assert.deepEqual(await summary.evaluate(root => {
+    const figures = root.querySelector(".ledger-summary-figures");
+    const line = Object.assign(document.createElement("p"), { className: "ledger-summary-muted ledger-summary-figures-state", textContent: "Загрузка сводки…" });
+    figures.before(line); figures.style.display = "none";
+    const [box, page, forecast] = [line, root, root.querySelector(".ledger-summary-forecast-card")].map(node => node.getBoundingClientRect());
+    line.remove(); figures.style.display = "";
+    return [Math.round(box.left - page.left), Math.round(box.top - forecast.top)];
+  }), [0, 0]);
   // The strip: the one task's tile is 460 px wide and does not stretch across the page; five tasks stand in one row
   // (the page's 2283 px less four 14 px gaps, by five: 445 px each). The four more tiles are copies of the first, made
   // here and taken away: the seed has one task.

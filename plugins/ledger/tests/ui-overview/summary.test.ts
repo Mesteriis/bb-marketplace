@@ -147,3 +147,12 @@ test("without the archive right the summary says so and leads to the contract's 
   // Without a place to lead to (no registry right either) there is no button.
   assert.equal(elements(h(SummaryUnavailable, {})).filter(node => node.type === "button").length, 0);
 });
+
+test("a part that loads or fails stands in its part's place of the wide layout: the money in the figures' column, the rate under the switch", () => {
+  const slots = (props: OverviewSummaryProps) => elements(h(OverviewSummary, props))
+    .filter(node => node.props.role === "status" || node.props.role === "alert").map(node => [node.text, node.props.className]);
+  assert.deepEqual(slots({ ...base, cash: { status: "loading" } }), [["Загрузка сводки…", "ledger-summary-muted ledger-summary-figures-state"]]);
+  assert.deepEqual(slots({ ...base, cash: { status: "error", message: "Деньги недоступны" } }), [["Деньги недоступны", "ledger-summary-problem ledger-summary-figures-state"]]);
+  assert.deepEqual(slots({ ...base, region: "ALL", equivalent: { status: "loading" } }), [["Загрузка курса ЦБ РФ…", "ledger-summary-muted ledger-summary-equivalent"]]);
+  assert.deepEqual(slots({ ...base, region: "ALL", equivalent: { status: "error", message: "Курс недоступен" } }), [["Курс недоступен", "ledger-summary-problem ledger-summary-equivalent"]]);
+});

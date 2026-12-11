@@ -176,6 +176,8 @@
   .ledger-summary-equivalent { grid-area: note; }
   .ledger-summary-lower, .ledger-summary-second { display: contents; }
   .ledger-summary-figures { grid-area: figures; grid-template-columns: minmax(0, 1fr); }
+  /* While the money loads or fails to read, the line stands where the figures will. */
+  .ledger-summary-figures-state { grid-area: figures; }
   /* The chart has the column's width to itself: it stands 300 px high. */
   .ledger-summary-forecast-card { grid-area: forecast; --ledger-line-chart-height: 300px; }
   .ledger-invoices-card { grid-area: invoices; }
@@ -184,6 +186,8 @@
 
   /* «Требует внимания» as a strip: the card's frame goes, each row is a tile with its count first. */
   .ledger-attention { grid-area: tasks; padding: 0; border: 0; background: none; }
+  /* Without the card's frame the count stays by the heading, not at the page's far edge. */
+  .ledger-attention > .ledger-summary-card-head { align-items: center; justify-content: flex-start; gap: var(--ledger-gap, 12px); }
   /* One row whatever the number of tasks (there are at most seven sources): a tile is at most 460 px wide, so one
      task does not stretch across the page, and it narrows to 190 px before the row would wrap. */
   .ledger-attention-rows { grid-auto-flow: column; grid-auto-columns: minmax(190px, 460px); justify-content: start; gap: var(--ledger-card-gap, 14px); }

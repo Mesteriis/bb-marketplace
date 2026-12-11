@@ -46,10 +46,14 @@ const regions = [{ id: "ALL", label: "Все" }, { id: "ES", label: "Испан�
 const horizons = [{ id: "1", label: "Месяц" }, { id: "3", label: "Квартал" }, { id: "12", label: "Год" }];
 const partLabels = { free: "свободно", reserves: "резервы", other: "прочее" } as const;
 
-/** Each block shows or fails on its own: a failed part names itself in place. */
-function part<T>(data: Resource<T>, loadingText: string, render: (value: T) => ReactNode): ReactNode {
-  if (data.status === "loading") return h("p", { role: "status", className: "ledger-summary-muted" }, loadingText);
-  if (data.status === "error") return h("p", { role: "alert", className: "ledger-summary-problem" }, data.message);
+/**
+ * Each block shows or fails on its own: a failed part names itself in place. `slot` — the class that keeps the line in
+ * its part's place of the wide layout (review of W1: without it the line fell under the three columns).
+ */
+function part<T>(data: Resource<T>, loadingText: string, render: (value: T) => ReactNode, slot?: string): ReactNode {
+  const className = (base: string) => slot ? `${base} ${slot}` : base;
+  if (data.status === "loading") return h("p", { role: "status", className: className("ledger-summary-muted") }, loadingText);
+  if (data.status === "error") return h("p", { role: "alert", className: className("ledger-summary-problem") }, data.message);
   return render(data.value);
 }
 
@@ -98,9 +102,9 @@ export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, fo
   return h("section", { className: "ledger-summary", "aria-label": "Сводка денег" },
     h("div", { className: "ledger-summary-bar" },
       h(Segmented, { label: "Регион", options: regions, value: region, onChange: id => onRegion(id as SummaryRegion) })),
-    equivalent && part(equivalent, "Загрузка курса ЦБ РФ…", text => h("p", { className: "ledger-summary-equivalent" }, text)),
+    equivalent && part(equivalent, "Загрузка курса ЦБ РФ…", text => h("p", { className: "ledger-summary-equivalent" }, text), "ledger-summary-equivalent"),
     part(cash, "Загрузка сводки…", value => h("div", { className: "ledger-summary-figures" },
-      summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, icon: icons?.[figure.id], navigate, onComposition })))),
+      summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, icon: icons?.[figure.id], navigate, onComposition }))), "ledger-summary-figures-state"),
     h("div", { className: "ledger-summary-lower" },
       h("section", { className: "ledger-summary-card ledger-summary-forecast-card", "aria-label": "Прогноз остатка" },
         h("header", { className: "ledger-summary-card-head" },
