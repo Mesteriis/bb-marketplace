@@ -472,6 +472,9 @@ export function createIrpf(deps: IrpfDeps) {
       ? `${dayText(fixed.viewAt.slice(0, 10))} по данным на ту дату` : "при закрытии"} — правки анкеты и данных его не меняют. Исправить — «Открыть год заново».`;
 
   /** Writes what the year is counted from now, inside the caller's transaction; the estimate itself is added after. */
+  /** The filed 130 of a year without an income snapshot (filed before them; a closed year's move skips it). */
+  const unfixedIncome = (year: number) => filedPeriods.all("130").filter(row => row.year === year && !row.income);
+
   function fixInputs(year: number, reason: ClosedYear["reason"]) {
     if (!deps.closedYears || deps.closedYears.get(year)) return false;
     const { stored: _, ...settings } = settingsFor(store.years.all(), year);
@@ -686,10 +689,14 @@ export function createIrpf(deps: IrpfDeps) {
         + " браться текущие; поданные декларации в архиве AEAT не меняются."
         // K3c-7 review, item 3: a reopened year is counted as an open one — what an edit of the threshold or the assets recounts.
         + ` После переоткрытия правка правил порога и средств пересчитает вычеты ${year} и следующих лет, расходы модели 100 и цель модели 130.`
-        + (release.preview ? ` Снимается: ${release.preview}.` : "");
+        + (release.preview ? ` Снимается: ${release.preview}.` : "")
+        // Tails of K3, item 24: a filed 130 without its income snapshot (filed before them, the year closed since) gets it now.
+        + (unfixedIncome(year).length ? ` Доход поданной 130 за ${unfixedIncome(year).map(row => `${["I", "II", "III", "IV"][row.quarter - 1]}`).join(" и ")} `
+          + `квартал не зафиксирован (подана до снимков дохода, год был закрыт): при открытии он фиксируется по данным на сегодня, включая оплаты после подачи, `
+          + "— сверьте с поданной формой." : "");
       // K3c-7 review, item 2: the token holds what is taken off — a filing entered after the preview makes it stale.
       const token = sha256(JSON.stringify({ year, at: fixed?.at ?? null, before: before.resultMinor, after: after.resultMinor,
-        release: release.assets.map(asset => asset.id), through: release.through }));
+        release: release.assets.map(asset => asset.id), through: release.through, income: unfixedIncome(year).map(row => row.quarter) }));
       return { year, beforeMinor: before.resultMinor, afterMinor: after.resultMinor, text, token };
     },
     /** «Открыть год заново»: only with the preview's token; the year is counted from today's data again. */
@@ -697,8 +704,13 @@ export function createIrpf(deps: IrpfDeps) {
       const preview = await this.previewReopen(actor, year);
       if (preview.token !== confirmation) throw new IrpfError("conflict", "Предпросмотр открытия года устарел: посмотрите его снова.");
       const release = reopenRelease(year);
+      // Tails of K3, item 24: the income of its filed 130 without a snapshot, counted now — fixed in the reopening's transaction.
+      const incomes = new Map<number, Awaited<ReturnType<typeof incomeOf>>>();
+      for (const row of unfixedIncome(year)) incomes.set(row.quarter, await incomeOf(year, row.quarter));
+      const at = new Date().toISOString();
       return journalled(actor.id, () => {
         refuseReopen(year);
+        for (const [quarter, rows] of incomes) filedPeriods.fixIncome(year, quarter, rows, "migration", at);
         const { stored: _, ...own } = settingsFor(store.years.all(), year);
         store.years.save({ ...own, closed: false });
         deps.closedYears?.remove(year);
