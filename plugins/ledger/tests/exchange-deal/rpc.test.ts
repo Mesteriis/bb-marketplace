@@ -93,8 +93,10 @@ test("сделка: поступление вне окна (+8 дней) не з
   await s.load(s.b, ["s1,2026-12-18,830.00,EUR,Internal transfer"]);
   const view = await s.deals();
   assert.deepEqual([view.deals[0].state, view.deals[0].questions.map((row: any) => [row.reason, row.candidates])], ["expected", [["missing", []]]]);
-  // s1 is «обмен» by the rule but out of the window: no candidate — the expected part stays expected (the owner sees «missing»).
-  assert.deepEqual(await s.totals(), [["ES", "0", "166000", "83000"], ["RU", "15000000", "0", "0"]]);
+  // s1 is «обмен» by the rule but out of the window: no candidate. Recheck 3 of small slice 18: the expected part is no longer
+  // «ожидается» beside s1 «пришло» (the month counted the same 830,00 twice) — it waits for the owner's answer.
+  assert.deepEqual(await s.totals(), [["ES", "0", "166000", "0"], ["RU", "15000000", "0", "0"]]);
+  assert.equal((await s.deals()).month.ES.awaitingMinor, "83000");
 });
 
 test("копия несёт сделку и её операции; восстановленная сделка читается с тем же ответом", async t => {
