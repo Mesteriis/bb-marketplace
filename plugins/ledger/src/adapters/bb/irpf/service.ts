@@ -329,7 +329,8 @@ export function createIrpf(deps: IrpfDeps) {
     const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
     return { lines, books: booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears,
       criterionNotes: [...criterionChangeNotes(sources), ...unconfirmedPaymentNotes(sources, lines)],
-      filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) }) };
+      // K3d-5: «130 подана» — the one function of IRPF and «Периоды» (filed130Quarters).
+      filed130: new Set(filed130Quarters(db).map(row => `${row.year}:${row.quarter}`)) }) };
   }
 
   /** The tax target of 130 of a year as «IRPF» counts it (the year's end, or today within it). */
@@ -382,7 +383,8 @@ export function createIrpf(deps: IrpfDeps) {
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     const titleOf = (account: string | null) => account ? titles.get(account) ?? account : "Счёт поставщика";
     // RIRPF 110.1.a: an open quarter's 130 counts the filed quarters' costs as they are now; a closed year keeps its own.
-    const filed130 = new Set(filedPeriods.all("130").filter(row => !frozenOf(row.year)).map(row => `${row.year}:${row.quarter}`));
+    // K3d-5: the target of 130 takes «подано» from the same function as «Периоды» (filed130Quarters).
+    const filed130 = new Set(filed130Quarters(db).filter(row => !frozenOf(row.year)).map(row => `${row.year}:${row.quarter}`));
     const filed = (date: string) => filed130.has(`${Number(date.slice(0, 4))}:${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1}`);
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews, filed),
       annualDeductions: taxDeductions(liveViews, assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
@@ -544,7 +546,7 @@ export function createIrpf(deps: IrpfDeps) {
     // Small slice 7, item 3: the 130 is a payment on account (art. 99 LIRPF, art. 109–110 RIRPF) — its filed quarter keeps the
     // rows it was filed with; model 100 is the year's return, the activity's net income of the whole year (art. 28 LIRPF), the
     // filed payments taken off it. With a 130 of the year filed, its income and costs are counted with nothing frozen.
-    const filedYear = filedPeriods.all("130").some(row => row.year === year);
+    const filedYear = filed130Quarters(db).some(row => row.year === year);
     const whole = own && filedYear ? yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
       archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras,
       deductions: extras.annualDeductions, ...extras.books ? { books: { ...extras.books, frozen: () => false } } : {} }) : target;
