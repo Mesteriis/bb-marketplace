@@ -118,6 +118,15 @@ test("срез 19, хвост: счёт за 11.2026, выставленный 2
     .compensation.state, "settled");
 });
 
+// Review of money pass 2, item 1: a second invoice of the same month issued later (05.11) does not hide the first (27.10) —
+// a reimbursement of 28.10 in October's invoice is accepted.
+test("срез 19, хвост: два счёта за 10.2026 (27.10 и 05.11) — возмещение 28.10 в составе счёта за 10.2026 принято", async t => {
+  const s = await stand(t);
+  await s.issue("2026-11-05", [{ description: "Work October, extra", minor: "20000" }], { period: "2026-10" });
+  const marked = await s.call("expenses.settleCompensation", { ...key, way: "invoice", on: "2026-10-28", invoice: { contractId: "deal", month: "2026-10" } });
+  assert.deepEqual(marked.compensation, { state: "settled", clientId: "client", settledOn: "2026-10-28", invoice: { contractId: "deal", month: "2026-10" }, automatic: false });
+});
+
 test("срез 19: прежняя отметка без поля и без счёта читается как «отдельным платежом», ответы те же, хранится так же", async t => {
   const s = await stand(t);
   const db = s.bb.storage.database() as any;

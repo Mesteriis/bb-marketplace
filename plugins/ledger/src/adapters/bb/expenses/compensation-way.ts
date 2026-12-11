@@ -28,7 +28,7 @@ export function compensationWayContext(db: ImportDatabase, lenient = false, warn
     }
   }
   const invoices = new Map<string, WayInvoice[]>();
-  /** The day each invoice was issued, by client, contract and month (review of small slice 19: it cannot hold an earlier reimbursement). */
+  /** The earliest day an invoice of the client, contract and month was issued (review of small slice 19: it cannot hold an earlier reimbursement). */
   const issued = new Map<string, string>();
   let catalog: ReturnType<typeof readInvoiceCatalog>["invoices"] = [];
   try {
@@ -42,7 +42,10 @@ export function compensationWayContext(db: ImportDatabase, lenient = false, warn
     const row: WayInvoice = { contractId: invoice.contractId, month: invoice.period ?? invoice.issuedOn.slice(0, 7),
       number: invoice.reference ?? invoice.number, source: invoice.source, paidOn: paid.get(invoice.id) ?? null };
     invoices.set(invoice.clientId, [...invoices.get(invoice.clientId) ?? [], row]);
-    issued.set(JSON.stringify([invoice.clientId, row.contractId, row.month]), invoice.issuedOn);
+    // Several invoices of one month (review of money pass 2): the earliest one — the reimbursement may sit in it.
+    const at = JSON.stringify([invoice.clientId, row.contractId, row.month]);
+    const known = issued.get(at);
+    if (!known || invoice.issuedOn < known) issued.set(at, invoice.issuedOn);
   }
   const payments = new Map<string, string[]>();
   const add = (client: unknown, day: unknown) => {
