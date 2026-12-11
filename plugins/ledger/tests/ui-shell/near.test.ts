@@ -16,7 +16,7 @@ test("a neighbour: the title, the note, the sum, its lines and the way to open i
     [["h2", "Конверты"], ["p", "Свободно · Испания"], ["strong", "2 500,00 €"], ["dt", "На счетах"], ["dd", "4 000,00 €"]]);
   const open = all.find(node => node.type === "button")!;
   assert.deepEqual([open.text, open.props["aria-label"]], ["Открыть", "Открыть: Конверты"]);
-  open.props.onClick();
+  (open.props.onClick as () => void)();
   assert.equal(opened, 1);
 });
 
