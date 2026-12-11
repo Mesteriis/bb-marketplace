@@ -11,7 +11,9 @@ export type PeriodState = z.output<typeof periodState>;
 export const freeze = z.strictObject({
   /** K3 tails: the freezes of documents and dates — an issued invoice (F3), a filing's result (F9), a write-off and the
    *  threshold's closed dates (F11), the posted books (F12), a cash count; they raise no state. */
-  kind: z.enum(["month_close", "filing", "archive", "closed_year", "quarter_close", "invoices", "filing_result", "write_off", "low_value", "books", "cash_count"]),
+  kind: z.enum(["month_close", "filing", "archive", "closed_year", "quarter_close", "invoices", "filing_result", "write_off", "low_value", "books", "cash_count",
+    /** K3d-6b: what a declaration of the archive fixed, by its own rows' day. */
+    "composition"]),
   label: z.string(), on: day.nullable(), provisional: z.literal(true).optional(),
 });
 /** What changed after the freeze: «после подачи», «по действующему правилу было бы», a document the books have not posted. */
@@ -37,8 +39,10 @@ export const monthView = z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$
 export const dryTail = 10;
 export const dryPage = 200;
 const dryNode = { dry: dryView.array().max(dryTail), dryTotal: z.int().min(0) };
-export const quarterView = z.strictObject({ quarter: z.int().min(1).max(4), ...node, months: monthView.array(), ...dryNode });
-export const yearView = z.strictObject({ year: z.int(), ...node, quarters: quarterView.array(), ...dryNode });
+/** K3d-6b: notes for the reconciliation of the archive's declarations (a replacement, an early one) — no state of the guard. */
+const notes = { notes: z.array(z.string()).optional() };
+export const quarterView = z.strictObject({ quarter: z.int().min(1).max(4), ...node, months: monthView.array(), ...dryNode, ...notes });
+export const yearView = z.strictObject({ year: z.int(), ...node, quarters: quarterView.array(), ...dryNode, ...notes });
 export const periodsView = z.strictObject({ today: day, years: yearView.array(), dryCount: z.int().min(0) });
 export type PeriodsView = z.output<typeof periodsView>;
 export type Freeze = z.output<typeof freeze>;

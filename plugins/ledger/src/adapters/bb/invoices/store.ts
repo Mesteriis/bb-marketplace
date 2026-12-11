@@ -23,9 +23,9 @@ import { openInvoiceSeries } from "./series.ts";
 import { openInvoicePrints } from "./prints.ts";
 import { invoiceFilesTable, invoiceRectificationsTable, invoicesTable, invoiceVoidsTable } from "./schema.ts";
 import { formatInvoiceNumber } from "../../../core/invoices/numbering.ts";
-import { archiveDeclarations } from "../cashflow/source.ts";
 import { quantityRefusal } from "../../../core/invoices/line-quantity.ts";
 import { rateOnIssue } from "../spain-tax/auto-rate.ts";
+import { stateSources } from "../periods/state-sources.ts";
 
 const dayText = (day: string) => day.split("-").reverse().join(".");
 /** The last day of a quarter. */
@@ -225,7 +225,8 @@ export function openInvoiceStore(db: ImportDatabase, now: () => string) {
     if (on < today) throw new SettlementError("invalid", `Дата ${what} раньше сегодняшнего дня (${dayText(today)}): прошедший период задним числом не меняется.`);
     // A correction counts from its own date: one dated later would take the debt off before it (K1 audit).
     if (on > today) throw new SettlementError("invalid", `Дата ${what} позже сегодняшней (${dayText(today)}).`);
-    const filed = archiveDeclarations(db).filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
+    // K3d-7: «подано» as «Периоды» read it (stateSources: recorded filings and the archive's provisional lists), not the archive apart.
+    const filed = stateSources(db).filings.filter(row => (row.model === "303" || row.model === "349") && row.quarter !== null)
       .map(row => ({ ...row, end: quarterEnd(row.year, row.quarter!) })).filter(row => row.end >= issuedOn)
       .sort((a, b) => a.end.localeCompare(b.end) || a.model.localeCompare(b.model));
     const last = filed.at(-1);

@@ -15,7 +15,8 @@ import { settlementStand } from "../settlements/fixture.ts";
 test("K3d-3: «130 подана» читают одной функцией — `filed130Quarters` — IRPF и «Периоды»", () => {
   const service = readFileSync(new URL("../../src/adapters/bb/irpf/service.ts", import.meta.url), "utf8");
   const sources = readFileSync(new URL("../../src/adapters/bb/periods/state-sources.ts", import.meta.url), "utf8");
-  assert.equal((service.match(/filed130Quarters\(db\)/gu) ?? []).length, 2);
+  // K3d-3: the closed date and declared130; K3d-5: the books' filed 130, the target's set and model 100's «130 of the year filed».
+  assert.equal((service.match(/filed130Quarters\(db\)/gu) ?? []).length, 5);
   assert.equal(/row\.model === "130" && row\.year === year && row\.quarter \? \[row\.quarter\]/u.test(service), false);
   assert.equal(/filed130Quarters\(db\)/u.test(sources), true);
 });

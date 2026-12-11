@@ -56,7 +56,7 @@ export function openIrpfRpc(bb: BbPluginApi, deps: Omit<CashflowSourceDeps, "com
   // The first run after the install (and after every start) fills the history, then the days it does not cover, by itself,
   // never in the way of the start.
   void history.run().catch(() => null).then(() => refresher.run()).catch(() => undefined);
-  const irpf = createIrpf({ db: deps.db, store, today: deps.today, newId: () => crypto.randomUUID(), timeZone: deps.timeZone,
+  const irpf = createIrpf({ db: deps.db, store, today: deps.today, newId: () => crypto.randomUUID(), get timeZone() { return deps.timeZone; },
     compensations: () => {
       const read = marks.reader();
       return key => read.view(key).compensation;

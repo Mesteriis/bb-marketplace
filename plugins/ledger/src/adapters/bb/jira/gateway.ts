@@ -6,6 +6,7 @@ import { createJiraCloudTime, type JiraCloudConnection } from "../time/jira-clou
 import { KeyStoreUnavailable, type JiraKeyStore } from "./keys.ts";
 import { OfflineRefusal, isOffline, outbound, withoutNetwork } from "./outbound.ts";
 import { JiraRequestError, jiraFailure, jiraTransport, type JiraFailure, type JiraRequest } from "./transport.ts";
+import { zoneNow, type ZoneSource } from "../../../core/time/calendar.ts";
 
 /**
  * How long a Jira failure (a refused or unanswered `/myself`, a failed
@@ -98,7 +99,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
   registry: JiraRegistryView;
   keys: JiraKeyStore;
   file: readonly FileJiraConnection[];
-  timeZone: string;
+  timeZone: ZoneSource;
   warn(message: string): void;
   /** Per-request Jira deadline; the transport default when absent. */
   timeoutMs?: number;
@@ -251,7 +252,7 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
       return last && last.fingerprint === resolved.fingerprint ? last.rows : "unavailable" as const;
     }
     try {
-      const rows = await createJiraCloudTime([resolved.cloud], timeZone).list(window, signal);
+      const rows = await createJiraCloudTime([resolved.cloud], zoneNow(timeZone)).list(window, signal);
       if (id) clear(id);
       listed.set(listingKey(instance, window), { fingerprint: resolved.fingerprint, rows });
       return rows;
@@ -290,12 +291,12 @@ export function createJiraGateway({ registry, keys, file, timeZone, warn, timeou
       if (resolved?.kind === "unavailable") throw new JiraConnectionError(resolved.status.label);
       if (resolved?.kind === "unknown") throw new JiraConnectionError(labels.unchecked);
       if (resolved?.kind !== "ready" || !resolved.cloud.projects.length) return { status: "unconfigured" };
-      return createJiraCloudTime([resolved.cloud], timeZone).lookup!(instance, remoteId, signal);
+      return createJiraCloudTime([resolved.cloud], zoneNow(timeZone)).lookup!(instance, remoteId, signal);
     },
     async submit(draft, signal) {
       const resolved = await resolveInstance(draft.jira.instance, signal);
       if (resolved?.kind !== "ready" || !resolved.cloud.projects.length) throw new JiraConnectionError("Jira для задачи не подключена.");
-      return createJiraCloudTime([resolved.cloud], timeZone).submit(draft, signal);
+      return createJiraCloudTime([resolved.cloud], zoneNow(timeZone)).submit(draft, signal);
     },
   };
 

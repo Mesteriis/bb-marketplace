@@ -1,15 +1,8 @@
 // ZenMoney sends amounts as Double. Ledger keeps minor units as decimal strings: the Double's shortest decimal form
 // (what `String` prints) is rounded half away from zero to the currency's digits, so 0.1 + 0.2 is 30 cents.
 import { currencyPlaces } from "../money.ts";
-
-/** The currency's places as Ledger shows sums (tails, money 3: one list, `core/money.ts`); a code Intl does not know — 2. */
-export function currencyDigits(currency: string) {
-  try {
-    return currencyPlaces(currency);
-  } catch {
-    return 2;
-  }
-}
+/** One list of a currency's places for Ledger: the screens' (`core/money.ts`), which counts a code outside ISO 4217 as two. */
+export const currencyDigits = (currency: string) => currencyPlaces(currency);
 
 export function minorOf(value: number, currency: string): string {
   if (!Number.isFinite(value)) throw new Error("Некорректная сумма ZenMoney.");

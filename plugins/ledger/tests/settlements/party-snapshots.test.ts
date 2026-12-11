@@ -14,8 +14,14 @@ import { recordFiling } from "./filing.ts";
 import { legacyArchive, seedLegacy } from "./legacy-seed.ts";
 
 type Call = (method: string, input?: object) => Promise<any>;
-/** The AEAT archive holds the given model of the quarter as filed. */
-async function file(call: Call, year: number, quarter: number, model: "303" | "349") {
+/**
+ * The AEAT archive holds the given model of the quarter as filed. While the quarter runs (05.12.2026, IV) only an earlier
+ * build let one in (K3d-6b): loaded after the quarter, its record dated 05.12 as that build wrote it, the clock back.
+ */
+async function file(stand: { call: Call; travel?(day: string): Promise<void>; bb: { storage: { database(): unknown } } }, year: number, quarter: number, model: "303" | "349") {
+  const { call } = stand;
+  const running = new Date().toISOString().slice(0, 10) <= new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
+  if (running) await stand.travel!("2027-01-02");
   const period = `p${year}-${quarter}-${model}`;
   await call("taxArchive.add", { kind: "period", id: period, taxpayerId: "biz", year, code: `${quarter}T` });
   await call("taxArchive.add", { kind: "document", id: `${period}-doc`, periodId: period, name: `${model}-${quarter}T.pdf`,
@@ -24,6 +30,9 @@ async function file(call: Call, year: number, quarter: number, model: "303" | "3
     documentId: `${period}-doc`, filingYear: year, filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
   // The owner records the filing (review 3 of the K1 audit) on the form's day.
   await recordFiling(call, model, year, quarter, "2026-12-04" > new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10) ? "2026-12-04" : null);
+  if (!running) return;
+  (stand.bb.storage.database() as { exec(sql: string): void }).exec(`UPDATE ledger_tax_archive SET recorded_at='2026-12-05T10:00:00.000Z' WHERE period_id='${period}' OR id='${period}'`);
+  await stand.travel!("2026-12-05");
 }
 const toUs = { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент", country: "US", taxId: "98-7654321",
   taxKind: "non_eu_business", address: "1 Main Street, Springfield" };
@@ -47,7 +56,7 @@ test("проверка 2: billing.attach после K1 (02.11.2026, 45,00 €), 
     issuedOn: "2026-11-02", channel: "Makosh Ledger", reference: "REF-45", contentBase64: pdf });
   const fourth = async () => (await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349.rows.map((row: any) => [row.country, row.baseMinor]);
   assert.deepEqual(await fourth(), [["DE", "4500"]]);
-  await file(call, 2026, 4, "349");
+  await file(stand, 2026, 4, "349");
   await call("registry.update", toUs);
   assert.deepEqual(await fourth(), [["DE", "4500"]]);
   const invoice = await call("invoices.get", { id: "ledger:deal:2026-10:1" });
@@ -73,7 +82,7 @@ test("проверка 3: счета до K1 (5 выпущенных, 3 пере
   assert.equal(fixMissingParties(db, "2026-12-06"), 0);
   const third = async () => (await call("spainTax.quarter", { year: 2026, quarter: 3 })).form349.rows.map((row: any) => row.baseMinor);
   assert.deepEqual(await third(), ["330000"]);
-  await file(call, 2026, 3, "349");
+  await file({ call, bb }, 2026, 3, "349");
   await call("registry.update", { ...toUs, address: undefined });
   assert.deepEqual(await third(), ["330000"]);
   const invoice = await call("invoices.get", { id: "ledger:deal:2026-07:1" });
@@ -136,7 +145,7 @@ test("проверка 2, 2: договор с «:» в id (a:b) — счёт п
   const saved = await call("billing.close", { contractId: "a:b", month: "2026-10", compensations: [], expectedVersion: 0, expectedDigest: preview.digest });
   await call("billing.attach", { contractId: "a:b", month: "2026-10", version: saved.version, kind: "issued", name: "46.pdf", number: "46",
     issuedOn: "2026-11-02", channel: "Makosh Ledger", reference: "REF-46", contentBase64: pdf });
-  await file(call, 2026, 4, "349");
+  await file(stand, 2026, 4, "349");
   const fourth = await call("spainTax.quarter", { year: 2026, quarter: 4 });
   assert.deepEqual(fourth.form349.rows.map((row: any) => row.baseMinor), ["4500"]);
   assert.deepEqual(fourth.issues.filter((issue: string) => issue.startsWith("Квартал счёта")), []);

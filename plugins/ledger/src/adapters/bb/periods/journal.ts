@@ -8,6 +8,8 @@ import { closesToSupersede } from "./close-snapshots.ts";
 import { romanQuarter } from "../../../core/spain-tax/text.ts";
 import { parseJson, requireIntegrity } from "../backup/integrity.ts";
 import type { ImportDatabase } from "../import.ts";
+import { civilDay } from "../../../core/time/calendar.ts";
+import { ledgerZoneNow } from "./zone.ts";
 
 export const periodJournalTable = "ledger_period_journal";
 export const periodJournalTables = [periodJournalTable] as const;
@@ -17,7 +19,9 @@ export const periodJournalDdl = `
   ) STRICT;`;
 
 const has = (db: ImportDatabase, table: string) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(table));
-const dayOf = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}/u.test(value) ? value.slice(0, 10) : "1970-01-01";
+// A day as written (a form's date), or a moment's day in Ledger's zone (tails of K3: it was UTC's — a day early near midnight).
+const dayOf = (value: unknown) => typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}/u.test(value) ? "1970-01-01"
+  : value.length === 10 ? value : civilDay(new Date(value), ledgerZoneNow());
 const models: Record<string, string> = { "130": "Модель 130", "303": "Модель 303", "349": "Модель 349", "100": "Модель 100" };
 const json = (value: unknown): Record<string, unknown> => {
   try {

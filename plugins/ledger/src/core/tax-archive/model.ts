@@ -22,7 +22,7 @@ const period = z.strictObject({
   kind: z.literal("period"), id, taxpayerId: id, year, code: periodCode,
 });
 const document = z.strictObject({ kind: z.literal("document"), ...scoped, ...file, issuedOn: date.nullable() });
-const declaration = z.strictObject({
+export const declarationInput = z.strictObject({
   kind: z.literal("declaration"), ...hasDocument, model: z.string().regex(/^\d{3}$/), formVersion: label,
   filingYear: year, filingDueOn: date.nullable(), directDebitDueOn: date.nullable(), deadlineSource: label.nullable(),
 })
@@ -52,7 +52,7 @@ const answer = z.strictObject({
   kind: z.literal("answer"), ...hasDocument, requestId: id, sentOn: date, reference: label,
 });
 
-const common = [period, declaration, submission, payment, request, answer] as const;
+const common = [period, declarationInput, submission, payment, request, answer] as const;
 export const archiveInput = z.discriminatedUnion("kind", [
   ...common, document.extend({ contentBase64 }), exportedPackage.extend({ contentBase64 }),
 ]);
@@ -116,8 +116,45 @@ export function validateDeclarationPeriod(model: string, taxPeriod: Pick<z.infer
   }
 }
 
+const dayText = (day: string) => day.split("-").reverse().join(".");
+const monthEnd = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+/** The last day of a tax period by its code: «nT» a quarter, «MM» a month, «MM-MM» two months, «0A» the year. */
+export function periodEnd(year: number, code: string): string {
+  if (code === "0A") return `${year}-12-31`;
+  if (code.endsWith("T")) return monthEnd(year, Number(code[0]) * 3);
+  return monthEnd(year, Number(code.slice(-2)));
+}
+const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** The models whose declaration closes a period in Ledger («подано»: F3, K3c, IRPF, «Периоды»). */
+export const closingModels = new Set(["130", "303", "349", "100"]);
+/** K3d-6b, decision 1: what loading a declaration that closes a period fixes, takes off and finds — shown before it writes. */
+export const declarationPreview = z.strictObject({ title: z.string(), fixed: z.array(z.string()), superseded: z.string().nullable(),
+  findings: z.array(z.string()), token: z.string() });
+export type DeclarationPreview = z.output<typeof declarationPreview>;
+
+/**
+ * K3d-6b, decision 3: a declaration that closes a period (spec §7.4, item 6: it would close it before its end), for a period
+ * not ended by `today` (Spain's civil day), is refused for a new load; the period's last day refuses, the next one takes
+ * it. Other models (an annual regime's advances, 390…) close nothing in Ledger and are taken as before.
+ */
+export function validateDeclarationEnded(model: string, taxPeriod: { year: number; code: string }, today: string): void {
+  if (!closingModels.has(model)) return;
+  const end = periodEnd(taxPeriod.year, taxPeriod.code);
+  if (today <= end) throw new TaxArchiveError("invalid", `Период ${taxPeriod.code} ${taxPeriod.year} ещё не закончился (последний день — ${dayText(end)}): `
+    + `декларацию Modelo ${model} за него не загрузить до ${dayText(nextDay(end))}.`);
+}
+
+/** A declaration an earlier build let in before its period ended (`loadedOn` — Spain's day of its record): said, not changed. */
+export function loadedEarly(row: { model: string; year: number; code: string; loadedOn: string }): string | null {
+  if (!closingModels.has(row.model)) return null;
+  const end = periodEnd(row.year, row.code);
+  return row.loadedOn <= end ? `Декларация Modelo ${row.model} за ${row.code} ${row.year} загружена в архив ${dayText(row.loadedOn)}, до конца периода `
+    + `(${dayText(end)}): квартал закрыт раньше срока — сверьте с поданной формой.` : null;
+}
+
 export const submissionPayload = z.strictObject({
-  schemaVersion: z.literal(1), period, declaration, package: packageMetadata, contentBase64,
+  schemaVersion: z.literal(1), period, declaration: declarationInput, package: packageMetadata, contentBase64,
 });
 export type SubmissionPayload = z.infer<typeof submissionPayload>;
 

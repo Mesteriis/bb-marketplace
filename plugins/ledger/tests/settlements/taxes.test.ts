@@ -156,6 +156,8 @@ test("повторная rectificación одного квартала — от �
   const fix = (declaredMinor: string, correctedMinor: string) => [{ key: "S", country: "DE", vatNumber: "DE999999999",
     name: "Синтетический клиент", year: 2026, period: "3T", declaredMinor, correctedMinor }];
   assert.deepEqual((await call("spainTax.quarter", { year: 2026, quarter: 4 })).form349.rectifications, fix("50000", "20000"));
+  // The IV quarter is filed after it ended (K3d-6b refuses a declaration for a period not ended).
+  await travel("2027-01-05");
   await file(call, 2026, 4, ["303", "349"]);
   await voided(call, second, "2027-02-03", travel);
   assert.deepEqual((await call("spainTax.quarter", { year: 2027, quarter: 1 })).form349.rectifications, fix("20000", "0"));
@@ -181,9 +183,14 @@ test("аннулирование не меняет поданный период
 });
 
 test("аннулирование датой внутри поданного квартала будущей подачи невозможно: подан IV — дата не раньше 01.01.2027", async t => {
-  const { call, issue, travel } = await settlementStand(t, [], "2026-12-20T10:00:00Z");
+  const { call, issue, travel, bb } = await settlementStand(t, [], "2026-12-20T10:00:00Z");
   const invoice = await issue("2026-12-01", [{ description: "Работы", minor: "60000", vat: "eu_b2b" }]);
+  // The 303 of the IV quarter in the archive while the quarter runs: since K3d-6b only an earlier build let one in —
+  // loaded after the quarter, its record dated 20.12 as that build wrote it, the clock back on 20.12.
+  await travel("2027-01-02");
   await file(call, 2026, 4, ["303"]);
+  (bb.storage.database() as unknown as { exec(sql: string): void }).exec("UPDATE ledger_tax_archive SET recorded_at='2026-12-20T10:00:00.000Z' WHERE period_id='p2026-4' OR id='p2026-4'");
+  await travel("2026-12-20");
   const input = { id: invoice.id.slice("manual:".length), on: "2026-12-20", reason: "Выставлен по ошибке" };
   await assert.rejects(call("invoices.previewVoid", input),
     { code: "invalid", message: "IV квартал 2026 подан (303): аннулирование — датой не раньше 01.01.2027, правкой в квартале аннулирования." });

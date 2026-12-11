@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import plugin from "../../server.ts";
 import { isolatePluginEnv } from "../support/plugin-env.ts";
+import { ownerWay } from "../support/owner-way.ts";
 
 type Harness = { behavior: { fetchHttp: Function; callRpc: Function }; lifecycle: { reload: Function } };
 export async function connect(harness: Harness, bb: { storage: { database(): any } }) {
@@ -9,7 +10,8 @@ export async function connect(harness: Harness, bb: { storage: { database(): any
     "content-type": "application/json" }, body: "{}" });
   const { token } = await response.json() as { token: string };
   return { harness, db: bb.storage.database(),
-    call: <T = any>(method: string, input: object = {}) => harness.behavior.callRpc(method, { token, ...input }) as Promise<T> };
+    // K3d-6b: a declaration that closes a period goes through its preview (`ownerWay`).
+    call: <T = any>(method: string, input: object = {}) => ownerWay(harness.behavior.callRpc.bind(harness.behavior) as (method: string, input?: unknown) => Promise<unknown>)(method, { token, ...input }) as Promise<T> };
 }
 export async function restart(harness: Harness) {
   const end = isolatePluginEnv({ LEDGER_OWNER_VERIFIER_SHA256: createHash("sha256").update("A".repeat(43)).digest("hex") });

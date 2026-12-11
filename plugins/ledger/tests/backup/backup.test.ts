@@ -289,6 +289,9 @@ async function seedAnnualPayment(source: ReturnType<typeof profile>) {
 }
 
 test("годовой платёж IVA после восстановления остаётся связан с подтверждённым апрельским авансом", async t => {
+  // The clock in the campaign of the 100 for 2027 the seed loads (these tests ran on the real clock; tails of K3, move 1:
+  // a declaration for a period not ended is refused).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2028-05-04T10:00:00Z") });
   const source = profile(t);
   await seedAnnualPayment(source);
   const target = profile(t);
@@ -311,6 +314,9 @@ test("годовой платёж IVA после восстановления о
 });
 
 test("снимок отклоняет отсутствующее обязательство, чужой профиль, месячный платёж и платёж IRPF", async t => {
+  // The clock in the campaign of the 100 for 2027 the seed loads (these tests ran on the real clock; tails of K3, move 1:
+  // a declaration for a period not ended is refused).
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2028-05-04T10:00:00Z") });
   const source = profile(t);
   seed(source);
   await seedPeriod(source);

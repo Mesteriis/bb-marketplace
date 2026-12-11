@@ -6,7 +6,7 @@ import { spainJournalTable } from "../spain-tax/schema.ts";
 import { noteGate, noteLine } from "../periods/dry.ts";
 import { stateSources } from "../periods/state-sources.ts";
 import { dayState } from "../../../core/periods/gate.ts";
-import { thresholdClosed } from "../../../core/periods/state.ts";
+import { thresholdClosed, unmovedFiling } from "../../../core/periods/state.ts";
 import { criterionChangeNotes } from "../../../core/books/criterion-change.ts";
 import { unconfirmedPaymentNotes } from "../../../core/books/unconfirmed-payments.ts";
 import { excessIncomeNotes, todayLabel, yearEndLabel } from "../../../core/settlements/excess.ts";
@@ -99,6 +99,11 @@ export function createIrpf(deps: IrpfDeps) {
   const filedArchive = () => ({ filings: filed130Quarters(db).map(row => ({ model: "130", year: row.year, quarter: row.quarter })),
     archive: archiveDeclarations(db) });
   const closed = () => thresholdClosed({ ...filedArchive(), closedYears: closedYearRows(db) });
+  /** Spec §7.3: a write dated in a quarter whose 130 is in the archive without its rows is refused, the failure named. */
+  const refuseUnmoved = (day: string) => {
+    const text = unmovedFiling(filedArchive(), day);
+    if (text) throw new IrpfError("invalid", text);
+  };
 
   /** The first day an owner's version may start without closed periods: the start of the activity, or this year. */
   const floor = () => taxRegime(db, deps.today()).startsOn ?? `${deps.today().slice(0, 4)}-01-01`;
@@ -175,6 +180,7 @@ export function createIrpf(deps: IrpfDeps) {
   }
 
   function refuseClosedExpense(date: string) {
+    refuseUnmoved(date);
     const through = closed();
     if (through && date <= through) {
       throw new IrpfError("invalid", `Расход от ${date.split("-").reverse().join(".")} относится к закрытому периоду (по ${through.split("-").reverse().join(".")}): перевести его в основное средство или вернуть из него нельзя — вычеты закрытого периода не меняются.`);
@@ -183,6 +189,7 @@ export function createIrpf(deps: IrpfDeps) {
 
   /** An asset in a closed period is never added, changed or removed. */
   function refuseClosed(date: string) {
+    refuseUnmoved(date);
     const through = closed();
     if (through && date <= through) {
       throw new IrpfError("invalid", `Период по ${through.split("-").reverse().join(".")} закрыт (поданы декларации или год закрыт): средство с датой ${date.split("-").reverse().join(".")} не добавить и не изменить — вычеты закрытого периода не меняются.`);
@@ -324,7 +331,8 @@ export function createIrpf(deps: IrpfDeps) {
     const closedYears = new Set(store.years.all().flatMap(row => frozenOf(row.year) ? [row.year] : []));
     return { lines, books: booksIrpf({ lines, running, today, criteria: sources.criteria, closedYears,
       criterionNotes: [...criterionChangeNotes(sources), ...unconfirmedPaymentNotes(sources, lines)],
-      filed130: new Set(filedPeriods.all("130").map(row => `${row.year}:${row.quarter}`)) }) };
+      // K3d-5: «130 подана» — the one function of IRPF and «Периоды» (filed130Quarters).
+      filed130: new Set(filed130Quarters(db).map(row => `${row.year}:${row.quarter}`)) }) };
   }
 
   /** The tax target of 130 of a year as «IRPF» counts it (the year's end, or today within it). */
@@ -377,7 +385,8 @@ export function createIrpf(deps: IrpfDeps) {
     const rates = new Map(store.years.all().flatMap(row => row.advanceRatePercent ? [[row.year, row.advanceRatePercent] as const] : []));
     const titleOf = (account: string | null) => account ? titles.get(account) ?? account : "Счёт поставщика";
     // RIRPF 110.1.a: an open quarter's 130 counts the filed quarters' costs as they are now; a closed year keeps its own.
-    const filed130 = new Set(filedPeriods.all("130").filter(row => !frozenOf(row.year)).map(row => `${row.year}:${row.quarter}`));
+    // K3d-5: the target of 130 takes «подано» from the same function as «Периоды» (filed130Quarters).
+    const filed130 = new Set(filed130Quarters(db).filter(row => !frozenOf(row.year)).map(row => `${row.year}:${row.quarter}`));
     const filed = (date: string) => filed130.has(`${Number(date.slice(0, 4))}:${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1}`);
     return { deductions: taxDeductions(views.map(item => item.view), assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews, filed),
       annualDeductions: taxDeductions(liveViews, assetsForReading(), titleOf, views[1].activityFrom, rules(), liveViews),
@@ -467,6 +476,9 @@ export function createIrpf(deps: IrpfDeps) {
       ? `${dayText(fixed.viewAt.slice(0, 10))} по данным на ту дату` : "при закрытии"} — правки анкеты и данных его не меняют. Исправить — «Открыть год заново».`;
 
   /** Writes what the year is counted from now, inside the caller's transaction; the estimate itself is added after. */
+  /** The filed 130 of a year without an income snapshot (filed before them; a closed year's move skips it). */
+  const unfixedIncome = (year: number) => filedPeriods.all("130").filter(row => row.year === year && !row.income);
+
   function fixInputs(year: number, reason: ClosedYear["reason"]) {
     if (!deps.closedYears || deps.closedYears.get(year)) return false;
     const { stored: _, ...settings } = settingsFor(store.years.all(), year);
@@ -536,7 +548,7 @@ export function createIrpf(deps: IrpfDeps) {
     // Small slice 7, item 3: the 130 is a payment on account (art. 99 LIRPF, art. 109–110 RIRPF) — its filed quarter keeps the
     // rows it was filed with; model 100 is the year's return, the activity's net income of the whole year (art. 28 LIRPF), the
     // filed payments taken off it. With a 130 of the year filed, its income and costs are counted with nothing frozen.
-    const filedYear = filedPeriods.all("130").some(row => row.year === year);
+    const filedYear = filed130Quarters(db).some(row => row.year === year);
     const whole = own && filedYear ? yearTaxTarget({ today, operations: cash.operations, subscriptions: new Map(cash.subscriptions.map(row => [row.id, row])),
       archivePayments: cash.archivePayments, archiveDeclarations: cash.archiveDeclarations, regime: cash.regime, ...extras,
       deductions: extras.annualDeductions, ...extras.books ? { books: { ...extras.books, frozen: () => false } } : {} }) : target;
@@ -681,10 +693,14 @@ export function createIrpf(deps: IrpfDeps) {
         + " браться текущие; поданные декларации в архиве AEAT не меняются."
         // K3c-7 review, item 3: a reopened year is counted as an open one — what an edit of the threshold or the assets recounts.
         + ` После переоткрытия правка правил порога и средств пересчитает вычеты ${year} и следующих лет, расходы модели 100 и цель модели 130.`
-        + (release.preview ? ` Снимается: ${release.preview}.` : "");
+        + (release.preview ? ` Снимается: ${release.preview}.` : "")
+        // Tails of K3, item 24: a filed 130 without its income snapshot (filed before them, the year closed since) gets it now.
+        + (unfixedIncome(year).length ? ` Доход поданной 130 за ${unfixedIncome(year).map(row => `${["I", "II", "III", "IV"][row.quarter - 1]}`).join(" и ")} `
+          + `квартал не зафиксирован (подана до снимков дохода, год был закрыт): при открытии он фиксируется по данным на сегодня, включая оплаты после подачи, `
+          + "— сверьте с поданной формой." : "");
       // K3c-7 review, item 2: the token holds what is taken off — a filing entered after the preview makes it stale.
       const token = sha256(JSON.stringify({ year, at: fixed?.at ?? null, before: before.resultMinor, after: after.resultMinor,
-        release: release.assets.map(asset => asset.id), through: release.through }));
+        release: release.assets.map(asset => asset.id), through: release.through, income: unfixedIncome(year).map(row => row.quarter) }));
       return { year, beforeMinor: before.resultMinor, afterMinor: after.resultMinor, text, token };
     },
     /** «Открыть год заново»: only with the preview's token; the year is counted from today's data again. */
@@ -692,8 +708,13 @@ export function createIrpf(deps: IrpfDeps) {
       const preview = await this.previewReopen(actor, year);
       if (preview.token !== confirmation) throw new IrpfError("conflict", "Предпросмотр открытия года устарел: посмотрите его снова.");
       const release = reopenRelease(year);
+      // Tails of K3, item 24: the income of its filed 130 without a snapshot, counted now — fixed in the reopening's transaction.
+      const incomes = new Map<number, Awaited<ReturnType<typeof incomeOf>>>();
+      for (const row of unfixedIncome(year)) incomes.set(row.quarter, await incomeOf(year, row.quarter));
+      const at = new Date().toISOString();
       return journalled(actor.id, () => {
         refuseReopen(year);
+        for (const [quarter, rows] of incomes) filedPeriods.fixIncome(year, quarter, rows, "migration", at);
         const { stored: _, ...own } = settingsFor(store.years.all(), year);
         store.years.save({ ...own, closed: false });
         deps.closedYears?.remove(year);
@@ -740,6 +761,10 @@ export function createIrpf(deps: IrpfDeps) {
       const input = ownerRule(value);
       return journalled(actor.id, () => {
         freezeNow(actor.id);
+        // A version from a day changes the quarters from it on: one with an unmoved 130 among them refuses it.
+        const unmoved = filedArchive().archive.flatMap(row => row.model === "130" && row.quarter ? [`${row.year}-${String(row.quarter * 3).padStart(2, "0")}-28`] : [])
+          .filter(day => day >= (input.appliedFrom ?? input.from)).map(day => unmovedFiling(filedArchive(), day)).find(Boolean);
+        if (unmoved) throw new IrpfError("invalid", unmoved);
         const check = checkRule(input, closed(), floor());
         if (!check.ok) throw new IrpfError("invalid", check.reason!);
         const conflict = conflictOf(input, rules());

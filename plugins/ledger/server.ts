@@ -43,11 +43,13 @@ import { followJournal, moveJournal } from "./src/adapters/bb/periods/journal.ts
 import { registryTransaction } from "./src/adapters/bb/registry/migration.ts";
 import { openZenmoney, registerZenmoneyScreen } from "./src/adapters/bb/composition/zenmoney.ts";
 import { registerRegistryRoutes } from "./src/adapters/bb/registry/routes.ts";
-import { registerTaxArchiveRoutes, type ArchivePrepare } from "./src/adapters/bb/tax-archive/routes.ts";
+import { registerTaxArchiveRoutes, type ArchivePrepare, type ArchivePreview } from "./src/adapters/bb/tax-archive/routes.ts";
 import { asIfFiled, whileFiling } from "./src/adapters/bb/tax-archive/pending.ts";
+import { recordReplacement } from "./src/adapters/bb/tax-archive/replacement.ts";
 import type { ArchiveDeclaration } from "./src/core/cashflow/view.ts";
 import { quarterCode } from "./src/adapters/bb/cashflow/source.ts";
-import { TaxArchiveError } from "./src/core/tax-archive/model.ts";
+import type { VatQuarterView } from "./src/core/spain-tax/contract.ts";
+import { TaxArchiveError, validateDeclarationEnded, validateDeclarationPeriod } from "./src/core/tax-archive/model.ts";
 import { dataVersion } from "./src/adapters/bb/data-version.ts";
 import { agentToolSelection } from "./src/adapters/bb/composition/agent-tools.ts";
 import { radarCalculations } from "./src/adapters/bb/radar/calculations.ts";
@@ -153,11 +155,12 @@ export default function plugin(bb: BbPluginApi) {
   const jiraRegistry = registryJiraView(registry, actor, registryAvailable);
   const jiraProjects = () => jiraRegistry.projects();
   const jira = createJiraGateway({
-    registry: jiraRegistry, keys: jiraKeys, file: config.jira, timeZone,
+    // Tails of K3, move 2: the readers made at the start read the zone when they count (it follows a restore, a card's edit).
+    registry: jiraRegistry, keys: jiraKeys, file: config.jira, timeZone: () => timeZone,
     warn: message => bb.log.warn(message),
   });
   const time = registerTimeRpc(owner.scoped("time", "time.calendar"), {
-    timeZone,
+    timeZone: () => timeZone,
     resolve(query) {
       requireTime();
       return resolveTarget(query);
@@ -166,7 +169,7 @@ export default function plugin(bb: BbPluginApi) {
   });
   const meetingSource = meetingsSource(bb.sdk.plugins);
   const meetingQueue = registerMeetingRpc(owner.scoped("time"), {
-    timeZone, source: meetingSource, authorize: requireTime,
+    timeZone: () => timeZone, source: meetingSource, authorize: requireTime,
     resolve(query) {
       requireTime();
       return resolveTarget(query);
@@ -235,7 +238,7 @@ export default function plugin(bb: BbPluginApi) {
       throw error;
     }
   }
-  const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
+  const workspace = registerWorkspaceActivity(owner, db, accounting, () => timeZone, permitted, meetingQueue);
   const settlements = openSettlements(owner.scoped("archive"), { db, accounting, resolveActor: requireArchive, warn: message => bb.log.warn(message) });
   const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
@@ -325,8 +328,10 @@ export default function plugin(bb: BbPluginApi) {
   let archiveAdded: ((record: { kind: string; model?: string }, actorId: string, prepared: unknown) => void) | undefined;
   let archiveSettled: ((record: { kind: string; model?: string }, actorId: string) => Promise<void>) | undefined;
   let archivePrepare: ArchivePrepare | undefined;
+  let archivePreview: ArchivePreview | undefined;
   registerTaxArchiveRoutes(owner.scoped("archive"), requireArchive, (record, actor, prepared) => archiveAdded?.(record, actor?.id ?? "owner", prepared),
-    async (record, actor) => archiveSettled?.(record, actor?.id ?? "owner"), input => archivePrepare?.(input) ?? Promise.resolve(null));
+    async (record, actor) => archiveSettled?.(record, actor?.id ?? "owner"), input => archivePrepare?.(input) ?? Promise.resolve(null),
+    input => archivePreview!(input));
   registerDocumentRoutes(owner.scoped("archive"), db, requireArchive);
   registerBank(owner.scoped("archive"), bank, requireArchive, settlements.post);
   const payroll = createPayroll({ db, registry, accounting, bank, today: () => civilDay(new Date(), timeZone) });
@@ -393,14 +398,14 @@ export default function plugin(bb: BbPluginApi) {
   const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
     schedule: (name, cron, run) => bb.background.schedule(name, cron, run),
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
-  const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), timeZone, accounts, personal, subscriptions,
+  const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), get timeZone() { return timeZone; }, accounts, personal, subscriptions,
     tax: config.tax, spainTax, payroll, actor, schedule: (name, cron, run) => bb.background.schedule(name, cron, run) }, requireArchive);
   // «Книги» (K2a): the record books posted by the owner from the documents 303, 349 and the IRPF of the year count now,
   // reconciled with those calculations; the calculations do not read them yet.
   const books = openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, irpf, actor }, requireArchive);
   // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
-  const periods = createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
+  const periods = createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, get timeZone() { return timeZone; },
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
     quarterIncome: (year, quarter) => irpf.quarterIncome(year, quarter),
     // K3c-7 review: the owner's «Снять остатки закрытия года» (a year reopened by a build before) — preview and action.
@@ -460,6 +465,34 @@ export default function plugin(bb: BbPluginApi) {
     // Named: the freshness check of the archive's count (a test's substituted source finds it by its name).
     return { prepared, fresh: function archiveCountStands() { return dataVersion(db) === version; } };
   };
+  // K3d-6b, decision 1: what the load of a declaration would fix, take off and find — counted as the load counts it.
+  archivePreview = async input => {
+    const period = db.prepare("SELECT json_extract(body, '$.year') AS year, json_extract(body, '$.code') AS code FROM ledger_tax_archive WHERE id=? AND kind='period'")
+      .get(input.periodId);
+    if (!period) throw new TaxArchiveError("not_found", "Налоговый период архива не найден.");
+    const year = Number(period.year);
+    const code = String(period.code);
+    validateDeclarationPeriod(input.model, { year, code });
+    validateDeclarationEnded(input.model, { year, code }, civilDay(new Date(), "Europe/Madrid"));
+    const title = `Загрузить декларацию Modelo ${input.model} за ${code} ${year}`;
+    const earlier = db.prepare(`SELECT 1 FROM ledger_tax_archive d JOIN ledger_tax_archive p ON p.id = d.period_id AND p.kind = 'period'
+      WHERE d.kind = 'declaration' AND d.id <> ? AND json_extract(d.body, '$.model') = ? AND json_extract(p.body, '$.year') = ? AND json_extract(p.body, '$.code') = ?`)
+      .get(input.id, input.model, year, code);
+    if (earlier) return { title, fixed: [], superseded: null, findings: [`Декларация-замена: Modelo ${input.model} за ${code} ${year} уже в архиве. `
+      + "Состав квартала остаётся по первой декларации — после загрузки сверьте состав с заменой"
+      // AEAT, model 130: casilla 19 = 17 − 18; 303 and 349 replace otherwise — a question to the accountant (review of move 1, 2).
+      + (input.model === "130" ? ". Результат замены — то, что она добавляет (casilla 19 = 17 − 18)." : " по поданной форме.")] };
+    if (input.model === "100") return { title, fixed: [`${year} год закрывается моделью 100: входы года и оценка 100 фиксируются на день загрузки.`], superseded: null, findings: [] };
+    const quarter = quarterCode(code);
+    const counted = (await archivePrepare!(input))?.prepared as ArchiveCount | undefined;
+    if (!quarter || !counted) return { title, fixed: [], superseded: null, findings: [] };
+    const model = input.model as "130" | "303" | "349";
+    const rows = counted.filed130.find(row => row.year === year && row.quarter === quarter);
+    const list = counted.lists[0]?.value;
+    const shown = await periods.declarationPreview(year, quarter, model, model === "130" ? { deductions: rows?.value ?? [], income: rows?.income ?? [] }
+      : model === "303" ? { vat: list as VatQuarterView } : { form349: list as VatQuarterView["form349"] });
+    return { title, ...shown };
+  };
   const archiveStepAsync = async <T>(model: string, name: string, run: () => Promise<T>): Promise<T> => {
     try {
       return await run();
@@ -470,6 +503,9 @@ export default function plugin(bb: BbPluginApi) {
   archiveAdded = (record, actorId, prepared) => {
     if (record.kind !== "declaration") return;
     const model = record.model ?? "";
+    // K3d-6b, decision 2: a second declaration of the model and period is a replacement — journalled, the first one's
+    // composition stays.
+    archiveStep(model, "запись декларации-замены", () => recordReplacement(db, (record as { id?: string }).id ?? "", actorId));
     // The earlier freezes the journal lacks enter it as the move first (the declaration itself is the owner's).
     archiveStep(model, "журнал периода", () => moveJournal(db, new Set([`archive:${(record as { id?: string }).id ?? ""}`])));
     // K3d-3: a 130's quarter is filed by its rows, written later in this transaction — the write-offs it freezes read the

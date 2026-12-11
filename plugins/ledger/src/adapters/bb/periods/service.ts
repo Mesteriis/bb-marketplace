@@ -2,13 +2,14 @@
 // §1): the month's calculation closed (F1), the filed 130/303/349 and their rectificativas (F6–F8), the AEAT archive (F10),
 // a closed IRPF year (F5); what changed after each — «после подачи» of 303 and 130, «по действующему правилу было бы» of a
 // closed year, documents the books have not posted. Reading only: nothing is written, nothing closes.
-import { dryOfPeriod, pendingMonth, periodChecks, periodStates, thresholdClosed, type PeriodSources } from "../../../core/periods/state.ts";
+import { dryOfPeriod, levelStates, pendingMonth, periodChecks, periodStates, thresholdClosed, type PeriodSources } from "../../../core/periods/state.ts";
 import { documentFreezes, documentYears } from "./documents.ts";
 import { stateSources } from "./state-sources.ts";
 import { dryLines } from "./dry.ts";
 import { moneyText } from "../../../core/money.ts";
 import { activeKeys, journalChecks, journalRepeats, monthsWords, nativeKey, periodName, type JournalEntry } from "../../../core/periods/journal.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
+import { archiveNotes } from "../tax-archive/replacement.ts";
 import { createHash } from "node:crypto";
 import { registryTransaction } from "../registry/migration.ts";
 import { currentFreezes, moveJournal, openPeriodJournal, periodJournalDdl } from "./journal.ts";
@@ -22,8 +23,9 @@ import { filedPeriodsTable } from "../spain-tax/filed-periods.ts";
 import { filings } from "../spain-tax/placed-sales.ts";
 import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
 import type { DeductionsView } from "../../../core/irpf/contract.ts";
-import { afterClose, compositionText, migrationText, type CloseComposition, type IncomeRow } from "../../../core/periods/close-snapshot.ts";
+import { afterClose, compositionText, migrationText, supersedeReason, type CloseComposition, type IncomeRow } from "../../../core/periods/close-snapshot.ts";
 import { closeSnapshotsTable, closesInForce, filedParts, openCloseSnapshots } from "./close-snapshots.ts";
+import { ledgerZoneNow } from "./zone.ts";
 
 export type PeriodsDeps = {
   db: ImportDatabase; today(): string; actor: Actor;
@@ -80,7 +82,8 @@ const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 const qTitle = (year: number, quarter: number) => periodName(`${year}-Q${quarter}`);
 
 const tableExists = (db: ImportDatabase, name: string) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
-const dayOf = (iso: string) => iso.slice(0, 10);
+// A moment's day in Ledger's zone (review of move 2 of the K3 tails: the months' close days were UTC's).
+const dayOf = (iso: string) => iso.length === 10 ? iso : civilDay(new Date(iso), ledgerZoneNow());
 
 export function createPeriods(deps: PeriodsDeps) {
   const dryViews = () => dryLines(deps.db).map(({ id, at, day, action, text, path, preliminary, period }) =>
@@ -213,7 +216,9 @@ export function createPeriods(deps: PeriodsDeps) {
       if (own.length) leftovers.push({ year, quarters: [], writeOffs: own.length, names });
     }
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
-    return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers,
+    return { today, months, closedYears, filings: filed, archive, compositions: state.compositions,
+      // K3d-6b: notes for the reconciliation (a replacement, an early declaration) at their period — never the guard's findings.
+      notes: tableExists(db, "ledger_tax_archive") ? archiveNotes(db) : [], changed, work, quarterCloses, journal, leftovers,
       // K3 tails: the freezes of documents and dates; the years with documents start the ribbon too.
       documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"),
       // K3c-1: the lines «отказал бы» of the dry mode, shown at their period; nothing is refused.
@@ -230,37 +235,52 @@ export function createPeriods(deps: PeriodsDeps) {
   }
 
   /** What «Закрыть квартал без подачи» fixes and warns of; refuses a quarter not to be closed so. */
-  async function closePreview(year: number, quarter: number) {
-    const all = await sources();
-    const name = qTitle(year, quarter);
-    if (all.closedYears.some(row => row.year === year)) throw new PeriodsError("invalid", `Год ${year} закрыт: ${name} уже закрыт годом.`);
-    const filing = all.filings.find(row => row.year === year && row.quarter === quarter && row.model !== "349");
-    if (filing) throw new PeriodsError("invalid", `${name} подан (модель ${filing.model}): закрывать без подачи нечего.`);
-    const first = `${year}-${String(quarter * 3 - 2).padStart(2, "0")}`;
-    if (first > all.today.slice(0, 7)) throw new PeriodsError("invalid", `${name} ещё не начался: закрывать нечего.`);
+  /** The month versions closed in a quarter (contract, month, last version). */
+  function monthVersions(year: number, quarter: number) {
     const months = [0, 1, 2].map(index => `${year}-${String(quarter * 3 - 2 + index).padStart(2, "0")}`);
-    const versions = tableExists(db, "ledger_billing_versions") ? db.prepare(`SELECT contract_id, month, MAX(version) AS version FROM ledger_billing_versions
+    return tableExists(db, "ledger_billing_versions") ? db.prepare(`SELECT contract_id, month, MAX(version) AS version FROM ledger_billing_versions
       WHERE month IN (?, ?, ?) GROUP BY contract_id, month ORDER BY month, contract_id`).all(...months)
       .map(row => ({ contract: String(row.contract_id), month: String(row.month), version: Number(row.version) })) : [];
-    // K3c-3: the quarter's composition is fixed with the month versions (spec §6.5).
-    const own = await composition(year, quarter);
-    const fixed = [...versions.map(row => `Расчёт месяца: ${monthsWords([row.month])} · договор ${contractName(row.contract)}, версия ${row.version}`),
-      ...compositionText(own)];
-    const refs = versions.map(row => ({ store: "ledger_billing_versions", id: `${row.contract}:${row.month}:${row.version}` }));
+  }
+  /**
+   * The guard's findings of a quarter (spec §7.4, item 3): months worked and not closed by contract, documents the books have
+   * not posted. Said by «Закрыть без подачи» and by a declaration's preview; neither refuses by them.
+   */
+  async function guardWarnings(all: PeriodSources, year: number, quarter: number, versions = monthVersions(year, quarter)) {
+    const months = [0, 1, 2].map(index => `${year}-${String(quarter * 3 - 2 + index).padStart(2, "0")}`);
     const open = new Map<string, string[]>();
     for (const row of all.work ?? []) {
       if (!months.includes(row.month) || versions.some(item => item.contract === row.contract && item.month === row.month)) continue;
       open.set(row.contract, [...open.get(row.contract) ?? [], row.month].sort());
     }
-    // The coordinator's probe: a quarter not ended yet closes too, said first — with its last day.
-    const lastDay = new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
-    const running = all.today <= lastDay ? [`${name} ещё не закончился: последний день — ${lastDay.split("-").reverse().join(".")}.`] : [];
     // A contract as the owner sees it, its months in words; each document by its day, name, counterparty and sum (the probe on real data).
-    const warnings = [...running, ...[...open].sort(([a], [b]) => a.localeCompare(b)).map(([contract, list]) => {
+    return [...[...open].sort(([a], [b]) => a.localeCompare(b)).map(([contract, list]) => {
       const unique = [...new Set(list)];
       return `Расчёт не закрыт: договор ${contractName(contract)}, ${monthsWords(unique)}; счёт за ${unique.length > 1 ? "эти месяцы" : "этот месяц"} выйдет в открытом периоде.`;
     }), ...(await deps.pendingDocuments()).filter(row => row.period.year === year && row.period.quarter === quarter)
       .sort((a, b) => a.on.localeCompare(b.on)).map(pendingText)];
+  }
+
+  async function closePreview(year: number, quarter: number) {
+    const all = await sources();
+    const name = qTitle(year, quarter);
+    // K3d-4: the quarter's level as «Периоды» read it (`levelStates`): the year closed, a filing of the quarter.
+    const level = levelStates(all, year, quarter);
+    if (level.closedYear) throw new PeriodsError("invalid", `Год ${year} закрыт: ${name} уже закрыт годом.`);
+    const filing = level.filed[0];
+    if (filing) throw new PeriodsError("invalid", `${name} подан (модель ${filing.model}): закрывать без подачи нечего.`);
+    const first = `${year}-${String(quarter * 3 - 2).padStart(2, "0")}`;
+    if (first > all.today.slice(0, 7)) throw new PeriodsError("invalid", `${name} ещё не начался: закрывать нечего.`);
+    const versions = monthVersions(year, quarter);
+    // K3c-3: the quarter's composition is fixed with the month versions (spec §6.5).
+    const own = await composition(year, quarter);
+    const fixed = [...versions.map(row => `Расчёт месяца: ${monthsWords([row.month])} · договор ${contractName(row.contract)}, версия ${row.version}`),
+      ...compositionText(own)];
+    const refs = versions.map(row => ({ store: "ledger_billing_versions", id: `${row.contract}:${row.month}:${row.version}` }));
+    // The coordinator's probe: a quarter not ended yet closes too, said first — with its last day.
+    const lastDay = new Date(Date.UTC(year, quarter * 3, 0)).toISOString().slice(0, 10);
+    const running = all.today <= lastDay ? [`${name} ещё не закончился: последний день — ${lastDay.split("-").reverse().join(".")}.`] : [];
+    const warnings = [...running, ...await guardWarnings(all, year, quarter, versions)];
     const closed = Boolean(all.quarterCloses?.some(row => row.year === year && row.quarter === quarter));
     return { title: `Закрыть ${name} без подачи`, fixed, warnings, refs, closed, composition: own,
       note: "Закрытие фиксирует состояние квартала и показывает «изменено после закрытия»; правки в закрытом квартале пока не запрещены.",
@@ -275,7 +295,7 @@ export function createPeriods(deps: PeriodsDeps) {
   async function reopenPreview(year: number, quarter: number) {
     const all = await sources();
     const name = qTitle(year, quarter);
-    const filing = all.filings.find(row => row.year === year && row.quarter === quarter && row.model !== "349");
+    const filing = levelStates(all, year, quarter).filed[0];
     if (filing) throw new PeriodsError("invalid", `${name} подан (модель ${filing.model}): поданный период не переоткрывается — исправление подаётся rectificativa (303) или complementaria (349) за этот квартал.`);
     if (!all.quarterCloses?.some(row => row.year === year && row.quarter === quarter)) throw new PeriodsError("invalid", `${name} не закрыт без подачи: переоткрывать нечего.`);
     const entry = openPeriodJournal(db).all().filter(row => row.key === `close:${year}:${quarter}` && row.action === "closed").at(-1)!;
@@ -345,6 +365,22 @@ export function createPeriods(deps: PeriodsDeps) {
       });
     },
     previewReopenQuarter: reopenPreview,
+    /**
+     * K3d-6b, decision 1: what a declaration of 130, 303 or 349 about to enter the archive fixes (what its load writes,
+     * counted by the caller), the close without filing it takes off with what changed against it, the guard's findings.
+     */
+    async declarationPreview(year: number, quarter: number, model: "130" | "303" | "349",
+      filed: { vat?: VatQuarterView; form349?: VatQuarterView["form349"]; deductions?: CloseComposition["deductions"]; income?: readonly IncomeRow[] }) {
+      const name = qTitle(year, quarter);
+      const lines = compositionText({ vat: filed.vat ?? { rows: [] } as unknown as VatQuarterView, deductions: filed.deductions ?? [], income: filed.income ?? [] });
+      const fixed = model === "303" ? lines.slice(0, 1) : model === "130" ? lines.slice(-2)
+        : [`Состав 349: строк ${filed.form349?.rows.length ?? 0}, база ${euro(String((filed.form349?.rows ?? []).reduce((sum, row) => sum + BigInt(row.baseMinor), 0n)))}`];
+      const close = activeCloses().find(row => row.year === year && row.quarter === quarter);
+      const reason = close?.snapshot ? supersedeReason(close.snapshot, model === "303" ? { vat: filed.vat! } : model === "349" ? { form349: filed.form349! }
+        : { deductions: filed.deductions ?? [], income: filed.income ?? [] }, quarter) : null;
+      const superseded = close ? `${name} закрыт без подачи ${civilDay(new Date(close.entry.at), deps.timeZone ?? "Europe/Madrid").split("-").reverse().join(".")}: подача ${model} снимает эту часть закрытия. ${reason ?? "Состав тот же."}` : null;
+      return { fixed, superseded, findings: await guardWarnings(await sources(), year, quarter) };
+    },
     async previewReleaseYear(actor: Actor, year: number) {
       if (!deps.leftovers) throw new PeriodsError("invalid", "Снятие остатков закрытия года недоступно.");
       const { title, assets, figures, note, token } = await asPeriods(() => deps.leftovers!.preview(actor, year));

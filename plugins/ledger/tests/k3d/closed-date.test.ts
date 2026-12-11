@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { stateSources } from "../../src/adapters/bb/periods/state-sources.ts";
 import type { ImportDatabase } from "../../src/adapters/bb/import.ts";
 import { defaultSettings } from "../../src/core/irpf/settings.ts";
+import { periodGate } from "../../src/core/periods/gate.ts";
 import { thresholdClosed } from "../../src/core/periods/state.ts";
 import { recordFiling } from "../settlements/filing.ts";
 import { settlementStand } from "../settlements/fixture.ts";
@@ -52,7 +53,15 @@ test("K3d-3, проверка: 130 в архиве, а строк поданно
     filingDueOn: null, directDebitDueOn: null, deadlineSource: null });
   db.exec("DELETE FROM ledger_filed_periods WHERE id LIKE '130:%'");
   assert.deepEqual([(await s.call("irpf.rules")).closedThrough, thresholdClosed(stateSources(db))], [null, null]);
-  // Today's answer of a write into that quarter: the asset passes — the hold proposed in spec §7.3 is not built (no silent fix).
-  assert.equal((await s.call("irpf.saveAsset", { id: null, title: "Монитор (синтетика)", group: "information", inServiceOn: "2026-05-10", isNew: true, source: null,
-    costMinor: "25000" })).asset.inServiceOn, "2026-05-10");
+  // Tails, move 1, item 2 (spec §7.3, the hold): a write into that quarter is refused, naming the failed move — not by a second
+  // «filed»: the closed date stays by the rows (above); a quarter after it takes writes.
+  const text = "Декларация 130 за II квартал 2026 в архиве AEAT, а её строки не записаны (перенос не выполнен): запись в этот квартал не принимается — перезапустите Ledger, перенос повторится.";
+  const asset = (inServiceOn: string) => s.call("irpf.saveAsset", { id: null, title: "Монитор (синтетика)", group: "information", inServiceOn, isNew: true, source: null, costMinor: "25000" });
+  await assert.rejects(asset("2026-05-10"), { code: "invalid", message: text });
+  await assert.rejects(s.call("irpf.saveRule", { scope: "date", from: "2026-05-01", until: null, appliedFrom: null, unitLimitMinor: "50000", annualCapMinor: "2500000",
+    source: "Синтетика", setBy: "owner", priority: 1, priorityBasis: "Синтетика", sphere: { groups: null, condition: "new" } }), { code: "invalid", message: text });
+  const gate = periodGate(stateSources(db), "2026-05-10", "expense.create");
+  assert.deepEqual([gate.kind, gate.path, gate.text], ["refuse", "Перезапустить Ledger", text]);
+  assert.equal(periodGate(stateSources(db), "2026-05-10", "invoice.issue").kind, "allow", "счёт при кассовом критерии: 130 его не держит, 303 не подана");
+  assert.equal((await asset("2026-07-02")).asset.inServiceOn, "2026-07-02");
 });

@@ -1,6 +1,6 @@
 import { createElement as h } from "react";
 import { z } from "zod";
-import { archiveKind, archiveRecord, contentBase64, submissionPayload, type ArchiveRecord } from "../../../core/tax-archive/model.ts";
+import { archiveKind, archiveRecord, contentBase64, declarationPreview, submissionPayload, type ArchiveRecord } from "../../../core/tax-archive/model.ts";
 import { TaxArchive, type TaxArchiveProps } from "../../../ui/billing-archive/index.ts";
 import { FinanceBoundary, downloadFinanceBlob, downloadFinanceFile, useFinanceData } from "./resource.ts";
 import { requireSelection, type FinanceClient, type FinanceRpc } from "./rpc.ts";
@@ -44,6 +44,17 @@ function ArchiveData({ rpc, taxpayerId, periodId }: Omit<ArchivePanelProps, "cli
       requireSelection(data.status === "ready" && data.value !== null && input.kind !== "period" && input.periodId === periodId);
       const record = await rpc("taxArchive.add", input, archiveRecord);
       requireSelection("periodId" in record && record.periodId === periodId && record.id === input.id);
+      await refresh();
+      return record;
+    },
+    async onPreviewDeclaration(input) {
+      requireSelection(data.status === "ready" && data.value !== null && input.periodId === periodId);
+      return rpc("taxArchive.previewDeclaration", input, declarationPreview);
+    },
+    async onArchiveDeclaration(input, confirmation) {
+      requireSelection(data.status === "ready" && data.value !== null && input.periodId === periodId);
+      const record = await rpc("taxArchive.addDeclaration", { declaration: input, confirmation }, archiveRecord);
+      requireSelection(record.kind === "declaration" && record.periodId === periodId && record.id === input.id);
       await refresh();
       return record;
     },

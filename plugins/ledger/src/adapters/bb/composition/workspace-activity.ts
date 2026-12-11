@@ -1,4 +1,4 @@
-import { civilDay } from "../../../core/time/calendar.ts";
+import { civilDay, zoneNow, type ZoneSource } from "../../../core/time/calendar.ts";
 import { id, type Settlement } from "../../../core/registry/model.ts";
 import type { AccountingContext } from "../reconciliation/accounting.ts";
 import { defineRpcContract, experimental_PluginRpcRefusal } from "@get-bb/plugin-sdk";
@@ -20,7 +20,7 @@ const moneyOf = (minor: string, currency: string) => `(CASE WHEN CAST(${minor} A
   || substr('0' || (ABS(CAST(${minor} AS INTEGER)) % 100), -2) || ' ' || ${currency}`;
 
 export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRpc>, db: ImportDatabase,
-  accounting: AccountingContext, timeZone: string, permitted: (scope: LedgerScope) => boolean,
+  accounting: AccountingContext, timeZone: ZoneSource, permitted: (scope: LedgerScope) => boolean,
   /** Unsettled meetings of a month for a contract, from Ledger's saved calendar (see core/meetings/settled.ts). */
   meetings?: { unsettled(month: string, contractId: string): { blocking: number; unassigned: number } }) {
   const sources = [
@@ -79,7 +79,7 @@ export function registerWorkspaceActivity(owner: ReturnType<typeof createOwnerRp
   function monthChecks(period: string, selectedContractId: string, configured: Settlement | null): z.output<typeof monthCheck>[] {
     const time = permitted("time") ? db.prepare(`SELECT json_extract(payload, '$.startedAt') AS startedAt FROM ledger_time_entries
       WHERE json_extract(payload, '$.target.contractId')=? AND state<>'submitted'
-      `).all(selectedContractId).some(row => civilDay(new Date(String(row.startedAt)), timeZone).startsWith(period)) : null;
+      `).all(selectedContractId).some(row => civilDay(new Date(String(row.startedAt)), zoneNow(timeZone)).startsWith(period)) : null;
     const unsettled = permitted("time") ? meetings?.unsettled(period, selectedContractId) ?? { blocking: 0, unassigned: 0 } : null;
     const bank = permitted("archive") && configured?.contour === "autonomo"
       ? db.prepare(`SELECT DISTINCT b.account, b.currency

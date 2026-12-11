@@ -1,6 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { archiveInput, contentBase64, type ArchiveInput, type ArchiveRecord } from "../../core/tax-archive/model.ts";
+import { archiveInput, closingModels, contentBase64, type ArchiveInput, type ArchiveRecord, type DeclarationPreview } from "../../core/tax-archive/model.ts";
 import { Button } from "../kit/button.tsx";
+import { ConfirmDialog } from "../kit/dialog.tsx";
+import { Notice } from "../kit/notice.tsx";
+import { RowList } from "../kit/row-list.tsx";
 import { DataTable } from "../kit/data-table.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
@@ -19,6 +22,9 @@ export interface TaxArchiveProps {
   onArchive: (input: ArchiveInput) => Promise<ArchiveRecord>;
   onOpenPackage?: (id: string) => Promise<void>;
   onOpenFile: (id: string) => Promise<void>;
+  /** K3d-6b: a declaration of 130, 303, 349 or 100 — its preview first, then the load with the preview's token. */
+  onPreviewDeclaration?: (input: Extract<ArchiveInput, { kind: "declaration" }>) => Promise<DeclarationPreview>;
+  onArchiveDeclaration?: (input: Extract<ArchiveInput, { kind: "declaration" }>, confirmation: string) => Promise<ArchiveRecord>;
 }
 
 export function TaxArchive({ access, data, ...props }: TaxArchiveProps) {
@@ -31,12 +37,14 @@ export function TaxArchive({ access, data, ...props }: TaxArchiveProps) {
 const day = (value: string | null | undefined) => value ? value.slice(0, 10).split("-").reverse().join(".") : "—";
 
 /** One period of the AEAT archive: its records as a table, a file or a record added behind a button. */
-function PeriodArchive({ period, records, newRecordId, onArchive, onOpenFile, onOpenPackage }: {
+function PeriodArchive({ period, records, newRecordId, onArchive, onOpenFile, onOpenPackage, onPreviewDeclaration, onArchiveDeclaration }: {
   period: Period;
   records: readonly ArchiveRecord[];
 } & Omit<TaxArchiveProps, "data" | "access">) {
   const action = useScreenAction();
   const [adding, setAdding] = useState<"file" | "record">();
+  type Pending = { input: Extract<ArchiveInput, { kind: "declaration" }>; preview: DeclarationPreview; form: HTMLFormElement; onSaved?: () => void };
+  const [pending, setPending] = useState<Pending | null>(null);
   if (action.denied) return accessStatus("denied");
   const scoped = records.filter(record => "periodId" in record && record.periodId === period.id);
   const documents = scoped.filter(record => record.kind === "document");
@@ -45,7 +53,13 @@ function PeriodArchive({ period, records, newRecordId, onArchive, onOpenFile, on
   const subject = (id: string) => declarations.find(item => item.id === id)?.model ?? id;
   function save(form: HTMLFormElement, makeInput: () => ArchiveInput | Promise<ArchiveInput>, onSaved?: () => void) {
     void action.run(async () => {
-      await onArchive(await makeInput());
+      const input = await makeInput();
+      // K3d-6b: a declaration that closes a period is shown first — what it fixes, what close it takes off, the findings.
+      if (input.kind === "declaration" && closingModels.has(input.model) && onPreviewDeclaration && onArchiveDeclaration) {
+        setPending({ input, preview: await onPreviewDeclaration(input), form, onSaved });
+        return "Посмотрите, что зафиксирует декларация";
+      }
+      await onArchive(input);
       form.reset();
       onSaved?.();
       setAdding(undefined);
@@ -109,7 +123,29 @@ function PeriodArchive({ period, records, newRecordId, onArchive, onOpenFile, on
     });
   }
 
+  const load = (own: Pending) => {
+    setPending(null);
+    void action.run(async () => {
+      await onArchiveDeclaration!(own.input, own.preview.token);
+      own.form.reset();
+      own.onSaved?.();
+      setAdding(undefined);
+      return "Декларация загружена";
+    });
+  };
+
   return <section className="ledger-tax-archive" aria-label={`Архив AEAT · ${period.year} / ${period.code}`}>
+    {pending && <ConfirmDialog title={pending.preview.title} confirm="Загрузить декларацию" busy={action.busy}
+      onCancel={() => setPending(null)} onConfirm={() => load(pending)}>
+      <div className="ledger-tax-archive-preview" role="region" aria-label={pending.preview.title} tabIndex={0} data-dialog-scroll>
+        <p>Декларация закрывает период: состав фиксируется на сегодня — сверьте его с поданной формой.</p>
+        {pending.preview.fixed.length > 0 && <RowList label="Будет зафиксировано" items={pending.preview.fixed.map((row, index) => ({ id: String(index), title: row }))} />}
+        {pending.preview.superseded && <Notice tone="info">{pending.preview.superseded}</Notice>}
+        {pending.preview.findings.length > 0 && <Notice tone="warning" label={`Находки: ${pending.preview.findings.length}`}>
+          <ul>{pending.preview.findings.map((row, index) => <li key={index}>{row}</li>)}</ul>
+        </Notice>}
+      </div>
+    </ConfirmDialog>}
     <div className="ledger-tax-archive-head">
       <h2>Архив AEAT · {period.year} / {period.code}</h2>
       <span className="ledger-cell-actions">

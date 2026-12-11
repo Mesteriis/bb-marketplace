@@ -39,7 +39,8 @@ const issue = (s: Stand, day: string) => s.issue(day, [{ description: "Конс�
 
 test("F3, выпуск счёта (`issue-day.ts:18`): подан записью или архивом — отказ; закрыт без подачи — выпускается", async t => {
   const { s } = await world(t);
-  await assert.rejects(issue(s, "2026-02-10"), { message: "I квартал 2026 подан (303): счёт выпускается датой открытого периода — не раньше 01.04.2026." });
+  // Tails of K3, move 2: the first open day after the filed I and II (was 01.04 — a day of the filed II).
+  await assert.rejects(issue(s, "2026-02-10"), { message: "I квартал 2026 подан (303): счёт выпускается датой открытого периода — не раньше 01.07.2026." });
   await assert.rejects(issue(s, "2026-05-10"), { message: "II квартал 2026 подан (303): счёт выпускается датой открытого периода — не раньше 01.07.2026." });
   assert.equal((await issue(s, "2026-09-10")).state, "issued");
 });
