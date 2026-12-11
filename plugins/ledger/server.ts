@@ -155,11 +155,12 @@ export default function plugin(bb: BbPluginApi) {
   const jiraRegistry = registryJiraView(registry, actor, registryAvailable);
   const jiraProjects = () => jiraRegistry.projects();
   const jira = createJiraGateway({
-    registry: jiraRegistry, keys: jiraKeys, file: config.jira, timeZone,
+    // Tails of K3, move 2: the readers made at the start read the zone when they count (it follows a restore, a card's edit).
+    registry: jiraRegistry, keys: jiraKeys, file: config.jira, timeZone: () => timeZone,
     warn: message => bb.log.warn(message),
   });
   const time = registerTimeRpc(owner.scoped("time", "time.calendar"), {
-    timeZone,
+    timeZone: () => timeZone,
     resolve(query) {
       requireTime();
       return resolveTarget(query);
@@ -168,7 +169,7 @@ export default function plugin(bb: BbPluginApi) {
   });
   const meetingSource = meetingsSource(bb.sdk.plugins);
   const meetingQueue = registerMeetingRpc(owner.scoped("time"), {
-    timeZone, source: meetingSource, authorize: requireTime,
+    timeZone: () => timeZone, source: meetingSource, authorize: requireTime,
     resolve(query) {
       requireTime();
       return resolveTarget(query);
@@ -237,7 +238,7 @@ export default function plugin(bb: BbPluginApi) {
       throw error;
     }
   }
-  const workspace = registerWorkspaceActivity(owner, db, accounting, timeZone, permitted, meetingQueue);
+  const workspace = registerWorkspaceActivity(owner, db, accounting, () => timeZone, permitted, meetingQueue);
   const settlements = openSettlements(owner.scoped("archive"), { db, accounting, resolveActor: requireArchive, warn: message => bb.log.warn(message) });
   const expenseMarks = registerExpenseMarks(owner.scoped("expenses"), db, expenses);
   registerBillingRoutes(owner.scoped("time", "billing.preview"), {
@@ -397,14 +398,14 @@ export default function plugin(bb: BbPluginApi) {
   const spainTax = openSpainTaxRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal,
     schedule: (name, cron, run) => bb.background.schedule(name, cron, run),
     subscriptions, tax: config.tax, expenses, billing: openBillingStore(db) }, requireArchive);
-  const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), timeZone, accounts, personal, subscriptions,
+  const irpf = openIrpfRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), get timeZone() { return timeZone; }, accounts, personal, subscriptions,
     tax: config.tax, spainTax, payroll, actor, schedule: (name, cron, run) => bb.background.schedule(name, cron, run) }, requireArchive);
   // «Книги» (K2a): the record books posted by the owner from the documents 303, 349 and the IRPF of the year count now,
   // reconciled with those calculations; the calculations do not read them yet.
   const books = openBooksRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts, personal, subscriptions,
     tax: config.tax, spainTax, irpf, actor }, requireArchive);
   // «Периоды» (K3a): the one state of the periods from the freezes Ledger keeps, and its guard — reading only.
-  const periods = createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, timeZone,
+  const periods = createPeriods({ db, today: () => civilDay(new Date(), timeZone), actor, get timeZone() { return timeZone; },
     quarter: (year, quarter) => spainTax.quarter(year, quarter), deductions: year => irpf.deductions(year), annual: (who, year) => irpf.annual(who, year),
     quarterIncome: (year, quarter) => irpf.quarterIncome(year, quarter),
     // K3c-7 review: the owner's «Снять остатки закрытия года» (a year reopened by a build before) — preview and action.

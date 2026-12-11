@@ -1,6 +1,13 @@
 import { day } from "./contract.ts";
 import type { CalendarEntry, JiraIssue, ResolveTarget, Target, Window } from "./contract.ts";
 
+/**
+ * Ledger's zone as a reader holds it: the zone itself, or how to read it now — the business card's zone changes after a
+ * restore or an edit of the card, and a reader made at the start reads the current one (tails of K3, move 2).
+ */
+export type ZoneSource = string | (() => string);
+export const zoneNow = (zone: ZoneSource) => typeof zone === "function" ? zone() : zone;
+
 export function civilDay(date: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone, year: "numeric", month: "2-digit", day: "2-digit",

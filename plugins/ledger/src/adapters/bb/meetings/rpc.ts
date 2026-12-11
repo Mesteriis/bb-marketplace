@@ -7,6 +7,7 @@ import { meetingsSource, MeetingsUnavailable, type MeetingsSource } from "./sour
 import { meetingGroups } from "./groups.ts";
 import { blockingMeetings, unassignedMeetings } from "../../../core/meetings/settled.ts";
 import { createMeetingStore } from "./store.ts";
+import { zoneNow, type ZoneSource } from "../../../core/time/calendar.ts";
 
 export const meetingRpc = defineRpcContract(meetingSchemas);
 /** Meetings forgets past events, so Ledger keeps its own snapshot: every hour and whenever the queue is read. */
@@ -15,7 +16,7 @@ const day = 24 * 60 * 60_000;
 const maxTasks = 200;
 
 export type MeetingRpcDependencies = {
-  timeZone: string;
+  timeZone: ZoneSource;
   resolve: ResolveTarget;
   /** Throws when the caller may not use the time scope. */
   authorize: () => void;
@@ -115,11 +116,11 @@ export function registerMeetingRpc(bb: BbPluginApi, {
       signal.throwIfAborted();
       const { from, to } = monthBounds(month);
       const items = buildQueue({
-        month, timeZone, now: now().getTime(), resolve,
+        month, timeZone: zoneNow(timeZone), now: now().getTime(), resolve,
         events: store.events(from, to), recordings: found.recordings, recordingsComplete: found.complete,
         bindings: store.bindings(), skips: store.skips(), claims: claims(),
       });
-      return { month, items, timeZone, problems: [...new Set(problems)] };
+      return { month, items, timeZone: zoneNow(timeZone), problems: [...new Set(problems)] };
     },
     "time.meetingBind"({ scope, subject, taskId, projectId, contractId }) {
       authorize();
@@ -171,7 +172,7 @@ export function registerMeetingRpc(bb: BbPluginApi, {
     const titles = new Map(events.flatMap(event => event.meetingId ? [[event.meetingId, event.title] as const] : []));
     const recordings = store.recordingsBetween(from, to).map(row => ({ ...row, title: titles.get(row.id) ?? "" }));
     const items = buildQueue({
-      month, timeZone, now: now().getTime(), resolve,
+      month, timeZone: zoneNow(timeZone), now: now().getTime(), resolve,
       events, recordings, recordingsComplete: false, bindings: store.bindings(), skips: store.skips(), claims: claims(),
     });
     return { blocking: blockingMeetings(items, { contractId }), unassigned: unassignedMeetings(items) };

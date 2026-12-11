@@ -35,12 +35,17 @@ test("пояс Ledger: восстановление в пустой профил
   const answers = async (call: typeof restoredCall) => {
     const out: string[] = [];
     for (const [method, input] of [["periods.view", {}], ["budget.card", {}], ["budget.month", {}], ["forecast.card", {}], ["cashflow.view", {}],
-      ["irpf.annual", { year: 2026 }], ["irpf.rules", {}], ["spainTax.quarter", { year: 2026, quarter: 4 }]] as const) {
+      ["irpf.annual", { year: 2026 }], ["irpf.rules", {}], ["spainTax.quarter", { year: 2026, quarter: 4 }],
+      // Tails of K3, move 2: the readers that took the zone at the start — time, the meetings' queue, the workspace's activity.
+      ["time.calendar", { view: "today" }], ["time.meetingQueue", { month: "2026-12" }], ["workspace.activity", {}]] as const) {
       out.push(JSON.stringify(await call(method, input).catch((error: Error) => ({ error: error.message }))).replace(/acct-[0-9a-f]{8}/gu, "acct"));
     }
     return out;
   };
   const restored = await answers(restoredCall);
+  // The calendar's day and the queue's zone right after the restore are Madrid's, as after a restart.
+  assert.match(restored[8], /2026-12-09/u, "календарь времени: сегодня — 09.12");
+  assert.match(restored[9], /"timeZone":"Europe\/Madrid"/u, "очередь встреч: пояс Мадрида");
   const started = await host.harness.lifecycle.reload(next => plugin(next));
   t.after(() => started.harness.lifecycle.dispose());
   const response = await started.harness.behavior.fetchHttp("POST", "/owner/unlock", {

@@ -1,6 +1,6 @@
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { calendarWindow, civilDay, matchesIssue, matchingTargets, summarizeCalendar, uniqueTarget } from "../../../core/time/calendar.ts";
+import { calendarWindow, civilDay, matchesIssue, matchingTargets, summarizeCalendar, uniqueTarget, zoneNow, type ZoneSource } from "../../../core/time/calendar.ts";
 import { entry, remoteWorklog, timeSchemas } from "../../../core/time/contract.ts";
 import type { CalendarEntry, Entry, JiraTime, ResolveTarget, Window } from "../../../core/time/contract.ts";
 import { createHash } from "node:crypto";
@@ -16,7 +16,7 @@ import { boundTarget, importedIn as importedOf } from "./work.ts";
 export const timeRpc = defineRpcContract(timeSchemas);
 
 export type TimeRpcDependencies = {
-  timeZone: string;
+  timeZone: ZoneSource;
   resolve: ResolveTarget;
   jira: JiraTime;
   now?: () => Date;
@@ -40,10 +40,10 @@ export function registerTimeRpc(bb: BbPluginApi, {
   const store = createTimeStore(db);
   const meetingStore = createMeetingStore(db);
   const groups = meetingGroups(meetingStore);
-  const dateOf = (startedAt: string) => civilDay(new Date(startedAt), timeZone);
+  const dateOf = (startedAt: string) => civilDay(new Date(startedAt), zoneNow(timeZone));
 
   // One rule with «Периоды» (K3b): the imported worklogs and their targets come from ./work.ts.
-  const importedIn = (window: Window) => importedOf(store, timeZone, window);
+  const importedIn = (window: Window) => importedOf(store, zoneNow(timeZone), window);
 
   function get(id: string) {
     return store.get(id) ?? refuse("not_found", "Запись времени не найдена.");
@@ -217,7 +217,7 @@ export function registerTimeRpc(bb: BbPluginApi, {
       return target;
     },
     "time.calendar": async ({ view, anchor }, { experimental_signal }) => {
-      const window = calendarWindow(view, anchor ?? civilDay(now(), timeZone));
+      const window = calendarWindow(view, anchor ?? civilDay(now(), zoneNow(timeZone)));
       const imports = importedIn(window).flatMap(row => row.seconds
         ? [{ instance: row.instance, remoteId: row.remote_id, issueKey: row.issue_key, day: row.day, seconds: row.seconds }]
         : []);
