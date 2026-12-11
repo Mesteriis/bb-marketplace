@@ -319,17 +319,12 @@ for (const { name, expected, arrange } of conflictCases) {
   });
 }
 
+// Tails, money 3: under load a listening «other» server on port 0 counted a stray request of another test process (a port
+// just freed and reused) — the run was right, the count was not. An address that never answers proves the same: the run
+// would fail if the CLI used BB_SERVER_URL.
 test("BB_SERVER_URL не подменяет явный --server", async t => {
   const { run, calls } = await setup(t);
-  let otherRequests = 0;
-  const other = createServer((_req, res) => {
-    otherRequests++;
-    res.writeHead(500).end();
-  });
-  await new Promise<void>(resolve => other.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>((resolve, reject) => other.close(error => error ? reject(error) : resolve())));
-  await run(false, undefined, `http://127.0.0.1:${(other.address() as AddressInfo).port}`);
-  assert.equal(otherRequests, 0);
+  await run(false, undefined, "http://bb-server-url.invalid:1");
   assert.equal(calls[0], "http/owner/enter");
   assert.ok(calls.includes("workspace.registry"));
   assert.equal(calls.at(-1), "http/owner/revoke");
