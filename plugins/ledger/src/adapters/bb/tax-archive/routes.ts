@@ -79,7 +79,8 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
   // nothing shown keeps it. What was shown is kept to say what changed.
   const shownBy = new Map<string, DeclarationShown>();
   const tokenOf = (input: unknown, shown: DeclarationShown) => createHash("sha256").update(JSON.stringify(["declaration-v1", input, shown])).digest("hex");
-  const lines = (shown: DeclarationShown) => [...shown.fixed, ...shown.superseded ? [shown.superseded] : [], ...shown.findings];
+  // Each line as said inside the refusal's sentence: without its own final period.
+  const lines = (shown: DeclarationShown) => [...shown.fixed, ...shown.superseded ? [shown.superseded] : [], ...shown.findings].map(line => line.replace(/\.$/u, ""));
   const owned = (context: ExperimentalPluginRpcHandlerContext) => run(context, actor => {
     requireArchiveOwner(actor);
     return actor;

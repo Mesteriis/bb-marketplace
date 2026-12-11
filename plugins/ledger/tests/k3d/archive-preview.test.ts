@@ -79,3 +79,22 @@ test("незакончившийся период — отказ уже в пр�
   await assert.rejects(s.call("taxArchive.previewDeclaration", declaration), { code: "invalid",
     message: "Период 3T 2026 ещё не закончился (последний день — 30.09.2026): декларацию Modelo 303 за него не загрузить до 01.10.2026." });
 });
+
+test("токен держит показанное, второй случай: квартал закрыли без подачи после предпросмотра — отказ называет снимаемое закрытие", async t => {
+  const s = await third(t);
+  const shown = await s.call("taxArchive.previewDeclaration", declaration);
+  const close = await s.call("periods.previewCloseQuarter", { year: 2026, quarter: 3 });
+  await s.call("periods.closeQuarter", { year: 2026, quarter: 3, confirmation: close.token });
+  await assert.rejects(s.call("taxArchive.addDeclaration", { declaration, confirmation: shown.token }), { code: "conflict",
+    message: "Показанное в предпросмотре изменилось: стало — III квартал 2026 закрыт без подачи 05.10.2026: подача 303 снимает эту часть закрытия. Состав тот же. "
+      + "Посмотрите предпросмотр снова — декларация не загружена." });
+  assert.equal(declarations(s), 0);
+});
+
+test("старый `taxArchive.add` не принимает и 130 (не только 303): без предпросмотра — отказ, декларации нет", async t => {
+  const s = await third(t);
+  const { rawRpc, unlock } = s as unknown as { rawRpc: (method: string, input: object) => Promise<unknown>; unlock(): Promise<string> };
+  await assert.rejects(rawRpc("taxArchive.add", { token: await unlock(), ...declaration, id: "d130", model: "130" }), { code: "invalid",
+    message: "Декларация Modelo 130 загружается с предпросмотром: сначала посмотрите, что она зафиксирует в квартале, затем загрузите." });
+  assert.equal(declarations(s), 0);
+});
