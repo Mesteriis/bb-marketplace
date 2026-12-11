@@ -58,8 +58,9 @@ export function createZenmoneyConnection(deps: {
   }
 
   async function refresh(current: ZenmoneyToken): Promise<ZenmoneyToken> {
-    // A ready personal token has nothing to refresh with: the owner pastes a new one.
-    if (wayOf(current) === "token") {
+    // A ready personal token has nothing to refresh with: the owner pastes a new one. The way is what the owner did (the
+    // journal); the token's shape only when the journal says nothing.
+    if ((store.connectionWay() ?? wayOf(current)) === "token") {
       store.setState({ needsReconnect: true, lastError: newTokenMessage });
       throw new ZenmoneyStateError(newTokenMessage);
     }
@@ -85,10 +86,13 @@ export function createZenmoneyConnection(deps: {
 
   return {
     /**
-     * How Ledger is connected, read from the Vault's token (the state row keeps no new field — build 83de1809 reads it
-     * strictly): a ready personal token has neither a refresh token nor an expiry. `null` — no token, or the Vault is shut.
+     * How Ledger is connected: what the owner did, from the journal — no Vault read (tails, money 3; the state row keeps no
+     * new field — build 83de1809 reads it strictly). Only when the journal says nothing, from the Vault's token: a ready
+     * personal token has neither a refresh token nor an expiry. `null` — no token, or the Vault is shut.
      */
     async method(): Promise<"oauth" | "token" | null> {
+      const way = store.connectionWay();
+      if (way !== undefined) return way;
       try {
         const current = await vault.token();
         return current ? wayOf(current) : null;
