@@ -8,7 +8,10 @@ import { civilDay } from "../../../core/time/calendar.ts";
 import { archiveDeclarations } from "../cashflow/source.ts";
 import type { ImportDatabase } from "../import.ts";
 import { closedYearRows } from "../irpf/closed-years.ts";
-import { filed130Quarters } from "../spain-tax/filed-periods.ts";
+import { filed130Quarters, openFiledPeriods } from "../spain-tax/filed-periods.ts";
+import { compositionText, type CloseComposition, type IncomeRow } from "../../../core/periods/close-snapshot.ts";
+import type { VatQuarterView } from "../../../core/spain-tax/contract.ts";
+import { euro } from "../../../core/spain-tax/text.ts";
 import { filings } from "../spain-tax/placed-sales.ts";
 import { openPeriodJournal } from "./journal.ts";
 
@@ -49,5 +52,17 @@ export function stateSources(db: ImportDatabase) {
   // K3c-3.1: the IRPF income criterion by year — the gate's «what 130 holds» follows it, as the target of 130 does.
   const criteria = tableExists(db, "ledger_irpf_years") ? db.prepare("SELECT year, json_extract(body, '$.incomeCriterion') AS criterion FROM ledger_irpf_years").all()
     .flatMap(row => row.criterion === "accrual" || row.criterion === "cash" ? [{ year: Number(row.year), criterion: row.criterion as "cash" | "accrual" }] : []) : [];
-  return { closedYears, withView, filings: filed, archive, quarterCloses, entries, active, last, criteria };
+  // K3d-6b, decision 4: what each declaration of the archive fixed — its own rows (a filing the owner recorded says itself).
+  const compositions: NonNullable<PeriodSources["compositions"]>[number][] = tableExists(db, "ledger_filed_periods")
+    ? (["303", "349", "130"] as const).flatMap(model => openFiledPeriods(db).all(model)
+      .filter(row => (row.reason === "declaration" || row.reason === "migration")
+        && archive.some(item => item.model === model && item.year === row.year && item.quarter === row.quarter)).map(row => {
+        const lines = compositionText({ vat: model === "303" ? row.value as VatQuarterView : { rows: [] } as unknown as VatQuarterView,
+          deductions: model === "130" ? row.value as CloseComposition["deductions"] : [], income: model === "130" ? (row.income ?? []) as readonly IncomeRow[] : [] });
+        const rows349 = model === "349" ? (row.value as VatQuarterView["form349"]).rows : [];
+        const text = model === "303" ? lines[0].replace(/^Состав 303: /u, "") : model === "130" ? lines.slice(-2).map(line => line[0].toLowerCase() + line.slice(1)).join("; ")
+          : `строк ${rows349.length}, база ${euro(String(rows349.reduce((sum, item) => sum + BigInt(item.baseMinor), 0n)))}`;
+        return { model, year: row.year, quarter: row.quarter, on: civilDay(new Date(row.at), ledgerZone), migration: row.reason === "migration", text };
+      })) : [];
+  return { closedYears, withView, filings: filed, archive, compositions, quarterCloses, entries, active, last, criteria };
 }

@@ -16,6 +16,11 @@ export type PeriodSources = {
   closedYears: readonly { year: number; reason: "closed" | "filed_100" | "migration"; on: string }[];
   /** Filings Ledger holds (F6–F8): the recorded composition or a provisional list; rectificativas recorded. */
   filings: readonly { model: Model; year: number; quarter: number; provisional: boolean; on: string | null; amendments: number }[];
+  /**
+   * K3d-6b, decision 4: what a declaration of the archive fixed (`text` — the fixed numbers), on the day of its own rows;
+   * `migration` — moved at an update, not on the filing's day.
+   */
+  compositions?: readonly { model: Model; year: number; quarter: number; on: string; migration: boolean; text: string }[];
   /** Declarations in the AEAT archive (F10). */
   archive: readonly { model: Model | "100"; year: number; quarter: number | null }[];
   /** What changed after a freeze, by its period (a quarter's «после подачи», a year's «по действующему правилу было бы»,
@@ -159,6 +164,9 @@ export function periodStates(sources: PeriodSources): PeriodsView {
           on: row.on, ...row.provisional ? { provisional: true as const } : {} })),
         ...sources.archive.filter(row => row.year === year && row.quarter === quarter).map(row => ({ kind: "archive" as const, label: `${models[row.model as Model] ?? row.model} в архиве AEAT`, on: null })),
       ];
+      quarterFrozen.push(...(sources.compositions ?? []).filter(row => row.year === year && row.quarter === quarter).map(row => ({ kind: "composition" as const,
+        label: `${models[row.model]} из архива AEAT: состав зафиксирован ${row.migration ? "при переносе (обновление Ledger), а не на день подачи" : "при загрузке декларации"}`
+          + ` — ${row.text}. Сверьте с поданной формой.`, on: row.on })));
       const close = sources.quarterCloses?.find(row => row.year === year && row.quarter === quarter);
       if (close) quarterFrozen.push({ kind: "quarter_close", label: "Квартал закрыт без подачи", on: close.on });
       quarterFrozen.push(...placed("quarter", year, quarter, null));

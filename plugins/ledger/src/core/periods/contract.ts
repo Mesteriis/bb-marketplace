@@ -11,7 +11,9 @@ export type PeriodState = z.output<typeof periodState>;
 export const freeze = z.strictObject({
   /** K3 tails: the freezes of documents and dates — an issued invoice (F3), a filing's result (F9), a write-off and the
    *  threshold's closed dates (F11), the posted books (F12), a cash count; they raise no state. */
-  kind: z.enum(["month_close", "filing", "archive", "closed_year", "quarter_close", "invoices", "filing_result", "write_off", "low_value", "books", "cash_count"]),
+  kind: z.enum(["month_close", "filing", "archive", "closed_year", "quarter_close", "invoices", "filing_result", "write_off", "low_value", "books", "cash_count",
+    /** K3d-6b: what a declaration of the archive fixed, by its own rows' day. */
+    "composition"]),
   label: z.string(), on: day.nullable(), provisional: z.literal(true).optional(),
 });
 /** What changed after the freeze: «после подачи», «по действующему правилу было бы», a document the books have not posted. */

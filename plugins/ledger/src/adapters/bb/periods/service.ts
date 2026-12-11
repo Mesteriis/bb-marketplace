@@ -215,7 +215,7 @@ export function createPeriods(deps: PeriodsDeps) {
       if (own.length) leftovers.push({ year, quarters: [], writeOffs: own.length, names });
     }
     const journal = entries.map(entry => ({ period: entry.period, action: entry.action, label: entry.label, actor: entry.actor, at: entry.at, reason: entry.reason }));
-    return { today, months, closedYears, filings: filed, archive, changed, work, quarterCloses, journal, leftovers,
+    return { today, months, closedYears, filings: filed, archive, compositions: state.compositions, changed, work, quarterCloses, journal, leftovers,
       // K3 tails: the freezes of documents and dates; the years with documents start the ribbon too.
       documents: documentFreezes(db, deps.timeZone ?? "Europe/Madrid"),
       // K3c-1: the lines «отказал бы» of the dry mode, shown at their period; nothing is refused.
