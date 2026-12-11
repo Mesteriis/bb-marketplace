@@ -190,6 +190,7 @@ function OperationsTable(props: Props & { page: OperationsPage; catalog: readonl
         action: <Button rank="quiet" className="ledger-personal-nowrap" aria-expanded={open === key}
           aria-label={`Разметить операцию ${formatDay(row.date)} ${row.description}`} onClick={() => setOpen(key)}>Разметить</Button>,
       },
+      detailTitle: `${formatDay(row.date)} · ${row.description}`,
       detail: open === key ? transferRow ? <TransferPanel {...props} row={row} close={() => setOpen(key)} />
         : <OperationPanel {...props} row={row} close={() => setOpen(key)} /> : undefined,
     };

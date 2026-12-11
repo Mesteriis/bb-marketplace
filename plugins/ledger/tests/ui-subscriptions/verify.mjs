@@ -215,25 +215,43 @@ test("подписки: найденные, прогноз, карточка, с
   await review.waitFor({ state: "detached" });
   await spain.getByRole("button", { name: "Открыть подписку AMZN Mktp ES" }).waitFor();
 
-  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4). At 2560 px the screen is the pane less
-  // its gutters (2283 px) and the two countries stand side by side, 28 px apart; from a screen below 2200 px (a window
-  // of 2476 px) each takes the whole width, as before.
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4 and W7). At 2560 px the screen is the
+  // pane less its gutters (2283 px); the opened subscription's card stands in a 460 px column 14 px from the tables and
+  // the table does not unfold. The tables have 1809 px: the countries stand one under another. From 2200 px of the
+  // tables' own width — a window of 2951 px — the two stand side by side, 28 px apart.
   const countries = () => page.evaluate(() => {
-    const [es, ru] = [...document.querySelectorAll(".ledger-subscriptions > .ledger-subscriptions-regions > .ledger-subscriptions-region")].map(node => node.getBoundingClientRect());
-    return { screen: Math.round(document.querySelector(".ledger-subscriptions").getBoundingClientRect().width), beside: ru.top === es.top, gap: Math.round(ru.left - es.right),
+    const [es, ru] = [...document.querySelectorAll(".ledger-subscriptions .ledger-subscriptions-regions > .ledger-subscriptions-region")].map(node => node.getBoundingClientRect());
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    return { screen: Math.round(box(".ledger-subscriptions").width), tables: Math.round(box(".ledger-detail-centre").width), beside: ru.top === es.top, gap: Math.round(ru.left - es.right),
       scroll: document.documentElement.scrollWidth <= innerWidth };
   });
   await page.setViewportSize({ width: 2560, height: 1200 });
-  await page.waitForTimeout(150);
-  assert.deepEqual(await countries(), { screen: 2283, beside: true, gap: 28, scroll: true });
+  await page.waitForTimeout(200);
+  const column = body.getByRole("complementary", { name: "Выбранная подписка" });
+  await column.getByText("Нажмите «Открыть» в строке подписки: здесь встанут её списания, сфера и действия.", { exact: true }).waitFor();
+  assert.deepEqual(await countries(), { screen: 2283, tables: 1809, beside: false, gap: -1809, scroll: true });
+  await spain.getByRole("button", { name: "Открыть подписку STREAMLY SINTETICO" }).click();
+  await column.getByRole("region", { name: "STREAMLY SINTETICO" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const [centre, side] = [".ledger-detail-centre", ".ledger-detail-column"].map(box);
+    return { side: Math.round(side.width), gap: Math.round(side.left - centre.right), level: Math.round(side.top - centre.top),
+      unfolded: document.querySelectorAll(".ledger-subscriptions tr.ledger-table-detail").length };
+  }), { side: 460, gap: 14, level: 0, unfolded: 0 });
+  if (shots) await page.screenshot({ path: resolve(shots, "subscriptions-2560-light.png") });
+  await spain.getByRole("button", { name: "Открыть подписку STREAMLY SINTETICO" }).click();
+  await column.getByText(/^Нажмите «Открыть»/u).waitFor();
   // Review of W4: a form's field does not stretch with the pane — 360 px at most on a wide one.
   const fields = () => page.evaluate(() => [...document.querySelectorAll(".ledger-subscriptions-filters .ledger-field")].map(node => Math.round(node.getBoundingClientRect().width)));
   assert.deepEqual(await fields(), [360, 360, 360]);
-  if (shots) await page.screenshot({ path: resolve(shots, "subscriptions-2560-light.png") });
-  await page.setViewportSize({ width: 2476, height: 1200 });
-  await page.waitForTimeout(150);
-  assert.deepEqual([(await countries()).screen, (await countries()).beside], [2199, false]);
+  await page.setViewportSize({ width: 2951, height: 1200 });
+  await page.waitForTimeout(200);
+  assert.deepEqual(await countries(), { screen: 2674, tables: 2200, beside: true, gap: 28, scroll: true });
+  await page.setViewportSize({ width: 2950, height: 1200 });
+  await page.waitForTimeout(200);
+  assert.deepEqual([(await countries()).tables, (await countries()).beside], [2199, false]);
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForTimeout(200);
 
   // «Личные финансы» show each operation's subscription.
   await openSection(page, "Личные финансы");

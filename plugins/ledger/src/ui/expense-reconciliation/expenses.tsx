@@ -182,6 +182,7 @@ export function Expenses(props: ExpensesProps) {
         </span>,
       action: actionsOf(row),
     },
+    detailTitle: `${row.supplier} · ${row.date}`,
     detail: detailOf(row),
   }));
   const caption = dueOnly ? "Траты к компенсации" : `Расходы за ${monthText.toLowerCase()}`;

@@ -15,6 +15,8 @@ export interface TableRow {
   muted?: boolean;
   /** A form or explanation opened under the row, across all columns. */
   detail?: ReactNode;
+  /** Whose detail it is, where it stands apart from its row (the wide screen's column): «25.11.2026 · Nómina». */
+  detailTitle?: string;
 }
 
 /** «31.10.2026»: a day is read whole, so its cell never breaks it across lines. */
@@ -41,7 +43,7 @@ export function DataTable({ label, columns, groups }: { label: string; columns: 
             data-nowrap={isDay(row.cells[column.key]) || undefined}>{row.cells[column.key]}</td>)}
         </tr>
         {/* Inside a `DetailColumn` on a wide screen the content stands in its column; otherwise under the row. */}
-        {row.detail && <RowDetail id={`${label}:${group.id}:${row.id}`} inline={content => <tr className="ledger-table-detail"><td colSpan={columns.length}>{content}</td></tr>}>{row.detail}</RowDetail>}
+        {row.detail && <RowDetail id={`${label}:${group.id}:${row.id}`} title={row.detailTitle} inline={content => <tr className="ledger-table-detail"><td colSpan={columns.length}>{content}</td></tr>}>{row.detail}</RowDetail>}
       </Fragment>)}
     </tbody>)}
   </table>;

@@ -169,12 +169,26 @@ test("«Работа и счета» на широкой панели: сосе�
   // second receipt: 7 800,00 − 5 000,00 €, the invoice paid in part.
   await openSection(page, "Расходы и компенсации");
   const context = body.getByRole("complementary", { name: "Соседние разделы" });
+  // W7: the opened expense shares the column with the neighbours — its form on top, the neighbours under it.
+  const expense = body.getByRole("complementary", { name: "Выбранный расход" });
+  await expense.getByText("Нажмите «Изменить» в строке расхода: здесь встанет его форма.", { exact: true }).waitFor();
   assert.deepEqual(await card(context, "Счета"), { note: "Долг клиента по договору", value: `2${nb}800,00${nb}€`, rows: [] });
   assert.deepEqual(await context.getByRole("region").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))),
     ["Рядом: Месяц договора", "Рядом: Счета"]);
-  assert.deepEqual(await beside(page, ".ledger-wide-centre", ".ledger-wide-context"), { width: 460, gap: 14, level: 0, scroll: true });
+  assert.deepEqual(await beside(page, ".ledger-detail-centre", ".ledger-detail-side"), { width: 460, gap: 14, level: 0, scroll: true });
   await quiet("Расходы и компенсации");
+  await page.getByRole("button", { name: "Предыдущий месяц", exact: true }).click();
+  const expenses = body.getByRole("table", { name: "Расходы за ноябрь 2026" });
+  await expenses.locator("tbody tr").filter({ hasText: "Учебный поставщик 8" }).getByRole("button", { name: "Изменить", exact: true }).click();
+  await expense.getByRole("region", { name: "Учебный поставщик 8 · 24.11.2026" }).getByRole("form", { name: "Изменить расход Учебный поставщик 8" }).waitFor();
+  assert.deepEqual(await page.evaluate(() => {
+    const [card, near] = [".ledger-detail-column", ".ledger-detail-near"].map(selector => document.querySelector(selector).getBoundingClientRect());
+    return { unfolded: document.querySelectorAll(".ledger-expenses tr.ledger-table-detail").length, nearUnder: near.top >= card.bottom, sameColumn: Math.round(near.left - card.left) };
+  }), { unfolded: 0, nearUnder: true, sameColumn: 0 });
   await shot("expenses-2560");
+  await expense.getByRole("button", { name: "Отменить", exact: true }).click();
+  await expense.getByText(/^Нажмите «Изменить»/u).waitFor();
+  await page.getByRole("button", { name: "Следующий месяц", exact: true }).click();
 
   // «Закрытие месяца»: all three neighbours.
   await openSection(page, "Закрытие месяца");

@@ -6,6 +6,7 @@ import type { ApplyPreview, ManualInput, SubscriptionChange, SubscriptionFilter,
 import type { Forecast } from "../../core/subscriptions/forecast.ts";
 import type { SubscriptionState, SubscriptionView } from "../../core/subscriptions/model.ts";
 import { Button } from "../kit/button.tsx";
+import { DetailColumn } from "../kit/detail-column.tsx";
 import { DataTable } from "../kit/data-table.tsx";
 import { formatDay } from "../kit/dates.ts";
 import { EmptyState } from "../kit/empty-state.tsx";
@@ -68,13 +69,15 @@ export function SubscriptionsScreen(props: SubscriptionsScreenProps) {
     {adding && <ManualPanel {...props} clients={list.status === "ready" ? list.value.clients : []} close={() => setAdding(false)} />}
     {list.status === "loading" && <p role="status">Загрузка подписок…</p>}
     {list.status === "error" && <Notice tone="error">{list.message}</Notice>}
-    {list.status === "ready" && <>
+    {/* The wide dashboard, W7: on a wide screen the opened subscription's card stands in a column beside the tables. */}
+    {list.status === "ready" && <DetailColumn label="Выбранная подписка"
+      hint="Нажмите «Открыть» в строке подписки: здесь встанут её списания, сфера и действия.">
       {!filter.hidden && <Upcoming forecast={list.value.upcoming} />}
       {!filter.hidden && <Review {...props} rows={list.value.rows.filter(row => row.confidence === "medium")} />}
       <div className="ledger-subscriptions-regions">
         {(["ES", "RU"] as const).map(region => <RegionBlock key={region} {...props} region={region} rows={list.value} />)}
       </div>
-    </>}
+    </DetailColumn>}
   </section>;
 }
 
@@ -200,6 +203,7 @@ function RegionBlock(props: SubscriptionsScreenProps & { region: "ES" | "RU"; ro
             aria-label={`Открыть подписку ${row.title}`} onClick={() => setOpen(current => current === row.id ? undefined : row.id)}>
             {open === row.id ? "Свернуть" : "Открыть"}</Button>,
         },
+        detailTitle: row.title,
         detail: open === row.id ? <SubscriptionCard {...props} id={row.id} rows={list.rows} clients={list.clients} catalog={catalog}
           close={() => setOpen(undefined)} /> : undefined,
       };

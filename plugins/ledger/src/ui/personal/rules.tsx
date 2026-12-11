@@ -5,6 +5,7 @@ import { checkRule, RuleError, type RuleBody } from "../../core/personal/rules.t
 import { minorUnits, useAction } from "../expense-reconciliation/controls.ts";
 import { Button } from "../kit/button.tsx";
 import { ConfirmDialog } from "../kit/dialog.tsx";
+import { DetailColumn } from "../kit/detail-column.tsx";
 import { DataTable } from "../kit/data-table.tsx";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
@@ -86,6 +87,8 @@ function RuleTable(props: Props & { list: readonly RuleView[]; catalog: readonly
       <p>Операций, размеченных этим правилом, у которых изменится сфера или категория: {pending.count}. Они перейдут к
         другому подходящему правилу или к разметке по умолчанию; ручная разметка останется.</p>
     </ConfirmDialog>}
+    {/* The wide dashboard, W7: on a wide screen the rule's form or preview stands in a column beside the table. */}
+    <DetailColumn label="Выбранное правило" hint="Нажмите «Изменить» или «Применить к прошлым» в строке правила: здесь встанут его форма или предпросмотр.">
     <DataTable label="Правила разметки" columns={[
       { key: "order", label: "№" }, { key: "condition", label: "Условие" }, { key: "action", label: "Действие" },
       { key: "controls", label: "Действия", align: "end" },
@@ -123,7 +126,9 @@ function RuleTable(props: Props & { list: readonly RuleView[]; catalog: readonly
           }} />
         : preview?.ruleId === rule.id ? <PreviewPanel {...props} preview={preview} catalog={catalog}
           done={text => { setPreview(undefined); setOutcome(text); }} /> : undefined,
+      detailTitle: `Правило № ${index + 1}`,
     })) }]} />
+    </DetailColumn>
   </>;
 }
 

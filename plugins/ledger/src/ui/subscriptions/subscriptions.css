@@ -15,7 +15,7 @@
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--ledger-gap, 12px); align-items: start;
 }
 /* The tables have nine columns: each country takes the whole width. */
-.ledger-subscriptions > .ledger-subscriptions-regions { grid-template-columns: minmax(0, 1fr); }
+.ledger-subscriptions .ledger-detail-centre > .ledger-subscriptions-regions { grid-template-columns: minmax(0, 1fr); }
 .ledger-subscriptions .ledger-subscriptions-manual {
   padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
   border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-control, 6px);
@@ -56,8 +56,9 @@
   .ledger-subscriptions .ledger-subscriptions-end-actions { justify-content: flex-start; }
 }
 
-/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4): from 2200 px of the screen each country
-   has the 1100 px its nine columns need, and the two stand side by side. */
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4 and W7): from 2200 px of the tables' own
+   width (the screen less the column of the opened subscription) each country has the 1100 px its nine columns need, and
+   the two stand side by side. */
 @container (min-width: 2200px) {
-  .ledger-subscriptions > .ledger-subscriptions-regions { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+  .ledger-subscriptions .ledger-detail-centre > .ledger-subscriptions-regions { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
 }

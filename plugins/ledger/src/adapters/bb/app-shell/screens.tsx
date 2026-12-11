@@ -42,6 +42,7 @@ import { ConnectedRadar } from "./radar.tsx";
 import { ConnectedZenmoney } from "./zenmoney.tsx";
 import { usePageActivity, WorkNeighbours, type WorkNeighbour } from "./work-near.tsx";
 import { WidePage } from "../../../ui/shell/wide-page.ts";
+import { DetailColumn } from "../../../ui/kit/detail-column.tsx";
 import "../../../ui/shell/wide-page.css";
 import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenProps } from "./index.ts";
 
@@ -179,7 +180,9 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
         initialTab: project?.id, initialDueOnly: context.expenseFilter === "compensation",
         today: civilDay(new Date(), records?.timeZone ?? "Europe/Moscow"),
       };
-      panel = <WidePage near={near(["month", "invoices"])}><ExpenseScope visible={allowGeneral && documents} general={generalExpenses} onChange={setGeneral}>
+      // The wide dashboard, W7: the opened expense stands in the right column, the neighbours under it.
+      panel = <DetailColumn label="Выбранный расход" hint="Нажмите «Изменить» в строке расхода: здесь встанет его форма."
+        near={near(["month", "invoices"])}><ExpenseScope visible={allowGeneral && documents} general={generalExpenses} onChange={setGeneral}>
         <div className="ledger-expense-screen">
           <div className="ledger-expense-sources">
             <Button rank="secondary" aria-pressed={documents} onClick={() => setDocuments(value => !value)}>
@@ -197,7 +200,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
             }} />
           </>}
         </div>
-      </ExpenseScope></WidePage>;
+      </ExpenseScope></DetailColumn>;
       break;
     }
     case "bank":

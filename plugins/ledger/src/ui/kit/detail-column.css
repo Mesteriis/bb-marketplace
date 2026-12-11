@@ -1,15 +1,22 @@
 /* A table with the opened row's content beside it (the wide dashboard, S3). One column on a narrow screen; from the
-   screen's own 1444 px (the script marks it) the centre and a 460 px column 14 px away. */
+   screen's own 1444 px (the script marks it) the centre and a 460 px column 14 px away. The page's neighbours stand in
+   the same column under the opened row, and under the table on a narrow screen, two in a row from 700 px. */
 .ledger-detail-frame, .ledger-detail-centre, .ledger-detail-column { display: grid; align-content: start; gap: var(--ledger-gap, 12px); min-width: 0; }
+.ledger-detail-side, .ledger-detail-near { display: grid; align-content: start; gap: var(--ledger-card-gap, 14px); min-width: 0; }
+/* What stands in the centre is laid out by the centre's width, not the page's. */
+.ledger-detail-centre { container-type: inline-size; }
 .ledger-detail-frame[data-wide] { grid-template-columns: minmax(0, 1fr) 460px; column-gap: var(--ledger-card-gap, 14px); align-items: start; }
 /* A pane narrowed while a row is open keeps the column (the form is not thrown away), and the table may not fit beside
    it: only then (the script marks it) it scrolls inside the centre and never runs under the column. A wide screen's
    centre is no scroll area of its own: what the page pins stays pinned to the page. */
 .ledger-detail-frame[data-kept] > .ledger-detail-centre { overflow-x: auto; }
 /* Never higher than the pane it sticks in, with its own scroll: the last action of a long form is reached without the page. */
-.ledger-detail-column {
+.ledger-detail-frame[data-wide] > .ledger-detail-side {
   position: sticky; inset-block-start: var(--ledger-sticky-top, 0px);
   max-block-size: calc(min(var(--ledger-pane-height, 100dvh), 100dvh) - var(--ledger-sticky-top, 0px) - var(--ledger-space-4, 16px)); overflow-y: auto; overscroll-behavior: contain;
+}
+@container (min-width: 700px) {
+  .ledger-detail-frame:not([data-wide]) > .ledger-detail-side > .ledger-detail-near { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .ledger-detail-card, .ledger-detail-hint {
   min-width: 0; margin: 0; padding: 17px 19px 13px;
@@ -17,6 +24,9 @@
   background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
 }
 .ledger-detail-card { border-color: color-mix(in oklab, var(--ledger-accent, Highlight) 45%, var(--ledger-line, GrayText)); }
+.ledger-detail-card { display: grid; align-content: start; gap: var(--ledger-space-2, 8px); }
+.ledger-detail-title { margin: 0; font-size: var(--ledger-title-card, 13px); font-weight: 650; line-height: var(--ledger-leading-tight, 1.25); overflow-wrap: anywhere; }
+.ledger-detail-card:focus-visible { outline: 2px solid var(--ledger-focus, Highlight); outline-offset: 2px; }
 .ledger-detail-hint { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
 /* The opened row is marked in the table: the column says whose content it shows. */
 .ledger-detail-frame[data-wide] .ledger-data-table tr[data-open] {

@@ -164,6 +164,16 @@ test("личные финансы: операции, разметка пачко
   await shoot("rules");
   await preview.getByRole("button", { name: "Применить к 2" }).click();
   await body.getByText("Правило применено: 2.", { exact: true }).waitFor();
+  // The wide dashboard, W7: on a wide pane the rule's form stands in the column «Выбранное правило», not under the row.
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  const ruleColumn = body.getByRole("complementary", { name: "Выбранное правило" });
+  await ruleColumn.getByText(/^Нажмите «Изменить» или «Применить к прошлым»/u).waitFor();
+  await rules.getByRole("button", { name: "Изменить", exact: true }).click();
+  await ruleColumn.getByRole("region", { name: "Правило № 1" }).getByRole("form", { name: "Правило разметки" }).waitFor();
+  assert.equal(await rules.locator("tr.ledger-table-detail").count(), 0, "правило: таблица не раскрыта");
+  await ruleColumn.getByRole("button", { name: "Отмена" }).click();
+  await ruleColumn.getByText(/^Нажмите «Изменить» или «Применить к прошлым»/u).waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   // A pattern with an empty variant is named before it is sent; regular expressions are not offered.
   await body.getByRole("button", { name: "Новое правило" }).click();
@@ -239,7 +249,25 @@ test("личные финансы: операции, разметка пачко
   });
   assert.deepEqual(await placed(), { side: 460, gap: 14, level: 0, unfolded: 0, marked: ["25.11.2026"], scroll: true });
   assert.equal(await column.getByText(/^Нажмите «Разметить»/u).count(), 0, "подсказка уходит, когда строка открыта");
-  assert.equal(await column.getByRole("status").textContent(), "Выбранная операция: открыто в колонке справа от таблицы.");
+  // W7: the card carries the operation's own name, and the announcement says whose card opened.
+  await column.getByRole("region", { name: "25.11.2026 · Nómina sintética" }).getByRole("heading", { name: "25.11.2026 · Nómina sintética" }).waitFor();
+  assert.equal(await column.getByRole("status").textContent(), "25.11.2026 · Nómina sintética: открыто в колонке справа от таблицы.");
+  // The pointer leaves the focus on the button it pressed.
+  assert.equal(await salary.evaluate(node => node === document.activeElement), true, "мышь: фокус остался на кнопке");
+  // The keyboard: a row opened with Enter takes the focus to its card, Tab goes on into the form; Escape gives the focus
+  // back to the button and the card stays; closing it from the button leaves the focus there.
+  await salary.click();
+  await column.getByText(/^Нажмите «Разметить»/u).waitFor();
+  await salary.focus();
+  await page.keyboard.press("Enter");
+  const focused = () => page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.getAttribute("aria-label")]);
+  await column.getByRole("region", { name: "25.11.2026 · Nómina sintética" }).waitFor();
+  assert.deepEqual(await focused(), ["SECTION", "25.11.2026 · Nómina sintética"]);
+  await page.keyboard.press("Tab");
+  assert.deepEqual(await page.evaluate(() => [document.activeElement?.tagName, document.activeElement?.closest(".ledger-detail-card") !== null]), ["SELECT", true]);
+  await page.keyboard.press("Escape");
+  assert.equal(await salary.evaluate(node => node === document.activeElement), true, "Escape возвращает фокус кнопке");
+  await column.getByRole("region", { name: "25.11.2026 · Nómina sintética" }).waitFor();
   if (shots) await page.screenshot({ path: resolve(shots, "personal-operations-2560.png") });
   // Review of W6: on a wide screen the centre is not a scroll area of its own — what the page pins (the bar of the
   // chosen operations) stays pinned to the page.

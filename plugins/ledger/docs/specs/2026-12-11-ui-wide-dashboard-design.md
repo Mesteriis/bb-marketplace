@@ -219,6 +219,30 @@ two countries already share the width), expenses and time entries (their pages c
 whether the opened row joins that column is its own decision), the archive, the history. Each is one wrapper and its
 own look at the screen.
 
+## W7: the column's keyboard, its name, and more tables
+
+The column of W6 after the owner's word of 11.12 («действуй»): what its review left, and the tables that are cards
+rather than small confirmations.
+
+| id | Rule | In Ledger |
+|---|---|---|
+| K1 | A card says whose it is: the row is far from it on a wide screen. | `TableRow.detailTitle` — the card's heading, its name for assistive technology and the announcement («25.11.2026 · Nómina: открыто в колонке справа от таблицы»), so one opened row is told from the next |
+| K2 | A row opened from the keyboard takes the focus to its card: Tab goes on into the form, not through the rest of the table. A pointer leaves the focus where it was. | the focus moves only when the opener is `:focus-visible` |
+| K3 | Escape in a card gives the focus back to the control that opened it, and the card stays; a card closed with the focus in it gives the focus back too. | the opener is remembered per card |
+| K4 | The page's neighbours (S4) stand in the same column, under the opened row; on a narrow screen under the table, two in a row from 700 px. | `DetailColumn` takes `near`; the column that sticks and scrolls is `.ledger-detail-side` |
+| K5 | What stands in the centre is laid out by the centre's width, not the page's. | the centre is a query container |
+
+Screens: «Личные финансы» → «Правила» (the rule's form and the preview of «Применить к прошлым»; «Выбранное правило»);
+«Подписки» (the subscription's card; «Выбранная подписка») — its two countries stand side by side from 2200 px of the
+tables' own width, a page of 2674 px, and one under another beside the column below that; «Расходы и компенсации» (the
+expense's form and its compensation; «Выбранный расход») with «Месяц договора» and «Счета» under it in the same column.
+
+A small confirmation or a one-field form stays under its row at every width: the rename of a category, the
+confirmation in the documents' archive, the task of a time entry or a meeting.
+
+Not in W7: the tables of «Налоги» whose rows unfold (classification, reconciliation, periods, the quarter's export),
+the payroll, the close of a month — each needs its own look at the screen.
+
 ## Checks
 
 - `tests/ui-overview-summary/verify.mjs`, 2560 px, both themes, with a task waiting: the page's width (the pane less
@@ -265,3 +289,9 @@ own look at the screen.
   does not run under the column; closed and opened again there, the row unfolds in the table and there is no column.
   After the review: at 2560 px the centre is no scroll area (`overflow` visible), in the kept state it scrolls sideways;
   a filter changed with the row open leaves it in the column.
+- W7 — `tests/ui-personal/verify.mjs`, 2560 px: the card's heading and name, the announcement with the operation's name;
+  a click leaves the focus on the button; Enter on the focused button takes the focus to the card, Tab goes into its
+  form, Escape returns to the button with the card open; the rule's form in «Выбранное правило», the table not unfolded.
+  `tests/ui-subscriptions/verify.mjs`: the card in a column 460 px wide, 14 px away; the countries one under another at
+  2560 px (tables of 1809 px), side by side at 2200 px of the tables and not at 2199 px. `tests/ui-work-wide/verify.mjs`:
+  the expense's form in «Выбранный расход» with the neighbours under it in the same column, the table not unfolded.
