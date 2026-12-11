@@ -1,6 +1,6 @@
 // ZenMoney accounts bound nowhere become Ledger accounts at the sync (the owner's word of 11.12.2026): the plan, pure. Not
 // for a debt, an archived or removed account, one the owner called «чужой» (small slice 20), one created before (closed or
-// unbound since: never again) or one without a currency. A second currency of a bank already bound is added to that
+// unbound since: never again) or one without a currency Ledger keeps (a code of three Latin letters: «USDT» — no). A second currency of a bank already bound is added to that
 // account; a cash account goes to the country's wallet of its currency when there is one.
 
 export type PlanAccount = { id: string; title: string; type: string; instrument: number | null; archive: boolean; removed: boolean;
@@ -24,6 +24,8 @@ export function planZenmoneyAccounts(accounts: readonly PlanAccount[], instrumen
   created: ReadonlySet<string>;
   /** `country\u0000currency` → the open cash wallet. */
   wallets: ReadonlyMap<string, string>;
+  /** ZenMoney accounts a Ledger account matches (the binding's suggestion): not «only in ZenMoney», they wait to be bound. */
+  suggested: ReadonlySet<string>;
 }): AccountPlan[] {
   const codes = new Set(instruments.values());
   const byId = new Map(accounts.map(row => [row.id, row]));
@@ -33,7 +35,7 @@ export function planZenmoneyAccounts(accounts: readonly PlanAccount[], instrumen
   });
   const plans: AccountPlan[] = [];
   const candidates = accounts.filter(row => !known.mapped.has(row.id) && !row.archive && !row.removed && row.type !== "debt"
-    && !known.foreign.has(row.id) && !known.created.has(row.id) && row.instrument !== null && instruments.has(row.instrument))
+    && !known.foreign.has(row.id) && !known.created.has(row.id) && !known.suggested.has(row.id) && row.instrument !== null && /^[A-Z]{3}$/u.test(instruments.get(row.instrument) ?? ""))
     .sort((a, b) => a.id.localeCompare(b.id));
   for (const row of candidates) {
     const currency = instruments.get(row.instrument!)!;

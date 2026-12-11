@@ -1,6 +1,7 @@
 // The ZenMoney screen's server side: one sync at a time, the owner's mappings, decisions and tag categories.
 import { missingReason } from "./apply.ts";
 import { accountTitle, AccountError, type AccountView } from "../../../core/accounts/model.ts";
+import { planZenmoneyAccounts } from "../../../core/zenmoney/accounts.ts";
 import { diffRequest, parseDiff } from "../../../core/zenmoney/api.ts";
 import type { ZenmoneyView } from "../../../core/zenmoney/contract.ts";
 import { lastDigits, suggestAccount } from "../../../core/zenmoney/match.ts";
@@ -12,6 +13,8 @@ import { registryTransaction } from "../registry/migration.ts";
 import type { ApplyCounts, LedgerAccountInfo, ZenmoneyLedger } from "./apply.ts";
 import { ZenmoneyStateError, type ZenmoneyConnection } from "./connection.ts";
 import { createOutside, type OutsideAnswer } from "./outside.ts";
+import { suggestedZenmoney } from "./balances.ts";
+import { zmJournalTable } from "./schema.ts";
 import type { ZenmoneyStore } from "./store.ts";
 import { ZenmoneyError, type ZenmoneyTransport } from "./transport.ts";
 import { ZenmoneyVaultUnavailable } from "./vault.ts";
@@ -27,6 +30,11 @@ const transfersFailedText = "Переводы ZenMoney не подтвержде
 export function createZenmoneyService(deps: {
   db: ImportDatabase; store: ZenmoneyStore; ledger: ZenmoneyLedger; connection: ZenmoneyConnection; transport: ZenmoneyTransport;
   accounts(): AccountView[]; categories(): Category[];
+  /** Ledger accounts for ZenMoney accounts bound nowhere (the owner's word of 11.12.2026); inside the sync's transaction. */
+  autoAccounts?: {
+    create(input: { bank: string; country: string; purpose: "personal"; kind: "current" | "cash"; currencies: [string] }): { id: string };
+    addCurrency(account: string, currency: string): void;
+  };
   /** After operations were added: label them with the owner's rules. */
   stored(): void;
   /**
@@ -93,6 +101,7 @@ export function createZenmoneyService(deps: {
       const parsed = parseDiff(answer, id => titles.get(id));
       if (!parsed) throw new ZenmoneyError("invalid");
       store.saveDiff(parsed.diff, parsed.rejected);
+      const made = createAccounts();
       const counts = await applied();
       const transfers = await confirmed();
       const at = new Date(now()).toISOString();
@@ -102,12 +111,40 @@ export function createZenmoneyService(deps: {
       // same failure sync after sync is one entry with its repeats (review 2 of small slice 16).
       if (transfers.failed) store.recordTransfersFailure(syncActor, transfers.failed, at, previous);
       else if (transfers.count) store.record(syncActor, "confirmTransfers", { count: transfers.count }, at);
-      return { ...counts, transfers: transfers.count };
+      return { ...counts, transfers: transfers.count, ...made.length ? { accounts: made } : {} };
     } catch (error) {
       const known = error instanceof ZenmoneyError || error instanceof ZenmoneyStateError || error instanceof ZenmoneyVaultUnavailable;
       store.setState({ lastError: known ? error.message : "Синхронизация ZenMoney не выполнена." });
       throw error;
     }
+  }
+
+  /**
+   * ZenMoney accounts bound nowhere become Ledger accounts and are bound (the owner's word of 11.12.2026): only at a sync,
+   * one transaction. The journal entry «createAccount» is the mark: never again for that ZenMoney account (closed or unbound
+   * by the owner since). Returns the ZenMoney titles taken over.
+   */
+  function createAccounts(): string[] {
+    if (!deps.autoAccounts) return [];
+    const auto = deps.autoAccounts;
+    const views = deps.accounts().filter(view => !view.archived);
+    const instruments = store.instruments();
+    const accounts = store.accounts();
+    const created = new Set(db.prepare(`SELECT json_extract(detail, '$.zmAccount') AS zm FROM ${zmJournalTable} WHERE action='createAccount'`).all()
+      .map(row => String(row.zm)));
+    const suggested = suggestedZenmoney(store, views);
+    const foreign = new Set([...outside.answers()].filter(([, answer]) => answer === "foreign").map(([id]) => id));
+    const wallets = new Map(views.filter(view => view.kind === "cash" && !view.closedOn).map(view => [`${view.country}\u0000${view.currencies[0]}`, view.id]));
+    const plans = planZenmoneyAccounts(accounts, instruments, { mapped: store.mappings(), foreign, created, wallets, suggested });
+    if (!plans.length) return [];
+    return registryTransaction(db, () => plans.map(plan => {
+      const title = accounts.find(row => row.id === plan.zmAccount)?.title ?? plan.zmAccount;
+      const account = plan.kind === "create" ? auto.create(plan.account).id : plan.account;
+      if (plan.kind === "currency") auto.addCurrency(account, plan.currency);
+      store.setMapping(plan.zmAccount, { account, currency: plan.currency });
+      store.record(syncActor, "createAccount", { zmAccount: plan.zmAccount, account, title, kind: plan.kind });
+      return title;
+    }));
   }
 
   function linkedCount(zmAccount: string) {

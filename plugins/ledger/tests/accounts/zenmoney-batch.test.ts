@@ -120,6 +120,9 @@ async function ownAccounts(t: TestContext, now: string) {
   env.zm.account({ id: "zm-biz", title: "BBVA autónomo", type: "checking", instrument: 3, syncID: null, balance: 0 });
   await env.connect();
   await env.call("zenmoney.sync");
+  // Fix 1 of the current-balance task: the sync made Ledger accounts for the ZenMoney accounts no Ledger account matches
+  // («Копилка», «BBVA autónomo», «Кошелёк»); the owner unbinds them — the test binds its own accounts below.
+  for (const zm of ["zm-kop", "zm-biz", "zm-cash"]) await env.call("zenmoney.map", { zmAccount: zm, account: null });
   const move = (n: string, date: string, amount: number, from: string, to: string, instrument: number) => env.zm.transaction({ id: tx(n), date,
     income: amount, outcome: amount, incomeAccount: to, outcomeAccount: from, incomeInstrument: instrument, outcomeInstrument: instrument });
   return { env, savings: savings.id, business: business.id, move, map: async () => {
@@ -185,7 +188,11 @@ const calculations = [["accounts.transfers", {}], ["personal.operations", {}], [
   ["forecast.view", {}], ["cashflow.view", {}]] as const;
 /** The stands' own account ids replaced by names; rows of one day listed by those ids are put in one order. */
 function canonical(env: Env, value: unknown): string {
-  const named = JSON.parse(JSON.stringify(value).replaceAll(env.accounts.bbva, "BBVA").replaceAll(env.accounts.revolut, "REVOLUT")
+  // Fix 1 of the current-balance task: the accounts the sync made in each stand, with their own ids, named by their bank.
+  const made = env.db.prepare(`SELECT DISTINCT j.account AS id, json_extract(a.body, '$.bank') AS bank FROM ledger_owner_account_journal j
+    JOIN ledger_owner_accounts a ON a.id=j.account WHERE j.actor_id='zenmoney:auto'`).all() as { id: string; bank: string }[];
+  const text = made.reduce((all, row) => all.replaceAll(row.id, `ZM:${row.bank}`), JSON.stringify(value));
+  const named = JSON.parse(text.replaceAll(env.accounts.bbva, "BBVA").replaceAll(env.accounts.revolut, "REVOLUT")
     .replaceAll(env.accounts.tbank, "TBANK").replaceAll(",\"automatic\":true", ""));
   const sorted = (item: unknown): unknown => Array.isArray(item) ? item.map(sorted).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
     : item && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, sorted(inner)])) : item;

@@ -46,11 +46,13 @@ test("сопоставление: подсказки, без сопоставл�
     incomeInstrument: 3, outcomeInstrument: 3 });
   env.zm.transaction({ id: tx("4"), date: "2026-11-06", income: 0, outcome: 950.25, incomeAccount: "zm-tb", outcomeAccount: "zm-tb",
     incomeInstrument: 2, outcomeInstrument: 2, payee: "Shop", opOutcome: 10, opOutcomeInstrument: 1 });
-  assert.deepEqual(await env.call("zenmoney.sync"), counts({ hold: 1, transfers: 0 }));
+  // Fix 1 of the current-balance task: «Кошелёк» matches no Ledger account — the sync makes a Ledger wallet for it and binds it.
+  assert.deepEqual(await env.call("zenmoney.sync"), { ...counts({ hold: 1, transfers: 0 }), accounts: ["Кошелёк"] });
+  const wallet = (await env.call<{ accounts: { id: string; bank: string }[] }>("accounts.list")).accounts.find(row => row.bank === "Кошелёк")!.id;
   const view = await env.call<View>("zenmoney.view");
   assert.deepEqual(view.accounts.map(row => [row.id, row.currency, row.digits, row.balanceMinor, row.mapped, row.suggestion]), [
     ["zm-bbva", "EUR", ["1332"], "183425", null, env.accounts.bbva],
-    ["zm-cash", "EUR", [], "4000", null, null],
+    ["zm-cash", "EUR", [], "4000", wallet, null],
     ["zm-rev-eur", "EUR", [], "8000", null, env.accounts.revolut],
     ["zm-rev-usd", "USD", [], "2150", null, env.accounts.revolut],
     ["zm-tb", "RUB", ["4321"], "-120050", null, env.accounts.tbank],

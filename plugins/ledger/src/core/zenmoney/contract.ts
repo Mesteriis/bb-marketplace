@@ -8,6 +8,8 @@ const counts = z.strictObject({
   decisions: z.int().nonnegative(), problems: z.int().nonnegative(), hold: z.int().nonnegative(),
   /** A sync's answer: transfers between own accounts it confirmed (small slice 16). */
   transfers: z.int().nonnegative().optional(),
+  /** A sync's answer: the ZenMoney accounts it took over as Ledger accounts (the owner's word of 11.12.2026), by title. */
+  accounts: z.array(z.string()).optional(),
 });
 const operation = z.strictObject({ id: z.string(), date: z.iso.date(), minor: signedMinor, currency: z.string(), description: z.string() });
 

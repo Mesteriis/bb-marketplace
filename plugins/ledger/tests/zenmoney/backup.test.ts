@@ -44,7 +44,8 @@ test("копии: новый снимок с данными ZenMoney восст�
   const snapshot = decode(bytes);
   const counts = preview(target.db, snapshot);
   assert.deepEqual([counts.ledger_zenmoney_accounts, counts.ledger_zenmoney_transactions, counts.ledger_zenmoney_links,
-    counts.ledger_zenmoney_mappings, counts.ledger_zenmoney_tag_categories], [5, 2, 1, 1, 1]);
+    // Mappings: BBVA bound by the owner and the wallet «Кошелёк» the sync made (fix 1 of the current-balance task).
+    counts.ledger_zenmoney_mappings, counts.ledger_zenmoney_tag_categories], [5, 2, 1, 2, 1]);
   await restore(target.db, snapshot);
   const view = await target.call<{ status: { configured: boolean; connected: boolean; synced: boolean; hold: number };
     accounts: { id: string; mapped: string | null }[] }>("zenmoney.view");

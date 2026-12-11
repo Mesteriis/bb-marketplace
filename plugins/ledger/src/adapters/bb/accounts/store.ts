@@ -294,6 +294,30 @@ export function openAccountStore(db: ImportDatabase) {
       });
     },
     /**
+     * An account for a ZenMoney account bound nowhere (the owner's word of 11.12.2026), inside the sync's transaction: kept
+     * as a carried-over one — no holder or requisites, an incomplete card the owner checks — with its journal entry.
+     */
+    createFromZenmoney(actor: Actor, input: { bank: string; country: string; purpose: "personal"; kind: "current" | "cash"; currencies: [string] }) {
+      const id = `acct-${randomUUID().slice(0, 8)}`;
+      if (find(id) || keyInUse(id)) throw new AccountError("conflict", "Повторите: идентификатор счёта занят.");
+      const account = ownerAccount.parse({ ...input, id });
+      write(account, "migrated");
+      const view = viewOf(account, "migrated");
+      journal(actor, "create", view, null);
+      return view;
+    },
+    /** A second currency of an account (a ZenMoney account of the same bank in it), inside the sync's transaction. */
+    addCurrency(actor: Actor, id: string, currency: string) {
+      const stored = require(id);
+      if (stored.account.currencies.includes(currency)) return viewOf(stored.account, stored.origin);
+      const before = viewOf(stored.account, stored.origin);
+      const account = ownerAccount.parse({ ...stored.account, currencies: [...stored.account.currencies, currency] });
+      write(account, stored.origin);
+      const view = viewOf(account, stored.origin, savingsMarked(db).has(id));
+      journal(actor, "update", view, before);
+      return view;
+    },
+    /**
      * The open wallet of a country and currency, opened if there is none. Runs inside the caller's transaction: a batch
      * of ATM confirmations opens the wallet and moves the cash in one write.
      */

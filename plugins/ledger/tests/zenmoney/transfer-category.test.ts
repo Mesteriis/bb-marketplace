@@ -23,6 +23,9 @@ for (const [tag, expected] of [
     env.zm.tag({ id: "tag-other", title: "Прочее" });
     await env.connect();
     await env.call("zenmoney.sync");
+    // Fix 1 of the current-balance task: the first sync made a Ledger account for «Инвесткопилка»; the owner unbound it —
+    // the case of this test (a side on an account Ledger does not bind) stays.
+    await env.call("zenmoney.map", { zmAccount: "zm-kop", account: null });
     await env.call("zenmoney.map", { zmAccount: "zm-tb", account: env.accounts.tbank });
     const content = ["id,date,amount,currency,description", "k1,2026-11-10,30000.00,RUB,Пополнение с накопительного счёта",
       "k2,2026-11-12,-500.00,RUB,Перевод на накопительный счёт"].join("\n");

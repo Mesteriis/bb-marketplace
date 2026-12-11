@@ -86,8 +86,11 @@ test("история с обменом среди переводов: автом
     await env.call("zenmoney.map", { zmAccount: "zm-rev-eur", account: env.accounts.revolut });
     return env;
   };
-  const named = (env: Awaited<ReturnType<typeof exchange>>, value: unknown) => JSON.stringify(value).replaceAll(env.accounts.bbva, "BBVA")
-    .replaceAll(env.accounts.revolut, "REVOLUT").replaceAll(env.accounts.tbank, "TBANK").replaceAll(",\"automatic\":true", "");
+  // Fix 1 of the current-balance task: the accounts the sync made in each stand (the wallet «Кошелёк»), named by their bank.
+  const made = (env: Awaited<ReturnType<typeof exchange>>) => env.db.prepare(`SELECT DISTINCT j.account AS id, json_extract(a.body, '$.bank') AS bank
+    FROM ledger_owner_account_journal j JOIN ledger_owner_accounts a ON a.id=j.account WHERE j.actor_id='zenmoney:auto'`).all() as { id: string; bank: string }[];
+  const named = (env: Awaited<ReturnType<typeof exchange>>, value: unknown) => made(env).reduce((all, row) => all.replaceAll(row.id, `ZM:${row.bank}`), JSON.stringify(value))
+    .replaceAll(env.accounts.bbva, "BBVA").replaceAll(env.accounts.revolut, "REVOLUT").replaceAll(env.accounts.tbank, "TBANK").replaceAll(",\"automatic\":true", "");
   const answers = async (env: Awaited<ReturnType<typeof exchange>>) => {
     const out = [named(env, env.db.prepare("SELECT from_account, from_id, to_account, to_id, state, manual, at FROM ledger_account_transfers ORDER BY from_id").all().map(row => ({ ...row })))];
     for (const [method, input] of [["accounts.transfers", {}], ["budget.month", { month: "2026-11" }], ["forecast.view", {}]] as const) out.push(named(env, await env.call(method, input)));

@@ -19,6 +19,9 @@ async function stand(t: TestContext, options: { toWallet?: boolean; business?: b
     requisites: { scheme: "sepa", iban: "ES4421000418450200099999", bic: "BBVAESMMXXX" } })).id : null;
   await env.connect();
   await env.call("zenmoney.sync");
+  // Fix 1 of the current-balance task: the first sync made a Ledger wallet for «Кошелёк»; the owner unbound it — it is
+  // never made again, and money from or to it asks «чей это счёт» (small slice 20) as before.
+  await env.call("zenmoney.map", { zmAccount: "zm-cash", account: null });
   await env.call("zenmoney.map", { zmAccount: "zm-bbva", account: business ?? env.accounts.bbva });
   const [from, to] = options.toWallet ? ["zm-bbva", "zm-cash"] : ["zm-cash", "zm-bbva"];
   env.zm.transaction({ id: tx("40"), date: "2026-11-05", income: 40, outcome: 40, incomeAccount: to, outcomeAccount: from, incomeInstrument: 3, outcomeInstrument: 3 });

@@ -365,6 +365,8 @@ export default function plugin(bb: BbPluginApi) {
     bb.log.warn(`Счета владельца не перенесены: ${error instanceof Error ? error.message : String(error)}`);
   }
   const transfers = openTransfers(db, () => zenmoney.ledger.transferPairs());
+  /** Who the accounts journal names for an account the ZenMoney sync made. */
+  const zenmoneyAccountActor = { id: "zenmoney:auto", role: "owner" as const };
   registerAccounts(owner.scoped("archive"), {
     db, store: accounts, transfers, resolveActor: requireArchive,
     exchange: async () => {
@@ -372,7 +374,7 @@ export default function plugin(bb: BbPluginApi) {
       return key => sides.has(`${key.account}\u0000${key.id}`);
     },
     imports: createAccountImport({ store: accounts, bank, accounting }), stored: () => { followRegistry?.(); labelNew?.(); },
-    zenmoney: () => zenmoneyBalanceFacts(db, zenmoney.store),
+    zenmoney: views => zenmoneyBalanceFacts(db, zenmoney.store, views),
   });
   let zenmoneyHints: ReturnType<typeof registerZenmoneyScreen>["personal"] | undefined;
   // Bound once the subscriptions open below: «Личные финансы» show each operation's subscription.
@@ -630,6 +632,11 @@ export default function plugin(bb: BbPluginApi) {
       // Small slice 16.1: the effective sphere of every operation, as «Личные финансы» count it (the owner's labels, the
       // rules, later the exchange deals): a side that is «обмен» keeps its pair for the owner.
       return confirmByLabels(transfers, exchangeSides);
+    },
+    // The owner's word of 11.12.2026: ZenMoney accounts bound nowhere become Ledger accounts at the sync.
+    autoAccounts: {
+      create: input => accounts.createFromZenmoney(zenmoneyAccountActor, input),
+      addCurrency: (account, currency) => { accounts.addCurrency(zenmoneyAccountActor, account, currency); },
     },
   }).personal;
   const backup = backupHost(bb, db);

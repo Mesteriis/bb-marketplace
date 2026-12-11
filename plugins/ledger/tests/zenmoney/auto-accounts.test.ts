@@ -9,7 +9,7 @@ import { planZenmoneyAccounts } from "../../src/core/zenmoney/accounts.ts";
 const zm = (id: string, title: string, type: string, instrument: number | null, extra: object = {}) =>
   ({ id, title, type, instrument, balance: 0, archive: false, syncID: null, removed: false, ...extra });
 const instruments = new Map([[1, "USD"], [2, "RUB"], [3, "EUR"]]);
-const none = { mapped: new Map(), foreign: new Set<string>(), created: new Set<string>(), wallets: new Map<string, string>() };
+const none = { mapped: new Map(), foreign: new Set<string>(), created: new Set<string>(), wallets: new Map<string, string>(), suggested: new Set<string>() };
 
 test("непривязанный checking RUB — создать: RU, текущий, валюта RUB; EUR — ES; наличные — кошелёк", () => {
   assert.deepEqual(planZenmoneyAccounts([zm("z-kop", "Инвесткопилка", "checking", 2), zm("z-n26", "N26", "checking", 3), zm("z-cash", "Наличные", "cash", 3)], instruments, none), [
@@ -36,7 +36,16 @@ test("вторая валюта уже привязанного банка (то
   ]);
 });
 
+test("у счёта ZenMoney есть подходящий счёт Ledger (подсказка привязки) — он не «только в ZenMoney», не создаётся", () => {
+  assert.deepEqual(planZenmoneyAccounts([zm("zm-bbva", "BBVA Visa", "ccard", 3, { syncID: ["1332"] })], instruments, { ...none, suggested: new Set(["zm-bbva"]) }), []);
+});
+
 test("кошелёк этой страны и валюты уже есть — привязать к нему, не создавать второй", () => {
   assert.deepEqual(planZenmoneyAccounts([zm("z-cash", "Кошелёк", "cash", 3)], instruments, { ...none, wallets: new Map([["ES\u0000EUR", "acct-wallet"]]) }),
     [{ kind: "bind", zmAccount: "z-cash", currency: "EUR", account: "acct-wallet" }]);
+});
+
+test("код валюты инструмента не из трёх латинских букв (\"руб\", \"\") — счёт не создаётся, синхронизация не падает", () => {
+  const odd = new Map([[7, "руб"], [8, ""], [9, "BTC2"]]);
+  assert.deepEqual(planZenmoneyAccounts([zm("z1", "Один", "checking", 7), zm("z2", "Два", "checking", 8), zm("z3", "Три", "checking", 9)], odd, none), []);
 });

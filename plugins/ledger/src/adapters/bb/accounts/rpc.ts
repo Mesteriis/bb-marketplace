@@ -24,7 +24,7 @@ export function registerAccounts(bb: BbPluginApi, deps: {
   /** After an import has committed: the new operations' labels and accounts follow it (small slice 12), not a read. */
   stored?(): void;
   /** What ZenMoney adds to the current balance (owner's decision of 11.12.2026); reads only. */
-  zenmoney?(): ZenmoneyBalanceFacts;
+  zenmoney?(accounts: readonly AccountView[]): ZenmoneyBalanceFacts;
 }) {
   const { db, store, imports, transfers, resolveActor } = deps;
   async function run<T>(action: (actor: Actor) => T | Promise<T>) {
@@ -43,13 +43,13 @@ export function registerAccounts(bb: BbPluginApi, deps: {
     .map(row => ({ clientId: String(row.clientId), contractId: String(row.contractId), contour: row.contour as "autonomo" | "employment" }));
   /** The current balances of open accounts by id (a cash wallet keeps its count: none). Reads only. */
   function currentOf(accounts: readonly AccountView[]) {
-    const facts = deps.zenmoney?.() ?? { operations: [], zenmoney: [], syncedAt: null, only: [] };
+    const facts = deps.zenmoney?.(accounts) ?? { operations: [], zenmoney: [], syncedAt: null, only: [], created: [] };
     const all = currentBalances({ statements: store.balances(), operations: facts.operations, zenmoney: facts.zenmoney, syncedAt: facts.syncedAt });
     const of = (account: AccountView) => account.archived || account.kind === "cash" ? [] : account.currencies.flatMap(currency => {
       const row = all.get(`${account.id}\u0000${currency}`);
       return row ? [{ ...row, debtMinor: account.kind === "credit" && BigInt(row.minor) < 0n ? (-BigInt(row.minor)).toString() : null }] : [];
     });
-    return { of, only: facts.only };
+    return { of, only: facts.only, created: facts.created };
   }
   const involves = (id: string) => (row: { from: { account: string }; to: { account: string } }) => row.from.account === id || row.to.account === id;
 
@@ -62,7 +62,7 @@ export function registerAccounts(bb: BbPluginApi, deps: {
       const byId = new Map(accounts.map(account => [account.id, account]));
       const balances = balanceSummary(accounts.filter(account => !account.archived), store.balances()).map(group => ({ ...group,
         accounts: group.accounts.map(row => ({ ...row, current: current.of(byId.get(row.id)!) })) }));
-      return { accounts, balances, problems, zenmoneyOnly: current.only };
+      return { accounts, balances, problems, zenmoneyOnly: current.only, fromZenmoney: current.created };
     }),
     "accounts.get": ({ id }) => run(async () => {
       const account = store.view(id);
