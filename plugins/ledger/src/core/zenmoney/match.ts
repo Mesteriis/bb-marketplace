@@ -72,7 +72,8 @@ const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
  */
 function wholeName(zenmoney: string, statement: string) {
   const text = spaced(statement);
-  return zenmoney.split("·").map(spaced).some(name => [...name].length >= 5 && namesPayee(name)
+  // A name word of three signs at least: a payment word and two letters («Pago Al») name no payee (tails, money 3).
+  return zenmoney.split("·").map(spaced).some(name => [...name].length >= 5 && namesPayee(name, 3)
     && new RegExp(`(^|[^\\p{L}\\p{N}])${escape(name)}($|[^\\p{L}\\p{N}])`, "u").test(text));
 }
 
