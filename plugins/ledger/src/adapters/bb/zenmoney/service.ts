@@ -265,7 +265,13 @@ export function createZenmoneyService(deps: {
     answerOutside: (actor: string, zmAccount: string, answer: OutsideAnswer) => outside.answer(actor, zmAccount, answer),
     previewOutside: (zmAccount: string) => outside.preview(zmAccount),
     applyOutside: (actor: string, zmAccount: string, confirmation: string) => outside.apply(actor, zmAccount, confirmation),
-        resolve(actor: string, key: string, action: "link" | "separate" | "dismiss", candidate?: string) {
+    /**
+     * «Создать» for «в выписке нет» takes the operation as ZenMoney has it now (tails, money 3): the caller syncs first, so
+     * one deleted there since the last sync is not created from the stored copy.
+     */
+    createsMissing: (key: string, action: string) => action === "separate"
+      && ledger.decisions().some(decision => decision.key === key && decision.kind === "problem" && decision.reason === missingReason),
+    resolve(actor: string, key: string, action: "link" | "separate" | "dismiss", candidate?: string) {
       const result = ledger.resolve(key, action, candidate);
       if (result === false) throw new AccountError("not_found", "Решение уже принято или больше не нужно.");
       if (result === null) throw new AccountError("invalid", "Это действие к решению не подходит.");

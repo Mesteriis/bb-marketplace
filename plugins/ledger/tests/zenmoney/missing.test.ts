@@ -66,3 +66,18 @@ test("в выписке нет: «создать» — операция ZenMoney
   assert.deepEqual((await env.call<{ decisions: Decision[] }>("zenmoney.view")).decisions, []);
   assert.deepEqual(env.operations(env.accounts.bbva).map(row => row.id), ["r1", `zm:${tx("1")}`, "r2"]);
 });
+
+// Tails, money 3 (`apply.ts:577`): «Создать» first asks ZenMoney what changed — an operation deleted there since the last
+// sync is not created (before: created from the stored copy and deleted by the next sync).
+test("в выписке нет: операцию удалили в ZenMoney после синхронизации — «создать» её не создаёт, вопрос снят", async t => {
+  const env = await stand(t);
+  env.zm.transaction({ ...base, id: tx("1"), date: "2026-11-03", outcome: 7.77, payee: "Farmacia" });
+  await env.call("zenmoney.sync");
+  env.zm.remove("transaction", tx("1"));
+  await assert.rejects(env.call("zenmoney.resolve", { key: tx("1"), action: "separate" }),
+    { code: "not_found", message: "Решение уже принято или больше не нужно." });
+  assert.deepEqual(env.operations(env.accounts.bbva).map(row => row.id), ["r1", "r2"]);
+  assert.deepEqual((await env.call<{ decisions: Decision[] }>("zenmoney.view")).decisions, []);
+  const created = env.db.prepare("SELECT count(*) AS n FROM ledger_zenmoney_links WHERE key=?").get(tx("1")) as { n: number };
+  assert.equal(Number(created.n), 0);
+});
