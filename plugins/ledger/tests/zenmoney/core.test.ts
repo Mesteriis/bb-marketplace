@@ -332,3 +332,14 @@ test("ревью 4: McDonald's и его написания; Coffee Shop не Co
   assert.equal(similarDescription("Coffee Shop", "COFFEE TIME"), false);
   assert.equal(similarDescription("Mercadona", "MERCADONA SINTESIS"), true);
 });
+
+// Tails, money 3: ZenMoney's minor units follow Ledger's one list of currency places (`core/money.ts`), the one every screen
+// shows sums with: HUF, IDR and IQD have no fraction in Ledger, so 1 234,50 Ft from ZenMoney is 1 235 Ft, not 123 450.
+test("валюты без дробной части — те же, что в Ledger: HUF 1234,5 → 1235; IDR 15000,4 → 15000; IQD 10,125 → 10; EUR и JPY как прежде", () => {
+  assert.equal(minorOf(1234.5, "HUF"), "1235");
+  assert.equal(minorOf(15000.4, "IDR"), "15000");
+  assert.equal(minorOf(10.125, "IQD"), "10");
+  assert.equal(minorOf(10.5, "EUR"), "1050");
+  assert.equal(minorOf(1234, "JPY"), "1234");
+  assert.equal(minorOf(1.2345, "KWD"), "1235");
+});
