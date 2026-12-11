@@ -248,3 +248,30 @@ test("Бюджет: слово владельца как платёж архив
   await layout(page, body.locator(".ledger-budget-rows").first(), "budget-alike");
   assert.deepEqual(errors, []);
 });
+
+// Old tails of the tax audit, item 7 (report A: «поле доли в „Решениях года“ не проверено в браузере»). Art. 109.1 RIRPF:
+// the share of last year's income with a withholding — 75,5 % saved as 7 550 bp and read back; above 100 % refused.
+test("IRPF → «Решения года»: доля дохода 2025 с удержанием 75,5 % сохраняется и читается обратно; 120 % — отказ", { timeout: 120_000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-07-05T10:00:00Z") });
+  const host = await setup(t);
+  const { page, body, go, errors } = await enter(t, host, "2026-07-05T10:00:00Z");
+  await go("IRPF");
+  const screen = body.getByRole("region", { name: "IRPF", exact: true });
+  await screen.getByRole("tab", { name: "Решения года" }).click();
+  const form = screen.getByRole("form", { name: "Решения 2026 года" });
+  const share = form.getByRole("textbox", { name: "Доход 2025 с удержанием IRPF, %" });
+  assert.equal(await share.inputValue(), "");
+  await share.fill("120");
+  await form.getByRole("button", { name: "Сохранить решения" }).click();
+  await form.getByText("Доля дохода с удержанием: введите процент от 0 до 100, например 75,5.").waitFor();
+  await share.fill("75,5");
+  await form.getByRole("button", { name: "Сохранить решения" }).click();
+  await form.getByText("Сохранено.").waitFor();
+  const token = await host.unlock();
+  assert.equal((await host.rpc("irpf.settings", { token, year: 2026 })).previousWithholdingShareBps, 7550);
+  await screen.getByRole("tab", { name: "Модель 100" }).click();
+  await screen.getByRole("tab", { name: "Решения года" }).click();
+  assert.equal(await screen.getByRole("textbox", { name: "Доход 2025 с удержанием IRPF, %" }).inputValue(), "75,50");
+  await layout(page, screen.getByRole("form", { name: "Решения 2026 года" }), "decisions-share");
+  assert.deepEqual(errors, []);
+});
