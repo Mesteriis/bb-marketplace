@@ -240,6 +240,11 @@ expense's form and its compensation; «Выбранный расход») with �
 A small confirmation or a one-field form stays under its row at every width: the rename of a category, the
 confirmation in the documents' archive, the task of a time entry or a meeting.
 
+After the review of W7: a dialog opened from a card keeps its Escape — the card's handler lets a key coming from a
+dialog pass and never cancels the key, it only follows it. Left as they are: a second row opened while the focus stands
+in the first card has no remembered opener; a row that left the table on save leaves the focus on the page; one of two
+cards closed is announced by the name of the one that stays.
+
 Not in W7: the tables of «Налоги» whose rows unfold (classification, reconciliation, periods, the quarter's export),
 the payroll, the close of a month — each needs its own look at the screen.
 
@@ -295,3 +300,4 @@ the payroll, the close of a month — each needs its own look at the screen.
   `tests/ui-subscriptions/verify.mjs`: the card in a column 460 px wide, 14 px away; the countries one under another at
   2560 px (tables of 1809 px), side by side at 2200 px of the tables and not at 2199 px. `tests/ui-work-wide/verify.mjs`:
   the expense's form in «Выбранный расход» with the neighbours under it in the same column, the table not unfolded.
+  After the review: a dialog opened from the subscription's card in the column closes on Escape and the card stays.

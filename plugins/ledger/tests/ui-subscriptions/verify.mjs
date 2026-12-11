@@ -239,6 +239,18 @@ test("подписки: найденные, прогноз, карточка, с
       unfolded: document.querySelectorAll(".ledger-subscriptions tr.ledger-table-detail").length };
   }), { side: 460, gap: 14, level: 0, unfolded: 0 });
   if (shots) await page.screenshot({ path: resolve(shots, "subscriptions-2560-light.png") });
+  // Review of W7: a dialog opened from the card closes on Escape — the card's own Escape (the focus back to the row's
+  // button) does not take the key from it.
+  const wideCard = column.getByRole("region", { name: "STREAMLY SINTETICO" });
+  await wideCard.getByRole("region", { name: "Правка подписки" }).getByRole("combobox", { name: "Категория" }).selectOption("subscriptions");
+  await wideCard.getByRole("region", { name: "Правка подписки" }).getByRole("button", { name: "Сохранить" }).click();
+  await wideCard.getByText("Сохранено. Операции не переразмечены: для этого — «Применить к её операциям».", { exact: true }).waitFor();
+  await wideCard.getByRole("button", { name: "Применить к её операциям" }).click();
+  const asked = page.getByRole("dialog", { name: "Применить к её операциям" });
+  await asked.waitFor();
+  await page.keyboard.press("Escape");
+  await asked.waitFor({ state: "detached" });
+  await wideCard.waitFor();
   await spain.getByRole("button", { name: "Открыть подписку STREAMLY SINTETICO" }).click();
   await column.getByText(/^Нажмите «Открыть»/u).waitFor();
   // Review of W4: a form's field does not stretch with the pane — 360 px at most on a wide one.

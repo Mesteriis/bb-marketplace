@@ -69,11 +69,10 @@ export function DetailColumn({ label, hint, near, children }: {
     }
   }, [ids]);
   const back = (id: string) => (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
+    // A dialog opened from the card keeps its Escape (review of W7): the key is never taken away, only followed.
+    if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element).closest("dialog")) return;
     const opener = openers.current.get(id);
-    if (!opener?.isConnected) return;
-    event.preventDefault();
-    opener.focus();
+    if (opener?.isConnected) opener.focus();
   };
   const last = [...cards.values()].at(-1);
   return <div className="ledger-detail-frame" ref={root} data-wide={wide || undefined} data-kept={(wide && !measured) || undefined}>
