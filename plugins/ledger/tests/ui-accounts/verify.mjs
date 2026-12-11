@@ -85,7 +85,9 @@ test("банковские счета: список, карточка, рекв�
   assert.deepEqual(rows.filter(row => row.length === 1).map(([label]) => label), ["Испания", "Литва", "Россия", "Архив"]);
   const byBank = Object.fromEntries(rows.filter(row => row.length > 1).map(row => [row[0].split("\n")[0], row.slice(1)]));
   assert.deepEqual(byBank.Revolut, ["•• 8901", "Личный · EUR, USD",
-    `80,00${nb}€ · на 02.11.2026\n21,50${nb}$ · на 02.11.2026`, "Открыт", "Открыть"]);
+    // The current balance (owner's decision of 11.12.2026): no ZenMoney here — the statement's, nothing after it.
+    `80,00${nb}€\nпо выписке на 02.11.2026: 80,00${nb}€ · после неё операций нет\n21,50${nb}$\nпо выписке на 02.11.2026: 21,50${nb}$ · после неё операций нет`,
+    "Открыт", "Открыть"]);
   assert.deepEqual(byBank["Т-Банк"], ["•• 4321", "Личный · RUB · кредитная карта", `Лимит 300${nb}000,00${nb}₽ · нет выписки`, "Открыт", "Открыть"]);
   assert.deepEqual(byBank["BBVA autónomo"], ["Реквизиты не заполнены", "Предпринимательский · EUR", "Нет выписки", "Открыт", "Открыть"]);
   assert.deepEqual(byBank["Прежний счёт"], ["Реквизиты не заполнены", "Предпринимательский · EUR", "Только в истории договора",
@@ -149,7 +151,7 @@ test("банковские счета: список, карточка, рекв�
   await form.getByText("BBVA XLSX · Операций: 3 · Новые: 3 · Повторы: 0", { exact: true }).waitFor();
   await form.getByRole("button", { name: "Импортировать выписку" }).click();
   await card.getByRole("table", { name: "Операции счёта" }).getByText("Pago con tarjeta · Café Síntesis · Tarjeta •• 1111").waitFor();
-  await card.getByText(`3${nb}000,00${nb}€ · на 14.08.2026`, { exact: true }).waitFor();
+  await card.getByText(`по выписке на 14.08.2026: 3${nb}000,00${nb}€ · после неё операций нет`, { exact: true }).waitFor();
   assert.deepEqual((await rowsOf(card.getByRole("table", { name: "Предложенные переводы" }))).slice(1), [
     ["BBVA autónomo · 13.08.2026", "этот счёт · 14.08.2026", `2${nb}000,00${nb}€`, "Подтвердить\nОтклонить"],
   ]);
@@ -194,7 +196,7 @@ test("банковские счета: список, карточка, рекв�
   await shoot("santander-preview", ".ledger-accounts");
   await santanderForm.getByRole("button", { name: "Импортировать выписку" }).click();
   await card.getByRole("table", { name: "Операции счёта" }).getByText("PAGO MOVIL EN CAFE SINTETICO, TARJ. :•• 1111").waitFor();
-  await card.getByText(`812,94${nb}€ · на 05.12.2026`, { exact: true }).waitFor();
+  await card.getByText(`по выписке на 05.12.2026: 812,94${nb}€ · после неё операций нет`, { exact: true }).waitFor();
 
   // The credit card: debt and limit, requisites for a top-up.
   await card.getByRole("button", { name: "← Все счета" }).click();
