@@ -86,10 +86,10 @@ const qName = (year: number, quarter: number) => `${romanQuarter[quarter - 1]} �
  * (no second «filed»: the state reads the filings). `null` — none for the day's quarter.
  */
 export function unmovedList(sources: { filings: readonly { model: string; year: number; quarter: number | null }[];
-  archive: readonly { model: string; year: number; quarter: number | null }[] }, day: string): string | null {
+  archive: readonly { model: string; year: number; quarter: number | null }[] }, day: string, models: readonly string[] = ["303", "349"]): string | null {
   const year = Number(day.slice(0, 4));
   const quarter = Math.floor((Number(day.slice(5, 7)) - 1) / 3) + 1;
-  const model = (["303", "349"] as const).find(own => sources.archive.some(row => row.model === own && row.year === year && row.quarter === quarter)
+  const model = (["303", "349"] as const).filter(own => models.includes(own)).find(own => sources.archive.some(row => row.model === own && row.year === year && row.quarter === quarter)
     && !sources.filings.some(row => row.model === own && row.year === year && row.quarter === quarter));
   return model ? `Декларация ${model} за ${qName(year, quarter)} в архиве AEAT, а её список не записан (перенос не выполнен): запись в этот квартал не принимается — `
     + "перезапустите Ledger, перенос повторится." : null;

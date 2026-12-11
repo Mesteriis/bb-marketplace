@@ -5,7 +5,7 @@
 // no writer refuses by it yet. Pure: no host, no storage.
 import type { CompensationMark } from "../expenses/compensation.ts";
 import { dayText, romanQuarter } from "../spain-tax/text.ts";
-import { levelStates, thresholdClosed, unmovedFiling, type PeriodSources } from "./state.ts";
+import { levelStates, thresholdClosed, unmovedFiling, unmovedList, type PeriodSources } from "./state.ts";
 
 export type GateSources = Pick<PeriodSources, "closedYears" | "filings" | "archive" | "quarterCloses"> & {
   /** K3c-3.1: the income criterion of IRPF by year, as the target of 130 counts it (no decision — by cash). */
@@ -105,8 +105,11 @@ export function periodGate(sources: GateSources, day: string, action: GateAction
   const quarter = quarterOf(day);
   const state = gateState(sources, year, quarter, action);
   const own = levelStates(sources, year, quarter);
-  // Spec §7.3: a 130 in the archive without its rows holds what a 130 holds, refused with the failure named.
-  const unmoved = holds(action, criterionOf(sources, year), sources.fxIncome).includes("130") ? unmovedFiling(sources, day) : null;
+  // Spec §7.3: a declaration in the archive without what its load writes (130 — its rows; 303/349 — its list) holds what it
+  // holds, refused with the failure named (review of move 3 of the K3 tails: 303 and 349 as 130).
+  const held = holds(action, criterionOf(sources, year), sources.fxIncome);
+  const unmoved = (held.includes("130") ? unmovedFiling(sources, day) : null)
+    ?? (held.includes("303") || held.includes("349") ? unmovedList(sources, day, held) : null);
   if (unmoved && state === "open") return { state: "filed", kind: "refuse", period: `${romanQuarter[quarter - 1]} квартал ${year}`, path: "Перезапустить Ledger", text: unmoved };
   const what = move ? `${subjects[action]} с ${dayText(move.from)} на ${dayText(move.to)}` : `${subjects[action]} датой ${dayText(day)}`;
   const quarterName = `${romanQuarter[quarter - 1]} квартал ${year}`;
