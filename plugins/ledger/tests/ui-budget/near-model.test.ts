@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BudgetMonthView } from "../../src/core/budget/contract.ts";
 import type { Envelope, RegionCash } from "../../src/core/cashflow/contract.ts";
-import { nearBudget, nearEnvelopes } from "../../src/ui/budget/near-model.ts";
+import type { CashflowView } from "../../src/core/cashflow/contract.ts";
+import type { ForecastCardView } from "../../src/core/forecast/contract.ts";
+import { nearBudget, nearEnvelopes, nearEnvelopesBoth, nearForecast } from "../../src/ui/budget/near-model.ts";
 
 const nb = " ";
 const month = (free: string, lines: readonly [string, string][]) => ({ month: "2026-12",
@@ -47,5 +49,41 @@ test("«Конверты» beside with a reserve that has no data: the sum is to
     envelope("subscriptions", "Подписки", "150000"), envelope("free", "Свободно", "250000")])), {
     value: `2${nb}500,00${nb}€`, tone: "neutral", note: "Свободно · Испания · Не вычтено (нет данных): Соцстрах",
     rows: [{ label: "На счетах", value: `4${nb}000,00${nb}€` }, { label: "Ожидается по счетам", value: `0,00${nb}€` }, { label: "Резервы и обязательства", value: "нет данных" }],
+  });
+});
+
+test("«Конверты» beside a page of both regions: Spain's free money first, Russia's in its own currency under it, never added", () => {
+  const spain = cash([envelope("accounts", "На счетах", "4186483"), envelope("taxes", "Налоги", "412000"), envelope("social", "Соцстрах", "198000"),
+    envelope("subscriptions", "Подписки", "105831"), envelope("free", "Свободно", "3470652")]);
+  const russia: RegionCash = { region: "RU", title: "Россия", currency: "RUB", lines: [], totals: [], note: null,
+    envelopes: [{ ...envelope("accounts", "На счетах", "-17562556"), currency: "RUB" }, { ...envelope("subscriptions", "Подписки", null), currency: "RUB" },
+      { ...envelope("free", "Свободно", "-17617256"), currency: "RUB" }] };
+  assert.deepEqual(nearEnvelopesBoth({ spain, russia } as unknown as CashflowView), {
+    value: `34${nb}706,52${nb}€`, tone: "success", note: "Свободно · Испания",
+    rows: [{ label: "На счетах", value: `41${nb}864,83${nb}€` }, { label: "Резервы и обязательства", value: `7${nb}158,31${nb}€` },
+      { label: "Свободно · Россия · Не вычтено (нет данных): Подписки", value: `−176${nb}172,56${nb}₽` }],
+  });
+});
+
+const card = (es: ForecastCardView["ES"], ru: ForecastCardView["RU"]): ForecastCardView => ({ taxes: true, ES: es, RU: ru });
+const goal = { title: "Машина", savedMinor: "150000", targetMinor: "600000", deadline: "2027-06-30", state: "on_track" as const };
+
+test("«Прогноз» beside: Spain's first dip in the error ink, with the goal under it", () => {
+  assert.deepEqual(nearForecast(card({ currency: "EUR", goal, firstDip: { month: "2027-02", endMinor: "-85000" } }, { currency: "RUB", goal: null, firstDip: null })), {
+    value: `−850,00${nb}€`, tone: "error", note: "Провал с фев 2027 · Испания",
+    rows: [{ label: "Цель «Машина»", value: `1${nb}500,00${nb}€ из 6${nb}000,00${nb}€` }],
+  });
+});
+
+test("«Прогноз» beside without a dip: the goal is the sum; nothing says «провала нет» — the light read cannot know it", () => {
+  assert.deepEqual(nearForecast(card({ currency: "EUR", goal, firstDip: null }, { currency: "RUB", goal: null, firstDip: null })), {
+    value: `1${nb}500,00${nb}€ из 6${nb}000,00${nb}€`, tone: "neutral", note: "Цель «Машина» · Испания", rows: [],
+  });
+});
+
+test("«Прогноз» beside with neither a dip nor a goal in Spain: a dash and the way to the forecast; Russia's dip is named", () => {
+  assert.deepEqual(nearForecast(card({ currency: "EUR", goal: null, firstDip: null }, { currency: "RUB", goal: null, firstDip: { month: "2027-01", endMinor: "-4092048500" } })), {
+    value: "—", tone: "neutral", note: "Здесь только первый провал и ближайшая цель: остальное — в прогнозе",
+    rows: [{ label: "Россия", value: `провал с янв 2027: −40${nb}920${nb}485,00${nb}₽` }],
   });
 });

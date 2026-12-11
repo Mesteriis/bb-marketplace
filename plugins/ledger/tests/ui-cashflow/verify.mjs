@@ -125,8 +125,25 @@ test("кешфлоу: регионы порознь, конверты, нало�
     if (shots) await page.screenshot({ fullPage: true, path: resolve(shots, `cashflow-${width}-${theme}.png`) });
     console.log(`PASS ${width} ${theme}: рядом ${layout.beside}, кегли ${layout.sizes.sort((a, b) => a - b).join("/")}`);
   }
-  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W2b): «Бюджет месяца» stands under the regions
+  // at 1440 and beside them, in a 460 px column 14 px away and on their level, from 1500 px of the pane.
+  await body.getByRole("complementary", { name: "Соседние разделы" }).getByRole("region", { name: "Бюджет месяца" }).waitFor();
+  const place = () => body.locator(".ledger-wide").evaluate(root => {
+    const [centre, context] = [".ledger-wide-centre", ".ledger-wide-context"].map(selector => root.querySelector(selector).getBoundingClientRect());
+    const [es, ru] = [...root.querySelector(".ledger-cashflow-regions").children].map(node => node.getBoundingClientRect());
+    return { under: context.top >= centre.bottom, side: Math.round(context.width), gap: Math.round(context.left - centre.right),
+      level: Math.round(context.top - centre.top), regions: ru.left >= es.right - 1 };
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.waitForTimeout(150);
+  assert.equal((await place()).under, true, "1440: бюджет месяца под регионами");
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "горизонтальная прокрутка · 2560");
+  assert.deepEqual(await place(), { under: false, side: 460, gap: 14, level: 0, regions: true });
+  if (shots) await page.screenshot({ path: resolve(shots, "cashflow-wide-2560.png") });
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   // A figure leads to its source: «Подписки» of Spain opens the subscriptions.
   await spain.getByRole("button", { name: "К подпискам: Подписки" }).click();

@@ -79,6 +79,37 @@ test("бюджет: регионы, обязательные, предложен
     "Обязательные без налогов", "Бюджет по лимитам", "Вне плана", "Расходы autónomo", "Отложить на налоги", "Не хватает"]);
   await spain.getByRole("button", { name: "Разметить операции без категории · Испания" }).waitFor();
 
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W2b): «Прогноз» and «Конверты» stand under the
+  // budget at 1440 and beside it, in a 460 px column 14 px away and on its level, from 1500 px of the pane; the regions
+  // stay side by side in the centre.
+  const side = body.getByRole("complementary", { name: "Соседние разделы" });
+  const near = name => side.getByRole("region", { name: `Рядом: ${name}` });
+  await near("Прогноз").locator(".ledger-near-value").waitFor();
+  await near("Конверты").locator(".ledger-near-value").waitFor();
+  const place = () => body.locator(".ledger-wide").evaluate(root => {
+    const [centre, context] = [".ledger-wide-centre", ".ledger-wide-context"].map(selector => root.querySelector(selector).getBoundingClientRect());
+    const [es, ru] = [...root.querySelector(".ledger-budget-regions").children].map(node => node.getBoundingClientRect());
+    return { under: context.top >= centre.bottom, side: Math.round(context.width), gap: Math.round(context.left - centre.right),
+      level: Math.round(context.top - centre.top), regions: ru.left >= es.right - 1 };
+  });
+  assert.equal((await place()).under, true, "1440: соседи под бюджетом");
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "горизонтальная прокрутка · 2560");
+  assert.deepEqual(await place(), { under: false, side: 460, gap: 14, level: 0, regions: true });
+  assert.deepEqual(await side.locator(".ledger-near h2").allTextContents(), ["Прогноз", "Конверты"]);
+  // «Конверты»: 300,00 € in the wallet (the bank account has no balance yet) less the rent of 1 200,00 € due within the
+  // month — 900,00 € short; the seed has no RETA quota, so the card says what is not subtracted. Russia has no accounts.
+  const cardText = name => near(name).evaluate(node => [...node.querySelectorAll(".ledger-near-note, .ledger-near-value, .ledger-near-rows > div")]
+    .map(item => item.innerText.replace(/\s+/gu, " ").trim()));
+  assert.deepEqual(await cardText("Конверты"), ["Свободно · Испания · Не вычтено (нет данных): Соцстрах", "−900,00 €",
+    "На счетах 300,00 €", "Резервы и обязательства нет данных", "Свободно · Россия нет данных"]);
+  assert.equal(await near("Конверты").locator(".ledger-near-value").getAttribute("data-tone"), "error");
+  // «Прогноз»: the seed has neither a goal nor a counted dip — the card says no more than it knows.
+  assert.deepEqual(await cardText("Прогноз"), ["Здесь только первый провал и ближайшая цель: остальное — в прогнозе", "—"]);
+  if (shots) await page.screenshot({ path: resolve(shots, "budget-wide-2560.png") });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
   async function shoot(name) {
     for (const [width, theme] of [[1440, "light"], [1440, "dark"], [390, "light"], [390, "dark"]]) {
       await page.setViewportSize({ width, height: 1000 });

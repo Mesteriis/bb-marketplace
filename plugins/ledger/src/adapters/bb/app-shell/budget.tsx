@@ -11,8 +11,11 @@ import type { BudgetTab } from "../../../ui/budget/index.tsx";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { BudgetScreen } from "../../../ui/budget/index.tsx";
 import { BudgetCard } from "../../../ui/budget/card.tsx";
-import { nearBudget, nearEnvelopes } from "../../../ui/budget/near-model.ts";
+import { nearBudget, nearEnvelopes, nearEnvelopesBoth, nearForecast } from "../../../ui/budget/near-model.ts";
 import { NearCard } from "../../../ui/shell/near.ts";
+import { WidePage } from "../../../ui/shell/wide-page.ts";
+import "../../../ui/shell/near.css";
+import "../../../ui/shell/wide-page.css";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { LedgerClientError } from "../client/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -115,7 +118,14 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
     await explained(call(method, input));
     await Promise.all([refresh(), goals.refresh(), deals.refresh()]);
   };
-  return <BudgetScreen month={month} onMonth={setMonth} data={data}
+  // The wide dashboard: «Прогноз» (its light read) and «Конверты» beside the budget, each from its own screen's read.
+  const { data: plan } = useFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await explained(call("forecast.card", {}))));
+  const { data: cash } = useFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
+  const near = <>
+    <NearCard title="Прогноз" data={ready(plan, nearForecast)} onOpen={() => navigate("forecast")} />
+    <NearCard title="Конверты" data={ready(cash, nearEnvelopesBoth)} onOpen={() => navigate("cashflow")} />
+  </>;
+  return <WidePage near={near}><BudgetScreen month={month} onMonth={setMonth} data={data}
     tab={tab} onTab={setTab} goals={goals.data} showArchived={showArchived} onShowArchived={setShowArchived}
     exchangeDeals={deals.data.status === "ready" ? deals.data.value : null}
     saveGoal={input => change("goals.save", input)}
@@ -160,7 +170,7 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
     openCategory={(region, category) => {
       setContext(current => ({ ...current, personalFilter: { region, month, category: category ?? "none" } }));
       navigate("personal");
-    }} />;
+    }} /></WidePage>;
 }
 
 /** «Бюджет месяца» on «Обзор»: its own read, beside the cashflow, so the overview does not wait for it. */

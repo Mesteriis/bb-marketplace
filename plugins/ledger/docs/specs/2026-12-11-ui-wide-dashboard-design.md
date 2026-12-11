@@ -27,8 +27,8 @@ prototype's grids, as before; from 1500 px the wide layout.
 | Slice | Pages | State |
 |---|---|---|
 | W1 | The frame (S1) and «Обзор» (S5) | shipped, 3fad0017 |
-| W2a | Cash Flow → «Прогноз» (S2–S4; the opened month of the plan in the right column) | this change |
-| W2b | Cash Flow → «Бюджет», «Конверты» (S2, S4) | next |
+| W2a | Cash Flow → «Прогноз» (S2–S4; the opened month of the plan in the right column) | shipped, 0d38d3a7 |
+| W2b | Cash Flow → «Бюджет», «Конверты» (S2, S4) | this change |
 | W3 | «Работа и счета»: «Счета» with the chosen invoice in the right column, then the other tabs | after W2 |
 | W4 | «Финансы», «Налоги» | after W3 |
 | W5 | Inbox, «Документы», «Настройки»; the list of S1 becomes every section and goes away | last |
@@ -65,6 +65,21 @@ its card and does not stop the forecast. No server change.
 
 Not in W2a: the months as a list on the left (system 2); a month chosen by default; «Что если» in the right column.
 
+## W2b: «Бюджет» and «Конверты»
+
+Both pages already stood their two regions side by side. They join the sections laid out for the whole width and get
+the frame of a page with neighbours, `WidePage` (`src/ui/shell/wide-page.ts`): the page in the centre, the neighbours in
+a 460 px column 14 px away from 1500 px of the pane, under the page (two in a row from 700 px) below.
+
+| id | Page | Neighbours | Source |
+|---|---|---|---|
+| B1 | «Бюджет» | «Прогноз»: Spain's first dip (its sum in the error ink) or, without one, the nearest goal; Russia's dip and goal as lines. The light read knows nothing else, so the card never says «провала нет»: with neither it shows a dash and the way to the forecast. | `forecast.card` |
+| B2 | «Бюджет» | «Конверты»: Spain's free money with «На счетах» and the reserves, and Russia's free money in roubles as a line of its own; «Не вычтено (нет данных): …» beside either sum that lacks a reserve. Two sums, never one. | `cashflow.view` |
+| C1 | «Конверты» | «Бюджет месяца» — the card that stood under the regions (it carries the forecast's nearest goal and first dip too) moves beside them. No new read. | as before |
+
+Not in W2b: the budget's and the envelopes' own blocks re-arranged inside a region; a chosen category or envelope in the
+right column (S3) — these pages have no row that unfolds.
+
 ## Checks
 
 - `tests/ui-shell/wide.test.ts`: the list of S1 by name.
@@ -80,3 +95,8 @@ Not in W2a: the months as a list on the left (system 2); a month chosen by defau
   300 px high, the plan the centre's width; the opened month in the card with its sources and the row marked; the
   neighbours' sums from the seed (2 500,00 € free, 500,00 € left of the month); «Закрыть»; «Открыть» leads to «Бюджет»,
   which says the same sum.
+- W2b — `tests/ui-shell/wide-page.test.ts`: the frame with and without neighbours. `tests/ui-budget/near-model.test.ts`:
+  «Конверты» of both regions and «Прогноз» of the light read by literals — a dip, a goal without a dip, neither.
+  `tests/ui-budget/verify.mjs` and `tests/ui-cashflow/verify.mjs`: the neighbours under the page at 1440 px; at 2560 px
+  the column 460 px wide, 14 px away, on the page's level, the regions side by side, no horizontal scroll; on «Бюджет»
+  the cards' texts and sums from the seed (900,00 € short of 300,00 € in the wallet and a rent of 1 200,00 €).

@@ -1,0 +1,10 @@
+/* A page with its neighbours (the wide dashboard): one column, the neighbours under the page in two from 700 px of the
+   pane, beside it in a 460 px column from 1500 px. */
+.ledger-wide, .ledger-wide-centre, .ledger-wide-context { display: grid; align-content: start; gap: var(--ledger-card-gap, 14px); min-width: 0; }
+@container (min-width: 700px) {
+  .ledger-wide-context { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 1500px) {
+  .ledger-wide { grid-template-columns: minmax(0, 1fr) 460px; align-items: start; }
+  .ledger-wide-context { grid-template-columns: minmax(0, 1fr); position: sticky; inset-block-start: var(--ledger-sticky-top, 0px); }
+}
