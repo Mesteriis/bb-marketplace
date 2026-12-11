@@ -111,10 +111,12 @@ test("свойство против известной правды: 3 000 ис�
 //   bb73685f (guard before the alignment): 58 330, 229, 71 — and 51 pairs 2d431b07 did not set, 19 of them into another category;
 //   this build (guard after it): 58 363, 229, 73 — no pair 2d431b07 did not set.
 // Hand-kept accounts: 13 731 pairs, 1 wrong, 13 into another category on all three. The thresholds hold this build.
-test("свойство на правдоподобных суммах: 3 000 месяцев — пар в чужую категорию не больше, чем у этой сборки (324 → 73)", async () => {
+test("свойство на правдоподобных суммах: 3 000 месяцев — пар в чужую категорию не больше, чем у этой сборки (324 → 73 → 36)", async () => {
   const { plausibleWrongPairs } = await import("./plausible-history.ts");
   const total = plausibleWrongPairs(3000, pairStatements);
-  assert.ok(total.synced.otherCategory <= 73 && total.synced.wrong <= 229 && total.synced.pairs >= 58363, `синхронизируемые: ${JSON.stringify(total.synced)}`);
+  // Ход 2, п. 3: a nameless operation's pair by the day window among operations of other categories is a question — 37 pairs
+  // in another category fewer (73 → 36); 325 pairs set by the day and key order become questions (58 363 → 58 038).
+  assert.ok(total.synced.otherCategory <= 36 && total.synced.wrong <= 229 && total.synced.pairs >= 58038, `синхронизируемые: ${JSON.stringify(total.synced)}`);
   assert.ok(total.manual.otherCategory <= 13 && total.manual.wrong <= 1 && total.manual.pairs >= 13731, `ручные: ${JSON.stringify(total.manual)}`);
 });
 

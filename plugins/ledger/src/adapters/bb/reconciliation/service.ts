@@ -9,7 +9,7 @@ import { personalTablesDdl } from "../personal/schema.ts";
 import { subscriptionTablesDdl } from "../subscriptions/schema.ts";
 import { spainTaxTablesDdl } from "../spain-tax/schema.ts";
 import { irpfTablesDdl } from "../irpf/schema.ts";
-import { zenmoneyTablesDdl } from "../zenmoney/schema.ts";
+import { zenmoneyOutsideDdl, zenmoneyTablesDdl } from "../zenmoney/schema.ts";
 import { cashTablesDdl } from "../accounts/cash-schema.ts";
 import { budgetTablesDdl } from "../budget/schema.ts";
 import { exchangeTablesDdl } from "../personal/exchange.ts";
@@ -116,6 +116,7 @@ export function createReconciliation(db: ImportDatabase, context?: { accounting:
     ${accountTablesDdl}
     ${personalTablesDdl}
     ${zenmoneyTablesDdl}
+    ${zenmoneyOutsideDdl}
     ${subscriptionTablesDdl}
     ${spainTaxTablesDdl}
     ${irpfTablesDdl}

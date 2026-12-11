@@ -6,6 +6,7 @@ import { formatDay } from "../kit/dates.ts";
 import { amount } from "../kit/money.ts";
 import type { ZenmoneyTabProps } from "./index.tsx";
 import { decisionKinds } from "./model.ts";
+import { OutsideQuestion } from "./outside.tsx";
 
 type Operation = NonNullable<ZenmoneyView["decisions"][number]["planned"]>;
 
@@ -19,7 +20,8 @@ function Line({ label, operation }: { label: string; operation: Operation }) {
 }
 
 /** Duplicates with statements, changes of linked operations and deletions that Ledger does not settle by itself. */
-export function DecisionsTab({ view, resolve }: ZenmoneyTabProps) {
+export function DecisionsTab(props: ZenmoneyTabProps) {
+  const { view, resolve } = props;
   const action = useAction();
   if (!view.decisions.length) return <EmptyState>Решать нечего: всё из ZenMoney перенесено без вопросов.</EmptyState>;
   const run = (key: string, kind: "link" | "separate" | "dismiss", candidate?: string) =>
@@ -40,6 +42,10 @@ export function DecisionsTab({ view, resolve }: ZenmoneyTabProps) {
           переводом и не меняется сама. Исправьте её при необходимости вручную.</p>}
         {decision.kind === "deleted" && <p className="ledger-zenmoney-muted">На операцию есть ссылки, поэтому она осталась, но не
           входит в личные финансы и итоги.</p>}
+        {decision.kind === "outside" && <>
+          <p>{decision.reason}</p>
+          <OutsideQuestion zmAccount={decision.key.slice("outside:".length)} title={decision.accountTitle ?? ""} action={action} actions={props} />
+        </>}
         {decision.planned && <Line label="ZenMoney" operation={decision.planned} />}
         {decision.current && <Line label="Ledger" operation={decision.current} />}
         {decision.candidates.map(candidate => <div key={candidate.id} className="ledger-zenmoney-candidate">
@@ -47,7 +53,7 @@ export function DecisionsTab({ view, resolve }: ZenmoneyTabProps) {
           <Button rank="secondary" disabled={action.busy} aria-label={`Связать с операцией выписки ${candidate.description}`}
             onClick={() => run(decision.key, "link", candidate.id)}>Это она</Button>
         </div>)}
-        <div className="ledger-zenmoney-actions">
+        {decision.kind !== "outside" && <div className="ledger-zenmoney-actions">
           {decision.kind === "missing" && <>
             <Button rank="secondary" disabled={action.busy} onClick={() => run(decision.key, "separate")}>Создать</Button>
             <Button rank="quiet" disabled={action.busy} onClick={() => run(decision.key, "dismiss")}>Не брать</Button>
@@ -57,7 +63,7 @@ export function DecisionsTab({ view, resolve }: ZenmoneyTabProps) {
               {decision.current ? "Оставить обе" : "Перенести отдельно"}</Button>
             : <Button rank="quiet" disabled={action.busy} onClick={() => run(decision.key, "dismiss")}>
               {decision.kind === "changed" ? "Оставить как есть" : "Понятно"}</Button>}
-        </div>
+        </div>}
       </li>)}
     </ul>
   </div>;

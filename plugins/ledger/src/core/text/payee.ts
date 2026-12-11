@@ -32,11 +32,13 @@ const canonical = (word: string) => word.replace(/ks/gu, "x").replace(/kh/gu, "h
 
 /**
  * Whether a text names a payee at all (small slice 13): one word at least that is no number or date part and no payment
- * word («PAGO 2026», «05.11», «Bizum», «Pago con tarjeta» name nothing; «SUPER 19», «Ivan Ejemplo» do).
+ * word («PAGO 2026», «05.11», «Bizum», «Pago con tarjeta» name nothing; «SUPER 19», «Ivan Ejemplo» do). `shortest` — the
+ * fewest signs such a word has (3 for a name a statement holds whole: «Pago Al» names nothing there).
  */
-export function namesPayee(text: string) {
+export function namesPayee(text: string, shortest = 1) {
   return text.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("ru").replace(/[а-я]/gu, letter => cyrillic[letter] ?? letter)
-    .replace(/['’`ʼ]/gu, "").split(/[^\p{L}\p{N}]+/u).some(word => word !== "" && !/^\d+$/u.test(word) && !serviceWords.has(word));
+    .replace(/['’`ʼ]/gu, "").split(/[^\p{L}\p{N}]+/u)
+    .some(word => word.length >= shortest && !/^\d+$/u.test(word) && !serviceWords.has(word));
 }
 
 /**

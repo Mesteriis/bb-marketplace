@@ -4,7 +4,7 @@ import { storedTransaction, zmTag, type DiffResponse, type ZmTag, type ZmTransac
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
 import {
-  migrateZenmoneyTables, stateDefaults, stateValues, storedAccount, zenmoneyTablesDdl, zmAccountsTable, zmInstrumentsTable, zmJournalTable, zmMappingsTable, zmStateTable,
+  migrateZenmoneyTables, stateDefaults, zenmoneyOutsideDdl, stateValues, storedAccount, zenmoneyTablesDdl, zmAccountsTable, zmInstrumentsTable, zmJournalTable, zmMappingsTable, zmStateTable,
   zmTagCategoriesTable, zmTagsTable, zmTransactionsTable, type StoredAccount, type ZenmoneyState,
 } from "./schema.ts";
 
@@ -12,6 +12,7 @@ const initial: ZenmoneyState = stateDefaults;
 
 export function openZenmoneyStore(db: ImportDatabase) {
   db.exec(zenmoneyTablesDdl);
+  db.exec(zenmoneyOutsideDdl);
   registryTransaction(db, () => migrateZenmoneyTables(db));
   const normalize = () => {
     // A state row of an earlier version is completed with the later fields' defaults right away.
@@ -104,6 +105,16 @@ export function openZenmoneyStore(db: ImportDatabase) {
         .run(tag, category);
     },
     /** Actions only: never a key, a token or a ZenMoney answer. */
+    /**
+     * How the owner last connected, from the journal (tails, money 3): «connected» — OAuth, «connectToken» — a ready token,
+     * «disconnect» — none; `undefined` — the journal says nothing. Earlier builds write the same entries; no new storage.
+     */
+    connectionWay(): "oauth" | "token" | null | undefined {
+      const row = db.prepare(`SELECT action FROM ${zmJournalTable} WHERE action IN ('connected', 'connectToken', 'disconnect')
+        ORDER BY sequence DESC LIMIT 1`).get();
+      if (!row) return undefined;
+      return row.action === "connected" ? "oauth" : row.action === "connectToken" ? "token" : null;
+    },
     record(actor: string, action: string, detail: Record<string, unknown>, at = new Date().toISOString()) {
       db.prepare(`INSERT INTO ${zmJournalTable} (actor_id, at, action, detail) VALUES (?, ?, ?, ?)`)
         .run(actor, at, action, JSON.stringify(detail));

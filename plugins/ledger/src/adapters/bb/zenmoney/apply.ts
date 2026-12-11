@@ -11,7 +11,7 @@ import type { ZmTransaction } from "../../../core/zenmoney/api.ts";
 import type { BankOperation } from "../../../core/reconciliation/csv.ts";
 import type { ImportDatabase } from "../import.ts";
 import { registryTransaction } from "../registry/migration.ts";
-import { decisionBody, plannedOperation, zmAccountsTable, zmDecisionsTable, zmLinksTable, zmPendingTable, zmTwinsTable } from "./schema.ts";
+import { decisionBody, plannedOperation, zmAccountsTable, zmDecisionsTable, zmLinksTable, zmOutsideOperationsTable, zmPendingTable, zmTwinsTable } from "./schema.ts";
 import type { ZenmoneyStore } from "./store.ts";
 
 export type ApplyCounts = {
@@ -149,8 +149,9 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
     db.prepare("INSERT INTO ledger_bank_operations VALUES (?, ?, ?, ?, ?, ?)")
       .run(op.account, op.id, op.date, op.minor, op.currency, op.description);
   }
-  /** A ZenMoney operation Ledger made goes with its service label and refused transfer pairs. */
+  /** A ZenMoney operation Ledger made goes with its service label, its mark «свои деньги» and refused transfer pairs. */
   function erase(account: string, id: string) {
+    if (tableExists(db, zmOutsideOperationsTable)) db.prepare(`DELETE FROM ${zmOutsideOperationsTable} WHERE account=? AND id=?`).run(account, id);
     if (tableExists(db, "ledger_personal_labels")) db.prepare("DELETE FROM ledger_personal_labels WHERE account=? AND id=?").run(account, id);
     db.prepare(`DELETE FROM ledger_account_transfers WHERE state='rejected' AND ((from_account=? AND from_id=?) OR (to_account=? AND to_id=?))`)
       .run(account, id, account, id);
@@ -540,6 +541,9 @@ export function openZenmoneyLedger(db: ImportDatabase, store: ZenmoneyStore) {
         db.prepare("UPDATE ledger_bank_operations SET account=? WHERE account=? AND id=?").run(target, link.account, link.id);
         if (tableExists(db, "ledger_personal_labels")) {
           db.prepare("UPDATE ledger_personal_labels SET account=? WHERE account=? AND id=?").run(target, link.account, link.id);
+        }
+        if (tableExists(db, zmOutsideOperationsTable)) {
+          db.prepare(`UPDATE ${zmOutsideOperationsTable} SET account=? WHERE account=? AND id=?`).run(target, link.account, link.id);
         }
         putLink({ ...link, account: target, applied: { ...link.applied, account: target } });
       }

@@ -79,3 +79,18 @@ test("закрытие месяца предлагает траты клиент
   ];
   assert.deepEqual(closeCandidates(rows, "client-k", "2026-10").map(row => row.id), ["sep-1", "oct-1"]);
 });
+
+// Review of small slice 19: an expense already in invoice X (its month's calculation) is reimbursed in X — another invoice Y
+// is refused, not saved; X itself (or none, the held one) is accepted as before.
+test("срез 19, хвост: трата вошла в счёт за 10.2026 — «в составе счёта» за 11.2026 отказ; тот же счёт или без счёта — как прежде", () => {
+  const held = { contractId: "contract-k", month: "2026-10" };
+  const invoiced = { state: "invoiced", clientId: "client-k", invoice: held } as const;
+  assert.throws(() => settleCompensation(invoiced, { way: "invoice", on: "2026-11-05", invoice: { contractId: "contract-k", month: "2026-11" } }),
+    { message: "Трата вошла в счёт за 10.2026: возмещение — в составе этого счёта." });
+  assert.throws(() => settleCompensation(invoiced, { way: "invoice", on: "2026-11-05", invoice: { contractId: "contract-z", month: "2026-10" } }),
+    { message: "Трата вошла в счёт за 10.2026: возмещение — в составе этого счёта." });
+  assert.deepEqual(settleCompensation(invoiced, { way: "invoice", on: "2026-11-05", invoice: held }),
+    { state: "settled", clientId: "client-k", settledOn: "2026-11-05", invoice: held });
+  assert.deepEqual(settleCompensation(invoiced, { way: "invoice", on: "2026-11-05" }),
+    { state: "settled", clientId: "client-k", settledOn: "2026-11-05", invoice: held });
+});

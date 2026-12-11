@@ -6,6 +6,7 @@ import { Tabs } from "../kit/tabs.tsx";
 import { AccountsTab } from "./accounts.tsx";
 import { ConnectionTab } from "./connection.tsx";
 import { DecisionsTab } from "./decisions.tsx";
+import type { OutsideActions } from "./outside.tsx";
 import { connectionState, syncedAt } from "./model.ts";
 import { TagsTab } from "./tags.tsx";
 import "./zenmoney.css";
@@ -33,6 +34,10 @@ export interface ZenmoneyScreenProps {
   previewMove(zmAccount: string, account: string): Promise<{ movable: number; kept: number; waiting: number; token: string }>;
   resolve(key: string, action: "link" | "separate" | "dismiss", candidate?: string): Promise<void>;
   mapTag(tag: string, category: string | null): Promise<void>;
+  /** Small slice 20: an own ZenMoney account not bound in Ledger. */
+  answerOutside: OutsideActions["answerOutside"];
+  previewOutside: OutsideActions["previewOutside"];
+  applyOutside: OutsideActions["applyOutside"];
 }
 
 /** What each tab receives: the actions and the view already loaded. */

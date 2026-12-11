@@ -72,7 +72,8 @@ const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
  */
 function wholeName(zenmoney: string, statement: string) {
   const text = spaced(statement);
-  return zenmoney.split("·").map(spaced).some(name => [...name].length >= 5 && namesPayee(name)
+  // A name word of three signs at least: a payment word and two letters («Pago Al») name no payee (tails, money 3).
+  return zenmoney.split("·").map(spaced).some(name => [...name].length >= 5 && namesPayee(name, 3)
     && new RegExp(`(^|[^\\p{L}\\p{N}])${escape(name)}($|[^\\p{L}\\p{N}])`, "u").test(text));
 }
 
@@ -164,6 +165,8 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
   // Rows by day, so an operation looks only at its window.
   for (const list of buckets.values()) list.sort((a, b) => dayNumber(a.date) - dayNumber(b.date));
   const edges = new Map<string, Edge[]>();
+  // A run repeats the same two texts thousands of times (tails, money 3): each pair of texts is compared once per call.
+  const alike = new Map<string, Map<string, boolean>>();
   // Groups: union-find over operation keys and row ids («z:» and «r:» prefixes keep them apart).
   const parent = new Map<string, string>();
   const find = (node: string): string => {
@@ -173,9 +176,20 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     return root;
   };
   const join = (a: string, b: string) => parent.set(find(a), find(b));
+  // A window is a run of neighbouring rows of the bucket (rows by day): an operation joins the first row of its window, and
+  // neighbouring rows of a window are chained once for the whole call — not every operation with every row (tails, money 3).
+  const chained = new Map<StatementRow[], Uint8Array>();
   for (const side of zenmoney) {
     parent.set(`z:${side.key}`, `z:${side.key}`);
     const found: Edge[] = [];
+    const plain = plainSide(side);
+    let mine = alike.get(side.text);
+    if (!mine) alike.set(side.text, mine = new Map());
+    const similar = (statement: string) => {
+      let found = mine!.get(statement);
+      if (found === undefined) mine!.set(statement, found = similarDescription(side.text, statement));
+      return found;
+    };
     const list = buckets.get(`${side.minor}\u0000${side.currency}`) ?? [];
     const first = dayNumber(side.date) - statementWindow.before;
     let low = 0;
@@ -184,25 +198,34 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
       if (dayNumber(list[middle]!.date) < first) low = middle + 1;
       else high = middle;
     }
+    let links = chained.get(list);
+    if (!links) chained.set(list, links = new Uint8Array(list.length));
+    let previous = -1;
     for (let at = low; at < list.length && offset(side.date, list[at]!.date) <= statementWindow.after; at += 1) {
       const row = list[at]!;
       pairingWork.compared += 1;
       if (!inWindow(side.date, row.date)) continue;
-      const strong = plainSide(side) ? plainWindow(side, row.date) : similarDescription(side.text, row.description);
+      const strong = plain ? plainWindow(side, row.date) : similar(row.description);
       found.push({ row, strong });
       if (!parent.has(`r:${row.id}`)) parent.set(`r:${row.id}`, `r:${row.id}`);
-      join(`z:${side.key}`, `r:${row.id}`);
+      if (previous < 0) join(`z:${side.key}`, `r:${row.id}`);
+      else if (previous === at - 1 && !links[previous]) {
+        join(`r:${list[previous]!.id}`, `r:${row.id}`);
+        links[previous] = 1;
+      } else if (previous !== at - 1) join(`r:${list[previous]!.id}`, `r:${row.id}`);
+      previous = at;
     }
     edges.set(side.key, found);
   }
   const groups = new Map<string, { sides: ZenmoneySide[]; rows: Map<string, StatementRow> }>();
-  for (const side of zenmoney) {
-    const root = find(`z:${side.key}`);
-    const group = groups.get(root) ?? { sides: [] as ZenmoneySide[], rows: new Map<string, StatementRow>() };
-    group.sides.push(side);
-    for (const { row } of edges.get(side.key)!) group.rows.set(row.id, row);
-    groups.set(root, group);
-  }
+  const groupOf = (root: string) => {
+    let group = groups.get(root);
+    if (!group) groups.set(root, group = { sides: [] as ZenmoneySide[], rows: new Map<string, StatementRow>() });
+    return group;
+  };
+  for (const side of zenmoney) groupOf(find(`z:${side.key}`)).sides.push(side);
+  // Each row in some operation's window, once.
+  for (const list of buckets.values()) for (const row of list) if (parent.has(`r:${row.id}`)) groupOf(find(`r:${row.id}`)).rows.set(row.id, row);
   const byDate = <T extends { date: string }>(key: (item: T) => string) => (a: T, b: T) => a.date.localeCompare(b.date) || key(a).localeCompare(key(b));
   const pairs = new Map<string, string>();
   const paired = new Set<string>();
@@ -235,8 +258,17 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     // A run: two operations and two rows at least (one of either is item 1's case above, or a question).
     const synced = ordered.length > 1 && lined.length > 1 && ordered.every(side => side.synced === true);
     const sameCategory = oneCategory(ordered);
+    // Ход 2, п. 3 (review 2 of small slice 17): a nameless operation's «sure» edge is only its day window, not alike
+    // descriptions — among operations of different categories it is as weak as a named one's pair by the day.
+    // Weak only when an operation of another category also has that row in its window: between operations of one category the
+    // choice cannot move spending.
+    const tagsOf = (side: ZenmoneySide) => [...side.tags ?? []].sort().join("\u0000");
+    const rivals = (side: ZenmoneySide, rowId: string) => ordered.some(other => other !== side && tagsOf(other) !== tagsOf(side)
+      && edges.get(other.key)!.some(edge => edge.row.id === rowId));
+    const sure = (side: ZenmoneySide, edge: Edge) => edge.strong
+      && (sameCategory || transferSide(side) || !plainSide(side) || !rivals(side, edge.row.id));
     if (synced) {
-      const byDay = dayPairs(ordered, lined, edges, sameCategory);
+      const byDay = dayPairs(ordered, lined, edges, sameCategory, sure);
       if (byDay) {
         for (const [key, rowId] of byDay) take(key, rowId);
         continue;
@@ -250,13 +282,17 @@ export function pairStatements(zenmoney: readonly ZenmoneySide[], rows: readonly
     // (review of small slice 17, item 1) — dropping them before the alignment would leave a rival's row free and make another
     // operation's pair the only one. So the guard never sets a pair 2d431b07 did not: a sure pair by alike descriptions and a
     // single candidate stay as they were.
-    const weak = (key: string, rowId: string) => !edges.get(key)!.some(edge => edge.row.id === rowId && edge.strong);
+    const weak = (side: ZenmoneySide, rowId: string) => !edges.get(side.key)!.some(edge => edge.row.id === rowId && sure(side, edge));
     const aligned = synced
       ? sureAlignment(ordered, lined, edges, (side, edge) => edge.strong
         || (daysBetween(edge.row.date, side.date) <= 1 && !otherPayee(side.text, edge.row.description)))
       : sureAlignment(ordered.filter(side => !plainSide(side)), lined, edges, (_, edge) => edge.strong);
-    for (const [key, rowId] of aligned) if (sameCategory || !synced || !weak(key, rowId)) take(key, rowId);
-    // Plain operations: the only free candidate in the window on both sides, the nearest day first.
+    for (const [key, rowId] of aligned) {
+      if (sameCategory || !synced || !weak(ordered.find(side => side.key === key)!, rowId)) take(key, rowId);
+    }
+    // Plain operations: the only free candidate in the window on both sides, the nearest day first. A run beyond the
+    // alignment's bound stays questions here too (tails, money 3: 5 000 nameless × 5 000 rows took 14 s, for no pair).
+    if (ordered.length * lined.length > alignmentCells) continue;
     const claimers = new Map<string, string[]>();
     for (const side of ordered) {
       for (const { row } of edges.get(side.key)!) {
@@ -309,7 +345,8 @@ const payeeText = (side: ZenmoneySide) => plainSide(side) ? "" : spaced(side.tex
  * stays a question when its operations name different payees and its rows read differently too — there is something to
  * mix up — or when a pair's descriptions say another payee. Null when a day has fewer rows than operations.
  */
-function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, Edge[]>, sameCategory = true) {
+function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[], edges: ReadonlyMap<string, Edge[]>, sameCategory: boolean,
+  sure: (side: ZenmoneySide, edge: Edge) => boolean) {
   const days = new Map<string, { sides: ZenmoneySide[]; rows: StatementRow[] }>();
   const day = (date: string) => {
     let found = days.get(date);
@@ -329,7 +366,7 @@ function dayPairs(sides: readonly ZenmoneySide[], rows: readonly StatementRow[],
     if (rowsDiffer && new Set(item.sides.map(payeeText)).size > 1) continue;
     const fits = item.sides.every((side, index) => {
       const row = item.rows[index]!;
-      return edges.get(side.key)!.some(edge => edge.row.id === row.id && edge.strong) || (sameCategory && !otherPayee(side.text, row.description));
+      return edges.get(side.key)!.some(edge => edge.row.id === row.id && sure(side, edge)) || (sameCategory && !otherPayee(side.text, row.description));
     });
     if (fits) item.sides.forEach((side, index) => pairs.set(side.key, item.rows[index]!.id));
   }

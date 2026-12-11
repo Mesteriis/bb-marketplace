@@ -68,7 +68,19 @@ export function ConnectedZenmoney({ call, session }: LedgerScreenProps) {
       await explained(call("zenmoney.resolve", { key, action, ...(candidate ? { candidate } : {}) }));
       await refresh();
     },
-    async mapTag(tag, category) {
+    async answerOutside(zmAccount, answer) {
+      await explained(call("zenmoney.answerOutside", { zmAccount, answer }));
+      await refresh();
+    },
+    async previewOutside(zmAccount) {
+      return schemas["zenmoney.previewOutside"].output.parse(await explained(call("zenmoney.previewOutside", { zmAccount })));
+    },
+    async applyOutside(zmAccount, confirmation) {
+      const { changed } = schemas["zenmoney.applyOutside"].output.parse(await explained(call("zenmoney.applyOutside", { zmAccount, confirmation })));
+      await refresh();
+      return changed;
+    },
+        async mapTag(tag, category) {
       await explained(call("zenmoney.mapTag", { tag, category }));
       await refresh();
     },

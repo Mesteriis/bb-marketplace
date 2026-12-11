@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { categoryList, signAllows } from "../../src/core/personal/categories.ts";
 import { effectiveLabel } from "../../src/core/personal/label.ts";
-import { checkRule, firstMatch, RuleError } from "../../src/core/personal/rules.ts";
+import { checkRule, firstMatch, patternMatcher, RuleError } from "../../src/core/personal/rules.ts";
 import { monthSummary } from "../../src/core/personal/summary.ts";
 
 const op = (minor: string, description = "Синтетика", account = "personal") =>
@@ -103,6 +103,14 @@ test("шаблон правила: без регулярных выражени�
   const used = process.cpuUsage(cpu);
   const ms = (used.user + used.system) / 1000;
   assert.ok(ms < 200, `${ms} мс процессора`);
+  // Recheck 3 of small slice 18: the matching itself on 100 000 characters (no 1000-character cut) — linear stays far below
+  // 200 ms of processor time; a search from every start position (quadratic) takes seconds.
+  const whole = "a".repeat(100_000);
+  const core = process.cpuUsage();
+  for (const text of evil) assert.equal(patternMatcher(text)(whole), false, text);
+  const coreUsed = process.cpuUsage(core);
+  assert.ok((coreUsed.user + coreUsed.system) / 1000 < 200, `${(coreUsed.user + coreUsed.system) / 1000} мс процессора на 100 000 знаках`);
+  assert.equal(patternMatcher("a*b")(`${whole}b`), true);
   const literal = checkRule({ id: "l", match: { kind: "pattern", text: ".*x" }, action: { category: "groceries" } });
   assert.equal(firstMatch([literal], op("-1", "ab.cdx"), categoryList([]))?.id, "l");
   assert.equal(firstMatch([literal], op("-1", "ab.*x"), categoryList([]))?.id, "l");

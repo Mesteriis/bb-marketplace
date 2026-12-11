@@ -8,7 +8,7 @@ export interface AttentionRow { id: AttentionId; title: string; detail: string; 
 
 /** The card's own order: money first, then the periods, the contracts and the radar. */
 export const attentionTexts: readonly [AttentionId, string, string][] = [
-  ["zenmoney", "Вопросы ZenMoney", "Дубль, изменение или удаление операции — нужен ответ"],
+  ["zenmoney", "Вопросы ZenMoney", "Дубль, изменение или удаление операции, чей это счёт — нужен ответ"],
   ["transfers", "Переводы между своими счетами", "Предложены — подтвердить или отклонить"],
   ["periods", "Расхождения периодов", "Заморозки не сходятся с расчётом"],
   ["dry", "Строки сухого режима", "Что было бы отклонено в закрытых периодах"],

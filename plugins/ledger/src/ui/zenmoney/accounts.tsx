@@ -6,9 +6,11 @@ import { EmptyState } from "../kit/empty-state.tsx";
 import { amount } from "../kit/money.ts";
 import { syncSummary, type ZenmoneyTabProps } from "./index.tsx";
 import { accountTypes } from "./model.ts";
+import { OutsideAnswered } from "./outside.tsx";
 
 /** ZenMoney accounts against the owner's: only a mapped account's operations reach Ledger, the earlier ones too. */
-export function AccountsTab({ view, map, previewMove }: ZenmoneyTabProps) {
+export function AccountsTab(props: ZenmoneyTabProps) {
+  const { view, map, previewMove } = props;
   const action = useAction();
   /** A new owner account for a ZenMoney account with operations already taken over: move them too, or only new ones. */
   const [moving, setMoving] = useState<{ zmAccount: string; account: string; movable: number; kept: number; waiting: number; token: string }>();
@@ -66,6 +68,8 @@ export function AccountsTab({ view, map, previewMove }: ZenmoneyTabProps) {
           </span>}
           {!account.mapped && !account.suggestion && (account.type === "cash" || account.type === "debt")
             && <span className="ledger-zenmoney-muted">Наличные и долги не переносятся, пока вы их не сопоставите.</span>}
+          {!account.mapped && account.outside && <OutsideAnswered zmAccount={account.id} title={account.title} answer={account.outside}
+            waiting={account.outsideWaiting} action={action} actions={props} />}
         </span>,
         operations: String(account.operations),
       },

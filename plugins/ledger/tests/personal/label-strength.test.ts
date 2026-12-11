@@ -59,3 +59,14 @@ test("разметка до/после F1 на наборе: совпадает 
   // 2 signs × 2 purposes × 5 kinds × 5 rules × 3 owners × 2 hints = 600 cases.
   assert.equal(same, 600 - 56);
 });
+
+test("хвост 16.2: правило разметило сторону «обменом», затем владелец подтвердил пару USD → EUR — обе стороны «перевод», правило до подтверждённой владельцем пары не доходит", () => {
+  // A credit-card repayment USD → EUR (two currencies): the rule «обмен» on EUR credits reaches a pair the sync confirmed…
+  const side = { minor: "11000", purpose: "personal" as const, transfer: true, clientPayment: false, salary: false, owner: null,
+    rule: { sphere: "exchange" as const, category: null, ruleId: "rule-exchange" }, transferMixed: true };
+  assert.deepEqual(effectiveLabel({ ...side, transferByOwner: false }), { sphere: "exchange", category: null, reason: null, source: "rule" });
+  // …but never one the owner confirmed or linked himself: it stays a transfer.
+  assert.deepEqual(effectiveLabel({ ...side, transferByOwner: true }), { sphere: "transfer", category: null, reason: null, source: "transfer" });
+  // The owner's own «обмен» still reaches it.
+  assert.deepEqual(effectiveLabel({ ...side, transferByOwner: true, owner: { sphere: "exchange" } }).sphere, "exchange");
+});

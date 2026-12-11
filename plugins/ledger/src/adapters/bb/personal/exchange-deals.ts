@@ -156,7 +156,10 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
       const decision = expectedClosing({ ...credit, on: deal.body.on }, all, held, lastStatementDay(credit.account));
       const options = decision.kind === "close" ? [decision.operation] : decision.kind === "question" ? decision.candidates : [];
       return [{ ...credit, deal: deal.id, on: deal.body.on, region: regionOf(known.get(credit.account)?.country ?? "ES"),
-        title: titleOf(known, credit.account), awaiting: options.some(row => byKey.get(keyOf(row.account, row.id))?.sphere === "exchange") }];
+        title: titleOf(known, credit.account), awaiting: options.some(row => byKey.get(keyOf(row.account, row.id))?.sphere === "exchange"),
+        // The statement covers the window and nothing closed it (recheck 3 of small slice 18): the month's totals show it as
+        // waiting for the owner's answer, not «ожидается» beside the credit that may be it.
+        missing: decision.kind === "question" && decision.reason === "missing" }];
     }));
   }
   const titleOf = (known: Map<string, AccountView>, account: string) => { const view = known.get(account); return view ? accountTitle(view) : account; };
@@ -256,8 +259,8 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
       let totals = null;
       if (month) {
         const done = exchangeMonth(month, facts.labelled);
-        const waiting = expectedMonth(month, open);
-        const answer = expectedMonth(month, pending.filter(row => row.awaiting));
+        const waiting = expectedMonth(month, open.filter(row => !row.missing));
+        const answer = expectedMonth(month, pending.filter(row => row.awaiting || row.missing));
         const region = (name: "ES" | "RU") => ({ currency: done[name].currency, outMinor: done[name].outMinor, inMinor: done[name].inMinor,
           expectedMinor: waiting[name], awaitingMinor: answer[name] });
         totals = { ES: region("ES"), RU: region("RU") };
@@ -384,13 +387,15 @@ export function openExchangeDeals(db: ImportDatabase, deps: {
         minor: row.minor, currency: row.currency, account: row.title, region: row.region }));
     },
     /**
-     * The credits that closed an expected credit of a deal of an earlier month (second recheck of small slice 18, item 1),
+     * The credits of a deal of an earlier month dated in a later one — closing an expected credit (second recheck of small slice
+     * 18, item 1) or taken when the deal was made (recheck 3, M26),
      * keys `JSON.stringify([account, id])`: the forecast counted them by the carried line, not in the month's exchange.
      */
     closedLater() {
       const date = db.prepare("SELECT date FROM ledger_bank_operations WHERE account=? AND id=?");
       return new Set(stored().flatMap(deal => deal.body.credits.flatMap(credit => {
-        if (credit.kind !== "operation" || !credit.closed) return [];
+        // Taken when the deal was made or by a closing alike (recheck 3 of small slice 18, M26): the deal's month's exchange.
+        if (credit.kind !== "operation") return [];
         const on = date.get(credit.account, credit.id)?.date;
         return typeof on === "string" && on.slice(0, 7) > deal.body.on.slice(0, 7) ? [JSON.stringify([credit.account, credit.id])] : [];
       })));

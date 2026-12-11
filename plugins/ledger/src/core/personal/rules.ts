@@ -59,6 +59,15 @@ function matchesPieces(text: string, pieces: readonly string[]) {
   return true;
 }
 
+/**
+ * A pattern's own matching on a whole folded text, without the `describedLength` cut: what the load test measures (recheck 3
+ * of small slice 18 — on 1000 characters even a quadratic search takes milliseconds).
+ */
+export function patternMatcher(pattern: string) {
+  const alternatives = compilePattern(pattern);
+  return (text: string) => alternatives.some(pieces => matchesPieces(fold(text), pieces));
+}
+
 /** Validates a rule before it is saved; the action must set a sphere or a category. */
 export function checkRule(value: unknown): Rule {
   const parsed = rule.safeParse(value);

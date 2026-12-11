@@ -58,7 +58,14 @@ export function registerZenmoney(bb: BbPluginApi, deps: {
     "zenmoney.sync": () => run(() => service.sync()),
     "zenmoney.previewMove": ({ zmAccount, account }) => run(() => service.previewMove(zmAccount, account)),
     "zenmoney.map": ({ zmAccount, account, move }) => run(actor => service.map(actor.id, zmAccount, account, move)),
-    "zenmoney.resolve": ({ key, action, candidate }) => run(actor => service.resolve(actor.id, key, action, candidate)),
+    "zenmoney.resolve": ({ key, action, candidate }) => run(async actor => {
+      // «Создать» for «в выписке нет»: what ZenMoney has now, not the stored copy (tails, money 3).
+      if (service.createsMissing(key, action)) await service.sync();
+      return service.resolve(actor.id, key, action, candidate);
+    }),
+    "zenmoney.answerOutside": ({ zmAccount, answer }) => run(actor => service.answerOutside(actor.id, zmAccount, answer)),
+    "zenmoney.previewOutside": ({ zmAccount }) => run(() => service.previewOutside(zmAccount)),
+    "zenmoney.applyOutside": ({ zmAccount, confirmation }) => run(actor => service.applyOutside(actor.id, zmAccount, confirmation)),
     "zenmoney.mapTag": ({ tag, category }) => run(actor => service.mapTag(actor.id, tag, category)),
   });
   // Comes from the owner's browser after ZenMoney's consent page: no Ledger session, the one-time `state` stands for it.

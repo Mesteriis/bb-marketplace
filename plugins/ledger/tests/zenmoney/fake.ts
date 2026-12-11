@@ -27,6 +27,8 @@ export function createFakeZenmoney(options: { expiresIn?: number } = {}) {
     /** Extra bytes padded into the next diff answer. */
     pad: 0,
     expiresIn: options.expiresIn ?? 86_400,
+    /** The OAuth code exchange answers with an access token only: no refresh token, no expiry (tails, money 3). */
+    bareToken: false,
     /** Milliseconds the next diff waits before answering. */
     delayMs: 0,
   };
@@ -42,6 +44,7 @@ export function createFakeZenmoney(options: { expiresIn?: number } = {}) {
     access.set(token.access, { expiresAt: Date.now() + control.expiresIn * 1000 });
     refresh.add(token.refresh);
     issued.push(token.access, token.refresh);
+    if (control.bareToken) return { access_token: token.access, token_type: "bearer" };
     return { access_token: token.access, token_type: "bearer", expires_in: control.expiresIn, refresh_token: token.refresh };
   }
   const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {

@@ -91,6 +91,10 @@ export function settleCompensation(current: CompensationMark, input: {
   } else {
     if (input.receipt) refuse("Входящая операция банка указывается только для возмещения отдельным платежом.");
     if (!input.invoice && !held) refuse("Выберите счёт клиенту, в составе которого возмещена трата.");
+    // Review of small slice 19: the invoice that holds the expense is the one it is reimbursed in — never another.
+    if (held && input.invoice && (input.invoice.contractId !== held.contractId || input.invoice.month !== held.month)) {
+      refuse(`Трата вошла в счёт за ${held.month.slice(5, 7)}.${held.month.slice(0, 4)}: возмещение — в составе этого счёта.`);
+    }
   }
   const invoice = input.invoice ?? held;
   return storedCompensation.parse({

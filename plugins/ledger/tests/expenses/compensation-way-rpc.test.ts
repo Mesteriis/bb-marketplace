@@ -105,6 +105,28 @@ test("срез 19: отметка без способа — отказ слов�
   assert.deepEqual(await s.received(), [["purchase:tool", "2026-10-12", "18000"]]);
 });
 
+// Review of small slice 19: the invoice must exist on the day of the reimbursement — one issued later cannot hold it. An
+// invoice of an earlier month than the expense stays possible (by design: the browser scenario offers October's for November).
+test("срез 19, хвост: счёт за 11.2026, выставленный 20.11, при возмещении 28.10 — отказ; выставленный 27.10 за 10.2026 — как прежде", async t => {
+  const s = await stand(t);
+  await s.issue("2026-11-20", [{ description: "Work November", minor: "50000" }], { period: "2026-11" });
+  await assert.rejects(s.call("expenses.settleCompensation", { ...key, way: "invoice", on: "2026-10-28", invoice: { contractId: "deal", month: "2026-11" } }),
+    { code: "conflict", message: "Счёт № DEAL/2026/2 за 11.2026 выставлен 20.11.2026 — позже дня возмещения 28.10.2026: выберите счёт, выставленный до этого дня." });
+  assert.equal((await s.row()).compensation.state, "due");
+  // Reimbursed on 20.11 or later — accepted.
+  assert.equal((await s.call("expenses.settleCompensation", { ...key, way: "invoice", on: "2026-11-20", invoice: { contractId: "deal", month: "2026-11" } }))
+    .compensation.state, "settled");
+});
+
+// Review of money pass 2, item 1: a second invoice of the same month issued later (05.11) does not hide the first (27.10) —
+// a reimbursement of 28.10 in October's invoice is accepted.
+test("срез 19, хвост: два счёта за 10.2026 (27.10 и 05.11) — возмещение 28.10 в составе счёта за 10.2026 принято", async t => {
+  const s = await stand(t);
+  await s.issue("2026-11-05", [{ description: "Work October, extra", minor: "20000" }], { period: "2026-10" });
+  const marked = await s.call("expenses.settleCompensation", { ...key, way: "invoice", on: "2026-10-28", invoice: { contractId: "deal", month: "2026-10" } });
+  assert.deepEqual(marked.compensation, { state: "settled", clientId: "client", settledOn: "2026-10-28", invoice: { contractId: "deal", month: "2026-10" }, automatic: false });
+});
+
 test("срез 19: прежняя отметка без поля и без счёта читается как «отдельным платежом», ответы те же, хранится так же", async t => {
   const s = await stand(t);
   const db = s.bb.storage.database() as any;

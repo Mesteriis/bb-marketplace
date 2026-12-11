@@ -154,7 +154,9 @@ test("ZenMoney: подключение, сопоставление, синхро
   assert.match(before[1][2], /Наличные и долги не переносятся/u);
   await shoot("accounts");
   await accounts.getByRole("button", { name: "Сопоставить «BBVA Visa» с BBVA •• 1332" }).click();
-  await body.getByText(/^Готово: новых операций 3, связано с выпиской 1, обновлено 0, удалено 0, требует решения 1/u).waitFor();
+  // The duplicate and (small slice 20) the question about «Revolut EUR», not bound yet, that operation 5 goes to; binding it
+  // below takes the question away.
+  await body.getByText(/^Готово: новых операций 3, связано с выпиской 1, обновлено 0, удалено 0, требует решения 2/u).waitFor();
   await accounts.getByRole("button", { name: "Сопоставить «Т-Банк Black» с Т-Банк •• 4321" }).click();
   await body.getByText(/^Готово: новых операций 1,/u).waitFor();
   await accounts.getByLabel("Счёт Ledger для «Revolut EUR»").selectOption({ label: "Revolut •• 8901" });
