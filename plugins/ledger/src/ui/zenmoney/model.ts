@@ -27,3 +27,22 @@ export function syncedAt(value: string | null) {
   const pad = (part: number) => String(part).padStart(2, "0");
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+
+/** The sync's answer as the screen says it. */
+export type SyncCounts = {
+  created: number; linked: number; updated: number; deleted: number; decisions: number; problems: number; hold: number;
+  /** A sync's answer: transfers it confirmed by itself (small slice 16). */
+  transfers?: number;
+  /** A sync's answer: the ZenMoney accounts it made Ledger accounts of (the owner's word of 11.12.2026). */
+  accounts?: readonly string[];
+};
+export function syncSummary(counts: SyncCounts) {
+  const parts = [`новых операций ${counts.created}`, `связано с выпиской ${counts.linked}`, `обновлено ${counts.updated}`,
+    `удалено ${counts.deleted}`];
+  if (counts.decisions) parts.push(`требует решения ${counts.decisions}`);
+  if (counts.problems) parts.push(`не перенесено ${counts.problems}`);
+  if (counts.hold) parts.push(`ожидают подтверждения ${counts.hold}`);
+  if (counts.transfers) parts.push(`подтверждено переводов ${counts.transfers}`);
+  const made = (counts.accounts ?? []).map(title => ` Создан счёт из ZenMoney: ${title}.`).join("");
+  return `Готово: ${parts.join(", ")}.${made}`;
+}

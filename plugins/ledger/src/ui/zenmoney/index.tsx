@@ -11,11 +11,8 @@ import { connectionState, syncedAt } from "./model.ts";
 import { TagsTab } from "./tags.tsx";
 import "./zenmoney.css";
 
-export type SyncCounts = {
-  created: number; linked: number; updated: number; deleted: number; decisions: number; problems: number; hold: number;
-  /** A sync's answer: transfers it confirmed by itself (small slice 16). */
-  transfers?: number;
-};
+import type { SyncCounts } from "./model.ts";
+export { syncSummary, type SyncCounts } from "./model.ts";
 
 export interface ZenmoneyScreenProps {
   view: { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: ZenmoneyView };
@@ -93,12 +90,3 @@ export function ZenmoneyScreen(props: ZenmoneyScreenProps) {
   </section>;
 }
 
-export function syncSummary(counts: SyncCounts) {
-  const parts = [`новых операций ${counts.created}`, `связано с выпиской ${counts.linked}`, `обновлено ${counts.updated}`,
-    `удалено ${counts.deleted}`];
-  if (counts.decisions) parts.push(`требует решения ${counts.decisions}`);
-  if (counts.problems) parts.push(`не перенесено ${counts.problems}`);
-  if (counts.hold) parts.push(`ожидают подтверждения ${counts.hold}`);
-  if (counts.transfers) parts.push(`подтверждено переводов ${counts.transfers}`);
-  return `Готово: ${parts.join(", ")}.`;
-}
