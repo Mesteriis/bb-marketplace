@@ -75,7 +75,9 @@
   .ledger-budget-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .ledger-budget-row-actions { grid-column: auto; justify-content: flex-end; }
 }
-@container (min-width: 1000px) {
+/* 960 px, not 1000: on the narrowest wide pane (1500 px) the centre beside the neighbours' column is 970 px, and the
+   regions must not fall one under another there when they stood side by side a pixel earlier (review of W2b). */
+@container (min-width: 960px) {
   .ledger-budget-regions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 

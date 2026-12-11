@@ -77,6 +77,12 @@ a 460 px column 14 px away from 1500 px of the pane, under the page (two in a ro
 | B2 | «Бюджет» | «Конверты»: Spain's free money with «На счетах» and the reserves, and Russia's free money in roubles as a line of its own; «Не вычтено (нет данных): …» beside either sum that lacks a reserve. Two sums, never one. | `cashflow.view` |
 | C1 | «Конверты» | «Бюджет месяца» — the card that stood under the regions (it carries the forecast's nearest goal and first dip too) moves beside them. No new read. | as before |
 
+After the review of W2b: the neighbours of «Бюджет» are read again after every change made on the page (a goal, a count
+of cash, a transfer to the wallet), so two different numbers never stand side by side; each carries «сейчас» by its
+title, since the budget may be turned to a past month; a second region's sum (Russia's free money, Russia's dip) is a
+second sum of the card in its own ink, not a line of the first; the budget's regions stand side by side from 960 px of
+its own width, so they do not fall one under another on the narrowest wide pane.
+
 Not in W2b: the budget's and the envelopes' own blocks re-arranged inside a region; a chosen category or envelope in the
 right column (S3) — these pages have no row that unfolds.
 

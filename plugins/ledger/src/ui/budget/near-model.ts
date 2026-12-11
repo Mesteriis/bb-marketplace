@@ -34,8 +34,8 @@ export function nearEnvelopes(region: RegionCash): NearView {
 export function nearEnvelopesBoth(view: Pick<CashflowView, "spain" | "russia">): NearView {
   const spain = nearEnvelopes(view.spain);
   const [free] = summaryFigures(view.russia);
-  return { ...spain, rows: [...spain.rows.filter(row => row.label !== "Ожидается по счетам"),
-    { label: [`Свободно · ${view.russia.title}`, notSubtracted(view.russia)].filter(Boolean).join(" · "), value: free.value }] };
+  return { ...spain, rows: spain.rows.filter(row => row.label !== "Ожидается по счетам"),
+    also: { note: [`Свободно · ${view.russia.title}`, notSubtracted(view.russia)].filter(Boolean).join(" · "), value: free.value, tone: free.tone } };
 }
 
 /**
@@ -52,9 +52,10 @@ export function nearForecast(card: ForecastCardView): NearView {
   const dip = card.ES.firstDip;
   const goal = goalText("ES");
   const russia = card.RU.firstDip;
-  const rows = [...dip && goal ? [goal] : [], ...goalText("RU") ? [goalText("RU")!] : [],
-    ...russia ? [{ label: "Россия", value: `провал с ${monthShort(russia.month)}: ${amount(russia.endMinor, card.RU.currency)}` }] : []];
-  if (dip) return { value: amount(dip.endMinor, card.ES.currency), tone: "error", note: `Провал с ${monthShort(dip.month)} · Испания`, rows };
-  if (goal) return { value: goal.value, tone: "neutral", note: `${goal.label} · Испания`, rows };
-  return { value: "—", tone: "neutral", note: "Здесь только первый провал и ближайшая цель: остальное — в прогнозе", rows };
+  const rows = [...dip && goal ? [goal] : [], ...goalText("RU") ? [goalText("RU")!] : []];
+  // Russia's dip is a second sum in the error ink: as a line it was easy to miss.
+  const also = russia ? { also: { note: `Провал с ${monthShort(russia.month)} · Россия`, value: amount(russia.endMinor, card.RU.currency), tone: "error" as const } } : {};
+  if (dip) return { value: amount(dip.endMinor, card.ES.currency), tone: "error", note: `Провал с ${monthShort(dip.month)} · Испания`, rows, ...also };
+  if (goal) return { value: goal.value, tone: "neutral", note: `${goal.label} · Испания`, rows, ...also };
+  return { value: "—", tone: "neutral", note: "Здесь только первый провал и ближайшая цель: остальное — в прогнозе", rows, ...also };
 }

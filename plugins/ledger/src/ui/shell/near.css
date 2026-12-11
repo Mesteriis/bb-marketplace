@@ -6,7 +6,11 @@
 }
 .ledger-near p { margin: 0; }
 .ledger-near-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-near-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ledger-space-2, 8px); min-width: 0; }
 .ledger-near-head h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: 650; }
+.ledger-near-stamp { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); font-weight: 400; }
+/* A second sum stands apart from the first one's lines. */
+.ledger-near-also { margin-block-start: var(--ledger-space-2, 8px); padding-block-start: var(--ledger-space-2, 8px); border-block-start: 1px solid var(--ledger-line, GrayText); }
 :where(.ledger-shell, .ledger-theme) .ledger-near-open {
   /* The touch height comes with the token: 24 px by the pointer, 40 px by the finger. */
   min-block-size: var(--ledger-control-compact, 24px); padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit;

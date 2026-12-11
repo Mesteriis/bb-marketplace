@@ -114,16 +114,20 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
     if (archivedShown.current !== showArchived) void goals.refresh();
     archivedShown.current = showArchived;
   }, [showArchived]);
+  // The wide dashboard: «Прогноз» (its light read) and «Конверты» beside the budget, each from its own screen's read.
+  // They are read again with the page after every change made on it (review of W2b): a goal, a count of cash or a
+  // transfer to the wallet changes their sums too, and two different numbers must not stand side by side.
+  const plan = useFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await explained(call("forecast.card", {}))));
+  const cash = useFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
+  const neighbours = () => Promise.all([plan.refresh(), cash.refresh()]);
   const change = async (method: string, input: object) => {
     await explained(call(method, input));
-    await Promise.all([refresh(), goals.refresh(), deals.refresh()]);
+    await Promise.all([refresh(), goals.refresh(), deals.refresh(), neighbours()]);
   };
-  // The wide dashboard: «Прогноз» (its light read) and «Конверты» beside the budget, each from its own screen's read.
-  const { data: plan } = useFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await explained(call("forecast.card", {}))));
-  const { data: cash } = useFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
+  // The budget may be turned to a past month; the neighbours always show today's state and say so.
   const near = <>
-    <NearCard title="Прогноз" data={ready(plan, nearForecast)} onOpen={() => navigate("forecast")} />
-    <NearCard title="Конверты" data={ready(cash, nearEnvelopesBoth)} onOpen={() => navigate("cashflow")} />
+    <NearCard title="Прогноз" stamp="сейчас" data={ready(plan.data, nearForecast)} onOpen={() => navigate("forecast")} />
+    <NearCard title="Конверты" stamp="сейчас" data={ready(cash.data, nearEnvelopesBoth)} onOpen={() => navigate("cashflow")} />
   </>;
   return <WidePage near={near}><BudgetScreen month={month} onMonth={setMonth} data={data}
     tab={tab} onTab={setTab} goals={goals.data} showArchived={showArchived} onShowArchived={setShowArchived}
@@ -147,7 +151,7 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
         await explained(call("accounts.applyCashCount", { wallet: wallet.id, on: opening.on, minor: opening.minor, confirmation: preview.token,
           lines: [], ...opening.explanation ? { explanation: opening.explanation } : {} }));
       }
-      await refresh();
+      await Promise.all([refresh(), neighbours()]);
     }}
     previewBatch={async (region, from, through) => cashRpcSchemas["accounts.previewCashBatch"].output.parse(
       await explained(call("accounts.previewCashBatch", { region, ...from ? { from } : {}, ...through ? { through } : {} })))}

@@ -60,8 +60,9 @@ test("«Конверты» beside a page of both regions: Spain's free money fir
       { ...envelope("free", "Свободно", "-17617256"), currency: "RUB" }] };
   assert.deepEqual(nearEnvelopesBoth({ spain, russia } as unknown as CashflowView), {
     value: `34${nb}706,52${nb}€`, tone: "success", note: "Свободно · Испания",
-    rows: [{ label: "На счетах", value: `41${nb}864,83${nb}€` }, { label: "Резервы и обязательства", value: `7${nb}158,31${nb}€` },
-      { label: "Свободно · Россия · Не вычтено (нет данных): Подписки", value: `−176${nb}172,56${nb}₽` }],
+    rows: [{ label: "На счетах", value: `41${nb}864,83${nb}€` }, { label: "Резервы и обязательства", value: `7${nb}158,31${nb}€` }],
+    // Russia's sum stands apart, as a second sum in its own ink — not a line of Spain's (review of W2b).
+    also: { note: "Свободно · Россия · Не вычтено (нет данных): Подписки", value: `−176${nb}172,56${nb}₽`, tone: "error" },
   });
 });
 
@@ -83,7 +84,8 @@ test("«Прогноз» beside without a dip: the goal is the sum; nothing says
 
 test("«Прогноз» beside with neither a dip nor a goal in Spain: a dash and the way to the forecast; Russia's dip is named", () => {
   assert.deepEqual(nearForecast(card({ currency: "EUR", goal: null, firstDip: null }, { currency: "RUB", goal: null, firstDip: { month: "2027-01", endMinor: "-4092048500" } })), {
-    value: "—", tone: "neutral", note: "Здесь только первый провал и ближайшая цель: остальное — в прогнозе",
-    rows: [{ label: "Россия", value: `провал с янв 2027: −40${nb}920${nb}485,00${nb}₽` }],
+    value: "—", tone: "neutral", note: "Здесь только первый провал и ближайшая цель: остальное — в прогнозе", rows: [],
+    // A dip of Russia alone is a second sum in the error ink, not a quiet line (review of W2b).
+    also: { note: "Провал с янв 2027 · Россия", value: `−40${nb}920${nb}485,00${nb}₽`, tone: "error" },
   });
 });

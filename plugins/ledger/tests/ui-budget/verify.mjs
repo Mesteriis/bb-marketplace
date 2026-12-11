@@ -84,8 +84,8 @@ test("бюджет: регионы, обязательные, предложен
   // stay side by side in the centre.
   const side = body.getByRole("complementary", { name: "Соседние разделы" });
   const near = name => side.getByRole("region", { name: `Рядом: ${name}` });
-  await near("Прогноз").locator(".ledger-near-value").waitFor();
-  await near("Конверты").locator(".ledger-near-value").waitFor();
+  await near("Прогноз").locator(".ledger-near-value").first().waitFor();
+  await near("Конверты").locator(".ledger-near-value").first().waitFor();
   const place = () => body.locator(".ledger-wide").evaluate(root => {
     const [centre, context] = [".ledger-wide-centre", ".ledger-wide-context"].map(selector => root.querySelector(selector).getBoundingClientRect());
     const [es, ru] = [...root.querySelector(".ledger-budget-regions").children].map(node => node.getBoundingClientRect());
@@ -98,13 +98,22 @@ test("бюджет: регионы, обязательные, предложен
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "горизонтальная прокрутка · 2560");
   assert.deepEqual(await place(), { under: false, side: 460, gap: 14, level: 0, regions: true });
   assert.deepEqual(await side.locator(".ledger-near h2").allTextContents(), ["Прогноз", "Конверты"]);
+  // The narrowest wide pane, 1500 px (the stand's side panel takes 221 px more): the centre is 970 px there and the
+  // regions still stand side by side (review of W2b: they fell one under another from 1500 to 1529 px).
+  await page.setViewportSize({ width: 1721, height: 1000 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await place(), { under: false, side: 460, gap: 14, level: 0, regions: true });
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.waitForTimeout(150);
   // «Конверты»: 300,00 € in the wallet (the bank account has no balance yet) less the rent of 1 200,00 € due within the
   // month — 900,00 € short; the seed has no RETA quota, so the card says what is not subtracted. Russia has no accounts.
   const cardText = name => near(name).evaluate(node => [...node.querySelectorAll(".ledger-near-note, .ledger-near-value, .ledger-near-rows > div")]
     .map(item => item.innerText.replace(/\s+/gu, " ").trim()));
   assert.deepEqual(await cardText("Конверты"), ["Свободно · Испания · Не вычтено (нет данных): Соцстрах", "−900,00 €",
-    "На счетах 300,00 €", "Резервы и обязательства нет данных", "Свободно · Россия нет данных"]);
-  assert.equal(await near("Конверты").locator(".ledger-near-value").getAttribute("data-tone"), "error");
+    "На счетах 300,00 €", "Резервы и обязательства нет данных", "Свободно · Россия", "нет данных"]);
+  // Both neighbours show today's state whatever month the budget is turned to: each says so by its title.
+  assert.deepEqual(await side.locator(".ledger-near-stamp").allTextContents(), ["сейчас", "сейчас"]);
+  assert.equal(await near("Конверты").locator(".ledger-near-value").first().getAttribute("data-tone"), "error");
   // «Прогноз»: the seed has neither a goal nor a counted dip — the card says no more than it knows.
   assert.deepEqual(await cardText("Прогноз"), ["Здесь только первый провал и ближайшая цель: остальное — в прогнозе", "—"]);
   if (shots) await page.screenshot({ path: resolve(shots, "budget-wide-2560.png") });
@@ -185,6 +194,10 @@ test("бюджет: регионы, обязательные, предложен
   await categories.getByText(`680,00${nb}€ из 480,00${nb}€`, { exact: true }).waitFor();
   assert.deepEqual(await lines(spain.getByRole("list", { name: "Кошельки · Испания" }).locator("li")),
     ["Наличные EUR остаток на 15.12.2026 120,00 € Сверить наличные"]);
+  // Review of W2b: the neighbours are read again with the page. The count left 120,00 € in the wallet, so «Конверты»
+  // beside says 120,00 € on the accounts and 1 080,00 € short of the rent — not the 300,00 € and 900,00 € of before.
+  await near("Конверты").getByText(`−1${nb}080,00${nb}€`, { exact: true }).waitFor();
+  assert.equal((await near("Конверты").locator(".ledger-near-rows > div").first().innerText()).replace(/\s+/gu, " "), "На счетах 120,00 €");
   assert.deepEqual(await lines(spain.getByRole("list", { name: "Вне плана · Испания" }).locator("li")),
     ["Кафе и рестораны 165,00 € Операции"]);
   await shoot("after");

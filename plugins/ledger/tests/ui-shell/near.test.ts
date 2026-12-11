@@ -26,3 +26,11 @@ test("a neighbour that loads or fails names it in its card; «Открыть» s
   assert.deepEqual(states({ status: "loading" }), [["button", "Открыть"], ["status", "Загрузка…"]]);
   assert.deepEqual(states({ status: "error", message: "Бюджет недоступен" }), [["button", "Открыть"], ["alert", "Бюджет недоступен"]]);
 });
+
+test("a neighbour with a second sum and a stamp: the stamp by the title, the second sum after the lines with its own note and ink", () => {
+  const all = elements(h(NearCard, { title: "Конверты", stamp: "сейчас", onOpen: () => undefined,
+    data: { status: "ready", value: { ...view, also: { note: "Свободно · Россия", value: "−100,00 ₽", tone: "error" as const } } } }));
+  assert.deepEqual(all.filter(node => node.props.className === "ledger-near-stamp").map(node => node.text), ["сейчас"]);
+  assert.deepEqual(all.filter(node => ["p", "strong"].includes(node.type)).map(node => [node.type, node.text, node.props["data-tone"]]),
+    [["p", "Свободно · Испания", undefined], ["strong", "2 500,00 €", "success"], ["p", "Свободно · Россия", undefined], ["strong", "−100,00 ₽", "error"]]);
+});
