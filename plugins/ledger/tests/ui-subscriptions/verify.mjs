@@ -269,5 +269,29 @@ test("подписки: найденные, прогноз, карточка, с
   await openSection(page, "Личные финансы");
   const operations = body.getByRole("table", { name: "Операции всех счетов" });
   await operations.getByText("Подписка: STREAMLY SINTETICO", { exact: true }).first().waitFor();
+
+  // The wide dashboard, W8: the tabs of «Финансы» carry each other in a short form. Beside «Личные финансы» — what the
+  // subscriptions take in the next thirty days, as «Подписки» say it above: 214,98 € personal, 128,00 € autónomo, the
+  // radio in doubt apart.
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  const nearCard = async title => {
+    const region = body.getByRole("complementary", { name: "Соседние разделы" }).getByRole("region", { name: `Рядом: ${title}`, exact: true });
+    await region.locator(".ledger-near-value").first().waitFor();
+    return { note: await region.locator(".ledger-near-note").first().textContent(), values: await region.locator(".ledger-near-value").allTextContents(),
+      rows: await region.locator(".ledger-near-rows > div").evaluateAll(rows => rows.map(row => [row.querySelector("dt").textContent, row.querySelector("dd").textContent])) };
+  };
+  assert.deepEqual(await nearCard("Подписки"), { note: "До 02.01.2027 · Испания · Личное · списаний: 3", values: [`214,98${nb}€`],
+    rows: [["Испания · Autónomo · списаний: 3", `128,00${nb}€`], ["Под вопросом · Испания · Личное", `9,50${nb}€`]] });
+  // Beside «Подписки» — the month of the context bar in «Личные финансы»'s own sums. November by the seed: 22,00 + 200,00
+  // + 9,99 + 7,00 + 4,99 and five purchases of 24,89 € — 268,87 € spent, nothing earned; Russia's 299,00 ₽ apart.
+  await page.getByRole("button", { name: "Предыдущий месяц", exact: true }).click();
+  await openSection(page, "Подписки");
+  assert.deepEqual(await nearCard("Личные финансы"), { note: "Разница · ноябрь 2026 · Испания", values: [`−268,87${nb}€`, `−299,00${nb}₽`],
+    rows: [["Доходы", `0,00${nb}€`], ["Расходы", `268,87${nb}€`]] });
+  // The neighbour stands in the column of the opened subscription, under its hint.
+  assert.deepEqual(await page.evaluate(() => {
+    const [hint, near] = [".ledger-detail-column", ".ledger-detail-near"].map(selector => document.querySelector(selector).getBoundingClientRect());
+    return { under: near.top >= hint.bottom, same: Math.round(near.left - hint.left), width: Math.round(near.width) };
+  }), { under: true, same: 0, width: 460 });
   assert.deepEqual(errors, []);
 });

@@ -40,7 +40,8 @@ import { ConnectedPeriods } from "./periods.tsx";
 import { ConnectedInbox } from "./inbox.tsx";
 import { ConnectedRadar } from "./radar.tsx";
 import { ConnectedZenmoney } from "./zenmoney.tsx";
-import { usePageActivity, WorkNeighbours, type WorkNeighbour } from "./work-near.tsx";
+import { usePageActivity, Watching, WorkNeighbours, type WorkNeighbour } from "./work-near.tsx";
+import { FinanceNeighbours, financeMonth, TaxNeighbours, withNeighbours, type FinanceNeighbour } from "./area-near.tsx";
 import { WidePage } from "../../../ui/shell/wide-page.ts";
 import { DetailColumn } from "../../../ui/kit/detail-column.tsx";
 import "../../../ui/shell/wide-page.css";
@@ -51,14 +52,29 @@ type Screens = LedgerAppShellProps["screens"];
 type Section = Exclude<ConnectedSection, "overview" | "inbox" | "forecast" | "cashflow" | "taxHome" | "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
 const sections: Section[] = ["month", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
+// The wide dashboard, W8: the tabs of «Финансы» carry «Личные финансы» and «Подписки» beside them, the tabs of «Налоги»
+// the current quarter of «Налоги Испании» (the digest carries the way to every section instead). Made once: a screen
+// keeps its identity between renders.
+const finance = (show: readonly FinanceNeighbour[]) => (props: LedgerScreenProps, revision: number) =>
+  <FinanceNeighbours call={props.call} month={financeMonth(props.context)} revision={revision} show={show} navigate={props.navigate} />;
+const taxes = (props: LedgerScreenProps, revision: number) => <TaxNeighbours call={props.call} revision={revision} navigate={props.navigate} />;
+const withFinance = { accounts: withNeighbours(ConnectedAccounts, finance(["personal", "subscriptions"])),
+  personal: withNeighbours(ConnectedPersonal, finance(["subscriptions"])),
+  // «Подписки» stand the neighbour in the column of their opened row.
+  subscriptions: withNeighbours(ConnectedSubscriptions, finance(["personal"]), true),
+  zenmoney: withNeighbours(ConnectedZenmoney, finance(["personal", "subscriptions"])) };
+const withTaxes = { irpf: withNeighbours(ConnectedIrpf, taxes), radar: withNeighbours(ConnectedRadar, taxes),
+  books: withNeighbours(ConnectedBooks, taxes), periods: withNeighbours(ConnectedPeriods, taxes) };
+const taxpayerSections: ReadonlySet<Section> = new Set<Section>(["tax", "quarter", "archive"]);
+
 export function ledgerScreens(client: LedgerClient): Screens {
-  const screens: Screens = { overview: ConnectedOverviewHome, inbox: ConnectedInbox, forecast: ConnectedForecast, cashflow: ConnectedCashflow, taxHome: ConnectedTaxHome, backup: BackupPanel, accounts: ConnectedAccounts, personal: ConnectedPersonal, budget: ConnectedBudget,
-    subscriptions: ConnectedSubscriptions, zenmoney: ConnectedZenmoney, spainTax: ConnectedSpainTax,
-    irpf: ConnectedIrpf, radar: ConnectedRadar, books: ConnectedBooks, periods: ConnectedPeriods };
+  const screens: Screens = { overview: ConnectedOverviewHome, inbox: ConnectedInbox, forecast: ConnectedForecast, cashflow: ConnectedCashflow, taxHome: ConnectedTaxHome, backup: BackupPanel, budget: ConnectedBudget,
+    spainTax: ConnectedSpainTax, ...withFinance, ...withTaxes };
   for (const section of sections) {
     // Reporting follows the taxpayer, the other sections the client.
-    screens[section] = props => <ConnectedScreen key={(reportingPeriods[section] ? props.context.business?.id : props.context.client?.id) ?? ""}
+    const Screen = (props: LedgerScreenProps) => <ConnectedScreen key={(reportingPeriods[section] ? props.context.business?.id : props.context.client?.id) ?? ""}
       {...props} client={client} section={section} />;
+    screens[section] = taxpayerSections.has(section) ? withNeighbours(Screen, taxes) : Screen;
   }
   return screens;
 }
@@ -96,7 +112,7 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const { call, session, section, navigate, context, records, selected } = props;
   // The wide dashboard, W3b: the page's calls are counted, and its neighbours are read again once they settle.
   const activity = usePageActivity();
-  const client = useMemo(() => ({ ...props.client, call: activity.watch(props.client.call) }), [props.client, activity.watch]);
+  const client = useMemo(() => ({ ...props.client, call: activity.watch(props.client.call) }), [props.client, activity]);
   const scope = selected && { clientId: selected.clientId, contractId: selected.id };
   const { data: reporting, refresh } = useFinanceData(async () => session.scopes.includes("archive") && (!context.client || scope)
     ? reportingSchema.parse(await call("workspace.reporting", scope ?? {})) : undefined);
@@ -136,8 +152,8 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
   const common = { client, period, projectIds, projectId: project?.id, bankAccounts, invoiceKeys };
   /** The neighbouring sub-pages of the chosen contract's month in a short form; nothing without a contract with settlements. */
   const near = (show: readonly WorkNeighbour[]) => selected && binding && session.scopes.includes("registry")
-    ? <WorkNeighbours call={call} clientId={selected.clientId} contractId={selected.id} month={month} revision={activity.revision}
-      show={show} navigate={navigate} />
+    ? <Watching activity={activity}>{revision => <WorkNeighbours call={call} clientId={selected.clientId} contractId={selected.id} month={month}
+      revision={revision} show={show} navigate={navigate} />}</Watching>
     : null;
   let panel;
   switch (section) {
@@ -254,6 +270,10 @@ function ReportingScreen(props: ConnectedProps & { records?: Registry; selected?
       }
       break;
   }
+
+  // The wide dashboard, W8: «Банковская сверка» is a tab of «Финансы» and carries its neighbours.
+  if (section === "bank" && session.scopes.includes("archive")) panel = <WidePage near={<Watching activity={activity}>{revision =>
+    <FinanceNeighbours call={call} month={month} revision={revision} show={["personal", "subscriptions"]} navigate={navigate} />}</Watching>}>{panel}</WidePage>;
 
   return <>
     {section === "bank" && catalog?.invoiceConflicts.length ? <Notice tone="warning" label="Счета с неоднозначным номером">

@@ -17,7 +17,10 @@ import { ConnectedInvoiceSheet } from "./invoice-sheet.tsx";
 import { contextFreeSections, sectionTitles, type LedgerSection } from "../../../ui/shell/sections.ts";
 import { LedgerClientError } from "../client/index.ts";
 import { ConnectedWork } from "./work.tsx";
-import { ConnectedContextBar, markRegistryChanged } from "./context-bar.tsx";
+import { ConnectedContextBar, defaultMonth, markRegistryChanged } from "./context-bar.tsx";
+import { WorkNeighbours } from "./work-near.tsx";
+import { WidePage } from "../../../ui/shell/wide-page.ts";
+import "../../../ui/shell/wide-page.css";
 import { LedgerWorkScreen, type LedgerWorkScreenProps } from "../work-screen/index.tsx";
 import type { LedgerAppShellProps, LedgerContext, LedgerScreenProps, WorkSection } from "./index.ts";
 import { Button } from "../../../ui/kit/button.tsx";
@@ -46,6 +49,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
   const [localSection, selectSection] = useState<LedgerSection>("overview");
   const [sheet, setSheet] = useState(false);
   const [epoch, setEpoch] = useState(0);
+  // The wide dashboard, W8: a change of the registry made on «Клиенты» or «Договоры» reads their neighbours again.
+  const [registryRevision, setRegistryRevision] = useState(0);
   const [localContext, selectContext] = useState<LedgerContext>({});
   const section = navigation?.section ?? localSection;
   const context = navigation?.context ?? localContext;
@@ -172,7 +177,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     const time = session.scopes.includes("time");
     const { session: sourceSession, ...options } = work ?? {};
     const workProps = {
-      screen: section, sessionId, showHeading: false, rpc: workRpc, onRegistryChange: () => markRegistryChanged(session),
+      screen: section, sessionId, showHeading: false, rpc: workRpc, onRegistryChange: () => { markRegistryChanged(session); setRegistryRevision(value => value + 1); },
       rights: { registry, registryEdit: registry, signedFiles: registry, time, timeEdit: time, taxes: canReadAccounts },
     };
     const workScreen = section === "time" && sourceSession !== session
@@ -204,6 +209,13 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
         project: names.project ? { id: next.project, label: names.project } : undefined,
       }),
     } }, workScreen);
+    // The wide dashboard, W8: «Клиенты» and «Договоры» carry the chosen contract's month beside them — «Счета» only by
+    // the contracts, the client's card shows its debt itself. Nothing without a contract with settlements.
+    const neighbours = (section === "clients" || section === "contracts") && registry && context.client && context.contract && context.account
+      ? h(WorkNeighbours, { call, clientId: context.client.id, contractId: context.contract.id, month: context.period?.id ?? defaultMonth(),
+        revision: registryRevision + epoch, show: section === "clients" ? ["month", "expenses"] as const : ["invoices", "month", "expenses"] as const, navigate })
+      : null;
+    screen = h(WidePage, { near: neighbours }, screen);
   } else {
     const Screen = screens[section];
     screen = Screen

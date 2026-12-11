@@ -63,6 +63,19 @@ test("налоги Испании: 303 по casillas, классификация
   assert.deepEqual(await metrics(summary), [
     ["Начислено (27)", `0,00${nb}€`], ["К вычету (45)", `21,00${nb}€`], ["Результат (71)", `−21,00${nb}€`], ["Данные квартала", "неполные"],
   ]);
+  // The wide dashboard, W8: another tab of «Налоги» carries the same quarter beside it — the result as this screen says
+  // it, the two sums behind it, the state of its data and the deadline — and «Открыть» leads back here.
+  await page.setViewportSize({ width: 2560, height: 1200 });
+  await openSection(page, "Книги");
+  const beside = body.getByRole("complementary", { name: "Соседние разделы" }).getByRole("region", { name: "Рядом: Налоги Испании" });
+  await beside.locator(".ledger-near-value").waitFor();
+  assert.deepEqual({ note: await beside.locator(".ledger-near-note").first().textContent(), value: await beside.locator(".ledger-near-value").textContent(),
+    rows: await beside.locator(".ledger-near-rows > div").evaluateAll(rows => rows.map(row => [row.querySelector("dt").textContent, row.querySelector("dd").textContent])) },
+  { note: "Результат 303 · 4 квартал 2026 · a compensar", value: `−21,00${nb}€`,
+    rows: [["Начислено (27)", `0,00${nb}€`], ["К вычету (45)", `21,00${nb}€`], ["Данные квартала", "неполные"], ["Срок", "01.02.2027"]] });
+  await beside.getByRole("button", { name: "Открыть: Налоги Испании" }).click();
+  await screen.getByRole("region", { name: "Модель 303 · 4 квартал 2026" }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
   // K2b, stage 2: where 303 comes from — one quiet line (an open quarter reads the books; the hinted invoice stays the calculation's).
   await screen.locator('p[data-source="books"]').getByText("Источник: книги учёта; прежним расчётом — режим по подсказке: 1", { exact: true }).waitFor();
   const issues = screen.getByRole("status", { name: "Что мешает точной оценке" });

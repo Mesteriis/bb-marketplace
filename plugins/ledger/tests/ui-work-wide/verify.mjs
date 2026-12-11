@@ -152,6 +152,14 @@ test("«Работа и счета» на широкой панели: сосе�
   const client = await beside(page, ".ledger-client-money", ".ledger-client-about");
   assert.deepEqual([client.gap, client.level, client.scroll], [28, 0, true]);
   assert.equal(await page.evaluate(() => Math.round(document.querySelector(".ledger-client-money").getBoundingClientRect().width)), client.width);
+  // W8: the chosen contract's month and expenses stand beside the client — not «Счета», the card says the debt itself.
+  const clientNear = body.getByRole("complementary", { name: "Соседние разделы" });
+  assert.deepEqual(await card(clientNear, "Месяц договора"), { note: "Поступления · декабрь 2026", value: `10${nb}490,00${nb}€`,
+    rows: [["Расходы", `0,00${nb}€`], ["Разница", `10${nb}490,00${nb}€`]] });
+  assert.deepEqual(await clientNear.getByRole("region").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))),
+    ["Рядом: Месяц договора", "Рядом: Расходы и компенсации"]);
+  assert.deepEqual(await beside(page, ".ledger-wide-centre", ".ledger-wide-context"), { width: 460, gap: 14, level: 0, scroll: true });
+  await quiet("Клиенты");
   await shot("clients-2560");
 
   // «Договоры»: the contract's terms and its records side by side, 5 : 7.
@@ -163,6 +171,12 @@ test("«Работа и счета» на широкой панели: сосе�
     const width = selector => document.querySelector(selector).getBoundingClientRect().width;
     return (width(".ledger-contract-records") / width(".ledger-contract-terms")).toFixed(1);
   }), "1.4");
+  // W8: «Договоры» carry all three — the debt after the second receipt, the month, the expenses.
+  const contractNear = body.getByRole("complementary", { name: "Соседние разделы" });
+  assert.deepEqual(await card(contractNear, "Счета"), { note: "Долг клиента по договору", value: `2${nb}800,00${nb}€`, rows: [] });
+  assert.deepEqual(await contractNear.getByRole("region").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))),
+    ["Рядом: Счета", "Рядом: Месяц договора", "Рядом: Расходы и компенсации"]);
+  await quiet("Договоры");
   await shot("contracts-2560");
 
   // «Расходы и компенсации»: the neighbours are the month and the invoices; the debt is what «Счета» says after the
@@ -221,7 +235,11 @@ test("«Работа и счета» на широкой панели: сосе�
     return [money, about];
   });
   assert.deepEqual(await stacked(), ["contents", "contents"]);
-  await page.setViewportSize({ width: 1721, height: 1000 });
+  // W8: beside the neighbours' column the screen has its own 1444 px from a window of 2195 px (1444 + 474 + 56 + 221).
+  await page.setViewportSize({ width: 2194, height: 1000 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(await stacked(), ["contents", "contents"]);
+  await page.setViewportSize({ width: 2195, height: 1000 });
   await page.waitForTimeout(150);
   assert.deepEqual(await stacked(), ["grid", "grid"]);
   assert.equal((await beside(page, ".ledger-client-money", ".ledger-client-about")).level, 0);

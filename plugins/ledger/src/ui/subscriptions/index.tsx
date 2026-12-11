@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Category } from "../../core/personal/categories.ts";
 import type { PersonalOperation } from "../../core/personal/contract.ts";
 import type { ApplyPreview, ManualInput, SubscriptionChange, SubscriptionFilter, SubscriptionOperation }
@@ -31,6 +31,8 @@ export type SubscriptionCardData = {
 export type AccountChoice = { id: string; title: string; region: "ES" | "RU" };
 
 export interface SubscriptionsScreenProps {
+  /** The neighbouring tabs in a short form: they stand in the column of the opened subscription (the wide dashboard, W8). */
+  near?: ReactNode;
   filter: SubscriptionFilter;
   setFilter(filter: SubscriptionFilter): void;
   list: Data<SubscriptionList>;
@@ -71,7 +73,7 @@ export function SubscriptionsScreen(props: SubscriptionsScreenProps) {
     {list.status === "error" && <Notice tone="error">{list.message}</Notice>}
     {/* The wide dashboard, W7: on a wide screen the opened subscription's card stands in a column beside the tables. */}
     {list.status === "ready" && <DetailColumn label="Выбранная подписка"
-      hint="Нажмите «Открыть» в строке подписки: здесь встанут её списания, сфера и действия.">
+      hint="Нажмите «Открыть» в строке подписки: здесь встанут её списания, сфера и действия." near={props.near}>
       {!filter.hidden && <Upcoming forecast={list.value.upcoming} />}
       {!filter.hidden && <Review {...props} rows={list.value.rows.filter(row => row.confidence === "medium")} />}
       <div className="ledger-subscriptions-regions">

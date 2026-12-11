@@ -235,6 +235,11 @@ test("личные финансы: операции, разметка пачко
   const wideTable = body.getByRole("table", { name: "Операции всех счетов" });
   const column = body.getByRole("complementary", { name: "Выбранная операция" });
   await column.getByText("Нажмите «Разметить» в строке операции: здесь встанут её сфера, категория и действия.", { exact: true }).waitFor();
+  // W8: «Подписки» stand beside in a short form. The seed has no repeated charge: nothing is expected, said in words.
+  const subscriptionsNear = body.getByRole("complementary", { name: "Соседние разделы" }).getByRole("region", { name: "Рядом: Подписки" });
+  await subscriptionsNear.locator(".ledger-near-value").waitFor();
+  assert.equal(await subscriptionsNear.locator(".ledger-near-value").textContent(), "—");
+  assert.match(await subscriptionsNear.locator(".ledger-near-note").textContent(), /^Списаний по подпискам до \d{2}\.\d{2}\.\d{4} не ожидается\.$/u);
   const salary = wideTable.getByRole("button", { name: /^Разметить операцию 25\.11\.2026/u });
   await salary.click();
   const opened = column.getByRole("group", { name: "Разметка операции" });

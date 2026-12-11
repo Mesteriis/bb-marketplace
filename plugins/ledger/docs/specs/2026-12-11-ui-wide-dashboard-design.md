@@ -248,6 +248,40 @@ cards closed is announced by the name of the one that stays.
 Not in W7: the tables of «Налоги» whose rows unfold (classification, reconciliation, periods, the quarter's export),
 the payroll, the close of a month — each needs its own look at the screen.
 
+## W8: neighbours on «Клиенты», «Договоры», «Финансы» and «Налоги»
+
+S4 for the tabs that had none (the owner's word of 11.12, «действуй»). A card is a neighbour's own read, taken after the
+page's own calls have been quiet for 300 ms and again after every burst of the page's activity (`useQuietRead`,
+`usePageActivity`); the page's frame is `WidePage`, or the column of the page's opened row where it has one.
+
+| id | Tabs | Neighbours | Read |
+|---|---|---|---|
+| G1 | «Клиенты» | «Месяц договора», «Расходы и компенсации» of the chosen contract — not «Счета»: the client's card says the debt itself | `workspace.overview`; read again after a change of the registry |
+| G2 | «Договоры» | «Счета», «Месяц договора», «Расходы и компенсации» of the chosen contract | the same |
+| G3 | «Банковские счета», «ZenMoney», «Банковская сверка» | «Личные финансы», «Подписки» | `personal.summary` of the context bar's month, `subscriptions.list` |
+| G4 | «Личные финансы» | «Подписки» | `subscriptions.list` |
+| G5 | «Подписки» | «Личные финансы», in the column of the opened subscription | `personal.summary` |
+| G6 | «IRPF», «Налоговое планирование», «Книги», «Периоды», «Квартальный пакет», «Архив AEAT», «Фискальный радар» | «Налоги Испании» | `spainTax.quarter` of today's quarter — the one the screen opens on |
+
+The cards (`src/ui/personal/near-model.ts`, `src/ui/subscriptions/near-model.ts`, `src/ui/spain-tax/near-model.ts`):
+
+| Card | Sum | Lines |
+|---|---|---|
+| «Личные финансы» | Spain's difference of the month | income, expenses; another currency of the country; Russia's difference as a second sum in roubles |
+| «Подписки» | what the subscriptions take in the next thirty days, the first country and sphere | the other countries and spheres, each in its currency; what is in doubt apart |
+| «Налоги Испании» | the quarter's result of the 303 as the screen says it («к уплате», «a compensar», «не считается») | casillas 27 and 45, whether the quarter's data are complete, the deadline |
+
+No card adds countries or currencies, and none counts what the core does not give: there is no «Банковские счета» card —
+the list gives a balance per account, and a sum of them would be the screen's own. «Сводка» and «Налоги Испании» carry no
+card: the digest holds the way to every section, the 303 is the page itself. Without the archive right there are no
+neighbours; a contract's neighbours need a contract with settlements.
+
+The count of a page's finished calls lives outside its render (`usePageActivity` is a small store, `Watching` draws
+what follows it): only the neighbours are drawn again by it. Drawn again after every call, a screen that reads whenever
+it is drawn read in a circle — the scenario caught it on «Архив AEAT». The pages of W3b use the same store.
+
+On «Клиенты» the card's two columns now need 1444 px of the screen beside the neighbours' column — a pane of 1974 px.
+
 ## Checks
 
 - `tests/ui-overview-summary/verify.mjs`, 2560 px, both themes, with a task waiting: the page's width (the pane less
@@ -301,3 +335,12 @@ the payroll, the close of a month — each needs its own look at the screen.
   2560 px (tables of 1809 px), side by side at 2200 px of the tables and not at 2199 px. `tests/ui-work-wide/verify.mjs`:
   the expense's form in «Выбранный расход» with the neighbours under it in the same column, the table not unfolded.
   After the review: a dialog opened from the subscription's card in the column closes on Escape and the card stays.
+- W8 — `tests/ui-near/finance-tax.test.ts`: the three cards by literals — two countries, a second currency, nothing in the
+  month, what is in doubt, a result to pay, to compensate and not counted. `tests/ui-wide-pages/verify.mjs`: which
+  neighbours each tab carries, by name, 460 px wide at the page's right edge, and none where none belong.
+  `tests/ui-work-wide/verify.mjs`: the contract's month (10 490,00 €) beside «Клиенты», the debt (2 800,00 €) beside
+  «Договоры», both pages quiet when left alone; the card's two columns from a window of 2195 px. `tests/ui-subscriptions/verify.mjs`:
+  beside «Личные финансы» 214,98 € with 128,00 € and 9,50 € in doubt; beside «Подписки», under the column's hint,
+  November by the seed — 268,87 € spent, −299,00 ₽ apart. `tests/ui-personal/verify.mjs`: nothing expected, in words.
+  `tests/ui-spain-tax/verify.mjs`: beside «Книги» the quarter's −21,00 € a compensar with its lines; «Открыть» leads back.
+  Every tab with neighbours, left alone for 1,2 s, makes no call.

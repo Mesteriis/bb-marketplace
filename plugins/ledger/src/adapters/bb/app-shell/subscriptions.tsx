@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { personalRpcSchemas } from "../../../core/personal/contract.ts";
 import { subscriptionRpcSchemas, type SubscriptionFilter } from "../../../core/subscriptions/contract.ts";
 import { Notice } from "../../../ui/kit/notice.tsx";
@@ -18,12 +18,12 @@ async function explained<T>(request: Promise<T>) {
 }
 
 /** «Подписки»: the subscriptions.* RPC behind the screen; the operations search goes through «Личные финансы». */
-export function ConnectedSubscriptions({ call, session }: LedgerScreenProps) {
+export function ConnectedSubscriptions({ call, session, near }: LedgerScreenProps & { near?: ReactNode }) {
   if (!session.scopes.includes("archive")) return <Notice tone="warning">Подписки доступны с правом на архив.</Notice>;
-  return <SubscriptionsData call={call} />;
+  return <SubscriptionsData call={call} near={near} />;
 }
 
-function SubscriptionsData({ call }: Pick<LedgerScreenProps, "call">) {
+function SubscriptionsData({ call, near }: Pick<LedgerScreenProps, "call"> & { near?: ReactNode }) {
   const [filter, setFilter] = useState<SubscriptionFilter>({});
   const schemas = subscriptionRpcSchemas;
   const { data: list, refresh } = useFinanceData(async () =>
@@ -86,5 +86,5 @@ function SubscriptionsData({ call }: Pick<LedgerScreenProps, "call">) {
       return result.changed;
     },
   };
-  return <SubscriptionsScreen {...props} />;
+  return <SubscriptionsScreen {...props} near={near} />;
 }
