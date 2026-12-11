@@ -33,3 +33,9 @@
 :is(.ledger-shell, .ledger-theme) :is(.ledger-tax [role="alert"], .ledger-feedback[role="alert"]) {
   padding: var(--ledger-space-2, 8px) var(--ledger-gap, 12px);
 }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, after the review of W4): on a pane from
+   1500 px a plate is read as a paragraph, not as one line across the pane. Below, it takes its place whole, as before. */
+@container (min-width: 1500px) {
+  :where(.ledger-shell, .ledger-theme) .ledger-notice { max-inline-size: 140ch; }
+}

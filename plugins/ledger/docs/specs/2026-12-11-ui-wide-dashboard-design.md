@@ -174,14 +174,18 @@ and of each screen, one more read per tab; «Сводка» carries the way to e
 ## W5: Inbox, «Документы», «Настройки» — and the end of the list
 
 The last five sections take the pane's whole width, so the list of S1 has nothing left to tell apart: `wide.ts`, its
-test and `data-wide` on the app root are gone, and `--ledger-page-width` is `none` in the theme — in BB's workspace and
-in Ledger's own shell alike. A new section is wide from its first day; `tests/ui-wide-pages/verify.mjs` names every
+test and `data-wide` on the app root are gone, and `--ledger-page-width` is `none` in the theme. (Ledger's own shell,
+drawn where BB gives no workspace, keeps its own limit of 1376 px: `ledger-shell.css`.) A new section is wide from its first day; `tests/ui-wide-pages/verify.mjs` names every
 section and fails for one that scrolls sideways or keeps a column.
 
 | id | Page | On a wide pane | In Ledger |
 |---|---|---|---|
 | N1 | Inbox → «Очередь» | the queue and «Встречи к разбору» side by side under the figures; without meetings the queue keeps the whole width | `inbox.css`, from 1500 px of the pane |
 | N2 | «Время и встречи», «Документы», «Резервные копии», «История» | the tables and the cards as they are, the whole width («Резервные копии» already stood its two cards side by side) | — |
+
+After the review of W4 and W5: with the whole width a warning ran as one line across the pane and a form's field
+stretched to a thousand pixels. On a pane from 1500 px a plate (`notice.css`) is at most 140 characters wide and a field
+of a form (`field.css`) at most 360 px, a wide one 760 px; below 1500 px both are what they were.
 
 Not in W5: the same things as in W4 — a chosen row in the right column for the tables whose rows unfold (time entries,
 the documents' archive, the history) and neighbours in a short form.
@@ -224,3 +228,5 @@ the documents' archive, the history) and neighbours in a short form.
   14 px from a centre of 1809 px and on the figures' level; at 1440 px under the calendar. `tests/ui-spain-tax/verify.mjs`:
   the four parts of the 303 in a row, 550 px each, 28 px apart; two in a row on the border pane; at 1440 px one under another.
   `tests/ui-subscriptions/verify.mjs`: the countries side by side at 2560 px, one under another on a screen of 2199 px.
+  After the review: on «Налоги Испании» at 2560 px every plate is under 1 300 px wide (the page's width at 1440 px); the
+  three filters of «Подписки» are 360 px each.

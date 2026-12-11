@@ -226,6 +226,9 @@ test("подписки: найденные, прогноз, карточка, с
   await page.setViewportSize({ width: 2560, height: 1200 });
   await page.waitForTimeout(150);
   assert.deepEqual(await countries(), { screen: 2283, beside: true, gap: 28, scroll: true });
+  // Review of W4: a form's field does not stretch with the pane — 360 px at most on a wide one.
+  const fields = () => page.evaluate(() => [...document.querySelectorAll(".ledger-subscriptions-filters .ledger-field")].map(node => Math.round(node.getBoundingClientRect().width)));
+  assert.deepEqual(await fields(), [360, 360, 360]);
   if (shots) await page.screenshot({ path: resolve(shots, "subscriptions-2560-light.png") });
   await page.setViewportSize({ width: 2476, height: 1200 });
   await page.waitForTimeout(150);

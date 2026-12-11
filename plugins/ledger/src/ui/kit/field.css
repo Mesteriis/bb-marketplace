@@ -15,6 +15,13 @@
 
 .ledger-field-wide { grid-column: 1 / -1; }
 
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, after the review of W4): on a pane from
+   1500 px a field does not stretch with the page — 360 px at most, a wide one 760 px. Below, the grid is what it was. */
+@container (min-width: 1500px) {
+  .ledger-field-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 360px)); }
+  .ledger-field-wide { max-inline-size: 760px; }
+}
+
 .ledger-field-label {
   color: var(--ledger-muted, inherit);
   font-size: var(--ledger-text-secondary, 12px);

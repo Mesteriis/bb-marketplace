@@ -156,6 +156,10 @@ test("налоги Испании: 303 по casillas, классификация
   await page.setViewportSize({ width: 2560, height: 1200 });
   await page.waitForTimeout(150);
   assert.deepEqual(await parts(), { screen: 2283, count: 4, row: true, pair: false, width: 550, gap: 28, scroll: true });
+  // Review of W4: a warning is read as a paragraph, not as one line across the pane — its plate is at most 140 characters
+  // wide on a wide pane (under 1 300 px at 13 px), and the page's whole width below, as before.
+  const plates = () => page.evaluate(() => [...document.querySelectorAll(".ledger-spain-tax .ledger-notice")].map(node => Math.round(node.getBoundingClientRect().width)));
+  assert.ok((await plates()).length > 0 && (await plates()).every(width => width > 700 && width < 1300), `плашки ${await plates()}`);
   if (shots) await page.screenshot({ path: resolve(shots, "spain-tax-2560-light.png") });
   await page.setViewportSize({ width: 1721, height: 1000 });
   await page.waitForTimeout(150);
@@ -163,6 +167,7 @@ test("налоги Испании: 303 по casillas, классификация
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.waitForTimeout(150);
   assert.deepEqual(await parts(), { screen: 1163, count: 4, row: false, pair: false, width: 1163, gap: -1163, scroll: true });
+  assert.ok((await plates()).every(width => width === 1163), `плашки на 1440: ${await plates()}`);
 
   // The quarter switcher: the III quarter shows its own boxes.
   await screen.getByRole("button", { name: "Предыдущий квартал" }).click();
