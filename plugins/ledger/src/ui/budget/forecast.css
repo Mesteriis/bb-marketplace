@@ -37,3 +37,25 @@
 @container (min-width: 900px) {
   .ledger-plan-grid { grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); }
 }
+
+/* The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W2): the centre keeps the page's blocks; the
+   right column holds the opened month and the neighbouring sub-pages. Below 1500 px the month unfolds in the table,
+   as before, and the neighbours go under the plan. */
+.ledger-plan-centre, .ledger-plan-context { display: grid; align-content: start; gap: var(--ledger-card-gap, 14px); min-width: 0; }
+.ledger-plan-inspector { display: none; }
+.ledger-plan-pair { display: flex; flex-wrap: wrap; gap: var(--ledger-space-1, 4px) 28px; margin: 0; }
+.ledger-plan-pair dt { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-plan-pair dd { margin: 0; font-size: var(--ledger-metric, 20px); font-weight: 650; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+@container (min-width: 700px) {
+  .ledger-plan-context { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 1500px) {
+  .ledger-plan-region { grid-template-columns: minmax(0, 1fr) 460px; align-items: start; }
+  .ledger-plan-context { grid-template-columns: minmax(0, 1fr); position: sticky; inset-block-start: var(--ledger-sticky-top, 0px); }
+  .ledger-plan-inspector { display: grid; }
+  .ledger-plan-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .ledger-plan-card { --ledger-line-chart-height: 300px; }
+  .ledger-forecast-table .ledger-table-detail { display: none; }
+  /* The opened month is marked in the plan: the right column says whose numbers it shows. */
+  .ledger-forecast-table tr:has(> td button[aria-expanded="true"]) { background: var(--ledger-hover, transparent); }
+}

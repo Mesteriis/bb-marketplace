@@ -3,6 +3,7 @@ import { ForecastPanel } from "../../../ui/budget/forecast.tsx";
 import { useEffect, useRef, useState } from "react";
 import { cashRpcSchemas } from "../../../core/accounts/cash-contract.ts";
 import { budgetRpcSchemas } from "../../../core/budget/contract.ts";
+import { cashflowViewSchema } from "../../../core/cashflow/contract.ts";
 import { exchangeDealRpcSchemas } from "../../../core/personal/exchange-deal.ts";
 import { forecastRpcSchemas } from "../../../core/forecast/contract.ts";
 import { goalsRpcSchemas } from "../../../core/goals/contract.ts";
@@ -10,6 +11,8 @@ import type { BudgetTab } from "../../../ui/budget/index.tsx";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { BudgetScreen } from "../../../ui/budget/index.tsx";
 import { BudgetCard } from "../../../ui/budget/card.tsx";
+import { nearBudget, nearEnvelopes } from "../../../ui/budget/near-model.ts";
+import { NearCard } from "../../../ui/shell/near.ts";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { LedgerClientError } from "../client/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -52,17 +55,26 @@ function useLazyData<T>(load: () => Promise<T>, active: boolean) {
 }
 
 /** «Прогноз» of «Cash Flow»: the 12 months with «что если». The scenario lives while the screen is open and is never saved. */
-export function ConnectedForecast({ call, session }: LedgerScreenProps) {
+export function ConnectedForecast({ call, session, navigate }: LedgerScreenProps) {
   if (!session.scopes.includes("archive")) return <Notice tone="warning">Прогноз доступен с правом на архив.</Notice>;
-  return <ForecastData call={call} />;
+  return <ForecastData call={call} navigate={navigate} />;
 }
 
-function ForecastData({ call }: Pick<LedgerScreenProps, "call">) {
+const ready = <T, R>(data: Resource<T>, pick: (value: T) => R): Resource<R> => data.status === "ready" ? { status: "ready", value: pick(data.value) } : data;
+
+function ForecastData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
   const [region, setRegion] = useState<"ES" | "RU">("ES");
+  // The wide dashboard: «Бюджет» and «Конверты» beside the forecast, each from its own screen's read.
+  const { data: month } = useFinanceData(async () => budgetRpcSchemas["budget.month"].output.parse(await explained(call("budget.month", { month: thisMonth() }))));
+  const { data: cash } = useFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
+  const near = <>
+    <NearCard title="Бюджет" data={ready(month, view => nearBudget(view, region))} onOpen={() => navigate("budget")} />
+    <NearCard title="Конверты" data={ready(cash, view => nearEnvelopes(region === "ES" ? view.spain : view.russia))} onOpen={() => navigate("cashflow")} />
+  </>;
   const scenario = useRef<object | null>(null);
   const { data, refresh } = useFinanceData(async () => forecastRpcSchemas["forecast.view"].output.parse(
     await explained(call("forecast.view", scenario.current ? { scenario: scenario.current } : {}))));
-  return <ForecastPanel data={data} region={region} onRegion={setRegion} actions={{ onScenario: value => {
+  return <ForecastPanel data={data} region={region} onRegion={setRegion} near={near} actions={{ onScenario: value => {
     scenario.current = value;
     void refresh();
   } }} />;

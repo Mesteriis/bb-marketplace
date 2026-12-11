@@ -200,6 +200,57 @@ test("цели, прогноз, «что если», карточка «Обзо
   await body.getByLabel("Источники · янв 2027").getByText(/Среднее поступлений за 09\.2026–11\.2026/u).waitFor();
   await body.getByLabel("Источники · янв 2027").getByText(/Аренда квартиры/u).waitFor();
   await shoot("forecast", ".ledger-plan");
+
+  // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W2). At 1440 the month unfolds in the table
+  // and the right column's own card of it is not shown; from 1500 px of the pane the month stands in the right
+  // column, 460 px wide and 14 px from the centre, and the table does not unfold.
+  const context = region.getByRole("complementary", { name: "Выбранный месяц и соседние разделы" });
+  const inspector = context.getByRole("region", { name: "Выбранный месяц" });
+  const unfolded = table.locator("tr.ledger-table-detail");
+  assert.deepEqual([await inspector.isVisible(), await unfolded.isVisible()], [false, true], "1440: месяц раскрыт в таблице");
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "горизонтальная прокрутка · 2560");
+  assert.deepEqual([await inspector.isVisible(), await unfolded.isVisible()], [true, false], "2560: месяц в правой колонке");
+  assert.deepEqual(await region.evaluate(root => {
+    const box = selector => root.querySelector(selector).getBoundingClientRect();
+    const [centre, side, graph, whatIf, plan] = [".ledger-plan-centre", ".ledger-plan-context", '[aria-label="Прогноз остатка"]', '[aria-label="Что если"]',
+      '[aria-label="План движения денег"]'].map(box);
+    return { side: Math.round(side.width), gap: Math.round(side.left - centre.right), edge: Math.round(root.getBoundingClientRect().right - side.right),
+      level: Math.round(side.top - centre.top), ratio: Math.round(graph.width / whatIf.width * 100) / 100, plan: Math.round(plan.width - centre.width),
+      chart: Math.round(box(".ledger-line-field").height) };
+  }), { side: 460, gap: 14, edge: 0, level: 0, ratio: 1.4, plan: 0, chart: 300 });
+  assert.equal(await text(inspector.getByRole("heading", { level: 2 })), "Январь 2027");
+  await inspector.getByLabel("Выбранный месяц · янв 2027").getByText(/Аренда квартиры/u).waitFor();
+  // The neighbours under it, each with its screen's own sum. «Конверты»: 4 000,00 € on the account less the rent of
+  // 1 500,00 € due within the month — 2 500,00 € free.
+  const near = name => context.getByRole("region", { name: `Рядом: ${name}` });
+  await near("Конверты").locator(".ledger-near-value").waitFor();
+  await near("Бюджет").locator(".ledger-near-value").waitFor();
+  assert.deepEqual(await context.locator(".ledger-near h2").allTextContents(), ["Бюджет", "Конверты"]);
+  assert.equal(await near("Конверты").locator(".ledger-near-value").textContent(), `2${nb}500,00${nb}€`);
+  assert.equal(await near("Конверты").locator(".ledger-near-note").textContent(), "Свободно · Испания");
+  // «Бюджет»: the usual receipt of 2 000,00 € less the rent of 1 500,00 € — 500,00 € stay free in December.
+  assert.deepEqual([await near("Бюджет").locator(".ledger-near-note").textContent(), await near("Бюджет").locator(".ledger-near-value").textContent()],
+    ["Остаётся свободным · декабрь 2026", `500,00${nb}€`]);
+  // The opened month's row is marked in the plan: the right column says whose numbers it shows.
+  assert.deepEqual(await table.locator("tbody tr").evaluateAll(rows => rows.filter(row => getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)")
+    .map(row => row.cells[0].textContent)), ["янв 2027"]);
+  if (shots) await page.screenshot({ path: resolve(shots, "forecast-wide-2560.png") });
+  // «Закрыть» empties the column's card; the month's button fills it again.
+  await inspector.getByRole("button", { name: "Закрыть" }).click();
+  assert.equal(await text(inspector.getByRole("heading", { level: 2 })), "Месяц плана");
+  // «Открыть» leads to the neighbour, and its screen says the same sum.
+  await near("Бюджет").getByRole("button", { name: "Открыть: Бюджет" }).click();
+  await sectionShown(page, "Бюджет");
+  assert.equal(new URL(page.url()).pathname, workspacePath + "/budget");
+  await body.getByText(`500,00${nb}€`).first().waitFor();
+  await page.goBack();
+  await sectionShown(page, "Прогноз");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await table.locator("tbody tr").first().waitFor();
+  await table.getByRole("button", { name: "Источники: янв 2027" }).click();
+  await body.getByLabel("Источники · янв 2027").getByText(/Аренда квартиры/u).waitFor();
   await body.getByRole("combobox", { name: "Поступления" }).selectOption({ label: "Изменить на %" });
   await body.getByRole("textbox", { name: "Процент, ±" }).fill("50");
   await body.getByRole("button", { name: "Посчитать", exact: true }).click();

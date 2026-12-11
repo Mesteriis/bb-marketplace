@@ -26,8 +26,9 @@ prototype's grids, as before; from 1500 px the wide layout.
 
 | Slice | Pages | State |
 |---|---|---|
-| W1 | The frame (S1) and «Обзор» (S5) | this change |
-| W2 | Cash Flow: «Прогноз», «Бюджет», «Конверты» (S2–S4; the chosen month of the plan in the right column) | next |
+| W1 | The frame (S1) and «Обзор» (S5) | shipped, 3fad0017 |
+| W2a | Cash Flow → «Прогноз» (S2–S4; the opened month of the plan in the right column) | this change |
+| W2b | Cash Flow → «Бюджет», «Конверты» (S2, S4) | next |
 | W3 | «Работа и счета»: «Счета» with the chosen invoice in the right column, then the other tabs | after W2 |
 | W4 | «Финансы», «Налоги» | after W3 |
 | W5 | Inbox, «Документы», «Настройки»; the list of S1 becomes every section and goes away | last |
@@ -50,6 +51,20 @@ line); the region switch and the rate line on the right of the page head.
 No server change, no new read. Below 1500 px of the pane «Обзор» is what it was: the prototype's grid and its
 proven ratios (1.48, 1.9, 1.35, 14 px).
 
+## W2a: «Прогноз»
+
+| id | Region | Reference («Итог · Cash Flow», 2560 px) | In Ledger |
+|---|---|---|---|
+| P1 | Columns | the centre and a right column of 460 px, 14 px apart, on one level; the tabs and the region switch above both | `.ledger-plan-region` in two columns from 1500 px of the pane; the right column sticks under the top bar. |
+| P2 | Centre | the three figures in a row; the chart 7 : 5 with «Что если»; the plan the centre's whole width | the same blocks; the chart 300 px high. Below 1500 px the prototype's 1.9 : 1 stays. |
+| P3 | Opened month | a card on the right with the month's name, its end and every source of its numbers; the row marked in the plan; the table does not unfold | «Выбранный месяц»: the month's sources (and the scenario's beside them), «Закрыть»; nothing opened — a line saying how to open one. Below 1500 px the card is not shown and the row unfolds in the table, as before. The sources are written twice in the page, one of the two always hidden. |
+| P4 | Neighbours | «Бюджет» and «Конверты» under the opened month, each with «Открыть» | `NearCard` (`src/ui/shell/near.ts`): «Бюджет» — what stays free of the current month and the lines that give it (`budget.month`); «Конверты» — the region's free money and the three figures of «Обзор» (`cashflow.view`). They follow the region's switch. Below 1500 px they stand under the plan, two in a row from 700 px. |
+
+Two more reads on the page (`budget.month`, `cashflow.view`), each the neighbour screen's own; a failed one names itself in
+its card and does not stop the forecast. No server change.
+
+Not in W2a: the months as a list on the left (system 2); a month chosen by default; «Что если» in the right column.
+
 ## Checks
 
 - `tests/ui-shell/wide.test.ts`: the list of S1 by name.
@@ -59,3 +74,9 @@ proven ratios (1.48, 1.9, 1.35, 14 px).
   the seed's money: the chart 300 px high at 2560 px and 160 px at 1440 px.
 - The prototype's grid at 1440, 1163 and 390 px: the assertions of stages A1–B, unchanged.
 - The guards `ui-frame`, `ui-density`, `ui-scroll`, `ui-money`, `ui-context`, `ui-areas`.
+- W2a — `tests/ui-budget/near-model.test.ts`: the neighbours' sums and lines by literals, «Не хватает», «нет данных».
+  `tests/ui-plan/verify.mjs`: at 1440 px the month unfolds in the table and the card is hidden; at 2560 px the right
+  column is 460 px wide, 14 px from the centre, on its level and to the page's edge, the chart 1.4 of «Что если» and
+  300 px high, the plan the centre's width; the opened month in the card with its sources and the row marked; the
+  neighbours' sums from the seed (2 500,00 € free, 500,00 € left of the month); «Закрыть»; «Открыть» leads to «Бюджет»,
+  which says the same sum.

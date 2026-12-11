@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isWide, wideSections } from "../../src/ui/shell/wide.ts";
 
-test("«Обзор» takes the whole width; a section not laid out for it keeps the column", () => {
-  assert.deepEqual([...wideSections], ["overview"]);
+test("«Обзор» and «Прогноз» take the whole width; a section not laid out for it keeps the column", () => {
+  assert.deepEqual([...wideSections], ["overview", "forecast"]);
   assert.equal(isWide("overview"), true);
+  assert.equal(isWide("forecast"), true);
   assert.equal(isWide("invoices"), false);
-  assert.equal(isWide("forecast"), false);
+  assert.equal(isWide("budget"), false);
 });

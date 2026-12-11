@@ -1,10 +1,11 @@
 // «Прогноз» (the area «Cash Flow»): 12 months of one region — the opening, the end of the chosen period and a scenario's
 // effect as three figures, the balance line with «что если» beside it, and the plan by month with every figure opened to
 // its sources. The layout is the prototype's `02-cash-flow.png`; the figures and the notices are the forecast's own.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { ForecastView, RegionForecastView } from "../../core/forecast/contract.ts";
 import { Button } from "../kit/button.tsx";
 import { DataTable, type TableRow } from "../kit/data-table.tsx";
+import { monthTitle } from "../kit/dates.ts";
 import { EmptyState } from "../kit/empty-state.tsx";
 import { Field, FieldGrid } from "../kit/field.tsx";
 import { LineChart } from "../kit/line-chart.ts";
@@ -15,6 +16,7 @@ import { forecastPlan, type Horizon } from "../overview/forecast-model.ts";
 import { regionTitles } from "./model.ts";
 import { dipText, emptyScenario, monthShort, scenarioOf, signedAmount, type ScenarioForm } from "./plan-model.ts";
 import "./forecast.css";
+import "../shell/near.css";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 type Region = "ES" | "RU";
@@ -30,8 +32,8 @@ const terms = [
 const regionOptions = [{ id: "ES", label: "Испания" }, { id: "RU", label: "Россия" }];
 const horizonOptions = [{ id: "1", label: "Месяц" }, { id: "3", label: "Квартал" }, { id: "12", label: "Год" }];
 
-function Sources({ row, currency }: { row: RegionForecastView["rows"][number]; currency: string }) {
-  return <dl className="ledger-budget-count" aria-label={`Источники · ${monthShort(row.month)}`}>
+function Sources({ row, currency, label = "Источники" }: { row: RegionForecastView["rows"][number]; currency: string; label?: string }) {
+  return <dl className="ledger-budget-count" aria-label={`${label} · ${monthShort(row.month)}`}>
     {terms.flatMap(term => row.sources[term.key].map((source, index) => <div key={`${term.key}-${index}`}>
       <dt>{term.label}: {source.label}</dt><dd>{amount(source.minor, currency)}</dd></div>))}
     {row.incomeMissing && <div><dt>Поступления</dt><dd>нет данных</dd></div>}
@@ -39,8 +41,10 @@ function Sources({ row, currency }: { row: RegionForecastView["rows"][number]; c
   </dl>;
 }
 
-export function ForecastPanel({ data, region, onRegion, actions }: {
+export function ForecastPanel({ data, region, onRegion, actions, near }: {
   data: Resource<ForecastView>; region: Region; onRegion(region: Region): void; actions: ForecastActions;
+  /** The wide dashboard: the neighbouring sub-pages of «Cash Flow» in a short form, for the right column. */
+  near?: ReactNode;
 }) {
   const [opened, setOpened] = useState<string | null>(null);
   const [form, setForm] = useState<ScenarioForm | null>(null);
@@ -82,6 +86,8 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
     </> : undefined,
   }));
   const goals = view.goals.filter(row => row.region === region);
+  // The wide dashboard: from 1500 px the opened month stands in the right column and the table does not unfold.
+  const chosen = base.rows.slice(0, horizon).findIndex(row => row.month === opened);
   const plan = forecastPlan(base, scenario, horizon);
   const shown = scenario ? forecastPlan(scenario, null, horizon).figures[1] : plan.figures[1];
   const sign = currency === "EUR" ? "€" : "₽";
@@ -93,6 +99,7 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
     {view.notes.filter(note => region === "RU" ? note.startsWith("Россия:") : !note.startsWith("Россия:"))
       .map(note => <Notice key={note} tone="warning">{note}</Notice>)}
     <section className="ledger-plan-region" aria-label={`Прогноз · ${regionTitles[region]}`}>
+     <div className="ledger-plan-centre">
       <div className="ledger-plan-figures">
         {plan.figures.map(figure => <article key={figure.id} className="ledger-plan-figure" data-figure={figure.id} data-tone={figure.tone} aria-label={figure.label}>
           <p className="ledger-plan-label">{figure.label}</p>
@@ -172,6 +179,29 @@ export function ForecastPanel({ data, region, onRegion, actions }: {
           ...scenario ? [{ key: "scenario", label: "Что если", align: "end" as const }] : [],
         ]} groups={[{ id: "months", rows }]} /></div>
       </section>
+     </div>
+     <aside className="ledger-plan-context" aria-label="Выбранный месяц и соседние разделы">
+      <section className="ledger-plan-card ledger-plan-inspector" aria-label="Выбранный месяц">
+        {chosen < 0 ? <>
+          <header className="ledger-plan-head"><div><h2>Месяц плана</h2>
+            <p className="ledger-plan-note">Выберите месяц в плане: здесь встанут источники каждого его числа.</p></div></header>
+        </> : <>
+          <header className="ledger-plan-head">
+            <div><h2>{monthTitle(base.rows[chosen].month)}</h2><p className="ledger-plan-note">Источники чисел месяца</p></div>
+            <Button rank="quiet" onClick={() => setOpened(null)}>Закрыть</Button>
+          </header>
+          <dl className="ledger-plan-pair">
+            <div><dt>Конец месяца</dt><dd>{end(base.rows[chosen])}</dd></div>
+            {scenario && <div><dt>Что если</dt><dd>{end(scenario.rows[chosen])}</dd></div>}
+          </dl>
+          {scenario && <p className="ledger-overview-muted">Базовый прогноз</p>}
+          <Sources row={base.rows[chosen]} currency={currency} label="Выбранный месяц" />
+          {scenario && <p className="ledger-overview-muted">Что если</p>}
+          {scenario && <Sources row={scenario.rows[chosen]} currency={currency} label="Выбранный месяц, что если" />}
+        </>}
+      </section>
+      {near}
+     </aside>
     </section>
   </div>;
 }
