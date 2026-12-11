@@ -53,7 +53,7 @@ function Journal({ label, rows }: { label: string; rows: readonly JournalLine[] 
  * K3c-7 review: the leftovers of a year reopened by a build before (write-offs no filing holds) are taken off only by the
  * owner — the preview names each and the figures before and after; nothing is recalculated by itself.
  */
-function YearRelease({ year, actions }: { year: number; actions: PeriodActions }) {
+function YearRelease({ year, actions, released }: { year: number; actions: PeriodActions; released(year: number): void }) {
   const [preview, setPreview] = useState<ReleasePreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -70,15 +70,10 @@ function YearRelease({ year, actions }: { year: number; actions: PeriodActions }
     {failure && <Notice tone="error">{failure}</Notice>}
     {preview && <ConfirmDialog title={preview.title} confirm="Снять остатки" busy={busy} onCancel={shut}
       onConfirm={() => { setBusy(true); actions.releaseYear!(year, preview.token).then(() => {
+        // The opener is gone with the leftovers: the screen puts the focus on the year's heading once the view without them
+        // is drawn (K3d, review r2 of K3c-7; tails of K3: a frame loop lost it when the reload took longer).
+        released(year);
         setPreview(null);
-        // The opener is gone with the leftovers: the focus goes to the year's heading (K3d, review r2 of K3c-7).
-        // The screen is drawn again after the action: wait for the heading (a few frames at most).
-        const land = (left: number) => requestAnimationFrame(() => {
-          const heading = document.getElementById(`ledger-periods-year-${year}`);
-          heading?.focus();
-          if (document.activeElement !== heading && left > 0) land(left - 1);
-        });
-        land(30);
       }, error => { shut(); setFailure(message(error)); }).finally(() => setBusy(false)); }}>
       <div className="ledger-periods-dialog-body" role="region" aria-label={`Остатки закрытия: ${year} год`} tabIndex={0} data-dialog-scroll>
         <p>{preview.note}</p>
@@ -202,6 +197,17 @@ function Changes({ label, rows, open }: { label: string; rows: readonly Change[]
 }
 
 export function PeriodsScreen({ view, check, open, actions, loadDry }: PeriodsScreenProps) {
+  // A year whose leftovers were released: its heading takes the focus when a view without them is drawn — the reload may
+  // show «Загрузка…» in between and take any time; the dialog's own return to its (removed) opener comes before.
+  // The action answers after its reload: the view may be the new one already when the year is named — both start the landing.
+  const [landing, setLanding] = useState<number | null>(null);
+  useEffect(() => {
+    if (landing === null || view.status !== "ready") return;
+    const own = view.value.years.find(row => row.year === landing);
+    if (own?.changed.some(row => row.kind === "reopen")) return;
+    setLanding(null);
+    document.getElementById(`ledger-periods-year-${landing}`)?.focus();
+  }, [view, landing]);
   const dryOf = (year: number, quarter: number | null): DryLoader | undefined => loadDry && (after => loadDry(year, quarter, after));
   // A refreshed view starts the period's list again from its latest lines.
   const dryKey = (rows: readonly DryView[], total: number) => `${total}:${rows[0]?.at ?? ""}`;
@@ -224,7 +230,7 @@ export function PeriodsScreen({ view, check, open, actions, loadDry }: PeriodsSc
         <h2 id={`ledger-periods-year-${year.year}`} tabIndex={-1}>{year.year} год <span className="ledger-periods-state" data-state={year.state}>{stateNames[year.state]}</span></h2>
         {year.frozen.length > 0 && <RowList label={`Заморозки ${year.year} года`} items={year.frozen.map((row, index) => ({ id: String(index), title: freezeText(row) }))} />}
         <Changes label={`Изменено после заморозки ${year.year} года`} rows={year.changed} open={open} />
-        {actions && year.changed.some(row => row.kind === "reopen") && <YearRelease year={year.year} actions={actions} />}
+        {actions && year.changed.some(row => row.kind === "reopen") && <YearRelease year={year.year} actions={actions} released={setLanding} />}
         <Journal label={`Журнал ${year.year} года`} rows={year.journal} />
         <WouldRefuse key={dryKey(year.dry, year.dryTotal)} name={`${year.year} год`} rows={year.dry} total={year.dryTotal} more={dryOf(year.year, null)} />
         {year.quarters.map(quarter => {
