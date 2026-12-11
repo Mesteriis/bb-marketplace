@@ -171,6 +171,16 @@ export function buildBooks(sources: BookSources) {
   const totals = invoiceTotals(sources.sales, sources.suplidos);
   const parties = new Map(sources.sales.map(sale => [sale.invoice, sale.client]));
   const rates = new Map(sources.sales.flatMap(sale => sale.fx ? [[sale.invoice, sale.fx] as const] : []));
+  // Art. 7.4 RIRPF (old tails of the tax audit, move 3): an invoice counted by devengo in the year it was issued is no income
+  // again when a later year by cash collects it — the collection reads as by devengo (no income; an exchange difference stays).
+  const issued = new Map<string, string>();
+  for (const sale of sources.sales) if (!sale.origin && (!issued.has(sale.invoice) || sale.date < issued.get(sale.invoice)!)) issued.set(sale.invoice, sale.date);
+  const collected = (invoice: string, day: string) => {
+    const on = issued.get(invoice);
+    return on && on.slice(0, 4) !== day.slice(0, 4) && criterion(on) === "accrual" ? "accrual" : criterion(day);
+  };
+  /** The EUR collections no longer income by art. 7.4 (the calculation's former selection counted them): day and sum. */
+  const countedOnce: { date: string; minor: string }[] = [];
   for (const row of collections(sources.payments, totals)) {
     const { payment, invoice } = row;
     const client = parties.get(invoice.invoice) ?? null;
@@ -178,7 +188,7 @@ export function buildBooks(sources: BookSources) {
       counterparty: client ? { name: client.name, taxId: client.taxId } : null, operationOn: payment.date, period: periodOfDay(payment.date), vat: null,
       invoice: invoice.number };
     if (payment.euro && payment.currency === invoice.currency && payment.currency !== "EUR") {
-      lines.push(...convertedCollection(row, payment.euro, head, rates.get(invoice.invoice) ?? null, criterion(payment.date)));
+      lines.push(...convertedCollection(row, payment.euro, head, rates.get(invoice.invoice) ?? null, collected(invoice.invoice, payment.date)));
       continue;
     }
     if (payment.currency !== "EUR" || invoice.currency !== "EUR") {
@@ -189,7 +199,10 @@ export function buildBooks(sources: BookSources) {
     if (payment.feeMinor !== "0") lines.push({ book: "received", document: `fee:${payment.key}`, number: invoice.number, title: `Комиссия банка: ${invoice.number}`,
       counterparty: null, operationOn: payment.date, period: periodOfDay(payment.date), currency: "EUR", vat: null,
       irpf: { minor: payment.feeMinor, date: payment.date } });
-    if (criterion(payment.date) !== "cash") continue;
+    if (collected(invoice.invoice, payment.date) !== "cash") {
+      if (criterion(payment.date) === "cash" && row.incomeMinor !== "0") countedOnce.push({ date: payment.date, minor: row.incomeMinor });
+      continue;
+    }
     lines.push({ ...head, currency: "EUR", amountMinor: (BigInt(payment.netMinor) + BigInt(payment.feeMinor)).toString(),
       irpf: { minor: row.incomeMinor, date: payment.date,
         ...row.withheldMinor !== "0" ? { withheldMinor: row.withheldMinor, ...invoice.retentionRate ? { retentionRate: invoice.retentionRate } : {} } : {} } });
@@ -245,5 +258,5 @@ export function buildBooks(sources: BookSources) {
   }
   const quotas = quarterQuotas(sources.assets, sources.rules, sources.today, sources.activityFrom);
   for (const quota of quotas) if (!quota.running) lines.push(quotaLine(quota));
-  return { lines, running: quotas.filter(quota => quota.running), criteria: sources.criteria };
+  return { lines, running: quotas.filter(quota => quota.running), criteria: sources.criteria, countedOnce };
 }

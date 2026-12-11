@@ -11,7 +11,9 @@ const spanish = { kind: "client", id: "client", businessId: "biz", name: "Client
   address: "Calle Sintética 2, 46002 València" };
 const retained = { kind: "contract", id: "deal", clientId: "client", reference: "Договор", conversion: { kind: "none" }, irpfRetention: "15" };
 
-test("начисление → касса, удержание 150,00: заметка ст. 7.4 называет и удержание в обоих годах; модель 100 — удержание 0 в обоих", async t => {
+// Old tails of the tax audit, move 3: art. 7.4 RIRPF — counted by devengo in 2026, the invoice is no income of 2027 by
+// cash; its retention goes with the income, in 2026.
+test("начисление → касса, удержание 150,00: доход и удержание — один раз, в 2026; заметка ст. 7.4 так и говорит; модель 100 — удержание 0 в обоих", async t => {
   const stand = await settlementStand(t, [{ id: "r1", date: "2027-01-20", amount: "1060.00" }], "2026-12-01T10:00:00Z");
   const { call } = stand;
   await call("irpf.saveSettings", { ...defaultSettings(2026), incomeCriterion: "accrual" });
@@ -22,8 +24,8 @@ test("начисление → касса, удержание 150,00: замет
   await stand.travel("2027-01-20");
   await stand.pay("r1", [{ invoiceId: a.id, minor: "106000" }]);
   await stand.travel("2027-02-10");
-  const note = "При смене критерия счёт № DEAL/2026/1 (01.12.2026, 1 000,00 €) учтён в обоих годах: в 2026 по начислению, в 2027 по кассе; "
-    + "удержание IRPF 150,00 € в книге показано в обоих годах так же — ст. 7.4 RIRPF, вопрос бухгалтеру.";
+  const note = "При смене критерия счёт № DEAL/2026/1 (01.12.2026, 1 000,00 €) учтён один раз — в 2026 по начислению; оплата в 2027 (по кассе) "
+    + "доходом не считается; удержание IRPF 150,00 € — в 2026, с доходом — ст. 7.4 RIRPF.";
   for (const year of [2026, 2027]) {
     const annual = await call("irpf.annual", { year });
     const line = annual.lines.find((row: { key: string }) => row.key === "withholding");
