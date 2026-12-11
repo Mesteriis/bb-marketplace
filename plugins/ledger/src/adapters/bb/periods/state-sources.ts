@@ -16,7 +16,8 @@ import { filings } from "../spain-tax/placed-sales.ts";
 import { openPeriodJournal } from "./journal.ts";
 
 const tableExists = (db: ImportDatabase, name: string) => Boolean(db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name=?").get(name));
-const dayOf = (iso: string) => iso.slice(0, 10);
+// A moment's day in Ledger's zone (review of move 2 of the K3 tails: «Периоды» counted the filings' days by UTC).
+const dayOf = (iso: string) => iso.length === 10 ? iso : civilDay(new Date(iso), ledgerZoneNow());
 
 export { useLedgerZone } from "./zone.ts";
 
