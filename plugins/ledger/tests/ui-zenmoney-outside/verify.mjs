@@ -32,6 +32,9 @@ test("срез 20: вопрос про непривязанный счёт ZenMo
   const back = zm.authorize(url);
   assert.equal((await harness.behavior.fetchHttp("GET", `/zenmoney/callback${back.search}`)).status, 200);
   await call("zenmoney.sync");
+  // The first sync made a Ledger wallet for «Кошелёк» (fix 1 of the current-balance task); the owner unbound it: never made
+  // again, and its money asks «чей это счёт» as before.
+  await call("zenmoney.map", { zmAccount: "zm-cash", account: null });
   await call("zenmoney.map", { zmAccount: "zm-bbva", account: bbva.id });
   zm.transaction({ ...fromWallet, id: tx("20"), date: "2026-10-28", income: 20, outcome: 20 });
   zm.transaction({ ...fromWallet, id: tx("40"), date: "2026-11-05", income: 40, outcome: 40 });
