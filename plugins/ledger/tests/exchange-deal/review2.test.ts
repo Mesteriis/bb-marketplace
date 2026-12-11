@@ -149,3 +149,24 @@ test("перепроверка 3, M26: сделка 30.12 с поступлен�
   assert.deepEqual(row.sources.exchange.map((x: any) => [x.label, x.minor]), [["Обмен валюты: среднее за 10.2026–12.2026 (пришло − ушло)", "90000"]]);
   assert.equal(row.exchangeMinor, "90000");
 });
+
+// Review of money pass 2, item 2: the 830,00 € of 02.01 taken into the December deal leaves January's «уже обменяно» while
+// January is current — and is January's exchange once January is history: in the average of 11.2026–01.2027 and in
+// January's totals by the operation's date. The roubles stay in RU: never added to euros.
+test("перепроверка 3, M26: когда январь стал историей, 830,00 € от 02.01 — в обмене января и в среднем 11.2026–01.2027; рубли отдельно", async t => {
+  const s = await stand(t, "2027-02-20T10:00:00Z");
+  await s.load(s.a, ["h1,2026-10-10,900.00,EUR,Hist one", "h2,2026-11-10,900.00,EUR,Hist two", "h3,2026-12-10,900.00,EUR,Hist three",
+    "e2,2027-01-02,830.00,EUR,Transfer from friend"]);
+  await s.load(s.ru, ["r2,2026-12-30,-75000.00,RUB,Перевод · Знакомый"]);
+  await s.call("personal.label", { operations: [{ account: s.a, id: "h1" }, { account: s.a, id: "h2" }, { account: s.a, id: "h3" },
+    { account: s.a, id: "e2" }, { account: s.ru, id: "r2" }], sphere: "exchange" });
+  await s.call("personal.createExchangeDeal", { debits: [{ account: s.ru, id: "r2" }], credits: [{ account: s.a, id: "e2" }], expected: [] });
+  const row = (await s.call("forecast.view", {})).ES.base.rows[0];
+  assert.equal(row.month, "2027-02");
+  // (900,00 + 900,00 + 830,00) / 3 = 876,66.
+  assert.deepEqual(row.sources.exchange.map((x: any) => [x.label, x.minor]), [["Обмен валюты: среднее за 11.2026–01.2027 (пришло − ушло)", "87666"]]);
+  const totals = async (month: string) => (await s.call("personal.exchangeDeals", { month })).month;
+  const [december, january] = [await totals("2026-12"), await totals("2027-01")];
+  assert.deepEqual([december.ES.inMinor, january.ES.inMinor], ["90000", "83000"]);
+  assert.deepEqual([december.RU.currency, december.RU.outMinor, january.RU.outMinor], ["RUB", "7500000", "0"]);
+});
