@@ -32,8 +32,15 @@ export function requireIssueDay(db: ImportDatabase, contractId: string, issuedOn
   const quarter = Math.floor((Number(issuedOn.slice(5, 7)) - 1) / 3) + 1;
   const filed = filedModels(db, year, quarter);
   if (filed.length) {
+    // The first open day: after the run of filed quarters from this one (the period rule's day, K3c-3 review, gate.ts:100).
+    let [lastYear, lastQuarter] = [year, quarter];
+    for (;;) {
+      const [nextYear, nextQuarter] = lastQuarter === 4 ? [lastYear + 1, 1] : [lastYear, lastQuarter + 1];
+      if (!filedModels(db, nextYear, nextQuarter).length) break;
+      [lastYear, lastQuarter] = [nextYear, nextQuarter];
+    }
     throw new SettlementError("invalid", `${["I", "II", "III", "IV"][quarter - 1]} квартал ${year} подан (${filed.join(" и ")}): счёт выпускается датой `
-      + `открытого периода — не раньше ${dayText(nextDay(quarterEnd(year, quarter)))}.`);
+      + `открытого периода — не раньше ${dayText(nextDay(quarterEnd(lastYear, lastQuarter)))}.`);
   }
   const last = openInvoiceSeries(db, () => now).lastIssuedOn(contractId, year);
   if (last && issuedOn < last) {
