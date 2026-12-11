@@ -2,8 +2,9 @@ import {
   defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi, type ExperimentalPluginRpcHandlerContext,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import {
-  archiveInput, archiveKind, archiveRecord, contentBase64, submissionPayload, TaxArchiveError,
+  archiveInput, archiveKind, archiveRecord, closingModels, contentBase64, declarationInput, declarationPreview, requireArchiveOwner, submissionPayload, TaxArchiveError,
 } from "../../../core/tax-archive/model.ts";
 import { id, page, type Actor } from "../../../core/registry/model.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -11,8 +12,12 @@ import { migrateTaxArchive } from "./migration.ts";
 import { createTaxArchiveStore } from "./store.ts";
 
 const byId = z.strictObject({ id });
+export type DeclarationShown = Omit<z.output<typeof declarationPreview>, "token">;
 export const taxArchiveRpcContract = defineRpcContract({
   "taxArchive.add": { input: archiveInput, output: archiveRecord },
+  /** K3d-6b: the preview of a declaration of 130, 303, 349 or 100 — loaded only by `addDeclaration` with its token. */
+  "taxArchive.previewDeclaration": { input: declarationInput, output: declarationPreview },
+  "taxArchive.addDeclaration": { input: z.strictObject({ declaration: declarationInput, confirmation: z.string().min(1).max(128) }), output: archiveRecord },
   "taxArchive.get": { input: byId, output: archiveRecord.nullable() },
   "taxArchive.list": {
     input: page.extend({ kind: archiveKind, periodId: id.optional() }),
@@ -37,8 +42,11 @@ export type ArchivePrepare = (input: z.output<typeof archiveInput>) => Promise<{
 /** Awaited after a record is added and committed: a filed quarter or year has its figures fixed. */
 export type ArchiveSettled = (record: z.output<typeof archiveRecord>, actor: Actor | null) => Promise<void>;
 
+/** K3d-6b: what a declaration's load would show (counted as the load counts it); refuses as the load would. */
+export type ArchivePreview = (input: z.output<typeof declarationInput>) => Promise<DeclarationShown>;
+
 export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveTaxArchiveActor, added?: ArchiveAdded, settled?: ArchiveSettled,
-  prepare?: ArchivePrepare): void {
+  prepare?: ArchivePrepare, preview?: ArchivePreview): void {
   const storage = bb.storage.database();
   const db: ImportDatabase = {
     exec: sql => storage.exec(sql),
@@ -67,8 +75,17 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
     }
   }
 
-  bb.rpc.register(taxArchiveRpcContract, {
-    "taxArchive.add": async (input, context) => {
+  // The token stands for what was shown (and the declaration), not for the whole base: a background write that changes
+  // nothing shown keeps it. What was shown is kept to say what changed.
+  const shownBy = new Map<string, DeclarationShown>();
+  const tokenOf = (input: unknown, shown: DeclarationShown) => createHash("sha256").update(JSON.stringify(["declaration-v1", input, shown])).digest("hex");
+  const lines = (shown: DeclarationShown) => [...shown.fixed, ...shown.superseded ? [shown.superseded] : [], ...shown.findings];
+  const owned = (context: ExperimentalPluginRpcHandlerContext) => run(context, actor => {
+    requireArchiveOwner(actor);
+    return actor;
+  });
+
+  async function add(input: z.output<typeof archiveInput>, context: ExperimentalPluginRpcHandlerContext) {
       let done: { record: z.output<typeof archiveRecord>; actor: Actor | null } | null = null;
       // K3d-6a: what the record holds, counted before its transaction; counted again when a write came in between.
       // Three counts at most (as `writeCounted` on the start and the restore), the record added right after a fresh one.
@@ -84,6 +101,40 @@ export function registerTaxArchiveRoutes(bb: BbPluginApi, resolveActor: ResolveT
       const after = done as { record: z.output<typeof archiveRecord>; actor: Actor | null } | null;
       if (after && settled) await refusing(() => settled(after.record, after.actor));
       return result;
+  }
+
+  bb.rpc.register(taxArchiveRpcContract, {
+    "taxArchive.add": async (input, context) => {
+      // K3d-6b, decision 1: a declaration that closes a period goes through its preview.
+      if (preview && input.kind === "declaration" && closingModels.has(input.model)) throw new experimental_PluginRpcRefusal({ code: "invalid",
+        message: `Декларация Modelo ${input.model} загружается с предпросмотром: сначала посмотрите, что она зафиксирует в квартале, затем загрузите.` });
+      return add(input, context);
+    },
+    "taxArchive.previewDeclaration": async (input, context) => {
+      owned(context);
+      if (!preview || !closingModels.has(input.model)) throw new experimental_PluginRpcRefusal({ code: "invalid",
+        message: `Предпросмотр нужен только декларациям, которые закрывают период (130, 303, 349, 100); Modelo ${input.model} загружается сразу.` });
+      const shown = await refusing(() => preview(input));
+      const token = tokenOf(input, shown);
+      shownBy.set(token, shown);
+      if (shownBy.size > 100) shownBy.delete(shownBy.keys().next().value!);
+      return { ...shown, token };
+    },
+    "taxArchive.addDeclaration": async ({ declaration, confirmation }, context) => {
+      owned(context);
+      if (!preview || !closingModels.has(declaration.model)) return add(declaration, context);
+      const now = await refusing(() => preview(declaration));
+      if (tokenOf(declaration, now) !== confirmation) {
+        const was = shownBy.get(confirmation);
+        const [before, after] = was ? [lines(was), lines(now)] : [[], []];
+        const gone = before.filter(line => !after.includes(line));
+        const came = after.filter(line => !before.includes(line));
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: !was ? "Предпросмотр загрузки устарел: посмотрите его снова."
+          : `Показанное в предпросмотре изменилось${gone.length ? `: было — ${gone.join("; ")}` : ""}${came.length ? `${gone.length ? "," : ":"} стало — ${came.join("; ")}` : ""}. `
+            + "Посмотрите предпросмотр снова — декларация не загружена." });
+      }
+      shownBy.delete(confirmation);
+      return add(declaration, context);
     },
     "taxArchive.get": ({ id }, context) => run(context, actor => archive.get(actor, id)),
     "taxArchive.list": (input, context) => run(context, actor => archive.list(actor, input)),

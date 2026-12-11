@@ -22,7 +22,7 @@ const period = z.strictObject({
   kind: z.literal("period"), id, taxpayerId: id, year, code: periodCode,
 });
 const document = z.strictObject({ kind: z.literal("document"), ...scoped, ...file, issuedOn: date.nullable() });
-const declaration = z.strictObject({
+export const declarationInput = z.strictObject({
   kind: z.literal("declaration"), ...hasDocument, model: z.string().regex(/^\d{3}$/), formVersion: label,
   filingYear: year, filingDueOn: date.nullable(), directDebitDueOn: date.nullable(), deadlineSource: label.nullable(),
 })
@@ -52,7 +52,7 @@ const answer = z.strictObject({
   kind: z.literal("answer"), ...hasDocument, requestId: id, sentOn: date, reference: label,
 });
 
-const common = [period, declaration, submission, payment, request, answer] as const;
+const common = [period, declarationInput, submission, payment, request, answer] as const;
 export const archiveInput = z.discriminatedUnion("kind", [
   ...common, document.extend({ contentBase64 }), exportedPackage.extend({ contentBase64 }),
 ]);
@@ -127,7 +127,11 @@ export function periodEnd(year: number, code: string): string {
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /** The models whose declaration closes a period in Ledger («подано»: F3, K3c, IRPF, «Периоды»). */
-const closingModels = new Set(["130", "303", "349", "100"]);
+export const closingModels = new Set(["130", "303", "349", "100"]);
+/** K3d-6b, decision 1: what loading a declaration that closes a period fixes, takes off and finds — shown before it writes. */
+export const declarationPreview = z.strictObject({ title: z.string(), fixed: z.array(z.string()), superseded: z.string().nullable(),
+  findings: z.array(z.string()), token: z.string() });
+export type DeclarationPreview = z.output<typeof declarationPreview>;
 
 /**
  * K3d-6b, decision 3: a declaration that closes a period (spec §7.4, item 6: it would close it before its end), for a period
@@ -150,7 +154,7 @@ export function loadedEarly(row: { model: string; year: number; code: string; lo
 }
 
 export const submissionPayload = z.strictObject({
-  schemaVersion: z.literal(1), period, declaration, package: packageMetadata, contentBase64,
+  schemaVersion: z.literal(1), period, declaration: declarationInput, package: packageMetadata, contentBase64,
 });
 export type SubmissionPayload = z.infer<typeof submissionPayload>;
 

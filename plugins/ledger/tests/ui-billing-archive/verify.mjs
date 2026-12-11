@@ -145,6 +145,33 @@ try {
     ["archive", { id: "new-record-3", kind: "request", periodId: "period", documentId: "new-record-2",
       receivedOn: "2026-12-01", dueOn: "2026-12-10", reference: "REQUEST" }],
   ]);
+  // K3d-6b: a declaration of 130 is shown before it loads — what it fixes, the close it takes off, the findings; the load
+  // carries the preview's token; «Отмена» loads nothing.
+  await button("Новая запись").click();
+  await label("Тип записи").selectOption("declaration");
+  await label("Документ").selectOption("receipt");
+  await label("Modelo").fill("130");
+  await label("Версия формы").fill("2026");
+  await label("Год подачи").fill("2027");
+  await button("Сохранить в архив AEAT").click();
+  const preview = page.getByRole("dialog", { name: "Загрузить декларацию Modelo 130 за 4T 2026" });
+  await preview.waitFor();
+  assert.deepEqual(await preview.getByRole("listitem").allInnerTexts(), ["Вычеты IRPF: строк 2 — 150,00 €", "Доход квартала (IRPF): строк 1 — 3 000,00 €",
+    "Расчёт не закрыт: договор «Договор», декабрь 2026; счёт за этот месяц выйдет в открытом периоде."]);
+  await preview.getByText("IV квартал 2026 закрыт без подачи 05.01.2027: подача 130 снимает эту часть закрытия. Состав тот же.").waitFor();
+  if (process.env.UI_SCREENSHOTS) for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.screenshot({ path: `${process.env.UI_SCREENSHOTS}/archive-declaration-preview-${width}.png` });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await preview.getByRole("button", { name: "Отмена" }).click();
+  await preview.waitFor({ state: "detached" });
+  assert.equal(calls.filter(([kind]) => kind === "load").length, 0);
+  await button("Сохранить в архив AEAT").click();
+  await preview.getByRole("button", { name: "Загрузить декларацию" }).click();
+  await page.getByText("Декларация загружена").waitFor();
+  assert.deepEqual(calls.filter(([kind]) => kind === "preview" || kind === "load").map(([kind, input]) => [kind, input.id, input.model ?? input.confirmation]),
+    [["preview", "new-record-4", "130"], ["preview", "new-record-4", "130"], ["load", "new-record-4", "t".repeat(64)]]);
   await page.addStyleTag({ content: `
     :root { color-scheme: light dark; background: Canvas; }
     @media (prefers-color-scheme: light) { :root { --card: #fff; } }

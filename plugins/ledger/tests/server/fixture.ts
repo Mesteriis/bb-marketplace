@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import plugin from "../../server.ts";
 import "../support/no-network.ts";
+import { ownerWay } from "../support/owner-way.ts";
 import { isolatePluginEnv, type PluginEnvName } from "../support/plugin-env.ts";
 
 const credential = "A".repeat(43);
@@ -27,7 +28,9 @@ export async function setup(t: TestContext, dataDir?: string, configPath?: strin
     assert.equal(response.status, 200);
     return (await response.json() as { token: string }).token;
   }
-  return { bb, harness, post, unlock, rpc: harness.behavior.callRpc.bind(harness.behavior) };
+  const rawRpc = harness.behavior.callRpc.bind(harness.behavior);
+  // K3d-6b: a declaration that closes a period goes through its preview (`ownerWay`); `rawRpc` — the call as given.
+  return { bb, harness, post, unlock, rpc: ownerWay(rawRpc), rawRpc };
 }
 
 /** A registry project (with its own synthetic business and client) for expenses saved through the server. */

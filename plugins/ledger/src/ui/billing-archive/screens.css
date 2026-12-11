@@ -31,3 +31,8 @@
 .ledger-tax-archive-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
 .ledger-tax-archive-head h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
 .ledger-tax-archive-form fieldset { display: grid; gap: var(--ledger-gap, 12px); margin: 0; padding: 0; border: 0; min-width: 0; }
+/* K3d-6b: the preview of a declaration — the composition scrolls inside the dialog, the title and the buttons stay in view. */
+.ledger-tax-archive-preview { display: grid; gap: var(--ledger-gap, 12px); min-inline-size: 0; max-block-size: min(60dvh, calc(100dvh - 200px));
+  overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.ledger-tax-archive-preview:focus-visible { outline: 2px solid var(--ledger-focus, Highlight); outline-offset: 2px; }
+.ledger-tax-archive-preview ul { margin: 0; padding-inline-start: 1.2em; }

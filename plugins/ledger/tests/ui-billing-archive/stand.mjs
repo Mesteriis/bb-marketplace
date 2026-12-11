@@ -106,6 +106,18 @@ function Stand() {
     })),
     h(TaxArchive, {
       access, data: ready({ period, records: archive }), newRecordId: () => `new-record-${++idSequence.current}`,
+      // K3d-6b: a declaration that closes a period — the preview, then the load with its token.
+      onPreviewDeclaration: async input => {
+        await window.record("preview", input);
+        return { title: `Загрузить декларацию Modelo ${input.model} за 4T 2026`, fixed: ["Вычеты IRPF: строк 2 — 150,00 €", "Доход квартала (IRPF): строк 1 — 3 000,00 €"],
+          superseded: "IV квартал 2026 закрыт без подачи 05.01.2027: подача 130 снимает эту часть закрытия. Состав тот же.",
+          findings: ["Расчёт не закрыт: договор «Договор», декабрь 2026; счёт за этот месяц выйдет в открытом периоде."], token: "t".repeat(64) };
+      },
+      onArchiveDeclaration: async (input, confirmation) => {
+        await window.record("load", { id: input.id, confirmation });
+        setArchive(previous => [...previous, input]);
+        return input;
+      },
       onArchive: async input => {
         await window.record("archive", input);
         let savedRecord = input;
