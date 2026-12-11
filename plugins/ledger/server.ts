@@ -635,7 +635,6 @@ export default function plugin(bb: BbPluginApi) {
   const backupDirectory = join(bb.server.experimental_dataDir, "plugins", bb.pluginId);
   registerGithubBackups(bb, owner.scoped("git-backup"), {
     enabled: process.env.LEDGER_GITHUB_BACKUP === "1",
-    dbPath: join(backupDirectory, "data.db"),
     workDir: join(backupDirectory, "github-backup"),
   });
   owner.scoped("git-backup").rpc.register(defineRpcContract({

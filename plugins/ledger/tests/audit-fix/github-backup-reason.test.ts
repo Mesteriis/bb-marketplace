@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { registerGithubBackups } from "../../src/adapters/bb/github-backup/jobs.ts";
@@ -46,25 +45,22 @@ test("причина словами: предел файла выпуска 2 Г
 
 async function stand(t: Parameters<typeof root>[0]) {
   const dir = await root(t);
-  const dbPath = join(dir, "data.db");
-  const source = new DatabaseSync(dbPath);
-  source.exec("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);");
-  t.after(() => source.close());
   const { bb, harness } = createFakePluginHost({ pluginId: "ledger", dataDir: dir });
   t.after(() => harness.lifecycle.dispose());
-  return { dir, dbPath, bb, harness };
+  bb.storage.database().exec("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);");
+  return { dir, bb, harness };
 }
 const copy = { tag: `ledger-auto-20261206T030000Z-${id}`, releaseId: 7, sizeBytes: 8192, sha256: "a".repeat(64), hashChecked: true };
 type History = { records: { status: string; reason?: unknown; release?: unknown; cleanup?: unknown; commit?: string }[] };
 
 test("ночная копия: причина в журнале запусков и в ошибке расписания; при сбое ничего не удаляется; повтор; брошенные каталоги удалены", async t => {
-  const { dir, dbPath, bb, harness } = await stand(t);
+  const { dir, bb, harness } = await stand(t);
   // What an interrupted run leaves: its folder with the snapshot and the prepared request.
   await mkdir(join(dir, "run-old"), { recursive: true });
   await writeFile(join(dir, "run-old", "release.json"), "{}");
   let fail = true;
   let pruned = 0;
-  registerGithubBackups(bb, bb, { enabled: true, dbPath, workDir: dir,
+  registerGithubBackups(bb, bb, { enabled: true, workDir: dir,
     async publish() {
       if (fail) throw new BackupFailure("upload", { httpStatus: 502 });
       return copy;
@@ -84,11 +80,11 @@ test("ночная копия: причина в журнале запусков
 });
 
 test("сбой очистки не делает запуск сбойным: delete_failed и list_failed видны в записи; прежние записи с коммитом читаются как раньше", async t => {
-  const { dir, dbPath, bb, harness } = await stand(t);
+  const { dir, bb, harness } = await stand(t);
   const earlier = { id: "8d3f1c2e-4b5a-4c6d-8e7f-9a0b1c2d3e4f", startedAt: "2026-12-01T03:00:00.000Z", status: "uploaded", commit: "b".repeat(40) };
   await bb.storage.kv.set("github-backup-history", [earlier]);
   let mode: "delete" | "list" = "delete";
-  registerGithubBackups(bb, bb, { enabled: true, dbPath, workDir: dir, async publish() { return copy; },
+  registerGithubBackups(bb, bb, { enabled: true, workDir: dir, async publish() { return copy; },
     async prune() {
       if (mode === "list") throw new BackupFailure("bad_response");
       return { deleted: 1, failed: 2 };
@@ -107,9 +103,9 @@ test("сбой очистки не делает запуск сбойным: del
 // Review 1 of the second queue, finding 5: a copy checked by its size only (GitHub gave no SHA-256) is kept with a mark,
 // and nothing old is deleted on it.
 test("хеш не сверён: запись запуска с пометкой, очистка не выполняется", async t => {
-  const { dir, dbPath, bb, harness } = await stand(t);
+  const { dir, bb, harness } = await stand(t);
   let pruned = 0;
-  registerGithubBackups(bb, bb, { enabled: true, dbPath, workDir: dir, async publish() { return { ...copy, hashChecked: false }; },
+  registerGithubBackups(bb, bb, { enabled: true, workDir: dir, async publish() { return { ...copy, hashChecked: false }; },
     async prune() { pruned++; return { deleted: 1, failed: 0 }; } });
   await harness.behavior.runSchedule("github-backup");
   const history = await harness.behavior.callRpc("backup.githubHistory", {}) as History;
