@@ -42,17 +42,19 @@ export function ConnectedOverviewHome(props: LedgerScreenProps) {
 }
 
 function OverviewHomeData({ call, session, navigate, setContext }: LedgerScreenProps) {
-  const { data: cash } = useLiveFinanceData(async () => cashflowViewSchema.parse(await call("cashflow.view", {})));
+  const { data: cash, refresh: readCash } = useLiveFinanceData(async () => cashflowViewSchema.parse(await call("cashflow.view", {})));
   // The clients' names for the invoices card: the registry read the session already made; without the right — no names.
   const { data: registry } = useFinanceData(async () => session.scopes.includes("registry") ? registrySchema.parse(await sessionRegistry(session, call)) : undefined);
   const clients = useMemo(() => new Map(registry.status === "ready" && registry.value
     ? registry.value.clients.flatMap(row => row.kind === "client" ? [[row.id, row.name] as const] : []) : []), [registry]);
-  return <OverviewSummaryPanel call={call} session={session} setContext={setContext} open={navigate} cash={cash}
+  return <OverviewSummaryPanel call={call} session={session} setContext={setContext} open={navigate} cash={cash} retryCash={() => { void readCash(); }}
     navigate={cashflowOpen({ navigate, setContext })} clients={clients} />;
 }
 
-function OverviewSummaryPanel({ call, session, setContext, open, cash, navigate, clients }: Pick<LedgerScreenProps, "call" | "session" | "setContext"> & {
+function OverviewSummaryPanel({ call, session, setContext, open, cash, retryCash, navigate, clients }: Pick<LedgerScreenProps, "call" | "session" | "setContext"> & {
   cash: Resource<CashflowView>;
+  /** Reads the money again: the freshness line's «Повторить» when that read failed. */
+  retryCash(): void;
   navigate(target: CashflowTarget): void;
   /** Any section: the rows of «Требует внимания» lead beyond the cashflow's targets. */
   open: LedgerScreenProps["navigate"];
@@ -76,7 +78,7 @@ function OverviewSummaryPanel({ call, session, setContext, open, cash, navigate,
       expected={pick(cash, view => amount(view.spain.envelopes.find(row => row.id === "receivable")?.minor ?? "0", "EUR"))} />;
   const onComposition = () => open("cashflow");
   // How fresh the sources are does not depend on the region either.
-  const freshness = <ConnectedFreshness call={call} cash={cash} navigate={open} />;
+  const freshness = <ConnectedFreshness call={call} cash={cash} retryCash={retryCash} navigate={open} />;
   if (region !== "ALL") {
     return <OverviewSummary region={region} onComposition={onComposition} freshness={freshness} attention={attention} invoices={region === "ES" ? invoices : undefined} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
       cash={pick(cash, view => region === "ES" ? view.spain : view.russia)}

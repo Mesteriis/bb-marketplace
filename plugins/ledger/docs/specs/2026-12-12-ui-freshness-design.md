@@ -27,17 +27,23 @@ the sync's age. Nothing is recalculated, no period is touched, nothing is applie
   failed. A dot carries the tone; the words say the same.
 - **Unfolded** (a `details`): each source with its state.
   - ZenMoney — the last sync's day and time in the owner's local time; stale after three hours (the schedule is
-    hourly); a failed sync and a lost connection are problems. Not listed when ZenMoney is not connected.
-  - Остатки счетов — the accounts whose balance is older than seven days, with the balance's day; three are named.
+    hourly); a failed sync, a lost connection and a ZenMoney that was set up but is not connected are problems (nothing
+    keeps its accounts then). A running sync is not asked again, and the data is fresh only if the sync before it
+    was. Not listed when ZenMoney was never set up and keeps no account.
+  - Остатки счетов — the accounts whose balance is older than seven days, with the balance's day, and those without
+    any balance; three of each are named.
   - Курсы ЕЦБ, Курсы ЦБ РФ — loaded today or not; a failed load with the source's own error.
 - **The way to mend**: «Обновить всё» for what a run mends; «Загрузить выписку» opens «Банковские счета» when a stale
-  account is not kept by the sync; «Открыть ZenMoney» when the connection is lost.
+  account is not kept by the sync; «Открыть ZenMoney» when a run cannot reach ZenMoney (not connected, the connection
+  lost) — also for the stale accounts it kept.
 - **«Обновить всё»** runs together `zenmoney.sync` (connected, not running), `spainTax.refreshEcbRates` and
   `russiaTax.refreshCbrHistory`. One's refusal does not stop the others. The result is said in a `status`
   («Обновлено: ZenMoney, курсы ЕЦБ, курсы ЦБ РФ.»), what failed in an alert with the reason. After the run the line's
   sources are read again and the plugin's signal (`client/live.ts`) makes the open reading screens read again.
-- **States**: «Проверка свежести данных…»; a read that failed with «Повторить».
-- The line follows the background signal: after an hourly sync it says the new time by itself.
+- **States**: «Проверка свежести данных…». A source whose state was not read says so in its own row and hides nothing
+  else. The line itself fails only with the money (the balances come with it): «Повторить» reads the money again.
+- The line follows the background signal: after an hourly sync it says the new time by itself. An open screen looks at
+  the clock every minute, so a sync grows old and a day turns without a read.
 
 ## The server
 
@@ -47,13 +53,15 @@ exist; the balances come with the `cashflow.view` «Обзор» already reads.
 ## Not done
 
 - The marks beside the balances and in «Настройки» stay: the line gathers them, it does not replace them.
-- Accounts without any balance are not «stale»: there is nothing to refresh, the cards say «нет данных» as before.
+- A light read of the ZenMoney status alone: the line reads `zenmoney.view` as the screen «ZenMoney» does.
+- «Синхронизация уже идёт» as a state of its own in the run's result: it is said as the server's refusal.
 - No reminder is sent when the data grows old.
 
 ## Checks
 
-- `tests/ui-freshness/model.test.ts` — every source's states and words, the line, the steps of «Обновить всё», its
-  result's words.
+- `tests/ui-freshness/model.test.ts` — every source's states and words (a running sync, ZenMoney not connected, an
+  account without a balance, a source not read), the line, the steps of «Обновить всё», its result's words.
 - `tests/ui-freshness/verify.mjs` — the stand: the line and its place, the unfolded sources, «Обновить всё» with one
-  refusal (each call once, the money read again), the ways to «Банковские счета» and «ZenMoney», the fresh line, a
-  failed read with «Повторить»; 1440 and 390 px.
+  refusal (each call once, the money read again), the ways to «Банковские счета» and «ZenMoney», ZenMoney not
+  connected, an account without a balance, the fresh line, a source not read, the money not read with «Повторить»;
+  1440 and 390 px.

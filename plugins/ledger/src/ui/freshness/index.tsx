@@ -15,6 +15,7 @@ export interface FreshnessLineProps {
   said: string;
   problem?: string;
   refresh(): void;
+  /** Reads the money again: the line itself fails only with it. */
   retry(): void;
   /** Where a source is mended by hand: a statement on «Банковские счета», the connection on «ZenMoney». */
   open(target: Exclude<FreshnessFix, "refresh">): void;

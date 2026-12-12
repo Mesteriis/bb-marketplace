@@ -13,14 +13,20 @@ export interface FreshnessSources {
   today: string;
   /** The moment the line is drawn for. */
   now: string;
-  /** Every account's balance: `stale` is the server's word (older than seven days); `bound` — kept by the sync. */
-  accounts: readonly { title: string; stale: boolean; on: string | null; bound: boolean }[];
-  /** `null` — ZenMoney is not connected: nothing to say and nothing to run. */
-  sync: { needsReconnect: boolean; running: boolean; lastSyncAt: string | null; lastError: string | null } | null;
+  /**
+   * Every account's balance: `stale` is the server's word (older than seven days), `empty` — no balance at all;
+   * `bound` — kept by the sync.
+   */
+  accounts: readonly { title: string; stale: boolean; empty: boolean; on: string | null; bound: boolean }[];
+  /** `null` — ZenMoney was never set up and keeps no account: nothing to say and nothing to run. */
+  sync: { connected: boolean; needsReconnect: boolean; running: boolean; lastSyncAt: string | null; lastError: string | null } | Unread | null;
   /** `null` — the session does not read the source. */
-  ecb: { loadedToday: boolean; error: string | null } | null;
-  cbr: { loadedToday: boolean; error: string | null } | null;
+  ecb: { loadedToday: boolean; error: string | null } | Unread | null;
+  cbr: { loadedToday: boolean; error: string | null } | Unread | null;
 }
+/** A source whose state could not be read: it says so in its own row, the others are told as they are. */
+export interface Unread { failed: string }
+const unread = (source: object): source is Unread => "failed" in source;
 
 export type FreshnessState = "fresh" | "stale" | "problem";
 export type FreshnessStep = "sync" | "ecb" | "cbr";
@@ -42,26 +48,46 @@ const inWords: Record<FreshnessItem["id"], string> = { sync: "ZenMoney", balance
 /** «1 счёта», «2 счетов», «21 счёта». */
 const ofAccounts = (count: number) => `${String(count)} ${count % 10 === 1 && count % 100 !== 11 ? "счёта" : "счетов"}`;
 
+type Sync = Exclude<NonNullable<FreshnessSources["sync"]>, Unread>;
+/** A run can reach ZenMoney: it is connected and no sync is running. */
+const syncRuns = (sync: FreshnessSources["sync"]): sync is Sync => !!sync && !unread(sync) && sync.connected && !sync.needsReconnect && !sync.running;
+const notRead = (failed: string) => `Состояние не прочитано: ${failed}`;
+
 function syncItem(sync: NonNullable<FreshnessSources["sync"]>, sources: FreshnessSources, clock: LocalClock): FreshnessItem {
   const item = (state: FreshnessState, text: string, fix: FreshnessFix | null): FreshnessItem => ({ id: "sync", label: "ZenMoney", state, text, fix });
+  if (unread(sync)) return item("problem", notRead(sync.failed), null);
   if (sync.needsReconnect) return item("problem", "Подключение потеряно: нужно подключить заново", "zenmoney");
-  if (sync.running) return item("fresh", "Синхронизация идёт…", null);
+  if (!sync.connected) return item("problem", "Не подключён: счета, которые он вёл, не обновляются", "zenmoney");
+  const today = clock(sources.now).day;
+  const moment = (iso: string) => { const at = clock(iso); return `${at.day === today ? "сегодня" : at.day === dayBefore(today) ? "вчера" : formatDay(at.day)} в ${at.time}`; };
+  const old = !sync.lastSyncAt || Date.parse(sources.now) - Date.parse(sync.lastSyncAt) > syncFreshMs;
+  // A running sync is not asked again, but until it ends the data is as old as the last finished one: a sync that
+  // hangs does not keep the line green.
+  if (sync.running) return item(old ? "stale" : "fresh", !old ? "Синхронизация идёт…" : sync.lastSyncAt ? `Синхронизация идёт… Прошлая — ${moment(sync.lastSyncAt)}` : "Синхронизация идёт… Прошлой ещё не было", null);
   if (sync.lastError) return item("problem", `Последняя синхронизация не прошла: ${sync.lastError}`, "refresh");
   if (!sync.lastSyncAt) return item("stale", "Синхронизации ещё не было", "refresh");
-  const at = clock(sync.lastSyncAt), today = clock(sources.now).day;
-  const when = `Синхронизация ${at.day === today ? "сегодня" : at.day === dayBefore(today) ? "вчера" : formatDay(at.day)} в ${at.time}`;
-  return Date.parse(sources.now) - Date.parse(sync.lastSyncAt) > syncFreshMs ? item("stale", `${when} — больше трёх часов назад`, "refresh") : item("fresh", when, null);
+  const when = `Синхронизация ${moment(sync.lastSyncAt)}`;
+  return old ? item("stale", `${when} — больше трёх часов назад`, "refresh") : item("fresh", when, null);
 }
 
-function balancesItem(accounts: FreshnessSources["accounts"]): FreshnessItem {
-  const stale = accounts.filter(account => account.stale);
-  if (!stale.length) return { id: "balances", label: "Остатки счетов", state: "fresh", text: "Не старше 7 дней", fix: null };
-  const names = stale.slice(0, namedAccounts).map(account => account.on ? `${account.title} (от ${formatDay(account.on)})` : account.title).join(", ");
-  return { id: "balances", label: "Остатки счетов", state: "stale", fix: stale.some(account => !account.bound) ? "accounts" : "refresh",
-    text: `Старше 7 дней: ${names}${stale.length > namedAccounts ? ` и ещё ${String(stale.length - namedAccounts)}` : ""}` };
+/** The accounts whose balance cannot be trusted: older than seven days, or none at all. */
+const offAccounts = (accounts: FreshnessSources["accounts"]) => accounts.filter(account => account.stale || account.empty);
+
+function balancesItem(accounts: FreshnessSources["accounts"], syncable: boolean): FreshnessItem {
+  const off = offAccounts(accounts);
+  if (!off.length) return { id: "balances", label: "Остатки счетов", state: "fresh", text: "Не старше 7 дней", fix: null };
+  const named = (rows: typeof off, name: (account: typeof off[number]) => string) =>
+    `${rows.slice(0, namedAccounts).map(name).join(", ")}${rows.length > namedAccounts ? ` и ещё ${String(rows.length - namedAccounts)}` : ""}`;
+  const empty = off.filter(account => account.empty), stale = off.filter(account => !account.empty);
+  return { id: "balances", label: "Остатки счетов", state: "stale",
+    // An account the sync keeps is mended by a run — or, when a run cannot reach ZenMoney, by the connection.
+    fix: off.some(account => !account.bound) ? "accounts" : syncable ? "refresh" : "zenmoney",
+    text: [stale.length ? `Старше 7 дней: ${named(stale, account => account.on ? `${account.title} (от ${formatDay(account.on)})` : account.title)}` : "",
+      empty.length ? `Нет остатка: ${named(empty, account => account.title)}` : ""].filter(Boolean).join(". ") };
 }
 
-function ratesItem(id: "ecb" | "cbr", label: string, rates: { loadedToday: boolean; error: string | null }): FreshnessItem {
+function ratesItem(id: "ecb" | "cbr", label: string, rates: { loadedToday: boolean; error: string | null } | Unread): FreshnessItem {
+  if (unread(rates)) return { id, label, state: "problem", text: notRead(rates.failed), fix: null };
   if (rates.error) return { id, label, state: "problem", text: `Не загружены: ${rates.error}`, fix: "refresh" };
   return rates.loadedToday ? { id, label, state: "fresh", text: "Загружены сегодня", fix: null } : { id, label, state: "stale", text: "Сегодня не загружались", fix: "refresh" };
 }
@@ -70,18 +96,18 @@ export function freshness(sources: FreshnessSources, clock: LocalClock = localCl
   const { sync, ecb, cbr } = sources;
   const items = [
     ...sync ? [syncItem(sync, sources, clock)] : [],
-    balancesItem(sources.accounts),
+    balancesItem(sources.accounts, syncRuns(sync)),
     ...ecb ? [ratesItem("ecb", "Курсы ЕЦБ", ecb)] : [],
     ...cbr ? [ratesItem("cbr", "Курсы ЦБ РФ", cbr)] : [],
   ];
   const off = items.filter(row => row.state !== "fresh");
   const state: FreshnessState = off.some(row => row.state === "problem") ? "problem" : off.length ? "stale" : "fresh";
-  const named = (row: FreshnessItem) => row.id === "balances" ? `остатки ${ofAccounts(sources.accounts.filter(account => account.stale).length)}` : inWords[row.id];
-  const synced = items.find(row => row.id === "sync");
+  const named = (row: FreshnessItem) => row.id === "balances" ? `остатки ${ofAccounts(offAccounts(sources.accounts).length)}` : inWords[row.id];
+  const synced = items.find(row => row.id === "sync" && row.text !== "Синхронизация идёт…") ?? null;
   const line = state === "fresh"
     ? `Данные свежие · ${synced ? synced.text.replace(/^Синхронизация/u, "синхронизация") : "курсы загружены сегодня"}`
     : `${state === "problem" ? "Требует внимания" : "Стоит обновить"}: ${off.map(named).join(", ")}`;
-  return { state, line, items, steps: [...sync && !sync.needsReconnect && !sync.running ? ["sync" as const] : [], ...ecb ? ["ecb" as const] : [], ...cbr ? ["cbr" as const] : []] };
+  return { state, line, items, steps: [...syncRuns(sync) ? ["sync" as const] : [], ...ecb ? ["ecb" as const] : [], ...cbr ? ["cbr" as const] : []] };
 }
 
 /** What «Обновить всё» did, for the status line and — what failed — for the error under it. */

@@ -7,8 +7,8 @@ import { freshness, refreshSaid, type FreshnessSources } from "../../src/ui/fres
 const utc = (iso: string) => ({ day: iso.slice(0, 10), time: iso.slice(11, 16) });
 const fresh: FreshnessSources = {
   today: "2026-12-12", now: "2026-12-12T14:30:00Z",
-  accounts: [{ title: "BBVA", stale: false, on: "2026-12-12", bound: true }, { title: "Наличные", stale: false, on: null, bound: false }],
-  sync: { needsReconnect: false, running: false, lastSyncAt: "2026-12-12T14:00:07Z", lastError: null },
+  accounts: [{ title: "BBVA", stale: false, empty: false, on: "2026-12-12", bound: true }, { title: "Revolut", stale: false, empty: false, on: "2026-12-10", bound: false }],
+  sync: { connected: true, needsReconnect: false, running: false, lastSyncAt: "2026-12-12T14:00:07Z", lastError: null },
   ecb: { loadedToday: true, error: null }, cbr: { loadedToday: true, error: null },
 };
 const view = (change: Partial<FreshnessSources>) => freshness({ ...fresh, ...change }, utc);
@@ -46,18 +46,58 @@ test("a failed sync and a lost connection are problems: the first is run again, 
   const lost = view({ sync: { ...fresh.sync!, needsReconnect: true } });
   assert.deepEqual(lost.items[0], { id: "sync", label: "ZenMoney", state: "problem", text: "Подключение потеряно: нужно подключить заново", fix: "zenmoney" });
   assert.deepEqual([lost.state, lost.line, lost.steps], ["problem", "Требует внимания: ZenMoney", ["ecb", "cbr"]]);
-  const running = view({ sync: { ...fresh.sync!, running: true, lastSyncAt: null } });
-  assert.deepEqual([running.items[0], running.steps], [{ id: "sync", label: "ZenMoney", state: "fresh", text: "Синхронизация идёт…", fix: null }, ["ecb", "cbr"]]);
+});
+
+test("a running sync is not asked again; the data is fresh only if the sync before it was", () => {
+  const running = (lastSyncAt: string | null) => view({ sync: { ...fresh.sync!, running: true, lastSyncAt } });
+  assert.deepEqual([running("2026-12-12T14:00:07Z").items[0], running("2026-12-12T14:00:07Z").steps],
+    [{ id: "sync", label: "ZenMoney", state: "fresh", text: "Синхронизация идёт…", fix: null }, ["ecb", "cbr"]]);
+  // A sync that hangs must not keep the line green: until it ends the data is as old as the last finished one.
+  assert.deepEqual(running("2026-12-12T08:00:00Z").items[0], { id: "sync", label: "ZenMoney", state: "stale", text: "Синхронизация идёт… Прошлая — сегодня в 08:00", fix: null });
+  assert.deepEqual(running(null).items[0], { id: "sync", label: "ZenMoney", state: "stale", text: "Синхронизация идёт… Прошлой ещё не было", fix: null });
+  assert.equal(running(null).line, "Стоит обновить: ZenMoney");
+});
+
+test("ZenMoney that is not connected is a problem: the accounts it kept are not updated, and «Обновить всё» cannot mend it", () => {
+  const off = view({ sync: { ...fresh.sync!, connected: false } });
+  assert.deepEqual(off.items[0], { id: "sync", label: "ZenMoney", state: "problem", text: "Не подключён: счета, которые он вёл, не обновляются", fix: "zenmoney" });
+  assert.deepEqual([off.state, off.line, off.steps], ["problem", "Требует внимания: ZenMoney", ["ecb", "cbr"]]);
+  // A stale account ZenMoney kept is mended by the connection, not by a run that cannot reach it.
+  const kept = { title: "Т-Банк", stale: true, empty: false, on: "2026-11-30", bound: true };
+  assert.equal(item({ sync: { ...fresh.sync!, connected: false }, accounts: [kept] }, "balances")?.fix, "zenmoney");
+  assert.equal(item({ sync: { ...fresh.sync!, needsReconnect: true }, accounts: [kept] }, "balances")?.fix, "zenmoney");
+  assert.equal(item({ sync: null, accounts: [kept] }, "balances")?.fix, "zenmoney");
+});
+
+test("an account without any balance is not fresh: there is no data of it at all", () => {
+  const cash = { title: "Наличные", stale: false, empty: true, on: null, bound: false };
+  const result = view({ accounts: [fresh.accounts[0], cash] });
+  assert.deepEqual(result.items[1], { id: "balances", label: "Остатки счетов", state: "stale", text: "Нет остатка: Наличные", fix: "accounts" });
+  assert.deepEqual([result.state, result.line], ["stale", "Стоит обновить: остатки 1 счёта"]);
+  const old = { title: "BBVA", stale: true, empty: false, on: "2026-12-01", bound: false };
+  const both = view({ accounts: [old, cash, { ...cash, title: "Копилка" }] });
+  assert.deepEqual([both.items[1].text, both.line], ["Старше 7 дней: BBVA (от 01.12.2026). Нет остатка: Наличные, Копилка", "Стоит обновить: остатки 3 счетов"]);
+});
+
+test("a source whose state was not read says so and does not hide the others; its run is still offered", () => {
+  const result = view({ ecb: { failed: "Связь с Ledger недоступна." }, sync: { failed: "Связь с Ledger недоступна." } });
+  assert.deepEqual(result.items.map(row => [row.id, row.state, row.text, row.fix]), [
+    ["sync", "problem", "Состояние не прочитано: Связь с Ledger недоступна.", null],
+    ["balances", "fresh", "Не старше 7 дней", null],
+    ["ecb", "problem", "Состояние не прочитано: Связь с Ledger недоступна.", null],
+    ["cbr", "fresh", "Загружены сегодня", null],
+  ]);
+  assert.deepEqual([result.state, result.line, result.steps], ["problem", "Требует внимания: ZenMoney, курсы ЕЦБ", ["ecb", "cbr"]]);
 });
 
 test("stale balances are named with their days; a statement is asked for when an account is not synced", () => {
-  const bbva = { title: "BBVA", stale: true, on: "2026-12-01", bound: false };
-  const tinkoff = { title: "Т-Банк", stale: true, on: "2026-11-30", bound: true };
+  const bbva = { title: "BBVA", stale: true, empty: false, on: "2026-12-01", bound: false };
+  const tinkoff = { title: "Т-Банк", stale: true, empty: false, on: "2026-11-30", bound: true };
   assert.deepEqual(item({ accounts: [bbva, tinkoff, fresh.accounts[1]] }, "balances"),
     { id: "balances", label: "Остатки счетов", state: "stale", text: "Старше 7 дней: BBVA (от 01.12.2026), Т-Банк (от 30.11.2026)", fix: "accounts" });
   assert.deepEqual(item({ accounts: [tinkoff] }, "balances"),
     { id: "balances", label: "Остатки счетов", state: "stale", text: "Старше 7 дней: Т-Банк (от 30.11.2026)", fix: "refresh" });
-  const many = ["А", "Б", "В", "Г", "Д"].map(title => ({ title, stale: true, on: null, bound: false }));
+  const many = ["А", "Б", "В", "Г", "Д"].map(title => ({ title, stale: true, empty: false, on: null, bound: false }));
   assert.equal(item({ accounts: many }, "balances")?.text, "Старше 7 дней: А, Б, В и ещё 2");
 });
 
@@ -69,7 +109,7 @@ test("rates not loaded today are stale, a failed load is a problem", () => {
 });
 
 test("the line names what is not fresh, the worst state wins", () => {
-  const one = { title: "BBVA", stale: true, on: "2026-12-01", bound: false };
+  const one = { title: "BBVA", stale: true, empty: false, on: "2026-12-01", bound: false };
   const result = view({ accounts: [one, { ...one, title: "Revolut" }], ecb: { loadedToday: false, error: null }, sync: { ...fresh.sync!, lastSyncAt: "2026-12-12T08:00:00Z" } });
   assert.deepEqual([result.state, result.line], ["stale", "Стоит обновить: ZenMoney, остатки 2 счетов, курсы ЕЦБ"]);
   assert.equal(view({ accounts: [one] }).line, "Стоит обновить: остатки 1 счёта");
