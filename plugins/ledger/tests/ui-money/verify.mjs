@@ -348,9 +348,10 @@ test("деньги и отчётность: таблицы, валюты, зап
   assert.equal(new URL(page.url()).pathname, settingsPath);
   const settingsPage = page;
   await settingsPage.getByRole("heading", { name: "Подключения Jira", exact: true }).waitFor();
-  // With the archive open the settings end with both official sources' state (rates history slice).
-  await settingsPage.getByRole("heading", { name: "Официальные курсы", exact: true }).waitFor();
-  assert.deepEqual(await settingsPage.locator(".ledger-settings-section > h2").allTextContents(), ["Доступ", "Предприниматели", "Подключения Jira", "Официальные курсы"]);
+  // With the archive open the settings end with both official sources' state (rates history slice) and the calls' times.
+  await settingsPage.getByRole("heading", { name: "Диагностика", exact: true }).waitFor();
+  assert.deepEqual(await settingsPage.locator(".ledger-settings-section > h2").allTextContents(),
+    ["Доступ", "Предприниматели", "Подключения Jira", "Официальные курсы", "Диагностика"]);
   assert.deepEqual(await settingsPage.locator(".ledger-settings-business h3").allTextContents(),
     ["Компания проверки · autónomo", "Вторая компания · Контур договоров не задан"]);
   await settingsPage.getByRole("button", { name: "← В «Макош Расчёты»", exact: true }).waitFor();
