@@ -13,7 +13,7 @@ import { amount } from "../../../ui/kit/money.ts";
 import { SummaryUnavailable } from "../../../ui/overview/unavailable.ts";
 import { InvoicesCard } from "../../../ui/overview/invoices-card.ts";
 import "../../../ui/overview/summary.css";
-import { useFinanceData } from "../finance-screens/resource.ts";
+import { useFinanceData, useLiveFinanceData } from "../finance-screens/resource.ts";
 import { cashflowOpen } from "./cashflow.tsx";
 import { sessionRegistry } from "./context-bar.tsx";
 import type { LedgerScreenProps } from "./index.ts";
@@ -41,7 +41,7 @@ export function ConnectedOverviewHome(props: LedgerScreenProps) {
 }
 
 function OverviewHomeData({ call, session, navigate, setContext }: LedgerScreenProps) {
-  const { data: cash } = useFinanceData(async () => cashflowViewSchema.parse(await call("cashflow.view", {})));
+  const { data: cash } = useLiveFinanceData(async () => cashflowViewSchema.parse(await call("cashflow.view", {})));
   // The clients' names for the invoices card: the registry read the session already made; without the right — no names.
   const { data: registry } = useFinanceData(async () => session.scopes.includes("registry") ? registrySchema.parse(await sessionRegistry(session, call)) : undefined);
   const clients = useMemo(() => new Map(registry.status === "ready" && registry.value
@@ -60,9 +60,9 @@ function OverviewSummaryPanel({ call, session, setContext, open, cash, navigate,
 }) {
   const [region, setRegion] = useState<SummaryRegion>("ALL");
   const [horizon, setHorizon] = useState<Horizon>(3);
-  const { data: forecast } = useFinanceData(async () => forecastRpcSchemas["forecast.view"].output.parse(await call("forecast.view", {})));
-  const { data: card } = useFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await call("forecast.card", {})));
-  const { data: rate } = useFinanceData(async () => russiaTaxRpcSchemas["russiaTax.eurRateToday"].output.parse(await call("russiaTax.eurRateToday", {})));
+  const { data: forecast } = useLiveFinanceData(async () => forecastRpcSchemas["forecast.view"].output.parse(await call("forecast.view", {})));
+  const { data: card } = useLiveFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await call("forecast.card", {})));
+  const { data: rate } = useLiveFinanceData(async () => russiaTaxRpcSchemas["russiaTax.eurRateToday"].output.parse(await call("russiaTax.eurRateToday", {})));
   const goals = pick(card, view => (region === "ALL" ? ["ES", "RU"] as const : [region]).flatMap((id): SummaryGoal[] => {
     const goal = view[id].goal;
     return goal ? [{ goal, currency: view[id].currency }] : [];

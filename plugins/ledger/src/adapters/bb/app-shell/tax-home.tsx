@@ -4,7 +4,7 @@ import { cashflowViewSchema } from "../../../core/cashflow/contract.ts";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { TaxHome } from "../../../ui/tax-home/index.ts";
 import "../../../ui/tax-home/tax-home.css";
-import { useFinanceData } from "../finance-screens/resource.ts";
+import { useLiveFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
 export function ConnectedTaxHome(props: LedgerScreenProps) {
@@ -13,6 +13,6 @@ export function ConnectedTaxHome(props: LedgerScreenProps) {
 }
 
 function TaxHomeData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
-  const { data } = useFinanceData(async () => cashflowViewSchema.parse(await call("cashflow.view", {})));
+  const { data } = useLiveFinanceData(async () => cashflowViewSchema.parse(await call("cashflow.view", {})));
   return <TaxHome data={data} onOpen={navigate} />;
 }

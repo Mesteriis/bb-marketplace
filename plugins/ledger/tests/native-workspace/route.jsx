@@ -48,11 +48,31 @@ const rpc = { async call(method, input) {
   if (!result.ok) throw new experimental_PluginRpcCallError(result.error);
   return result.value;
 } };
+// BB's realtime, driven by a scenario: `window.ledgerRealtime.emit(channel, payload)` and `.connection(state)`.
+const realtime = { handlers: new Map(), state: "connected", watchers: new Set() };
+window.ledgerRealtime = {
+  emit(channel, payload) { for (const handler of realtime.handlers.get(channel) ?? []) handler(payload); },
+  connection(state) { realtime.state = state; for (const watcher of realtime.watchers) watcher(); },
+};
 globalThis.__bbPluginRuntime = {
   react: React,
   pluginSdkApp: {
     experimental_usePluginId: () => "makosh-ledger",
     useRpc: () => rpc,
+    useRealtime: (channel, handler) => {
+      const latest = React.useRef(handler);
+      latest.current = handler;
+      React.useEffect(() => {
+        const heard = payload => latest.current(payload);
+        const handlers = realtime.handlers.get(channel) ?? new Set();
+        realtime.handlers.set(channel, handlers.add(heard));
+        return () => { handlers.delete(heard); };
+      }, [channel]);
+    },
+    useRealtimeConnectionState: () => React.useSyncExternalStore(watcher => {
+      realtime.watchers.add(watcher);
+      return () => { realtime.watchers.delete(watcher); };
+    }, () => realtime.state),
     experimental_Icon: ({ name, ...props }) => <span {...props} data-icon={name} />,
     useBbNavigate: () => ({ toPluginPanel: (path, opts) => navigate(
       "/plugins/makosh-ledger/" + path + (opts?.subPath ? "/" + opts.subPath : "")),

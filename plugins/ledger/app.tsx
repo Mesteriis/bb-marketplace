@@ -14,6 +14,7 @@ import { areaOf, areas } from "./src/ui/shell/areas.ts";
 import { sectionGroups, sectionTitles, type LedgerSection } from "./src/ui/shell/sections.ts";
 import { ledgerActionIcons, ledgerAreaIcons } from "./src/ui/theme/icons.ts";
 import { Button } from "./src/ui/kit/button.tsx";
+import { useLiveSignals } from "./src/adapters/bb/client/live-signals.ts";
 import "./src/ui/theme/theme.css";
 
 const panelId = "ledger";
@@ -77,6 +78,8 @@ function useLedgerNavigate() {
 }
 
 export function LedgerPage({ subPath }: PluginNavPanelProps) {
+  // Background work that changed the data: the screens that only read follow it (`client/live.ts`).
+  useLiveSignals();
   const active = useSessionState();
   const client = active?.client;
   const screens = useMemo(() => client && ledgerScreens(client), [client]);

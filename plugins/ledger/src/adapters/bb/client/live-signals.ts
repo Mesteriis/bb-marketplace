@@ -1,0 +1,19 @@
+// BB's signal into the plugin's count of background changes: the server says «ledger:data» after background work that
+// changed the data, and a connection that came back may have missed one — both are a reason to read again.
+import { useEffect, useRef } from "react";
+import { useRealtime, useRealtimeConnectionState } from "@get-bb/plugin-sdk/app";
+import { live } from "./live.ts";
+
+export const liveChannel = "ledger:data";
+
+export function useLiveSignals() {
+  useRealtime(liveChannel, () => live.signal());
+  const connection = useRealtimeConnectionState();
+  // The first connection is not a return: only one that was there before and came back.
+  const connected = useRef(false);
+  useEffect(() => {
+    if (connection !== "connected") return;
+    if (connected.current) live.signal();
+    connected.current = true;
+  }, [connection]);
+}

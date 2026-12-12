@@ -5,7 +5,7 @@ import type { Resource } from "../../../ui/billing-archive/index.ts";
 import { Attention } from "../../../ui/overview/attention.ts";
 import { InvoicesCard, type InvoicesData } from "../../../ui/overview/invoices-card.ts";
 import { invoiceRows, latestInvoices, receivedLine, receivedOf } from "../../../ui/overview/invoices-model.ts";
-import { useFinanceData } from "../finance-screens/resource.ts";
+import { useLiveFinanceData } from "../finance-screens/resource.ts";
 import { useAttentionSources } from "./attention-sources.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
@@ -23,7 +23,7 @@ export function OverviewAttention(props: Props) {
 export function OverviewInvoices({ call, navigate, clients, today, expected }: Pick<Props, "call" | "navigate"> & {
   clients: ReadonlyMap<string, string>; today: string; expected: Resource<string>;
 }) {
-  const { data } = useFinanceData(async () => {
+  const { data } = useLiveFinanceData(async () => {
     const list = settlementSchemas["invoices.list"].output.parse(await call("invoices.list", {}));
     const latest = await Promise.all(latestInvoices(list).map(async invoice => ({ invoice,
       restMinor: settlementSchemas["invoices.get"].output.parse(await call("invoices.get", { id: invoice.id })).restMinor })));

@@ -43,8 +43,8 @@ screen until the new ones come, and they must not be compared with them.
   their own state as before.
 - Bars of the charts and `<progress>` lines do not grow: a chart's column carries its label inside and a transform
   would squeeze it, and a native progress line has no part that moves without geometry.
-- The figures of the pages themselves (`Metrics`) are not marked yet: they follow the owner's own choices. They get
-  their subject with the slice that reads an open screen again after background work (P2).
+- The figures of the pages themselves (`Metrics`) are not marked yet: they follow the owner's own choices. The pages
+  that read again after background work (P2) show the new figures without a mark.
 - No shimmering placeholders: a loading part says «Загрузка…».
 
 ## Checks

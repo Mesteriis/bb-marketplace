@@ -64,6 +64,38 @@ itself could not answer differently for a frozen host.
 
 The other reads (2–80 ms); `periods.view` and `periods.check` (55–80 ms) are the next ones if they are felt.
 
+## P2
+
+### The warming
+
+`background/warm.ts` runs the reads the first «Обзор» waits for — the cashflow (with the tax deadlines) and the forecast —
+one after another, giving the turn to waiting requests between them. One warming at a time; a failed step is said in the
+log by its number and does not stop the next. It runs five seconds after the plugin starts, after a schedule's run that
+changed the data, and when the day turns. It is measured as «фон: прогрев». Reads only.
+
+### The signal
+
+Every schedule passes the one door (`background/schedules.ts`); around its job `changeSignal` compares the data version
+before and after. If it moved: the warming, then `bb.realtime.publish("ledger:data", { source, at })` — the job's name
+and the time, nothing of the data (every connected client of BB receives it). A job that wrote nothing is silent. A
+sync that wrote only its own state (ZenMoney's timestamp) did move the version — the caches are counted anew anyway —
+and is told.
+
+`day-rollover` runs every hour (`1 * * * *`): the day is the registry's time zone's, the cron the server's. On a new day
+it warms the caches and signals; within a day it does nothing.
+
+Not signalled: the owner's own calls (the screen that wrote reads itself) and writes made by an agent's tool outside
+a schedule.
+
+### The open screen
+
+`useLiveSignals` (the page) hears «ledger:data» and a connection that came back (it may have missed a signal) and
+moves the plugin's one count (`client/live.ts`): the first signal at once, those within the next two seconds as one
+more when they end. Screens that only read follow the count — «Обзор» (the money, the forecast, the budget card),
+«Конверты», the taxes' summary, the forecast and budget neighbours, every neighbour's card: they read again quietly,
+what is on screen stays until the answer comes and stays if that read fails. Screens with forms, tables with chosen
+rows and the settings are not read again.
+
 ## Checks
 
 - `tests/forecast/cache.test.ts` — one count for two reads, the card from the view's count, a write and another day
@@ -73,5 +105,11 @@ The other reads (2–80 ms); `periods.view` and `periods.check` (55–80 ms) are
 - `tests/diagnostics/*.test.ts` — the store, the stopwatch (a warning from 1000 ms, none at 999), the real server
   (names and numbers only, a schedule's run, the session), the table's words.
 - `tests/ui-official-rates/verify.mjs` — «Диагностика» in the settings at 1280 and 390 px.
+- `tests/background/*.test.ts` — the signal (after the warming, once, also after a job that failed having written),
+  the warming (in turn, one at a time, a failed step), the real server: the day's turn, a ZenMoney sync, a schedule with
+  nothing to do, no write by the warming.
+- `tests/client/live.test.ts` — the count: at once, a burst as one more, a new window after it.
+- `tests/ui-live/verify.mjs` — the stand: a screen that only reads is read again in place, a burst is two reads, a
+  returned connection, a neighbour's changed sum marked, a screen with forms left alone, nothing read without a signal.
 - A copy of the live base (read with `sqlite3 -readonly … .backup`): fourteen reads, three passes each, on the build
   before and after — every answer equal, no write.

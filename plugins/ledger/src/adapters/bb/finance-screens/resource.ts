@@ -2,6 +2,7 @@ import { createElement as h, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { LedgerScope } from "../access/index.ts";
 import type { Resource } from "../../../ui/billing-archive/index.ts";
 import { accessStatus } from "../../../ui/billing-archive/controls.ts";
+import { live } from "../client/live.ts";
 import { createFinanceRpc, type FinanceClient, type FinanceRpc } from "./rpc.ts";
 
 export function FinanceBoundary({ client, scope, selection, render }: {
@@ -36,9 +37,15 @@ function ActiveFinance({ client, session, scope, render }: {
   return render(rpc);
 }
 
-export function useFinanceData<T>(load: () => Promise<T>) {
+/**
+ * `live` — a screen that only reads: it reads again, quietly, when background work changed the data (`client/live.ts`).
+ * What is on screen stays until the new answer comes, and stays if that read fails.
+ */
+export function useFinanceData<T>(load: () => Promise<T>, options?: { live?: boolean }) {
   const [data, setData] = useState<Resource<T>>({ status: "loading" });
   const sequence = useRef(0);
+  const latest = useRef(load);
+  latest.current = load;
 
   async function refresh() {
     const started = ++sequence.current;
@@ -56,6 +63,15 @@ export function useFinanceData<T>(load: () => Promise<T>) {
     void refresh();
     return () => { sequence.current++; };
   }, []);
+
+  const follows = options?.live === true;
+  useEffect(() => {
+    if (!follows) return;
+    return live.subscribe(() => {
+      const started = ++sequence.current;
+      latest.current().then(value => { if (started === sequence.current) setData({ status: "ready", value }); }, () => undefined);
+    });
+  }, [follows]);
 
   return { data, refresh };
 }
@@ -77,4 +93,9 @@ export function downloadFinanceBlob(name: string, file: Blob) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1_000);
   }
+}
+
+/** `useFinanceData` of a screen that only reads: it follows the background changes. */
+export function useLiveFinanceData<T>(load: () => Promise<T>) {
+  return useFinanceData(load, { live: true });
 }

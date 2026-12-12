@@ -1,6 +1,7 @@
 // The neighbours of a «Работа и счета» sub-page for the wide dashboard's right column
 // (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W3b): «Месяц договора», «Счета» and «Расходы и компенсации» in a
 // short form, all from the month's own read (`workspace.overview`).
+import { live } from "../client/live.ts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { overviewSummary } from "../../../core/workspace/overview.ts";
 import { nearExpenses, nearInvoices, nearMonth } from "../../../ui/overview/near-model.ts";
@@ -68,6 +69,8 @@ export function useQuietRead<T>(read: () => Promise<T>, key: string, revision: n
   const [data, setData] = useState<QuietRead<T>>({ status: "loading" });
   const latest = useRef(read);
   latest.current = read;
+  // Background work that changed the data (`client/live.ts`) is a reason to read again as well.
+  const background = useSyncExternalStore(live.subscribe, live.revision, live.revision);
   useEffect(() => {
     let current = true;
     const timer = setTimeout(() => {
@@ -76,7 +79,7 @@ export function useQuietRead<T>(read: () => Promise<T>, key: string, revision: n
         () => { if (current) setData({ status: "error", message: failure }); });
     }, quietMs);
     return () => { current = false; clearTimeout(timer); };
-  }, [key, revision, failure]);
+  }, [key, revision, failure, background]);
   return data;
 }
 

@@ -26,12 +26,18 @@ function inFront<T extends object>(host: T, replaced: Partial<T>): T {
   }) as T;
 }
 
+/** What stands around a schedule's job (`changeSignal`). */
+export type AroundJob = (name: string, job: () => void | Promise<void>) => Promise<void>;
+
 /**
- * The host's API with the schedules measured. Not a copy: what the host keeps on its prototype, behind a getter
- * (`bb.sdk` may appear after the load) or in private fields stays the host's own.
+ * The host's API with the schedules measured, and — once `follow` is given — each job run inside it. Not a copy: what
+ * the host keeps on its prototype, behind a getter (`bb.sdk` may appear after the load) or in private fields stays the
+ * host's own.
  */
-export function timedSchedules(bb: BbPluginApi, measure: Pick<Measure, "run">): BbPluginApi {
+export function timedSchedules(bb: BbPluginApi, measure: Pick<Measure, "run">): BbPluginApi & { follow(around: AroundJob): void } {
+  let around: AroundJob = async (_name, job) => { await job(); };
   const schedule: BbPluginApi["background"]["schedule"] = (name, cron, job) =>
-    bb.background.schedule(name, cron, () => measure.run(`фон: ${name}`, job));
-  return inFront(bb, { background: inFront(bb.background, { schedule }) });
+    bb.background.schedule(name, cron, () => measure.run(`фон: ${name}`, () => around(name, job)));
+  const follow = (next: AroundJob) => { around = next; };
+  return inFront(bb as BbPluginApi & { follow(around: AroundJob): void }, { background: inFront(bb.background, { schedule }), follow });
 }

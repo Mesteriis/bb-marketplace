@@ -18,7 +18,7 @@ import "../../../ui/shell/near.css";
 import "../../../ui/shell/wide-page.css";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { LedgerClientError } from "../client/index.ts";
-import { useFinanceData } from "../finance-screens/resource.ts";
+import { useFinanceData, useLiveFinanceData } from "../finance-screens/resource.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
 /** The server's own text for a refused change, the client's general text otherwise. */
@@ -68,8 +68,8 @@ const ready = <T, R>(data: Resource<T>, pick: (value: T) => R): Resource<R> => d
 function ForecastData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
   const [region, setRegion] = useState<"ES" | "RU">("ES");
   // The wide dashboard: «Бюджет» and «Конверты» beside the forecast, each from its own screen's read.
-  const { data: month } = useFinanceData(async () => budgetRpcSchemas["budget.month"].output.parse(await explained(call("budget.month", { month: thisMonth() }))));
-  const { data: cash } = useFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
+  const { data: month } = useLiveFinanceData(async () => budgetRpcSchemas["budget.month"].output.parse(await explained(call("budget.month", { month: thisMonth() }))));
+  const { data: cash } = useLiveFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
   const near = <>
     <WatchedNearCard title="Бюджет" subject={region} data={ready(month, view => nearBudget(view, region))} onOpen={() => navigate("budget")} />
     <WatchedNearCard title="Конверты" subject={region} data={ready(cash, view => nearEnvelopes(region === "ES" ? view.spain : view.russia))} onOpen={() => navigate("cashflow")} />
@@ -117,8 +117,8 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
   // The wide dashboard: «Прогноз» (its light read) and «Конверты» beside the budget, each from its own screen's read.
   // They are read again with the page after every change made on it (review of W2b): a goal, a count of cash or a
   // transfer to the wallet changes their sums too, and two different numbers must not stand side by side.
-  const plan = useFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await explained(call("forecast.card", {}))));
-  const cash = useFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
+  const plan = useLiveFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await explained(call("forecast.card", {}))));
+  const cash = useLiveFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
   const neighbours = () => Promise.all([plan.refresh(), cash.refresh()]);
   const change = async (method: string, input: object) => {
     await explained(call(method, input));
@@ -179,9 +179,9 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
 
 /** «Бюджет месяца» on «Обзор»: its own read, beside the cashflow, so the overview does not wait for it. */
 export function ConnectedBudgetCard({ call, navigate }: Pick<LedgerScreenProps, "call" | "navigate">) {
-  const { data } = useFinanceData(async () =>
+  const { data } = useLiveFinanceData(async () =>
     budgetRpcSchemas["budget.card"].output.parse(await call("budget.card", { month: thisMonth() })));
   // The nearest goal and the first dip: a light read of its own, after the budget card.
-  const { data: plan } = useFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await call("forecast.card", {})));
+  const { data: plan } = useLiveFinanceData(async () => forecastRpcSchemas["forecast.card"].output.parse(await call("forecast.card", {})));
   return <BudgetCard data={data} plan={plan} open={() => navigate("budget")} />;
 }

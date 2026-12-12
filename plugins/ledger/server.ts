@@ -18,7 +18,9 @@ import { registerBank } from "./src/adapters/bb/composition/bank.ts";
 import { registerPayroll } from "./src/adapters/bb/composition/payroll.ts";
 import { createPayroll } from "./src/adapters/bb/payroll/service.ts";
 import { createOwnerRpc } from "./src/adapters/bb/composition/owner-rpc.ts";
+import { changeSignal } from "./src/adapters/bb/background/change-signal.ts";
 import { timedSchedules } from "./src/adapters/bb/background/schedules.ts";
+import { createWarmer } from "./src/adapters/bb/background/warm.ts";
 import { createMeasure } from "./src/adapters/bb/diagnostics/measure.ts";
 import { diagnosticsRpcSchemas } from "./src/core/diagnostics/contract.ts";
 import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
@@ -642,6 +644,24 @@ export default function plugin(host: BbPluginApi) {
       .flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])) },
     requireArchive);
   settleExchanges = () => { budgetParts.exchangeDeals.settle(); };
+  // P2: the read caches are warmed after the start, after background work that changed the data and when the day turns;
+  // the open screen is told by a signal that carries the job's name and the time only.
+  const warmer = createWarmer({ steps: [() => cashflow(), () => budgetParts.forecast.view()],
+    pause: () => new Promise<void>(resolve => { setImmediate(resolve); }), warn: message => host.log.warn(message) });
+  const warm = () => measure.run("фон: прогрев", warmer);
+  const tellScreen = (source: string) => host.realtime.publish("ledger:data", { source, at: new Date().toISOString() });
+  bb.follow(changeSignal({ version: () => dataVersion(db), warm, publish: tellScreen }));
+  let warmedDay = civilDay(new Date(), timeZone);
+  // Every hour, not at one midnight: the day is the registry's time zone's, the cron the server's.
+  bb.background.schedule("day-rollover", "1 * * * *", async () => {
+    const day = civilDay(new Date(), timeZone);
+    if (day === warmedDay) return;
+    warmedDay = day;
+    await warm();
+    tellScreen("day-rollover");
+  });
+  // After the start, never in its way.
+  setTimeout(() => void warm(), 5_000).unref?.();
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => { followRegistry?.(); labelNew?.(); }, resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token), confirmTransfers: async () => {

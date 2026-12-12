@@ -1,6 +1,6 @@
 ## Макош Расчёты
 
-Ledger ведёт деньги семьи и autónomo. «Обзор» — сводка денег: регионы и сводно в евро по курсу ЦБ РФ, прогноз, что ждёт решения, счета, цель. «Закрытие месяца» — время, встречи, курс, расчёт. Счета и Jira — из MacTower.
+Ledger ведёт деньги семьи и autónomo. «Обзор» — сводка денег: регионы и сводно в евро по курсу ЦБ РФ, прогноз, что ждёт решения, счета, цель. Сводки считаются в фоне раз в час; открытый экран обновляется сам. «Закрытие месяца» — время, встречи, курс, расчёт. Счета и Jira — из MacTower.
 
 ### Кешфлоу и налоговая цель
 
@@ -56,13 +56,13 @@ IVA квартала (303) и 349: счета — по типу клиента, 
 
 «Конфигурация Ledger» — доступ, предприниматели, Jira, время запросов.
 
-`LEDGER_OWNER_VERIFIER_SHA256` — по `src/adapters/bb/access/README.md`. `POST /owner/unlock` выдаёт токен RPC, `POST /owner/revoke` завершает сессию. Импорт и сверка — через предпросмотр.
+`LEDGER_OWNER_VERIFIER_SHA256` — по `src/adapters/bb/access/README.md`. `POST /owner/unlock` выдаёт токен RPC, `POST /owner/revoke` завершает сессию.
 
-Опциональная `LEDGER_AUTONAME_CONFIG` — закрытый JSON оператора до 512 КиБ; схема — `src/adapters/bb/composition/config.ts`.
+`LEDGER_AUTONAME_CONFIG` — необязательный JSON оператора до 512 КиБ; схема — `src/adapters/bb/composition/config.ts`.
 
 ### Резервное копирование
 
-Зашифрованные снимки — в bare-репо `LEDGER_BACKUP_GIT_DIR` или `backups.git` данных Ledger. Ключ — `LEDGER_BACKUP_KEY` (64 hex-цифры), храните отдельно.
+Зашифрованные снимки — в bare-репо `LEDGER_BACKUP_GIT_DIR` или `backups.git`. Ключ — `LEDGER_BACKUP_KEY` (64 hex-цифры), храните отдельно.
 
 Синхронизация — в свой bare-репо `LEDGER_BACKUP_PRIVATE_GIT_DIR` (закрытые права, без сети).
 
