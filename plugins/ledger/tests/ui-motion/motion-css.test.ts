@@ -117,3 +117,21 @@ test("keyframes move no geometry: opacity, a transform or a highlight only", () 
   assert.ok(frames >= 8, `кадров найдено ${String(frames)}`);
   assert.deepEqual(wrong, []);
 });
+
+test("no movement is made in code past these rules: no script animation, no utility classes of motion, no smooth scroll", () => {
+  const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
+    entry.isDirectory() ? sources(join(dir, entry.name)) : /\.(?:ts|tsx|css)$/u.test(entry.name) ? [join(dir, entry.name)] : []);
+  const found: string[] = [];
+  const files = [...sources(root), join(root, "../app.tsx"), join(root, "../client.tsx")];
+  for (const file of files) {
+    const text = readFileSync(file, "utf8");
+    for (const [name, pattern] of [["element.animate()", /\.animate\(/u], ["a utility class of motion", /["'`\s](?:animate|transition|duration|ease)-[a-z0-9[]/u],
+      ["smooth scroll", /(?<!over)scroll-behavior:\s*smooth|behavior:\s*["']smooth/u],
+      ["a style of motion set in code", /\b(?:animation(?:Name|Duration)?|transition(?:Property|Duration)?)\s*:\s*["'`]/u]] as const) {
+      if (file.endsWith(".css") && name !== "smooth scroll") continue;
+      if (pattern.test(text)) found.push(`${file.slice(root.length)}: ${name}`);
+    }
+  }
+  assert.ok(files.length > 300, `файлов ${String(files.length)}`);
+  assert.deepEqual(found, []);
+});

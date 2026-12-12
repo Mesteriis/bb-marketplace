@@ -1,6 +1,6 @@
 // Functional motion (docs/specs/2026-12-12-ui-motion-design.md) on the native-workspace stand (variables:
-// tests/native-workspace/README.md), once with motion and once for an owner who asked for less of it: a sub-page and
-// the invoice sheet appear, a neighbour's sum that changed for the same subject is marked for a moment, and a request
+// tests/native-workspace/README.md), once with motion and once for an owner who asked for less of it: the invoice
+// sheet appears, a neighbour's sum that changed for the same subject is marked for a moment, and a request
 // longer than 300 ms shows «Обновляется…» under the top bar — a quick one shows nothing. The card of an opened row,
 // the dialog and the message plate are read on elements put into the real page under its real styles.
 import assert from "node:assert/strict";
@@ -42,10 +42,11 @@ for (const mode of ["no-preference", "reduce"]) {
     const shot = async name => { if (shots) await page.screenshot({ path: resolve(shots, `${name}-${moves ? "motion" : "reduce"}.png`) }); };
     const moving = (name, duration) => moves ? { name, duration, curve } : { name: "none", duration: "0s", curve: "ease" };
 
-    // 1. A sub-page that has just been opened appears.
+    // 1. A sub-page itself does not move: its content is swapped whole (a part that loads, a client chosen), and a
+    // page that appeared on every swap would blink.
     await openSection(page, "Личные финансы");
     await sectionShown(page, "Личные финансы");
-    assert.deepEqual(await style(".ledger-page-content > *"), moving("ledger-page-in", "0.12s"));
+    assert.equal((await style(".ledger-page-content > *")).name, "none");
 
     // 2. The first sum of a neighbour is not marked.
     const near = page.getByRole("region", { name: "Рядом: Подписки" });

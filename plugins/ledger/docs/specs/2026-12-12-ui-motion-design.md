@@ -22,7 +22,6 @@ decoration.
 | --- | --- | --- |
 | A request lasts longer than 300 ms | A 2 px line under the top bar and the words «Обновляется…» in a region a screen reader follows. A quicker request shows nothing. With less motion the line stands whole. | The client counts its requests in flight in one place (`src/adapters/bb/client/in-flight.ts`); the shell delays the line (`app-shell/busy.ts`); `TopBar` draws it. |
 | A neighbour's sum changed while its subject stayed the same | The sum is marked for 600 ms: a highlight that fades, or one that stands and goes. | `nextChanged` / `useChanged` (`src/ui/kit/changed.ts`), `WatchedNearCard`. |
-| A sub-page was opened | Its content appears in 120 ms. | `app-shell.css` |
 | A row was opened in the right column | Its card comes from the table's side in 180 ms; under the table on a narrow screen it appears. | `kit/detail-column.css`, `kit/data-table.css` |
 | A question or the invoice sheet was opened | The dialog comes forward (180 ms), the sheet from its edge (280 ms), each with its backdrop. | `kit/dialog.css`, `invoice-sheet.css` |
 | A message came | The plate appears in 120 ms. | `kit/notice.css` |
@@ -37,6 +36,11 @@ screen until the new ones come, and they must not be compared with them.
 
 ## Not done
 
+- A sub-page does not appear when it is opened (drawn in the first build, taken out after its review): a page's content
+  is swapped whole when a part finishes loading or another client is chosen, so the page blinked without a change of
+  tab.
+- Only the client's RPC calls count as a running request: the sign-in and direct downloads (the print, originals) show
+  their own state as before.
 - Bars of the charts and `<progress>` lines do not grow: a chart's column carries its label inside and a transform
   would squeeze it, and a native progress line has no part that moves without geometry.
 - The figures of the pages themselves (`Metrics`) are not marked yet: they follow the owner's own choices. They get
@@ -48,7 +52,7 @@ screen until the new ones come, and they must not be compared with them.
 - `tests/ui-motion/motion-css.test.ts` — the rules M-1…M-3 over every stylesheet of the plugin.
 - `tests/ui-motion/changed.test.ts`, `tests/client/in-flight.test.ts`, `tests/client/transport.test.ts` — the logic of
   the mark and of the count.
-- `tests/ui-motion/verify.mjs` — the stand, with motion and with less of it: the appearing page and sheet, the mark of a
+- `tests/ui-motion/verify.mjs` — the stand, with motion and with less of it: the appearing sheet, the mark of a
   changed sum (and none for the first sum or the same sum), the line at 301 ms and none at 299 ms or for a quick request.
 - The stand opens every other scenario with less motion (`tests/native-workspace/stand.mjs`): geometry and colours are
   read at rest.
