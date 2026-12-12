@@ -128,3 +128,23 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* «Обновляется…»: a request that takes longer than a glance shows as a line under the top bar. It runs along the bar,
+   or stands whole for an owner who asked for less motion. The words are for a screen reader. */
+.ledger-topbar-busy {
+  position: absolute; inset-inline: 0; inset-block-end: -1px; block-size: 2px; overflow: hidden; pointer-events: none;
+}
+.ledger-topbar-busy > p {
+  margin: 0;
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.ledger-topbar-busy[data-busy]::after {
+  content: ""; position: absolute; inset: 0; background: var(--ledger-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-topbar-busy[data-busy]::after { animation: ledger-busy var(--ledger-motion-loop) var(--ledger-ease) infinite; }
+}
+@keyframes ledger-busy {
+  from { transform: translateX(-100%) scaleX(.4); }
+  to { transform: translateX(100%) scaleX(.4); }
+}

@@ -9,7 +9,7 @@ import { spainTaxRpcSchemas } from "../../../core/spain-tax/contract.ts";
 import { subscriptionRpcSchemas } from "../../../core/subscriptions/contract.ts";
 import { civilDay } from "../../../core/time/calendar.ts";
 import { nearPersonal } from "../../../ui/personal/near-model.ts";
-import { NearCard } from "../../../ui/shell/near.ts";
+import { WatchedNearCard } from "../../../ui/shell/near-watched.ts";
 import type { LedgerSection } from "../../../ui/shell/sections.ts";
 import { WidePage } from "../../../ui/shell/wide-page.ts";
 import { monthQuarter } from "../../../ui/spain-tax/model.ts";
@@ -19,7 +19,7 @@ import "../../../ui/shell/near.css";
 import "../../../ui/shell/wide-page.css";
 import { defaultMonth } from "./context-bar.tsx";
 import type { LedgerScreenProps } from "./index.ts";
-import { nearOf, usePageActivity, useQuietRead, Watching } from "./work-near.tsx";
+import { nearOf, readFor, usePageActivity, useQuietRead, Watching } from "./work-near.tsx";
 
 type Call = LedgerScreenProps["call"];
 export type FinanceNeighbour = "personal" | "subscriptions";
@@ -30,13 +30,13 @@ export const financeMonth = (context: LedgerScreenProps["context"]) => context.p
 function PersonalNear({ call, month, revision, navigate }: { call: Call; month: string; revision: number; navigate(section: LedgerSection): void }) {
   const data = useQuietRead(async () => personalRpcSchemas["personal.summary"].output.parse(await call("personal.summary", { month })),
     month, revision, "Итоги месяца не прочитаны.");
-  return <NearCard title="Личные финансы" data={nearOf(data, nearPersonal)} onOpen={() => navigate("personal")} />;
+  return <WatchedNearCard title="Личные финансы" subject={readFor(data)} data={nearOf(data, nearPersonal)} onOpen={() => navigate("personal")} />;
 }
 
 function SubscriptionsNear({ call, revision, navigate }: { call: Call; revision: number; navigate(section: LedgerSection): void }) {
   const data = useQuietRead(async () => subscriptionRpcSchemas["subscriptions.list"].output.parse(await call("subscriptions.list", {})).upcoming,
     "", revision, "Подписки не прочитаны.");
-  return <NearCard title="Подписки" data={nearOf(data, nearSubscriptions)} onOpen={() => navigate("subscriptions")} />;
+  return <WatchedNearCard title="Подписки" subject={readFor(data)} data={nearOf(data, nearSubscriptions)} onOpen={() => navigate("subscriptions")} />;
 }
 
 /** `call` is the page's own, not the watched one: the neighbours' reads do not count as the page's activity. */
@@ -53,7 +53,7 @@ export function TaxNeighbours({ call, revision, navigate }: { call: Call; revisi
   const { year, quarter } = monthQuarter(civilDay(new Date(), "UTC").slice(0, 7));
   const data = useQuietRead(async () => spainTaxRpcSchemas["spainTax.quarter"].output.parse(await call("spainTax.quarter", { year, quarter })),
     `${year}-${quarter}`, revision, "Квартал не прочитан.");
-  return <NearCard title="Налоги Испании" data={nearOf(data, nearSpainTax)} onOpen={() => navigate("spainTax")} />;
+  return <WatchedNearCard title="Налоги Испании" subject={readFor(data)} data={nearOf(data, nearSpainTax)} onOpen={() => navigate("spainTax")} />;
 }
 
 /**

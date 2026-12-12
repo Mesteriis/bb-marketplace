@@ -14,8 +14,12 @@ export interface NearView {
   also?: { note: string; value: string; tone: "success" | "error" | "neutral" };
 }
 
-export function NearCard({ title, stamp, data, onOpen }: {
+export function NearCard({ title, stamp, changed, alsoChanged, data, onOpen }: {
   title: string;
+  /** The sum has just changed under the owner's eyes (`WatchedNearCard`): it is marked for a moment. */
+  changed?: boolean;
+  /** The same for the second sum. */
+  alsoChanged?: boolean;
   /** What the card's sums are as of, when the page beside it may show another time («сейчас» by a past month). */
   stamp?: string;
   data: Resource<NearView>; onOpen(): void;
@@ -29,10 +33,11 @@ export function NearCard({ title, stamp, data, onOpen }: {
       : data.status === "error" ? h("p", { role: "alert", className: "ledger-near-problem" }, data.message)
       : [
         h("p", { key: "note", className: "ledger-near-note" }, data.value.note),
-        h("strong", { key: "value", className: "ledger-near-value", "data-tone": data.value.tone }, data.value.value),
+        h("strong", { key: "value", className: "ledger-near-value", "data-tone": data.value.tone, "data-changed": changed || undefined }, data.value.value),
         data.value.rows.length > 0 && h("dl", { key: "rows", className: "ledger-near-rows" },
           data.value.rows.map(row => h("div", { key: row.label }, h("dt", null, row.label), h("dd", null, row.value)))),
         data.value.also && h("p", { key: "also-note", className: "ledger-near-note ledger-near-also" }, data.value.also.note),
-        data.value.also && h("strong", { key: "also", className: "ledger-near-value", "data-tone": data.value.also.tone }, data.value.also.value),
+        data.value.also && h("strong", { key: "also", className: "ledger-near-value", "data-tone": data.value.also.tone, "data-changed": alsoChanged || undefined },
+          data.value.also.value),
       ]);
 }

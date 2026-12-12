@@ -39,3 +39,14 @@
 .ledger-sheet-sum { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--ledger-gap, 12px); }
 .ledger-sheet-total { font-size: var(--ledger-metric, 20px); font-weight: 650; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
 .ledger-sheet-done { font-size: var(--ledger-title-section, 15px); font-weight: 650; }
+/* The sheet comes from the edge it stands at, over the page it was opened on. */
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-sheet[open] { animation: ledger-sheet-in var(--ledger-motion-slow, 280ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+  .ledger-sheet[open]::backdrop { animation: ledger-sheet-scrim-in var(--ledger-motion-slow, 280ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+}
+@keyframes ledger-sheet-in {
+  from { opacity: 0; transform: translateX(24px); }
+}
+@keyframes ledger-sheet-scrim-in {
+  from { opacity: 0; }
+}

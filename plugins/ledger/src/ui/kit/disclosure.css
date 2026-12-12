@@ -18,11 +18,10 @@
   border-block-end: 1.5px solid currentColor;
   border-inline-end: 1.5px solid currentColor;
   transform: rotate(-45deg);
-  transition: transform 140ms ease-out;
 }
 
 :is(.ledger-shell, .ledger-theme) details[open] > summary::before { transform: rotate(45deg); }
 
-@media (prefers-reduced-motion: reduce) {
-  :is(.ledger-shell, .ledger-theme) details > summary::before { transition: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.ledger-shell, .ledger-theme) details > summary::before { transition: transform var(--ledger-motion-fast, 120ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
 }

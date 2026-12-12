@@ -11,6 +11,7 @@ import { areaOf } from "../../../ui/shell/areas.ts";
 import { PageHead } from "../../../ui/shell/page-head.ts";
 import { SubNav } from "../../../ui/shell/sub-nav.ts";
 import { TopBar } from "../../../ui/shell/top-bar.ts";
+import { BusyLine } from "./busy.ts";
 import { sheetAllowed } from "../../../ui/invoice-sheet/model.ts";
 import { clientMoneyPort } from "./client-money.ts";
 import { ConnectedInvoiceSheet } from "./invoice-sheet.tsx";
@@ -238,7 +239,7 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
 
   if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
     // «Новый счёт» opens the sheet from any screen; a session that may not issue invoices is led to «Счета», as before.
-    h(TopBar, { area: areaOf(section), action: h(Button, { rank: "primary", type: "button",
+    h(TopBar, { area: areaOf(section), busy: h(BusyLine, { inFlight: client.inFlight }), action: h(Button, { rank: "primary", type: "button",
       onClick: () => sheetAllowed(session.scopes) ? setSheet(true) : navigate("invoices") }, newInvoiceIcon, "Новый счёт") }),
     sheet && h(ConnectedInvoiceSheet, { session, context, setContext, navigate, call, onClose: changed => {
       setSheet(false);

@@ -32,3 +32,10 @@
 .ledger-detail-frame[data-wide] .ledger-data-table tr[data-open] {
   background: var(--ledger-hover, transparent); box-shadow: inset 3px 0 0 var(--ledger-accent, Highlight);
 }
+/* The opened row's card comes into the column from the table's side: it is seen arriving, not found there. */
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-detail-frame[data-wide] .ledger-detail-card { animation: ledger-detail-in var(--ledger-motion, 180ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+}
+@keyframes ledger-detail-in {
+  from { opacity: 0; transform: translateX(8px); }
+}

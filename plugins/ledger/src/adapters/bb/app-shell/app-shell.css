@@ -298,3 +298,11 @@
   background: var(--ledger-wash, transparent);
   font-size: var(--ledger-text-secondary, 12px);
 }
+
+/* A sub-page that has just been opened appears: the owner sees the content change, not a still page with other words. */
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-page-content > * { animation: ledger-page-in var(--ledger-motion-fast) var(--ledger-ease); }
+}
+@keyframes ledger-page-in {
+  from { opacity: 0; }
+}

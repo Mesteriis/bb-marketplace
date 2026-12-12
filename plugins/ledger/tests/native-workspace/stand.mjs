@@ -85,12 +85,15 @@ const bundle = await build({
  * n entries. `clock: "install"` lets a test move the browser's clock forward.
  * `frame: "bb"` draws the section inside BB's own non-scrolling frame instead of an ordinary scrolling document.
  * `calls.log` keeps every protected RPC as `{ method, input }` without the session token. `fail(method, input)`
- * may return `{ code, message }` to refuse a call on the stand; `respond(method, value)` may replace an answer.
+ * may return `{ code, message }` to refuse a call on the stand; `respond(method, value)` may replace an answer, or
+ * hold it (a promise).
  */
 export async function openLedger(t, { post, rpc, trusted = false, context = {}, time, clock, fail, respond, frame, control }, startPath = workspacePath) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, ...context });
+  // Motion is off unless a scenario asks for it (`context: { reducedMotion: "no-preference" }`): geometry and colours
+  // are read at rest.
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...context });
   const errors = [];
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => errors.push(error.message));
@@ -128,7 +131,7 @@ export async function openLedger(t, { post, rpc, trusted = false, context = {}, 
       if (refusal) return route.fulfill({ json: { ok: false, error: refusal } });
       try {
         const value = await rpc(method, input);
-        return route.fulfill({ json: { ok: true, value: respond ? respond(method, value) : value } });
+        return route.fulfill({ json: { ok: true, value: respond ? await respond(method, value) : value } });
       } catch (error) {
         if (!(error instanceof experimental_PluginRpcCallError)) throw error;
         return route.fulfill({ json: { ok: false, error: { code: error.code, message: error.message } } });

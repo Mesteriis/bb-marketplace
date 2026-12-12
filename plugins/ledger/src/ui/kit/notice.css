@@ -39,3 +39,11 @@
 @container (min-width: 1500px) {
   :where(.ledger-shell, .ledger-theme) .ledger-notice { max-inline-size: 140ch; }
 }
+
+/* A message that has just come is seen coming. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(.ledger-shell, .ledger-theme) .ledger-notice { animation: ledger-notice-in var(--ledger-motion-fast, 120ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+}
+@keyframes ledger-notice-in {
+  from { opacity: 0; }
+}

@@ -48,6 +48,15 @@
   --ledger-subnav-pad: 9px;
   --ledger-radius-card: 12px;
   --ledger-card-gap: 14px;
+  /* Motion says what has just happened (docs/specs/2026-12-12-ui-motion-design.md): every animation and transition
+     takes its time and curve from here and runs only under `prefers-reduced-motion: no-preference`. */
+  --ledger-motion-fast: 120ms;
+  --ledger-motion: 180ms;
+  --ledger-motion-slow: 280ms;
+  --ledger-motion-mark: 600ms;
+  --ledger-motion-loop: 1200ms;
+  --ledger-ease: cubic-bezier(.2, 0, 0, 1);
+  --ledger-changed-wash: color-mix(in oklab, var(--ledger-accent) 22%, transparent);
   font-size: var(--ledger-text);
   line-height: var(--ledger-leading);
   --ledger-wash: var(--background, Canvas);
@@ -249,4 +258,18 @@
     color: var(--ledger-series-ink);
     stroke: currentColor;
   }
+}
+
+/* A sum that has changed under the owner's eyes (`useChanged` marks it for a moment): a highlight that fades, or one
+   that stands and goes for an owner who asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.ledger-shell, .ledger-theme) [data-changed] { animation: ledger-changed var(--ledger-motion-mark) var(--ledger-ease) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.ledger-shell, .ledger-theme) [data-changed] { background-color: var(--ledger-changed-wash); }
+}
+:is(.ledger-shell, .ledger-theme) [data-changed] { border-radius: 4px; }
+@keyframes ledger-changed {
+  from { background-color: var(--ledger-changed-wash); }
+  to { background-color: transparent; }
 }

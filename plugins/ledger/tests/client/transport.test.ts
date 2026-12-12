@@ -370,3 +370,24 @@ test("a server check refusal keeps its reason outside the message; an input sche
     return true;
   });
 });
+
+test("a request in flight is counted by the client until its answer, a refused one too", async t => {
+  const { client, delay, failRpc } = await setup(t);
+  await client.unlock(credential);
+  const answer = deferred();
+  delay(() => answer.promise);
+  const seen: number[] = [];
+  const leave = client.inFlight.subscribe(() => seen.push(client.inFlight.count()));
+  const read = client.call("registry.read", {});
+  assert.equal(client.inFlight.count(), 1);
+  answer.resolve();
+  assert.equal(await read, "synthetic ledger data");
+  assert.equal(client.inFlight.count(), 0);
+  assert.deepEqual(seen, [1, 0]);
+
+  delay(async () => undefined);
+  failRpc(new experimental_PluginRpcCallError({ code: "invalid", message: "нет" }));
+  await assert.rejects(client.call("registry.read", {}));
+  assert.equal(client.inFlight.count(), 0);
+  leave();
+});

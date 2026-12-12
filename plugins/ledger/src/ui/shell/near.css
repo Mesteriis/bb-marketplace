@@ -20,7 +20,8 @@
 .ledger-near-open:focus-visible { outline: 2px solid var(--ledger-focus, Highlight); outline-offset: 2px; }
 .ledger-near-note { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
 .ledger-near-problem { color: var(--ledger-error-ink, inherit); font-size: var(--ledger-text-secondary, 12px); }
-.ledger-near-value { font-size: 22px; font-weight: 650; letter-spacing: -.6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* The figure takes its own width: the mark of a changed sum (theme.css) stands on the figure, not across the card. */
+.ledger-near-value { justify-self: start; font-size: 22px; font-weight: 650; letter-spacing: -.6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .ledger-near-value[data-tone="error"] { color: var(--ledger-error-ink, inherit); }
 .ledger-near-rows { display: grid; margin: var(--ledger-space-1, 4px) 0 0; }
 .ledger-near-rows > div { display: flex; justify-content: space-between; gap: var(--ledger-gap, 12px); padding-block: 6px; border-block-start: 1px solid var(--ledger-line, GrayText); }

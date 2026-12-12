@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { overviewSummary } from "../../../core/workspace/overview.ts";
 import { nearExpenses, nearInvoices, nearMonth } from "../../../ui/overview/near-model.ts";
-import { NearCard, type NearView } from "../../../ui/shell/near.ts";
+import type { NearView } from "../../../ui/shell/near.ts";
+import { WatchedNearCard } from "../../../ui/shell/near-watched.ts";
 import type { LedgerSection } from "../../../ui/shell/sections.ts";
 import "../../../ui/shell/near.css";
 
@@ -53,20 +54,25 @@ const titles: Record<WorkNeighbour, string> = { month: "Месяц догово�
 /** How long the page's calls must be quiet before its neighbours are read. */
 const quietMs = 300;
 
+/** A read with the key its sums were read for: the sums of the previous key stay on screen until the new ones come. */
+export type QuietRead<T> = Resource<T> & { readFor?: string };
+/** What the sums on screen are about: a card marks a sum that changed while this stayed the same. */
+export const readFor = (data: QuietRead<unknown>) => data.status === "ready" ? data.readFor : undefined;
+
 /**
  * A neighbour's read: started once the page's calls have been quiet for a while and again after its every burst of
  * activity; the sums on screen stay until the new ones come, so nothing blinks after every action of the page.
  * `read` is the latest one given: the read is started by `key` and `revision` only.
  */
-export function useQuietRead<T>(read: () => Promise<T>, key: string, revision: number, failure: string): Resource<T> {
-  const [data, setData] = useState<Resource<T>>({ status: "loading" });
+export function useQuietRead<T>(read: () => Promise<T>, key: string, revision: number, failure: string): QuietRead<T> {
+  const [data, setData] = useState<QuietRead<T>>({ status: "loading" });
   const latest = useRef(read);
   latest.current = read;
   useEffect(() => {
     let current = true;
     const timer = setTimeout(() => {
       latest.current().then(
-        value => { if (current) setData({ status: "ready", value }); },
+        value => { if (current) setData({ status: "ready", value, readFor: key }); },
         () => { if (current) setData({ status: "error", message: failure }); });
     }, quietMs);
     return () => { current = false; clearTimeout(timer); };
@@ -92,5 +98,5 @@ export function WorkNeighbours({ call, clientId, contractId, month, revision, sh
   const views: Record<WorkNeighbour, () => Resource<NearView>> = {
     month: () => nearOf(data, nearMonth), invoices: () => nearOf(data, nearInvoices), expenses: () => nearOf(data, nearExpenses),
   };
-  return <>{show.map(id => <NearCard key={id} title={titles[id]} data={views[id]()} onOpen={() => navigate(id)} />)}</>;
+  return <>{show.map(id => <WatchedNearCard key={id} title={titles[id]} subject={readFor(data)} data={views[id]()} onOpen={() => navigate(id)} />)}</>;
 }

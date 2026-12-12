@@ -5,6 +5,7 @@ import { experimental_PluginRpcCallError } from "@get-bb/plugin-sdk/app";
 import { sessionRefusedMessage } from "../access/session-refusal.ts";
 import { LedgerClientError, rpcError, unlockError } from "./errors.ts";
 
+import { createInFlight } from "./in-flight.ts";
 export { LedgerClientError } from "./errors.ts";
 
 const scopeSchema = z.enum({
@@ -76,6 +77,7 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
     wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }: LedgerClientOptions<Contract>,
 ) {
   const listeners = new Set<() => void>();
+  const inFlight = createInFlight();
   /** `expires`: the token's own end; the snapshot's `expiresAt` is what the screens see. */
   let session: { token: string; expires: number; snapshot: LedgerSession } | null = null;
   let generation = 0;
@@ -347,7 +349,10 @@ export function createLedgerClient<Contract extends PluginRpcContract = PluginRp
   }
 
   return {
-    unlock, enter: () => authenticate("enter"), logout, reset, call,
+    unlock, enter: () => authenticate("enter"), logout, reset,
+    call: ((method, input) => inFlight.track(() => call(method, input))) as typeof call,
+    /** The requests in flight, for the shell's «Обновляется…». */
+    inFlight: { count: inFlight.count, subscribe: inFlight.subscribe },
     getTrustedEntry: () => trustedEntry,
     getSession: () => session?.snapshot ?? null,
     /** Trusted BB: the client is quietly entering again while BB restarts the plugin. */

@@ -12,7 +12,7 @@ import { civilDay } from "../../../core/time/calendar.ts";
 import { BudgetScreen } from "../../../ui/budget/index.tsx";
 import { BudgetCard } from "../../../ui/budget/card.tsx";
 import { nearBudget, nearEnvelopes, nearEnvelopesBoth, nearForecast } from "../../../ui/budget/near-model.ts";
-import { NearCard } from "../../../ui/shell/near.ts";
+import { WatchedNearCard } from "../../../ui/shell/near-watched.ts";
 import { WidePage } from "../../../ui/shell/wide-page.ts";
 import "../../../ui/shell/near.css";
 import "../../../ui/shell/wide-page.css";
@@ -71,8 +71,8 @@ function ForecastData({ call, navigate }: Pick<LedgerScreenProps, "call" | "navi
   const { data: month } = useFinanceData(async () => budgetRpcSchemas["budget.month"].output.parse(await explained(call("budget.month", { month: thisMonth() }))));
   const { data: cash } = useFinanceData(async () => cashflowViewSchema.parse(await explained(call("cashflow.view", {}))));
   const near = <>
-    <NearCard title="Бюджет" data={ready(month, view => nearBudget(view, region))} onOpen={() => navigate("budget")} />
-    <NearCard title="Конверты" data={ready(cash, view => nearEnvelopes(region === "ES" ? view.spain : view.russia))} onOpen={() => navigate("cashflow")} />
+    <WatchedNearCard title="Бюджет" subject={region} data={ready(month, view => nearBudget(view, region))} onOpen={() => navigate("budget")} />
+    <WatchedNearCard title="Конверты" subject={region} data={ready(cash, view => nearEnvelopes(region === "ES" ? view.spain : view.russia))} onOpen={() => navigate("cashflow")} />
   </>;
   const scenario = useRef<object | null>(null);
   const { data, refresh } = useFinanceData(async () => forecastRpcSchemas["forecast.view"].output.parse(
@@ -126,8 +126,8 @@ function BudgetData({ call, navigate, setContext }: Pick<LedgerScreenProps, "cal
   };
   // The budget may be turned to a past month; the neighbours always show today's state and say so.
   const near = <>
-    <NearCard title="Прогноз" stamp="сейчас" data={ready(plan.data, nearForecast)} onOpen={() => navigate("forecast")} />
-    <NearCard title="Конверты" stamp="сейчас" data={ready(cash.data, nearEnvelopesBoth)} onOpen={() => navigate("cashflow")} />
+    <WatchedNearCard title="Прогноз" stamp="сейчас" subject="now" data={ready(plan.data, nearForecast)} onOpen={() => navigate("forecast")} />
+    <WatchedNearCard title="Конверты" stamp="сейчас" subject="now" data={ready(cash.data, nearEnvelopesBoth)} onOpen={() => navigate("cashflow")} />
   </>;
   return <WidePage near={near}><BudgetScreen month={month} onMonth={setMonth} data={data}
     tab={tab} onTab={setTab} goals={goals.data} showArchived={showArchived} onShowArchived={setShowArchived}

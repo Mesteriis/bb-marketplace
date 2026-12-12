@@ -38,7 +38,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .ledger-disclosure[open] > .ledger-disclosure-body {
-    animation: ledger-disclosure-appear 160ms ease-out both;
+    animation: ledger-disclosure-appear var(--ledger-motion, 180ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)) both;
   }
 }
 

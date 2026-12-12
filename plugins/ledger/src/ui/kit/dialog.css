@@ -14,3 +14,14 @@
 .ledger-dialog::backdrop { background: color-mix(in oklab, black 45%, transparent); }
 .ledger-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ledger-space-2, 8px); }
 .ledger-dialog .ledger-button[data-danger] { background: var(--ledger-danger, #b42318); border-color: var(--ledger-danger, #b42318); color: #fff; }
+/* The question comes forward over the page it is asked on. */
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-dialog[open] { animation: ledger-dialog-in var(--ledger-motion, 180ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+  .ledger-dialog[open]::backdrop { animation: ledger-scrim-in var(--ledger-motion, 180ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+}
+@keyframes ledger-dialog-in {
+  from { opacity: 0; transform: scale(.98); }
+}
+@keyframes ledger-scrim-in {
+  from { opacity: 0; }
+}

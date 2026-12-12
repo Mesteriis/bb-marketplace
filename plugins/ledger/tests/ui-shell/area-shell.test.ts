@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { createElement as h, isValidElement, type ReactNode } from "react";
 import { PageHead } from "../../src/ui/shell/page-head.ts";
 import { SubNav } from "../../src/ui/shell/sub-nav.ts";
-import { TopBar } from "../../src/ui/shell/top-bar.ts";
+import { TopBar, TopBarBusy } from "../../src/ui/shell/top-bar.ts";
 
 interface Node { type: string; props: Record<string, unknown>; text: string }
 
@@ -67,4 +67,12 @@ test("the top bar: the crumb «Ledger › area» and the action passed in", () =
   assert.deepEqual(all.filter(node => node.type === "span" && !node.props["aria-hidden"]).map(node => node.text), ["Ledger"]);
   assert.deepEqual(all.filter(node => node.type === "strong").map(node => [node.text, node.props["aria-current"]]), [["Налоги", "page"]]);
   assert.deepEqual(all.filter(node => node.type === "button").map(node => node.text), ["Новый счёт"]);
+});
+
+test("the top bar says «Обновляется…» while a request lasts, in a region a screen reader follows; nothing at rest", () => {
+  const region = (busy: boolean) => elements(h(TopBar, { area: "taxes", busy: h(TopBarBusy, { busy }) }))
+    .filter(node => node.props.className === "ledger-topbar-busy" || node.type === "p").map(node => [node.type, node.props["aria-live"], node.props["data-busy"], node.text]);
+  assert.deepEqual(region(false), [["div", "polite", undefined, ""], ["p", undefined, undefined, ""]]);
+  assert.deepEqual(region(true), [["div", "polite", true, ""], ["p", undefined, undefined, "Обновляется…"]]);
+  assert.deepEqual(elements(h(TopBar, { area: "taxes" })).filter(node => node.props.className === "ledger-topbar-busy"), []);
 });

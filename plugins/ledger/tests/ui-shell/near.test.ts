@@ -34,3 +34,12 @@ test("a neighbour with a second sum and a stamp: the stamp by the title, the sec
   assert.deepEqual(all.filter(node => ["p", "strong"].includes(node.type)).map(node => [node.type, node.text, node.props["data-tone"]]),
     [["p", "Свободно · Испания", undefined], ["strong", "2 500,00 €", "success"], ["p", "Свободно · Россия", undefined], ["strong", "−100,00 ₽", "error"]]);
 });
+
+test("a sum that has just changed is marked, each sum on its own; at rest nothing is", () => {
+  const data = { status: "ready" as const, value: { ...view, also: { note: "Свободно · Россия", value: "−100,00 ₽", tone: "error" as const } } };
+  const marks = (props: { changed?: boolean; alsoChanged?: boolean }) => elements(h(NearCard, { title: "Конверты", data, onOpen: () => undefined, ...props }))
+    .filter(node => node.type === "strong").map(node => [node.text, node.props["data-changed"]]);
+  assert.deepEqual(marks({}), [["2 500,00 €", undefined], ["−100,00 ₽", undefined]]);
+  assert.deepEqual(marks({ changed: true }), [["2 500,00 €", true], ["−100,00 ₽", undefined]]);
+  assert.deepEqual(marks({ changed: false, alsoChanged: true }), [["2 500,00 €", undefined], ["−100,00 ₽", true]]);
+});

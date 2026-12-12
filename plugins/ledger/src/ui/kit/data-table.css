@@ -55,3 +55,10 @@
 
 /* A day keeps its width: «31.10.2026», never «31.10.20» over «26». */
 .ledger-data-table td[data-nowrap] { white-space: nowrap; overflow-wrap: normal; }
+/* The row's content opened under it (a narrow screen) appears, not jumps in. */
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-data-table .ledger-table-detail td { animation: ledger-row-detail-in var(--ledger-motion, 180ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+}
+@keyframes ledger-row-detail-in {
+  from { opacity: 0; }
+}
