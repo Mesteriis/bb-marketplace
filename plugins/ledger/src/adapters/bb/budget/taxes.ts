@@ -26,7 +26,7 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
   let base: { stamp: string; value: Promise<BudgetTaxes> } | undefined;
 
   async function read(month: string): Promise<BudgetTaxes> {
-    const stamp = `${version()}:${deps.today()}`;
+    const stamp = `${version()}:${deps.today()}:${deps.rights?.() ?? ""}`;
     if (base?.stamp !== stamp) base = { stamp, value: quarters() };
     const own = await base.value;
     return { rows: own.rows, notes: own.notes, reserve: own.reserve && own.reserve.months.includes(month) ? own.reserve : null, past: own.past };

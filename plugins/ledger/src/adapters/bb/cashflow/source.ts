@@ -18,6 +18,11 @@ import type { Subscriptions } from "../subscriptions/service.ts";
 
 export type CashflowSourceDeps = TaxStateDeps & {
   db: ImportDatabase; today(): string;
+  /**
+   * What of the asking session's rights the input is taken by («expenses» for the expenses a client owes), as a key:
+   * a count is kept apart for each, so one made with fewer rights is never shown to a reader with more, nor the reverse.
+   */
+  rights?(): string;
   /** The views and the one source of their balances (`accounts/current.ts`): never the stored statement rows. */
   accounts: { views(): AccountView[]; currentBalances(): CashBalance[] };
   personal: Pick<Personal, "all">; subscriptions: Pick<Subscriptions, "index" | "list">;

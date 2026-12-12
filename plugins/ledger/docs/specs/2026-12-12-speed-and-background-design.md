@@ -80,8 +80,11 @@ The warming counts **as the owner does**. Some counts take data by the rights of
 «К возмещению» takes the expenses a client owes only with the right to expenses); outside a session that part would be
 empty, and the empty count would be kept and shown. So the warming runs inside `owner.asOwner` — the plugin's own
 work, counted in full. Found by the probe on a copy of the live base (180,00 € missing from «К возмещению») and pinned
-by `tests/background/server.test.ts`. The read caches were shared by all sessions before this slice too: a count
-is kept by data version and day, not by the session's rights.
+by `tests/background/server.test.ts`. The counts that build on that part — the cashflow, the tax deadlines of
+the budget, the forecast — are now kept by data version, day **and** the key of those rights (`rights`): a count made
+with fewer rights is never shown to a reader with more, nor the reverse. Every owner's session carries every right
+today (`server.ts`), so no session can be restricted and that case has no test of its own; the path that did happen —
+the warming, then the owner — has.
 
 ### The signal
 

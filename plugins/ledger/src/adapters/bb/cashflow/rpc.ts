@@ -10,13 +10,13 @@ import { taxState, type TaxState } from "./tax-state.ts";
 export type CashflowState = { input: CashflowInput; vat: { minor: string | null; label: string } | null; view: CashflowView; taxes: TaxState };
 
 /**
- * The cashflow counted once per data version and day, shared by «Обзор» and the tax deadlines of «Бюджет»: requests
+ * The cashflow counted once per data version, day and the asking session's rights (`rights`), shared by «Обзор» and the tax deadlines of «Бюджет»: requests
  * that come while it is counted wait for the same result.
  */
 export function cashflowState(deps: CashflowSourceDeps) {
   let cached: { stamp: string; value: Promise<CashflowState> } | undefined;
   return function state(): Promise<CashflowState> {
-    const stamp = `${dataVersion(deps.db)}:${deps.today()}`;
+    const stamp = `${dataVersion(deps.db)}:${deps.today()}:${deps.rights?.() ?? ""}`;
     if (cached?.stamp === stamp) return cached.value;
     const entry = { stamp, value: (async () => {
       const raw = await cashflowInput(deps);

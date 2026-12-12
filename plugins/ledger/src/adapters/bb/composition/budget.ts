@@ -30,6 +30,8 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   db: ImportDatabase; today(): string; accounts: MoneyAccounts; personal: Personal; subscriptions: Subscriptions;
   tax: BudgetTaxDeps["tax"]; vatLine?: BudgetTaxDeps["vatLine"]; vatQuarters?: BudgetTaxDeps["vatQuarters"]; targetExtras?: BudgetTaxDeps["targetExtras"]; annual?: BudgetTaxDeps["annual"];
   cashflow?: BudgetTaxDeps["cashflow"];
+  /** The key of the asking session's rights the shared cashflow is counted by (`CashflowSourceDeps.rights`). */
+  rights?: BudgetTaxDeps["rights"];
   /** «К выплате» of the payslips by month, parsed as a read parses: never the cache straight (it is not in backups). */
   payslips(): Promise<PayslipFigure[]>;
   /** Both sides of the transfers suggested now: no credit of an exchange deal (small slice 18). */
@@ -40,7 +42,7 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   const cash = openCash({ db: deps.db, accounts: deps.accounts, personal: deps.personal });
   const taxDeps = { db: deps.db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
     compensations: () => [], tax: deps.tax, vatLine: deps.vatLine, vatQuarters: deps.vatQuarters, targetExtras: deps.targetExtras, annual: deps.annual,
-    taxLinks: () => openTaxLinks(deps.db).all() };
+    taxLinks: () => openTaxLinks(deps.db).all(), rights: deps.rights };
   const taxes = budgetTaxes({ ...taxDeps, cashflow: deps.cashflow });
   const exchanges = openExchanges(deps.db, deps.personal);
   const exchangeDeals = openExchangeDeals(deps.db, { personal: deps.personal, accounts: deps.accounts, transferSides: deps.transferSides, confirmedSides: deps.confirmedSides,
@@ -68,7 +70,7 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   const goals = createGoals({ db: deps.db, store: openGoalStore(deps.db), today: deps.today, accounts: deps.accounts,
     cushionBase: () => budget.cushionBase() });
   registerGoals(bb, goals, resolveActor);
-  const forecast = createForecast({ today: deps.today, version: () => dataVersion(deps.db), budget, goals, accounts: deps.accounts, taxes,
+  const forecast = createForecast({ today: deps.today, version: () => `${dataVersion(deps.db)}:${deps.rights?.() ?? ""}`, budget, goals, accounts: deps.accounts, taxes,
     invoices: () => [...expectedInvoices(deps.db, deps.today()), ...foreignExpectedInvoices(deps.db, deps.today())]
       .sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label)), payslips: deps.payslips,
     settlementWarning: () => settlementWarning(deps.db), exchangeExpected: () => exchangeDeals.expected(),

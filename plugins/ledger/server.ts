@@ -632,14 +632,18 @@ export default function plugin(host: BbPluginApi) {
         + "Причина записана в журнал Ledger.");
     }
   };
+  // What the shared counts take by the session's rights: the expenses a client owes. Their caches keep a count apart
+  // for each answer, so a count made with fewer rights is never shown to a reader with more, nor the reverse.
+  const expenseRights = () => permitted("expenses") ? "expenses" : "";
   const cashflow = registerCashflowRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts: money, personal, subscriptions,
     tax: config.tax, due: clientId => permitted("expenses") ? expenseMarks.due(clientId) : { client: clientId, due: [] },
+    rights: expenseRights,
     vatLine: input => spainTax.envelopeLine(input), targetExtras: input => irpf.targetExtras(input), vatQuarters: input => spainTax.openQuarters(input),
     annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor,
     annualPayment: year => irpf.settings(year).annualPayment ?? null }, requireArchive);
   const budgetParts = registerBudgetRpc(owner.scoped("archive"), { db, today: () => civilDay(new Date(), timeZone), accounts: money, personal, subscriptions,
     tax: config.tax, vatLine: input => spainTax.envelopeLine(input), vatQuarters: input => spainTax.openQuarters(input), targetExtras: input => irpf.targetExtras(input),
-    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow,
+    annual: async (year, known) => (await irpf.annual(actor, year, known)).resultMinor, cashflow, rights: expenseRights,
     payslips: () => payroll.payslipPayable(actor),
     transferSides: () => new Set(transfers.suggested().flatMap(pair => [`${pair.from.account}\u0000${pair.from.id}`, `${pair.to.account}\u0000${pair.to.id}`])),
     confirmedSides: () => new Set(transfers.decided().filter(pair => pair.state === "confirmed")

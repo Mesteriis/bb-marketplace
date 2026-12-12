@@ -19,6 +19,8 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
   targetExtras?: CashflowSourceDeps["targetExtras"];
   /** 303 of the open quarters and model 100 of the years in view: obligations of the one distribution of tax payments. */
   vatQuarters?: CashflowSourceDeps["vatQuarters"]; annual?: CashflowSourceDeps["annual"]; annualPayment?: CashflowSourceDeps["annualPayment"];
+  /** The key of the asking session's rights `due` is answered by: a count is kept apart for each. */
+  rights?: CashflowSourceDeps["rights"];
   /** What a client still has to reimburse; `null` without the expenses right. */
   due: ((clientId: string) => { client: string; due: { currency: string; minor: string }[] }) | null;
 }, resolveActor: () => Actor) {
@@ -34,7 +36,7 @@ export function registerCashflowRpc(bb: BbPluginApi, deps: {
   };
   const state = cashflowState({ db, today: deps.today, accounts: deps.accounts, personal: deps.personal, subscriptions: deps.subscriptions,
     compensations, tax: deps.tax, vatLine: deps.vatLine, targetExtras: deps.targetExtras, vatQuarters: deps.vatQuarters, annual: deps.annual,
-    annualPayment: deps.annualPayment, taxLinks: () => links.all() });
+    annualPayment: deps.annualPayment, taxLinks: () => links.all(), rights: deps.rights });
   registerCashflow(bb, state, resolveActor, year => retentionNotes(db, year));
   return state;
 }
