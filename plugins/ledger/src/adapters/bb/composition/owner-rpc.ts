@@ -11,6 +11,8 @@ export function createOwnerRpc(bb: BbPluginApi, access: ReturnType<typeof regist
   /** The stopwatch around every handler (`diagnostics/measure.ts`): by the method's name, without its input. */
   measure: <T>(name: string, call: () => T | Promise<T>) => Promise<T> = async (_name, call) => call()) {
   const active = new AsyncLocalStorage<{ token: string; context: ExperimentalPluginRpcHandlerContext }>();
+  /** The plugin's own work outside any session (the warming of the read caches). */
+  const ownWork = new AsyncLocalStorage<true>();
   const input = z.looseObject({ token: z.unknown().optional() });
 
   type InternalHandler = (value: unknown, context: ExperimentalPluginRpcHandlerContext) => unknown;
@@ -55,6 +57,15 @@ export function createOwnerRpc(bb: BbPluginApi, access: ReturnType<typeof regist
   return {
     scoped,
     token: () => active.getStore()?.token,
+    /**
+     * Runs the plugin's own work that counts what the owner reads: there is no session, and what a count takes by the
+     * session's rights (the expenses a client owes) it takes in full — as the owner's session does. Nothing leaves the
+     * server from here: what was counted is read later through a session, by its own rights.
+     */
+    asOwner<T>(run: () => T): T {
+      return ownWork.run(true, run);
+    },
+    isOwnWork: () => ownWork.getStore() === true,
     invoke(name: string, value: unknown, signal: AbortSignal) {
       const session = active.getStore();
       const entry = internal.get(name);

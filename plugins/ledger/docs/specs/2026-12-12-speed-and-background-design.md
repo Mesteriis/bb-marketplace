@@ -76,6 +76,13 @@ what such a read keeps for itself (a parsed payslip, the labels of new operation
 earlier than the owner's first read would; no answer changes. The warming after the start is a background service
 (`warm-start`), so BB takes its delay away with the plugin when it is unloaded.
 
+The warming counts **as the owner does**. Some counts take data by the rights of the session that asks (the cashflow's
+«К возмещению» takes the expenses a client owes only with the right to expenses); outside a session that part would be
+empty, and the empty count would be kept and shown. So the warming runs inside `owner.asOwner` — the plugin's own
+work, counted in full. Found by the probe on a copy of the live base (180,00 € missing from «К возмещению») and pinned
+by `tests/background/server.test.ts`. The read caches were shared by all sessions before this slice too: a count
+is kept by data version and day, not by the session's rights.
+
 ### The signal
 
 Every schedule passes the one door (`background/schedules.ts`); around its job `changeSignal` compares the data version

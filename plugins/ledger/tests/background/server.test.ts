@@ -1,8 +1,9 @@
 // The real server: a schedule that changed the data publishes one signal without any of the data; the day's turn
 // warms the caches and tells the screen; a schedule with nothing to do is silent; the warming writes nothing.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setup } from "../server/fixture.ts";
+import { settlementStand } from "../settlements/fixture.ts";
 import { tx } from "../zenmoney/fake.ts";
 import { zenmoneyServer } from "../zenmoney/server-fixture.ts";
 
@@ -49,4 +50,25 @@ test("a ZenMoney sync tells the screen once for a run that wrote, with the job's
   assert.deepEqual(Object.keys(added[0].payload as object).sort(), ["at", "source"]);
   assert.equal((added[0].payload as { source: string }).source, "zenmoney-sync");
   assert.equal(JSON.stringify(added[0]).includes("Mercadona"), false);
+});
+
+test("the warming counts as the owner does: an expense a client owes (180,00 €) is in «К возмещению» after a warming that ran before the owner's first read", async t => {
+  const expense = { projectId: "_general", id: "trip-1", supplier: "Синтетический перевозчик", category: "other", date: "2026-11-03",
+    minor: "18000", currency: "EUR", basis: "Поездка к клиенту" };
+  const reimbursable = async (t: TestContext, warmFirst: boolean) => {
+    const stand = await settlementStand(t, [], "2026-12-21T10:00:00Z");
+    await stand.call("expenses.create", { expense, clientId: "client" });
+    // The next day, a fresh session of the owner and no read yet.
+    await stand.travel("2026-12-22");
+    if (warmFirst) {
+      // The day has turned: the schedule warms the caches outside any session of the owner.
+      await stand.harness.behavior.runSchedule("day-rollover");
+      assert.equal(signals(stand.harness).length, 1);
+    }
+    const view = await stand.call("cashflow.view") as { spain: { envelopes: { id: string; minor: string; lines: { minor: string }[] }[] } };
+    const box = view.spain.envelopes.find(row => row.id === "reimbursable");
+    return box && { minor: box.minor, lines: box.lines.map(line => line.minor) };
+  };
+  await t.test("the owner's read alone", async inner => assert.deepEqual(await reimbursable(inner, false), { minor: "18000", lines: ["18000"] }));
+  await t.test("after the warming", async inner => assert.deepEqual(await reimbursable(inner, true), { minor: "18000", lines: ["18000"] }));
 });

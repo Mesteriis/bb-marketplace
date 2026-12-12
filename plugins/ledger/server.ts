@@ -246,6 +246,8 @@ export default function plugin(host: BbPluginApi) {
     }
   }
   function permitted(scope: LedgerScope) {
+    // The warming counts for the owner outside a session: in full, as the owner's own read does.
+    if (owner.isOwnWork()) return true;
     try {
       access.requireScope(owner.token(), scope);
       return true;
@@ -646,7 +648,7 @@ export default function plugin(host: BbPluginApi) {
   settleExchanges = () => { budgetParts.exchangeDeals.settle(); };
   // P2: the read caches are warmed after the start, after background work that changed the data and when the day turns;
   // the open screen is told by a signal that carries the job's name and the time only.
-  const warmer = createWarmer({ steps: [() => cashflow(), () => budgetParts.forecast.view()],
+  const warmer = createWarmer({ steps: [() => owner.asOwner(() => cashflow()), () => owner.asOwner(() => budgetParts.forecast.view())],
     pause: () => new Promise<void>(resolve => { setImmediate(resolve); }), warn: message => host.log.warn(message) });
   const warm = () => measure.run("фон: прогрев", warmer);
   const tellScreen = (source: string) => host.realtime.publish("ledger:data", { source, at: new Date().toISOString() });
