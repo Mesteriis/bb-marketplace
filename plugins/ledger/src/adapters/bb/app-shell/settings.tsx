@@ -1,3 +1,5 @@
+import { diagnosticsRpcSchemas } from "../../../core/diagnostics/contract.ts";
+import { Diagnostics } from "../../../ui/settings/diagnostics.tsx";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { z } from "zod";
 import { registryRecord } from "../../../core/registry/model.ts";
@@ -82,6 +84,12 @@ function RatesSettings({ rpc }: { rpc: FinanceRpc }) {
   }} />;
 }
 
+/** «Диагностика»: the times of the calls since the plugin started, read when the settings open. */
+function DiagnosticsSettings({ rpc }: { rpc: FinanceRpc }) {
+  const { data } = useFinanceData(async () => (await rpc("diagnostics.timings", {}, diagnosticsRpcSchemas["diagnostics.timings"].output)).rows);
+  return <Diagnostics timings={data} />;
+}
+
 const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
 export function ConnectedSettings({ client, openClient, back }: {
@@ -103,7 +111,7 @@ export function ConnectedSettings({ client, openClient, back }: {
       </>} />
       : <p role="status">Загрузка Ledger…</p>}
     {client && session?.scopes.includes("archive") && <FinanceBoundary client={client} scope="archive" selection="settings-rates"
-      render={rpc => <RatesSettings rpc={rpc} />} />}
+      render={rpc => <><RatesSettings rpc={rpc} /><DiagnosticsSettings rpc={rpc} /></>} />}
   </LedgerSettings>;
 }
 

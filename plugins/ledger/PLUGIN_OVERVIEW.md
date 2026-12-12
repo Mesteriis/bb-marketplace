@@ -54,9 +54,9 @@ IVA квартала (303) и 349: счета — по типу клиента, 
 
 ### Серверная настройка
 
-«Конфигурация Ledger» — доступ, предприниматели, Jira.
+«Конфигурация Ledger» — доступ, предприниматели, Jira, время запросов.
 
-Задайте `LEDGER_OWNER_VERIFIER_SHA256` по протоколу `src/adapters/bb/access/README.md`. `POST /owner/unlock` выдаёт токен приватных RPC, `POST /owner/revoke` завершает сессию. Импорт и сверка — через предпросмотр.
+`LEDGER_OWNER_VERIFIER_SHA256` — по `src/adapters/bb/access/README.md`. `POST /owner/unlock` выдаёт токен RPC, `POST /owner/revoke` завершает сессию. Импорт и сверка — через предпросмотр.
 
 Опциональная `LEDGER_AUTONAME_CONFIG` — закрытый JSON оператора до 512 КиБ; схема — `src/adapters/bb/composition/config.ts`.
 

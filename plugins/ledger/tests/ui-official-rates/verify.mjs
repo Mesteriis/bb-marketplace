@@ -82,6 +82,19 @@ try {
   assert.deepEqual(await table.locator("thead th").allTextContents(), ["Источник", "Валюта", "Загружено", "Дней с курсом", "Последний запуск", "Осталось и ошибка"]);
   assert.deepEqual(await cells(), [["ЕЦБ", "USD", "ещё не загружено", "0", "запусков ещё не было", ""],
     ["ЦБ РФ", "EUR", "ещё не загружено", "0", "запусков ещё не было", ""]]);
+  // «Диагностика»: the calls made so far by name with their times; closed until asked for.
+  const diagnostics = page.getByRole("region", { name: "Диагностика" });
+  const timings = diagnostics.getByRole("table", { name: "Время запросов" });
+  await diagnostics.getByText(/Только имена и время/).waitFor();
+  assert.equal(await timings.isVisible(), false);
+  await diagnostics.locator("summary").filter({ hasText: "Время запросов" }).click();
+  await timings.waitFor();
+  assert.deepEqual(await timings.locator("thead th").allTextContents(), ["Запрос", "Раз", "В среднем", "Самый долгий", "Последний", "Ошибок"]);
+  const timed = Object.fromEntries((await timings.locator("tbody tr").evaluateAll(rows => rows.map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent))))
+    .map(row => [row[0], row]));
+  assert.deepEqual([timed["registry.setSettlement"][1], timed["registry.setSettlement"][5]], ["1", "—"]);
+  for (const cell of timed["registry.setSettlement"].slice(2, 5)) assert.match(cell, /^\d+\u00a0мс$|^\d+,\d\u00a0с$/u);
+  assert.equal(await diagnostics.getByText("Учебный договор").count(), 0);
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.screenshot({ path: resolve(shots, `official-rates-empty-1280-${theme}.png`), fullPage: true });

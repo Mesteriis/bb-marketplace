@@ -18,6 +18,9 @@ import { registerBank } from "./src/adapters/bb/composition/bank.ts";
 import { registerPayroll } from "./src/adapters/bb/composition/payroll.ts";
 import { createPayroll } from "./src/adapters/bb/payroll/service.ts";
 import { createOwnerRpc } from "./src/adapters/bb/composition/owner-rpc.ts";
+import { timedSchedules } from "./src/adapters/bb/background/schedules.ts";
+import { createMeasure } from "./src/adapters/bb/diagnostics/measure.ts";
+import { diagnosticsRpcSchemas } from "./src/core/diagnostics/contract.ts";
 import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
 import { expensePlaceExists } from "./src/adapters/bb/expenses/place.ts";
 import { createImporter, StaleImport } from "./src/adapters/bb/import.ts";
@@ -88,12 +91,15 @@ import { manualRateMessage, manualRequirement, selection as billingSelection } f
 import { civilDay } from "./src/core/time/calendar.ts";
 import { timeSchemas } from "./src/core/time/contract.ts";
 
-export default function plugin(bb: BbPluginApi) {
+export default function plugin(host: BbPluginApi) {
+  // «Диагностика»: the owner's calls and the schedules' runs by name and time.
+  const measure = createMeasure({ now: () => performance.now(), clock: () => new Date().toISOString(), warn: message => host.log.warn(message) });
+  const bb = timedSchedules(host, measure);
   const sha256 = process.env.LEDGER_OWNER_VERIFIER_SHA256;
   const access = registerLedgerAccess(bb, sha256 === undefined ? undefined : {
     sha256, scopes: ["registry", "expenses", "time", "archive", "telegram", "git-backup"],
   }, process.env.LEDGER_TRUST_LOCAL_BB === "1");
-  const owner = createOwnerRpc(bb, access);
+  const owner = createOwnerRpc(bb, access, measure.run);
   // The plugin's one agent configuration: the Telegram result tool and the radar's tools for their own threads.
   const agentTools = agentToolSelection(bb);
   const actor = { id: "ledger-owner", role: "owner" as const };
@@ -106,6 +112,12 @@ export default function plugin(bb: BbPluginApi) {
   const requireTime = resolveOwner("time");
   const requireExpenses = resolveOwner("expenses");
   const requireArchive = resolveOwner("archive");
+  owner.scoped("archive").rpc.register(defineRpcContract(diagnosticsRpcSchemas), {
+    "diagnostics.timings": () => {
+      requireArchive();
+      return { rows: measure.list() };
+    },
+  });
   const config = ledgerConfig();
   const storage = bb.storage.database();
   const db = {

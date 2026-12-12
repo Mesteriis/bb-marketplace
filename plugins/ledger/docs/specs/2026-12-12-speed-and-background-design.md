@@ -1,0 +1,63 @@
+# Ledger: timings, caches and background work
+
+Source: the owner's word of 12.12.2026 («добавляй функциональную анимацию и оптимизацию, тяжёлое в фон, периодические
+задачи»). Three slices: M1 — motion (`2026-12-12-ui-motion-design.md`); P1 — timings and the slow reads (this
+document); P2 — background work and its signal to the open screen (added here with its slice).
+
+## What was measured
+
+The live plugin's reads, through the owner's session, reads only: almost all take 2–60 ms. Three stood out:
+`forecast.view` and `forecast.card` (about 310 ms each; «Обзор» reads the card and counted the whole forecast for two
+figures) and `accounts.transfers` (145–200 ms). BB tells only the plugin's total (the longest handler 19,8 s) — not
+which call it was.
+
+## The rules
+
+| id | Rule |
+| --- | --- |
+| S-1 | No answer changes: every read answers byte for byte as before. Closed and filed periods are not counted again; a read writes nothing. |
+| S-2 | A cache keeps the core's answer for one data version (`dataVersion`) and day, as `cashflowState` does; a failed count is not kept; requests that come meanwhile wait for the same count. |
+| S-3 | A pure function that is slow is made quick itself, not cached: its answer then never depends on when it was asked. |
+| S-4 | The timings hold names and times only — never an input or an answer. |
+
+## P1
+
+### Timings (`diagnostics.timings`)
+
+Every owner's call passes one door (`composition/owner-rpc.ts`): there it is measured by the method's name. The
+schedules are registered through one door too (`background/schedules.ts`) and measured as «фон: имя». The times are
+kept in memory since the plugin started (`core/diagnostics/timings.ts`): count, sum, the longest, the last, the failed.
+A call of a second or longer is said in the plugin's log by name and time. «Конфигурация Ledger» shows the thirty
+longest under «Диагностика», closed until asked for.
+
+A call refused before its handler (no session, an input that does not pass) is not a call of the handler and is not
+measured.
+
+### The forecast: one count per data version and day
+
+`createForecast` keeps what both reads build on — the gathered data, each region's input and its forecast without a
+scenario. `forecast.view` waits for the tax deadlines and keeps that count; `forecast.card` takes it when it is there
+and otherwise counts without waiting, as before, keeping its own count only once the deadlines were counted. A scenario
+is counted beside the kept base and is never kept.
+
+### The transfer suggestions
+
+`suggestTransfers` compared every debit with every credit. It now looks the credits up by currency and sum, in the
+order they were tried in, so the pairs are the same and the count does not grow with debits × credits. Not cached:
+suggestions are read inside the transactions that confirm them, and a cache filled there would outlive a rollback.
+
+### Not touched
+
+The other reads (2–80 ms); `periods.view` and `periods.check` (55–80 ms) are the next ones if they are felt.
+
+## Checks
+
+- `tests/forecast/cache.test.ts` — one count for two reads, the card from the view's count, a write and another day
+  count anew, a failure is not kept, a scenario leaves the base.
+- `tests/accounts/transfers-speed.test.ts` — the pairs equal the plain rule's on fixed pseudo-random bases with taken
+  and rejected pairs; 8 000 operations within 60 ms of CPU time.
+- `tests/diagnostics/*.test.ts` — the store, the stopwatch (a warning from 1000 ms, none at 999), the real server
+  (names and numbers only, a schedule's run, the session), the table's words.
+- `tests/ui-official-rates/verify.mjs` — «Диагностика» in the settings at 1280 and 390 px.
+- A copy of the live base (read with `sqlite3 -readonly … .backup`): fourteen reads, three passes each, on the build
+  before and after — every answer equal, no write.

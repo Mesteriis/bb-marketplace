@@ -7,7 +7,9 @@ import { z } from "zod";
 import type { LedgerScope, registerLedgerAccess } from "../access/index.ts";
 import { sessionRefusedMessage } from "../access/session-refusal.ts";
 
-export function createOwnerRpc(bb: BbPluginApi, access: ReturnType<typeof registerLedgerAccess>) {
+export function createOwnerRpc(bb: BbPluginApi, access: ReturnType<typeof registerLedgerAccess>,
+  /** The stopwatch around every handler (`diagnostics/measure.ts`): by the method's name, without its input. */
+  measure: <T>(name: string, call: () => T | Promise<T>) => Promise<T> = async (_name, call) => call()) {
   const active = new AsyncLocalStorage<{ token: string; context: ExperimentalPluginRpcHandlerContext }>();
   const input = z.looseObject({ token: z.unknown().optional() });
 
@@ -42,7 +44,7 @@ export function createOwnerRpc(bb: BbPluginApi, access: ReturnType<typeof regist
             beforeHandler(token, scope);
             context.experimental_signal.throwIfAborted();
             // Once the handler has run its change stands: a session ended meanwhile does not turn it into a refusal.
-            return active.run({ token: token as string, context }, () => handle(validation.value, context));
+            return active.run({ token: token as string, context }, () => measure(name, () => handle(validation.value, context)));
           },
         }, { experimental_discoverable: false });
       }

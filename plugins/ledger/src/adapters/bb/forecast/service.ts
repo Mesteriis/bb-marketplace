@@ -15,6 +15,8 @@ import type { BudgetTaxes } from "../budget/taxes.ts";
 
 export type ForecastDeps = {
   today(): string;
+  /** The data's version (`dataVersion`): the forecast is counted once per version and day. */
+  version(): string;
   budget: Pick<Budget, "plan">;
   goals: { active(): Promise<GoalView[]> };
   /** The views and the one source of their balances (`accounts/current.ts`): never the stored statement rows. */
@@ -98,13 +100,44 @@ export function createForecast(deps: ForecastDeps) {
     return { region, opening, months: inputs, goals: [...plans, ...idle], cushionMinor: cushion };
   }
 
+  /** What a read builds on: the gathered data, each region's input and its forecast without a scenario. */
+  function count(data: Awaited<ReturnType<typeof gather>>) {
+    const inputs = { ES: regionInput("ES", data), RU: regionInput("RU", data) };
+    return { data, inputs, base: { ES: forecastRegion(inputs.ES), RU: forecastRegion(inputs.RU) } };
+  }
+  type Counted = ReturnType<typeof count>;
+  type Kept = { stamp: string; value: Promise<Counted> };
+  // Counted once per data version and day, as the cashflow is (`cashflowState`): «Обзор» reads the card and the forecast
+  // page the view from the same count, and requests that come meanwhile wait for it. `full` waited for the tax
+  // deadlines; `quick` is the card's own count, kept only once the deadlines were counted without waiting.
+  const kept: { full?: Kept; quick?: Kept } = {};
+  const stamp = () => `${deps.version()}:${deps.today()}`;
+  function keep(slot: "full" | "quick", now: string, value: Promise<Counted>) {
+    const entry = { stamp: now, value };
+    kept[slot] = entry;
+    const drop = () => { if (kept[slot] === entry) kept[slot] = undefined; };
+    // Valid for the version it started on only; a failed count is not kept.
+    value.then(counted => { if (slot === "quick" && !counted.data.taxesCounted) drop(); }, drop);
+    return value;
+  }
+  function full() {
+    const now = stamp();
+    return kept.full?.stamp === now ? kept.full.value : keep("full", now, gather(true).then(count));
+  }
+  function quick(): Promise<Counted> {
+    const now = stamp();
+    const own = () => kept.quick?.stamp === now ? kept.quick.value : keep("quick", now, gather(false).then(count));
+    // The page's count when there is one; if it fails (the tax deadlines cannot be counted) the card still answers
+    // without waiting for them, as it always did.
+    return kept.full?.stamp === now ? kept.full.value.catch(own) : own();
+  }
+
   return {
     async view(scenario?: ForecastScenario): Promise<ForecastView> {
-      const data = await gather(true);
+      const { data, inputs, base } = await full();
       const pair = (region: Region) => {
-        const input = regionInput(region, data);
         const touched = scenario && (scenario.region === region || (scenario.exchange?.[region] ?? null) !== null);
-        return { base: forecastRegion(input), scenario: touched ? forecastRegion(input, scenario) : null };
+        return { base: base[region], scenario: touched ? forecastRegion(inputs[region], scenario) : null };
       };
       const notes = [...data.notes];
       const unsettled = deps.settlementWarning?.();
@@ -120,13 +153,12 @@ export function createForecast(deps: ForecastDeps) {
 
     /** «Обзор»: the nearest goal and the first dip by region; the tax deadlines only when already counted. */
     async card(): Promise<ForecastCardView> {
-      const data = await gather(false);
+      const { data, base } = await quick();
       const region = (name: Region) => {
         const own = data.goals.filter(row => row.region === name && row.state !== "reached")
           .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.title.localeCompare(b.title, "ru"));
         const goal = own[0] ?? null;
-        const forecast = forecastRegion(regionInput(name, data));
-        return { currency: mainCurrency[name], firstDip: forecast.firstDip,
+        return { currency: mainCurrency[name], firstDip: base[name].firstDip,
           goal: goal && { title: goal.title, savedMinor: goal.savedMinor, targetMinor: goal.targetMinor, deadline: goal.deadline, state: goal.state } };
       };
       return { taxes: data.taxesCounted || !deps.taxes, ES: region("ES"), RU: region("RU") };

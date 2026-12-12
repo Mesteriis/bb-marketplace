@@ -11,6 +11,7 @@ import { openExchangeDeals, registerExchangeDeals } from "../personal/exchange-d
 import { personalJournalTable } from "../personal/schema.ts";
 import { budgetTaxes, type BudgetTaxDeps } from "../budget/taxes.ts";
 import { cashflowState } from "../cashflow/rpc.ts";
+import { dataVersion } from "../data-version.ts";
 import { openTaxLinks } from "../taxes/links.ts";
 import type { TaxLinkInput } from "../../../core/budget/contract.ts";
 import type { ImportDatabase } from "../import.ts";
@@ -67,7 +68,7 @@ export function registerBudgetRpc(bb: BbPluginApi, deps: {
   const goals = createGoals({ db: deps.db, store: openGoalStore(deps.db), today: deps.today, accounts: deps.accounts,
     cushionBase: () => budget.cushionBase() });
   registerGoals(bb, goals, resolveActor);
-  const forecast = createForecast({ today: deps.today, budget, goals, accounts: deps.accounts, taxes,
+  const forecast = createForecast({ today: deps.today, version: () => dataVersion(deps.db), budget, goals, accounts: deps.accounts, taxes,
     invoices: () => [...expectedInvoices(deps.db, deps.today()), ...foreignExpectedInvoices(deps.db, deps.today())]
       .sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label)), payslips: deps.payslips,
     settlementWarning: () => settlementWarning(deps.db), exchangeExpected: () => exchangeDeals.expected(),
