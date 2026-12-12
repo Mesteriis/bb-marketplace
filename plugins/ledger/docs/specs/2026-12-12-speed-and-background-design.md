@@ -46,6 +46,20 @@ is counted beside the kept base and is never kept.
 order they were tried in, so the pairs are the same and the count does not grow with debits × credits. Not cached:
 suggestions are read inside the transactions that confirm them, and a cache filled there would outlive a rollback.
 
+### The door in front of the host's API
+
+The schedules are measured by a door in front of `bb` (`background/schedules.ts`), not by a copy of it: a proxy over an
+empty object that reads everything from the host when asked and replaces `background.schedule` only. A copy by spread
+would lose what a host keeps on its prototype and freeze what appears after the load (`bb.sdk`); a proxy over the host
+itself could not answer differently for a frozen host.
+
+### Known limits (after the review)
+
+- The data version does not go back when a transaction is rolled back: a forecast counted inside a write that is then
+  rolled back would be kept. Nothing counts the forecast inside a write today; the cashflow's cache has the same limit.
+- The kept forecast is one object for every answer: a reader inside the plugin must not change it in place.
+- Only the owner's calls and the schedules are measured, not timers or background services.
+
 ### Not touched
 
 The other reads (2–80 ms); `periods.view` and `periods.check` (55–80 ms) are the next ones if they are felt.
