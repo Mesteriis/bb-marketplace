@@ -18,6 +18,8 @@ const ruBank = { scheme: "ru", account: "40817810400000001234", bik: "044525999"
   inn: "7700000000", kpp: "770001001", bankName: "АО «Синтетический банк»" };
 
 test("текущий остаток на «Банковские счета»: B, E, F, «расходится», «Только в ZenMoney»", { timeout: 240_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-11T05:00:00Z") });
   const zm = createFakeZenmoney();
   zm.instrument({ id: 3, shortTitle: "EUR" });
   zm.instrument({ id: 2, shortTitle: "RUB" });

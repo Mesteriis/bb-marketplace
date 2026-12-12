@@ -87,6 +87,8 @@ async function seed(rpc, token) {
 }
 
 test("деньги и отчётность: таблицы, валюты, запросы, отчётность по предпринимателю и формы на трёх ширинах", { timeout: 400_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-20T10:00:00Z") });
   const { directory, configuration, settings } = await environment(t);
   const { post, rpc, unlock } = await setup(t, directory, configuration, undefined, settings);
   const token = await unlock();

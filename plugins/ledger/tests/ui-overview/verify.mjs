@@ -51,6 +51,8 @@ async function seed(bb, rpc, token) {
 }
 
 test("обзор: показатели, движение денег, ближайшие сверки, подтверждено, часы и события", { timeout: 180_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(bb, rpc, token);
@@ -198,6 +200,8 @@ test("обзор: показатели, движение денег, ближа�
 });
 
 test("обзор: сбой одной части и всей сводки не гасит остальные блоки", { timeout: 120_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(bb, rpc, token);
@@ -233,6 +237,8 @@ test("обзор: сбой одной части и всей сводки не �
 });
 
 test("обзор: журнал читается один раз, часы месяца — из кэша сеанса, реестр — один раз", { timeout: 120_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(bb, rpc, token);

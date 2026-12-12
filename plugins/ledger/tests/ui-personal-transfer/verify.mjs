@@ -12,6 +12,8 @@ import { setup } from "../server/fixture.ts";
 const shots = process.env.LEDGER_PERSONAL_SHOTS;
 
 test("личные финансы: «обмен» на подтверждённом переводе ставится и снимается с экрана", { timeout: 240_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T05:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   const call = (method, input = {}) => rpc(method, { token, ...input });

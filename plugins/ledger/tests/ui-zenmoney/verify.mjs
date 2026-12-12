@@ -33,6 +33,8 @@ async function seed(call) {
 }
 
 test("ZenMoney: подключение, сопоставление, синхронизация, дубль, изменение и удаление, переподключение", { timeout: 240_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T05:00:00Z") });
   const zm = createFakeZenmoney();
   seedFakeZenmoney(zm);
   t.mock.method(globalThis, "fetch", zm.fetch(globalThis.fetch.bind(globalThis)));
@@ -261,6 +263,8 @@ test("ZenMoney: подключение, сопоставление, синхро
 // Small slice 13: the second way in — a ready personal access token. The field is a password without autofill, empty after
 // sending; the state names the way; a token refused later asks for a new token. 1280 and 390 px, light and dark.
 test("ZenMoney: подключение готовым токеном, способ виден, поле пустеет; отказ токену — «вставьте новый токен»", { timeout: 180_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T05:00:00Z") });
   const zm = createFakeZenmoney();
   seedFakeZenmoney(zm);
   t.mock.method(globalThis, "fetch", zm.fetch(globalThis.fetch.bind(globalThis)));
@@ -331,6 +335,8 @@ test("ZenMoney: подключение готовым токеном, спосо
 
 // Small slice 13, item 3: «В выписке нет» — the statement covers the day, no pair: «Создать» or «Не брать». 1280 and 390 px.
 test("ZenMoney: вопрос «В выписке нет» с действиями «Создать» и «Не брать»", { timeout: 180_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T05:00:00Z") });
   const zm = createFakeZenmoney();
   seedFakeZenmoney(zm);
   t.mock.method(globalThis, "fetch", zm.fetch(globalThis.fetch.bind(globalThis)));

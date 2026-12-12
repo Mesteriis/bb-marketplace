@@ -50,6 +50,8 @@ async function seed(bb, rpc, token) {
 }
 
 test("закрытие месяца: ведомый путь, встречи держат шаг, расчёт и закрытие", { timeout: 180_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(bb, rpc, token);

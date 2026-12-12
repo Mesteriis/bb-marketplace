@@ -36,13 +36,19 @@ function bar(page) {
   return page.getByRole("region", { name: "Контекст расчётов" });
 }
 
+/**
+ * Opens every section, one at a time, each seen open before the next is looked for: the list of closed sections
+ * changes with every click (a section leaves it, the ones inside it join), so it is read anew each time and a click
+ * that has not landed yet is never repeated on the same section.
+ */
 async function openAllDisclosures(page) {
-  for (let round = 0; round < 4; round++) {
-    const closed = page.locator("#body details:not([open]) > summary:visible");
-    const count = await closed.count();
-    if (!count) return;
-    for (let index = count - 1; index >= 0; index--) await closed.nth(index).click();
+  for (let step = 0; step < 200; step++) {
+    const summary = await page.locator("#body details:not([open]) > summary:visible").first().elementHandle({ timeout: 300 }).catch(() => null);
+    if (!summary) return;
+    await summary.click();
+    await page.waitForFunction(node => !node.isConnected || node.parentElement.open, summary);
   }
+  throw new Error("Разделы не раскрылись за 200 шагов.");
 }
 
 /** System controls and English text that must not reach the owner. */
@@ -68,6 +74,8 @@ async function assertNoForeign(page, where) {
 }
 
 test("Ledger frame: shared context, Russian controls, wide content", { timeout: 180_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-20T10:00:00Z") });
   if (shots) await mkdir(shots, { recursive: true });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();

@@ -54,6 +54,8 @@ async function seed(rpc, token, bb) {
 }
 
 test("реестр и документы: колонки, форматы, действия строк и формы на трёх ширинах", { timeout: 300_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   // 150 older journal entries come before the seed: the feed reads from the end and pages back.

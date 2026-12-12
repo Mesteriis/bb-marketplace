@@ -32,6 +32,8 @@ async function seed(rpc, token) {
 }
 
 test("сверка зарплаты: загрузка справки, выплаты по листкам, поступления без листка, отметки, обзор", { timeout: 180_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T05:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);

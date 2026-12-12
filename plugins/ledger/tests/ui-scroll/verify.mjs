@@ -73,6 +73,8 @@ async function datesOnOneLine(page, label) {
 }
 
 test("раздел в рамке BB с навигацией BB прокручивается сам, навигация и шапка BB остаются на месте", { timeout: 180_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-25T10:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);

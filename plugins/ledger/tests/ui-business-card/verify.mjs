@@ -26,6 +26,8 @@ async function seed(rpc, token) {
 }
 
 test("карточка организации: клиент и предприниматель — просмотр, правка, выгрузка; 1280 и 390, обе темы", { timeout: 300_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-08T10:00:00Z") });
   const { bb, post, rpc, unlock } = await setup(t);
   const token = await unlock();
   const linked = await seed(rpc, token);

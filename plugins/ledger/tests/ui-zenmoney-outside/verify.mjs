@@ -17,6 +17,8 @@ const nb = " ";
 const fromWallet = { incomeAccount: "zm-bbva", outcomeAccount: "zm-cash", incomeInstrument: 3, outcomeInstrument: 3 };
 
 test("срез 20: вопрос про непривязанный счёт ZenMoney — счётчики, ответ с клавиатуры, предпросмотр прежних операций, смена ответа", { timeout: 240_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T05:00:00Z") });
   const zm = createFakeZenmoney();
   seedFakeZenmoney(zm);
   t.mock.method(globalThis, "fetch", zm.fetch(globalThis.fetch.bind(globalThis)));

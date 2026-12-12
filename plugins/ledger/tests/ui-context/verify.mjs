@@ -58,6 +58,8 @@ function helpers(page, calls) {
 }
 
 test("строка контекста: два договора, клиент без договора, все клиенты, возврат из настроек", { timeout: 120_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-20T10:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);
@@ -125,6 +127,8 @@ test("строка контекста: два договора, клиент б�
 });
 
 test("сбой расчётов одного договора не лишает строку клиентов и месяца", { timeout: 60_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-20T10:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);
@@ -142,6 +146,8 @@ test("сбой расчётов одного договора не лишает 
 });
 
 test("правка реестра обновляет список клиентов строки", { timeout: 60_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-20T10:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);
@@ -161,6 +167,8 @@ test("правка реестра обновляет список клиенто
 });
 
 test("строки контекста нет там, где клиент и месяц ни на что не влияют: «ZenMoney»", { timeout: 90_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-20T10:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);
@@ -180,6 +188,8 @@ test("строки контекста нет там, где клиент и ме
 });
 
 test("месяц по умолчанию — по часовому поясу реестра", { timeout: 90_000 }, async t => {
+  // The stand's server lives at the browser's time: its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T12:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);
