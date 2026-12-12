@@ -24,9 +24,11 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
   const version = () => dataVersion(deps.db);
   const state = deps.cashflow ?? cashflowState(deps);
   let base: { stamp: string; value: Promise<BudgetTaxes> } | undefined;
+  /** One stamp for the count and for «is it counted already»: the data version, the day and the rights it is taken by. */
+  const stampNow = () => `${version()}:${deps.today()}:${deps.rights?.() ?? ""}`;
 
   async function read(month: string): Promise<BudgetTaxes> {
-    const stamp = `${version()}:${deps.today()}:${deps.rights?.() ?? ""}`;
+    const stamp = stampNow();
     if (base?.stamp !== stamp) base = { stamp, value: quarters() };
     const own = await base.value;
     return { rows: own.rows, notes: own.notes, reserve: own.reserve && own.reserve.months.includes(month) ? own.reserve : null, past: own.past };
@@ -34,7 +36,7 @@ export function budgetTaxes(deps: BudgetTaxDeps) {
 
   /** Only what is counted already for this data version and day; `null` — nothing yet (the overview card does not wait). */
   function ready(month: string): Promise<BudgetTaxes> | null {
-    return base?.stamp === `${version()}:${deps.today()}` ? read(month) : null;
+    return base?.stamp === stampNow() ? read(month) : null;
   }
 
   async function quarters(): Promise<BudgetTaxes> {

@@ -125,7 +125,9 @@ test("реестр и документы: колонки, форматы, дей
   let journal = since();
   const [signed] = await Promise.all([page.waitForEvent("download"), button("Открыть signed.pdf", versions).click()]);
   assert.equal(signed.suggestedFilename(), "signed.pdf");
-  assert.deepEqual(journal(), [{ method: "registry.file", input: { id: "signed" } }]);
+  // The page's own call. Its neighbours' cards read the month 300 ms after any call of the page (the wide dashboard, W8):
+  // that read may or may not have started by now, and it is not the page's.
+  assert.deepEqual(journal().filter(call => call.method !== "workspace.overview"), [{ method: "registry.file", input: { id: "signed" } }]);
 
   // Документы: the table, the type filter, closed ones behind the toggle; «Открыть» reads the file.
   await open("Документы");
