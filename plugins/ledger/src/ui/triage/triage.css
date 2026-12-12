@@ -1,0 +1,56 @@
+/* «Разбор»: the pair to decide in the centre, the pass beside it (the wide dashboard's column of 460 px from a pane of
+   1100 px; under it on a narrower one). Colours and sizes are the theme's. */
+.ledger-triage { display: grid; gap: var(--ledger-card-gap, 14px); align-items: start; min-width: 0; }
+.ledger-triage-main, .ledger-triage-side-column { display: grid; align-content: start; gap: var(--ledger-gap, 12px); min-width: 0; }
+@container (min-width: 1100px) {
+  .ledger-triage:has(> .ledger-triage-side-column) { grid-template-columns: minmax(0, 1fr) 460px; }
+}
+.ledger-triage-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-triage-head h2 { margin: 0; font-size: var(--ledger-title-section, 15px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-triage :is(p, h3, dl, dd, ul) { margin: 0; }
+.ledger-triage h3 { font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-triage-progress { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); font-variant-numeric: tabular-nums; }
+.ledger-triage-muted { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-triage-card, .ledger-triage-block {
+  display: grid; align-content: start; gap: var(--ledger-gap, 12px); min-width: 0; padding: 17px 19px;
+  border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-card, 12px);
+  background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
+}
+.ledger-triage-block { gap: var(--ledger-space-2, 8px); }
+.ledger-triage-sides { display: grid; gap: var(--ledger-gap, 12px); }
+.ledger-triage-side {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--ledger-space-4, 16px); row-gap: 2px; min-width: 0;
+  padding-block-end: var(--ledger-gap, 12px); border-block-end: 1px solid var(--ledger-line, GrayText);
+}
+.ledger-triage-side:last-child { padding-block-end: 0; border-block-end: 0; }
+.ledger-triage-side dt { grid-column: 1 / -1; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-triage-account { font-weight: 650; overflow-wrap: anywhere; }
+.ledger-triage-sum { font-size: var(--ledger-metric, 20px); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: end; }
+.ledger-triage-day { grid-column: 2; grid-row: 3; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); text-align: end; white-space: nowrap; }
+.ledger-triage-words { grid-column: 1; grid-row: 3; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); overflow-wrap: anywhere; }
+.ledger-triage-actions { display: flex; flex-wrap: wrap; gap: var(--ledger-space-2, 8px); }
+.ledger-triage kbd {
+  margin-inline-start: var(--ledger-space-1, 4px); padding: 0 5px; border: 1px solid color-mix(in oklab, currentColor 35%, transparent);
+  border-radius: 4px; font: inherit; font-size: var(--ledger-text-caption, 11px); line-height: 1.4;
+}
+.ledger-triage-said { min-block-size: 1.45em; color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-triage-keys { display: grid; gap: var(--ledger-space-1, 4px); }
+.ledger-triage-keys > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: baseline; gap: var(--ledger-space-2, 8px); }
+.ledger-triage-keys kbd { margin: 0; }
+.ledger-triage-list { max-block-size: min(50dvh, calc(100dvh - 260px)); overflow-y: auto; overscroll-behavior: contain; }
+.ledger-triage-list:focus-visible { outline: 2px solid var(--ledger-focus, Highlight); outline-offset: 2px; }
+.ledger-triage-list ul { display: grid; padding: 0; list-style: none; }
+.ledger-triage-list li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--ledger-gap, 12px); padding-block: 6px;
+  border-block-start: 1px solid var(--ledger-line, GrayText); overflow-wrap: anywhere;
+}
+.ledger-triage-list li:first-child { border-block-start: 0; }
+.ledger-triage-list-sum { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-triage-list li > :last-child { grid-column: 1 / -1; }
+/* The next pair is seen coming: the card is another one, not the same card with other words. */
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-triage-card { animation: ledger-triage-in var(--ledger-motion-fast, 120ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+}
+@keyframes ledger-triage-in {
+  from { opacity: 0; }
+}

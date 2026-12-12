@@ -35,7 +35,8 @@ export function useAttentionSources({ call, session, navigate, setContext }: Pro
     return header.laws.length + header.opportunities.filter(row => row.place === "queue").length;
   }).data;
   const places: Record<Exclude<AttentionId, "reviews" | "deadlines">, Parameters<Props["navigate"]>[0]> = {
-    zenmoney: "zenmoney", transfers: "accounts", periods: "periods", dry: "periods", radar: "radar" };
+    // The proposed transfers are decided one by one in «Разбор».
+    zenmoney: "zenmoney", transfers: "triage", periods: "periods", dry: "periods", radar: "radar" };
   /** The first contract of the list opens on its review, as the notices of «Обзор» open it. */
   const contract = (items: Resource<ContractRef[]>) => {
     const item = items.status === "ready" ? items.value[0] : undefined;

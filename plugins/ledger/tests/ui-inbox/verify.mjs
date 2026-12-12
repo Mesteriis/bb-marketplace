@@ -93,8 +93,8 @@ test("Inbox: группы со счётчиками, цифры, строка о
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  // The row opens the screen where the transfer is confirmed.
+  // The row opens «Разбор», where the proposed transfers are decided one by one.
   await queue.getByRole("button", { name: "Переводы между своими счетами: 1" }).click();
-  await sectionShown(page, "Банковские счета");
+  await sectionShown(page, "Разбор");
   assert.deepEqual(errors, []);
 });

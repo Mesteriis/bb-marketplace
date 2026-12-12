@@ -202,6 +202,27 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
     },
     confirm: (author: string, from: OperationKey, to: OperationKey, manual = false) => decide(author, from, to, "confirmed", manual),
     reject: (author: string, from: OperationKey, to: OperationKey) => decide(author, from, to, "rejected", false),
+    /** «Разбор»: the proposed pairs with both operations' days and descriptions, in the order they are proposed. */
+    async queue(exchange?: () => Promise<(key: OperationKey) => boolean>) {
+      const side = (key: OperationKey) => {
+        const row = operation.get(key.account, key.id);
+        return { account: key.account, id: key.id, date: String(row?.date ?? ""), description: String(row?.description ?? "") };
+      };
+      return (await this.suggestedWithReasons(exchange)).map(pair => ({ from: side(pair.from), to: side(pair.to), minor: pair.minor,
+        currency: pair.currency, ...pair.held ? { held: pair.held } : {} }));
+    },
+    /**
+     * «Не перевод» undone: the owner's own refusal goes and the pair is proposed again. A pair returned to the proposals
+     * (stored as a refusal by hand) is no refusal: there is nothing to withdraw.
+     */
+    withdrawRejection(from: OperationKey, to: OperationKey) {
+      return registryTransaction(db, () => {
+        const found = db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
+          AND state='rejected' AND manual=0`).run(from.account, from.id, to.account, to.id) as { changes?: number | bigint };
+        if (!Number(found.changes ?? 0)) throw new AccountError("conflict", "Пара не отклонена: возвращать нечего.");
+        return { withdrawn: true as const };
+      });
+    },
     /** «Вернуть в предложенные»: a confirmed transfer of any author goes back to the proposals, the sync leaves it there. */
     returnToProposed(author: string, from: OperationKey, to: OperationKey) {
       return registryTransaction(db, () => {

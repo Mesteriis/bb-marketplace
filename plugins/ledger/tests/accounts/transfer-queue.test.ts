@@ -1,0 +1,88 @@
+// «Разбор»: the proposed transfers as a queue the owner goes through one by one — each pair with both operations'
+// descriptions — and the way back for a pair refused by mistake («Не перевод» is undone).
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { setup } from "../server/fixture.ts";
+
+const personal = {
+  bank: "BBVA", holder: "Synthetic Holder", country: "ES", purpose: "personal", kind: "current", currencies: ["EUR"],
+  requisites: { scheme: "sepa", iban: "ES9121000418450200051332", bic: "BBVAESMMXXX", bankAddress: "Synthetic street 1" },
+};
+
+async function profile(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-02T10:00:00Z") });
+  const { bb, rpc, unlock } = await setup(t);
+  const token = await unlock();
+  const call = (method: string, input: object = {}) => rpc(method, { token, ...input });
+  for (const row of [
+    { kind: "business", id: "biz", name: "Синтетический предприниматель" },
+    { kind: "client", id: "client", businessId: "biz", name: "Синтетический клиент" },
+    { kind: "contract", id: "deal", clientId: "client", reference: "A-1", importedArchive: "arch" },
+  ]) await call("registry.add", row);
+  await call("registry.setSettlement", { clientId: "client", contractId: "deal", contour: "autonomo", currency: "EUR", accountId: "bbva-autonomo" });
+  const { id } = await call("accounts.create", personal) as { id: string };
+  bb.storage.database().exec(`INSERT INTO ledger_bank_operations VALUES
+    ('bbva-autonomo','to-personal','2026-11-03','-50000','EUR','Перевод себе'),
+    ('${id}','in','2026-11-04','50000','EUR','Перевод от себя'),
+    ('${id}','out','2026-11-20','-30000','EUR','Возврат на счёт дела'),
+    ('bbva-autonomo','from-personal','2026-11-20','30000','EUR','Пополнение')`);
+  return { call, id, rpc };
+}
+
+type Queue = { pairs: { from: object; to: object; minor: string; currency: string; held?: string }[] };
+
+test("the queue: every proposed pair with both operations' accounts, days and descriptions, in the order they are proposed", async t => {
+  const { call, id } = await profile(t);
+  assert.deepEqual(await call("accounts.transferQueue"), { pairs: [
+    { from: { account: "bbva-autonomo", id: "to-personal", date: "2026-11-03", description: "Перевод себе" },
+      to: { account: id, id: "in", date: "2026-11-04", description: "Перевод от себя" }, minor: "50000", currency: "EUR" },
+    { from: { account: id, id: "out", date: "2026-11-20", description: "Возврат на счёт дела" },
+      to: { account: "bbva-autonomo", id: "from-personal", date: "2026-11-20", description: "Пополнение" }, minor: "30000", currency: "EUR" },
+  ] });
+});
+
+test("a decided pair leaves the queue; reading the queue decides and writes nothing", async t => {
+  const { call } = await profile(t);
+  const { pairs } = await call("accounts.transferQueue") as Queue;
+  const before = JSON.stringify(await call("accounts.transfers"));
+  await call("accounts.transferQueue");
+  assert.equal(JSON.stringify(await call("accounts.transfers")), before);
+  const key = (pair: Queue["pairs"][number]) => ({ from: { account: (pair.from as { account: string }).account, id: (pair.from as { id: string }).id },
+    to: { account: (pair.to as { account: string }).account, id: (pair.to as { id: string }).id } });
+  await call("accounts.confirmTransfer", key(pairs[1]));
+  assert.deepEqual(((await call("accounts.transferQueue")) as Queue).pairs.map(pair => (pair.from as { id: string }).id), ["to-personal"]);
+});
+
+test("«Не перевод» is undone: the refusal is withdrawn and the pair is proposed again; nothing to withdraw is said so", async t => {
+  const { call, id } = await profile(t);
+  const pair = { from: { account: "bbva-autonomo", id: "to-personal" }, to: { account: id, id: "in" } };
+  await call("accounts.rejectTransfer", pair);
+  assert.deepEqual(((await call("accounts.transferQueue")) as Queue).pairs.map(row => (row.from as { id: string }).id), ["out"]);
+  assert.deepEqual(await call("accounts.withdrawRejection", pair), { withdrawn: true });
+  assert.deepEqual(((await call("accounts.transferQueue")) as Queue).pairs.map(row => (row.from as { id: string }).id), ["to-personal", "out"]);
+  assert.deepEqual((await call("accounts.transfers") as { decided: unknown[] }).decided, []);
+  await assert.rejects(call("accounts.withdrawRejection", pair), { code: "conflict", message: "Пара не отклонена: возвращать нечего." });
+});
+
+test("a confirmed pair is not a refusal: withdrawing it is refused and it stays confirmed", async t => {
+  const { call, id } = await profile(t);
+  const pair = { from: { account: "bbva-autonomo", id: "to-personal" }, to: { account: id, id: "in" } };
+  await call("accounts.confirmTransfer", pair);
+  await assert.rejects(call("accounts.withdrawRejection", pair), { code: "conflict" });
+  assert.deepEqual((await call("accounts.transfers") as { decided: { state: string }[] }).decided.map(row => row.state), ["confirmed"]);
+});
+
+test("a pair returned to the proposals (a confirmation undone) stays proposed: its stored mark is not a refusal to withdraw", async t => {
+  const { call, id } = await profile(t);
+  const pair = { from: { account: "bbva-autonomo", id: "to-personal" }, to: { account: id, id: "in" } };
+  await call("accounts.confirmTransfer", pair);
+  await call("accounts.returnTransfer", pair);
+  assert.deepEqual(((await call("accounts.transferQueue")) as Queue).pairs.map(row => (row.from as { id: string }).id), ["to-personal", "out"]);
+  await assert.rejects(call("accounts.withdrawRejection", pair), { code: "conflict" });
+});
+
+test("the queue and the withdrawal need the owner's session", async t => {
+  const { rpc } = await profile(t);
+  await assert.rejects(rpc("accounts.transferQueue", { token: "no-such-token" }));
+  await assert.rejects(rpc("accounts.withdrawRejection", { token: "no-such-token", from: { account: "a", id: "b" }, to: { account: "c", id: "d" } }));
+});

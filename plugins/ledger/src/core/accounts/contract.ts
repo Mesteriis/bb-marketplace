@@ -24,6 +24,14 @@ export const countryBalances = z.strictObject({
 /** A ZenMoney account bound to no owner account: shown apart, never in Ledger's totals. */
 const zenmoneyOnly = z.strictObject({ zmAccount: z.string(), title: z.string(), type: z.string(), currency: z.string().nullable(), minor: signedMinor.nullable() });
 const operation = operationKey.extend({ date: z.iso.date(), minor: signedMinor, currency: accountCurrency, description: z.string() });
+/** One side of a proposed transfer as «Разбор» shows it: where, when and the bank's own words. */
+const queuedOperation = z.strictObject({ account: accountKey, id: z.string().min(1).max(256), date: z.iso.date(), description: z.string() });
+export const queuedTransfer = z.strictObject({
+  from: queuedOperation, to: queuedOperation, minor, currency: accountCurrency,
+  /** Why the ZenMoney sync leaves this pair to the owner. */
+  held: z.string().max(200).optional(),
+});
+export type QueuedTransfer = z.output<typeof queuedTransfer>;
 export const transferSuggestion = z.strictObject({
   from: operationKey, to: operationKey, minor, currency: accountCurrency, fromDate: z.iso.date(), toDate: z.iso.date(),
   /** Why the ZenMoney sync leaves this pair of one ZenMoney transfer to the owner (small slice 16.1). */
@@ -89,6 +97,10 @@ export const accountsRpcSchemas = {
     input: z.strictObject({}),
     output: z.strictObject({ suggested: transferSuggestion.array(), decided: transferRecord.array() }),
   },
+  /** «Разбор»: every proposed pair with both operations' descriptions, in the order they are proposed. Reads only. */
+  "accounts.transferQueue": { input: z.strictObject({}), output: z.strictObject({ pairs: queuedTransfer.array() }) },
+  /** «Не перевод» undone: the owner's refusal of a pair is withdrawn and the pair is proposed again. */
+  "accounts.withdrawRejection": { input: z.strictObject({ from: operationKey, to: operationKey }), output: z.strictObject({ withdrawn: z.literal(true) }) },
   "accounts.confirmTransfer": {
     input: z.strictObject({ from: operationKey, to: operationKey, manual: z.boolean().optional() }), output: transferRecord,
   },

@@ -419,6 +419,6 @@ test("этап B: «Требует внимания» и «Счета и пос�
   await sectionShown(page, "Счета");
   await page.goBack();
   await page.locator("#body").getByRole("region", { name: "Требует внимания" }).getByRole("button", { name: "Переводы между своими счетами: 1" }).click();
-  await sectionShown(page, "Банковские счета");
+  await sectionShown(page, "Разбор");
   assert.deepEqual(errors, []);
 });
