@@ -11,6 +11,7 @@ const client = {
   getSession: () => session,
   getTrustedEntry: () => true,
   isReconnecting: () => false,
+  inFlight: { count: () => 0, subscribe: () => () => {} },
   async call(method, input) {
     const { value, error } = await window.ledgerRpc(method, input);
     if (error) throw new LedgerClientError(error);
