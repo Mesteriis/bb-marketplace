@@ -42,9 +42,15 @@ function bar(page) {
  * that has not landed yet is never repeated on the same section.
  */
 async function openAllDisclosures(page) {
+  // Two looks in a row must find nothing closed: a section's inner ones may be drawn a moment after it opens.
+  let empty = 0;
   for (let step = 0; step < 200; step++) {
     const summary = await page.locator("#body details:not([open]) > summary:visible").first().elementHandle({ timeout: 300 }).catch(() => null);
-    if (!summary) return;
+    if (!summary) {
+      if (++empty === 2) return;
+      continue;
+    }
+    empty = 0;
     await summary.click();
     await page.waitForFunction(node => !node.isConnected || node.parentElement.open, summary);
   }

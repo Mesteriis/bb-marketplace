@@ -137,6 +137,8 @@ test("раздел в рамке BB с навигацией BB прокручи�
 });
 
 test("раздел в рамке BB без навигации BB прокручивается сам, своя навигация Ledger остаётся на месте", { timeout: 120_000 }, async t => {
+  // The stand's server lives at the browser's time (set below): its days and deadlines do not move with the real date.
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-25T10:00:00Z") });
   const { post, rpc, unlock } = await setup(t);
   const token = await unlock();
   await seed(rpc, token);
