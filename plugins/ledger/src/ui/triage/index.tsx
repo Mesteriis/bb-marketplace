@@ -1,7 +1,9 @@
 // «Разбор» (docs/specs/2026-12-12-ui-triage-design.md): the proposed transfers between the owner's accounts, one at a
 // time, by the keyboard or the buttons. The owner decides every pair; plain ones may be confirmed together after seeing
 // the list. The last decision is taken back. The screen reads and acts through its props only.
-import { useEffect, useReducer, useRef, useState } from "react";
+// The keys are the screen's own: Ledger shares its document with BB, so they are heard only while the focus is inside
+// the screen. It takes the focus when it opens and takes it back when a decision removed the focused button.
+import { useEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import type { QueuedTransfer } from "../../core/accounts/contract.ts";
 import { Button } from "../kit/button.tsx";
 import { ConfirmDialog } from "../kit/dialog.tsx";
@@ -17,8 +19,11 @@ export interface TriageProps {
   accountTitle(id: string): string;
   /** Decides the pairs in turn and reads the queue again; answers how many were decided and what stopped the rest. */
   decide(steps: readonly { pair: QueuedTransfer; decision: TriageDecision }[]): Promise<{ done: number; problem?: string }>;
-  /** Takes the decisions back (a confirmed pair to the proposals, a refusal withdrawn) and reads the queue again. */
-  takeBack(entries: readonly TriageEntry[]): Promise<void>;
+  /**
+   * Takes the decisions back, every one tried, and reads the queue again: `kept` — those that could not be taken back
+   * yet (with `problem`, why), `gone` — how many were taken back elsewhere before.
+   */
+  takeBack(entries: readonly TriageEntry[]): Promise<{ kept: readonly TriageEntry[]; undone: number; gone: number; problem?: string }>;
   retry(): void;
   /** «Очередь» of Inbox: what else waits. */
   openQueue(): void;
@@ -30,6 +35,9 @@ const count = (value: number, one: string, few: string, many: string) => {
 };
 const pairsText = (value: number) => count(value, "пара", "пары", "пар");
 const transfersText = (value: number) => count(value, "перевод", "перевода", "переводов");
+/** The key as `aria-keyshortcuts` names it; the button's name is its words alone. */
+const shortcut: Partial<Record<TriageKey, string>> = { confirm: "Enter", reject: "Backspace", skip: "ArrowRight", undo: "Z" };
+const typing = (element: Element | null) => element instanceof HTMLElement && (element.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName));
 
 function Side({ label, side }: { label: string; side: ReturnType<typeof sideText> }) {
   return <div className="ledger-triage-side">
@@ -51,9 +59,22 @@ export function Triage({ queue, accountTitle, decide, takeBack, retry, openQueue
   const pairs = queue.status === "ready" ? queue.value : [];
   const view = triageView(pairs, state);
   const plain = obviousPairs(pairs);
+  const root = useRef<HTMLDivElement>(null);
+  /** An action began with the focus on the screen: it is brought back if the action took the focused control away. */
+  const held = useRef(false);
+  const hold = () => { held.current ||= !!root.current?.contains(document.activeElement); };
+  // Opening the screen gives it the keys — unless the owner is typing somewhere (BB's composer beside the page).
+  useEffect(() => { if (!typing(document.activeElement)) root.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    if (!held.current || busy || together) return;
+    held.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body) root.current?.focus({ preventScroll: true });
+  });
 
   async function act(steps: readonly { pair: QueuedTransfer; decision: TriageDecision }[], done: (count: number) => string) {
     if (busy || !steps.length) return;
+    hold();
     setBusy(true);
     setProblem("");
     try {
@@ -70,12 +91,18 @@ export function Triage({ queue, accountTitle, decide, takeBack, retry, openQueue
   async function undo() {
     if (busy || !view.last) return;
     const entries = view.last;
+    hold();
     setBusy(true);
     setProblem("");
     try {
-      await takeBack(entries);
-      dispatch({ type: "undone" });
-      setSaid(entries.length === 1 ? "Решение отменено: пара снова в очереди." : `Отменено: ${pairsText(entries.length)} снова в очереди.`);
+      // What could not be taken back stays the last step, to be tried again; the rest of the step is back already.
+      const result = await takeBack(entries);
+      const back = entries.length - result.kept.length;
+      dispatch({ type: "undone", keep: result.kept });
+      setSaid(!back ? "" : result.kept.length ? `Отменено ${String(back)} из ${String(entries.length)}.`
+        : entries.length > 1 ? `Отменено: ${pairsText(entries.length)} снова в очереди.`
+        : result.gone ? "Решение уже было отменено." : "Решение отменено: пара снова в очереди.");
+      if (result.kept.length) setProblem(`${result.problem ?? "Решение не отменено."}${back ? " Остальные решения можно отменить ещё раз." : ""}`);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Решение не отменено.");
     } finally {
@@ -88,37 +115,32 @@ export function Triage({ queue, accountTitle, decide, takeBack, retry, openQueue
     const pair = view.current;
     if (!pair || busy) return;
     if (action === "skip") {
+      hold();
       dispatch({ type: "skip", key: pairKey(pair) });
       return setSaid("Пара пропущена: она останется в очереди.");
     }
     void act([{ pair, decision: action === "confirm" ? "confirmed" : "rejected" }],
       () => action === "confirm" ? "Перевод подтверждён." : "Пара отклонена: это не перевод.");
   };
-  // The keys act on what is on screen now: the handler is the latest one.
-  const latest = useRef(run);
-  latest.current = run;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target instanceof HTMLElement ? event.target : document.body;
-      const action = keyAction({ key: event.key, tag: target.tagName, editable: target.isContentEditable,
-        modified: event.metaKey || event.ctrlKey || event.altKey, inDialog: !!document.querySelector("dialog[open]") });
-      if (!action) return;
-      event.preventDefault();
-      latest.current(action);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target instanceof HTMLElement ? event.target : event.currentTarget;
+    const action = queue.status === "ready" ? keyAction({ key: event.key, tag: target.tagName, editable: target.isContentEditable,
+      modified: event.metaKey || event.ctrlKey || event.altKey, inDialog: !!target.closest("dialog") }) : null;
+    if (!action) return;
+    event.preventDefault();
+    run(action);
+  };
+  const frame = { ref: root, className: "ledger-triage", tabIndex: -1, onKeyDown };
 
-  if (queue.status === "loading") return <p role="status">Загрузка переводов…</p>;
-  if (queue.status === "error") return <div className="ledger-triage">
+  if (queue.status === "loading") return <div {...frame}><p role="status">Загрузка переводов…</p></div>;
+  if (queue.status === "error") return <div {...frame}>
     <Notice tone="error">Переводы не прочитаны: {queue.message}</Notice>
     <div><Button rank="secondary" onClick={retry}>Повторить</Button></div>
   </div>;
 
-  const hint = (action: TriageKey) => triageKeys.find(row => row.action === action)!.keys;
+  const hint = (action: TriageKey) => <kbd aria-hidden="true">{triageKeys.find(row => row.action === action)!.keys}</kbd>;
   const current = view.current;
-  return <div className="ledger-triage">
+  return <div {...frame}>
     <section className="ledger-triage-main" aria-label="Разбор переводов">
       <header className="ledger-triage-head">
         <h2>Переводы между своими счетами</h2>
@@ -132,9 +154,9 @@ export function Triage({ queue, accountTitle, decide, takeBack, retry, openQueue
         </dl>
         {current.held && <Notice tone="warning">{current.held}</Notice>}
         <div className="ledger-triage-actions">
-          <Button rank="primary" disabled={busy} onClick={() => run("confirm")}>Это перевод <kbd>{hint("confirm")}</kbd></Button>
-          <Button rank="secondary" disabled={busy} onClick={() => run("reject")}>Не перевод <kbd>{hint("reject")}</kbd></Button>
-          <Button rank="quiet" disabled={busy} onClick={() => run("skip")}>Пропустить <kbd>{hint("skip")}</kbd></Button>
+          <Button rank="primary" disabled={busy} aria-keyshortcuts={shortcut.confirm} onClick={() => run("confirm")}>Это перевод {hint("confirm")}</Button>
+          <Button rank="secondary" disabled={busy} aria-keyshortcuts={shortcut.reject} onClick={() => run("reject")}>Не перевод {hint("reject")}</Button>
+          <Button rank="quiet" disabled={busy} aria-keyshortcuts={shortcut.skip} onClick={() => run("skip")}>Пропустить {hint("skip")}</Button>
         </div>
       </article>
         : pairs.length > 0 ? <div className="ledger-triage-card" aria-label="Пропущенные пары">
@@ -161,17 +183,17 @@ export function Triage({ queue, accountTitle, decide, takeBack, retry, openQueue
           <p>{view.last.length === 1
             ? `${view.last[0].decision === "confirmed" ? "Подтверждён перевод" : "Отклонена пара"} на ${amount(view.last[0].pair.minor, view.last[0].pair.currency)}.`
             : `Подтверждено вместе: ${transfersText(view.last.length)}.`}</p>
-          <div><Button rank="secondary" disabled={busy} onClick={() => run("undo")}>Отменить <kbd>{hint("undo")}</kbd></Button></div>
+          <div><Button rank="secondary" disabled={busy} aria-keyshortcuts={shortcut.undo} onClick={() => run("undo")}>Отменить {hint("undo")}</Button></div>
         </> : <p className="ledger-triage-muted">В этом проходе решений ещё не было.</p>}
       </section>
       <section className="ledger-triage-block" aria-label="Клавиши">
         <h3>Клавиши</h3>
-        <div><Button rank="quiet" aria-expanded={help} onClick={() => setHelp(value => !value)}>{help ? "Скрыть" : "Показать"} <kbd>{hint("help")}</kbd></Button></div>
+        <div><Button rank="quiet" aria-expanded={help} onClick={() => setHelp(value => !value)}>{help ? "Скрыть" : "Показать"} {hint("help")}</Button></div>
         {help && <dl className="ledger-triage-keys">{triageKeys.map(row => <div key={row.action}><dt><kbd>{row.keys}</kbd></dt><dd>{row.label}</dd></div>)}</dl>}
       </section>
     </aside>
     {together && <ConfirmDialog title="Подтвердить очевидные пары" confirm={`Подтвердить ${transfersText(plain.length)}`} busy={busy}
-      onCancel={() => setTogether(false)} onConfirm={() => {
+      onCancel={() => { hold(); setTogether(false); }} onConfirm={() => {
         void act(plain.map(pair => ({ pair, decision: "confirmed" as const })), done => `Подтверждено вместе: ${transfersText(done)}.`).finally(() => setTogether(false));
       }}>
       <p>У каждой пары сумма и день списания и поступления совпадают. Отменить можно одним действием.</p>

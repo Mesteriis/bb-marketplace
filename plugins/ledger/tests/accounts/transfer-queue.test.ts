@@ -1,5 +1,5 @@
 // «Разбор»: the proposed transfers as a queue the owner goes through one by one — each pair with both operations'
-// descriptions — and the way back for a pair refused by mistake («Не перевод» is undone).
+// descriptions — and the way back for a decision made by mistake: it is taken back exactly.
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setup } from "../server/fixture.ts";
@@ -53,36 +53,37 @@ test("a decided pair leaves the queue; reading the queue decides and writes noth
   assert.deepEqual(((await call("accounts.transferQueue")) as Queue).pairs.map(pair => (pair.from as { id: string }).id), ["to-personal"]);
 });
 
-test("«Не перевод» is undone: the refusal is withdrawn and the pair is proposed again; nothing to withdraw is said so", async t => {
+test("a decision is taken back exactly: a refusal or a confirmation of the owner goes and the pair is proposed as before", async t => {
   const { call, id } = await profile(t);
   const pair = { from: { account: "bbva-autonomo", id: "to-personal" }, to: { account: id, id: "in" } };
+  const ids = async () => ((await call("accounts.transferQueue")) as Queue).pairs.map(row => (row.from as { id: string }).id);
   await call("accounts.rejectTransfer", pair);
-  assert.deepEqual(((await call("accounts.transferQueue")) as Queue).pairs.map(row => (row.from as { id: string }).id), ["out"]);
-  assert.deepEqual(await call("accounts.withdrawRejection", pair), { withdrawn: true });
-  assert.deepEqual(((await call("accounts.transferQueue")) as Queue).pairs.map(row => (row.from as { id: string }).id), ["to-personal", "out"]);
+  assert.deepEqual(await ids(), ["out"]);
+  assert.deepEqual(await call("accounts.withdrawDecision", pair), { withdrawn: true });
+  assert.deepEqual(await ids(), ["to-personal", "out"]);
+  await call("accounts.confirmTransfer", pair);
+  assert.deepEqual(await ids(), ["out"]);
+  assert.deepEqual(await call("accounts.withdrawDecision", pair), { withdrawn: true });
+  assert.deepEqual(await ids(), ["to-personal", "out"]);
+  // Nothing is left of either decision: the pair is a plain proposal again, not one «returned to the proposals».
   assert.deepEqual((await call("accounts.transfers") as { decided: unknown[] }).decided, []);
-  await assert.rejects(call("accounts.withdrawRejection", pair), { code: "conflict", message: "Пара не отклонена: возвращать нечего." });
+  assert.deepEqual((await call("accounts.get", { id }) as { decided: unknown[] }).decided, []);
+  await assert.rejects(call("accounts.withdrawDecision", pair), { code: "conflict", message: "Решения по этой паре нет: возвращать нечего." });
 });
 
-test("a confirmed pair is not a refusal: withdrawing it is refused and it stays confirmed", async t => {
+test("only a decision made on a proposal is taken back: a link by hand and a pair returned to the proposals stay as they are", async t => {
   const { call, id } = await profile(t);
   const pair = { from: { account: "bbva-autonomo", id: "to-personal" }, to: { account: id, id: "in" } };
-  await call("accounts.confirmTransfer", pair);
-  await assert.rejects(call("accounts.withdrawRejection", pair), { code: "conflict" });
-  assert.deepEqual((await call("accounts.transfers") as { decided: { state: string }[] }).decided.map(row => row.state), ["confirmed"]);
-});
-
-test("a pair returned to the proposals (a confirmation undone) stays proposed: its stored mark is not a refusal to withdraw", async t => {
-  const { call, id } = await profile(t);
-  const pair = { from: { account: "bbva-autonomo", id: "to-personal" }, to: { account: id, id: "in" } };
-  await call("accounts.confirmTransfer", pair);
+  await call("accounts.linkTransfer", pair);
+  await assert.rejects(call("accounts.withdrawDecision", pair), { code: "conflict" });
+  assert.deepEqual((await call("accounts.transfers") as { decided: { state: string; manual: boolean }[] }).decided.map(row => [row.state, row.manual]), [["confirmed", true]]);
   await call("accounts.returnTransfer", pair);
+  await assert.rejects(call("accounts.withdrawDecision", pair), { code: "conflict" });
   assert.deepEqual(((await call("accounts.transferQueue")) as Queue).pairs.map(row => (row.from as { id: string }).id), ["to-personal", "out"]);
-  await assert.rejects(call("accounts.withdrawRejection", pair), { code: "conflict" });
 });
 
 test("the queue and the withdrawal need the owner's session", async t => {
   const { rpc } = await profile(t);
   await assert.rejects(rpc("accounts.transferQueue", { token: "no-such-token" }));
-  await assert.rejects(rpc("accounts.withdrawRejection", { token: "no-such-token", from: { account: "a", id: "b" }, to: { account: "c", id: "d" } }));
+  await assert.rejects(rpc("accounts.withdrawDecision", { token: "no-such-token", from: { account: "a", id: "b" }, to: { account: "c", id: "d" } }));
 });

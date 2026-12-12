@@ -1,8 +1,10 @@
 // «Разбор» of Inbox: the proposed transfers read as a queue (`accounts.transferQueue`), decided through the calls the
-// account's card uses, the last decision taken back (`accounts.returnTransfer`, `accounts.withdrawRejection`).
+// account's card uses, the last decision taken back exactly (`accounts.withdrawDecision`): the pair is a plain proposal
+// again, whichever way it was decided.
 import { accountsRpcSchemas } from "../../../core/accounts/contract.ts";
 import { accountTitle } from "../../../core/accounts/model.ts";
 import { Triage } from "../../../ui/triage/index.tsx";
+import { takeBackEach } from "../../../ui/triage/model.ts";
 import { Notice } from "../../../ui/kit/notice.tsx";
 import { LedgerClientError } from "../client/index.ts";
 import { useFinanceData } from "../finance-screens/resource.ts";
@@ -16,7 +18,10 @@ export function ConnectedTriage({ call, session, navigate }: LedgerScreenProps) 
   const accounts = useFinanceData(async () => archive ? accountsRpcSchemas["accounts.list"].output.parse(await call("accounts.list", {})).accounts : []);
   if (!archive) return <Notice tone="warning">Разбор переводов доступен с правом на архив.</Notice>;
   const titles = new Map(accounts.data.status === "ready" ? accounts.data.value.map(account => [account.id, accountTitle(account)]) : []);
-  return <Triage queue={queue.data} accountTitle={id => titles.get(id) ?? id} retry={() => void queue.refresh()} openQueue={() => navigate("inbox")}
+  // A pair is shown with its accounts' names: until they are read, the screen is loading, not naming accounts by ids.
+  const shown = accounts.data.status === "ready" ? queue.data : accounts.data;
+  return <Triage queue={shown} accountTitle={id => titles.get(id) ?? "Счёт не найден"} openQueue={() => navigate("inbox")}
+    retry={() => { void queue.refresh(); if (accounts.data.status !== "ready") void accounts.refresh(); }}
     decide={async steps => {
       let done = 0;
       let problem: string | undefined;
@@ -35,13 +40,17 @@ export function ConnectedTriage({ call, session, navigate }: LedgerScreenProps) 
       return { done, ...problem ? { problem } : {} };
     }}
     takeBack={async entries => {
-      try {
-        for (const { pair, decision } of entries) {
-          const key = { from: { account: pair.from.account, id: pair.from.id }, to: { account: pair.to.account, id: pair.to.id } };
-          await call(decision === "confirmed" ? "accounts.returnTransfer" : "accounts.withdrawRejection", key);
+      // Every decision is tried: one taken back elsewhere already (the server's refusal «conflict») is not a failure.
+      const result = await takeBackEach(entries, async ({ pair }) => {
+        try {
+          await call("accounts.withdrawDecision", { from: { account: pair.from.account, id: pair.from.id }, to: { account: pair.to.account, id: pair.to.id } });
+          return "undone";
+        } catch (error) {
+          if (error instanceof LedgerClientError && error.code === "conflict") return "gone";
+          throw new Error(said(error));
         }
-      } finally {
-        await queue.refresh();
-      }
+      });
+      await queue.refresh();
+      return result;
     }} />;
 }

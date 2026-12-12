@@ -17,7 +17,8 @@ export type TriageAction =
   | { type: "decided"; entries: readonly TriageEntry[] }
   | { type: "skip"; key: string }
   | { type: "again" }
-  | { type: "undone" };
+  /** `keep` — what of the step could not be taken back yet: the step shrinks to it. */
+  | { type: "undone"; keep?: readonly TriageEntry[] };
 
 export const pairKey = (pair: Pick<QueuedTransfer, "from" | "to">) => `${pair.from.account}/${pair.from.id}>${pair.to.account}/${pair.to.id}`;
 
@@ -25,7 +26,28 @@ export function triageReducer(state: TriageState, action: TriageAction): TriageS
   if (action.type === "decided") return action.entries.length ? { ...state, done: [...state.done, action.entries] } : state;
   if (action.type === "skip") return state.skipped.includes(action.key) ? state : { ...state, skipped: [...state.skipped, action.key] };
   if (action.type === "again") return { ...state, skipped: [] };
-  return state.done.length ? { ...state, done: state.done.slice(0, -1) } : state;
+  if (!state.done.length) return state;
+  return { ...state, done: action.keep?.length ? [...state.done.slice(0, -1), action.keep] : state.done.slice(0, -1) };
+}
+
+/**
+ * Takes a step back pair by pair, every pair tried: one that cannot be taken back any more (its decision is gone
+ * already) is passed, one whose request failed is kept for another try — the rest of the step does not wait for it.
+ */
+export async function takeBackEach(entries: readonly TriageEntry[], undo: (entry: TriageEntry) => Promise<"undone" | "gone">) {
+  const kept: TriageEntry[] = [];
+  let undone = 0, gone = 0;
+  let problem: string | undefined;
+  for (const entry of entries) {
+    try {
+      if (await undo(entry) === "gone") gone++;
+      else undone++;
+    } catch (error) {
+      kept.push(entry);
+      problem ??= error instanceof Error ? error.message : "Решение не отменено.";
+    }
+  }
+  return { kept, undone, gone, ...problem ? { problem } : {} };
 }
 
 /** What the pass shows over the queue as the server has it now. */

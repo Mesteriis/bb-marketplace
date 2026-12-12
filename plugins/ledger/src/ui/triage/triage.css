@@ -1,6 +1,8 @@
 /* «Разбор»: the pair to decide in the centre, the pass beside it (the wide dashboard's column of 460 px from a pane of
    1100 px; under it on a narrower one). Colours and sizes are the theme's. */
 .ledger-triage { display: grid; gap: var(--ledger-card-gap, 14px); align-items: start; min-width: 0; }
+/* The screen holds the focus to hear its keys; it is not a control, so it draws no ring — its buttons draw theirs. */
+.ledger-triage:focus { outline: none; }
 .ledger-triage-main, .ledger-triage-side-column { display: grid; align-content: start; gap: var(--ledger-gap, 12px); min-width: 0; }
 @container (min-width: 1100px) {
   .ledger-triage:has(> .ledger-triage-side-column) { grid-template-columns: minmax(0, 1fr) 460px; }

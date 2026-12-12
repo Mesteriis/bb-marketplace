@@ -212,14 +212,15 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
         currency: pair.currency, ...pair.held ? { held: pair.held } : {} }));
     },
     /**
-     * «Не перевод» undone: the owner's own refusal goes and the pair is proposed again. A pair returned to the proposals
-     * (stored as a refusal by hand) is no refusal: there is nothing to withdraw.
+     * A decision of «Разбор» taken back exactly: the owner's confirmation or refusal of a proposed pair goes, and the
+     * pair is a plain proposal again — as it was before the decision, for the owner and for the ZenMoney sync alike.
+     * Not for a link by hand, a pair returned to the proposals (both stored by hand) or the sync's own confirmation.
      */
-    withdrawRejection(from: OperationKey, to: OperationKey) {
+    withdrawDecision(from: OperationKey, to: OperationKey) {
       return registryTransaction(db, () => {
         const found = db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
-          AND state='rejected' AND manual=0`).run(from.account, from.id, to.account, to.id) as { changes?: number | bigint };
-        if (!Number(found.changes ?? 0)) throw new AccountError("conflict", "Пара не отклонена: возвращать нечего.");
+          AND manual=0 AND author<>?`).run(from.account, from.id, to.account, to.id, zenmoneyAuthor) as { changes?: number | bigint };
+        if (!Number(found.changes ?? 0)) throw new AccountError("conflict", "Решения по этой паре нет: возвращать нечего.");
         return { withdrawn: true as const };
       });
     },

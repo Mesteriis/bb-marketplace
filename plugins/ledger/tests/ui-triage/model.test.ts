@@ -3,7 +3,7 @@
 // means nothing (the owner is typing, or a dialog is open).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keyAction, obviousPairs, pairKey, sideText, triageReducer, triageView, type TriageState } from "../../src/ui/triage/model.ts";
+import { keyAction, obviousPairs, pairKey, sideText, takeBackEach, triageReducer, triageView, type TriageState } from "../../src/ui/triage/model.ts";
 
 const pair = (id: string, fromDate = "2026-11-03", toDate = fromDate, held?: string) => ({
   from: { account: "bbva", id: `${id}-out`, date: fromDate, description: "Transferencia" },
@@ -82,4 +82,25 @@ test("a key means nothing while the owner types, holds a modifier, or a dialog i
   assert.equal(keyAction({ ...base, inDialog: true }), null);
   assert.equal(keyAction({ ...base, tag: "BUTTON" }), null);
   assert.equal(keyAction({ ...base, key: "z", tag: "BUTTON" }), "undo");
+});
+
+test("taking a step back goes through every pair: one that cannot be taken back any more is passed, one that failed stays for another try", async () => {
+  const entries = ["a", "b", "c", "d"].map(id => ({ key: pairKey(pair(id)), decision: "confirmed" as const, pair: pair(id) }));
+  const tried: string[] = [];
+  const result = await takeBackEach(entries, async entry => {
+    tried.push(entry.pair.from.id);
+    if (entry.pair.from.id === "b-out") return "gone";
+    if (entry.pair.from.id === "c-out") throw new Error("Сеть недоступна.");
+    return "undone";
+  });
+  assert.deepEqual(tried, ["a-out", "b-out", "c-out", "d-out"]);
+  assert.deepEqual([result.undone, result.gone, result.kept.map(entry => entry.pair.from.id), result.problem], [2, 1, ["c-out"], "Сеть недоступна."]);
+});
+
+test("a step taken back in part keeps only what is left of it; taken back whole, it is gone", () => {
+  const entries = ["a", "b"].map(id => ({ key: pairKey(pair(id)), decision: "confirmed" as const, pair: pair(id) }));
+  const state = triageReducer(start, { type: "decided", entries });
+  assert.deepEqual(triageView([], triageReducer(state, { type: "undone", keep: [entries[1]] })).last?.map(entry => entry.key), ["bbva/b-out>revolut/b-in"]);
+  assert.equal(triageView([], triageReducer(state, { type: "undone", keep: [] })).last, null);
+  assert.equal(triageView([], triageReducer(state, { type: "undone" })).last, null);
 });

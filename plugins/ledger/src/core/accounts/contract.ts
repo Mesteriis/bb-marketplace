@@ -99,8 +99,8 @@ export const accountsRpcSchemas = {
   },
   /** «Разбор»: every proposed pair with both operations' descriptions, in the order they are proposed. Reads only. */
   "accounts.transferQueue": { input: z.strictObject({}), output: z.strictObject({ pairs: queuedTransfer.array() }) },
-  /** «Не перевод» undone: the owner's refusal of a pair is withdrawn and the pair is proposed again. */
-  "accounts.withdrawRejection": { input: z.strictObject({ from: operationKey, to: operationKey }), output: z.strictObject({ withdrawn: z.literal(true) }) },
+  /** A decision of «Разбор» taken back exactly: the owner's confirmation or refusal goes, the pair is a plain proposal again. */
+  "accounts.withdrawDecision": { input: z.strictObject({ from: operationKey, to: operationKey }), output: z.strictObject({ withdrawn: z.literal(true) }) },
   "accounts.confirmTransfer": {
     input: z.strictObject({ from: operationKey, to: operationKey, manual: z.boolean().optional() }), output: transferRecord,
   },
