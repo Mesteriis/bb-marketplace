@@ -15,6 +15,7 @@ import { InvoicesCard } from "../../../ui/overview/invoices-card.ts";
 import "../../../ui/overview/summary.css";
 import { useFinanceData, useLiveFinanceData } from "../finance-screens/resource.ts";
 import { cashflowOpen } from "./cashflow.tsx";
+import { ConnectedFreshness } from "./freshness.tsx";
 import { sessionRegistry } from "./context-bar.tsx";
 import type { LedgerScreenProps } from "./index.ts";
 import { registrySchema } from "./registry-catalog.ts";
@@ -74,12 +75,14 @@ function OverviewSummaryPanel({ call, session, setContext, open, cash, navigate,
     : <OverviewInvoices call={call} navigate={open} clients={clients} today={cash.value.today}
       expected={pick(cash, view => amount(view.spain.envelopes.find(row => row.id === "receivable")?.minor ?? "0", "EUR"))} />;
   const onComposition = () => open("cashflow");
+  // How fresh the sources are does not depend on the region either.
+  const freshness = <ConnectedFreshness call={call} cash={cash} navigate={open} />;
   if (region !== "ALL") {
-    return <OverviewSummary region={region} onComposition={onComposition} attention={attention} invoices={region === "ES" ? invoices : undefined} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
+    return <OverviewSummary region={region} onComposition={onComposition} freshness={freshness} attention={attention} invoices={region === "ES" ? invoices : undefined} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
       cash={pick(cash, view => region === "ES" ? view.spain : view.russia)}
       forecast={pick(forecast, view => view[region].base)} goals={goals} navigate={navigate} />;
   }
-  return <OverviewSummary region="ALL" onComposition={onComposition} attention={attention} invoices={invoices} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
+  return <OverviewSummary region="ALL" onComposition={onComposition} freshness={freshness} attention={attention} invoices={invoices} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
     cash={pair(cash, rate, (view, quote) => combinedCash(view.spain, view.russia, quote.rate))}
     forecast={pair(forecast, rate, (view, quote) => combinedForecast(view.ES.base, view.RU.base, quote.rate))}
     goals={goals} equivalent={pick(rate, quote => rateLine(quote.rate))} forecastNote="рубли по курсу на сегодня"

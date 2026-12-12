@@ -1,0 +1,34 @@
+/* «Свежесть данных»: a line at the end of the summary's bar; what is behind it folds out under the line. Colours and
+   sizes are the theme's. */
+.ledger-freshness {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--ledger-space-2, 8px); row-gap: 4px;
+  flex: 1 1 320px; min-width: 0; margin-inline-start: auto; font-size: var(--ledger-text-secondary, 12px);
+  /* The line and its button are as tall as the region switch beside them and stand on its axis. */
+  --ledger-freshness-row: 32px;
+}
+/* The sources unfold under the line: the bar's parts keep to its top, so the switch does not move down with it. */
+.ledger-summary-bar:has(> .ledger-freshness) { align-items: flex-start; }
+/* The button keeps its own height (a control is not taller than the scale allows) and is centred in the line's row. */
+.ledger-freshness > .ledger-button { margin-block-start: max(0px, calc((var(--ledger-freshness-row) - var(--ledger-control-compact, 24px)) / 2)); }
+.ledger-freshness :is(p, dl, dd) { margin: 0; }
+.ledger-freshness-details { min-width: 0; }
+.ledger-freshness-details > summary { justify-content: flex-end; min-block-size: var(--ledger-freshness-row); color: var(--ledger-muted, inherit); }
+.ledger-freshness-line { min-width: 0; overflow-wrap: anywhere; }
+/* The dot repeats in the host's own tone what the words say; without a host's tone it is the ink. */
+.ledger-freshness-dot { flex: none; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--success, var(--ledger-success-ink, currentColor)); }
+.ledger-freshness[data-state="stale"] .ledger-freshness-dot { background: var(--warning, var(--ledger-warning-ink, currentColor)); }
+.ledger-freshness[data-state="problem"] .ledger-freshness-dot { background: var(--destructive, var(--ledger-error-ink, currentColor)); }
+.ledger-freshness:not([data-state="fresh"]) .ledger-freshness-line { color: var(--ledger-ink, inherit); }
+.ledger-freshness-items {
+  display: grid; gap: 6px; inline-size: min(100%, 560px); margin-block-start: 6px; margin-inline-start: auto; padding: 10px 12px;
+  border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-card, 12px);
+  background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
+}
+.ledger-freshness-items > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: var(--ledger-space-2, 8px); }
+.ledger-freshness-items dt { color: var(--ledger-muted, inherit); }
+.ledger-freshness-items [data-state="stale"] dd { color: var(--ledger-warning-ink, inherit); }
+.ledger-freshness-items [data-state="problem"] dd { color: var(--ledger-error-ink, inherit); }
+.ledger-freshness-muted, .ledger-freshness-said { color: var(--ledger-muted, inherit); }
+.ledger-freshness-said, .ledger-freshness > .ledger-notice { grid-column: 1 / -1; text-align: end; }
+.ledger-freshness-said:empty { display: none; }
+.ledger-freshness-problem { color: var(--ledger-error-ink, inherit); }
