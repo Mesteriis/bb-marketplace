@@ -23,6 +23,7 @@ import { timedSchedules } from "./src/adapters/bb/background/schedules.ts";
 import { createWarmer, startWarm } from "./src/adapters/bb/background/warm.ts";
 import { createMeasure } from "./src/adapters/bb/diagnostics/measure.ts";
 import { diagnosticsRpcSchemas } from "./src/core/diagnostics/contract.ts";
+import { registerVisits } from "./src/adapters/bb/visits/rpc.ts";
 import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
 import { expensePlaceExists } from "./src/adapters/bb/expenses/place.ts";
 import { createImporter, StaleImport } from "./src/adapters/bb/import.ts";
@@ -438,6 +439,10 @@ export default function plugin(host: BbPluginApi) {
     // The work of a month: the time the month's calculation counts, by the calendar's own rule (K3b, the probe).
     work: () => contractWork(time.store, resolveTarget, timeZone) });
   registerPeriods(owner.scoped("archive"), periods, requireArchive);
+  // «С прошлого визита»: kept in the host's key-value rows; the count of operations leaves the wallets' counts out.
+  registerVisits(owner.scoped("archive"), { kv: bb.storage.kv, now: () => new Date(), resolveActor: requireArchive,
+    operations: () => db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='ledger_bank_operations'").get()
+      ? Number((db.prepare("SELECT COUNT(*) AS n FROM ledger_bank_operations WHERE id NOT LIKE 'count:%'").get() as { n: number | bigint }).n) : 0 });
   // «Фискальный радар»: agents find and verify changes of the law; a rule version only through the thresholds' preview.
   openRadar(bb, owner.scoped("archive"), { db, agentTools, resolveActor: requireArchive, thresholds: {
     previewRule: rule => irpf.previewRule(rule), saveRule: (who, rule, within) => irpf.saveRule(who, rule, within),
