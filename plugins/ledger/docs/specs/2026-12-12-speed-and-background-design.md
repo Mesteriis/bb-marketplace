@@ -71,7 +71,10 @@ The other reads (2–80 ms); `periods.view` and `periods.check` (55–80 ms) are
 `background/warm.ts` runs the reads the first «Обзор» waits for — the cashflow (with the tax deadlines) and the forecast —
 one after another, giving the turn to waiting requests between them. One warming at a time; a failed step is said in the
 log by its number and does not stop the next. It runs five seconds after the plugin starts, after a schedule's run that
-changed the data, and when the day turns. It is measured as «фон: прогрев». Reads only.
+changed the data, and when the day turns. It is measured as «фон: прогрев». Its steps are the services' own reads:
+what such a read keeps for itself (a parsed payslip, the labels of new operations) the warming keeps too, a little
+earlier than the owner's first read would; no answer changes. The warming after the start is a background service
+(`warm-start`), so BB takes its delay away with the plugin when it is unloaded.
 
 ### The signal
 
@@ -94,7 +97,12 @@ moves the plugin's one count (`client/live.ts`): the first signal at once, those
 more when they end. Screens that only read follow the count — «Обзор» (the money, the forecast, the budget card),
 «Конверты», the taxes' summary, the forecast and budget neighbours, every neighbour's card: they read again quietly,
 what is on screen stays until the answer comes and stays if that read fails. Screens with forms, tables with chosen
-rows and the settings are not read again.
+rows and the settings are not read again. A signal that comes while a screen's first read still runs starts nothing:
+that read is the fresh one. A host without BB's realtime hooks keeps the page and hears no signals.
+
+Known limits (after the review): two open Ledger panes read twice for one signal; a ZenMoney sync writes its own state
+on every run, so every run warms and signals; the day is remembered at the load, so a registry time zone that arrives
+later gives one more warming.
 
 ## Checks
 

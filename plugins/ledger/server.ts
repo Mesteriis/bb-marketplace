@@ -20,7 +20,7 @@ import { createPayroll } from "./src/adapters/bb/payroll/service.ts";
 import { createOwnerRpc } from "./src/adapters/bb/composition/owner-rpc.ts";
 import { changeSignal } from "./src/adapters/bb/background/change-signal.ts";
 import { timedSchedules } from "./src/adapters/bb/background/schedules.ts";
-import { createWarmer } from "./src/adapters/bb/background/warm.ts";
+import { createWarmer, startWarm } from "./src/adapters/bb/background/warm.ts";
 import { createMeasure } from "./src/adapters/bb/diagnostics/measure.ts";
 import { diagnosticsRpcSchemas } from "./src/core/diagnostics/contract.ts";
 import { registerExpenseRoutes } from "./src/adapters/bb/expenses/routes.ts";
@@ -660,8 +660,8 @@ export default function plugin(host: BbPluginApi) {
     await warm();
     tellScreen("day-rollover");
   });
-  // After the start, never in its way.
-  setTimeout(() => void warm(), 5_000).unref?.();
+  // After the start, never in its way; a service, so BB takes the delay away with the plugin when it is unloaded.
+  bb.background.service("warm-start", startWarm({ delayMs: 5_000, warm }));
   zenmoneyHints = registerZenmoneyScreen(owner.scoped("archive"), {
     db, opened: zenmoney, accounts: () => accounts.views(), stored: () => { followRegistry?.(); labelNew?.(); }, resolveActor: requireArchive,
     session: () => owner.token(), sessionAlive: token => permittedSession(token), confirmTransfers: async () => {

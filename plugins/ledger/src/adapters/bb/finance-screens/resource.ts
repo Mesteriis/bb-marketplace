@@ -65,9 +65,14 @@ export function useFinanceData<T>(load: () => Promise<T>, options?: { live?: boo
   }, []);
 
   const follows = options?.live === true;
+  // Only what is on screen is read again: a signal that comes while the first read runs (or after it failed) starts
+  // nothing — that read is the fresh one, and dropping it for a read that may fail would leave «Загрузка…» for good.
+  const shown = useRef(false);
+  shown.current = data.status === "ready";
   useEffect(() => {
     if (!follows) return;
     return live.subscribe(() => {
+      if (!shown.current) return;
       const started = ++sequence.current;
       latest.current().then(value => { if (started === sequence.current) setData({ status: "ready", value }); }, () => undefined);
     });

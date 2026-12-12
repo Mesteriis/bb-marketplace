@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changeSignal } from "../../src/adapters/bb/background/change-signal.ts";
-import { createWarmer } from "../../src/adapters/bb/background/warm.ts";
+import { createWarmer, startWarm } from "../../src/adapters/bb/background/warm.ts";
 
 function stand() {
   const state = { version: "1:1", log: [] as string[] };
@@ -52,4 +52,36 @@ test("a warming asked for while one runs is the same one", async () => {
   assert.equal(runs, 1);
   await warm();
   assert.equal(runs, 2);
+});
+
+test("the warming after the start waits its delay, runs once, and then stays until the plugin is unloaded", async () => {
+  let warmed = 0;
+  const service = startWarm({ delayMs: 20, warm: async () => { warmed++; } });
+  const unload = new AbortController();
+  let ended = false;
+  const running = Promise.resolve(service.start(unload.signal)).then(() => { ended = true; });
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.deepEqual([warmed, ended], [1, false]);
+  unload.abort();
+  await running;
+  assert.deepEqual([warmed, ended], [1, true]);
+});
+
+test("a plugin unloaded before the delay is over is never warmed: the timer is taken away with it", async () => {
+  let warmed = 0;
+  const service = startWarm({ delayMs: 40, warm: async () => { warmed++; } });
+  const unload = new AbortController();
+  const running = Promise.resolve(service.start(unload.signal));
+  unload.abort();
+  await running;
+  await new Promise(resolve => setTimeout(resolve, 90));
+  assert.equal(warmed, 0);
+});
+
+test("a plugin already unloaded when the service starts is not warmed", async () => {
+  let warmed = 0;
+  const unload = new AbortController();
+  unload.abort();
+  await startWarm({ delayMs: 1, warm: async () => { warmed++; } }).start(unload.signal);
+  assert.equal(warmed, 0);
 });

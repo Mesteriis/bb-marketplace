@@ -19,8 +19,11 @@ test("фоновые изменения на открытом экране", { t
   const token = await unlock();
   await rpc("registry.add", { token, kind: "business", id: "biz", name: "Synthetic Autónomo" });
   await post("/owner/revoke", token);
-  const stand = { totals: [total("2000")] };
-  const respond = (method, value) => method === "subscriptions.list" ? { ...value, upcoming: { ...value.upcoming, totals: stand.totals } } : value;
+  const stand = { totals: [total("2000")], held: null };
+  const respond = async (method, value) => {
+    if (method === "cashflow.view" && stand.held) await stand.held;
+    return method === "subscriptions.list" ? { ...value, upcoming: { ...value.upcoming, totals: stand.totals } } : value;
+  };
   const { page, errors, calls } = await openLedger(t, { post, rpc, time: now, respond }, workspacePath);
   await page.setViewportSize({ width: 2560, height: 1200 });
   await page.getByLabel("Ключ доступа").fill("A".repeat(43));
@@ -77,7 +80,26 @@ test("фоновые изменения на открытом экране", { t
   await settled("subscriptions.list", before.subscriptions + 1);
   assert.equal(reads("accounts.list"), before.accounts);
 
-  // 5. Left alone, nothing is read: no signal, no read.
+  // 5. A signal that comes while a screen's first read still runs starts no second read, and the screen comes when
+  // that read is answered (a second read that failed would otherwise leave «Загрузка…» for good).
+  let release;
+  stand.held = new Promise(done => { release = done; });
+  const first = reads("cashflow.view");
+  await openSection(page, "Конверты");
+  for (let step = 0; step < 60 && reads("cashflow.view") === first; step++) await page.waitForTimeout(50);
+  // The screen's own reads have started (it reads the cashflow for more than one of its parts) and wait for the answer.
+  await page.waitForTimeout(2100);
+  const opened = reads("cashflow.view");
+  assert.ok(opened > first);
+  await signal("zenmoney-sync");
+  await page.waitForTimeout(500);
+  assert.equal(reads("cashflow.view"), opened, "сигнал во время первого чтения не начинает второго");
+  release();
+  stand.held = null;
+  await sectionShown(page, "Конверты");
+  await page.locator(".ledger-page-content").getByText("Загрузка…").waitFor({ state: "detached" });
+
+  // 6. Left alone, nothing is read: no signal, no read.
   await page.waitForTimeout(2100);
   const quiet = calls.protected;
   await page.waitForTimeout(1500);
