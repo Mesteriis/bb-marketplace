@@ -8,9 +8,9 @@ export const horizonDays = 30;
 type Day = string;
 export interface DeadlineSources {
   today: Day;
-  /** The tax target of «Конверты» (Spain, model 130). */
+  /** The tax target of «Конверты» (Spain, model 130); `null` — not read: the other sources are listed all the same. */
   tax: { year: number; quarters: readonly { quarter: number; dueOn: Day; state: string; unpaidMinor: string | null }[];
-    carryover: readonly { year: number; quarter: number; dueOn: Day; unpaidMinor: string }[] };
+    carryover: readonly { year: number; quarter: number; dueOn: Day; unpaidMinor: string; review?: true }[] } | null;
   subscriptions: readonly { subscriptionId: string; title: string; date: Day; minor: string; currency: string; state: string }[];
   contracts: readonly { contractId: string; clientId: string; clientName: string; reference: string; label: string; lastSendDay: Day }[];
   radar: readonly { on: Day; what: "effect" | "filing"; id: string; title: string }[];
@@ -20,7 +20,8 @@ export interface DeadlineRow {
   key: string; kind: DeadlineKind; title: string; detail: string; value: string; tone: "error" | "warning" | "neutral";
   target: "tax" | "subscriptions" | "contracts" | "radar"; contractId?: string; clientId?: string;
 }
-export interface DeadlineDay { day: Day | "overdue"; title: string; rows: DeadlineRow[] }
+/** `past` — a date gone by: a debt not paid, or a quarter the server cannot tell paid («требует сверки»). */
+export interface DeadlineDay { day: Day | "past"; title: string; rows: DeadlineRow[] }
 
 const roman = ["I", "II", "III", "IV"];
 const weekdays = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
@@ -39,17 +40,22 @@ const order: Record<DeadlineKind, number> = { tax: 0, contract: 1, subscription:
 export function deadlineDays(sources: DeadlineSources): DeadlineDay[] {
   const { today } = sources;
   const within = (day: Day) => day >= today && dayNumber(day) - dayNumber(today) <= horizonDays;
-  const rows: { day: Day | "overdue"; row: DeadlineRow }[] = [];
+  const rows: { day: Day | "past"; row: DeadlineRow }[] = [];
   const tax = (year: number, quarter: number, dueOn: Day, unpaid: string | null, overdue: boolean, review: boolean): DeadlineRow => ({
     key: `tax:${String(year)}:${String(quarter)}`, kind: "tax", title: `Модель 130 · ${roman[quarter - 1]} квартал ${String(year)}`,
-    detail: `срок ${formatDay(dueOn)} · ${overdue ? "не внесено" : review ? "требует сверки" : "оценка, ждёт бухгалтера"}`,
-    value: unpaid === null ? "нет данных" : amount(unpaid, "EUR"), tone: overdue ? "error" : "warning", target: "tax",
+    detail: `срок ${formatDay(dueOn)} · ${review ? "требует сверки" : overdue ? "не внесено" : "оценка, ждёт бухгалтера"}`,
+    // A debt the server says for sure is red; one it cannot tell paid («требует сверки») is not said as a debt.
+    value: unpaid === null ? "нет данных" : amount(unpaid, "EUR"), tone: overdue && !review ? "error" : "warning", target: "tax",
   });
-  for (const row of sources.tax.carryover) if (row.unpaidMinor !== "0") rows.push({ day: "overdue", row: tax(row.year, row.quarter, row.dueOn, row.unpaidMinor, true, false) });
-  for (const row of sources.tax.quarters) {
-    if (row.state === "paid" || row.state === "nothing" || row.state === "before_start" || row.unpaidMinor === "0") continue;
-    if (row.state === "overdue") rows.push({ day: "overdue", row: tax(sources.tax.year, row.quarter, row.dueOn, row.unpaidMinor, true, false) });
-    else if (within(row.dueOn)) rows.push({ day: row.dueOn, row: tax(sources.tax.year, row.quarter, row.dueOn, row.unpaidMinor, false, row.state === "review") });
+  const target = sources.tax;
+  if (target) {
+    for (const row of target.carryover) if (row.unpaidMinor !== "0") rows.push({ day: "past", row: tax(row.year, row.quarter, row.dueOn, row.unpaidMinor, true, row.review === true) });
+    for (const row of target.quarters) {
+      if (row.state === "paid" || row.state === "nothing" || row.state === "before_start" || row.unpaidMinor === "0") continue;
+      const review = row.state === "review";
+      if (row.state === "overdue" || (review && row.dueOn < today)) rows.push({ day: "past", row: tax(target.year, row.quarter, row.dueOn, row.unpaidMinor, true, review) });
+      else if (within(row.dueOn)) rows.push({ day: row.dueOn, row: tax(target.year, row.quarter, row.dueOn, row.unpaidMinor, false, review) });
+    }
   }
   for (const row of sources.contracts) if (within(row.lastSendDay)) rows.push({ day: row.lastSendDay, row: {
     key: `contract:${row.contractId}:${row.lastSendDay}`, kind: "contract", title: row.label, detail: `${row.clientName} · ${row.reference} · последний день отправки`,
@@ -59,7 +65,7 @@ export function deadlineDays(sources: DeadlineSources): DeadlineDay[] {
     detail: `списание подписки${row.state === "maybe_cancelled" ? " · под вопросом" : ""}`, value: amount(row.minor, row.currency), tone: "neutral", target: "subscriptions" } });
   for (const row of sources.radar) if (within(row.on)) rows.push({ day: row.on, row: {
     key: `radar:${row.id}`, kind: "radar", title: row.title, detail: `радар · ${row.what === "effect" ? "вступает в силу" : "срок подачи"}`, value: "", tone: "neutral", target: "radar" } });
-  const days = [...new Set(rows.map(row => row.day))].sort((a, b) => a === "overdue" ? -1 : b === "overdue" ? 1 : a.localeCompare(b));
-  return days.map(day => ({ day, title: day === "overdue" ? "Просрочено" : dayTitle(day, today),
+  const days = [...new Set(rows.map(row => row.day))].sort((a, b) => a === "past" ? -1 : b === "past" ? 1 : a.localeCompare(b));
+  return days.map(day => ({ day, title: day === "past" ? "Срок прошёл" : dayTitle(day, today),
     rows: rows.filter(row => row.day === day).map(row => row.row).sort((a, b) => order[a.kind] - order[b.kind]) }));
 }

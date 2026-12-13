@@ -23,18 +23,20 @@ export function ConnectedDeadlines({ call, session, navigate, setContext }: Ledg
   const parts = [["налоги", cash.data], ["подписки", subscriptions.data], ["договоры", contracts.data], ["радар", radar.data]] as const;
   const failed = parts.flatMap(([name, data]) => data.status === "error" ? [`${name} — ${data.message}`] : []);
   const ready = <T,>(data: { status: string; value?: T }, empty: T): T => data.status === "ready" ? data.value as T : empty;
+  // The server's day comes with the money; without it the browser's day stands in, and the taxes are named as not read.
   const view = cash.data.status === "ready" ? cash.data.value : null;
-  const days = view ? deadlineDays({
-    today: view.today, tax: view.taxTarget,
+  const days = view || cash.data.status === "error" ? deadlineDays({
+    today: view?.today ?? new Date().toISOString().slice(0, 10), tax: view?.taxTarget ?? null,
     subscriptions: ready(subscriptions.data, []), contracts: ready(contracts.data, []), radar: ready(radar.data, []),
   }) : [];
   const open = (row: DeadlineRow) => {
     if (row.target === "contracts" && row.contractId && row.clientId) {
       const item = ready(contracts.data, []).find(one => one.contractId === row.contractId);
-      if (item) setContext(current => ({ ...current, client: { id: item.clientId, label: item.clientName }, contract: { id: item.contractId, label: item.reference }, project: undefined, reviewTab: true }));
+      if (item) setContext(current => ({ ...current, client: { id: item.clientId, label: item.clientName }, contract: { id: item.contractId, label: item.reference },
+        project: undefined, account: undefined, reviewTab: true }));
     }
     navigate(row.target);
   };
-  return <Deadlines days={days} failed={failed} loading={parts.some(([, data]) => data.status === "loading")} open={open}
+  return <Deadlines days={days} failed={failed} note={registry ? undefined : "Уведомления по договорам не показаны: нужно право на реестр."} loading={parts.some(([, data]) => data.status === "loading")} open={open}
     retry={() => { for (const part of [cash, subscriptions, contracts, radar]) if (part.data.status === "error") void part.refresh(); }} />;
 }

@@ -6,7 +6,9 @@ import { Notice } from "../kit/notice.tsx";
 import { horizonDays, type DeadlineDay, type DeadlineRow } from "./model.ts";
 import "./deadlines.css";
 
-export function Deadlines({ days, loading, failed, open, retry }: {
+export function Deadlines({ days, loading, failed, note, open, retry }: {
+  /** What the list leaves out for this session (the contracts' notices without the registry right). */
+  note?: string;
   days: readonly DeadlineDay[];
   /** A source is still being read: the list may grow. */
   loading: boolean;
@@ -22,8 +24,9 @@ export function Deadlines({ days, loading, failed, open, retry }: {
       <div><Button rank="secondary" onClick={retry}>Повторить</Button></div>
     </div>}
     {loading && <p role="status" className="ledger-deadlines-muted">Загрузка сроков…</p>}
+    {note && <p className="ledger-deadlines-muted">{note}</p>}
     {!loading && !days.length && !failed.length && <EmptyState>В ближайшие {horizonDays} дней сроков нет.</EmptyState>}
-    {days.map(day => <section key={day.day} className="ledger-deadlines-day" aria-label={day.title} data-overdue={day.day === "overdue" || undefined}>
+    {days.map(day => <section key={day.day} className="ledger-deadlines-day" aria-label={day.title} data-past={day.day === "past" || undefined}>
       <h3>{day.title}</h3>
       <ul>{day.rows.map(row => <li key={row.key} data-kind={row.kind} data-tone={row.tone}>
         <button type="button" className="ledger-deadlines-row" onClick={() => open(row)}>

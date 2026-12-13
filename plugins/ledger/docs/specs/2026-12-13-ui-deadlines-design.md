@@ -11,10 +11,12 @@ sent. Reminders (a notification before a date) are a separate question for the o
 
 ## The screen
 
-`deadlines` («Сроки») is a section of Inbox after «Разбор». Days in order, «Просрочено» first:
+`deadlines` («Сроки») is a section of Inbox after «Разбор». Days in order, «Срок прошёл» first:
 
-- **Модель 130** — the carryover of the year before and an overdue quarter (overdue), a quarter due within thirty days
-  (an estimate, waits for the accountant); a paid or empty quarter is not listed. From the tax target of `cashflow.view`.
+- **Модель 130** — the carryover of the year before and an overdue quarter («не внесено», red), a quarter the server
+  cannot tell paid («требует сверки» — never said as a debt) whose date has passed, a quarter due within thirty days
+  (an estimate, waits for the accountant); a paid or empty quarter is not listed. From the tax target of `cashflow.view`;
+  if it is not read, the other sources are listed all the same and the taxes are named as not read.
 - **Подписки** — each charge of `subscriptions.forecast` («30d»), «под вопросом» said.
 - **Договоры** — the last day to send a notice of `contractActions.pending` (the registry right).
 - **Радар** — a law's day of effect or a filing day of `radar.summary`.
@@ -28,6 +30,8 @@ named with why and «Повторить»; the others stay. The screen follows t
 - Invoices' due dates: the list of invoices has none; a card per invoice would be read for each.
 - IVA 303 and the Russian taxes: no dated source on the server yet.
 - Reminders.
+- A filing date of the radar and an advance of the same day stand as two rows: they come from two sources.
+- Without the registry right the contracts' notices are not read, and the screen says so.
 
 ## Checks
 

@@ -33,9 +33,9 @@ test("сроки на 30 дней", { timeout: 240_000 }, async t => {
     ...[...section.querySelectorAll("li")].map(row => [row.querySelector("strong").textContent, row.querySelector(".ledger-deadlines-value")?.textContent ?? ""])]));
 
   // 1. By day, overdue first; each sum in its own currency; beyond thirty days — nothing (the quarter of 20.01).
-  await page.getByRole("region", { name: "Просрочено" }).waitFor();
+  await page.getByRole("region", { name: "Срок прошёл" }).waitFor();
   assert.deepEqual(await days(), [
-    ["Просрочено", ["Модель 130 · IV квартал 2025", `120,00${nb}€`]],
+    ["Срок прошёл", ["Модель 130 · IV квартал 2025", `120,00${nb}€`]],
     ["вт, 15.12.2026 · через 2 дня", ["Synthetic Cloud", `19,99${nb}€`]],
     ["вс, 20.12.2026 · через 7 дней", ["Синтетический сервис", `299,00${nb}₽`]],
     ["пт, 01.01.2027 · через 19 дней", ["Новый порог IVA", ""]],

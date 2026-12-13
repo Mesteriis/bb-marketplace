@@ -8,9 +8,9 @@
   border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-card, 12px);
   background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
 }
-.ledger-deadlines-day[data-overdue] { border-color: var(--ledger-error-ink, GrayText); }
+.ledger-deadlines-day[data-past] { border-color: var(--ledger-error-ink, GrayText); }
 .ledger-deadlines-day h3 { font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
-.ledger-deadlines-day[data-overdue] h3 { color: var(--ledger-error-ink, inherit); }
+.ledger-deadlines-day[data-past] h3 { color: var(--ledger-error-ink, inherit); }
 .ledger-deadlines-day ul { display: grid; padding: 0; list-style: none; }
 .ledger-deadlines-day li + li { border-block-start: 1px solid var(--ledger-line, GrayText); }
 :where(.ledger-shell, .ledger-theme) .ledger-deadlines-row {
