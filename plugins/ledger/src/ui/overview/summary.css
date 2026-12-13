@@ -208,3 +208,5 @@
   }
   .ledger-attention-chevron { display: none; }
 }
+/* The summary takes the focus when «Скрыть» removed the focused button; it is not a control and draws no ring. */
+.ledger-summary:focus { outline: none; }

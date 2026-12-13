@@ -68,3 +68,11 @@ test("sums beyond a double's precision are subtracted exactly", () => {
   const now = seen("2026-12-13T08:00:00.000Z", { figures: [{ id: "free:RU", minor: "900719925474099301", currency: "RUB" }] });
   assert.deepEqual(visitChanges(before, now).map(row => row.kind === "figure" && row.deltaMinor), ["1"]);
 });
+
+test("the forecast is a rolling window: its end is compared only for the same month", () => {
+  const before = seen("2026-11-30T18:00:00.000Z", { figures: [{ id: "forecast:ES", minor: "300000", currency: "EUR", month: "2027-01" }] });
+  const next = seen("2026-12-01T08:00:00.000Z", { figures: [{ id: "forecast:ES", minor: "250000", currency: "EUR", month: "2027-02" }] });
+  assert.deepEqual(visitChanges(before, next), []);
+  const same = seen("2026-11-30T22:00:00.000Z", { figures: [{ id: "forecast:ES", minor: "250000", currency: "EUR", month: "2027-01" }] });
+  assert.deepEqual(visitChanges(before, same), [{ kind: "figure", id: "forecast:ES", currency: "EUR", beforeMinor: "300000", afterMinor: "250000", deltaMinor: "-50000" }]);
+});

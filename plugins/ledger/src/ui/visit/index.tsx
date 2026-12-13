@@ -13,7 +13,11 @@ export function SinceVisit({ when, rows, onOpen, onHide }: {
   return <section className="ledger-since" aria-label="С прошлого визита">
     <header className="ledger-since-head">
       <div><h2>С прошлого визита</h2><p className="ledger-since-muted">Прошлый визит — {when}</p></div>
-      <Button rank="quiet" onClick={onHide}>Скрыть</Button>
+      <Button rank="quiet" onClick={event => {
+        // The card goes with its button: the focus stays on the summary, not lost to the page.
+        event.currentTarget.closest<HTMLElement>(".ledger-summary")?.focus({ preventScroll: true });
+        onHide();
+      }}>Скрыть</Button>
     </header>
     <ul className="ledger-since-rows">{rows.map(row => <li key={row.key} data-tone={row.tone}>
       <button type="button" className="ledger-text-link" onClick={() => onOpen(row.target)}>{row.label}</button>

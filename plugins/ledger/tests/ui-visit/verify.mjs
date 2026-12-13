@@ -31,7 +31,16 @@ test("с прошлого визита: карточка изменений", { 
   balance.run(account.id, "EUR", "", "2026-12-12", "100000");
 
   // The page enters by itself, as inside BB: a session ends in five minutes, and the visits are hours apart.
-  const { page, errors, calls } = await openLedger(t, { post, rpc, trusted: true, time: evening, context: { timezoneId: "UTC" } }, workspacePath);
+  // The stand has no receipts to count a forecast from: Spain's month ends are given, each month its own sum, so a
+  // forecast that rolled a month on would show another sum for «the quarter's end».
+  const monthEnd = month => String(100000 * (Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 24300));
+  const forecasted = { rows: 0 };
+  const respond = (method, value) => {
+    if (method !== "forecast.view") return value;
+    forecasted.rows = value.ES.base.rows.length;
+    return { ...value, ES: { ...value.ES, base: { ...value.ES.base, rows: value.ES.base.rows.map(row => ({ ...row, endMinor: monthEnd(row.month), negative: false })) } } };
+  };
+  const { page, errors, calls } = await openLedger(t, { post, rpc, trusted: true, time: evening, respond, context: { timezoneId: "UTC" } }, workspacePath);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await sectionShown(page, "Обзор");
   const reads = method => calls.log.filter(row => row.method === method).length;
@@ -117,6 +126,8 @@ test("с прошлого визита: карточка изменений", { 
   assert.equal(reads("visits.dismiss"), 0);
   await card.getByRole("button", { name: "Скрыть", exact: true }).click();
   await card.waitFor({ state: "detached" });
+  // The focus stays on the summary, not lost to the page.
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("ledger-summary")), true);
   for (let step = 0; step < 60 && reads("visits.dismiss") < 1; step++) await page.waitForTimeout(50);
   assert.equal(reads("visits.dismiss"), 1);
   await reopen();
@@ -137,5 +148,17 @@ test("с прошлого визита: карточка изменений", { 
   await asked(9);
   await card.getByText("Прошлый визит — сегодня в 14:00", { exact: true }).waitFor();
   assert.deepEqual(await rows(), [["neutral", "Новые операции", "+1", "всего 4"]]);
+
+  // 7. A new month: the forecast rolls a month on, and its new end is not told as a change of the old one.
+  await card.getByRole("button", { name: "Скрыть", exact: true }).click();
+  await card.waitFor({ state: "detached" });
+  t.mock.timers.setTime(Date.parse("2027-01-01T09:00:00Z"));
+  await page.clock.setFixedTime(new Date("2027-01-01T09:00:00Z"));
+  await reopen();
+  await asked(10);
+  await page.waitForTimeout(300);
+  assert.ok(forecasted.rows >= 3, "прогноз отдал строки квартала");
+  const forecastRows = await card.count() ? (await rows()).filter(row => row[1].startsWith("Прогноз")) : [];
+  assert.deepEqual(forecastRows, []);
   assert.deepEqual(errors, []);
 });

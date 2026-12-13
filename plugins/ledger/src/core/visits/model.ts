@@ -24,7 +24,7 @@ export function visitChanges(baseline: VisitSnapshot | null, current: VisitSnaps
   if (!baseline) return [];
   const figures = visitFigureIds.flatMap((id): VisitChange[] => {
     const before = baseline.figures.find(row => row.id === id), after = current.figures.find(row => row.id === id);
-    if (!before || !after || before.currency !== after.currency || before.minor === after.minor) return [];
+    if (!before || !after || before.currency !== after.currency || before.month !== after.month || before.minor === after.minor) return [];
     return [{ kind: "figure", id, currency: after.currency, beforeMinor: before.minor, afterMinor: after.minor, deltaMinor: String(BigInt(after.minor) - BigInt(before.minor)) }];
   });
   const moved = (id: Extract<VisitChange, { kind: "count" }>["id"], before: number | undefined, after: number | undefined): VisitChange[] =>

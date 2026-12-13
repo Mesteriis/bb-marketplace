@@ -22,7 +22,8 @@ screen writes nothing to the plugin's base.
 ## What is kept and compared
 
 - **Figures** as «Обзор» read them: «Свободно» and «На счетах» of each region (the cashflow's envelopes), the forecast's
-  end of the quarter of each region (the forecast's third row). A sum is compared with the same sum in the same
+  end of the quarter of each region (the forecast's third row). The forecast rolls with the month: its row's month is
+  kept with the sum and only the same month is compared, so a new month is not read as a change. A sum is compared with the same sum in the same
   currency; the regions are never added.
 - **Counts** of «Требует внимания», one a source.
 - **Operations** — how many the accounts hold; the server counts them itself (the wallets' counts left out).
@@ -48,6 +49,11 @@ no card.
 (`core/visits`) decides when a visit begins and what moved; the adapter keeps the record.
 
 ## Not done
+
+- The record lies in the host's key-value rows: it is not part of the plugin's backups and stays when the plugin is
+  removed (one record: the figures and counts of the last visit).
+- «Обзор» left open all day asks once, when it opened: what moved while it stood open is told on the next visit.
+- Two tabs hiding and opening at once may tell a change twice; nothing is lost or invented.
 
 - No history of visits: one record, the last.
 - No notification outside the screen.

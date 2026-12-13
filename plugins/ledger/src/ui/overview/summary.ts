@@ -103,7 +103,7 @@ export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, fo
     // The figures above already say that the money is loading or failed: the list does not repeat it.
     cash.status === "ready" && accountList(cash.value),
     part(goals, "Загрузка цели…", value => value.map(goalBlock)));
-  return h("section", { className: "ledger-summary", "aria-label": "Сводка денег" },
+  return h("section", { className: "ledger-summary", "aria-label": "Сводка денег", tabIndex: -1 },
     h("div", { className: "ledger-summary-bar" },
       h(Segmented, { label: "Регион", options: regions, value: region, onChange: id => onRegion(id as SummaryRegion) }),
       freshness),

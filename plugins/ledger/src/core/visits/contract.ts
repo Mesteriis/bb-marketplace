@@ -8,7 +8,9 @@ export const visitFigureIds = ["free:ES", "free:RU", "accounts:ES", "accounts:RU
 /** The sources of «Требует внимания», in the card's order. */
 export const visitCountIds = ["zenmoney", "transfers", "periods", "dry", "reviews", "deadlines", "radar"] as const;
 
-const figure = z.strictObject({ id: z.enum(visitFigureIds), minor: signedMinor, currency: z.string().regex(/^[A-Z]{3}$/u) });
+/** `month` — the month a rolling figure stands for (the forecast's end): it is compared only with the same month. */
+const figure = z.strictObject({ id: z.enum(visitFigureIds), minor: signedMinor, currency: z.string().regex(/^[A-Z]{3}$/u),
+  month: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/u).optional() });
 const count = z.strictObject({ id: z.enum(visitCountIds), count: z.int().min(0).max(1_000_000) });
 /** What the screen read; a source that was not read is absent. */
 export const visitSeen = z.strictObject({ figures: figure.array().max(visitFigureIds.length), counts: count.array().max(visitCountIds.length) });

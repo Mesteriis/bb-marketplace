@@ -26,8 +26,10 @@ export function seenOnOverview(cash: Resource<CashflowView>, forecast: Resource<
       return money && typeof minor === "string" ? [{ id: `${name}:${id}` as const, minor, currency: money.currency }] : [];
     };
     const base = forecast.status === "ready" ? forecast.value[id].base : undefined;
-    const end = base?.rows[quarterRow]?.endMinor;
-    return [...envelope("free"), ...envelope("accounts"), ...base && typeof end === "string" ? [{ id: `forecast:${id}` as const, minor: end, currency: base.currency }] : []];
+    // The forecast rolls with the month: its row's month goes with the sum, so a new month is not read as a change.
+    const row = base?.rows[quarterRow];
+    return [...envelope("free"), ...envelope("accounts"),
+      ...base && row && typeof row.endMinor === "string" ? [{ id: `forecast:${id}` as const, minor: row.endMinor, currency: base.currency, month: row.month }] : []];
   });
   return { figures, counts: attention.flatMap(source => source.data.status === "ready" ? [{ id: source.id, count: source.data.value }] : []) };
 }
@@ -53,7 +55,7 @@ export function ConnectedSinceVisit({ call, cash, forecast, attention, navigate,
       }
     })();
     return () => { shown = false; };
-  }, [ready]);
+  }, [ready, cash.status]);
   if (!told) return null;
   const sections: Record<Exclude<VisitTarget, AttentionId>, Parameters<LedgerScreenProps["navigate"]>[0]> = { cashflow: "cashflow", accounts: "accounts", forecast: "forecast", personal: "personal" };
   return <SinceVisit when={momentText(told.since, new Date().toISOString())} rows={visitRows(told.changes)}
