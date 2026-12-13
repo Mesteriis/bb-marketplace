@@ -15,6 +15,7 @@ export const ledgerSectionIcons = {
   migration: "ArrowUpDown",
   inbox: "GridView",
   triage: "GridView",
+  deadlines: "Calendar03",
   time: "Clock",
   month: "Calendar03",
   close: "CalendarCheckOut02",

@@ -69,10 +69,10 @@ test("области: ссылка на подраздел, клавиатура
   await page.keyboard.press("Escape");
   await sheet.waitFor({ state: "detached" });
   assert.deepEqual(await current(nav), ["Cash Flow"]);
-  // Inbox opens on its queue; «Разбор» and «Время и встречи» stand beside it.
+  // Inbox opens on its queue; «Разбор», «Сроки» and «Время и встречи» stand beside it.
   await nav.getByRole("button", { name: "Inbox", exact: true }).click();
   await sectionShown(page, "Очередь");
-  assert.deepEqual(await sub.getByRole("button").allTextContents(), ["Очередь", "Разбор", "Время и встречи"]);
+  assert.deepEqual(await sub.getByRole("button").allTextContents(), ["Очередь", "Разбор", "Сроки", "Время и встречи"]);
   // «Перенос MacTower» is offered nowhere.
   await nav.getByRole("button", { name: "Настройки", exact: true }).click();
   await sectionShown(page, "Резервные копии");

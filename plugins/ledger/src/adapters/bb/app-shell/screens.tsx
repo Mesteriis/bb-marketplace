@@ -39,6 +39,7 @@ import { ConnectedBooks } from "./books.tsx";
 import { ConnectedPeriods } from "./periods.tsx";
 import { ConnectedInbox } from "./inbox.tsx";
 import { ConnectedTriage } from "./triage.tsx";
+import { ConnectedDeadlines } from "./deadlines.tsx";
 import { ConnectedRadar } from "./radar.tsx";
 import { ConnectedZenmoney } from "./zenmoney.tsx";
 import { usePageActivity, Watching, WorkNeighbours, type WorkNeighbour } from "./work-near.tsx";
@@ -50,7 +51,7 @@ import type { ConnectedSection, LedgerAppShellProps, LedgerClient, LedgerScreenP
 
 
 type Screens = LedgerAppShellProps["screens"];
-type Section = Exclude<ConnectedSection, "overview" | "inbox" | "triage" | "forecast" | "cashflow" | "taxHome" | "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
+type Section = Exclude<ConnectedSection, "overview" | "inbox" | "triage" | "deadlines" | "forecast" | "cashflow" | "taxHome" | "backup" | "migration" | "accounts" | "personal" | "budget" | "subscriptions" | "zenmoney" | "spainTax" | "irpf" | "radar" | "books" | "periods">;
 const sections: Section[] = ["month", "history", "close", "invoices", "documents", "expenses", "bank", "tax", "quarter", "archive"];
 
 // The wide dashboard, W8: the tabs of «Финансы» carry «Личные финансы» and «Подписки» beside them, the tabs of «Налоги»
@@ -69,7 +70,7 @@ const withTaxes = { irpf: withNeighbours(ConnectedIrpf, taxes), radar: withNeigh
 const taxpayerSections: ReadonlySet<Section> = new Set<Section>(["tax", "quarter", "archive"]);
 
 export function ledgerScreens(client: LedgerClient): Screens {
-  const screens: Screens = { overview: ConnectedOverviewHome, inbox: ConnectedInbox, triage: ConnectedTriage, forecast: ConnectedForecast, cashflow: ConnectedCashflow, taxHome: ConnectedTaxHome, backup: BackupPanel, budget: ConnectedBudget,
+  const screens: Screens = { overview: ConnectedOverviewHome, inbox: ConnectedInbox, triage: ConnectedTriage, deadlines: ConnectedDeadlines, forecast: ConnectedForecast, cashflow: ConnectedCashflow, taxHome: ConnectedTaxHome, backup: BackupPanel, budget: ConnectedBudget,
     spainTax: ConnectedSpainTax, ...withFinance, ...withTaxes };
   for (const section of sections) {
     // Reporting follows the taxpayer, the other sections the client.

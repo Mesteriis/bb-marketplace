@@ -1,0 +1,24 @@
+/* «Сроки»: days as cards of rows; a row is a button to where it is handled. Colours and sizes are the theme's. */
+.ledger-deadlines { display: grid; gap: var(--ledger-card-gap, 14px); min-width: 0; max-inline-size: 880px; }
+.ledger-deadlines :is(p, h3, ul) { margin: 0; }
+.ledger-deadlines-muted { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-secondary, 12px); }
+.ledger-deadlines-problem { display: grid; gap: var(--ledger-space-2, 8px); }
+.ledger-deadlines-day {
+  display: grid; gap: 6px; min-width: 0; padding: 12px 14px;
+  border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-card, 12px);
+  background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
+}
+.ledger-deadlines-day[data-overdue] { border-color: var(--ledger-error-ink, GrayText); }
+.ledger-deadlines-day h3 { font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-deadlines-day[data-overdue] h3 { color: var(--ledger-error-ink, inherit); }
+.ledger-deadlines-day ul { display: grid; padding: 0; list-style: none; }
+.ledger-deadlines-day li + li { border-block-start: 1px solid var(--ledger-line, GrayText); }
+:where(.ledger-shell, .ledger-theme) .ledger-deadlines-row {
+  display: flex; align-items: center; gap: var(--ledger-space-2, 8px); inline-size: 100%; min-block-size: var(--ledger-control-compact, 24px);
+  padding: 6px 2px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+:where(.ledger-shell, .ledger-theme) .ledger-deadlines-row:hover { background: var(--ledger-hover, transparent); }
+.ledger-deadlines-text { display: grid; flex: 1; min-width: 0; gap: 1px; overflow-wrap: anywhere; }
+.ledger-deadlines-value { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+[data-tone="error"] > .ledger-deadlines-row .ledger-deadlines-value { color: var(--ledger-error-ink, inherit); font-weight: 650; }
+.ledger-deadlines-chevron { flex: none; color: var(--ledger-muted, inherit); }
