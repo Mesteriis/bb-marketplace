@@ -210,3 +210,20 @@
 }
 /* The summary takes the focus when «Скрыть» removed the focused button; it is not a control and draws no ring. */
 .ledger-summary:focus { outline: none; }
+
+/* «Из чего складывается сумма»: the figure is the summary of its own rows; they open under it. */
+/* The figure card is a column of flex items: the open rows take its whole width. */
+.ledger-summary-figure-details { align-self: stretch; min-width: 0; }
+.ledger-summary-figure-details > summary { inline-size: fit-content; }
+.ledger-summary-figure-details > summary::before { order: 1; }
+.ledger-summary-breakdown {
+  display: grid; gap: 3px; margin: 8px 0 0; padding-block-start: 8px; border-block-start: 1px solid var(--ledger-line, GrayText);
+  font-size: var(--ledger-text-secondary, 12px);
+}
+.ledger-summary-breakdown > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ledger-space-2, 8px); }
+.ledger-summary-breakdown dt { min-width: 0; overflow-wrap: anywhere; color: var(--ledger-muted, inherit); }
+.ledger-summary-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: end; }
+.ledger-summary-breakdown [data-depth="1"] dt { padding-inline-start: 12px; }
+.ledger-summary-breakdown [data-total] { padding-block-start: 3px; border-block-start: 1px solid var(--ledger-line, GrayText); font-weight: 650; }
+.ledger-summary-breakdown [data-total] dt { color: inherit; }
+.ledger-summary-breakdown-sign { display: inline-block; min-inline-size: 1ch; margin-inline-end: 4px; }

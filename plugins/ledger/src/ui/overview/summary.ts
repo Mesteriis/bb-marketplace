@@ -8,6 +8,7 @@ import { LineChart } from "../kit/line-chart.ts";
 import { amount } from "../kit/money.ts";
 import { Segmented } from "../kit/segmented.ts";
 import { forecastSeries, type ForecastInput, type Horizon } from "./forecast-model.ts";
+import { figureBreakdown, type Breakdown } from "./breakdown-model.ts";
 import { accountRows, goalLine, summaryFigures, type SummaryFigure } from "./summary-model.ts";
 
 type Resource<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
@@ -61,11 +62,25 @@ function part<T>(data: Resource<T>, loadingText: string, render: (value: T) => R
   return render(data.value);
 }
 
-function Figure({ figure, icon, navigate, onComposition }: { figure: SummaryFigure; icon?: ReactNode; navigate: OverviewSummaryProps["navigate"]; onComposition?(): void }) {
+/** The rows under a figure: what it is made of, each a sum the server answered, and the figure's own total. */
+function breakdownList(breakdown: Breakdown): ReactNode {
+  return h("dl", { className: "ledger-summary-breakdown" },
+    breakdown.rows.map((row, index) => h("div", { key: index, "data-depth": row.depth },
+      h("dt", null, row.sign ? h("span", { className: "ledger-summary-breakdown-sign", "aria-label": "минус" }, row.sign) : null, row.label),
+      h("dd", null, row.value))),
+    breakdown.total && h("div", { "data-total": true }, h("dt", null, `= ${breakdown.total.label}`), h("dd", null, breakdown.total.value)));
+}
+
+function Figure({ figure, region, icon, navigate, onComposition }: { figure: SummaryFigure; region: RegionCash; icon?: ReactNode; navigate: OverviewSummaryProps["navigate"]; onComposition?(): void }) {
   const target = figure.target;
+  const value = h("strong", { className: "ledger-summary-value" }, figure.value);
+  // A figure that is made of something opens its rows in place (docs/specs/2026-12-13-ui-breakdown-design.md).
+  const breakdown = figureBreakdown(region, figure.id);
   return h("article", { className: "ledger-summary-figure", "data-figure": figure.id, "data-tone": figure.tone, "aria-label": figure.label },
     h("p", { className: "ledger-summary-label" }, icon, figure.label),
-    h("strong", { className: "ledger-summary-value" }, figure.value),
+    breakdown.rows.length ? h("details", { className: "ledger-summary-figure-details" },
+      h("summary", { "aria-label": `${figure.label}: ${figure.value}. Из чего складывается` }, value),
+      breakdownList(breakdown)) : value,
     h("p", { className: "ledger-summary-note" }, figure.note),
     target && h("button", { type: "button", className: "ledger-text-link", onClick: () => navigate(target) }, targetActions[target]),
     figure.id === "free" && onComposition && h("button", { type: "button", className: "ledger-text-link", onClick: onComposition }, "Состав суммы"),
@@ -110,7 +125,7 @@ export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, fo
     equivalent && part(equivalent, "Загрузка курса ЦБ РФ…", text => h("p", { className: "ledger-summary-equivalent" }, text), "ledger-summary-equivalent"),
     since,
     part(cash, "Загрузка сводки…", value => h("div", { className: "ledger-summary-figures" },
-      summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, icon: icons?.[figure.id], navigate, onComposition }))), "ledger-summary-figures-state"),
+      summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, region: value, icon: icons?.[figure.id], navigate, onComposition }))), "ledger-summary-figures-state"),
     h("div", { className: "ledger-summary-lower" },
       h("section", { className: "ledger-summary-card ledger-summary-forecast-card", "aria-label": "Прогноз остатка" },
         h("header", { className: "ledger-summary-card-head" },
