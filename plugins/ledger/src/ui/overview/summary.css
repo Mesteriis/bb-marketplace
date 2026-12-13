@@ -227,3 +227,6 @@
 .ledger-summary-breakdown [data-total] { padding-block-start: 3px; border-block-start: 1px solid var(--ledger-line, GrayText); font-weight: 650; }
 .ledger-summary-breakdown [data-total] dt { color: inherit; }
 .ledger-summary-breakdown-sign { display: inline-block; min-inline-size: 1ch; margin-inline-end: 4px; }
+.ledger-summary-breakdown [data-apart] :is(dt, dd) { color: var(--ledger-muted, inherit); font-style: italic; }
+/* Read by a screen reader, not seen. */
+.ledger-summary-breakdown .ledger-visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

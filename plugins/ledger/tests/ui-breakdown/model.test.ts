@@ -67,7 +67,28 @@ test("«Ожидается по счетам»: the clients that owe; nothing ow
   assert.deepEqual(figureBreakdown({ ...spain, envelopes: spain.envelopes.filter(row => row.id !== "receivable") }, "expected"), { rows: [], total: null });
 });
 
-test("«Все»: an account is shown in its own currency; the envelopes are already in the equivalent", () => {
-  const all: RegionCash = { ...spain, title: "Все", lines: [...spain.lines.slice(0, 1), { ...line("r", "Т-Банк", "5000000"), currency: "RUB" }] };
-  assert.deepEqual(figureBreakdown(all, "accounts").rows.map(row => row.value), [`1${nb}500,00${nb}€`, `50${nb}000,00${nb}₽`]);
+test("an account in another currency is listed apart: it is not part of the total", () => {
+  const dollars = { ...line("d", "Revolut USD", "30000"), currency: "USD" };
+  const result = figureBreakdown({ ...spain, lines: [spain.lines[0], dollars] }, "accounts");
+  assert.deepEqual(result.rows, [
+    { label: "BBVA •• 6789", value: `1${nb}500,00${nb}€`, sign: "", depth: 0 },
+    { label: "Revolut USD — не входит в итог, другая валюта", value: `300,00${nb}$`, sign: "", depth: 0, apart: true },
+  ]);
+  assert.deepEqual(result.total, { label: "На счетах", value: `1${nb}475,00${nb}€` });
+});
+
+test("«Все»: roubles go into the total at the rate, other currencies stay apart; the total says it is an equivalent", () => {
+  const all: RegionCash = { ...spain, title: "Все", lines: [spain.lines[0], { ...line("r", "Т-Банк", "5000000"), currency: "RUB" }, { ...line("d", "Revolut USD", "30000"), currency: "USD" }] };
+  const result = figureBreakdown(all, "accounts", { equivalent: true });
+  assert.deepEqual(result.rows.map(row => [row.label, row.value, row.apart ?? false]), [
+    ["BBVA •• 6789", `1${nb}500,00${nb}€`, false],
+    ["Т-Банк", `50${nb}000,00${nb}₽`, false],
+    ["Revolut USD — не входит в итог, другая валюта", `300,00${nb}$`, true],
+  ]);
+  assert.deepEqual(result.total, { label: "На счетах, в эквиваленте по курсу ЦБ РФ", value: `1${nb}475,00${nb}€` });
+});
+
+test("«Все» without a rate: a reserve is not counted at all — not «не вычтено»", () => {
+  const noRate: RegionCash = { ...spain, envelopes: spain.envelopes.map(row => ({ ...row, minor: null })) };
+  assert.deepEqual(figureBreakdown(noRate, "free", { equivalent: true }).rows.map(row => row.value), ["нет данных", "нет данных", "нет данных", "нет данных"]);
 });

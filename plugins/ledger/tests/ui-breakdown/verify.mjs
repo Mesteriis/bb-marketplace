@@ -45,7 +45,7 @@ test("из чего складывается сумма", { timeout: 240_000 }, 
     ["0", "Banco A •• 6789", `1${nb}500,00${nb}€`],
     ["0", "Banco B •• 1332", `250,50${nb}€`],
   ], ["total", "= На счетах", `1${nb}750,50${nb}€`]]);
-  assert.equal(await accounts.locator("summary").getAttribute("aria-label"), `На счетах: 1${nb}750,50${nb}€. Из чего складывается`);
+  assert.equal(await accounts.locator("summary").getAttribute("aria-label"), `1${nb}750,50${nb}€. Из чего складывается`);
 
   // 2. «Свободно сейчас» opens by the keyboard: the accounts less each reserve; a reserve without data is named.
   const free = figure("Свободно сейчас");

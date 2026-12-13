@@ -26,7 +26,14 @@ without data is said so, never shown as zero.
 - **Резервы и обязательства** — each reserve with its own lines under it (the quarters of the tax target, the
   subscriptions' spheres). No total row: the figure's value is the sum the summary already shows.
 - **Ожидается по счетам** — the clients that owe; without invoices the figure opens nothing.
-- «Все»: the envelopes are already in the equivalent; an account is shown in its own currency.
+- An account in another currency than the total's (dollars in Spain) is listed apart, «не входит в итог, другая
+  валюта», in a quieter style: «На счетах» counts the region's own currency.
+- «Все»: the envelopes are Spain's euros plus Russia's roubles at the Bank of Russia rate; an account is shown in its own
+  currency, euros and roubles count, others stay apart; the total says «в эквиваленте по курсу ЦБ РФ». Each envelope
+  is converted and rounded on its own, so the rows may differ from the total by a cent. Without a rate nothing is
+  counted: the rows say «нет данных», not «не вычтено».
+- A minus is read as the word «минус».
+- An open figure makes its card taller; the cards beside it in the row grow with it.
 
 «Состав суммы» stays: it leads to «Конверты» for the whole picture.
 
