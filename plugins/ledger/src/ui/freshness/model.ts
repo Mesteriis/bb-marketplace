@@ -3,6 +3,7 @@
 // the server's own answers (`stale`, `loadedToday`, the sync's time and error): nothing is counted again here but the
 // sync's age.
 import { formatDay } from "../kit/dates.ts";
+import { localClock, momentText, type LocalClock } from "../kit/moments.ts";
 
 /** How long after a sync the data counts as fresh: the schedule runs every hour, so three hours is two missed runs. */
 export const syncFreshMs = 3 * 60 * 60 * 1000;
@@ -35,15 +36,6 @@ export type FreshnessFix = "refresh" | "accounts" | "zenmoney";
 export interface FreshnessItem { id: FreshnessStep | "balances"; label: string; state: FreshnessState; text: string; fix: FreshnessFix | null }
 export interface Freshness { state: FreshnessState; line: string; items: FreshnessItem[]; steps: FreshnessStep[] }
 
-/** A moment as the owner reads a clock: the day and `чч:мм` of the local time. */
-export type LocalClock = (iso: string) => { day: string; time: string };
-const pad = (part: number) => String(part).padStart(2, "0");
-export const localClock: LocalClock = iso => {
-  const date = new Date(iso);
-  return { day: `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`, time: `${pad(date.getHours())}:${pad(date.getMinutes())}` };
-};
-
-const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 const inWords: Record<FreshnessItem["id"], string> = { sync: "ZenMoney", balances: "остатки", ecb: "курсы ЕЦБ", cbr: "курсы ЦБ РФ" };
 /** «1 счёта», «2 счетов», «21 счёта». */
 const ofAccounts = (count: number) => `${String(count)} ${count % 10 === 1 && count % 100 !== 11 ? "счёта" : "счетов"}`;
@@ -58,8 +50,7 @@ function syncItem(sync: NonNullable<FreshnessSources["sync"]>, sources: Freshnes
   if (unread(sync)) return item("problem", notRead(sync.failed), null);
   if (sync.needsReconnect) return item("problem", "Подключение потеряно: нужно подключить заново", "zenmoney");
   if (!sync.connected) return item("problem", "Не подключён: счета, которые он вёл, не обновляются", "zenmoney");
-  const today = clock(sources.now).day;
-  const moment = (iso: string) => { const at = clock(iso); return `${at.day === today ? "сегодня" : at.day === dayBefore(today) ? "вчера" : formatDay(at.day)} в ${at.time}`; };
+  const moment = (iso: string) => momentText(iso, sources.now, clock);
   const old = !sync.lastSyncAt || Date.parse(sources.now) - Date.parse(sync.lastSyncAt) > syncFreshMs;
   // A running sync is not asked again, but until it ends the data is as old as the last finished one: a sync that
   // hangs does not keep the line green.

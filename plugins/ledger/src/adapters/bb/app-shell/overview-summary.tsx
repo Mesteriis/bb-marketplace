@@ -19,7 +19,10 @@ import { ConnectedFreshness } from "./freshness.tsx";
 import { sessionRegistry } from "./context-bar.tsx";
 import type { LedgerScreenProps } from "./index.ts";
 import { registrySchema } from "./registry-catalog.ts";
-import { OverviewAttention, OverviewInvoices } from "./overview-cards.tsx";
+import { Attention } from "../../../ui/overview/attention.ts";
+import { useAttentionSources } from "./attention-sources.ts";
+import { OverviewInvoices } from "./overview-cards.tsx";
+import { ConnectedSinceVisit } from "./since-visit.tsx";
 
 function pick<T, R>(data: Resource<T>, take: (value: T) => R): Resource<R> {
   return data.status === "ready" ? { status: "ready", value: take(data.value) } : data;
@@ -71,7 +74,10 @@ function OverviewSummaryPanel({ call, session, setContext, open, cash, retryCash
     return goal ? [{ goal, currency: view[id].currency }] : [];
   }));
   // Stage B: what waits for the owner does not depend on the region; invoices are issued in Spain and shown with it.
-  const attention = <OverviewAttention call={call} session={session} navigate={open} setContext={setContext} />;
+  // The counts are read once here: the card shows them and «С прошлого визита» compares them.
+  const waiting = useAttentionSources({ call, session, navigate: open, setContext });
+  const attention = <Attention sources={waiting.sources} onOpen={waiting.open} />;
+  const since = <ConnectedSinceVisit call={call} cash={cash} forecast={forecast} attention={waiting.sources} navigate={open} openAttention={waiting.open} />;
   // The month of «Получено» is the server's day, which comes with the money; until then the card waits with it.
   const invoices = cash.status !== "ready" ? <InvoicesCard data={cash} onAll={() => open("invoices")} />
     : <OverviewInvoices call={call} navigate={open} clients={clients} today={cash.value.today}
@@ -80,11 +86,11 @@ function OverviewSummaryPanel({ call, session, setContext, open, cash, retryCash
   // How fresh the sources are does not depend on the region either.
   const freshness = <ConnectedFreshness call={call} cash={cash} retryCash={retryCash} navigate={open} />;
   if (region !== "ALL") {
-    return <OverviewSummary region={region} onComposition={onComposition} freshness={freshness} attention={attention} invoices={region === "ES" ? invoices : undefined} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
+    return <OverviewSummary region={region} onComposition={onComposition} freshness={freshness} since={since} attention={attention} invoices={region === "ES" ? invoices : undefined} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
       cash={pick(cash, view => region === "ES" ? view.spain : view.russia)}
       forecast={pick(forecast, view => view[region].base)} goals={goals} navigate={navigate} />;
   }
-  return <OverviewSummary region="ALL" onComposition={onComposition} freshness={freshness} attention={attention} invoices={invoices} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
+  return <OverviewSummary region="ALL" onComposition={onComposition} freshness={freshness} since={since} attention={attention} invoices={invoices} onRegion={setRegion} horizon={horizon} onHorizon={setHorizon}
     cash={pair(cash, rate, (view, quote) => combinedCash(view.spain, view.russia, quote.rate))}
     forecast={pair(forecast, rate, (view, quote) => combinedForecast(view.ES.base, view.RU.base, quote.rate))}
     goals={goals} equivalent={pick(rate, quote => rateLine(quote.rate))} forecastNote="рубли по курсу на сегодня"

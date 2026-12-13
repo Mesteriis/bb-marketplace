@@ -1,20 +1,13 @@
-// The two cards of «Обзор», stage B: what waits for the owner («Требует внимания») and the clients' invoices («Счета и
-// поступления»). Reads that exist, each on its own, so a slow or failed one never holds the others; nothing is written.
+// «Счета и поступления» of «Обзор», stage B: the clients' invoices. Reads that exist, each on its own, so a slow or
+// failed one never holds the others; nothing is written. («Требует внимания» is put together in overview-summary.tsx.)
 import { settlementSchemas } from "../../../core/settlements/contract.ts";
 import type { Resource } from "../../../ui/billing-archive/index.ts";
-import { Attention } from "../../../ui/overview/attention.ts";
 import { InvoicesCard, type InvoicesData } from "../../../ui/overview/invoices-card.ts";
 import { invoiceRows, latestInvoices, receivedLine, receivedOf } from "../../../ui/overview/invoices-model.ts";
 import { useLiveFinanceData } from "../finance-screens/resource.ts";
-import { useAttentionSources } from "./attention-sources.ts";
 import type { LedgerScreenProps } from "./index.ts";
 
 type Props = Pick<LedgerScreenProps, "call" | "session" | "navigate" | "setContext">;
-/** «Требует внимания»: seven sources, one row each. The contracts' rows need the registry right; without it they are silent. */
-export function OverviewAttention(props: Props) {
-  const { sources, open } = useAttentionSources(props);
-  return <Attention sources={sources} onOpen={open} />;
-}
 
 /**
  * «Счета и поступления»: the latest invoices with what is left to pay and the month's payments. `expected` — the

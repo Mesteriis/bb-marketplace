@@ -37,8 +37,8 @@ after more than 30 minutes begins a new visit, compared with what the last one s
 
 ## The screen
 
-A card above the figures of «Обзор», only when something moved: «С прошлого визита · вчера в 18:20» and a row a
-change — the figure's name, the signed difference, «было … стало …»; «Новых операций: 12»; a count of «Требует
+A card above the figures of «Обзор», only when something moved: «С прошлого визита», «Прошлый визит — вчера в 18:20»
+and a row a change — the figure's name, the signed difference, «было … стало …»; «Новых операций: 12»; a count of «Требует
 внимания» with its difference. A row opens the section the figure lives in. «Скрыть» folds the card away. No change —
 no card.
 
@@ -60,4 +60,7 @@ no card.
 - `tests/visits/rpc.test.ts` — the server over a moving clock: nothing on the first opening, the same visit, the next
   morning with new operations, the same answer on a second opening, «Скрыть», the next visit; no write to the plugin's
   base; malformed input and a damaged record.
-- `tests/ui-visit/` — the card's words and the stand (added with the screen).
+- `tests/ui-visit/model.test.ts`, `moments.test.ts` — the rows' words; a moment in the owner's words.
+- `tests/ui-visit/verify.mjs` — the stand with the server's and the browser's clocks moved together: no card on the
+  first opening and within the visit, the card the next morning (compared with the visit's end, not its start), the
+  same card through the visit, the rows' ways, «Скрыть», the next visits; 390, 1440 and 2560 px.

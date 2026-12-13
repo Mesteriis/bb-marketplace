@@ -35,6 +35,8 @@ export interface OverviewSummaryProps {
   onComposition?(): void;
   /** «Свежесть данных»: the line at the end of the bar (docs/specs/2026-12-12-ui-freshness-design.md). */
   freshness?: ReactNode;
+  /** «С прошлого визита»: the card above the figures, present only when something moved. */
+  since?: ReactNode;
   /** Stage B: «Требует внимания», beside the forecast; with it the accounts move to the second row. */
   attention?: ReactNode;
   /** Stage B: «Счета и поступления», beside the accounts in the second row; absent where no invoices are issued. */
@@ -94,7 +96,7 @@ function goalBlock({ goal, currency }: SummaryGoal): ReactNode {
     h("p", { className: "ledger-summary-muted" }, line.text));
 }
 
-export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, forecastEmpty, freshness, attention, invoices, icons, navigate, onComposition }: OverviewSummaryProps) {
+export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, forecast, goals, equivalent, forecastNote, forecastEmpty, freshness, since, attention, invoices, icons, navigate, onComposition }: OverviewSummaryProps) {
   const accounts = h("section", { className: "ledger-summary-card ledger-summary-accounts-card", "aria-label": "Счета и накопления" },
     h("header", { className: "ledger-summary-card-head" },
       h("div", null, h("h2", null, "Счета и накопления"), h("p", { className: "ledger-summary-muted" }, "Остатки по банкам"))),
@@ -106,6 +108,7 @@ export function OverviewSummary({ region, onRegion, horizon, onHorizon, cash, fo
       h(Segmented, { label: "Регион", options: regions, value: region, onChange: id => onRegion(id as SummaryRegion) }),
       freshness),
     equivalent && part(equivalent, "Загрузка курса ЦБ РФ…", text => h("p", { className: "ledger-summary-equivalent" }, text), "ledger-summary-equivalent"),
+    since,
     part(cash, "Загрузка сводки…", value => h("div", { className: "ledger-summary-figures" },
       summaryFigures(value).map(figure => h(Figure, { key: figure.id, figure, icon: icons?.[figure.id], navigate, onComposition }))), "ledger-summary-figures-state"),
     h("div", { className: "ledger-summary-lower" },

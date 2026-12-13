@@ -174,6 +174,12 @@
   .ledger-summary > * { grid-column: 1 / -1; }
   .ledger-summary-bar { grid-area: bar; }
   .ledger-summary-equivalent { grid-area: note; }
+  /* «С прошлого визита» has a row of its own only while it is there: an empty row would leave its gap behind. */
+  .ledger-summary:has(> .ledger-since) {
+    grid-template-rows: auto auto auto auto auto auto 1fr;
+    grid-template-areas: "bar bar bar" "note note note" "since since since" "tasks tasks tasks" "figures forecast accounts" "figures invoices accounts" "figures . accounts";
+  }
+  .ledger-since { grid-area: since; }
   .ledger-summary-lower, .ledger-summary-second { display: contents; }
   .ledger-summary-figures { grid-area: figures; grid-template-columns: minmax(0, 1fr); }
   /* While the money loads or fails to read, the line stands where the figures will. */

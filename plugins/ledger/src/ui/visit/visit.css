@@ -1,0 +1,19 @@
+/* «С прошлого визита»: a card above the figures; its rows are tiles that wrap. Colours and sizes are the theme's. */
+.ledger-since {
+  display: grid; gap: var(--ledger-space-2, 8px); min-width: 0; padding: 14px 16px;
+  border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-card, 12px);
+  background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
+}
+.ledger-since :is(h2, p, ul) { margin: 0; }
+.ledger-since-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--ledger-space-2, 8px); }
+.ledger-since-head h2 { font-size: var(--ledger-title-card, 13px); font-weight: var(--ledger-title-weight, 650); }
+.ledger-since-muted { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-since-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--ledger-space-2, 8px) var(--ledger-space-4, 16px); padding: 0; list-style: none; }
+.ledger-since-rows > li { display: grid; justify-items: start; gap: 1px; min-width: 0; }
+.ledger-since-value { font-size: var(--ledger-title-section, 15px); font-weight: 650; font-variant-numeric: tabular-nums; }
+.ledger-since-rows > [data-tone="up"] .ledger-since-value { color: var(--ledger-success-ink, inherit); }
+.ledger-since-rows > [data-tone="down"] .ledger-since-value { color: var(--ledger-error-ink, inherit); }
+@media (prefers-reduced-motion: no-preference) {
+  .ledger-since { animation: ledger-since-in var(--ledger-motion, 180ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
+}
+@keyframes ledger-since-in { from { opacity: 0; transform: translateY(-4px); } }
