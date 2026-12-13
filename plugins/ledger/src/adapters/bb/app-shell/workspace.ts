@@ -27,6 +27,8 @@ import type { LedgerAppShellProps, LedgerContext, LedgerScreenProps, WorkSection
 import { Button } from "../../../ui/kit/button.tsx";
 import { contractReviewPort } from "./contract-review.ts";
 import { ConnectedGoto } from "./goto.tsx";
+import { UndoBar, UndoContext } from "../../../ui/kit/undo-bar.tsx";
+import { createUndo } from "../../../ui/kit/undo.ts";
 import { gotoKey } from "../../../ui/goto/model.ts";
 
 export type WorkspaceWorkOptions = Pick<LedgerWorkScreenProps,
@@ -51,6 +53,8 @@ function isWorkSection(section: LedgerSection): section is WorkSection {
 export function Workspace({ client, session, screens, work, navigation, onLogout, settingsLink, newInvoiceIcon }: WorkspaceProps) {
   const [localSection, selectSection] = useState<LedgerSection>("overview");
   const [sheet, setSheet] = useState(false);
+  /** «Отменить» of the last quick action: one bar for the whole app. */
+  const undo = useMemo(() => createUndo(), []);
   /** «Перейти» is open. */
   const [goto, setGoto] = useState(false);
   const [epoch, setEpoch] = useState(0);
@@ -285,8 +289,9 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       h(PageHead, { titleId, area: areaOf(section), section, actions }),
       h(SubNav, { area: areaOf(section), section, onNavigate: navigate }),
       bar,
-      h("div", { className: "ledger-content ledger-page-content" }, content),
+      h("div", { className: "ledger-content ledger-page-content" }, h(UndoContext.Provider, { value: undo }, content)),
     ),
+    h(UndoBar, { undo }),
   );
 
   return h("div", { ref: root, className: "ledger-app" },

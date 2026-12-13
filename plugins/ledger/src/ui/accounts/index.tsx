@@ -4,6 +4,7 @@ import type { StatementFormat } from "../../core/accounts/contract.ts";
 import type { AccountView } from "../../core/accounts/model.ts";
 import type { TransferSuggestion } from "../../core/accounts/transfers.ts";
 import { useAction } from "../expense-reconciliation/controls.ts";
+import { useUndoOffer } from "../kit/undo-bar.tsx";
 import { Button } from "../kit/button.tsx";
 import { DataTable, type TableRow } from "../kit/data-table.tsx";
 import { DateField } from "../kit/date-field.tsx";
@@ -59,6 +60,8 @@ export interface AccountsScreenProps {
   previewImport(id: string, statement: AccountStatement): Promise<ImportPreview>;
   applyImport(id: string, statement: AccountStatement, token: string): Promise<void>;
   decideTransfer(pair: TransferSuggestion, confirm: boolean): Promise<void>;
+  /** «Отменить» of a decision just made: the pair is a plain proposal again. */
+  takeBackTransfer(pair: TransferSuggestion): Promise<void>;
   /** A confirmed transfer back to the proposals (small slice 16): the sync leaves it there for the owner. */
   returnTransfer(row: TransferDecision): Promise<void>;
   /** Links a debit and a credit by hand, e.g. a currency exchange within the account. */
@@ -360,9 +363,10 @@ function StatementImport({ account, readStatement, previewImport, applyImport, d
   </form>;
 }
 
-function Transfers({ account, transfers, decideTransfer, note, clearNote }: AccountsScreenProps & { account: AccountView;
+function Transfers({ account, transfers, decideTransfer, takeBackTransfer, note, clearNote }: AccountsScreenProps & { account: AccountView;
   transfers: readonly TransferSuggestion[]; note?: string; clearNote(): void }) {
   const action = useAction();
+  const offer = useUndoOffer();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!note) return;
@@ -386,12 +390,13 @@ function Transfers({ account, transfers, decideTransfer, note, clearNote }: Acco
         <Button rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
           clearNote();
           await decideTransfer(pair, true);
-          return "Перевод подтверждён.";
+          // Done at once, offered back for ten seconds (the bar says it; the block may be gone with the last pair).
+          offer({ text: "Перевод подтверждён.", undo: () => takeBackTransfer(pair) });
         })}>Подтвердить</Button>
         <Button rank="quiet" disabled={action.busy} onClick={() => void action.run(async () => {
           clearNote();
           await decideTransfer(pair, false);
-          return "Пара отклонена.";
+          offer({ text: "Пара отклонена: это не перевод.", undo: () => takeBackTransfer(pair) });
         })}>Отклонить</Button>
       </span>,
     } })) }]} />

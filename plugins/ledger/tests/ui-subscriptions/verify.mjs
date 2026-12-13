@@ -214,6 +214,16 @@ test("подписки: найденные, прогноз, карточка, с
   await review.getByRole("button", { name: "Да, подписка: AMZN Mktp ES" }).click();
   await review.waitFor({ state: "detached" });
   await spain.getByRole("button", { name: "Открыть подписку AMZN Mktp ES" }).waitFor();
+  // The word is taken at once and offered back (docs/specs/2026-12-13-ui-undo-design.md): «Отменить» returns the payee
+  // to «Проверьте», and the word is given again.
+  const undo = page.locator(".ledger-undo");
+  await undo.getByText("«AMZN Mktp ES» — подписка.", { exact: true }).waitFor();
+  await undo.getByRole("button", { name: "Отменить", exact: true }).click();
+  await undo.getByText("Отменено.", { exact: true }).waitFor();
+  await review.getByRole("button", { name: "Да, подписка: AMZN Mktp ES" }).waitFor();
+  await review.getByRole("button", { name: "Да, подписка: AMZN Mktp ES" }).click();
+  await review.waitFor({ state: "detached" });
+  await spain.getByRole("button", { name: "Открыть подписку AMZN Mktp ES" }).waitFor();
 
   // The wide dashboard (docs/specs/2026-12-11-ui-wide-dashboard-design.md, W4 and W7). At 2560 px the screen is the
   // pane less its gutters (2283 px); the opened subscription's card stands in a 460 px column 14 px from the tables and

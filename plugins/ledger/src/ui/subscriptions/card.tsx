@@ -3,6 +3,7 @@ import type { Category } from "../../core/personal/categories.ts";
 import type { ApplyPreview } from "../../core/subscriptions/contract.ts";
 import type { Period, SubscriptionView } from "../../core/subscriptions/model.ts";
 import { useAction } from "../expense-reconciliation/controls.ts";
+import { useUndoOffer } from "../kit/undo-bar.tsx";
 import { Button } from "../kit/button.tsx";
 import { DataTable } from "../kit/data-table.tsx";
 import { DateField } from "../kit/date-field.tsx";
@@ -178,6 +179,7 @@ function Decisions({ row, rows, merge, unmerge, hide, cancel, close }: Props & {
   const [other, setOther] = useState("");
   const [cancelOn, setCancelOn] = useState<string | undefined>();
   const action = useAction();
+  const offer = useUndoOffer();
   const mergeable = rows.filter(item => item.id !== row.id && item.origin === "detected" && item.currency === row.currency);
   return <section className="ledger-subscriptions-form" aria-label="Решения по подписке">
     {row.parts.length > 0 && <ul className="ledger-subscriptions-parts" aria-label="Объединённые подписки">
@@ -208,12 +210,14 @@ function Decisions({ row, rows, merge, unmerge, hide, cancel, close }: Props & {
         <Field label="Отменена с">{control => <DateField {...control} onChange={setCancelOn} />}</Field>
         <Button disabled={action.busy || !cancelOn} onClick={() => action.run(async () => {
           await cancel(row.id, cancelOn!);
+          offer({ text: `«${row.title}» отменена.`, undo: () => cancel(row.id, null) });
           close();
         })}>Отметить «Отменена»</Button>
       </div>}
     <div className="ledger-subscriptions-actions">
       <Button rank="quiet" disabled={action.busy} onClick={() => action.run(async () => {
         await hide(row.id, !row.hidden);
+        if (!row.hidden) offer({ text: `«${row.title}» — не подписка, скрыта.`, undo: () => hide(row.id, false) });
         close();
       })}>{row.hidden ? "Вернуть в подписки" : "Это не подписка"}</Button>
     </div>

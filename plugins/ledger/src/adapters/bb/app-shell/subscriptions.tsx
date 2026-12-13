@@ -64,8 +64,8 @@ function SubscriptionsData({ call, near }: Pick<LedgerScreenProps, "call"> & { n
       await explained(call("subscriptions.unmerge", { id, part }));
       await refresh();
     },
-    async confirm(id) {
-      await explained(call("subscriptions.confirm", { id, confirmed: true }));
+    async confirm(id, confirmed = true) {
+      await explained(call("subscriptions.confirm", { id, confirmed }));
       await refresh();
     },
     async hide(id, hidden) {

@@ -98,6 +98,10 @@ function AccountsData({ call, selected, select, changed, openZenmoney }: Pick<Le
       await call(confirm ? "accounts.confirmTransfer" : "accounts.rejectTransfer", { from: pair.from, to: pair.to });
       await refresh();
     },
+    async takeBackTransfer(pair) {
+      await explained(call("accounts.withdrawDecision", { from: pair.from, to: pair.to }));
+      await refresh();
+    },
     async returnTransfer(row) {
       await explained(call("accounts.returnTransfer", { from: row.from, to: row.to }));
       await refresh();

@@ -5,6 +5,7 @@ import type { ApplyPreview, ManualInput, SubscriptionChange, SubscriptionFilter,
   from "../../core/subscriptions/contract.ts";
 import type { Forecast } from "../../core/subscriptions/forecast.ts";
 import type { SubscriptionState, SubscriptionView } from "../../core/subscriptions/model.ts";
+import { useUndoOffer } from "../kit/undo-bar.tsx";
 import { Button } from "../kit/button.tsx";
 import { DetailColumn } from "../kit/detail-column.tsx";
 import { DataTable } from "../kit/data-table.tsx";
@@ -46,8 +47,8 @@ export interface SubscriptionsScreenProps {
   merge(id: string, other: string): Promise<void>;
   unmerge(id: string, part: string): Promise<void>;
   hide(id: string, hidden: boolean): Promise<void>;
-  /** «Да, подписка» for one «Похоже на подписку». */
-  confirm(id: string): Promise<void>;
+  /** «Да, подписка» for one «Похоже на подписку»; `false` takes it back. */
+  confirm(id: string, confirmed?: boolean): Promise<void>;
   cancel(id: string, date: string | null): Promise<void>;
   previewApply(id: string, overwriteManual: boolean): Promise<ApplyPreview>;
   apply(id: string, token: string, overwriteManual: boolean): Promise<number>;
@@ -139,6 +140,7 @@ function Upcoming({ forecast }: { forecast: Forecast }) {
 
 /** «Проверьте»: charges that look like a subscription; the owner says yes or no, they stay out of the forecast till then. */
 function Review({ rows, confirm, hide }: SubscriptionsScreenProps & { rows: readonly SubscriptionView[] }) {
+  const offer = useUndoOffer();
   const action = useAction();
   if (!rows.length) return null;
   return <section className="ledger-subscriptions-review" aria-label="Проверьте">
@@ -158,9 +160,15 @@ function Review({ rows, confirm, hide }: SubscriptionsScreenProps & { rows: read
         last: row.lastDate ? formatDay(row.lastDate) : "—", count: String(row.operationsCount),
         action: <span className="ledger-subscriptions-actions ledger-subscriptions-end-actions">
           <Button rank="quiet" disabled={action.busy} aria-label={`Да, подписка: ${row.title}`}
-            onClick={() => action.run(() => confirm(row.id))}>Да, подписка</Button>
+            onClick={() => action.run(async () => {
+              await confirm(row.id);
+              offer({ text: `«${row.title}» — подписка.`, undo: () => confirm(row.id, false) });
+            })}>Да, подписка</Button>
           <Button rank="quiet" disabled={action.busy} aria-label={`Нет, не подписка: ${row.title}`}
-            onClick={() => action.run(() => hide(row.id, true))}>Нет</Button>
+            onClick={() => action.run(async () => {
+              await hide(row.id, true);
+              offer({ text: `«${row.title}» — не подписка, скрыта.`, undo: () => hide(row.id, false) });
+            })}>Нет</Button>
         </span>,
       },
     })) }]} />
