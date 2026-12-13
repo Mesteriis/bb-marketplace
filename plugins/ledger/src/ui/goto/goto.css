@@ -22,3 +22,9 @@
 .ledger-goto-empty { margin: 10px 0 0; padding-inline: 10px; }
 .ledger-goto-keys { margin: 8px 0 0; padding-inline: 10px; }
 .ledger-goto-keys kbd { font: inherit; }
+/* A finger: the field and every row are as tall as a touch target. */
+@media (pointer: coarse) {
+  .ledger-goto-input { min-block-size: 40px; }
+  .ledger-goto-list > li { min-block-size: 40px; box-sizing: border-box; align-items: center; }
+  .ledger-goto-keys { display: none; }
+}

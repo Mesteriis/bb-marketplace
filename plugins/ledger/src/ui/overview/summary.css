@@ -230,3 +230,5 @@
 .ledger-summary-breakdown [data-apart] :is(dt, dd) { color: var(--ledger-muted, inherit); font-style: italic; }
 /* Read by a screen reader, not seen. */
 .ledger-summary-breakdown .ledger-visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* A finger: an open-able figure is as tall as a touch target. */
+@media (pointer: coarse) { .ledger-summary-figure-details > summary { min-block-size: 40px; } }

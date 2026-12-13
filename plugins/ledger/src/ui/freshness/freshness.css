@@ -32,3 +32,5 @@
 .ledger-freshness-said, .ledger-freshness > .ledger-notice { grid-column: 1 / -1; text-align: end; }
 .ledger-freshness-said:empty { display: none; }
 .ledger-freshness-problem { color: var(--ledger-error-ink, inherit); }
+/* A finger: the line is as tall as a touch target. */
+@media (pointer: coarse) { .ledger-freshness { --ledger-freshness-row: 40px; } }

@@ -249,7 +249,7 @@ function CardBody(props: AccountsScreenProps & { value: AccountCard }) {
     {panel === "close" && <CloseForm {...props} account={account} done={() => setPanel(undefined)} />}
     {panel === "import" && <StatementImport {...props} account={account} done={() => setPanel(undefined)} />}
     <Transfers {...props} account={account} transfers={value.transfers} note={transferNote} clearNote={() => setTransferNote(undefined)} />
-    <DecidedTransfers account={account} decided={value.decided ?? []} returnTransfer={props.returnTransfer} onReturned={setTransferNote} />
+    <DecidedTransfers account={account} list={props.list} decided={value.decided ?? []} returnTransfer={props.returnTransfer} onReturned={setTransferNote} />
     <ManualLink {...props} account={account} operations={value.operations} />
     <h2 className="ledger-account-title">Операции</h2>
     {value.operations.length
@@ -363,7 +363,13 @@ function StatementImport({ account, readStatement, previewImport, applyImport, d
   </form>;
 }
 
-function Transfers({ account, transfers, decideTransfer, takeBackTransfer, note, clearNote }: AccountsScreenProps & { account: AccountView;
+/** The other side of a pair: the owner's account by its title; an account outside the list (an imported id) as it is. */
+function nameOf(list: AccountsScreenProps["list"], id: string) {
+  const found = list.status === "ready" ? list.value.accounts.find(row => row.id === id) : undefined;
+  return found ? accountTitle(found) : id;
+}
+
+function Transfers({ account, list, transfers, decideTransfer, takeBackTransfer, note, clearNote }: AccountsScreenProps & { account: AccountView;
   transfers: readonly TransferSuggestion[]; note?: string; clearNote(): void }) {
   const action = useAction();
   const offer = useUndoOffer();
@@ -375,7 +381,7 @@ function Transfers({ account, transfers, decideTransfer, takeBackTransfer, note,
     heading.current?.focus();
   }, [note]);
   if (!transfers.length) return null;
-  const side = (key: Key, date: string) => `${key.account === account.id ? "этот счёт" : key.account} · ${formatDay(date)}`;
+  const side = (key: Key, date: string) => `${key.account === account.id ? "этот счёт" : nameOf(list, key.account)} · ${formatDay(date)}`;
   return <section aria-label="Предложенные переводы" className="ledger-account-requisites">
     <h2 className="ledger-account-title" ref={heading} tabIndex={-1}>Переводы между своими счетами</h2>
     {note && <p className="ledger-feedback" role="status">{note}</p>}
@@ -405,11 +411,11 @@ function Transfers({ account, transfers, decideTransfer, takeBackTransfer, note,
 }
 
 /** The account's decided transfers, folded: who decided and when; a confirmed one goes back to the proposals. */
-function DecidedTransfers({ account, decided, returnTransfer, onReturned }: { account: AccountView; decided: readonly TransferDecision[];
+function DecidedTransfers({ account, list, decided, returnTransfer, onReturned }: { account: AccountView; list: AccountsScreenProps["list"]; decided: readonly TransferDecision[];
   returnTransfer(row: TransferDecision): Promise<void>; onReturned(text: string): void }) {
   const action = useAction();
   if (!decided.length) return null;
-  const side = (key: Key) => key.account === account.id ? "этот счёт" : key.account;
+  const side = (key: Key) => key.account === account.id ? "этот счёт" : nameOf(list, key.account);
   return <Disclosure label={`Решённые переводы: ${decided.length}`}>
     <DataTable label="Решённые переводы" columns={[
       { key: "from", label: "Списание" }, { key: "to", label: "Поступление" }, { key: "decision", label: "Решение" }, { key: "at", label: "Когда" },

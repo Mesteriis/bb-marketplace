@@ -47,6 +47,9 @@ test("отмена решения по переводу на карточке с
   const table = card.getByRole("table", { name: "Предложенные переводы" });
   await table.waitFor();
   const undo = page.locator(".ledger-undo");
+  // The other side of a pair is named as the account it is, not by its inner id.
+  assert.deepEqual(await table.locator("tbody tr").first().locator("td").evaluateAll(cells => cells.slice(0, 2).map(cell => cell.textContent)),
+    ["этот счёт · 01.12.2026", "Revolut •• 1332 · 01.12.2026"]);
 
   // 1. «Подтвердить» is done at once: no question; the bar offers it back.
   await table.getByRole("button", { name: "Подтвердить" }).first().click();

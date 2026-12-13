@@ -186,7 +186,7 @@ export function Triage({ queue, accountTitle, decide, takeBack, retry, openQueue
           <div><Button rank="secondary" disabled={busy} aria-keyshortcuts={shortcut.undo} onClick={() => run("undo")}>Отменить {hint("undo")}</Button></div>
         </> : <p className="ledger-triage-muted">В этом проходе решений ещё не было.</p>}
       </section>
-      <section className="ledger-triage-block" aria-label="Клавиши">
+      <section className="ledger-triage-block ledger-triage-keys-block" aria-label="Клавиши">
         <h3>Клавиши</h3>
         <div><Button rank="quiet" aria-expanded={help} onClick={() => setHelp(value => !value)}>{help ? "Скрыть" : "Показать"} {hint("help")}</Button></div>
         {help && <dl className="ledger-triage-keys">{triageKeys.map(row => <div key={row.action}><dt><kbd>{row.keys}</kbd></dt><dd>{row.label}</dd></div>)}</dl>}

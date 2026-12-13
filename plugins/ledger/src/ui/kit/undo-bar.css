@@ -1,7 +1,8 @@
 /* The bar of «Отменить»: at the bottom of Ledger's pane, above its content, out of the way when empty. */
 .ledger-undo {
   position: fixed; inset-block-end: 16px; inset-inline-start: 50%; z-index: 20; transform: translateX(-50%);
-  display: flex; align-items: center; gap: var(--ledger-gap, 12px); max-inline-size: calc(100vw - 32px);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--ledger-gap, 12px);
+  inline-size: max-content; min-inline-size: min(360px, calc(100vw - 32px)); max-inline-size: calc(100vw - 32px); box-sizing: border-box;
   padding: 8px 8px 8px 14px; border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-card, 12px);
   background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
   box-shadow: 0 6px 24px color-mix(in oklab, CanvasText 14%, transparent); font-size: var(--ledger-text-secondary, 12px);
@@ -14,3 +15,5 @@
   .ledger-undo[data-shown] { animation: ledger-undo-in var(--ledger-motion, 180ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
 }
 @keyframes ledger-undo-in { from { opacity: 0; } }
+/* A narrow screen: the bar runs across it. */
+@media (max-width: 520px) { .ledger-undo[data-shown] { inline-size: calc(100vw - 32px); } }

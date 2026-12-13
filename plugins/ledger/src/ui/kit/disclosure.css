@@ -25,3 +25,8 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(.ledger-shell, .ledger-theme) details > summary::before { transition: transform var(--ledger-motion-fast, 120ms) var(--ledger-ease, cubic-bezier(.2, 0, 0, 1)); }
 }
+
+/* A finger: every folding heading is as tall as a touch target. */
+@media (pointer: coarse) {
+  :is(.ledger-shell, .ledger-theme) details > summary { min-block-size: 40px; }
+}
