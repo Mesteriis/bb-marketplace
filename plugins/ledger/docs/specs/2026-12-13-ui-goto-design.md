@@ -6,18 +6,19 @@ sections that have one. Getting somewhere is two or three clicks and knowing whe
 
 ## The screen
 
-- «Перейти ⌘K» in the top bar, beside «Новый счёт»; ⌘K or Ctrl+K (also «л» in the Russian layout) while the focus is in
-  Ledger; «/» while the owner is not typing. The keys are heard on Ledger's own root: Ledger shares its document with
+- «Перейти ⌘K» in the top bar, beside «Новый счёт»; ⌘K (also «л» in the Russian layout) while the focus is in Ledger,
+  Ctrl+K too except in a field (there it is the system's «delete to the end of the line»); «/» while the owner is not typing. The keys are heard on Ledger's own root: Ledger shares its document with
   BB, and with the focus on BB's controls the keys stay BB's.
-- A modal list (`dialog`) with a field (`combobox`) and the rows (`listbox`): without a query — the actions («Новый счёт»,
-  «Закрыть месяц») and every section in the navigation's order with its area; with one — the sections, the actions,
+- A modal list (`dialog`) with a field (`combobox`) and the rows (`listbox`): without a query — the action «Новый счёт» and every section in the navigation's order with its area; with one — the sections, the actions,
   the clients and the contracts that match, at most twelve. The arrows move, Enter opens, Escape and a click outside
-  close; the focus goes back where it was.
+  close; closed without a choice the focus goes back where it was, after a choice it is on the section that opened.
+  ⌘K pressed while the list is open stays in it.
 - Matching: a title that starts with the query first, then a word of it, then a title that holds it, then a contract
   whose client's name holds it. ё and е are one letter; a query typed with the Latin layout on is read as the Russian
-  keys it was meant for.
+  keys it was meant for («`» is «ё»).
 - A client opens «Клиенты» with the client chosen, as the context bar chooses it; a contract opens «Договоры» with its
-  client and the contract chosen.
+  client and the contract chosen. Over an unsaved registry form it asks first, as the context bar does («Несохранённые
+  изменения»).
 - The clients and contracts come from the session's registry read the context bar already makes; without the registry
   right only the sections and the actions are listed.
 

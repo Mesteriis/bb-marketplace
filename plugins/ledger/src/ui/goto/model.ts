@@ -41,13 +41,16 @@ export function matchGoto(items: readonly GotoItem[], typed: string): GotoItem[]
   if (!query) return items.filter(item => item.kind === "action" || item.kind === "section").slice(0, limit);
   const scored = (text: string) => items.flatMap((item, index) => { const at = rank(item, text); return at === null ? [] : [{ item, at, index }]; });
   let found = scored(query);
-  if (!found.length) found = scored(russianKeys(query));
+  if (!found.length) found = scored(plain(russianKeys(query)));
   return found.sort((a, b) => a.at - b.at || a.index - b.index).slice(0, limit).map(row => row.item);
 }
 
-/** ⌘K or Ctrl+K opens the list wherever the focus is in Ledger; «/» — unless the owner is typing. */
+/**
+ * ⌘K opens the list wherever the focus is in Ledger; Ctrl+K too, except in a field (there it is the system's «delete
+ * to the end of the line»); «/» — unless the owner is typing.
+ */
 export function gotoKey(press: { key: string; meta: boolean; ctrl: boolean; alt: boolean; typing: boolean }): boolean {
-  if (press.alt) return false;
+  if (press.alt || (press.ctrl && !press.meta && press.typing)) return false;
   if (press.meta || press.ctrl) return ["k", "K", "л", "Л"].includes(press.key);
   return press.key === "/" && !press.typing;
 }

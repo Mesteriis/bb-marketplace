@@ -32,6 +32,8 @@ test("ё and е are one letter; a query typed in the Latin layout is read as the
   assert.deepEqual(titles("новый счет"), ["Новый счёт"]);
   assert.deepEqual(titles("j,pjh"), ["Обзор"]);
   assert.deepEqual(titles("hfp,jh"), ["Разбор"]);
+  // «\`» is «ё» in the Russian layout, which is «е» when compared.
+  assert.deepEqual(titles("cx`n"), ["Новый счёт", "Банковские счета"]);
 });
 
 test("clients and contracts are found by name; a contract says whose it is", () => {
@@ -48,8 +50,10 @@ test("at most twelve rows", () => {
   assert.equal(matchGoto(many, "кли").length, 12);
 });
 
-test("the keys: ⌘K or Ctrl+K opens the list anywhere in Ledger; «/» too, unless the owner types", () => {
+test("the keys: ⌘K anywhere in Ledger, Ctrl+K outside a field; «/» unless the owner types", () => {
   const press = (key: string, change: Partial<Parameters<typeof gotoKey>[0]> = {}) => gotoKey({ key, meta: false, ctrl: false, alt: false, typing: false, ...change });
   assert.deepEqual([press("k", { meta: true }), press("K", { ctrl: true }), press("л", { meta: true }), press("k", { meta: true, typing: true })], [true, true, true, true]);
+  // In a field Ctrl+K is the system's «delete to the end of the line».
+  assert.equal(press("k", { ctrl: true, typing: true }), false);
   assert.deepEqual([press("/"), press("/", { typing: true }), press("k"), press("k", { meta: true, alt: true }), press("/", { ctrl: true })], [true, false, false, false, false]);
 });

@@ -114,6 +114,17 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     if (unsaved.current && resolved.client?.id !== context.client?.id) setPendingContext(resolved);
     else setContext(next);
   }, [context, setContext]);
+  /** «Перейти» to a client or a contract: as the context bar, it asks first when a registry form is not saved. */
+  const pendingSection = useRef<LedgerSection | undefined>(undefined);
+  const openWith = useCallback((next: LedgerContext, target: LedgerSection) => {
+    if (unsaved.current && next.client?.id !== context.client?.id) {
+      pendingSection.current = target;
+      setPendingContext(next);
+      return;
+    }
+    setContext(next);
+    navigate(target);
+  }, [context, setContext, navigate]);
 
   const workRpc: LedgerWorkScreenProps["rpc"] = useCallback(async (method, input, signal) => {
     signal.throwIfAborted();
@@ -237,8 +248,14 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
     h(ConnectedContextBar, { session, context, setContext: barContext, call, section }),
     pendingContext && h(ConfirmDialog, {
       title: "Несохранённые изменения", confirm: "Открыть без сохранения",
-      onCancel: () => setPendingContext(undefined),
-      onConfirm: () => { unsaved.current = false; setContext(pendingContext); setPendingContext(undefined); },
+      onCancel: () => { pendingSection.current = undefined; setPendingContext(undefined); },
+      onConfirm: () => {
+        unsaved.current = false;
+        setContext(pendingContext);
+        setPendingContext(undefined);
+        if (pendingSection.current) navigate(pendingSection.current);
+        pendingSection.current = undefined;
+      },
     }, h("p", null, "Изменения в форме не сохранены. Открыть другого клиента без сохранения?")));
 
   const newInvoice = () => sheetAllowed(session.scopes) ? setSheet(true) : navigate("invoices");
@@ -258,7 +275,8 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       h(Button, { rank: "secondary", type: "button", "aria-keyshortcuts": "Meta+K Control+K /", onClick: () => setGoto(true) },
         "Перейти", h("kbd", { className: "ledger-topbar-kbd", "aria-hidden": true }, "⌘K")),
       h(Button, { rank: "primary", type: "button", onClick: newInvoice }, newInvoiceIcon, "Новый счёт")) }),
-    goto && h(ConnectedGoto, { session, call, setContext, navigate, newInvoice, onClose: () => setGoto(false) }),
+    goto && h(ConnectedGoto, { session, call, context, openWith, navigate, newInvoice, onClose: () => setGoto(false),
+      afterChoose: () => root.current?.querySelector<HTMLElement>("main")?.focus() }),
     sheet && h(ConnectedInvoiceSheet, { session, context, setContext, navigate, call, onClose: changed => {
       setSheet(false);
       if (changed) setEpoch(value => value + 1);

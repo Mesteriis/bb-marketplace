@@ -19,6 +19,7 @@ test("перейти: раздел, договор, клавиши", { timeout: 
   await rpc("registry.add", { token, kind: "business", id: "business-test", name: "Учебное дело", timeZone: "UTC" });
   await rpc("registry.add", { token, kind: "client", id: "client-test", businessId: "business-test", name: "Synthetic Client" });
   await rpc("registry.add", { token, kind: "contract", id: "contract-test", clientId: "client-test", reference: "SC-2026-01" });
+  await rpc("registry.add", { token, kind: "client", id: "client-other", businessId: "business-test", name: "Second Client" });
   await post("/owner/revoke", token);
 
   const { page, errors } = await openLedger(t, { post, rpc, trusted: true, time: now }, workspacePath);
@@ -36,7 +37,10 @@ test("перейти: раздел, договор, клавиши", { timeout: 
   await button.click();
   await dialog.waitFor();
   assert.equal(await field.evaluate(node => node === document.activeElement), true);
-  assert.deepEqual((await options()).slice(0, 4), [["true", "Новый счётДействие"], ["false", "Закрыть месяцДействие"], ["false", "ОбзорОбзор"], ["false", "ОчередьInbox"]]);
+  assert.deepEqual((await options()).slice(0, 3), [["true", "Новый счётДействие"], ["false", "ОбзорОбзор"], ["false", "ОчередьInbox"]]);
+  // ⌘K again while the list is open stays in it.
+  await page.keyboard.press("Meta+k");
+  assert.equal(await dialog.isVisible(), true);
   await shot("goto-1440");
 
   // 2. Typed in the Latin layout by mistake, the arrows move, Enter opens the section.
@@ -51,6 +55,8 @@ test("перейти: раздел, договор, клавиши", { timeout: 
   await field.press("Enter");
   await dialog.waitFor({ state: "detached" });
   await sectionShown(page, "Банковские счета");
+  // The focus is on the new section, not lost to the page.
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "MAIN");
 
   // 3. ⌘K opens it from the page; a contract is found by its client's name and chooses the client and the contract.
   await page.locator("main").focus();
@@ -61,6 +67,29 @@ test("перейти: раздел, договор, клавиши", { timeout: 
   await dialog.getByRole("option", { name: /SC-2026-01/u }).click();
   await sectionShown(page, "Договоры");
   await page.getByText("SC-2026-01").first().waitFor();
+
+  // An unsaved form: another client is opened only after the same question the context bar asks; «Отмена» keeps all.
+  // A client opens «Клиенты» with the client chosen.
+  await page.keyboard.press("Meta+k");
+  await field.fill("synth");
+  await field.press("Enter");
+  await sectionShown(page, "Клиенты");
+  await page.getByRole("button", { name: "Новый проект", exact: true }).click();
+  await page.getByLabel("Название", { exact: true }).fill("Несохранённый проект");
+  await page.keyboard.press("Meta+k");
+  await field.fill("second");
+  await field.press("Enter");
+  const leave = page.getByRole("dialog", { name: "Несохранённые изменения" });
+  await leave.waitFor();
+  await leave.getByRole("button", { name: "Отмена", exact: true }).click();
+  await sectionShown(page, "Клиенты");
+  assert.equal(await page.getByLabel("Название", { exact: true }).inputValue(), "Несохранённый проект");
+  await page.keyboard.press("Meta+k");
+  await field.fill("second");
+  await field.press("Enter");
+  await leave.getByRole("button", { name: "Открыть без сохранения", exact: true }).click();
+  await sectionShown(page, "Клиенты");
+  assert.equal(await page.getByRole("region", { name: "Контекст расчётов" }).getByRole("combobox", { name: "Клиент", exact: true }).inputValue(), "client-other");
 
   // 4. Escape closes it and the focus goes back to the button that opened it.
   await button.click();
