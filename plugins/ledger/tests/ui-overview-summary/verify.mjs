@@ -160,7 +160,8 @@ test("сводка «Обзора»: четыре цифры региона, п�
   await page.setViewportSize({ width: 1440, height: 1000 });
   assert.equal(await summary.locator(".ledger-line-field").evaluate(node => Math.round(node.getBoundingClientRect().height)), 160);
   await regionSwitch.getByRole("radio", { name: "Испания" }).click();
-  await summary.getByText(`7${nb}117,80${nb}€`, { exact: true }).waitFor();
+  // The figure itself: its folded rows (docs/specs/2026-12-13-ui-breakdown-design.md) say the total again.
+  await summary.locator(".ledger-summary-value").getByText(`7${nb}117,80${nb}€`, { exact: true }).first().waitFor();
   assert.equal(await summary.getByText("Рубли пересчитаны", { exact: false }).count(), 0, "строка о курсе только во «Все»");
 
   // Stage C: «Обзор» is the summary alone — the regions' envelopes, the budget card and the context bar live elsewhere.
