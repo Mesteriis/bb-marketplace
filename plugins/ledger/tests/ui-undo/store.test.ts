@@ -60,3 +60,17 @@ test("listeners hear every change; an offer can be dropped (the screen it belong
   undo.offer({ text: "Б", undo: async () => undefined });
   assert.deepEqual([heard, undo.current()?.text], [2, "Б"]);
 });
+
+test("a new action while a way back runs keeps its own offer; a slow way back is not hidden by the ten seconds", async () => {
+  const time = clock();
+  const undo = createUndo(time.timers);
+  let finish: () => void = () => undefined;
+  undo.offer({ text: "Пара отклонена.", undo: () => new Promise<void>(resolve => { finish = resolve; }) });
+  const taking = undo.take();
+  time.pass(undoWindowMs + 1);
+  assert.equal(undo.current()?.state, "running");
+  undo.offer({ text: "Перевод подтверждён.", undo: async () => undefined });
+  finish();
+  await taking;
+  assert.deepEqual(undo.current(), { text: "Перевод подтверждён.", state: "offered" });
+});

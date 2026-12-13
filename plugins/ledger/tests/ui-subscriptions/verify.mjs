@@ -167,6 +167,22 @@ test("подписки: найденные, прогноз, карточка, с
   await spain.getByRole("button", { name: "Открыть подписку GIMNASIO SINTESIS CLUB" }).waitFor({ state: "detached" });
   await russia.getByRole("button", { name: "Открыть подписку Синтетический Кинотеатр" }).click();
   const cinema = russia.getByRole("group", { name: "Подписка Синтетический Кинотеатр" });
+  // A cancellation ahead, then another date: «Отменить» returns the date it had, not «бессрочно»
+  // (docs/specs/2026-12-13-ui-undo-design.md, review of U6).
+  const undo = page.locator(".ledger-undo");
+  const open = () => russia.getByRole("button", { name: "Открыть подписку Синтетический Кинотеатр" }).click();
+  await cinema.getByRole("textbox", { name: "Отменена с" }).fill("20.12.2026");
+  await cinema.getByRole("button", { name: "Отметить «Отменена»" }).click();
+  await undo.getByText("«Синтетический Кинотеатр» отменена с 20.12.2026.", { exact: true }).waitFor();
+  await open();
+  await cinema.getByText(/отменена с 20\.12\.2026/u).waitFor();
+  await cinema.getByRole("textbox", { name: "Отменена с" }).fill("25.12.2026");
+  await cinema.getByRole("button", { name: "Отметить «Отменена»" }).click();
+  await undo.getByText("«Синтетический Кинотеатр» отменена с 25.12.2026.", { exact: true }).waitFor();
+  await undo.getByRole("button", { name: "Отменить", exact: true }).click();
+  await undo.getByText("Отменено.", { exact: true }).waitFor();
+  await open();
+  await cinema.getByText(/отменена с 20\.12\.2026/u).waitFor();
   await cinema.getByRole("textbox", { name: "Отменена с" }).fill("01.12.2026");
   await cinema.getByRole("button", { name: "Отметить «Отменена»" }).click();
   await russia.getByText("Отменена", { exact: true }).waitFor();
@@ -216,7 +232,6 @@ test("подписки: найденные, прогноз, карточка, с
   await spain.getByRole("button", { name: "Открыть подписку AMZN Mktp ES" }).waitFor();
   // The word is taken at once and offered back (docs/specs/2026-12-13-ui-undo-design.md): «Отменить» returns the payee
   // to «Проверьте», and the word is given again.
-  const undo = page.locator(".ledger-undo");
   await undo.getByText("«AMZN Mktp ES» — подписка.", { exact: true }).waitFor();
   await undo.getByRole("button", { name: "Отменить", exact: true }).click();
   await undo.getByText("Отменено.", { exact: true }).waitFor();

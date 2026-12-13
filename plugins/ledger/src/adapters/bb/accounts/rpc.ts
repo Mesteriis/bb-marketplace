@@ -101,6 +101,6 @@ export function registerAccounts(bb: BbPluginApi, deps: {
     }),
     "accounts.returnTransfer": ({ from, to }) => run(actor => transfers.returnToProposed(actor.id, from, to)),
     "accounts.transferQueue": () => run(async () => ({ pairs: await transfers.queue(deps.exchange) })),
-    "accounts.withdrawDecision": ({ from, to }) => run(() => transfers.withdrawDecision(from, to)),
+    "accounts.withdrawDecision": ({ from, to, returned }) => run(actor => transfers.withdrawDecision(actor.id, from, to, returned === true)),
   });
 }

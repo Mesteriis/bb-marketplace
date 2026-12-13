@@ -6,7 +6,8 @@
   background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText);
   box-shadow: 0 6px 24px color-mix(in oklab, CanvasText 14%, transparent); font-size: var(--ledger-text-secondary, 12px);
 }
-.ledger-undo:not([data-shown]) { display: none; }
+/* Empty, it stays in the page (a status region heard when it fills) but takes no room and draws nothing. */
+.ledger-undo:not([data-shown]) { padding: 0; border: 0; box-shadow: none; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; }
 .ledger-undo[data-state="failed"] .ledger-undo-text { color: var(--ledger-error-ink, inherit); }
 .ledger-undo-text { min-width: 0; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {

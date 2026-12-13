@@ -209,8 +209,10 @@ function Decisions({ row, rows, merge, unmerge, hide, cancel, close }: Props & {
       : <div className="ledger-subscriptions-inline">
         <Field label="Отменена с">{control => <DateField {...control} onChange={setCancelOn} />}</Field>
         <Button disabled={action.busy || !cancelOn} onClick={() => action.run(async () => {
+          // The way back is the date it had (a cancellation ahead may already be set), not «никогда».
+          const before = row.cancelledOn ?? null;
           await cancel(row.id, cancelOn!);
-          offer({ text: `«${row.title}» отменена.`, undo: () => cancel(row.id, null) });
+          offer({ text: `«${row.title}» отменена с ${formatDay(cancelOn!)}.`, undo: () => cancel(row.id, before) });
           close();
         })}>Отметить «Отменена»</Button>
       </div>}

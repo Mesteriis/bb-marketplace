@@ -99,7 +99,8 @@ function AccountsData({ call, selected, select, changed, openZenmoney }: Pick<Le
       await refresh();
     },
     async takeBackTransfer(pair) {
-      await explained(call("accounts.withdrawDecision", { from: pair.from, to: pair.to }));
+      // A pair the owner had returned to the proposals is returned again: the sync still leaves it to the owner.
+      await explained(call("accounts.withdrawDecision", { from: pair.from, to: pair.to, ...pair.returned ? { returned: true } : {} }));
       await refresh();
     },
     async returnTransfer(row) {

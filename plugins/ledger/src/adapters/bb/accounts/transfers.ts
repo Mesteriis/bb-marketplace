@@ -171,16 +171,17 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
      * owner's labels (16.2, item 3): asked only when a pair the database alone does not hold is there, so a card without
      * such a pair never counts the spheres.
      */
-    async suggestedWithReasons(exchange?: () => Promise<(key: OperationKey) => boolean>): Promise<(TransferSuggestion & { held?: string })[]> {
+    async suggestedWithReasons(exchange?: () => Promise<(key: OperationKey) => boolean>): Promise<TransferSuggestion[]> {
       const known = new Set(proposed().map(pair => pairRef(pair.from, pair.to)));
       const held = heldBy();
+      const back = returned();
       const rows = suggested().map(pair => ({ pair, reason: known.has(pairRef(pair.from, pair.to)) ? held(pair) : null }));
       const open = rows.some(row => known.has(pairRef(row.pair.from, row.pair.to)) && row.reason === null);
       const labelled = open && exchange ? await exchange() : null;
       return rows.map(({ pair, reason }) => {
         const why = reason ?? (labelled && known.has(pairRef(pair.from, pair.to)) && (labelled(pair.from) || labelled(pair.to))
           ? "Размечена как обмен — решите сами." : null);
-        return why ? { ...pair, held: why } : pair;
+        return { ...pair, ...why ? { held: why } : {}, ...back.has(pairRef(pair.from, pair.to)) ? { returned: true as const } : {} };
       });
     },
     /** A pair of one ZenMoney transfer the sync would confirm, before the owner's labels are asked (16.2, item 5). */
@@ -209,18 +210,22 @@ export function openTransfers(db: ImportDatabase, proposed: () => { from: Operat
         return { account: key.account, id: key.id, date: String(row?.date ?? ""), description: String(row?.description ?? "") };
       };
       return (await this.suggestedWithReasons(exchange)).map(pair => ({ from: side(pair.from), to: side(pair.to), minor: pair.minor,
-        currency: pair.currency, ...pair.held ? { held: pair.held } : {} }));
+        currency: pair.currency, ...pair.held ? { held: pair.held } : {}, ...pair.returned ? { returned: true as const } : {} }));
     },
     /**
      * A decision of «Разбор» taken back exactly: the owner's confirmation or refusal of a proposed pair goes, and the
      * pair is a plain proposal again — as it was before the decision, for the owner and for the ZenMoney sync alike.
      * Not for a link by hand, a pair returned to the proposals (both stored by hand) or the sync's own confirmation.
      */
-    withdrawDecision(from: OperationKey, to: OperationKey) {
+    withdrawDecision(author: string, from: OperationKey, to: OperationKey, returned = false) {
       return registryTransaction(db, () => {
         const found = db.prepare(`DELETE FROM ${accountTransfersTable} WHERE from_account=? AND from_id=? AND to_account=? AND to_id=?
           AND manual=0 AND author<>?`).run(from.account, from.id, to.account, to.id, zenmoneyAuthor) as { changes?: number | bigint };
         if (!Number(found.changes ?? 0)) throw new AccountError("conflict", "Решения по этой паре нет: возвращать нечего.");
+        // The decision had replaced the owner's return (`decideIn`): the pair is returned again, as «Вернуть в
+        // предложенные» stores it, so the sync still leaves it to the owner.
+        if (returned) db.prepare(`INSERT INTO ${accountTransfersTable} VALUES (?, ?, ?, ?, 'rejected', 1, ?, ?)`)
+          .run(from.account, from.id, to.account, to.id, author, new Date().toISOString());
         return { withdrawn: true as const };
       });
     },

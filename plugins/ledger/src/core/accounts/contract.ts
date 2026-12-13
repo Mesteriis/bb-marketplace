@@ -30,12 +30,16 @@ export const queuedTransfer = z.strictObject({
   from: queuedOperation, to: queuedOperation, minor, currency: accountCurrency,
   /** Why the ZenMoney sync leaves this pair to the owner. */
   held: z.string().max(200).optional(),
+  /** The owner returned it to the proposals: a decision on it taken back returns it again. */
+  returned: z.literal(true).optional(),
 });
 export type QueuedTransfer = z.output<typeof queuedTransfer>;
 export const transferSuggestion = z.strictObject({
   from: operationKey, to: operationKey, minor, currency: accountCurrency, fromDate: z.iso.date(), toDate: z.iso.date(),
   /** Why the ZenMoney sync leaves this pair of one ZenMoney transfer to the owner (small slice 16.1). */
   held: z.string().max(200).optional(),
+  /** The owner returned it to the proposals: a decision on it taken back returns it again (U6 review). */
+  returned: z.literal(true).optional(),
 });
 const transferRecord = z.strictObject({
   from: operationKey, to: operationKey, state: z.enum(["confirmed", "rejected"]), manual: z.boolean(), at: z.iso.datetime(),
@@ -100,7 +104,10 @@ export const accountsRpcSchemas = {
   /** «Разбор»: every proposed pair with both operations' descriptions, in the order they are proposed. Reads only. */
   "accounts.transferQueue": { input: z.strictObject({}), output: z.strictObject({ pairs: queuedTransfer.array() }) },
   /** A decision of «Разбор» taken back exactly: the owner's confirmation or refusal goes, the pair is a plain proposal again. */
-  "accounts.withdrawDecision": { input: z.strictObject({ from: operationKey, to: operationKey }), output: z.strictObject({ withdrawn: z.literal(true) }) },
+  "accounts.withdrawDecision": {
+    /** `returned` — the pair was returned to the proposals before the decision: it is returned again, as it was. */
+    input: z.strictObject({ from: operationKey, to: operationKey, returned: z.literal(true).optional() }), output: z.strictObject({ withdrawn: z.literal(true) }),
+  },
   "accounts.confirmTransfer": {
     input: z.strictObject({ from: operationKey, to: operationKey, manual: z.boolean().optional() }), output: transferRecord,
   },

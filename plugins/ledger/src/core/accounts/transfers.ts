@@ -8,6 +8,8 @@ export type TransferSuggestion = {
   from: OperationKey; to: OperationKey; minor: string; currency: string; fromDate: string; toDate: string;
   /** Why the ZenMoney sync leaves this pair to the owner, when it is known (small slice 16.1). */
   held?: string;
+  /** The owner returned it to the proposals: a decision on it taken back returns it again. */
+  returned?: true;
 };
 
 export const operationRef = ({ account, id }: OperationKey) => `${account}\u0000${id}`;

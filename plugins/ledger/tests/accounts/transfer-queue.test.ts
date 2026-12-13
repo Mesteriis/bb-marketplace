@@ -87,3 +87,26 @@ test("the queue and the withdrawal need the owner's session", async t => {
   await assert.rejects(rpc("accounts.transferQueue", { token: "no-such-token" }));
   await assert.rejects(rpc("accounts.withdrawDecision", { token: "no-such-token", from: { account: "a", id: "b" }, to: { account: "c", id: "d" } }));
 });
+
+test("a pair the owner returned to the proposals says so; a decision on it taken back keeps it returned", async t => {
+  const { call, id } = await profile(t);
+  const pair = { from: { account: "bbva-autonomo", id: "to-personal" }, to: { account: id, id: "in" } };
+  await call("accounts.linkTransfer", pair);
+  await call("accounts.returnTransfer", pair);
+  const queuedOf = async () => ((await call("accounts.transferQueue")) as { pairs: { from: { id: string }; returned?: true; held?: string }[] }).pairs
+    .map(row => [row.from.id, row.returned ?? false, row.held ?? null]);
+  // Not a pair of one ZenMoney transfer: no reason of the sync, the mark alone says it was returned.
+  const returnedRow = ["to-personal", true, null];
+  assert.deepEqual(await queuedOf(), [returnedRow, ["out", false, null]]);
+  for (const decide of ["accounts.confirmTransfer", "accounts.rejectTransfer"]) {
+    await call(decide, pair);
+    assert.deepEqual(await call("accounts.withdrawDecision", { ...pair, returned: true }), { withdrawn: true });
+    // Returned again: proposed with its mark, so the ZenMoney sync does not confirm it by itself.
+    assert.deepEqual(await queuedOf(), [returnedRow, ["out", false, null]]);
+  }
+  // A pair that was not returned is taken back without the flag: the decision goes, no mark comes.
+  const other = { from: { account: id, id: "out" }, to: { account: "bbva-autonomo", id: "from-personal" } };
+  await call("accounts.confirmTransfer", other);
+  await call("accounts.withdrawDecision", other);
+  assert.deepEqual(await queuedOf(), [returnedRow, ["out", false, null]]);
+});

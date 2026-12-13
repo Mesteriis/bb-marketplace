@@ -31,6 +31,13 @@ test("отмена решения по переводу на карточке с
   const stand = { withdrawFails: false };
   const fail = method => method === "accounts.withdrawDecision" && stand.withdrawFails ? { code: "transport_error", message: "down" } : undefined;
 
+  // The first pair was returned to the proposals by the owner before (linked by hand, then «Вернуть в предложенные»).
+  const first = { from: { account: business, id: "a1" }, to: { account: personal, id: "a2" } };
+  await call("accounts.linkTransfer", first);
+  await call("accounts.returnTransfer", first);
+  const returned = async () => (await call("accounts.transferQueue")).pairs.filter(pair => pair.returned).map(pair => pair.from.id);
+  assert.deepEqual(await returned(), ["a1"]);
+
   const { page, errors } = await openLedger(t, { post, rpc, trusted: true, time: now, fail, clock: "install" }, workspacePath);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await openSection(page, "Банковские счета");
@@ -50,6 +57,8 @@ test("отмена решения по переводу на карточке с
   await undo.getByRole("button", { name: "Отменить", exact: true }).click();
   await undo.getByText("Отменено.", { exact: true }).waitFor();
   assert.deepEqual([await queued(), await decided()], [["a1", "b1"], []]);
+  // It was returned before the decision and is returned again: the ZenMoney sync still leaves it to the owner.
+  assert.deepEqual(await returned(), ["a1"]);
   await table.getByRole("button", { name: "Подтвердить" }).nth(1).waitFor();
 
   // 2. «Отклонить», then the ten seconds pass: the decision stays, the bar goes.
@@ -57,7 +66,7 @@ test("отмена решения по переводу на карточке с
   await undo.getByText("Пара отклонена: это не перевод.", { exact: true }).waitFor();
   await page.clock.fastForward(10_500);
   await undo.getByText("Пара отклонена: это не перевод.", { exact: true }).waitFor({ state: "detached" });
-  assert.equal(await undo.isVisible(), false);
+  assert.equal(await undo.getAttribute("data-shown"), null);
   assert.deepEqual(await decided(), ["a1:rejected"]);
 
   // 3. A way back that fails says why and is tried again.

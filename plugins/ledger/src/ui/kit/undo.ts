@@ -25,14 +25,20 @@ export function createUndo(timers: Timers = browserTimers) {
     async take() {
       const taking = offer;
       if (!taking || shown?.state === "running") return;
+      // The way back runs as long as it needs: the ten seconds wait for it.
+      stop?.();
       set({ text: taking.text, state: "running" });
+      let result: UndoState;
       try {
         await taking.undo();
-        offer = null;
-        set({ text: "Отменено.", state: "done" });
+        result = { text: "Отменено.", state: "done" };
       } catch (error) {
-        set({ text: `Не отменено: ${error instanceof Error ? error.message : "действие не выполнено."}`, state: "failed" });
+        result = { text: `Не отменено: ${error instanceof Error ? error.message : "действие не выполнено."}`, state: "failed" };
       }
+      // A newer action offered meanwhile keeps its own offer.
+      if (offer !== taking) return;
+      if (result.state === "done") offer = null;
+      set(result);
       expire();
     },
   };

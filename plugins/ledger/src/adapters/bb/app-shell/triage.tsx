@@ -43,7 +43,8 @@ export function ConnectedTriage({ call, session, navigate }: LedgerScreenProps) 
       // Every decision is tried: one taken back elsewhere already (the server's refusal «conflict») is not a failure.
       const result = await takeBackEach(entries, async ({ pair }) => {
         try {
-          await call("accounts.withdrawDecision", { from: { account: pair.from.account, id: pair.from.id }, to: { account: pair.to.account, id: pair.to.id } });
+          await call("accounts.withdrawDecision", { from: { account: pair.from.account, id: pair.from.id }, to: { account: pair.to.account, id: pair.to.id },
+            ...pair.returned ? { returned: true } : {} });
           return "undone";
         } catch (error) {
           if (error instanceof LedgerClientError && error.code === "conflict") return "gone";
