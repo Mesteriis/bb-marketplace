@@ -148,3 +148,6 @@
   from { transform: translateX(-100%) scaleX(.4); }
   to { transform: translateX(100%) scaleX(.4); }
 }
+/* The key of «Перейти» beside its name, quieter. */
+.ledger-topbar-kbd { margin-inline-start: 6px; color: var(--ledger-muted, inherit); font: inherit; font-size: var(--ledger-text-caption, 11px); }
+@media (pointer: coarse) { .ledger-topbar-kbd { display: none; } }

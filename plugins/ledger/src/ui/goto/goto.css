@@ -1,0 +1,24 @@
+/* «Перейти»: the dialog's frame is the kit's; a field and a list of rows. Colours and sizes are the theme's. */
+.ledger-goto { inline-size: min(560px, calc(100vw - 32px)); padding: 12px; }
+.ledger-goto-title { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ledger-goto-input {
+  inline-size: 100%; min-block-size: var(--ledger-control-compact, 24px); padding: 6px 10px; box-sizing: border-box;
+  border: 1px solid var(--ledger-line, GrayText); border-radius: var(--ledger-radius-control, 8px);
+  background: var(--ledger-paper, Canvas); color: var(--ledger-paper-ink, CanvasText); font: inherit;
+}
+.ledger-goto-list { display: grid; gap: 1px; max-block-size: min(360px, 60vh); margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.ledger-goto-list > li {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--ledger-space-2, 8px);
+  padding: 6px 10px; border-radius: var(--ledger-radius-control, 8px); cursor: pointer;
+}
+/* The chosen row: the accent's wash and a bar at its edge — seen whatever the host's hover colour is. */
+.ledger-goto-list > li[aria-selected="true"] {
+  background: color-mix(in oklab, var(--ledger-accent, Highlight) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--ledger-accent, Highlight);
+}
+.ledger-goto-name { min-width: 0; overflow-wrap: anywhere; }
+.ledger-goto-hint, .ledger-goto-empty, .ledger-goto-keys { color: var(--ledger-muted, inherit); font-size: var(--ledger-text-caption, 11px); }
+.ledger-goto-hint { flex: none; }
+.ledger-goto-empty { margin: 10px 0 0; padding-inline: 10px; }
+.ledger-goto-keys { margin: 8px 0 0; padding-inline: 10px; }
+.ledger-goto-keys kbd { font: inherit; }

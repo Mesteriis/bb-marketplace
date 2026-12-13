@@ -26,6 +26,8 @@ import { LedgerWorkScreen, type LedgerWorkScreenProps } from "../work-screen/ind
 import type { LedgerAppShellProps, LedgerContext, LedgerScreenProps, WorkSection } from "./index.ts";
 import { Button } from "../../../ui/kit/button.tsx";
 import { contractReviewPort } from "./contract-review.ts";
+import { ConnectedGoto } from "./goto.tsx";
+import { gotoKey } from "../../../ui/goto/model.ts";
 
 export type WorkspaceWorkOptions = Pick<LedgerWorkScreenProps,
   "targets" | "meetings" | "jiraUnavailable" | "runningTimer">;
@@ -49,6 +51,8 @@ function isWorkSection(section: LedgerSection): section is WorkSection {
 export function Workspace({ client, session, screens, work, navigation, onLogout, settingsLink, newInvoiceIcon }: WorkspaceProps) {
   const [localSection, selectSection] = useState<LedgerSection>("overview");
   const [sheet, setSheet] = useState(false);
+  /** «Перейти» is open. */
+  const [goto, setGoto] = useState(false);
   const [epoch, setEpoch] = useState(0);
   // The wide dashboard, W8: a change of the registry made on «Клиенты» or «Договоры» reads their neighbours again.
   const [registryRevision, setRegistryRevision] = useState(0);
@@ -237,10 +241,24 @@ export function Workspace({ client, session, screens, work, navigation, onLogout
       onConfirm: () => { unsaved.current = false; setContext(pendingContext); setPendingContext(undefined); },
     }, h("p", null, "Изменения в форме не сохранены. Открыть другого клиента без сохранения?")));
 
-  if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground" },
+  const newInvoice = () => sheetAllowed(session.scopes) ? setSheet(true) : navigate("invoices");
+  // «Перейти»: ⌘K or Ctrl+K while the focus is in Ledger, «/» while the owner is not typing. Heard on Ledger's own root:
+  // Ledger shares its document with BB, whose keys stay BB's.
+  const onKeyDown = (event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; target: EventTarget; preventDefault(): void; stopPropagation(): void }) => {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const typing = !!target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+    if (goto || sheet || target?.closest("dialog") || !gotoKey({ key: event.key, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey, typing })) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setGoto(true);
+  };
+  if (navigation) return h("div", { ref: root, className: "ledger-app ledger-theme @container min-w-0 bg-background text-foreground", onKeyDown },
     // «Новый счёт» opens the sheet from any screen; a session that may not issue invoices is led to «Счета», as before.
-    h(TopBar, { area: areaOf(section), busy: h(BusyLine, { inFlight: client.inFlight }), action: h(Button, { rank: "primary", type: "button",
-      onClick: () => sheetAllowed(session.scopes) ? setSheet(true) : navigate("invoices") }, newInvoiceIcon, "Новый счёт") }),
+    h(TopBar, { area: areaOf(section), busy: h(BusyLine, { inFlight: client.inFlight }), action: h(Fragment, null,
+      h(Button, { rank: "secondary", type: "button", "aria-keyshortcuts": "Meta+K Control+K /", onClick: () => setGoto(true) },
+        "Перейти", h("kbd", { className: "ledger-topbar-kbd", "aria-hidden": true }, "⌘K")),
+      h(Button, { rank: "primary", type: "button", onClick: newInvoice }, newInvoiceIcon, "Новый счёт")) }),
+    goto && h(ConnectedGoto, { session, call, setContext, navigate, newInvoice, onClose: () => setGoto(false) }),
     sheet && h(ConnectedInvoiceSheet, { session, context, setContext, navigate, call, onClose: changed => {
       setSheet(false);
       if (changed) setEpoch(value => value + 1);
