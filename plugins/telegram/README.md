@@ -906,8 +906,11 @@ An idle runtime can be stopped with `bb thread stop` to refresh command discover
 on the next turn while retaining the provider conversation. The commands use the
 same per-chat access and send confirmation as the native tools. Keep a sending
 command running while the owner reviews the form, since disconnection cancels it.
-Find granted chats by name or mentions of the search
-phrase within inclusive UTC dates. Search returns chat references and matching
+Use `namesOnly: true` for fast local title lookup (up to 40 chats).
+Closed chats expose only ID, name and `approval_required`. History, topics or
+message search for a specific closed chat asks in the BB thread to enable
+account-wide AI reading of that chat until revoked. Wait for the result.
+Otherwise discovery also searches enabled chats for the phrase within inclusive UTC dates. Search returns chat references and matching
 indicators without message snippets. Follow its `next` cursor while it is present.
 Chat discovery, message search and history exclude scheduled and ephemeral
 records. BB checks the chat's current protection before returning results.
@@ -1644,7 +1647,7 @@ synthetic messages with a shared marker from different accounts. Turn on
 **Allow AI to search and read this chat** in Chat details. Ask the agent
 to find that conversation by the marker within the selected dates and page
 through its history. Both senders should appear and BB should show no
-confirmation form. Disable chat access and repeat the read to verify that
+confirmation form. Disable chat access, repeat the read and deny the BB request to verify that
 no messages are returned. Report only counters.
 
 Use a group and a channel created for testing to check posting outside

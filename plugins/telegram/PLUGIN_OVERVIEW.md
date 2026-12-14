@@ -1,4 +1,4 @@
-Telegram via TDLib on macOS. QR sign-in, chats and media. AI reads enabled chats. Agent sends require BB confirmation.
+Telegram via TDLib on macOS. QR sign-in, chats and media. AI finds chats and asks to read them. Agent sends require BB confirmation.
 
 Open **Telegram** in BB and choose **Connect Telegram**. Scan the QR code from
 **Settings → Devices → Link Desktop Device** in Telegram. Enter the Telegram
@@ -20,8 +20,9 @@ apply, including Premium requirements for larger uploads.
 
 In **Chat details**, select **Allow AI to search and read this chat** to enable
 agent search and reading of messages from all senders in that conversation.
-Those reads use the granted access without an approval dialog. Other chats
-remain excluded from agent history tools. Telegram content protection applies.
+Those reads use the granted access without an approval dialog. For other eligible chats, agents can find the title and ID.
+The first history, message search or topic request opens a BB form.
+Approval enables the same switch until revoked. Denial shares no messages. Telegram content protection applies.
 
 In **Agents**, the optional send tool opens a BB dialog with the draft and
 recipient for confirmation. The plugin rechecks the destination before

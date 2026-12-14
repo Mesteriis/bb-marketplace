@@ -454,7 +454,29 @@ export default async function activate(bb: BbPluginApi) {
   const readPreview = registerAgentRead(bb, async () => (await agentAccess()).read,
     agentSession, replyTokens, () => permissions.read.signal, approvals, allowedChats);
   const agentCli = createTelegramAgentCli(bb);
-  registerAgentHistory({ agents: agentCli }, allowedChats, agentSession, () => permissions.history.signal, replyTokens);
+  function changeChatAccess(current: ReturnType<typeof createTelegram>, id: string, enabled: boolean, valid = () => true) {
+    const change = scopeChanges.then(async () => {
+      const accountId = await current.accountId();
+      const grants = historyGrants((await settings.get()).agentHistoryChats);
+      const ids = new Set(historyChatsForAccount(grants, accountId));
+      if (enabled && !await current.canShareAgentHistory(id)) throw new Error("This conversation cannot be shared.");
+      if (!valid() || connected() !== current) throw new Error("Telegram session changed.");
+      if (enabled) ids.add(id);
+      else ids.delete(id);
+      const updated = replaceAccountHistoryGrants(grants, accountId, [...ids]);
+      await settings.experimental_set({ agentHistoryChats: updated.length ? JSON.stringify(updated) : "" });
+      // Cancel reads as soon as the write completes, even if settings notification is delayed.
+      revoke("history");
+      revoke("read");
+      return enabled;
+    });
+    scopeChanges = change.catch(() => {});
+    return change;
+  }
+  registerAgentHistory({ agents: agentCli }, allowedChats, agentSession, () => permissions.history.signal, replyTokens, {
+    ui: bb.ui, approvals, account: selectedAccountLabel,
+    enable: (current, id, valid) => changeChatAccess(current, id, true, valid),
+  });
   miniAppAgent.register(agentCli.registerTool, (token) => agentSession()?.hasMiniAppSession(token) === true);
   registerAgentSend({ agents: agentCli, ui: bb.ui }, async () => (await agentAccess()).send, agentSession, replyTokens,
     () => permissions.send.signal, approvals, () => permissions.read.signal, selectedAccountLabel, allowedChats);
@@ -1037,22 +1059,7 @@ export default async function activate(bb: BbPluginApi) {
     setChatAgentAccess: ({ id, enabled }, context) => {
       guard(context);
       const current = connected();
-      const change = scopeChanges.then(async () => {
-        const accountId = await current.accountId();
-        const grants = historyGrants((await settings.get()).agentHistoryChats);
-        const ids = new Set(historyChatsForAccount(grants, accountId));
-        if (enabled && !await current.canShareAgentHistory(id)) throw new Error("This conversation cannot be shared.");
-        if (connected() !== current) throw new Error("Telegram session changed.");
-        if (enabled) ids.add(id);
-        else ids.delete(id);
-        const updated = replaceAccountHistoryGrants(grants, accountId, [...ids]);
-        await settings.experimental_set({ agentHistoryChats: updated.length ? JSON.stringify(updated) : "" });
-        // Cancel reads as soon as the write completes, even if settings notification is delayed.
-        revoke("history");
-        revoke("read");
-        return enabled;
-      });
-      scopeChanges = change.catch(() => {});
+      const change = changeChatAccess(current, id, enabled);
       return safe(change, "Could not change this chat’s AI access.");
     },
     status: async (_, context): Promise<Auth> => {

@@ -49,7 +49,8 @@ import { communityChangedChannel, contactBirthdaysChangedChannel, storyDeletedCh
 import { documentSender, uploadDocument, uploadPollFiles, uploadQuickReplyDocument } from "./src/adapters/bb/document-delivery-client.ts";
 import type { ComposerMediaActions } from "./src/ui/media-composer.tsx";
 import type { Chat } from "./src/core/demo.ts";
-import { readRenderer } from "./src/core/agent-read.ts";
+import { HistoryAccess } from "./src/ui/history-access.tsx";
+import { historyAccessRenderer, readRenderer } from "./src/core/agent-read.ts";
 import { AgentReadApproval } from "./src/ui/agent-read-approval.tsx";
 import { approvalRenderer } from "./src/core/agent-approval.ts";
 import { AgentSendApproval } from "./src/ui/agent-send-approval.tsx";
@@ -2350,6 +2351,11 @@ function withTelegramLanguage<Props extends object>(Component: ComponentType<Pro
 
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "chertog-chat", component: withTelegramLanguage(TelegramEmbedOverlay) });
+  app.slots.pendingInteraction({
+    id: historyAccessRenderer,
+    component: withTelegramLanguage(({ interaction, submit, cancel }: PluginPendingInteractionProps) =>
+      <HistoryAccess key={interaction.id} payload={interaction.payload} expiresAt={interaction.expiresAt} submit={submit} cancel={cancel} />),
+  });
   app.slots.pendingInteraction({
     id: readRenderer,
     component: withTelegramLanguage(PendingAgentRead),

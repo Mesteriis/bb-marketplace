@@ -13872,6 +13872,20 @@ export function createTelegram(
         && typeof next === "number" && Number.isSafeInteger(next) && next > 0 && (!from_message_id || next < from_message_id);
       return { messages, before: hasOlder ? String(next) : null };
     },
+    async agentChatNames(query: string, signal: AbortSignal) {
+      requireReady();
+      const result = await request({ "@type": "searchChats", query, limit: 40 }, undefined, signal);
+      if (result["@type"] !== "chats") throw new Error("Chat search failed.");
+      const ids = [...new Set(array(result.chat_ids).filter((id): id is number =>
+        typeof id === "number" && Number.isSafeInteger(id) && id !== 0))].slice(0, 40);
+      const matches = await Promise.all(ids.map(async (id) => {
+        const chat = await request({ "@type": "getChat", chat_id: id }, undefined, signal);
+        if (chat["@type"] === "chat" && chat.id === id && allowsSharing(chat)) {
+          return { id: String(id), name: chatTitle(chat) };
+        }
+      }));
+      return matches.filter((match) => match !== undefined);
+    },
     async findRelatedChats(query: string, range: Required<NoteDateRange>, grantedChatIds: readonly string[],
       cursor?: ChatDiscoveryCursor, signal?: AbortSignal) {
       requireReady();
