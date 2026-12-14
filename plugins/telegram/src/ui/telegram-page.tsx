@@ -51,6 +51,7 @@ import { droppedAttachment } from "./attachment-drop.ts";
 import { ArchiveAttachment, droppedFolderArchive, type ArchiveAttachmentController } from "./archive-attachment.tsx";
 import { photoTimeline, type DrawPhotoReplyFromMessage } from "./photo-preview.tsx";
 import { SharedFolderInvite, type ImportFolderInvite } from "./shared-folder-invite.tsx";
+import { PinnedBanner } from "./pinned-banner.tsx";
 import { ChatListRow, type ChatRowActions } from "./chat-list-row.tsx";
 import { LinkPreviewControls, linkPreviewDelivery, restoreDraftPreview, savedDraftPreview } from "./link-preview-controls.tsx";
 import { ServiceMessageRow } from "./service-message.tsx";
@@ -93,7 +94,7 @@ import type { CaptionPlacement, AttachmentSendDelivery, AttachmentSendOptions, D
 import { GlobalSearchResults, type GlobalSearchLoader, type LoadGlobalMediaThumbnail, type RecentPublicTagActions } from "./global-search.tsx";
 import type { GlobalSearchMode, MessageSearchFilter, PublicDiscoveryMode } from "../core/contract.ts";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Archive, ArrowDown, ArrowLeft, Bookmark, Check, CheckCheck, ChevronDown, Ellipsis, Folder, FolderCog, Heart, Languages, LayoutGrid, List, LoaderCircle, MessageCircle, Pencil, RefreshCw, Reply, Search, Send, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowLeft, Bookmark, Check, CheckCheck, ChevronDown, Ellipsis, Folder, FolderCog, Heart, Languages, LayoutGrid, LoaderCircle, MessageCircle, Pencil, RefreshCw, Reply, Search, Send, X } from "lucide-react";
 import { appendUnreadHistory, fillHistoryGap, mergeLatestHistory, prependHistory, replaceLoadedHistoryMessage } from "../core/history-refresh.ts";
 import { captureHistoryScroll, createHistoryView, focusHistoryMessage, focusUnreadBoundary, historyPageKey, historyWheelDirection, isAwayFromLatest, observeHistoryResize, rememberReadingPlace, restoreHistoryScroll, type HistoryViewport } from "./history-scroll.ts";
 import { ChatAutomaticMedia, mediaLimitsForChat, useVisibleMediaPrefetch, visibleMediaCandidates, type PrefetchVisibleMedia } from "./automatic-media.tsx";
@@ -477,8 +478,6 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const loadForwardedChat = live?.loadNotificationChat;
   const subscribeToDeletions = live?.subscribeToDeletions;
   const [deletions, setDeletions] = useState<{ id: string; ids: Set<string>; retained: Map<string, Message> }>();
-  const loadPinned = live?.loadPinned;
-  const [pinned, setPinned] = useState<{ id: string; message: Message | null }>();
   const loadHistory = live?.loadHistory;
   const loadUnreadHistory = live?.list !== "saved" ? live?.loadUnreadHistory : undefined;
   const [activeId, setActiveId] = useState(boundChat?.id ?? (live ? "" : demoChats[0]!.id));
@@ -828,10 +827,6 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const canAttachVideo = !migration && !!live?.sendDocument && (!restrictedChat || permissions?.video === true);
   const canCompose = canSendText || canAttachPhoto || canAttachDocument || canAttachVideo;
   const deletedIds = deletions?.id === activeId ? deletions.ids : undefined;
-  const pinnedMessage = pinned?.id === activeId ? pinned.message : undefined;
-  const pinnedText = live
-    ? pinnedMessage && !deletedIds?.has(pinnedMessage.id) && displayMessagePreview(pinnedMessage, tr)
-    : active?.pinned;
   const readOutbox = live?.list === "saved" ? undefined : selectedHistory?.page?.readOutbox;
   const loadedMessages = live ? selectedHistory?.page?.messages ?? [] : active?.messages ?? [];
   const byId = new Map(loadedMessages.map((message) => [message.id, message]));
@@ -1029,47 +1024,73 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const search = query.trim().toLocaleLowerCase();
   const showRecentSearch = !!live?.recentChatSearch && recentSearchOpen && chatList === "main" && searchMode === "chats"
     && kind === "all" && !unreadOnly && !search && !linkDraft;
-  const visible = chats.filter((chat) => {
-    if (matched?.linked) return true;
-    if (live && live.list !== "saved" && unreadOnly && !chat.unread && !chat.markedUnread) return false;
-    if (live && kind !== "all" && chat.subtitle !== kind) return false;
-    if (folder === "work" && !chat.work) return false;
-    if (remoteQuery || !search) return true;
-    return [chat.name, ...chat.messages.map((message) => previewMessageText(message) ?? ""), ...(sent[chat.id] ?? []).map((message) => previewMessageText(message) ?? "")]
-      .some((text) => text.toLocaleLowerCase().includes(search));
-  });
-  const showCommunityRows = kind === "all" && !unreadOnly && !search && !globalMode && !contactsMode && !discoveryMode
-    && !!live?.communityActions && !!live.loadNotificationChat;
-  const collapsed = showCommunityRows && chatList === "main" ? live.collapsedCommunities ?? [] : [];
-  const folderCommunityRows = showCommunityRows && typeof chatList === "number" ? live.folderCommunities : undefined;
-  const folderGroups = new Map(folderCommunityRows?.communities.map((group) => [group.id, group]));
-  const visibleChats = new Map(visible.map((chat) => [chat.id, chat]));
-  const pinnedChatIds = new Set<string>();
-  const pinnedRows: Array<{ chat: Chat } | { group: CommunitySummary }> = [];
-  for (const pin of folderCommunityRows?.pinned ?? []) {
-    if (pin.community) {
-      const group = folderGroups.get(pin.id);
-      if (group) pinnedRows.push({ group });
-    } else {
-      const chat = visibleChats.get(pin.id);
-      if (!chat || !chat.pinnedInList) continue;
-      pinnedRows.push({ chat });
-      pinnedChatIds.add(chat.id);
-    }
-  }
-  const chatRowsInOrder = [...pinnedRows, ...visible.filter((chat) => !pinnedChatIds.has(chat.id)).map((chat) => ({ chat }))];
   const today = new Date().toDateString();
-  const communityByChat = new Map(collapsed.flatMap(({ community, chatIds }) => chatIds.map((id) => [id, community] as const)));
-  const communityRows = new Set<string>();
-  function collapsedRow(group: CommunitySummary) {
-    if (communityRows.has(group.id)) return null;
-    communityRows.add(group.id);
-    return <li key={`community:${group.id}`}>
-      <button type="button" className="mtg-row" aria-haspopup="dialog" onClick={() => communityBrowser.current?.open(group)}>
-        <CommunityLabel group={group} load={live?.communityActions?.avatar} />
-      </button>
-    </li>;
-  }
+  const rowActions = useRef<ChatRowActions>(undefined);
+  const linkedChat = (chat: Chat) => matched?.linked?.chat.id === chat.id ? matched.linked : undefined;
+  const { visible, rows, hasCommunities } = useMemo(() => {
+    const visible = chats.filter((chat) => {
+      if (matched?.linked) return true;
+      if (live && live.list !== "saved" && unreadOnly && !chat.unread && !chat.markedUnread) return false;
+      if (live && kind !== "all" && chat.subtitle !== kind) return false;
+      if (folder === "work" && !chat.work) return false;
+      if (remoteQuery || !search) return true;
+      return [chat.name, ...chat.messages.map((message) => previewMessageText(message) ?? ""), ...(sent[chat.id] ?? []).map((message) => previewMessageText(message) ?? "")]
+        .some((text) => text.toLocaleLowerCase().includes(search));
+    });
+    const showCommunityRows = kind === "all" && !unreadOnly && !search && !globalMode && !contactsMode && !discoveryMode
+      && !!live?.communityActions && !!live.loadNotificationChat;
+    const collapsed = showCommunityRows && chatList === "main" ? live.collapsedCommunities ?? [] : [];
+    const folderCommunityRows = showCommunityRows && typeof chatList === "number" ? live.folderCommunities : undefined;
+    const folderGroups = new Map(folderCommunityRows?.communities.map((group) => [group.id, group]));
+    const visibleChats = new Map(visible.map((chat) => [chat.id, chat]));
+    const pinnedChatIds = new Set<string>();
+    const pinnedRows: Array<{ chat: Chat } | { group: CommunitySummary }> = [];
+    for (const pin of folderCommunityRows?.pinned ?? []) {
+      if (pin.community) {
+        const group = folderGroups.get(pin.id);
+        if (group) pinnedRows.push({ group });
+      } else {
+        const chat = visibleChats.get(pin.id);
+        if (!chat || !chat.pinnedInList) continue;
+        pinnedRows.push({ chat });
+        pinnedChatIds.add(chat.id);
+      }
+    }
+    const chatRowsInOrder = [...pinnedRows, ...visible.filter((chat) => !pinnedChatIds.has(chat.id)).map((chat) => ({ chat }))];
+    const communityByChat = new Map(collapsed.flatMap(({ community, chatIds }) => chatIds.map((id) => [id, community] as const)));
+    const communityRows = new Set<string>();
+    function collapsedRow(group: CommunitySummary) {
+      if (communityRows.has(group.id)) return null;
+      communityRows.add(group.id);
+      return <li key={`community:${group.id}`}>
+        <button type="button" className="mtg-row" aria-haspopup="dialog" onClick={() => communityBrowser.current?.open(group)}>
+          <CommunityLabel group={group} load={live?.communityActions?.avatar} />
+        </button>
+      </li>;
+    }
+    const rows = <>
+      {chatRowsInOrder.map((row) => {
+        if ("group" in row) return collapsedRow(row.group);
+        const { chat } = row;
+        const community = communityByChat.get(chat.id);
+        if (community) return collapsedRow(community);
+        const linked = linkedChat(chat);
+        const latest = sent[chat.id]?.at(-1) ?? chat.messages.at(-1);
+        const date = latest?.timestamp ? new Date(latest.timestamp * 1000) : undefined;
+        const timestamp = date ? (date.toDateString() === today ? rowTime : rowDate).format(date) : latest?.time;
+        const linkLabel = linked ? ("topic" in linked ? "Open linked topic" : "Open linked message")
+          : publicLink ? (publicLink.profile ? "Open Telegram profile" : "Open Telegram draft") : undefined;
+        return <ChatListRow key={chat.id} chat={chat} selected={chat.id === activeId} latest={latest}
+          folders={live?.folders} loadAvatar={live?.loadAvatar} timestamp={timestamp} linkLabel={linkLabel}
+          preview={!!live && !linked} draggable={!!live?.folderActions && !!live.folders.length && !linked}
+          actions={rowActions} />;
+      })}
+      {folderCommunityRows?.communities.map((group) => collapsedRow(group))}
+      {collapsed.map(({ community }) => collapsedRow(community))}
+    </>;
+    return { visible, rows, hasCommunities: !!(collapsed.length || folderCommunityRows?.communities.length) };
+  }, [chats, matched, live, chatList, unreadOnly, kind, folder, remoteQuery, search, sent, globalMode,
+    contactsMode, discoveryMode, today, rowTime, rowDate, publicLink, activeId]);
 
   useEffect(() => {
     if (!forumChatId || !loadForumTopics) return;
@@ -1221,16 +1242,6 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     ids: visibleMediaCandidates(active, messages, live?.automaticMedia, chatMediaOverride),
     enabled: showConversation && !overlayOpen && !edit && live?.list !== "saved",
   });
-
-  useEffect(() => {
-    if (!loadPinned || !activeId || !showConversation) return;
-    let current = true;
-    void loadPinned(activeId).then(
-      (message) => { if (current) setPinned({ id: activeId, message }); },
-      () => {},
-    );
-    return () => { current = false; };
-  }, [activeId, liveRevision, loadPinned, showConversation]);
 
   useLayoutEffect(() => {
     const list = history.current;
@@ -1644,7 +1655,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     scheduleNavigationFocus(focusHeading ? () => heading.current ?? undefined : undefined);
   }
 
-  function openConversation(chat: Chat, focusHeading = true) {
+  const openConversation = useCallback((chat: Chat, focusHeading = true) => {
     navigationEdited.current = true;
     setReadPausedChat(undefined);
     setDetailsRequest(undefined);
@@ -1656,7 +1667,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     setActiveId(chat.id);
     setShowConversation(true);
     scheduleConversationFocus(focusHeading);
-  }
+  }, []);
 
   async function openNextUnreadChannel() {
     if (unreadChannelList === undefined || overlayOpen || channelLookup.current) return;
@@ -2255,9 +2266,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   }
 
   const objectMenu = useObjectContextMenu(activeId);
-  const linkedChat = (chat: Chat) => matched?.linked?.chat.id === chat.id ? matched.linked : undefined;
   // Row event handlers need the latest committed selection, permissions and search state.
-  const rowActions = useRef<ChatRowActions>(undefined);
   useLayoutEffect(() => {
     function menu(chat: Chat) {
       return linkedChat(chat) || publicLink ? [] : [
@@ -2339,10 +2348,12 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               }
             }} />;
 
-  const settings = typeof live?.settings === "function" ? live.settings(openConversation, live.loadMessageContext && ((chat, messageId, topicId) => {
+  const renderSettings = live?.settings;
+  const settings = useMemo(() => typeof renderSettings === "function" ? renderSettings(openConversation, live?.loadMessageContext && ((chat, messageId, topicId) => {
     openConversation(chat);
     setSearchView({ chatId: chat.id, messageId, topicId });
-  }), live.folderActions && (() => folderSettings.current?.open())) : live?.settings;
+  }), live?.folderActions && (() => folderSettings.current?.open())) : renderSettings,
+    [renderSettings, openConversation, live?.loadMessageContext, live?.folderActions]);
   const foldersPanel = live?.folderActions && <FolderSettings hideTrigger={settingsView} controller={folderSettings} folders={live.folders} mainPosition={live.mainFolderPosition} actions={live.folderActions} />;
 
   if (settingsView) return <div lang={uiLocale} data-bb-ru-skip className="mtg">
@@ -2920,24 +2931,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                 if (chatList !== undefined && browsingChatList && !live?.loading && !chatListViewport.current.restore
                   && event.currentTarget.clientHeight) chatListScroll.current.set(chatList, event.currentTarget.scrollTop);
               }}>
-            {chatRowsInOrder.map((row) => {
-              if ("group" in row) return collapsedRow(row.group);
-              const { chat } = row;
-              const community = communityByChat.get(chat.id);
-              if (community) return collapsedRow(community);
-              const linked = linkedChat(chat);
-              const latest = sent[chat.id]?.at(-1) ?? chat.messages.at(-1);
-              const date = latest?.timestamp ? new Date(latest.timestamp * 1000) : undefined;
-              const timestamp = date ? (date.toDateString() === today ? rowTime : rowDate).format(date) : latest?.time;
-              const linkLabel = linked ? ("topic" in linked ? "Open linked topic" : "Open linked message")
-                : publicLink ? (publicLink.profile ? "Open Telegram profile" : "Open Telegram draft") : undefined;
-              return <ChatListRow key={chat.id} chat={chat} selected={chat.id === activeId} latest={latest}
-                folders={live?.folders} loadAvatar={live?.loadAvatar} timestamp={timestamp} linkLabel={linkLabel}
-                preview={!!live && !linked} draggable={!!live?.folderActions && !!live.folders.length && !linked}
-                actions={rowActions} />;
-            })}
-            {folderCommunityRows?.communities.map((group) => collapsedRow(group))}
-            {collapsed.map(({ community }) => collapsedRow(community))}
+            {rows}
             {!remoteQuery && loadMoreChats && <li ref={moreChats} className="mtg-history-more mtg-history-start">
               {live?.loadingMore && <span role="status">{tr("Loading more chats…")}</span>}
               {(!autoPagination || chatLoadError) && !live?.loadingMore && <button type="button" className="mtg-action"
@@ -3019,7 +3013,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             {matched?.error && <li className="mtg-empty" role="alert">{matched.error}</li>}
             {live?.error && <li className="mtg-empty" role="alert">{live.error}</li>}
             {live?.loading && <li className="mtg-empty" role="status">{tr("Loading chats…")}</li>}
-            {!live?.error && !live?.loading && (!remoteQuery || matched && !matched.error && !matched.invite && !matched.folderInvite && !matched.stickerPack && !matched.linkedStory && !matched.linkedStoryAlbum && !matched.linkedBot && !matched.boostChat && !matched.linkedManagedBot) && visible.length === 0 && collapsed.length === 0 && !folderCommunityRows?.communities.length
+            {!live?.error && !live?.loading && (!remoteQuery || matched && !matched.error && !matched.invite && !matched.folderInvite && !matched.stickerPack && !matched.linkedStory && !matched.linkedStoryAlbum && !matched.linkedBot && !matched.boostChat && !matched.linkedManagedBot) && visible.length === 0 && !hasCommunities
               && !(unreadOnly && loadMoreChats && !remoteQuery) && <li className="mtg-empty">{
                 unreadOnly && !search ? tr("No unread chats") : search || kind !== "all" ? tr("No matching chats") : tr("No chats")
               }</li>}
@@ -3368,18 +3362,14 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             </div>}
           </header>
           {!sharedLibraryOpen && joinStatus[activeId] && <p className="mtg-send-status" role="status">{joinMessages[joinStatus[activeId]!]}</p>}
-          {!sharedLibraryOpen && !topicsOpen && pinnedText && <div className="mtg-pinned">
-            {pinnedMessage && live?.loadMessageContext
-              ? <button type="button" className="mtg-pinned-open" onClick={() => setSearchView({ chatId: activeId, messageId: pinnedMessage.id })}>
-                <strong>{tr("Pinned message")}</strong><span>{pinnedText}</span>
-              </button>
-              : <div><strong>{tr("Pinned message")}</strong><p>{pinnedText}</p></div>}
-            {live?.searchMessages && <button type="button" className="mtg-reply-action" title={tr("All pinned messages")}
-              aria-label={tr("All pinned messages")} onClick={() => {
-                setDiscussion(undefined);
-                setSearchView({ chatId: activeId, filter: "pinned" });
-              }}><List size={17} aria-hidden="true" /></button>}
-          </div>}
+          {!sharedLibraryOpen && !topicsOpen && <PinnedBanner key={activeId} chatId={activeId}
+            load={showConversation ? live?.loadPinned : undefined} revision={liveRevision} deleted={deletedIds}
+            fallback={!live ? active?.pinned : undefined}
+            open={live?.loadMessageContext && (messageId => setSearchView({ chatId: activeId, messageId }))}
+            showAll={live?.searchMessages && (() => {
+              setDiscussion(undefined);
+              setSearchView({ chatId: activeId, filter: "pinned" });
+            })} />}
           {savedSourcesOpen && live?.savedSources && <SavedSources key={`saved-sources:${activeId}`} hidden={searching} liveRevision={liveRevision} chatId={activeId} actions={live.savedSources}
             editActions={{ editText: live.editText, editCaption: live.editCaption }}
             deletedIds={deletedIds} deletion={live.deletionOptions && live.deleteMessage ? {

@@ -64,3 +64,31 @@ test("identical status and folder polls skip the page, changed folders still ren
     expect(page.getAllByText("Folder B")[0]).toBeTruthy();
   } finally { page.lifecycle.unmount(); draw.mockRestore(); vi.useRealTimers(); }
 }, 20000);
+
+test("pin replies update the banner alone and switching chats reuses the settings panel", async () => {
+  const settings = vi.fn(() => <span>Settings fixture</span>);
+  const pin = { id: "11", text: "Pin fixture", author: "Fixture", time: "" };
+  let reply!: (message: typeof pin | null) => void;
+  const live = { chats, settings, folders: [], list: "main" as const, selectList: vi.fn(), refresh: vi.fn(),
+    loading: false, error: "", liveRevision: 0, findChats: async () => [], sendText: async () => ({ state: "failed" as const }),
+    loadPinned: () => new Promise<typeof pin | null>(resolve => { reply = resolve; }),
+    loadHistory: async (id: string) => ({ before: null, messages: [{ id, text: "Body " + id, author: "Fixture", time: "" }] }) };
+  const avatar = vi.spyOn(avatars, "Avatar");
+  const page = render(<telegram.TelegramPage live={live} />);
+  try {
+    settings.mockClear();
+    fireEvent.click(page.getByText("Fixture 1"));
+    await page.findByText("Body 1");
+    avatar.mockClear();
+    await act(async () => reply(pin));
+    expect(page.getByText("Pin fixture")).toBeTruthy();
+    expect(avatar).not.toHaveBeenCalled();
+    fireEvent.click(page.getByText("Fixture 2"));
+    await page.findByText("Body 2");
+    expect(page.queryByText("Pin fixture")).toBeNull();
+    avatar.mockClear();
+    await act(async () => reply(null));
+    expect(avatar).not.toHaveBeenCalled();
+    expect(settings).not.toHaveBeenCalled();
+  } finally { page.unmount(); avatar.mockRestore(); }
+});
