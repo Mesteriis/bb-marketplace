@@ -30,3 +30,8 @@ export const readBatchChoice = z.object({
     .refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length),
 }).strict();
 export type ReadDecision = z.infer<typeof readChoice> | z.infer<typeof readBatchChoice>;
+
+export const historyAccessRenderer = "telegram-history-access";
+export const historyAccessPayload = z.object({
+  id: z.string(), name: z.string(), account: z.string().optional(),
+}).strict();

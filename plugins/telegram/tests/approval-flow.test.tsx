@@ -407,3 +407,58 @@ test("shows the voice-note transcript in the normal send confirmation", async ()
     await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith({ id: "-42" }));
   } finally { form.unmount(); }
 });
+
+test("discovers titles without grants, then requires explicit chat approval before history", async () => {
+  const { bb, harness: host } = createFakePluginHost({ pluginId: "makosh-telegram" });
+  const request = vi.fn(async (q: TdObject): Promise<TdObject> => {
+    if (q["@type"] === "getAuthorizationState") return { "@type": "authorizationStateReady" };
+    if (q["@type"] === "searchChats") return { "@type": "chats", chat_ids: [-42, -43] };
+    if (q["@type"] === "getChat") return { "@type": "chat", id: q.chat_id, title: "Team", last_message: "private",
+      has_protected_content: q.chat_id === -43, type: { "@type": "chatTypeBasicGroup" } };
+    throw new Error("unexpected request");
+  });
+  const session = createTelegram({ library: "fixture", directory: "fixture", key: "fixture", apiId: 1, apiHash: "fixture" },
+    () => ({ request, close: async () => {} }));
+  const history = vi.spyOn(session, "historyInDateRange").mockResolvedValue({ messages: [], before: null });
+  const ids: string[] = [];
+  let permission = new AbortController();
+  registerAgentHistory(bb, async () => ids, () => session, () => permission.signal, undefined, {
+    ui: bb.ui, approvals: createApprovalQueue(), account: () => "Personal",
+    enable: async (_, id) => { ids.push(id); permission.abort(); permission = new AbortController(); },
+  });
+  const dates = { dateFrom: "2026-10-01", dateTo: "2026-10-03" };
+  const thread = { threadId: "fixture-thread" };
+  const read = () => host.behavior.callAgentTool(agentHistoryTool, { chatId: "-42", ...dates }, thread);
+  try {
+    await waitFor(() => expect(session.status().state).toBe("ready"));
+    const found = await host.behavior.callAgentTool(agentFindChatsTool, { query: "Team", ...dates }, thread);
+    expect(JSON.parse(String(found))).toEqual({ chats: [{ id: "-42", name: "Team", access: "approval_required" }], next: null });
+    expect(request.mock.calls.map(([q]) => q["@type"])).not.toContain("getChatMessageByDate");
+    const app = await loadPluginApp(() => import("../app.tsx"));
+    for (const allow of [false, true]) {
+      const reading = read();
+      const item = await waitFor(() => {
+        expect(host.inspection.pendingInteractions).toHaveLength(1);
+        return host.inspection.pendingInteractions[0]!;
+      });
+      expect(history).not.toHaveBeenCalled();
+      const form = renderSlot(app.pendingInteractions.find(({ id }) => id === item.rendererId)!, {
+        interaction: { ...item, createdAt: Date.now(), expiresAt: Date.now() + 120000 },
+        submit: async value => { host.behavior.submitInteraction(item.id, value); },
+        cancel: async () => { host.behavior.cancelInteraction(item.id); },
+      });
+      try {
+        expect(form.getByText("Team")).toBeTruthy();
+        fireEvent.click(form.getByRole("button", { name: allow ? "Allow reading" : "Deny" }));
+        if (allow) expect(JSON.parse(String(await reading))).toEqual({ messages: [], before: null });
+        else { expect(await reading).toContain("disabled"); expect(ids).toEqual([]); }
+      } finally { form.unmount(); }
+    }
+    expect(ids).toEqual(["-42"]);
+    const titles = await host.behavior.callAgentTool(agentFindChatsTool, { query: "Team", namesOnly: true, ...dates }, thread);
+    expect(JSON.parse(String(titles))).toEqual({ chats: [{ id: "-42", name: "Team", access: "enabled" }], next: null });
+    expect(request.mock.calls.map(([q]) => q["@type"])).not.toContain("searchChatMessages");
+    await read();
+    expect(history).toHaveBeenCalledTimes(2);
+  } finally { await session.close(); }
+});

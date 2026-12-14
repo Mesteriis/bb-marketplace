@@ -234,7 +234,8 @@ export function CacheSettings({ read, setLimit, clear, clearChat, devices, openD
     return true;
   }
 
-  const searchBox = <>
+  const showContent = !!workspace || opened || !openWorkspace;
+  const searchBox = showContent && <>
       <label className="mtg-settings-search">{workspace ? <Search size={17} aria-hidden="true" /> : tr("Search Telegram settings ")}<input ref={searchField} type="search" value={search} maxLength={128}
         aria-label={workspace ? tr("Search Telegram settings") : undefined} placeholder={workspace ? tr("Find a setting") : undefined}
         onChange={(event) => setSearch(event.currentTarget.value)}
@@ -277,7 +278,7 @@ export function CacheSettings({ read, setLimit, clear, clearChat, devices, openD
       </div>}
       {query && !results.length && <p role="status">{tr("No settings match this search.")}</p>}
   </>;
-  const content = <>
+  const content = showContent && <>
       {workspace && <section {...sectionProps("language")}>{workspace.language}</section>}
       {workspace && <section {...sectionProps("desktopAlerts")}>{workspace.desktopAlerts}</section>}
       {workspace && category.sections.includes("agents") && <section {...sectionProps("agents")}>{workspace.agents}</section>}

@@ -45,11 +45,13 @@ import { InstantViewJoin, type InstantViewJoinActions } from "./src/ui/instant-v
 import { type ComponentType, type ContextType, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { TelegramLocaleProvider, resolveTelegramLanguage } from "./src/ui/i18n/index.tsx";
 import type { rpcContract } from "./server.ts";
-import { communityChangedChannel, contactBirthdaysChangedChannel, storyDeletedChannel, storyFeedChangedChannel, storyStealthChangedChannel, storyStealthTimes, type StoryStealthTimes, storyReference, type StoryReference, chatChangedChannel, deviceSignInsChangedChannel, messageNotificationChannel, canRefreshMessageNotification, messageNotificationDelivery, type MessageNotification, type ChatExportOptions, type LocationPoint, type TranslationLanguage, type ContactDraft, type MessagePinMode, type UnreadListCount, messagesDeletedChannel, messagesDeletedSchema, maxPlaybackBytes, schemas, type PollChoice, type PollDraft, type PollAttachmentReference, type InviteTarget, type ForwardPresentation, type ForwardTarget, type ChatNotificationMode, type ChatMutePeriod, type ChatNotificationOverride, type ChatNotificationField, type DeletionScope, type ForumTopicPage, type ForumTopicAction, type ForumTopicTarget, type TelegramPhoto, type MessageSearchFilter, type MessagesDeleted, type MediaReply, type MediaDelivery, type AttachmentSendDelivery, type PhotoSize, type AgentAccess, type Auth, type ChatList, type FolderLayout, type TelegramFolder, type TelegramDevice } from "./src/core/contract.ts";
+import { applyUpdates, chatUpdate, initialUpdates } from "./src/core/chat-updates.ts";
+import { sessionReadyChannel, communityChangedChannel, contactBirthdaysChangedChannel, storyDeletedChannel, storyFeedChangedChannel, storyStealthChangedChannel, storyStealthTimes, type StoryStealthTimes, storyReference, type StoryReference, chatChangedChannel, deviceSignInsChangedChannel, messageNotificationChannel, canRefreshMessageNotification, messageNotificationDelivery, type MessageNotification, type ChatExportOptions, type LocationPoint, type TranslationLanguage, type ContactDraft, type MessagePinMode, type UnreadListCount, messagesDeletedChannel, messagesDeletedSchema, maxPlaybackBytes, schemas, type PollChoice, type PollDraft, type PollAttachmentReference, type InviteTarget, type ForwardPresentation, type ForwardTarget, type ChatNotificationMode, type ChatMutePeriod, type ChatNotificationOverride, type ChatNotificationField, type DeletionScope, type ForumTopicPage, type ForumTopicAction, type ForumTopicTarget, type TelegramPhoto, type MessageSearchFilter, type MessagesDeleted, type MediaReply, type MediaDelivery, type AttachmentSendDelivery, type PhotoSize, type AgentAccess, type Auth, type ChatList, type FolderLayout, type TelegramFolder, type TelegramDevice } from "./src/core/contract.ts";
 import { documentSender, uploadDocument, uploadPollFiles, uploadQuickReplyDocument } from "./src/adapters/bb/document-delivery-client.ts";
 import type { ComposerMediaActions } from "./src/ui/media-composer.tsx";
 import type { Chat } from "./src/core/demo.ts";
-import { readRenderer } from "./src/core/agent-read.ts";
+import { HistoryAccess } from "./src/ui/history-access.tsx";
+import { historyAccessRenderer, readRenderer } from "./src/core/agent-read.ts";
 import { AgentReadApproval } from "./src/ui/agent-read-approval.tsx";
 import { approvalRenderer } from "./src/core/agent-approval.ts";
 import { AgentSendApproval } from "./src/ui/agent-send-approval.tsx";
@@ -180,6 +182,12 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     },
   }), [connectionId, transport]);
   const [busy, setBusy] = useState(false);
+  const [readyRevision, setReadyRevision] = useState(0);
+  const readyDuringAction = useRef(false);
+  useRealtime(sessionReadyChannel, () => {
+    if (authAction.current.pending) readyDuringAction.current = true;
+    else setReadyRevision(previous => previous + 1);
+  });
   const authAction = useRef({ generation: 0, pending: false });
   const [password, setPassword] = useState("");
   const [notice, setNotice] = useState("");
@@ -190,6 +198,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const listGeneration = useRef(0);
+  const lastPage = useRef<{ connection: string; list: ChatList; revision: number; all: number }>(undefined);
   const morePending = useRef(false);
   const loadedMultiple = useRef(false);
   const [chatError, setChatError] = useState("");
@@ -234,8 +243,13 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     setFolderLayout((previous) => ({ ...previous, folders: change(previous.folders) }));
   }, []);
   const [revision, setRevision] = useState(0);
-  const [liveRevision, setLiveRevision] = useState(0);
-  useRealtime(chatChangedChannel, () => setLiveRevision((n) => n + 1));
+  const [updates, setUpdates] = useState(initialUpdates);
+  const liveRevision = updates.revision;
+  useRealtime(chatChangedChannel, (payload) => {
+    const event = chatUpdate.safeParse(payload);
+    if (event.success && event.data.connectionId !== connectionId) return;
+    setUpdates(previous => applyUpdates(previous, event.data?.ids));
+  });
   const loadNotificationChat = useCallback((id: string) => rpc.call("notificationChat", { id }), [rpc]);
   const loadChannelDirectMessages = useCallback((id: string) => rpc.call("channelDirectMessages", { id }), [rpc]);
   const inboxDeletionListeners = useRef(new Set<(event: MessagesDeleted) => void>());
@@ -563,7 +577,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
         try {
           const next = await transport.call("status", null);
           if (isCurrent()) {
-            setAuth(next);
+            setAuth(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
             setCheckingStatus(false);
           }
         } catch {
@@ -577,7 +591,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     }
     void refresh();
     return () => { alive = false; clearTimeout(timer); };
-  }, [transport]);
+  }, [transport, readyRevision]);
 
   useEffect(() => {
     if (!connection) return;
@@ -587,7 +601,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
       try {
         const next = await rpc.call("folderLayout", null);
         if (alive) {
-          setFolderLayout(next);
+          setFolderLayout(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
           const startup = !startupListChosen.current && next.mainPosition !== undefined;
           if (startup) startupListChosen.current = true;
           if (next.mainPosition !== undefined || next.folders.length > 0) folderLayoutKnown.current = true;
@@ -606,6 +620,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   }, [connection, rpc]);
 
   useLayoutEffect(() => {
+    lastPage.current = undefined;
     listGeneration.current++;
     morePending.current = false;
     loadedMultiple.current = false;
@@ -620,9 +635,12 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     let alive = true;
     setLoading(true);
     setChatError("");
-    void rpc.call("chatPage", { list, offset: 0 }).then(
+    const incremental = lastPage.current?.connection === connection && lastPage.current?.list === list
+      && lastPage.current.revision === revision && lastPage.current.all === updates.all;
+    void rpc.call("chatPage", { list, offset: 0, ...(incremental ? { incremental: true } : {}) }).then(
       (page) => {
         if (!alive) return;
+        lastPage.current = { connection, list, revision, all: updates.all };
         setUnreadCounts(page.unreadCounts ?? []);
         if (!loadedMultiple.current && !morePending.current) setNextOffset(page.nextOffset);
         setChats((previous) => {
@@ -1314,7 +1332,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
       if (active) setQuickReactionState(reaction ?? undefined);
     }).catch(() => {});
     return () => { active = false; };
-  }, [connection, liveRevision, rpc]);
+  }, [connection, updates.all, rpc]);
   const chatReactionActions = useMemo<ChatReactionActions>(() => ({
     load: (id) => rpc.call("chatReactionSettings", { id }),
     save: (id, policy, expected) => rpc.call("setChatReactionPolicy", { id, policy, expected }),
@@ -1745,7 +1763,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   }), [rpc]);
   const loadHistory = useCallback((id: string, before?: string) => rpc.call("history", before === undefined ? { id } : { id, before }), [rpc]);
   const loadUnreadHistory = useCallback((id: string, after?: string, topicId?: number) =>
-    rpc.call("unreadHistory", { id, ...(after === undefined ? {} : { after }), ...(topicId === undefined ? {} : { topicId }) }), [rpc]);
+    rpc.call("unreadHistory", { id, ...(after === undefined && topicId === undefined ? { openLatest: true } : {}), ...(after === undefined ? {} : { after }), ...(topicId === undefined ? {} : { topicId }) }), [rpc]);
   const manageForumTopic = useCallback((id: string, action: ForumTopicAction) =>
     rpc.call("manageForumTopic", { id, action }), [rpc]);
   const deleteForumTopic = useCallback((id: string, topic: number, name: string) =>
@@ -2084,6 +2102,10 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     try { setAuth(await action()); }
     finally {
       authAction.current.pending = false;
+      if (readyDuringAction.current) {
+        readyDuringAction.current = false;
+        setReadyRevision(previous => previous + 1);
+      }
       setBusy(false);
     }
   }
@@ -2262,7 +2284,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
       desktopNoticeTarget: desktopNoticeTarget?.connection === connection ? desktopNoticeTarget?.notice : undefined,
       completeDesktopNotice: () => setDesktopNoticeTarget(undefined),
       desktopAlertPermission: desktopPermission, requestDesktopAlertPermission: requestDesktopPermission,
-      messageNotifications: notices?.map(({ notice }) => notice) ?? [], deviceSignIns: { count: pendingSignIns, review: openDeviceReview, dismiss: () => setSignInNotice(undefined) }, loadNotificationChat, findNextUnreadChannel, loadChannelDirectMessages, channelInbox, dismissMessageNotification, loading: loading || settledList !== list, error: chatError, liveRevision, chatAgentAccess, setChatAgentAccess, agentAccess: <AgentAccessPanel read={readAgentAccess} readRuntime={readRuntime} change={changeAgentAccess} disconnect={disconnect} signOut={signOut} />, settings: (openChat, openMessage, openFolders) => <CacheSettings
+      messageNotifications: notices?.map(({ notice }) => notice) ?? [], deviceSignIns: { count: pendingSignIns, review: openDeviceReview, dismiss: () => setSignInNotice(undefined) }, loadNotificationChat, findNextUnreadChannel, loadChannelDirectMessages, channelInbox, dismissMessageNotification, loading: loading || settledList !== list, error: chatError, liveRevision: updates.all, chatRevisions: updates.chats, chatAgentAccess, setChatAgentAccess, agentAccess: <AgentAccessPanel read={readAgentAccess} readRuntime={readRuntime} change={changeAgentAccess} disconnect={disconnect} signOut={signOut} />, settings: (openChat, openMessage, openFolders) => <CacheSettings
       openWorkspace={() => navigate.toPluginPanel("telegram", { subPath: "settings" })}
       workspace={settingsView ? {
         sidebar: workspace.sidebar,
@@ -2350,6 +2372,11 @@ function withTelegramLanguage<Props extends object>(Component: ComponentType<Pro
 
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "chertog-chat", component: withTelegramLanguage(TelegramEmbedOverlay) });
+  app.slots.pendingInteraction({
+    id: historyAccessRenderer,
+    component: withTelegramLanguage(({ interaction, submit, cancel }: PluginPendingInteractionProps) =>
+      <HistoryAccess key={interaction.id} payload={interaction.payload} expiresAt={interaction.expiresAt} submit={submit} cancel={cancel} />),
+  });
   app.slots.pendingInteraction({
     id: readRenderer,
     component: withTelegramLanguage(PendingAgentRead),
