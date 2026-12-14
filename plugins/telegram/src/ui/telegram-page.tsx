@@ -51,6 +51,7 @@ import { droppedAttachment } from "./attachment-drop.ts";
 import { ArchiveAttachment, droppedFolderArchive, type ArchiveAttachmentController } from "./archive-attachment.tsx";
 import { photoTimeline, type DrawPhotoReplyFromMessage } from "./photo-preview.tsx";
 import { SharedFolderInvite, type ImportFolderInvite } from "./shared-folder-invite.tsx";
+import { createLatestHistory } from "./latest-history.ts";
 import { PinnedBanner } from "./pinned-banner.tsx";
 import { ChatListRow, type ChatRowActions } from "./chat-list-row.tsx";
 import { LinkPreviewControls, linkPreviewDelivery, restoreDraftPreview, savedDraftPreview } from "./link-preview-controls.tsx";
@@ -513,6 +514,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const scrollAnchor = useRef<({ id: string } & ReturnType<typeof captureHistoryScroll>) | undefined>(undefined);
   const [localHistoryView] = useState(createHistoryView);
   const historyView = draftStorage?.history ?? localHistoryView;
+  const latestHistory = useMemo(createLatestHistory, [connectionScope, historyView, loadHistory]);
   const readingPlaces = historyView.places;
   const [resumePlace, setResumePlace] = useState<{ chatId: string; messageId: string }>();
   const scrollChat = useRef<string | undefined>(undefined);
@@ -828,7 +830,11 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const canCompose = canSendText || canAttachPhoto || canAttachDocument || canAttachVideo;
   const deletedIds = deletions?.id === activeId ? deletions.ids : undefined;
   const readOutbox = live?.list === "saved" ? undefined : selectedHistory?.page?.readOutbox;
-  const loadedMessages = live ? selectedHistory?.page?.messages ?? [] : active?.messages ?? [];
+  // Keep the normal opening request authoritative, including its unread position.
+  const previewRows = live && active && !active.unread && !active.markedUnread && chatList !== "saved"
+    && !selectedHistory?.page && !selectedHistory?.error && !readingPlaces.has(activeId)
+    ? latestHistory.get(activeId, Date.now()) : undefined;
+  const loadedMessages = live ? selectedHistory?.page?.messages ?? previewRows ?? [] : active?.messages ?? [];
   const byId = new Map(loadedMessages.map((message) => [message.id, message]));
   if (deletions?.id === activeId) for (const [id, row] of deletions.retained) {
     if (byId.has(id)) byId.set(id, row);
@@ -1115,6 +1121,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   useEffect(() => {
     setDeletions(undefined);
     return subscribeToDeletions?.(({ id, messageIds, retained }) => {
+      latestHistory.forget(id);
       const removed = new Set(messageIds);
       setSent((previous) => previous[id]?.some((message) => removed.has(message.id))
         ? { ...previous, [id]: previous[id]!.filter((message) => !removed.has(message.id)) }
@@ -1140,7 +1147,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         retained: new Map([...(previous?.retained ?? []), ...(retained ?? []).map((row) => [row.id, row] as const)]),
       }));
     });
-  }, [activeId, subscribeToDeletions, historyView, readingPlaces]);
+  }, [activeId, subscribeToDeletions, historyView, readingPlaces, latestHistory]);
 
   useEffect(() => {
     setReadPausedChat((previous) => previous === activeId ? previous : undefined);
@@ -1253,7 +1260,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
       return;
     }
     if (!list || list.hidden) return;
-    if (live && !selectedHistory?.page) return;
+    if (live && !selectedHistory?.page && !previewRows) return;
     const reopening = scrollChat.current !== activeId;
     const layoutChanged = historyWorkspace.current !== workspaceActive;
     historyWorkspace.current = workspaceActive;
@@ -1335,7 +1342,13 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     return () => { generation.current++; };
   }, [activeId, loadHistory, loadUnreadHistory, historyAttempt, historyView]);
 
-  useLayoutEffect(() => { renderedHistory.current = remote; }, [remote]);
+  useLayoutEffect(() => {
+    const changed = renderedHistory.current !== remote;
+    renderedHistory.current = remote;
+    if (!changed || !remote || remote.id !== activeId || chatList === "saved") return;
+    if (remote.error || deletions?.id === activeId) latestHistory.forget(activeId);
+    else if (remote.page) latestHistory.remember(activeId, remote.page, Date.now());
+  }, [remote, activeId, chatList, deletions, latestHistory]);
 
   useEffect(() => {
     setResumePlace(showConversation && !historyView.get(activeId) ? readingPlaces.get(activeId) : undefined);
@@ -3475,7 +3488,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             {predecessor && live?.loadNotificationChat && <MigrationHistoryLink key={`${activeId}:${predecessor.id}`} group={predecessor}
               destination="earlier group" open={openMigratedConversation} />}
             {!live && <li className="mtg-date"><span>{tr("Today")}</span></li>}
-            {live && active && !selectedHistory?.page?.messages && !selectedHistory?.error && <li className="mtg-empty" role="status">{tr("Loading messages…")}</li>}
+            {live && active && !previewRows && !selectedHistory?.page?.messages && !selectedHistory?.error && <li className="mtg-empty" role="status">{tr("Loading messages…")}</li>}
             {selectedHistory?.error && <li className="mtg-empty" role="alert">{selectedHistory.error} <button type="button" className="mtg-action" onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>{tr("Retry")}</button></li>}
             {live && selectedHistory?.page?.messages && messages.length === 0 && <li className="mtg-empty">{tr("No messages")}</li>}
             <NotePlaybackQueueProvider key={activeId} messages={messages} enabled={!!live && !overlayOpen}>
