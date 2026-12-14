@@ -51,7 +51,7 @@ import { droppedAttachment } from "./attachment-drop.ts";
 import { ArchiveAttachment, droppedFolderArchive, type ArchiveAttachmentController } from "./archive-attachment.tsx";
 import { photoTimeline, type DrawPhotoReplyFromMessage } from "./photo-preview.tsx";
 import { SharedFolderInvite, type ImportFolderInvite } from "./shared-folder-invite.tsx";
-import { folderColors } from "./folder-colors.ts";
+import { ChatListRow, type ChatRowActions } from "./chat-list-row.tsx";
 import { LinkPreviewControls, linkPreviewDelivery, restoreDraftPreview, savedDraftPreview } from "./link-preview-controls.tsx";
 import { ServiceMessageRow } from "./service-message.tsx";
 import { composerKeys, isControlPanelShortcut, isFindShortcut, isPanelShortcut, isPlainKey, isStashShortcut, moveListFocus, navigateReply, replyNavigationShortcuts } from "./composer-keys.ts";
@@ -93,7 +93,7 @@ import type { CaptionPlacement, AttachmentSendDelivery, AttachmentSendOptions, D
 import { GlobalSearchResults, type GlobalSearchLoader, type LoadGlobalMediaThumbnail, type RecentPublicTagActions } from "./global-search.tsx";
 import type { GlobalSearchMode, MessageSearchFilter, PublicDiscoveryMode } from "../core/contract.ts";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Archive, ArrowDown, ArrowLeft, Bookmark, Check, CheckCheck, ChevronDown, Ellipsis, Folder, FolderCog, Heart, Languages, LayoutGrid, List, LoaderCircle, MessageCircle, Pencil, Pin, RefreshCw, Reply, Search, Send, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowLeft, Bookmark, Check, CheckCheck, ChevronDown, Ellipsis, Folder, FolderCog, Heart, Languages, LayoutGrid, List, LoaderCircle, MessageCircle, Pencil, RefreshCw, Reply, Search, Send, X } from "lucide-react";
 import { appendUnreadHistory, fillHistoryGap, mergeLatestHistory, prependHistory, replaceLoadedHistoryMessage } from "../core/history-refresh.ts";
 import { captureHistoryScroll, createHistoryView, focusHistoryMessage, focusUnreadBoundary, historyPageKey, historyWheelDirection, isAwayFromLatest, observeHistoryResize, rememberReadingPlace, restoreHistoryScroll, type HistoryViewport } from "./history-scroll.ts";
 import { ChatAutomaticMedia, mediaLimitsForChat, useVisibleMediaPrefetch, visibleMediaCandidates, type PrefetchVisibleMedia } from "./automatic-media.tsx";
@@ -1034,7 +1034,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     if (live && live.list !== "saved" && unreadOnly && !chat.unread && !chat.markedUnread) return false;
     if (live && kind !== "all" && chat.subtitle !== kind) return false;
     if (folder === "work" && !chat.work) return false;
-    if (remoteQuery) return true;
+    if (remoteQuery || !search) return true;
     return [chat.name, ...chat.messages.map((message) => previewMessageText(message) ?? ""), ...(sent[chat.id] ?? []).map((message) => previewMessageText(message) ?? "")]
       .some((text) => text.toLocaleLowerCase().includes(search));
   });
@@ -2255,6 +2255,56 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   }
 
   const objectMenu = useObjectContextMenu(activeId);
+  const linkedChat = (chat: Chat) => matched?.linked?.chat.id === chat.id ? matched.linked : undefined;
+  // Row event handlers need the latest committed selection, permissions and search state.
+  const rowActions = useRef<ChatRowActions>(undefined);
+  useLayoutEffect(() => {
+    function menu(chat: Chat) {
+      return linkedChat(chat) || publicLink ? [] : [
+        ...(live?.markChat && markStatus[chat.id] !== "busy" ? [{
+          label: (chat.id === activeId ? hasUnread : !!chat.unread) || chat.markedUnread ? "Mark read" : "Mark unread",
+          run: () => void markActive(chat),
+        }] : []),
+        ...(live?.archiveChat && chat.archived !== undefined && archiveStatus[chat.id] !== "busy" ? [{
+          label: chat.archived ? "Restore chat from archive" : "Archive chat", run: () => void moveActive(chat),
+        }] : []),
+      ];
+    }
+    rowActions.current = {
+      context: (chat, event) => objectMenu.onContextMenu(event, menu(chat)),
+      key: (chat, event) => objectMenu.onKeyDown(event, menu(chat)),
+      startDrag(chat, event) {
+        if (!live?.folderActions || !live.folders.length || linkedChat(chat) || pendingFolderDrop.current || !/^-?[1-9]\d{0,15}$/.test(chat.id)) {
+          event.preventDefault();
+          return;
+        }
+        draggedChat.current = chat;
+        event.dataTransfer.effectAllowed = "copy";
+        event.dataTransfer.setData(chatFolderDragType, "chat");
+      },
+      endDrag() { draggedChat.current = undefined; setFolderDropTarget(undefined); },
+      select(chat) {
+        const linked = linkedChat(chat);
+        if (linked && openLinkedMessage(linked)) return;
+        if (publicLink && chats.length === 1) {
+          openPublicLink(chat, publicLink);
+          return;
+        }
+        if (search && chatList === "main") recordSearchChat(chat.id);
+        setDetailsRequest(undefined);
+        if (chat.id !== activeId) {
+          beginOpening(chat.id);
+          setReadPausedChat(undefined);
+          setSearchView(undefined);
+          setForumView(undefined);
+        }
+        setSelectedChat(chat);
+        setActiveId(chat.id);
+        setShowConversation(true);
+        scheduleConversationFocus();
+      },
+    };
+  });
   const conversationSearch = searching && <ConversationSearch key={`${activeId}:${searchView?.messageId ?? searchView?.day ?? searchView?.filter ?? searchView?.author?.sender.id ?? "search"}:${searchView?.revision ?? 0}:${searchView?.searchQuery ?? ""}`} chatId={activeId}
             sharedLibrary={searchView?.sharedLibrary} loadLibraryCounts={live?.loadSharedContentCounts}
             previewInvite={previewInvite} previewWebLink={live?.previewWebLink}
@@ -2875,70 +2925,16 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               const { chat } = row;
               const community = communityByChat.get(chat.id);
               if (community) return collapsedRow(community);
-              const tags = chat.folderIds && live?.folders.filter(({ id, color }) =>
-                color !== undefined && color >= 0 && chat.folderIds?.includes(id));
-              const linked = matched?.linked?.chat.id === chat.id ? matched.linked : undefined;
-              const latest = (sent[chat.id] ?? []).at(-1) ?? chat.messages.at(-1);
+              const linked = linkedChat(chat);
+              const latest = sent[chat.id]?.at(-1) ?? chat.messages.at(-1);
               const date = latest?.timestamp ? new Date(latest.timestamp * 1000) : undefined;
               const timestamp = date ? (date.toDateString() === today ? rowTime : rowDate).format(date) : latest?.time;
-              const contextActions = linked || publicLink ? [] : [
-                ...(live?.markChat && markStatus[chat.id] !== "busy" ? [{
-                  label: (chat.id === activeId ? hasUnread : !!chat.unread) || chat.markedUnread ? "Mark read" : "Mark unread",
-                  run: () => void markActive(chat),
-                }] : []),
-                ...(live?.archiveChat && chat.archived !== undefined && archiveStatus[chat.id] !== "busy" ? [{
-                  label: chat.archived ? "Restore chat from archive" : "Archive chat", run: () => void moveActive(chat),
-                }] : []),
-              ];
-              return <li key={chat.id}>
-                <Button type="button" variant="ghost" className="mtg-row" aria-current={chat.id === activeId ? "true" : undefined}
-                  data-context-label={tr("Open chat")}
-                  onContextMenu={(event) => objectMenu.onContextMenu(event, contextActions)}
-                  onKeyDown={(event) => objectMenu.onKeyDown(event, contextActions)}
-                  data-chat-preview-id={live && !linked ? chat.id : undefined}
-                  aria-keyshortcuts={live && !linked ? "Control+]" : undefined}
-                  draggable={!!live?.folderActions && !!live.folders.length && !linked}
-                  onDragStart={(event) => {
-                    if (!live?.folderActions || !live.folders.length || linked || pendingFolderDrop.current || !/^-?[1-9]\d{0,15}$/.test(chat.id)) {
-                      event.preventDefault();
-                      return;
-                    }
-                    draggedChat.current = chat;
-                    event.dataTransfer.effectAllowed = "copy";
-                    event.dataTransfer.setData(chatFolderDragType, "chat");
-                  }}
-                  onDragEnd={() => { draggedChat.current = undefined; setFolderDropTarget(undefined); }}
-                  onClick={() => {
-                  if (linked && openLinkedMessage(linked)) return;
-                  if (publicLink && chats.length === 1) {
-                    openPublicLink(chat, publicLink);
-                    return;
-                  }
-                  if (search && chatList === "main") recordSearchChat(chat.id);
-                  setDetailsRequest(undefined);
-                  if (chat.id !== activeId) {
-                    beginOpening(chat.id);
-                    setReadPausedChat(undefined);
-                    setSearchView(undefined);
-                    setForumView(undefined);
-                  }
-                  setSelectedChat(chat);
-                  setActiveId(chat.id);
-                  setShowConversation(true);
-                  scheduleConversationFocus();
-                }}>
-                  <Avatar key={chat.avatarFileId} chat={chat} load={live?.loadAvatar} />
-                  <span className="mtg-row-body">
-                    <span className="mtg-row-line"><strong title={chat.name}>{chat.name}</strong>
-                      <time title={latest?.time} dateTime={date?.toISOString()}>{timestamp}</time></span>
-                    <span className="mtg-row-line"><span className="mtg-preview">{latest?.outgoing && <b>{tr("You: ")}</b>}{linked ? ("topic" in linked ? tr("Open linked topic") : tr("Open linked message")) : publicLink ? (publicLink.profile ? tr("Open Telegram profile") : tr("Open Telegram draft")) : displayMessagePreview(latest, tr) ?? tr("No messages")}</span>{!!chat.unreadMentions && <span className="mtg-unread-mentions" aria-label={tr("{0} unread mentions or replies", [chat.unreadMentions])}>@{chat.unreadMentions}</span>}{!!chat.unreadReactions && <span className="mtg-unread-reactions" aria-label={tr("{0} messages with unread reactions", [chat.unreadReactions])}><Heart size={12} aria-hidden="true" />{chat.unreadReactions}</span>}{chat.pinnedInList && <Pin size={12} role="img" aria-label={tr("Pinned chat")} />}{(!!chat.unread || chat.markedUnread) && <span className="mtg-unread" aria-label={chat.unread ? tr("{0} unread", [chat.unread]) : tr("Marked unread")}>{chat.unread || "•"}</span>}</span>
-                    {!!tags?.length && <span className="mtg-row-folder-tags" aria-label={tr("Folders")}>
-                      {tags.map(({ id, color, title }) => <span key={id} title={title}
-                        style={{ color: color === undefined ? undefined : folderColors[color]?.value }}>{title}</span>)}
-                    </span>}
-                  </span>
-                </Button>
-              </li>;
+              const linkLabel = linked ? ("topic" in linked ? "Open linked topic" : "Open linked message")
+                : publicLink ? (publicLink.profile ? "Open Telegram profile" : "Open Telegram draft") : undefined;
+              return <ChatListRow key={chat.id} chat={chat} selected={chat.id === activeId} latest={latest}
+                folders={live?.folders} loadAvatar={live?.loadAvatar} timestamp={timestamp} linkLabel={linkLabel}
+                preview={!!live && !linked} draggable={!!live?.folderActions && !!live.folders.length && !linked}
+                actions={rowActions} />;
             })}
             {folderCommunityRows?.communities.map((group) => collapsedRow(group))}
             {collapsed.map(({ community }) => collapsedRow(community))}

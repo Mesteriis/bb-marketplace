@@ -577,7 +577,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
         try {
           const next = await transport.call("status", null);
           if (isCurrent()) {
-            setAuth(next);
+            setAuth(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
             setCheckingStatus(false);
           }
         } catch {
@@ -601,7 +601,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
       try {
         const next = await rpc.call("folderLayout", null);
         if (alive) {
-          setFolderLayout(next);
+          setFolderLayout(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
           const startup = !startupListChosen.current && next.mainPosition !== undefined;
           if (startup) startupListChosen.current = true;
           if (next.mainPosition !== undefined || next.folders.length > 0) folderLayoutKnown.current = true;
