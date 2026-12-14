@@ -1,4 +1,5 @@
 import { miniAppAgentMode, miniAppAgentSnapshot, miniAppAgentState } from "./mini-app-agent.ts";
+export const sessionReadyChannel = "telegram-session-ready";
 export const chatChangedChannel = "telegram-chat-changed";
 export const contactBirthdaysChangedChannel = "telegram-contact-birthdays-changed";
 export const communityChangedChannel = "telegram-community-changed";
@@ -3673,7 +3674,7 @@ export const schemas = {
     z.object({ action: z.literal("clear") }),
   ]), output: z.boolean() },
   chatPage: {
-    input: z.object({ list: chatListSchema, offset: z.number().int().min(0).max(9999) }),
+    input: z.object({ list: chatListSchema, incremental: z.boolean().optional(), offset: z.number().int().min(0).max(9999) }),
     output: z.object({ chats: z.array(chatSchema), nextOffset: z.number().int().nullable(), unreadCounts: unreadListCount.array().optional() }),
   },
   notificationChat: { input: z.object({ id: chatId }), output: chatSchema.nullable() },
@@ -4025,7 +4026,7 @@ export const schemas = {
     output: historyPage,
   },
   history: { input: z.object({ id: chatId, before: chatId.optional(), topicId: forumTopicId.optional() }), output: historyPage },
-  unreadHistory: { input: messageReference.omit({ messageId: true }).extend({ after: messageReference.shape.messageId.optional(), topicId: forumTopicId.optional() }), output: historyPage.nullable() },
+  unreadHistory: { input: messageReference.omit({ messageId: true }).extend({ openLatest: z.boolean().optional(), after: messageReference.shape.messageId.optional(), topicId: forumTopicId.optional() }), output: historyPage.nullable() },
   messageViewers: { input: messageReference, output: z.array(messageViewer).nullable() },
   messageViewerProfile: { input: messageReference.extend({ userId: messageViewer.shape.id }), output: chatSchema.nullable() },
   messageReadTime: { input: messageReference, output: messageReadTime },

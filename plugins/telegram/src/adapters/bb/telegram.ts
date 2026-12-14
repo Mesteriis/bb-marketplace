@@ -327,6 +327,7 @@ type Options = { library: string; directory: string; key: string; apiId: number;
   notifyDeviceSignInsChanged?: () => void; notifyInboxMessage?: (event: ChannelInboxMessageEvent) => void;
   callsPython?: string; notifyPrivateCallChanged?: () => void;
   notifyInboxTopicsChanged?: (inboxId: string) => void;
+  notifyReady?: () => void;
   notifyHistoryMessageChanged?: (event: HistoryMessageChanged) => void };
 const expiredMedia = new Set(["messageExpiredPhoto", "messageExpiredVideo", "messageExpiredVideoNote", "messageExpiredVoiceNote"]);
 const runMediaConverter = promisify(execFile);
@@ -2393,7 +2394,7 @@ function ownText(item: unknown, chatId: string, ownerId: string): OwnNote[] {
 export function createTelegram(
   options: Options,
   open = connectTdJson,
-  notifyChatChanged: () => void = () => {},
+  publishChange: (id?: string | null) => void = () => {},
   notifyMessagesDeleted: (event: MessagesDeleted) => void = () => {},
   notifyMessage?: (event: MessageNotificationEvent) => void,
   notifyStoryDeleted?: (target: StoryReference) => void,
@@ -2401,6 +2402,18 @@ export function createTelegram(
   notifyPeerPresence?: (event: PeerPresenceEvent) => void,
   notifyGroupOnline?: (event: GroupOnlineEvent) => void,
 ) {
+  // Keep only the last first page of this session. A list change or manual reload bypasses it.
+  let firstPage: { list: ChatList; rows: Map<string, Chat> } | undefined;
+  let pageGeneration = 0;
+  function notifyChatChanged(id?: string | null) {
+    // null is a list counter change, undefined requires a full refresh.
+    if (id !== null) {
+      pageGeneration++;
+      if (id === undefined) firstPage = undefined;
+      else firstPage?.rows.delete(id);
+    }
+    publishChange(id);
+  }
   let notificationsSince = Infinity;
   const watchedPresence = new Map<number, number>();
   let activityAccount: Promise<string> | undefined;
@@ -4305,7 +4318,7 @@ export function createTelegram(
       const old = unreadCounts.get(list);
       if (old?.[category]?.total === total && old[category].unmuted === unmuted) return;
       unreadCounts.set(list, { ...old, list, [category]: { total, unmuted } });
-      if (state.state === "ready") notifyChatChanged();
+      if (state.state === "ready") notifyChatChanged(null);
       return;
     }
     if (event["@type"] === "updateNotificationGroup" || event["@type"] === "updateNotification") {
@@ -4419,10 +4432,12 @@ export function createTelegram(
       }
       return;
     }
+    const changedId = event.chat_id ?? object(event.message)?.chat_id;
+    const target = typeof changedId === "number" && Number.isSafeInteger(changedId) && changedId ? String(changedId) : undefined;
     if (state.state === "ready" && event["@type"] === "updateMessageInteractionInfo"
-      && rememberInteractions(event.chat_id, event.message_id, event)) notifyChatChanged();
+      && rememberInteractions(event.chat_id, event.message_id, event)) notifyChatChanged(target);
     if (state.state === "ready" && ["updateNewMessage", "updatePoll", "updateChatDraftMessage", "updateChatReplyMarkup", "updateChatLastMessage", "updateMessageSendSucceeded", "updateMessageContent", "updateMessageContentOpened", "updateMessageEdited", "updateMessageIsPinned", "updateDeleteMessages", "updateChatPhoto", "updateChatTitle", "updateChatReadInbox", "updateChatReadOutbox", "updateChatUnreadMentionCount", "updateMessageMentionRead", "updateChatUnreadReactionCount", "updateMessageUnreadReactions", "updateChatIsMarkedAsUnread", "updateChatPosition", "updateChatAddedToList", "updateChatRemovedFromList", "updateChatPermissions", "updateChatMessageSender", "updateChatTheme", "updateChatBackground", "updateChatBlockList", "updateChatMessageAutoDeleteTime", "updateBasicGroup", "updateSupergroup", "updateForumTopic", "updateForumTopicInfo"].includes(event["@type"])) {
-      notifyChatChanged();
+      notifyChatChanged(target);
     }
     if (event["@type"] === "updateMessageSendSucceeded" || event["@type"] === "updateMessageSendFailed") {
       trackDelivery(event);
@@ -4497,6 +4512,7 @@ export function createTelegram(
         break;
       case "authorizationStateReady":
         state = { state: "ready" };
+        options.notifyReady?.();
         if (notifyMessage) {
           notificationsSince = Math.floor(Date.now() / 1000);
           void request({ "@type": "setOption", name: "notification_group_count_max",
@@ -8310,11 +8326,12 @@ export function createTelegram(
     return pinnedChatPosition(chat, list);
   }
 
-  async function chatPage(list: ChatList, offset: number): Promise<{ chats: Chat[]; nextOffset: number | null }> {
+  async function chatPage(list: ChatList, offset: number, incremental = false): Promise<{ chats: Chat[]; nextOffset: number | null }> {
     requireReady();
     if (list === "saved") return { chats: offset === 0 ? [await saved()] : [], nextOffset: null };
     if (typeof list === "number" && !folders.some((folder) => folder.id === list)) throw new Error("Unknown folder");
     const chat_list = tdChatList(list);
+    const version = pageGeneration;
     const limit = Math.min(offset + 40, 10_000);
     const query = { "@type": "getChats", chat_list, limit };
     let result = await request(query);
@@ -8332,8 +8349,15 @@ export function createTelegram(
     }
     const ids = array(result.chat_ids);
     const next = Math.min(limit, ids.length);
+    const order = [...new Set(ids.slice(offset, next).filter(Number.isSafeInteger))];
+    const cached = incremental && !offset && firstPage?.list === list ? firstPage.rows : undefined;
+    const missing = order.filter(id => !cached?.has(String(id)));
+    const rows = new Map(cached);
+    for (const chat of await resolveChats({ ...result, chat_ids: missing }, 40, undefined, list)) rows.set(chat.id, chat);
+    const chats = order.map(id => rows.get(String(id))).filter(chat => chat !== undefined);
+    if (!offset && version === pageGeneration) firstPage = { list, rows: new Map(chats.map(chat => [chat.id, chat])) };
     return {
-      chats: await resolveChats({ ...result, chat_ids: ids.slice(offset, next) }, 40, undefined, list),
+      chats,
       nextOffset: !atEnd && next > offset && next < 10_000 ? next : null,
     };
   }
@@ -12046,6 +12070,63 @@ export function createTelegram(
       throw new Error("Quick reply messages are unavailable.");
     }
     return update.messages;
+  }
+
+  async function history(chatId: string, before?: string, topicId?: number, knownChat?: TdObject): Promise<HistoryPage> {
+    requireReady();
+    const id = Number(chatId);
+    if (!Number.isSafeInteger(id) || !id) throw new Error("Invalid chat.");
+    const anchor = before === undefined ? 0 : Number(before);
+    if (!Number.isSafeInteger(anchor) || anchor < 0 || (before !== undefined && anchor === 0)) throw new Error("Invalid history cursor.");
+    if (topicId !== undefined && (!Number.isInteger(topicId) || topicId < 1 || topicId > 2147483647)) {
+      throw new Error("Invalid forum topic.");
+    }
+    const [chat, result, topic] = await Promise.all([
+      knownChat ?? request({ "@type": "getChat", chat_id: id }),
+      request(topicId === undefined
+        ? { "@type": "getChatHistory", chat_id: id, from_message_id: anchor, offset: 0, limit: initialHistorySize, only_local: false }
+        : { "@type": "getForumTopicHistory", chat_id: id, forum_topic_id: topicId, from_message_id: anchor, offset: 0, limit: initialHistorySize }),
+      topicId === undefined || before !== undefined ? undefined : forumTopicRecord(chatId, topicId).catch(() => undefined),
+    ]);
+    if (chat.id !== id) throw new Error("Telegram history belongs to a different chat.");
+    if (result["@type"] !== "messages" || !Array.isArray(result.messages)) throw new Error("Telegram history is unavailable.");
+    const seen = new Set<number>();
+    let items = array(result.messages).slice(0, initialHistorySize).map(object).filter((item): item is TdObject => {
+      const id = item?.id;
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || (anchor && id >= anchor) || seen.has(id)
+        || (item?.chat_id !== undefined && item.chat_id !== chat.id)
+        || (topicId !== undefined && (!item || item.chat_id !== chat.id || forumTopicId(item) !== topicId))) return false;
+      seen.add(id);
+      return true;
+    }).sort((a, b) => Number(b.id) - Number(a.id));
+    if (before === undefined && items.length && items.length < initialHistorySize) {
+      const rows = new Map(items.map((item) => [Number(item.id), item]));
+      await fillInitialHistory(chatId, rows, topicId);
+      items = [...rows.entries()].sort(([a], [b]) => b - a).map(([, item]) => item);
+    }
+    const { messages, retainedCursor } = await presentHistory(chatId, chat, items, anchor, topicId);
+    const next = retainedCursor ?? (items.length ? String(items.at(-1)!.id) : null);
+    const inbox = (topicId === undefined ? chat : topic?.topic)?.last_read_inbox_message_id;
+    const readInbox = typeof inbox === "number" && Number.isSafeInteger(inbox) && inbox >= 0 ? inbox : undefined;
+    const unread = (topicId === undefined ? chat : topic?.topic)?.unread_count;
+    const unreadCount = typeof unread === "number" && Number.isSafeInteger(unread) && unread >= 0 ? unread : undefined;
+    const outbox = chat.last_read_outbox_message_id;
+    const readOutbox = object(chat.type)?.["@type"] === "chatTypePrivate"
+      && typeof outbox === "number" && Number.isSafeInteger(outbox) && outbox >= 0 ? outbox : undefined;
+    const draft = topicId === undefined ? syncedTextDraft(chat) : undefined;
+    const previous = topicId === undefined && next === null
+      ? await verifiedGroupPredecessor(chat).catch(() => undefined) : undefined;
+    const migration = topicId === undefined && before === undefined ? await historyMigration(chat, id) : undefined;
+    return {
+      messages: messages.reverse(),
+      ...(previous && { predecessor: { id: previous.id, title: chatTitle(previous.chat) } }),
+      ...(migration && { migration }),
+      ...(draft === undefined ? {} : { draft }),
+      ...(readInbox === undefined ? {} : { readInbox }),
+      ...(unreadCount === undefined ? {} : { unreadCount }),
+      ...(readOutbox === undefined ? {} : { readOutbox }),
+      before: next,
+    };
   }
 
   return {
@@ -22834,7 +22915,7 @@ export function createTelegram(
         ? typeof next === "number" && Number.isSafeInteger(next) && next > 0 && (!anchor || next < anchor) ? String(next) : null
         : messages.at(-1)?.id ?? null };
     },
-    async unreadHistory(chatId: string, after?: string, topicId?: number): Promise<HistoryPage | null> {
+    async unreadHistory(chatId: string, after?: string, topicId?: number, openLatest = false): Promise<HistoryPage | null> {
       requireReady();
       const id = Number(chatId);
       if (!Number.isSafeInteger(id) || !id) return null;
@@ -22852,7 +22933,9 @@ export function createTelegram(
       const startsAtBeginning = after === undefined && inbox === 0;
       const anchor = startsAtBeginning ? earliestTdHistoryAnchor : after === undefined ? inbox : Number(after);
       if (typeof anchor !== "number" || !Number.isSafeInteger(anchor) || anchor <= 0
-        || (after === undefined && !unreadCount && (latest === undefined ? startsAtBeginning : latest <= anchor))) return null;
+        || (after === undefined && !unreadCount && (latest === undefined ? startsAtBeginning : latest <= anchor))) {
+        return openLatest && after === undefined && topicId === undefined ? history(chatId, undefined, undefined, chat) : null;
+      }
       const limit = after === undefined && !startsAtBeginning ? 40 : 21;
       const { rows } = await contextRows(chatId, String(anchor), topicId, -20, limit);
       if (limit === 40 && (unreadCount || (latest !== undefined && latest > anchor))
@@ -22914,61 +22997,6 @@ export function createTelegram(
           ? { readOutbox: outbox } : {}),
       };
     },
-    async history(chatId: string, before?: string, topicId?: number): Promise<HistoryPage> {
-      requireReady();
-      const id = Number(chatId);
-      if (!Number.isSafeInteger(id) || !id) throw new Error("Invalid chat.");
-      const anchor = before === undefined ? 0 : Number(before);
-      if (!Number.isSafeInteger(anchor) || anchor < 0 || (before !== undefined && anchor === 0)) throw new Error("Invalid history cursor.");
-      if (topicId !== undefined && (!Number.isInteger(topicId) || topicId < 1 || topicId > 2147483647)) {
-        throw new Error("Invalid forum topic.");
-      }
-      const [chat, result, topic] = await Promise.all([
-        request({ "@type": "getChat", chat_id: id }),
-        request(topicId === undefined
-          ? { "@type": "getChatHistory", chat_id: id, from_message_id: anchor, offset: 0, limit: initialHistorySize, only_local: false }
-          : { "@type": "getForumTopicHistory", chat_id: id, forum_topic_id: topicId, from_message_id: anchor, offset: 0, limit: initialHistorySize }),
-        topicId === undefined || before !== undefined ? undefined : forumTopicRecord(chatId, topicId).catch(() => undefined),
-      ]);
-      if (chat.id !== id) throw new Error("Telegram history belongs to a different chat.");
-      if (result["@type"] !== "messages" || !Array.isArray(result.messages)) throw new Error("Telegram history is unavailable.");
-      const seen = new Set<number>();
-      let items = array(result.messages).slice(0, initialHistorySize).map(object).filter((item): item is TdObject => {
-        const id = item?.id;
-        if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || (anchor && id >= anchor) || seen.has(id)
-          || (item?.chat_id !== undefined && item.chat_id !== chat.id)
-          || (topicId !== undefined && (!item || item.chat_id !== chat.id || forumTopicId(item) !== topicId))) return false;
-        seen.add(id);
-        return true;
-      }).sort((a, b) => Number(b.id) - Number(a.id));
-      if (before === undefined && items.length && items.length < initialHistorySize) {
-        const rows = new Map(items.map((item) => [Number(item.id), item]));
-        await fillInitialHistory(chatId, rows, topicId);
-        items = [...rows.entries()].sort(([a], [b]) => b - a).map(([, item]) => item);
-      }
-      const { messages, retainedCursor } = await presentHistory(chatId, chat, items, anchor, topicId);
-      const next = retainedCursor ?? (items.length ? String(items.at(-1)!.id) : null);
-      const inbox = (topicId === undefined ? chat : topic?.topic)?.last_read_inbox_message_id;
-      const readInbox = typeof inbox === "number" && Number.isSafeInteger(inbox) && inbox >= 0 ? inbox : undefined;
-      const unread = (topicId === undefined ? chat : topic?.topic)?.unread_count;
-      const unreadCount = typeof unread === "number" && Number.isSafeInteger(unread) && unread >= 0 ? unread : undefined;
-      const outbox = chat.last_read_outbox_message_id;
-      const readOutbox = object(chat.type)?.["@type"] === "chatTypePrivate"
-        && typeof outbox === "number" && Number.isSafeInteger(outbox) && outbox >= 0 ? outbox : undefined;
-      const draft = topicId === undefined ? syncedTextDraft(chat) : undefined;
-      const previous = topicId === undefined && next === null
-        ? await verifiedGroupPredecessor(chat).catch(() => undefined) : undefined;
-      const migration = topicId === undefined && before === undefined ? await historyMigration(chat, id) : undefined;
-      return {
-        messages: messages.reverse(),
-        ...(previous && { predecessor: { id: previous.id, title: chatTitle(previous.chat) } }),
-        ...(migration && { migration }),
-        ...(draft === undefined ? {} : { draft }),
-        ...(readInbox === undefined ? {} : { readInbox }),
-        ...(unreadCount === undefined ? {} : { unreadCount }),
-        ...(readOutbox === undefined ? {} : { readOutbox }),
-        before: next,
-      };
-    },
+    history: (chatId: string, before?: string, topicId?: number) => history(chatId, before, topicId),
   };
 }

@@ -1,6 +1,6 @@
 import { embedMigration, embedResources } from "./src/adapters/bb/embed-resources.ts";
 import { createMiniAppAgent, miniAppAgentTool } from "./src/adapters/bb/mini-app-agent.ts";
-import { historyMessageChangedChannel, privateCallChangedChannel } from "./src/core/contract.ts";
+import { sessionReadyChannel, historyMessageChangedChannel, privateCallChangedChannel } from "./src/core/contract.ts";
 import { privateCallPython } from "./src/adapters/bb/private-call-engine.ts";
 import { privateCallFrameRoute, registerPrivateCallFrames } from "./src/adapters/bb/private-call-frames.ts";
 import { channelInboxMessageChannel, channelInboxTopicsChangedChannel } from "./src/core/contract.ts";
@@ -174,12 +174,19 @@ export default async function activate(bb: BbPluginApi) {
   let disposed = false;
   let error: Auth | undefined;
   let notification: ReturnType<typeof setTimeout> | undefined;
-  function notifyChatChanged() {
-    if (disposed || notification) return;
+  let changedChats: Set<string> | undefined = new Set();
+  function notifyChatChanged(id?: string | null) {
+    if (disposed) return;
+    if (id === undefined) changedChats = undefined;
+    else if (id !== null) changedChats?.add(id);
+    if (changedChats && changedChats.size > 128) changedChats = undefined;
+    if (notification) return;
     notification = setTimeout(() => {
       notification = undefined;
-      if (!disposed) bb.realtime.publish(chatChangedChannel, {});
-    }, 700);
+      const ids = changedChats && [...changedChats];
+      changedChats = new Set();
+      if (!disposed && connectionId) bb.realtime.publish(chatChangedChannel, { connectionId, ...(ids ? { ids } : {}) });
+    }, 60);
   }
 
   async function start(): Promise<Auth> {
@@ -238,6 +245,9 @@ export default async function activate(bb: BbPluginApi) {
         callsPython: privateCallPython(), notifyPrivateCallChanged: () => {
           if (!disposed && generation === attempt) bb.realtime.publish(privateCallChangedChannel, {});
         },
+        notifyReady: () => {
+          if (!disposed && generation === attempt && connectionId) bb.realtime.publish(sessionReadyChannel, {});
+        },
         withMediaCacheTransfer: downloads.withCacheTransfer,
         miniAppLocation, notifyHistoryMessageChanged: (event) => {
           if (!disposed && generation === attempt && connectionId) {
@@ -268,7 +278,7 @@ export default async function activate(bb: BbPluginApi) {
         }, notifyMiniAppClosed: (session) => {
           miniAppAgent.remove(session);
           if (!disposed && generation === attempt) bb.realtime.publish(miniAppClosedChannel, { session });
-        } }, undefined, notifyChatChanged, (event) => {
+        } }, undefined, (id) => { if (generation === attempt) notifyChatChanged(id); }, (event) => {
         if (!disposed && generation === attempt) {
           bb.realtime.publish(messagesDeletedChannel, { ...event, connectionId });
         }
@@ -305,6 +315,7 @@ export default async function activate(bb: BbPluginApi) {
     downloads.clear();
     uploads.clear();
     clearTimeout(notification);
+    changedChats = new Set();
     notification = undefined;
     const previous = session;
     session = undefined;
@@ -1335,11 +1346,11 @@ export default async function activate(bb: BbPluginApi) {
     updateRecentSearch: (change, context) => {
       guard(context); return safe(connected().updateRecentSearch(change), "Could not update recent Telegram chats.");
     },
-    chatPage: ({ list, offset }, context) => {
+    chatPage: ({ list, offset, incremental }, context) => {
       guard(context);
       const current = connected();
       return safe((async () => {
-        const page = await current.chatPage(list, offset);
+        const page = await current.chatPage(list, offset, incremental);
         if (connected() !== current) throw new Error("Telegram session changed.");
         return { ...page, ...(offset === 0 ? { unreadCounts: current.unreadCounts() } : {}) };
       })(), "Could not load Telegram chats.");
@@ -2882,8 +2893,8 @@ export default async function activate(bb: BbPluginApi) {
     },
     savedSourceHistory: ({ sourceId, before, query, date, filter, tag }, context) => { guard(context); return safe(connected().savedSourceHistory(sourceId, before, query, date, filter, tag), "Could not load this Saved Messages source."); },
     history: ({ id, before, topicId }, context) => { guard(context); return safe(connected().history(id, before, topicId), "Could not load this conversation."); },
-    unreadHistory: ({ id, after, topicId }, context) => {
-      guard(context); return safe(connected().unreadHistory(id, after, topicId), "Could not load unread messages.");
+    unreadHistory: ({ id, after, topicId, openLatest }, context) => {
+      guard(context); return safe(connected().unreadHistory(id, after, topicId, openLatest), "Could not load unread messages.");
     },
   };
   const unscoped = new Set<keyof typeof schemas>(["status", "connect", "accountSelection", "selectTelegramAccount",

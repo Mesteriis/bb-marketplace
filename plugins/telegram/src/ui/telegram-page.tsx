@@ -215,6 +215,7 @@ type Live = MessageSelectionActions & PinnedForumTopicActions & Partial<Pick<For
   loadingMore?: boolean;
   loadMore?: () => Promise<void>;
   liveRevision: number;
+  chatRevisions?: ReadonlyMap<string, number>;
   accountLabel?: string;
   agentAccess?: ReactNode;
   loadLinkedStickerPack?: (url: string, offset?: number, refresh?: true) => Promise<StickerPackPreviewData | null>;
@@ -480,7 +481,17 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const [pinned, setPinned] = useState<{ id: string; message: Message | null }>();
   const loadHistory = live?.loadHistory;
   const loadUnreadHistory = live?.list !== "saved" ? live?.loadUnreadHistory : undefined;
-  const liveRevision = live?.liveRevision;
+  const [activeId, setActiveId] = useState(boundChat?.id ?? (live ? "" : demoChats[0]!.id));
+  const liveRevision = live?.chatRevisions?.get(activeId) ?? live?.liveRevision;
+  const opening = useRef<{ id: string; load: typeof loadUnreadHistory; revision?: number; page: Promise<HistoryPage | null> }>(undefined);
+  function beginOpening(id: string) {
+    if (!loadHistory || !loadUnreadHistory || historyView.get(id)) return;
+    const page = loadUnreadHistory(id);
+    // A second selection can supersede this request before the effect consumes it.
+    void page.catch(() => {});
+    opening.current = { id, load: loadUnreadHistory, revision: live?.chatRevisions?.get(id) ?? live?.liveRevision, page };
+    setRemote({ id });
+  }
   const seenRevision = useRef<number | null | undefined>(liveRevision);
   const historyReplacement = useRef(0);
   const currentRevision = useRef(liveRevision);
@@ -554,7 +565,6 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const [archiveStatus, setArchiveStatus] = useState<Record<string, "busy" | "failed" | undefined>>({});
   const activeArchive = useRef(new Set<string>());
   const [detailsRequest, setDetailsRequest] = useState<{ id: string; nonce: number; kind: "profile" | "boost" }>();
-  const [activeId, setActiveId] = useState(boundChat?.id ?? (live ? "" : demoChats[0]!.id));
   const [showConversation, setShowConversation] = useState(!!boundChat);
   const openWorkspaceDetails = useRef(workspace?.openDetails);
   const workspaceActive = workspace?.sidebar !== undefined;
@@ -1282,7 +1292,10 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     setOlderLoading(false);
     setOlderError(false);
     if (!loadHistory || !activeId) return;
-    const requestedRevision = currentRevision.current;
+    const pending = opening.current;
+    opening.current = undefined;
+    const started = pending?.id === activeId && pending.load === loadUnreadHistory ? pending : undefined;
+    const requestedRevision = started ? started.revision : currentRevision.current;
     const cached = historyView.get(activeId);
     if (cached) {
       unreadPositioned.current = cached.page.openAt && `${activeId}:${cached.page.openAt}`;
@@ -1290,9 +1303,9 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
       setRemote({ id: activeId, page: cached.page });
       return () => { generation.current++; };
     }
-    setRemote({ id: activeId });
+    if (!started) setRemote({ id: activeId });
     const initial = loadUnreadHistory
-      ? loadUnreadHistory(activeId).then((page) => page ?? loadHistory(activeId))
+      ? (started?.page ?? loadUnreadHistory(activeId)).then((page) => page ?? loadHistory(activeId))
       : loadHistory(activeId);
     void initial.then(
       (page) => {
@@ -2904,6 +2917,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                   if (search && chatList === "main") recordSearchChat(chat.id);
                   setDetailsRequest(undefined);
                   if (chat.id !== activeId) {
+                    beginOpening(chat.id);
                     setReadPausedChat(undefined);
                     setSearchView(undefined);
                     setForumView(undefined);

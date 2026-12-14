@@ -390,3 +390,36 @@ test("asks before signing out of Telegram and returns to QR sign-in", async () =
     expect(signOut).toHaveBeenCalledExactlyOnceWith(null);
   } finally { page.lifecycle.unmount(); }
 });
+
+test("starts loading a selected chat during the click and ignores late history after switching", async () => {
+  const app = await loadPluginApp(() => import("../app.tsx"));
+  const panel = app.navPanels.find(({ id }) => id === "telegram")!;
+  let release!: (value: unknown) => void;
+  const delayed = new Promise(resolve => { release = resolve; });
+  const selected: string[] = [];
+  const page = renderSlot(panel, { subPath: "" }, { rpc: {
+    status: () => ({ state: "ready" }),
+    folderLayout: () => ({ folders: [], mainPosition: 0 }),
+    chatPage: () => ({ chats: ["1", "2"].map(id => ({
+      id, name: "Target " + id, initials: "T", color: "#246dbd", subtitle: "Direct message", messages: [],
+    })), nextOffset: null }),
+    unreadHistory: input => {
+      const { id } = input as { id: string };
+      selected.push(id);
+      return id === "1" ? delayed : { before: null, messages: [{ id: "21", text: "Second body", author: "Test", time: "" }] };
+    },
+  } });
+  try {
+    const first = await page.findByRole("button", { name: /^Target 1/ });
+    let started = false;
+    document.addEventListener("click", () => { started = selected[0] === "1"; }, { once: true });
+    fireEvent.click(first);
+    expect(started).toBe(true);
+    fireEvent.click(page.getByRole("button", { name: /^Target 2/ }));
+    await page.findByText("Second body");
+    await act(async () => release({ before: null, messages: [{ id: "22", text: "Late body", author: "Test", time: "" }] }));
+    expect(page.queryByText("Late body")).toBeNull();
+    expect(page.getByText("Second body")).toBeTruthy();
+    expect(selected).toEqual(["1", "2"]);
+  } finally { page.lifecycle.unmount(); }
+}, 20000);
