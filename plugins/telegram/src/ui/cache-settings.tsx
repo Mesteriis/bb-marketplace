@@ -19,6 +19,7 @@ const settingKeywords = {
   language: "interface language translation default system язык интерфейс перевод русский",
   desktopAlerts: "system desktop notifications permission background системные уведомления баннер разрешение фон",
   agents: "agent AI permission access history send read агенты ии доступ чтение отправка",
+  historyStorage: "local history archive recent cache storage messages chat disk архив чаты переписка сообщения локальная история кэш кеш диск хранение",
   cache: "media cache storage disk size limit clear cleanup keep unused days retention expire кэш кеш диск очистка лимит срок хранения дней",
   keyboardShortcuts: "keyboard shortcuts hotkeys help keybindings горячие клавиши сочетания клавиатура",
   chatGestures: "chat gestures double click mouse reply quick reaction чат жесты двойной клик щелчок ответ реакция",
@@ -41,7 +42,7 @@ const settingKeywords = {
 type SettingSection = keyof typeof settingKeywords;
 const settingsLabels: Record<SettingSection, string> = {
   language: "Language and translation", desktopAlerts: "System notifications", agents: "Agent access",
-  cache: "Media cache", keyboardShortcuts: "Keyboard shortcuts", chatGestures: "Chat gestures",
+  historyStorage: "Local history", cache: "Media cache", keyboardShortcuts: "Keyboard shortcuts", chatGestures: "Chat gestures",
   automaticPlayback: "Automatic playback", automaticDownloads: "Automatic media downloads", downloads: "Downloads",
   network: "Network", dataExport: "Data export", business: "Telegram Business", accounts: "Accounts", folders: "Folders",
   profile: "Profile", stars: "Stars", devices: "Devices", calls: "Calls", notifications: "Notifications", privacy: "Privacy",
@@ -49,7 +50,7 @@ const settingsLabels: Record<SettingSection, string> = {
 const categories: { id: string; label: string; icon: typeof Settings; sections: SettingSection[] }[] = [
   { id: "interface", label: "Interface", icon: Monitor, sections: ["language", "keyboardShortcuts", "chatGestures"] },
   { id: "notifications", label: "Notifications", icon: Bell, sections: ["desktopAlerts", "notifications", "calls"] },
-  { id: "media", label: "Media and storage", icon: Database, sections: ["cache", "automaticDownloads", "automaticPlayback", "downloads"] },
+  { id: "media", label: "Media and storage", icon: Database, sections: ["historyStorage", "cache", "automaticDownloads", "automaticPlayback", "downloads"] },
   { id: "accounts", label: "Accounts and devices", icon: TabletSmartphone, sections: ["accounts", "profile", "devices", "stars"] },
   { id: "privacy", label: "Privacy", icon: Shield, sections: ["privacy"] },
   { id: "folders", label: "Folders and chats", icon: Folder, sections: ["folders"] },
@@ -70,7 +71,8 @@ function loadRecentSettings(): SettingSection[] {
   return [];
 }
 
-export function CacheSettings({ read, setLimit, clear, clearChat, devices, openDevicesRequest, accounts, openFolders, privacy, profile, stars, notifications, calls, network, dataExport, downloads, automaticDownloads, automaticPlayback, chatGestures, business, openQuickReplyRequest, closeQuickReply, workspace, openWorkspace }: {
+export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat, devices, openDevicesRequest, accounts, openFolders, privacy, profile, stars, notifications, calls, network, dataExport, downloads, automaticDownloads, automaticPlayback, chatGestures, business, openQuickReplyRequest, closeQuickReply, workspace, openWorkspace }: {
+  historyStorage?: ReactNode;
   workspace?: { sidebar?: HTMLElement; back: () => void; language: ReactNode; desktopAlerts: ReactNode; agents: ReactNode };
   openWorkspace?: () => void;
   devices?: ReactNode | ((openForReview: boolean) => ReactNode);
@@ -118,7 +120,7 @@ export function CacheSettings({ read, setLimit, clear, clearChat, devices, openD
   const age = cacheRetentionDays.safeParse(retention.trim() ? Number(retention) : NaN);
   const ageChanged = age.success && age.data !== (info?.retentionDays ?? 0);
   const words = search.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-  const sections = { language: workspace?.language, desktopAlerts: workspace?.desktopAlerts, agents: workspace?.agents, downloads, automaticDownloads, automaticPlayback, chatGestures, network, dataExport, accounts, folders: openFolders, profile, stars, devices, calls, notifications, privacy, business };
+  const sections = { historyStorage, language: workspace?.language, desktopAlerts: workspace?.desktopAlerts, agents: workspace?.agents, downloads, automaticDownloads, automaticPlayback, chatGestures, network, dataExport, accounts, folders: openFolders, profile, stars, devices, calls, notifications, privacy, business };
   function matches(section: keyof typeof settingKeywords) {
     const label = tr(settingsLabels[section]).toLocaleLowerCase();
     return words.every((word) => label.includes(word) || settingKeywords[section].includes(word));
@@ -289,6 +291,8 @@ export function CacheSettings({ read, setLimit, clear, clearChat, devices, openD
           openFolders();
         }}><FolderCog size={16} aria-hidden="true" />{tr("Manage folders")}</button>
       </section>}
+      {(opened || (workspace && category.sections.includes("historyStorage"))) && historyStorage != null &&
+        <section {...sectionProps("historyStorage")}>{historyStorage}</section>}
       <section {...sectionProps("cache")}>
         <h2>{tr("Media cache")}</h2>
         {info && <>

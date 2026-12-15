@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { localMigrations } from "../src/adapters/bb/local-store.ts";
 import { embedMigration } from "../src/adapters/bb/embed-resources.ts";
 import { miniAppDeviceStorageMigration, miniAppLocationAccessMigration } from "../src/adapters/bb/mini-app-device-storage.ts";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
@@ -30,7 +31,7 @@ test.runIf(process.platform === "darwin")("refreshes the changed row without fet
   const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   const ids = Array.from({ length: 10 }, (_, i) => i + 1);
   try {
-    for (const sql of [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration]) database.exec(sql);
+    for (const sql of [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations]) database.exec(sql);
     vi.spyOn(bb.storage, "database").mockReturnValue(database);
     vi.spyOn(bb.storage, "migrate").mockImplementation(() => {});
     vi.spyOn(tdjson, "findTdjsonLibrary").mockReturnValue("fixture");
@@ -69,6 +70,7 @@ test.runIf(process.platform === "darwin")("refreshes the changed row without fet
         if (!input || typeof input !== "object" || !("method" in input) || typeof input.method !== "string") {
           throw new Error("Missing session method");
         }
+        if (["localChatPage", "localHistory", "storageStatus", "configureStorage"].includes(input.method)) return call("sessionRpc", input);
         if (input.method === "folderLayout") return { folders: [], mainPosition: 0 };
         if (input.method === "pinnedMessage") return null;
         if (!["chatPage", "unreadHistory", "history"].includes(input.method)) throw new Error("unused");

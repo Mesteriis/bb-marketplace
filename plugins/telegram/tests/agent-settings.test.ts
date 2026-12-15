@@ -1,3 +1,4 @@
+import { localMigrations } from "../src/adapters/bb/local-store.ts";
 import { embedMigration } from "../src/adapters/bb/embed-resources.ts";
 import { miniAppAgentTool } from "../src/adapters/bb/mini-app-agent.ts";
 import { miniAppDeviceStorageMigration, miniAppLocationAccessMigration } from "../src/adapters/bb/mini-app-device-storage.ts";
@@ -99,6 +100,15 @@ test("other plugins cannot use the manual RPC to bypass the agent review", async
       .rejects.toMatchObject({ code: "forbidden" });
     await expect(harness.behavior.callRpc("setChatAgentAccess", { id: "42", enabled: true }, caller))
       .rejects.toMatchObject({ code: "forbidden" });
+    for (const [method, payload] of [
+      ["storageStatus", null], ["configureStorage", { action: "clearCache" }],
+      ["localChatPage", { list: "main" }], ["localHistory", { id: "42" }],
+    ] as const) {
+      await expect(harness.behavior.callRpc(method, payload, caller)).rejects.toMatchObject({ code: "forbidden" });
+      await expect(harness.behavior.callRpc("sessionRpc", {
+        connectionId: "00000000-0000-4000-8000-000000000001", method, payload,
+      })).rejects.toMatchObject({ code: "conflict" });
+    }
     const scoped = { connectionId: "00000000-0000-4000-8000-000000000001", method: "send", payload: { id: "42", text: "Fixture" } };
     await expect(harness.behavior.callRpc("sessionRpc", scoped, caller)).rejects.toMatchObject({ code: "forbidden" });
     await expect(harness.behavior.callRpc("sessionRpc", scoped)).rejects.toMatchObject({ code: "conflict" });
@@ -146,7 +156,7 @@ test.runIf(process.platform === "darwin")("switches account databases and refuse
   let secondAccountId = 8;
   let transcriptionSignal: AbortSignal | undefined;
   try {
-    for (const sql of [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration]) database.exec(sql);
+    for (const sql of [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations]) database.exec(sql);
     vi.spyOn(bb.storage, "database").mockReturnValue(database);
     vi.spyOn(bb.storage, "migrate").mockImplementation(() => {});
     vi.spyOn(tdjson, "findTdjsonLibrary").mockReturnValue("fixture");

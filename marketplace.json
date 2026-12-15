@@ -1450,7 +1450,7 @@
     {
       "id": "makosh-telegram",
       "displayName": "Makosh Telegram [Experimental]",
-      "description": "Telegram via TDLib on macOS. QR sign-in, chats and media. AI finds chats and asks to read them. Agent sends require BB confirmation.",
+      "description": "Telegram via TDLib on macOS. QR sign-in, media and optional local archives. AI asks to read chats. Agent sends require BB confirmation.",
       "icon": "MessagesSquare",
       "author": {
         "name": "Mesteriis",

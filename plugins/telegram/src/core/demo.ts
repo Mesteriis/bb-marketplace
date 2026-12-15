@@ -103,6 +103,7 @@ export type Chat = {
   work?: boolean;
   folderIds?: number[];
   pinnedInList?: true;
+  historyRestricted?: true;
   unread?: number;
   markedUnread?: boolean;
   unreadMentions?: number;

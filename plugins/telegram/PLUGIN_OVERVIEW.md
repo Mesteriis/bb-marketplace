@@ -1,4 +1,4 @@
-Telegram via TDLib on macOS. QR sign-in, chats and media. AI finds chats and asks to read them. Agent sends require BB confirmation.
+Telegram via TDLib on macOS. QR sign-in, media and optional local archives. AI asks to read chats. Agent sends require BB confirmation.
 
 Open **Telegram** in BB and choose **Connect Telegram**. Scan the QR code from
 **Settings → Devices → Link Desktop Device** in Telegram. Enter the Telegram
@@ -10,6 +10,13 @@ form a nested tree. Conversations initially load up to 50 recent messages.
 Scroll toward the top to load earlier history. Search can open a matching
 message with its surrounding history. Group and channel settings, forum topics
 and member controls are available through their details.
+
+BB caches the chat list and recent messages locally. In **Chat settings**,
+turn on **Keep full history on this device** to sync available messages in
+the background. Attachments have a separate switch and use Telegram’s media
+cache. Protected and disappearing messages are excluded from this archive.
+Manage storage limits, pause sync or delete an archive in **Media and storage**.
+Clearing recent messages keeps archives. Archiving leaves AI permissions unchanged.
 
 Read text, captions, sender names, photos, albums, stickers, GIFs and voice
 notes. Supported videos stream with seeking. Voice notes can be transcribed

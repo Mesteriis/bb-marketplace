@@ -29,7 +29,7 @@ import { useSentTextMotion } from "./sent-text-motion.ts";
 import { OpenExternalReply } from "./external-reply-reference.tsx";
 import { forumTopicColors, isVideoAttachmentName, maxTelegramUploadBytes, maxTelegramTextLength, type DocumentSender, type TelegramUploadProgress, type ForumTopic, type ForumTopicTarget, type MediaReply, type HistoryPage, type PollSender, type SendResult } from "../core/contract.ts";
 import { displayMessagePreview } from "./i18n/message-labels.ts";
-import { appendUnreadHistory, fillHistoryGap, mergeLatestHistory, prependHistory, replaceLoadedHistoryMessage } from "../core/history-refresh.ts";
+import { appendUnreadHistory, fillHistoryGap, mergeLatestHistory, prependHistory, refreshLocalHistory, replaceLoadedHistoryMessage } from "../core/history-refresh.ts";
 import { captureHistoryScroll, focusHistoryMessage, focusUnreadBoundary, historyPageKey, historyWheelDirection, isAwayFromLatest, observeHistoryResize, rememberReadingPlace, restoreHistoryScroll, type HistoryView, type ReadingPlaces } from "./history-scroll.ts";
 import { useVisibleMediaPrefetch, visibleMediaCandidates, type PrefetchVisibleMedia } from "./automatic-media.tsx";
 import type { AutoMediaOverrides, AutoMediaPolicy, AutoPlaybackOverrides, AutoPlaybackPolicy } from "../core/contract.ts";
@@ -90,6 +90,7 @@ type TopicMessageActions = MessageSelectionActions & PinnedForumTopicActions & P
   automaticMediaOverrides?: AutoMediaOverrides;
   prefetchVisibleMedia?: PrefetchVisibleMedia;
   bulkUnpin?: import("./message-pin.tsx").BulkUnpinActions;
+  loadLocalHistory?: (id: string, before?: string, topicId?: number) => Promise<HistoryPage | null>;
   loadUnreadHistory?: (id: string, after?: string, topicId?: number) => Promise<HistoryPage | null>;
   externalReplyAllowed?: (id: string, messageId: string) => Promise<boolean>;
   editCaption?: EditCaption;
@@ -1289,6 +1290,8 @@ function TopicHistory({ chatId, chat, loadGroupEmoji, loadAvatar, loadMessageLin
   useLayoutEffect(() => { stagedHistory.current = deferredLatest; }, [deferredLatest]);
   const shownPage = useRef<HistoryPage>(undefined);
   const loadUnreadHistory = messageActions?.loadUnreadHistory;
+  const loadLocalHistory = messageActions?.loadLocalHistory;
+  const [localOnly, setLocalOnly] = useState(false);
   const newerPending = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -1342,7 +1345,24 @@ function TopicHistory({ chatId, chat, loadGroupEmoji, loadAvatar, loadMessageLin
     if (!cursor.before && restored) return;
     const requestedRevision = currentRevision.current;
     const replacement = historyReplacement.current;
+    let fresh = false;
+    const disk = loadLocalHistory?.(chatId, cursor.before, topic.id).then(snapshot => {
+      if (!snapshot) return null;
+      const messages = snapshot.messages.filter(row => row.forumTopicId === topic.id);
+      if (!messages.length) return null;
+      return { ...snapshot, messages };
+    }).catch(() => null);
+    if (!cursor.before) void disk?.then(snapshot => {
+      if (!snapshot || !current || fresh || replacement !== historyReplacement.current || currentRevision.current !== requestedRevision) return;
+      if (topic.unread && (!snapshot.openAt || snapshot.unreadCount !== topic.unread)) return;
+      setLocalOnly(true);
+      setPage(snapshot);
+    });
     const load = async () => {
+      if (cursor.before) {
+        const saved = await disk;
+        if (saved) return saved;
+      }
       if (!cursor.before && loadUnreadHistory) {
         const unread = await loadUnreadHistory(chatId, undefined, topic.id);
         if (unread) return unread;
@@ -1351,14 +1371,19 @@ function TopicHistory({ chatId, chat, loadGroupEmoji, loadAvatar, loadMessageLin
     };
     void load().then((next) => {
       if (!current || replacement !== historyReplacement.current) return;
-      if (!cursor.before) seenRevision.current = requestedRevision;
+      if (!cursor.before) {
+        fresh = true;
+        setLocalOnly(false);
+        seenRevision.current = requestedRevision;
+      }
       if (cursor.before && shownPage.current?.before !== cursor.before) return;
       const list = history.current;
-      if (cursor.before && list) {
+      const keep = !cursor.before && !followLatest.current && !!shownPage.current;
+      if ((cursor.before || keep) && list) {
         scrolling.current = captureHistoryScroll(list, "prepend");
       }
       setPage((previous) => {
-        if (!cursor.before) return next;
+        if (!cursor.before) return keep && previous ? refreshLocalHistory(previous, next) : next;
         return previous?.before === cursor.before ? prependHistory(previous, next) : previous;
       });
     }, () => { if (current && replacement === historyReplacement.current) setError(true); }).finally(() => {
@@ -1368,9 +1393,9 @@ function TopicHistory({ chatId, chat, loadGroupEmoji, loadAvatar, loadMessageLin
       }
     });
     return () => { current = false; };
-  }, [chatId, cursor, loadTopicHistory, loadUnreadHistory, topic.id, restored]);
+  }, [chatId, cursor, loadTopicHistory, loadLocalHistory, loadUnreadHistory, topic.id, restored]);
 
-  const historyLoaded = page !== undefined;
+  const historyLoaded = page !== undefined && !localOnly;
   useEffect(() => {
     if (!historyLoaded || seenRevision.current === liveRevision) return;
     const previous = shownPage.current;
@@ -1553,7 +1578,7 @@ function TopicHistory({ chatId, chat, loadGroupEmoji, loadAvatar, loadMessageLin
   const unread = page?.unreadCount ?? topic.unread;
   useVisibleHistoryRead({
     list: history, chatId, topicId: topic.id, messageIds: readableHistoryIds(page?.messages, inbox, deletedIds), mark: messageActions?.markHistoryRead,
-    enabled: !original && !searchMode && !editing,
+    enabled: !localOnly && !original && !searchMode && !editing,
   });
   const autoplayLimits = !original && !searchMode && !editing && messageActions?.automaticPlaybackOverrides
     ? playbackLimitsForChat(chat, messageActions.automaticPlayback, messageActions.automaticPlaybackOverrides[chatId]) : undefined;
@@ -1699,7 +1724,7 @@ function TopicHistory({ chatId, chat, loadGroupEmoji, loadAvatar, loadMessageLin
         if (downward && !away && !original && !searchMode && !newerStatus && after) void loadNewer();
         followLatest.current = !after && !away;
         setAwayFromLatest(!followLatest.current);
-        if (readingPlaces && away && page && !original && !searchMode) {
+        if (readingPlaces && away && page && !localOnly && !original && !searchMode) {
           const position = captureHistoryScroll(list, "keep");
           const { rowId } = position;
           if (rowId && /^[1-9]\d{0,15}$/.test(rowId) && !byId.get(rowId)?.pendingDelivery) {
@@ -1719,7 +1744,7 @@ function TopicHistory({ chatId, chat, loadGroupEmoji, loadAvatar, loadMessageLin
           && !isAwayFromLatest(event.currentTarget)) void loadNewer();
       }}>
       {before && <li className="mtg-history-start">
-        {!error && <button type="button" className="mtg-action" aria-disabled={pending} aria-busy={pending}
+        {(!error || localOnly) && <button type="button" className="mtg-action" aria-disabled={pending} aria-busy={pending}
           onClick={() => load(before)}>{tr("Load earlier topic messages")}</button>}
         {pending && <span role="status" className="mtg-visually-hidden">{tr("Loading topic history…")}</span>}
       </li>}

@@ -1,0 +1,67 @@
+.mtg-history-storage,
+.mtg-history-storage article {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.mtg-chat-detail-actions .mtg-history-storage {
+  padding-block: 10px;
+  border-block: 1px solid var(--mtg-border);
+}
+.mtg-history-storage article {
+  border-top: 1px solid var(--mtg-border);
+  padding-top: 14px;
+  margin-top: 4px;
+}
+.mtg-history-storage small,
+.mtg-archive-status {
+  color: var(--mtg-muted-fg);
+  line-height: 1.45;
+  font-size: 12px;
+}
+.mtg-archive-status,
+.mtg-history-actions,
+.mtg-history-storage .mtg-history-limits {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.mtg-archive-status strong { color: var(--mtg-link); font-weight: 550; }
+.mtg-history-actions { justify-content: space-between; }
+.mtg-history-storage .mtg-history-actions h3 { margin: 0; }
+.mtg-history-storage .mtg-history-limits { align-items: flex-end; margin-bottom: 0; }
+.mtg-history-storage .mtg-history-limits label {
+  flex: 1 1 10rem;
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.mtg-history-storage .mtg-history-limits input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  background: var(--mtg-muted);
+  color: var(--mtg-fg);
+  border: 1px solid var(--mtg-border);
+  border-radius: 6px;
+  font: inherit;
+}
+.mtg-history-storage label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+}
+.mtg-history-storage input[type="checkbox"] { margin: 0; flex: none; accent-color: var(--mtg-link); }
+.mtg-history-storage button.mtg-action {
+  justify-self: start;
+  min-height: 32px;
+  text-wrap: pretty;
+  white-space: normal;
+}
+.mtg-history-storage button.mtg-archive-remove,
+.mtg-history-storage [role="alert"] { color: var(--mtg-destructive); }

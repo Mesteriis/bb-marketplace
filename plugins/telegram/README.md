@@ -1393,6 +1393,46 @@ individual message or conversation overrides that default. Under
 **Notifications → On this device**, review or request the browser's system
 notification permission. Each browser or BB client keeps its own permission.
 
+### Recent messages and chat archives
+
+After BB confirms the account, Telegram can display a saved first page of up
+to 40 chats per list and recently opened conversations while it requests fresh
+data. The cache holds up to 200 recent messages per chat, including its forum
+topics, within a shared 64 MiB limit by default. Opening a chat for the first
+time still requires TDLib. If the connection drops, saved pages remain readable
+while BB and the authorized TDLib session are running. A cached preview never
+marks messages read. An outdated unread position can require a fresh page.
+
+Under **Chat details → Chat settings**, turn on **Keep full history on this
+device** for a chat. BB fetches available history in the background in small
+pages, yields to open conversations, and resumes from committed progress.
+BB checks for changes after reconnecting. Telegram edits and deletions apply
+to the archive as well. Secret chats, protected or disappearing content,
+one-view messages and unconfirmed save permissions are excluded. This setting
+does not grant agents access or change private history retention.
+
+**Download attachments too** opts in separately to downloading eligible photos
+and downloadable files. The archive download budget starts at 512 MiB per
+account. Originals use TDLib’s managed media cache and its cleanup policy.
+The archive is not a permanent backup of the files. A skipped file may be
+unavailable, protected, too large or previously cleared.
+
+In **Settings → Media and storage → Local history**, check the message counts,
+sync status, attachment queue and sizes, pause background work, set the limits
+or clear recent messages. Sizes show encrypted payloads and tracked attachment
+sizes. SQLite indexes and unused space in the database file are excluded.
+The text of enabled and stopped archives sits outside the recent message limit.
+Lowering the attachment budget restricts future downloads. Turning off an
+archive stops backfill and keeps the saved messages. **Delete archive** needs
+a separate confirmation and leaves Telegram messages and media cache intact.
+Signing out clears this account’s local history. Disconnecting preserves it.
+
+BB encrypts message content, saved list rows, page data and archive labels with
+account-specific keys. The local database retains technical metadata such as
+chat, topic and message IDs, cursors, counts, sizes and sync settings.
+
+### Media cache
+
 In the Telegram sidebar, open **Settings** to see media cache usage, save a
 limit in MiB, or choose **Clear cache**. Set **Keep unused media (days)** to expire media by last access. Use 0 for no age limit. BB applies age-based cleanup when you save a new retention period and checks it hourly while connected. Expand **Cache by media type** to see the breakdown when TDLib provides it and clear an individual media type. Open **Largest chat caches** to see up to ten chats by cache size and clear the cache for one chat. To clear it directly from a conversation, open **Chat details → Media cache**. BB requests fresh disk statistics after cleanup and shows the size of any remaining files. BB checks the limit every minute
 while Telegram is connected and asks TDLib to remove older cached media

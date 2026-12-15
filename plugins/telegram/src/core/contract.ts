@@ -1,3 +1,4 @@
+import { storageCommand, storageSummary } from "./local-storage.ts";
 import { miniAppAgentMode, miniAppAgentSnapshot, miniAppAgentState } from "./mini-app-agent.ts";
 export const sessionReadyChannel = "telegram-session-ready";
 export const chatChangedChannel = "telegram-chat-changed";
@@ -1157,6 +1158,7 @@ const chatSchema = z.object({
   id: z.string(), name: z.string(), initials: z.string(), color: z.string(), avatarJpeg: chatAvatarSchema.optional(), avatarFileId: z.number().int().positive().optional(),
   folderIds: z.array(z.number().int().positive().max(2147483647)).max(100).optional(),
   pinnedInList: z.literal(true).optional(),
+  historyRestricted: z.literal(true).optional(),
   subtitle: z.string(), unread: z.number().optional(), unreadMentions: z.number().int().positive().max(2147483647).optional(), unreadReactions: z.number().int().positive().max(2147483647).optional(), markedUnread: z.boolean().optional(), archived: z.boolean().optional(), messages: z.array(messageSchema),
 });
 export const miniAppChatType = z.enum(["users", "bots", "groups", "channels"]);
@@ -3673,6 +3675,10 @@ export const schemas = {
     z.object({ action: z.literal("remove"), id: chatId }),
     z.object({ action: z.literal("clear") }),
   ]), output: z.boolean() },
+  storageStatus: { input: z.null(), output: storageSummary },
+  configureStorage: { input: storageCommand, output: storageSummary },
+  localChatPage: { input: z.object({ list: chatListSchema }), output: z.object({ chats: z.array(chatSchema), nextOffset: z.null() }).nullable() },
+  localHistory: { input: z.object({ id: chatId, before: chatId.optional(), topicId: forumTopicId.optional() }), output: historyPage.nullable() },
   chatPage: {
     input: z.object({ list: chatListSchema, incremental: z.boolean().optional(), offset: z.number().int().min(0).max(9999) }),
     output: z.object({ chats: z.array(chatSchema), nextOffset: z.number().int().nullable(), unreadCounts: unreadListCount.array().optional() }),

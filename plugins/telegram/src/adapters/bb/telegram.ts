@@ -84,6 +84,10 @@ import { createPrivateCalls } from "./private-calls.ts";
 import { chatReactionPolicy, customEmojiId, reactionKey, selectableReaction, type ChatReactionPolicy, type ChatReactionSettings,
   type CustomEmojiMedia, type CustomEmojiRange, type ChannelInboxBan, type ChannelInboxTopics, type ReactionPeoplePage, type ReactionPersonReference, type SelectableReaction } from "../../core/contract.ts";
 import type { ChannelPostReceipts } from "./channel-post-receipts.ts";
+import { createHistorySync } from "./history-sync.ts";
+import type { StorageCommand } from "../../core/local-storage.ts";
+import { createLocalHistory, persistableMessage } from "./local-history.ts";
+import type { LocalStore } from "./local-store.ts";
 import type { createPrivateHistory, PrivateMediaMime } from "./private-history.ts";
 import { connectTdJson, TdError, TdTimeoutError, type TdObject } from "./tdjson.ts";
 import { profileAudioChange, type ProfileAudioChange, type ProfileAudioPage } from "../../core/contract.ts";
@@ -316,6 +320,7 @@ type Transport = ReturnType<typeof connectTdJson>;
 type Options = { library: string; directory: string; key: string; apiId: number; apiHash: string; channelPosts?: ChannelPostReceipts;
   dolbyVisionTool?: string;
   hdr10PlusTool?: string;
+  localStore?: LocalStore;
   privateHistory?: ReturnType<typeof createPrivateHistory>; miniAppStorage?: ReturnType<typeof createMiniAppDeviceStorage>; miniAppSecureStorage?: ReturnType<typeof createMiniAppSecureStorage>;
   withMediaCacheTransfer?: <T>(work: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal) => Promise<T | undefined>;
   miniAppLocation?: ReturnType<typeof createMiniAppLocationAccess>; notifyMiniAppClosed?: (session: string) => void;
@@ -2542,6 +2547,7 @@ export function createTelegram(
   const waiting = new Map<string, (result: SendResult) => void>();
   let retentionWork = Promise.resolve();
   let retentionAccount: Promise<string> | undefined;
+  let confirmedAccount: string | undefined;
 
   async function openUserChat(user_id: number): Promise<Chat> {
     const raw = await request({ "@type": "createPrivateChat", user_id, force: false });
@@ -2604,7 +2610,16 @@ export function createTelegram(
     if (user["@type"] !== "user" || typeof user.id !== "number" || !Number.isSafeInteger(user.id) || user.id <= 0) {
       throw new Error("Telegram account is unavailable.");
     }
-    return String(user.id);
+    const id = String(user.id);
+    // The host reconfirms the account when binding the panel. Never reuse
+    // this session's local store if the transport reports a different owner.
+    if (confirmedAccount && confirmedAccount !== id) {
+      historySync?.close();
+      local?.close();
+      retentionAccount = undefined;
+    }
+    confirmedAccount = id;
+    return id;
   }
 
   function archiveAccount() {
@@ -2678,6 +2693,33 @@ export function createTelegram(
   const request = (query: TdObject, timeoutMs?: number, signal?: AbortSignal) => signal
     ? transport.request(query, timeoutMs, signal)
     : timeoutMs === undefined ? transport.request(query) : transport.request(query, timeoutMs);
+
+  function localEligible(row: TdObject, id: string) {
+    return persistableMessage(row, id) && mayShareHistoryMessage(row) && !hasSensitiveMedia(row)
+      && object(row.content)?.["@type"] !== "messagePaidMedia"
+      && !expiredMedia.has(object(row.content)?.["@type"] ?? "");
+  }
+  const local = options.localStore && createLocalHistory(options.localStore, archiveAccount, () => state.state === "ready",
+    localEligible, async id => {
+      const chat = await request({ "@type": "getChat", chat_id: Number(id) });
+      return chat["@type"] === "chat" && chat.id === Number(id) && allowsSharing(chat);
+    }, async (row, signal) => {
+      const properties = await request({ "@type": "getMessageProperties", chat_id: row.chat_id, message_id: row.id }, undefined, signal);
+      if (properties["@type"] !== "messageProperties" || typeof properties.can_be_saved !== "boolean") {
+        throw new Error("Telegram save permission unavailable.");
+      }
+      return allowsLocalCopy(properties);
+    });
+
+  const historySync = local && createHistorySync(local, {
+    request, allowed: allowsSharing, title: chatTitle, media: archiveMedia,
+    present: async (id, rows, title, signal) =>
+      withAuthors(await local.verified(id, rows, signal), Number(id), title, true, signal, true),
+  });
+
+  function foreground<T>(work: () => Promise<T>) {
+    return historySync ? historySync.visible(work) : work();
+  }
 
   function namedSender(sender: MessageSender) {
     return senderIdentity(sender, false);
@@ -4156,6 +4198,10 @@ export function createTelegram(
   }
 
   async function apply(event: TdObject) {
+    if (state.state === "ready") {
+      local?.update(event);
+      historySync?.update(event);
+    }
     if (event["@type"] === "updateCall" || event["@type"] === "updateNewCallSignalingData") {
       privateCalls.update(event);
       return;
@@ -4436,7 +4482,7 @@ export function createTelegram(
     const target = typeof changedId === "number" && Number.isSafeInteger(changedId) && changedId ? String(changedId) : undefined;
     if (state.state === "ready" && event["@type"] === "updateMessageInteractionInfo"
       && rememberInteractions(event.chat_id, event.message_id, event)) notifyChatChanged(target);
-    if (state.state === "ready" && ["updateNewMessage", "updatePoll", "updateChatDraftMessage", "updateChatReplyMarkup", "updateChatLastMessage", "updateMessageSendSucceeded", "updateMessageContent", "updateMessageContentOpened", "updateMessageEdited", "updateMessageIsPinned", "updateDeleteMessages", "updateChatPhoto", "updateChatTitle", "updateChatReadInbox", "updateChatReadOutbox", "updateChatUnreadMentionCount", "updateMessageMentionRead", "updateChatUnreadReactionCount", "updateMessageUnreadReactions", "updateChatIsMarkedAsUnread", "updateChatPosition", "updateChatAddedToList", "updateChatRemovedFromList", "updateChatPermissions", "updateChatMessageSender", "updateChatTheme", "updateChatBackground", "updateChatBlockList", "updateChatMessageAutoDeleteTime", "updateBasicGroup", "updateSupergroup", "updateForumTopic", "updateForumTopicInfo"].includes(event["@type"])) {
+    if (state.state === "ready" && ["updateNewMessage", "updatePoll", "updateChatDraftMessage", "updateChatReplyMarkup", "updateChatLastMessage", "updateMessageSendSucceeded", "updateMessageContent", "updateMessageContentOpened", "updateMessageEdited", "updateMessageIsPinned", "updateDeleteMessages", "updateChatPhoto", "updateChatTitle", "updateChatHasProtectedContent", "updateChatReadInbox", "updateChatReadOutbox", "updateChatUnreadMentionCount", "updateMessageMentionRead", "updateChatUnreadReactionCount", "updateMessageUnreadReactions", "updateChatIsMarkedAsUnread", "updateChatPosition", "updateChatAddedToList", "updateChatRemovedFromList", "updateChatPermissions", "updateChatMessageSender", "updateChatTheme", "updateChatBackground", "updateChatBlockList", "updateChatMessageAutoDeleteTime", "updateBasicGroup", "updateSupergroup", "updateForumTopic", "updateForumTopicInfo"].includes(event["@type"])) {
       notifyChatChanged(target);
     }
     if (event["@type"] === "updateMessageSendSucceeded" || event["@type"] === "updateMessageSendFailed") {
@@ -4512,6 +4558,7 @@ export function createTelegram(
         break;
       case "authorizationStateReady":
         state = { state: "ready" };
+        void historySync?.start().catch(() => local?.start());
         options.notifyReady?.();
         if (notifyMessage) {
           notificationsSince = Math.floor(Date.now() / 1000);
@@ -4540,6 +4587,8 @@ export function createTelegram(
     void apply(event).catch((error) => fail(error instanceof TdError
       ? `Telegram could not start sign-in (TDLib ${error.code}).` : "TDLib could not start sign-in."));
   }, () => {
+    historySync?.close();
+    local?.close();
     privateCalls.close();
     stopWaitingForDelivery();
     if (finishLogout) finishLogout(false);
@@ -4715,6 +4764,7 @@ export function createTelegram(
     const pattern = privateBackground && wallpaperPatternSource(background);
     return {
       id: String(id), name, senderKey: senderKey(raw),
+      ...(!allowsSharing(raw) && { historyRestricted: true as const }),
       ...(accent ? { themeAccent: accent } : {}),
       ...(fill?.kind === "solid" ? { backgroundColor: fill.color } : fill ? { backgroundFill: fill } : {}),
       ...(backgroundPhotoRevision ? { backgroundPhotoRevision } : {}),
@@ -4743,6 +4793,7 @@ export function createTelegram(
     const rows = await Promise.all(ids.map(async (id) => {
       const raw = await request({ "@type": "getChat", chat_id: id });
       const view = raw.id === id && belongs(raw) ? chatView(raw) : undefined;
+      if (view && list !== undefined) local?.track(view, raw, allowsSharing(raw));
       if (view && list !== undefined && pinnedChatPosition(raw, list)) view.pinnedInList = true;
       return view;
     }));
@@ -8332,6 +8383,7 @@ export function createTelegram(
     if (typeof list === "number" && !folders.some((folder) => folder.id === list)) throw new Error("Unknown folder");
     const chat_list = tdChatList(list);
     const version = pageGeneration;
+    const storageGeneration = local?.generation();
     const limit = Math.min(offset + 40, 10_000);
     const query = { "@type": "getChats", chat_list, limit };
     let result = await request(query);
@@ -8355,7 +8407,10 @@ export function createTelegram(
     const rows = new Map(cached);
     for (const chat of await resolveChats({ ...result, chat_ids: missing }, 40, undefined, list)) rows.set(chat.id, chat);
     const chats = order.map(id => rows.get(String(id))).filter(chat => chat !== undefined);
-    if (!offset && version === pageGeneration) firstPage = { list, rows: new Map(chats.map(chat => [chat.id, chat])) };
+    if (!offset && version === pageGeneration) {
+      firstPage = { list, rows: new Map(chats.map(chat => [chat.id, chat])) };
+      if (local) await local.saveList(list, chats, () => version === pageGeneration && storageGeneration === local.generation());
+    }
     return {
       chats,
       nextOffset: !atEnd && next > offset && next < 10_000 ? next : null,
@@ -8661,8 +8716,55 @@ export function createTelegram(
   async function canSaveInboxContent(raw: TdObject, chat_id: number, message_id: number, signal?: AbortSignal) {
     if (!mayShareHistoryMessage(raw)) return false;
     const properties = await request({ "@type": "getMessageProperties", chat_id, message_id }, undefined, signal);
+    return allowsLocalCopy(properties);
+  }
+
+  function allowsLocalCopy(properties: TdObject) {
     return properties["@type"] === "messageProperties" && properties.can_be_saved === true
       && properties.has_protected_content_by_current_user !== true && properties.has_protected_content_by_other_user !== true;
+  }
+
+  async function archiveMedia(id: string, messageId: number, remaining: number, signal: AbortSignal, checkOnly: boolean) {
+    const chat = Number(id);
+    const raw = await request({ "@type": "getMessage", chat_id: chat, message_id: messageId }, undefined, signal);
+    if (raw.id !== messageId || !localEligible(raw, id) || !await canSaveInboxContent(raw, chat, messageId, signal)) return -2;
+    const photo = photoFiles(raw, "export");
+    const document = documentFile(raw);
+    const file_id = photo?.large ?? (document?.downloadable ? document.id : undefined);
+    if (typeof file_id !== "number" || !Number.isSafeInteger(file_id) || file_id <= 0) return -2;
+    const file = await request({ "@type": "getFile", file_id }, undefined, signal);
+    const size = file.size;
+    if (file["@type"] !== "file" || file.id !== file_id || typeof size !== "number" || !Number.isSafeInteger(size)
+      || size <= 0 || (!checkOnly && size > remaining)) return -2;
+    const info = object(file.local);
+    if (info?.is_downloading_completed === true) return size;
+    if (checkOnly) return -4;
+    if (!info?.can_be_downloaded) return -2;
+    if (info.is_downloading_active || downloadingDocuments.has(file_id) || automaticMediaFiles.has(file_id)) {
+      throw new Error("Media download in progress.");
+    }
+    const load = async (active: AbortSignal) => {
+      active.throwIfAborted();
+      signal.throwIfAborted();
+      automaticMediaFiles.add(file_id);
+      try {
+        const result = await request({ "@type": "downloadFile", file_id, priority: 1, offset: 0, limit: size, synchronous: true },
+          120000, AbortSignal.any([signal, active]));
+        if (result["@type"] !== "file" || result.id !== file_id || object(result.local)?.is_downloading_completed !== true) {
+          throw new Error("Media not downloaded.");
+        }
+        return size;
+      } catch (error) {
+        if ((signal.aborted || active.aborted || error instanceof TdTimeoutError) && state.state === "ready"
+          && !downloadingDocuments.has(file_id)) {
+          await request({ "@type": "cancelDownloadFile", file_id, only_if_pending: false }, 2500).catch(() => {});
+        }
+        throw error;
+      } finally { automaticMediaFiles.delete(file_id); }
+    };
+    const downloaded = options.withMediaCacheTransfer ? await options.withMediaCacheTransfer(load, signal) : await load(signal);
+    if (!downloaded) throw new Error("Media transfer cancelled.");
+    return downloaded;
   }
 
   async function downloadDocument(document: Awaited<ReturnType<typeof documentReference>>,
@@ -9088,7 +9190,7 @@ export function createTelegram(
     }
   }
 
-  async function withAuthors(items: TdObject[], chatId: number, fallback: string, shareable?: boolean, signal?: AbortSignal): Promise<Message[]> {
+  async function withAuthors(items: TdObject[], chatId: number, fallback: string, shareable?: boolean, signal?: AbortSignal, forArchive = false): Promise<Message[]> {
     const profiles = new Map<string, Promise<TdObject | undefined>>();
     function resolveProfile(user: boolean, id: unknown) {
       if (typeof id !== "number" || !Number.isSafeInteger(id) || !id) return;
@@ -9155,7 +9257,7 @@ export function createTelegram(
           delete view.photoMotion;
         }
       }
-      if (view) rememberInteractions(chatId, raw.id, raw, view.isChannelPost === true);
+      if (view && !forArchive) rememberInteractions(chatId, raw.id, raw, view.isChannelPost === true);
       if (view && (!raw.is_outgoing || chatId < 0 && raw.is_channel_post !== true)) {
         const user = sender?.["@type"] === "messageSenderUser";
         const id = user ? sender.user_id : sender?.["@type"] === "messageSenderChat" ? sender.chat_id : undefined;
@@ -9170,11 +9272,11 @@ export function createTelegram(
         }
       }
       if (raw.is_outgoing && (view?.editable || view?.editableCaption)) {
-        const allowed = await mayEdit(raw, chatId);
+        const allowed = !forArchive && await mayEdit(raw, chatId);
         if (view.editable) view.editable = allowed;
         if (view.editableCaption) view.editableCaption = allowed;
       }
-      if (view?.poll && !view.poll.closed && (raw.is_outgoing === true || raw.is_channel_post === true)
+      if (!forArchive && view?.poll && !view.poll.closed && (raw.is_outgoing === true || raw.is_channel_post === true)
         && await mayEdit(raw, chatId)) view.canStopPoll = true;
       if (view && typeof raw.via_bot_user_id === "number" && raw.via_bot_user_id > 0) {
         const bot = publicBotUsername(await resolveProfile(true, raw.via_bot_user_id));
@@ -12072,8 +12174,9 @@ export function createTelegram(
     return update.messages;
   }
 
-  async function history(chatId: string, before?: string, topicId?: number, knownChat?: TdObject): Promise<HistoryPage> {
+  async function history(chatId: string, before?: string, topicId?: number, knownChat?: TdObject, revision = local?.version(chatId)): Promise<HistoryPage> {
     requireReady();
+    historySync?.foreground();
     const id = Number(chatId);
     if (!Number.isSafeInteger(id) || !id) throw new Error("Invalid chat.");
     const anchor = before === undefined ? 0 : Number(before);
@@ -12117,7 +12220,7 @@ export function createTelegram(
     const previous = topicId === undefined && next === null
       ? await verifiedGroupPredecessor(chat).catch(() => undefined) : undefined;
     const migration = topicId === undefined && before === undefined ? await historyMigration(chat, id) : undefined;
-    return {
+    const page: HistoryPage = {
       messages: messages.reverse(),
       ...(previous && { predecessor: { id: previous.id, title: chatTitle(previous.chat) } }),
       ...(migration && { migration }),
@@ -12127,12 +12230,35 @@ export function createTelegram(
       ...(readOutbox === undefined ? {} : { readOutbox }),
       before: next,
     };
+    if (local && revision !== undefined) await local.save(chatId, topicId, before, page, items, allowsSharing(chat), revision);
+    return page;
   }
 
   return {
     status: () => state,
+    async storageStatus() {
+      requireReady();
+      if (!historySync) throw new Error("Local storage unavailable.");
+      return historySync.status();
+    },
+    async configureStorage(command: StorageCommand) {
+      requireReady();
+      if (!historySync) throw new Error("Local storage unavailable.");
+      return historySync.change(command);
+    },
+    async localChatPage(list: ChatList) {
+      requireReady();
+      return local ? local.list(list) : null;
+    },
+    async localHistory(id: string, before?: string, topic?: number) {
+      requireReady();
+      historySync?.foreground();
+      return local ? local.page(id, before, topic) : null;
+    },
     privateCalls,
     async close() {
+      historySync?.close();
+      local?.close();
       privateCalls.close();
       const launches = state.state === "ready" ? [...new Set([...miniAppSessions.values()].flatMap(({ launchId }) =>
         launchId ? [launchId] : []))] : [];
@@ -12162,6 +12288,7 @@ export function createTelegram(
     async signOut() {
       requireReady();
       const account = options.privateHistory ? await archiveAccount() : undefined;
+      const historyStore = local ? await local.account() : undefined;
       state = { state: "disconnecting" };
       pendingGifts.clear();
       managedProfileGiftOwners.clear();
@@ -12185,6 +12312,9 @@ export function createTelegram(
         if (response["@type"] !== "ok" || !await closed) throw new Error("Telegram did not confirm sign-out.");
         transcriptionSession.abort();
         transcription.clear();
+        historySync?.close();
+        local?.close();
+        historyStore?.purge();
         if (account) await queueRetention(async () => { options.privateHistory?.purge(account); });
       } catch (error) {
         if (current === "authorizationStateReady" && error instanceof TdError) state = { state: "ready" };
@@ -12443,7 +12573,7 @@ export function createTelegram(
     async chats(list: ChatList = "main"): Promise<Chat[]> {
       return (await chatPage(list, 0)).chats;
     },
-    chatPage,
+    chatPage: (list: ChatList, offset: number, incremental?: boolean) => foreground(() => chatPage(list, offset, incremental)),
     unreadCounts: () => [...unreadCounts.values()],
     async chatSendAs(id: string) {
       const source = await sendAsSource(id);
@@ -20457,6 +20587,7 @@ export function createTelegram(
         return_deleted_file_statistics: false, chat_limit: includeChats ? cacheChatLimit : 0,
       }, 60_000);
       cacheUsage(result, observedCacheTypes);
+      historySync?.mediaEvicted(chat_id === undefined ? undefined : String(chat_id));
       if (state !== initial) throw new Error("Telegram session changed.");
       // TDLib's optimization result can omit files it could not unlink.
       const stats = await request({ "@type": "getStorageStatistics", chat_limit: includeChats ? cacheChatLimit : 0 }, 60_000);
@@ -22915,8 +23046,10 @@ export function createTelegram(
         ? typeof next === "number" && Number.isSafeInteger(next) && next > 0 && (!anchor || next < anchor) ? String(next) : null
         : messages.at(-1)?.id ?? null };
     },
-    async unreadHistory(chatId: string, after?: string, topicId?: number, openLatest = false): Promise<HistoryPage | null> {
+    unreadHistory: (chatId: string, after?: string, topicId?: number, openLatest = false): Promise<HistoryPage | null> => foreground(async () => {
       requireReady();
+      historySync?.foreground();
+      const revision = local?.version(chatId);
       const id = Number(chatId);
       if (!Number.isSafeInteger(id) || !id) return null;
       const chat = await request({ "@type": "getChat", chat_id: id });
@@ -22934,7 +23067,7 @@ export function createTelegram(
       const anchor = startsAtBeginning ? earliestTdHistoryAnchor : after === undefined ? inbox : Number(after);
       if (typeof anchor !== "number" || !Number.isSafeInteger(anchor) || anchor <= 0
         || (after === undefined && !unreadCount && (latest === undefined ? startsAtBeginning : latest <= anchor))) {
-        return openLatest && after === undefined && topicId === undefined ? history(chatId, undefined, undefined, chat) : null;
+        return openLatest && after === undefined && topicId === undefined ? history(chatId, undefined, undefined, chat, revision) : null;
       }
       const limit = after === undefined && !startsAtBeginning ? 40 : 21;
       const { rows } = await contextRows(chatId, String(anchor), topicId, -20, limit);
@@ -22983,7 +23116,7 @@ export function createTelegram(
       const predecessor = startsAtBeginning && topicId === undefined
         ? await verifiedGroupPredecessor(chat).catch(() => undefined) : undefined;
       const outbox = chat.last_read_outbox_message_id;
-      return {
+      const page: HistoryPage = {
         messages,
         before: after === undefined && !startsAtBeginning ? messages[0]!.id : null,
         ...(after === undefined && openedAt !== undefined ? { openAt: openedAt } : {}),
@@ -22996,7 +23129,11 @@ export function createTelegram(
         ...(typeof outbox === "number" && Number.isSafeInteger(outbox) && outbox >= 0 && object(chat.type)?.["@type"] === "chatTypePrivate"
           ? { readOutbox: outbox } : {}),
       };
-    },
-    history: (chatId: string, before?: string, topicId?: number) => history(chatId, before, topicId),
+      if (local && revision !== undefined && after === undefined) {
+        await local.save(chatId, topicId, undefined, page, items.map(([, row]) => row), allowsSharing(chat), revision);
+      }
+      return page;
+    }),
+    history: (chatId: string, before?: string, topicId?: number) => foreground(() => history(chatId, before, topicId)),
   };
 }

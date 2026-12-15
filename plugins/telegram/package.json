@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Makosh Telegram [Experimental]",
-    "description": "Telegram via TDLib on macOS. QR sign-in, chats and media. AI finds chats and asks to read them. Agent sends require BB confirmation.",
+    "description": "Telegram via TDLib on macOS. QR sign-in, media and optional local archives. AI asks to read chats. Agent sends require BB confirmation.",
     "branding": {
       "icon": "MessagesSquare"
     },
@@ -48,7 +48,7 @@
   },
   "private": true,
   "license": "MIT",
-  "description": "Telegram via TDLib on macOS. QR sign-in, chats and media. AI finds chats and asks to read them. Agent sends require BB confirmation.",
+  "description": "Telegram via TDLib on macOS. QR sign-in, media and optional local archives. AI asks to read chats. Agent sends require BB confirmation.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Mesteriis/makosh-bb.git",
