@@ -1309,6 +1309,9 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     lastHistoryWidth.current = list.clientWidth;
     followLatest.current = !selectedHistory?.page?.after && !isAwayFromLatest(list);
     setAwayFromLatest(!followLatest.current);
+    if (selectedHistory?.preview && !selectedHistory.local && textPreview && list.clientHeight && !isAwayFromLatest(list, 0)) {
+      setRemote(previous => previous === selectedHistory ? { ...previous, preview: undefined } : previous);
+    }
   }, [activeId, messages.length, selectedHistory?.page, deletedIds, overlayOpen, showConversation, workspaceActive]);
 
   useLayoutEffect(() => {
@@ -1354,9 +1357,9 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     const readDisk = () => active?.historyRestricted ? undefined : loadLocalHistory?.(activeId).catch(() => null);
     const disk = active?.historyRestricted ? undefined : started?.local ?? (!previewRows ? readDisk() : undefined);
     let fresh = false;
-    const openingPreview = (page: HistoryPage) => {
+    const openingPreview = (page: HistoryPage, pane?: HTMLElement | null) => {
       if (!loadLocalHistory || active?.unread || active?.markedUnread || page.openAt || page.after || page.unreadCount || page.migration) return;
-      const tail = historyPreview(page.messages, window.innerHeight);
+      const tail = historyPreview(page.messages, window.innerHeight, undefined, pane?.clientHeight);
       return tail.length < page.messages.length ? tail : undefined;
     };
     const showLocal = (page: HistoryPage | null) => {
@@ -1380,7 +1383,9 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             scrollAnchor.current = { id: activeId, ...captureHistoryScroll(list, "prepend") };
           }
           seenRevision.current = requestedRevision;
-          const preview = !previewRows && followLatest.current ? openingPreview(page) : undefined;
+          // Until this chat has rows, followLatest can still describe the previous chat.
+          const shown = renderedHistory.current;
+          const preview = previewRows || (shown?.id === activeId && shown.page) ? undefined : openingPreview(page, list);
           setRemote(previous => {
             if (previous?.id !== activeId || !previous.page) return { id: activeId, page, preview };
             if (!previous.local) return previous;
@@ -1528,7 +1533,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     return () => { current = false; clearTimeout(timer); };
   }, [chatList, directUrl, findChats, gameLinks, loadLinkedStickerPack, managedBotLinks, previewFolderInvite, previewInvite, publicLookup, remoteQuery, resolveBoostLink, resolveBotStartLink, resolveMessageLink, resolveStoryAlbumLink, resolveStoryLink, stickerRefresh]);
 
-  const before = selectedHistory?.page?.before;
+  // The top of a temporary tail is still inside the page we already have.
+  const before = selectedHistory?.preview ? undefined : selectedHistory?.page?.before;
   const predecessor = before === null ? selectedHistory?.page?.predecessor : undefined;
   const loadOlder = useCallback(async () => {
     if (!loadHistory || !before || olderPending.current) return;

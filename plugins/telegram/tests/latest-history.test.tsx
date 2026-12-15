@@ -194,6 +194,39 @@ test.each([
   }
 });
 
+test("the measured history pane determines the warm tail with room to scroll up", async () => {
+  const { createLatestHistory } = await import("../src/ui/latest-history.ts");
+  const cache = createLatestHistory();
+  const messages = Array.from({ length: 50 }, (_, index) => ({
+    id: String(index + 1), time: "", text: "Stored line", author: "Fixture",
+  }));
+  const list = document.createElement("ol");
+  let height = 700;
+  Object.defineProperty(list, "clientHeight", { get: () => height });
+  const entries = messages.map(message => {
+    const target = list.appendChild(document.createElement("li"));
+    target.dataset.messageId = message.id;
+    const box = [{ blockSize: 100, inlineSize: 900 }];
+    return { target, borderBoxSize: box, contentBoxSize: box, devicePixelContentBoxSize: box, contentRect: new DOMRect(0, 0, 900, 100) };
+  });
+  vi.stubGlobal("innerHeight", 850);
+  try {
+    cache.remember("1", { before: null, messages }, 10);
+    cache.measure("1", list, 900, entries.slice(-1));
+    expect(cache.get("1", 11, 850, 900)?.[0]?.id).toBe("33");
+    cache.measure("1", list, 900, entries);
+    expect(cache.get("1", 12, 850, 900)?.[0]?.id).toBe("43");
+    // At exactly 64px of scroll range the reader cannot leave the end yet.
+    height = 736;
+    cache.measure("1", list, 900, []);
+    expect(cache.get("1", 13, 850, 900)?.[0]?.id).toBe("42");
+    expect(cache.get("1", 14, 850, 1000)?.[0]?.id).toBe("33");
+    vi.stubGlobal("innerHeight", 1000);
+    expect(cache.get("1", 15, 1000, 900)?.[0]?.id).toBe("39");
+    expect(cache.get("1", 16)).toHaveLength(50);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 test("partial measurements keep short histories intact and never split an album", async () => {
   const { historyPreview } = await import("../src/ui/latest-history.ts");
   const short = history("Only row").messages;

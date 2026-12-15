@@ -27,8 +27,10 @@ export function rememberReadingPlace(places: ReadingPlaces, chatId: string, mess
   if (places.size > 32) places.delete(places.keys().next().value!);
 }
 
+export const latestScrollThreshold = 64;
+
 export function isAwayFromLatest(list: HTMLElement, top = list.scrollTop) {
-  return list.scrollHeight - list.clientHeight - top > 64;
+  return list.scrollHeight - list.clientHeight - top > latestScrollThreshold;
 }
 
 type ScrollDirection = "up" | "down";

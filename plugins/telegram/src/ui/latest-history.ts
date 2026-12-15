@@ -1,10 +1,13 @@
 import type { HistoryPage } from "../core/contract.ts";
+import { latestScrollThreshold } from "./history-scroll.ts";
 
 const maxChats = 8;
 const maxRows = 50;
 const maxAgeMs = 120_000;
+// A single line, its toolbar, padding and gap at the default text size.
+const estimatedTextRowHeight = 72;
 
-type RowSizes = { width: number; windowWidth: number; heights: Map<string, number> };
+type RowSizes = { width: number; windowWidth: number; paneHeight: number; windowHeight: number; heights: Map<string, number> };
 type LocalReader = (id: string) => Promise<HistoryPage | null>;
 
 export function isTextPreview(messages: HistoryPage["messages"]) {
@@ -13,18 +16,27 @@ export function isTextPreview(messages: HistoryPage["messages"]) {
     && !row.paidMedia && !row.linkPreview && !row.richMessage && !row.gameArtwork && !row.sharedStory);
 }
 
-export function historyPreview(messages: HistoryPage["messages"], viewportHeight: number, heights?: ReadonlyMap<string, number>) {
-  // Use the window as an upper bound without forcing layout on the history.
-  // Reserve two extra rows beyond a screen of compact messages.
+export function historyPreview(messages: HistoryPage["messages"], viewportHeight: number, heights?: ReadonlyMap<string, number>, paneHeight = 0) {
+  // Without a measured pane, reserve two extra rows beyond a window of compact messages.
   let start = Math.max(0, messages.length - Math.ceil(viewportHeight / 56) - 2);
   if (heights) {
+    const reserve = paneHeight ? 0 : 2;
     let covered = 0;
-    for (let i = messages.length - 1; i > start + 2; i--) {
+    for (let i = messages.length - 1; i > start + reserve; i--) {
       covered += heights.get(messages[i]!.id) ?? 0;
-      if (covered >= viewportHeight) {
-        start = i - 2;
+      // The first upward scroll must be able to leave the end of the history.
+      if (paneHeight ? covered > paneHeight + latestScrollThreshold : covered >= viewportHeight) {
+        start = i - reserve;
         break;
       }
+    }
+  } else if (paneHeight > 0) {
+    // On a cache miss the pane is already on screen but its rows have never
+    // been measured. Check the actual scroll range before the first paint.
+    const count = Math.floor((paneHeight + latestScrollThreshold) / estimatedTextRowHeight) + 1;
+    if (count < messages.length - start) {
+      const tail = messages.slice(-count);
+      if (isTextPreview(tail)) return tail;
     }
   }
   if (start <= 0) return messages;
@@ -62,8 +74,9 @@ export function createLatestHistory() {
       if (!entry || now >= entry.expires) return;
       const { messages, sizes } = entry;
       if (!viewportHeight) return messages;
-      return historyPreview(messages, viewportHeight,
-        sizes && sizes.width === width && sizes.windowWidth === window.innerWidth ? sizes.heights : undefined);
+      const measured = sizes && sizes.width === width && sizes.windowWidth === window.innerWidth ? sizes : undefined;
+      return historyPreview(messages, viewportHeight, measured?.heights,
+        measured?.windowHeight === viewportHeight ? measured.paneHeight : undefined);
     },
     measure(id: string, list: HTMLElement, width: number, changes: ResizeObserverEntry[]) {
       const entry = entries.get(id);
@@ -71,8 +84,11 @@ export function createLatestHistory() {
       // Reuse the scroll observer's border boxes. Never keep DOM nodes or
       // measure nested album tiles as independent rows.
       if (entry.sizes?.width !== width || entry.sizes.windowWidth !== window.innerWidth) {
-        entry.sizes = { width, windowWidth: window.innerWidth, heights: new Map(entry.messages.map(row => [row.id, 0])) };
+        entry.sizes = { width, windowWidth: window.innerWidth, paneHeight: 0, windowHeight: 0,
+          heights: new Map(entry.messages.map(row => [row.id, 0])) };
       }
+      entry.sizes.paneHeight = list.clientHeight;
+      entry.sizes.windowHeight = window.innerHeight;
       const { heights } = entry.sizes;
       for (const { target, borderBoxSize } of changes) {
         if (target.parentElement !== list) continue;
