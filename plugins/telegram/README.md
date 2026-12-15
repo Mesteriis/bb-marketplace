@@ -1406,9 +1406,12 @@ marks messages read. An outdated unread position can require a fresh page.
 Pressing the main mouse button on a chat can start reading its local copy.
 Only the click opens the conversation and starts the Telegram refresh.
 When you return to a recently opened chat, BB can show the latest screenful
-from memory. Scroll up to reveal the rest of that page (up to 50 messages)
-while Telegram checks for updates. The visible message stays in place as the
-page expands.
+from memory using the measured height of the conversation pane and its rows.
+Scroll up to reveal the rest of that page (up to 50 messages) while Telegram
+checks for updates. On a cache miss, BB can display a screenful of text as
+soon as Telegram replies, then add the rest of the page automatically.
+The visible message stays in place as the page expands. Loading an earlier
+page becomes available once the current page is displayed in full.
 
 Under **Chat details → Chat settings**, turn on **Keep full history on this
 device** for a chat. BB fetches available history in the background in small

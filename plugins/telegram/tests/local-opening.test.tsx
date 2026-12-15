@@ -246,6 +246,73 @@ test.each(["disk", "cold"])("the first %s paint uses a bounded tail, then reveal
   } finally { frame.mockRestore(); vi.unstubAllGlobals(); page.unmount(); }
 });
 
+test.each([
+  { scrollHeight: 900, scrolled: false, first: "40" },
+  { scrollHeight: 900, scrolled: true, first: "40" },
+  { scrollHeight: 764, scrolled: false, first: "1" },
+])("the first network page fills its own pane before paint (height $scrollHeight, previous chat scrolled $scrolled)", async ({ scrollHeight, scrolled, first }) => {
+  const { page, open, local, request, live } = setup();
+  const messages = Array.from({ length: 50 }, (_, index) => history("Line " + (index + 1), String(index + 1)).messages[0]!);
+  const frames: FrameRequestCallback[] = [];
+  const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+  vi.stubGlobal("innerHeight", 850);
+  try {
+    if (scrolled) {
+      local.mockResolvedValueOnce(null);
+      live.loadUnreadHistory.mockResolvedValueOnce(history("Reading earlier messages"));
+      open("Second");
+      await page.findByText("Reading earlier messages");
+      const previous = page.container.querySelector<HTMLOListElement>(".mtg-history")!;
+      Object.defineProperties(previous, { clientHeight: { value: 700 }, scrollHeight: { value: 1800 } });
+      previous.scrollTop = 1100;
+      fireEvent.scroll(previous);
+      previous.scrollTop = 550;
+      fireEvent.scroll(previous);
+      local.mockClear();
+    }
+    local.mockResolvedValueOnce(null);
+    open("First");
+    const list = page.container.querySelector<HTMLOListElement>(".mtg-history")!;
+    Object.defineProperties(list, { clientHeight: { value: 700 }, scrollHeight: { value: scrollHeight } });
+    await act(async () => request.resolve({ before: null, messages }));
+    const last = page.getByText("Line 50");
+    expect(list.querySelector<HTMLElement>("[data-message-id]")?.dataset.messageId).toBe(first);
+    await act(async () => frames.splice(0).forEach(callback => callback(10)));
+    await act(async () => frames.splice(0).forEach(callback => callback(30)));
+    expect(list.querySelectorAll("[data-message-id]")).toHaveLength(50);
+    expect(page.getByText("Line 50")).toBe(last);
+    expect(local).toHaveBeenCalledTimes(1);
+  } finally { frame.mockRestore(); vi.unstubAllGlobals(); page.unmount(); }
+});
+
+test("scrolling through the first network preview uses the rest of the page before requesting older messages", async () => {
+  const { page, open, local, live, request } = setup();
+  const messages = Array.from({ length: 50 }, (_, index) => history("Line " + (index + 1), String(index + 1)).messages[0]!);
+  const frames: FrameRequestCallback[] = [];
+  const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+  try {
+    local.mockResolvedValue(null);
+    open("First");
+    const list = page.container.querySelector<HTMLOListElement>(".mtg-history")!;
+    Object.defineProperties(list, { clientHeight: { value: 700 }, scrollHeight: { value: 900 } });
+    await act(async () => request.resolve({ before: "1", messages }));
+    list.scrollTop = 0;
+    fireEvent.scroll(list);
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(live.loadHistory).not.toHaveBeenCalled();
+    expect(page.queryByText("Load earlier messages")).toBeNull();
+    await act(async () => frames.splice(0).forEach(callback => callback(10)));
+    await act(async () => frames.splice(0).forEach(callback => callback(30)));
+    expect(list.querySelectorAll("[data-message-id]")).toHaveLength(50);
+    expect(page.getByText("Load earlier messages")).toBeTruthy();
+    list.scrollTop = 0;
+    await act(async () => { fireEvent.keyDown(list, { key: "PageUp" }); });
+    expect(local).toHaveBeenCalledTimes(2);
+    expect(local).toHaveBeenLastCalledWith("1", "1");
+    expect(live.loadHistory).toHaveBeenCalledTimes(1);
+  } finally { frame.mockRestore(); page.unmount(); }
+});
+
 test("opening a chat does not measure an empty history while waiting for the local page", async () => {
   const { page, open, local } = setup();
   const read = delayed<HistoryPage | null>();
