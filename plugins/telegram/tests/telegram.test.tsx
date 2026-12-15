@@ -6668,6 +6668,18 @@ test("navigates reply targets with the keyboard and preserves an existing draft"
   expect(sendText).not.toHaveBeenCalled();
 });
 
+test("excludes the conversation timeline from BB interface translation scans", async () => {
+  render(<TelegramPage live={{
+    chats: [{ id: "42", name: "Fixture timeline", initials: "F", color: "#246dbd", subtitle: "Direct message", messages: [] }],
+    folders: [], list: "main", selectList: () => {}, refresh: () => {}, loading: false, error: "", liveRevision: 0,
+    loadHistory: async () => ({ messages: [{ id: "52", author: "Fixture", text: "Original text", time: "09:10" }], before: null }),
+    findChats: async () => [], sendText: vi.fn(),
+  }} />);
+  fireEvent.click(screen.getByRole("button", { name: /Fixture timeline/ }));
+  const message = await screen.findByText("Original text");
+  expect(message.closest("[data-timeline-items]")).toBe(screen.getByRole("list", { name: "Messages" }));
+});
+
 test("opens chat photos in the shared media viewer and preserves message actions and focus", async () => {
   const message = { id: "52", author: "Fixture", text: "", time: "09:10", hasPhoto: true, photoCaption: "Photo fixture" };
   render(<TelegramPage live={{

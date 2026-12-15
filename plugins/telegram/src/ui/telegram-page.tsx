@@ -833,7 +833,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   // Keep the normal opening request authoritative, including its unread position.
   const previewRows = live && active && !active.unread && !active.markedUnread && chatList !== "saved"
     && !selectedHistory?.page && !selectedHistory?.error && !readingPlaces.has(activeId)
-    ? latestHistory.get(activeId, Date.now()) : undefined;
+    ? latestHistory.get(activeId, Date.now(), window.innerHeight) : undefined;
   const loadedMessages = live ? selectedHistory?.page?.messages ?? previewRows ?? [] : active?.messages ?? [];
   const byId = new Map(loadedMessages.map((message) => [message.id, message]));
   if (deletions?.id === activeId) for (const [id, row] of deletions.retained) {
@@ -1328,6 +1328,11 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     void initial.then(
       (page) => {
         if (generation.current === request) {
+          // A reader may already have scrolled up in the cached tail.
+          const list = history.current;
+          if (list && !list.hidden && scrollChat.current === activeId && !followLatest.current && !scrollAnchor.current) {
+            scrollAnchor.current = { id: activeId, ...captureHistoryScroll(list, "prepend") };
+          }
           seenRevision.current = requestedRevision;
           setRemote((previous) => previous?.id === activeId && previous.page ? previous : { id: activeId, page });
         }
@@ -3427,7 +3432,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             loadAvatar={live.loadAvatar} loadPhoto={live.loadPhoto} loadMedia={live.loadMedia} loadVideoStream={live.loadVideoStream}
             transcribeVoice={live.transcribeVoice} saveDocument={live.saveDocument} mediaCollection={live.mediaCollection}
             close={() => { setDiscussion(undefined); heading.current?.focus(); }} />}
-          <ol hidden={overlayOpen} className="mtg-history" ref={history} aria-label={tr("Messages")} tabIndex={0} data-selecting={selection.active || undefined}
+          <ol hidden={overlayOpen} data-timeline-items="" className="mtg-history" ref={history} aria-label={tr("Messages")} tabIndex={0} data-selecting={selection.active || undefined}
             data-has-newer={after ? "true" : undefined}
             aria-keyshortcuts={canNavigateReply ? replyNavigationShortcuts : undefined}
             onDoubleClick={(event) => {
