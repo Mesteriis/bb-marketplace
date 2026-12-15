@@ -9,6 +9,8 @@ import { useTelegramLocale } from "./i18n/index.tsx";
 import { displayMessagePreview } from "./i18n/message-labels.ts";
 
 export type ChatRowActions = {
+  press(chat: Chat): void;
+  cancelPress(): void;
   select(chat: Chat): void;
   context(chat: Chat, event: MouseEvent): void;
   key(chat: Chat, event: KeyboardEvent): void;
@@ -42,9 +44,21 @@ export const ChatListRow = memo(function ChatListRow({
       data-chat-preview-id={preview ? chat.id : undefined}
       aria-keyshortcuts={preview ? "Control+]" : undefined}
       draggable={draggable}
-      onDragStart={event => actions.current?.startDrag(chat, event)}
+      onPointerDown={event => {
+        if (preview && !selected && event.pointerType === "mouse" && event.button === 0
+          && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) actions.current?.press(chat);
+      }}
+      onPointerCancel={() => actions.current?.cancelPress()}
+      onPointerLeave={() => actions.current?.cancelPress()}
+      onDragStart={event => {
+        actions.current?.cancelPress();
+        actions.current?.startDrag(chat, event);
+      }}
       onDragEnd={() => actions.current?.endDrag()}
-      onClick={() => actions.current?.select(chat)}>
+      onClick={event => {
+        if (!event.detail) actions.current?.cancelPress();
+        actions.current?.select(chat);
+      }}>
       <Avatar key={chat.avatarFileId} chat={chat} load={loadAvatar} />
       <span className="mtg-row-body">
         <span className="mtg-row-line"><strong title={chat.name}>{chat.name}</strong>

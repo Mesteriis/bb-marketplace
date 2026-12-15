@@ -1,7 +1,18 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { Message } from "../src/core/demo.ts";
 import { groupMessageTimeline } from "../src/core/message-timeline.ts";
 import { prependHistory } from "../src/core/history-refresh.ts";
+
+test("switching between timelines reuses the date formatter even across an empty loading state", () => {
+  const first = { id: "1", text: "Hello", author: "Fixture", time: "", timestamp: 1700049600 };
+  groupMessageTimeline([first]);
+  const formatters = vi.spyOn(Intl, "DateTimeFormat");
+  try {
+    expect(groupMessageTimeline([])).toEqual([]);
+    expect(groupMessageTimeline([{ ...first, id: "2", timestamp: 1700136000 }])[0]?.day).toBeTruthy();
+    expect(formatters).not.toHaveBeenCalled();
+  } finally { formatters.mockRestore(); }
+});
 
 test("prepends each earlier message once and keeps the latest unread boundary", () => {
   const message = (id: string, text = id): Message => ({ id, text, time: "", author: "Fixture" });

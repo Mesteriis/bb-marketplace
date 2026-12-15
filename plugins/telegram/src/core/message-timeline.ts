@@ -35,8 +35,9 @@ export function clearHistoryDays(from: string, through: string) {
   return clearChatDateRange.safeParse({ start, end: localDayEnd(through) }).data;
 }
 
+let dayFormat: Intl.DateTimeFormat | undefined;
+
 export function groupMessageTimeline(messages: readonly Message[]) {
-  const format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   let previousDay: string | undefined;
   const seenAlbums = new Set<string>();
   return groupMessageAlbums(messages).map((group) => {
@@ -46,7 +47,8 @@ export function groupMessageTimeline(messages: readonly Message[]) {
     if (id) seenAlbums.add(id);
     const timestamp = first.timestamp;
     if (!timestamp) return { group, albumKey };
-    const day = format.format(timestamp * 1000);
+    dayFormat ??= new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+    const day = dayFormat.format(timestamp * 1000);
     if (day === previousDay) return { group, albumKey };
     previousDay = day;
     return { group, day, albumKey };

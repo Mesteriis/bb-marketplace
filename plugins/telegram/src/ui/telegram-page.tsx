@@ -51,7 +51,7 @@ import { droppedAttachment } from "./attachment-drop.ts";
 import { ArchiveAttachment, droppedFolderArchive, type ArchiveAttachmentController } from "./archive-attachment.tsx";
 import { photoTimeline, type DrawPhotoReplyFromMessage } from "./photo-preview.tsx";
 import { SharedFolderInvite, type ImportFolderInvite } from "./shared-folder-invite.tsx";
-import { createLatestHistory, historyPreview } from "./latest-history.ts";
+import { createLatestHistory, historyPreview, isTextPreview } from "./latest-history.ts";
 import { PinnedBanner } from "./pinned-banner.tsx";
 import { ChatListRow, type ChatRowActions } from "./chat-list-row.tsx";
 import { LinkPreviewControls, linkPreviewDelivery, restoreDraftPreview, savedDraftPreview } from "./link-preview-controls.tsx";
@@ -489,13 +489,17 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const [activeId, setActiveId] = useState(boundChat?.id ?? (live ? "" : demoChats[0]!.id));
   const liveRevision = live?.chatRevisions?.get(activeId) ?? live?.liveRevision;
   const opening = useRef<{ id: string; load: typeof loadUnreadHistory; local?: Promise<HistoryPage | null>; revision?: number; page: Promise<HistoryPage | null> }>(undefined);
-  function beginOpening(id: string) {
+  function beginOpening(chat: Chat) {
+    const { id } = chat;
     if (!loadHistory || !loadUnreadHistory || historyView.get(id)) return;
+    const revision = live?.chatRevisions?.get(id) ?? live?.liveRevision;
+    // Queue the local RPC first even when activation has no pointerdown.
+    const local = loadLocalHistory && !chat.historyRestricted && !latestHistory.get(id, Date.now())
+      ? latestHistory.readLocal(id, loadLocalHistory, revision) : undefined;
     const page = loadUnreadHistory(id);
-    const local = !latestHistory.get(id, Date.now()) ? loadLocalHistory?.(id).catch(() => null) : undefined;
     // A second selection can supersede this request before the effect consumes it.
     void page.catch(() => {});
-    opening.current = { id, load: loadUnreadHistory, local, revision: live?.chatRevisions?.get(id) ?? live?.liveRevision, page };
+    opening.current = { id, load: loadUnreadHistory, local, revision, page };
     setRemote({ id });
   }
   const seenRevision = useRef<number | null | undefined>(liveRevision);
@@ -505,7 +509,9 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const [deferredLatest, setDeferredLatest] = useState<{ id: string; page: HistoryPage }>();
   const stagedHistory = useRef(deferredLatest);
   useLayoutEffect(() => { stagedHistory.current = deferredLatest; }, [deferredLatest]);
-  const [remote, setRemote] = useState<{ id: string; page?: HistoryPage; local?: boolean; preview?: Message[]; error?: string }>();
+  const [remote, setRemote] = useState<{
+    id: string; page?: HistoryPage; local?: boolean; preview?: Message[]; expandedPreview?: boolean; error?: string;
+  }>();
   const renderedHistory = useRef<typeof remote>(undefined);
   const [olderError, setOlderError] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
@@ -521,6 +527,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const [localHistoryView] = useState(createHistoryView);
   const historyView = draftStorage?.history ?? localHistoryView;
   const latestHistory = useMemo(createLatestHistory, [connectionScope, historyView, loadHistory]);
+  useEffect(() => latestHistory.cancelPress, [latestHistory]);
   const readingPlaces = historyView.places;
   const [resumePlace, setResumePlace] = useState<{ chatId: string; messageId: string }>();
   const scrollChat = useRef<string | undefined>(undefined);
@@ -839,8 +846,15 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   // Keep the normal opening request authoritative, including its unread position.
   const previewRows = live && active && !active.historyRestricted && !active.unread && !active.markedUnread && chatList !== "saved"
     && !selectedHistory?.page && !selectedHistory?.error && !readingPlaces.has(activeId)
-    ? latestHistory.get(activeId, Date.now(), window.innerHeight) : undefined;
+    ? latestHistory.get(activeId, Date.now(), selectedHistory?.expandedPreview ? undefined : window.innerHeight, lastHistoryWidth.current)
+    : undefined;
   const loadedMessages = live ? selectedHistory?.preview ?? selectedHistory?.page?.messages ?? previewRows ?? [] : active?.messages ?? [];
+  function expandMemoryPreview(keepPosition?: HTMLElement) {
+    if (!previewRows || selectedHistory?.expandedPreview || (latestHistory.get(activeId, Date.now())?.length ?? 0) <= previewRows.length) return;
+    if (keepPosition) scrollAnchor.current ??= { id: activeId, ...captureHistoryScroll(keepPosition, "prepend") };
+    setRemote(previous => previous?.id === activeId && !previous.page && !previous.expandedPreview
+      ? { ...previous, expandedPreview: true } : previous);
+  }
   const byId = new Map(loadedMessages.map((message) => [message.id, message]));
   if (deletions?.id === activeId) for (const [id, row] of deletions.retained) {
     if (byId.has(id)) byId.set(id, row);
@@ -862,6 +876,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         ? { ...previous, [activeId]: previous[activeId].map((message) => message.id === row.id ? row : message) } : previous);
     });
   const messages = [...byId.values()].filter(({ id }) => !deletedIds?.has(id));
+  const textPreview = !!(selectedHistory?.preview || previewRows && !selectedHistory?.expandedPreview)
+    && messages.length === loadedMessages.length && isTextPreview(messages);
   const albumPhotos = photoTimeline(messages);
   const inbox = selectedHistory?.page?.readInbox;
   const hasUnread = (selectedHistory?.page?.unreadCount ?? active?.unread ?? 0) > 0;
@@ -1261,12 +1277,13 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     const anchor = scrollAnchor.current;
     scrollAnchor.current = undefined;
     restoredHistoryPosition.current = undefined;
-    if (!activeId || !showConversation) {
+    // Even an empty intermediate chat has detached the previous list. A
+    // quick return must restore its saved row on the new scroll container.
+    if (!activeId || !showConversation || (live && !selectedHistory?.page && !previewRows)) {
       scrollChat.current = undefined;
       return;
     }
     if (!list || list.hidden) return;
-    if (live && !selectedHistory?.page && !previewRows) return;
     const reopening = scrollChat.current !== activeId;
     const layoutChanged = historyWorkspace.current !== workspaceActive;
     historyWorkspace.current = workspaceActive;
@@ -1296,13 +1313,19 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
 
   useLayoutEffect(() => {
     const list = history.current;
-    if (!list || !showConversation) return;
+    if (!list || !showConversation || !messages.length) return;
     return observeHistoryResize(list, () => !list.hidden && scrollChat.current === activeId,
-      () => followLatest.current, () => {
+      () => followLatest.current, entries => {
         lastHistoryTop.current = list.scrollTop;
         lastHistoryWidth.current = list.clientWidth;
+        // A change of text size can leave too little scroll range to trigger
+        // expansion, even at the same pane width.
+        if (previewRows && list.clientHeight && !isAwayFromLatest(list, 0)) expandMemoryPreview();
+        if (followLatest.current && selectedHistory?.page && !selectedHistory.local && !selectedHistory.preview) {
+          latestHistory.measure(activeId, list, lastHistoryWidth.current, entries);
+        }
       }, restoredHistoryPosition.current);
-  }, [activeId, messages.length, selectedHistory?.page, deletedIds, showConversation, workspaceActive]);
+  }, [activeId, messages.length, selectedHistory?.page, selectedHistory?.local, selectedHistory?.preview, deletedIds, showConversation, workspaceActive, latestHistory]);
 
   useEffect(() => {
     const request = ++generation.current;
@@ -2347,6 +2370,12 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
       ];
     }
     rowActions.current = {
+      press(chat) {
+        if (!loadLocalHistory || !loadUnreadHistory || publicLink || chat.historyRestricted
+          || historyView.get(chat.id) || latestHistory.get(chat.id, Date.now())) return;
+        latestHistory.press(chat.id, loadLocalHistory, live?.chatRevisions?.get(chat.id) ?? live?.liveRevision);
+      },
+      cancelPress: latestHistory.cancelPress,
       context: (chat, event) => objectMenu.onContextMenu(event, menu(chat)),
       key: (chat, event) => objectMenu.onKeyDown(event, menu(chat)),
       startDrag(chat, event) {
@@ -2369,7 +2398,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         if (search && chatList === "main") recordSearchChat(chat.id);
         setDetailsRequest(undefined);
         if (chat.id !== activeId) {
-          beginOpening(chat.id);
+          beginOpening(chat);
           setReadPausedChat(undefined);
           setSearchView(undefined);
           setForumView(undefined);
@@ -3482,8 +3511,10 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             loadAvatar={live.loadAvatar} loadPhoto={live.loadPhoto} loadMedia={live.loadMedia} loadVideoStream={live.loadVideoStream}
             transcribeVoice={live.transcribeVoice} saveDocument={live.saveDocument} mediaCollection={live.mediaCollection}
             close={() => { setDiscussion(undefined); heading.current?.focus(); }} />}
-          <ol hidden={overlayOpen} data-timeline-items="" className="mtg-history" ref={history} aria-label={tr("Messages")} tabIndex={0} data-selecting={selection.active || undefined}
-            data-has-newer={after ? "true" : undefined}
+          {/* Detach a live timeline in one DOM operation. Refreshes and the local demo keep their scroll container. */}
+          <ol key={live ? `history:${activeId}` : undefined} hidden={overlayOpen} data-timeline-items="" className="mtg-history"
+            ref={history} aria-label={tr("Messages")} tabIndex={0} data-selecting={selection.active || undefined}
+            data-text-preview={textPreview || undefined} data-has-newer={after ? "true" : undefined}
             aria-keyshortcuts={canNavigateReply ? replyNavigationShortcuts : undefined}
             onDoubleClick={(event) => {
               if (live && showConversation && !overlayOpen && !edit && !selection.active) {
@@ -3501,6 +3532,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               const away = isAwayFromLatest(list);
               if (downward && !away && !overlayOpen && !newerStatus && after) void loadNewer();
               if (upward || !away) followLatest.current = !after && !away;
+              if (upward && away && previewRows) expandMemoryPreview(list);
               if ((upward || downward) && live && activeId && away && selectedHistory?.page && !selectedHistory.local && !active?.historyRestricted) {
                 const position = captureHistoryScroll(list, "keep");
                 const { rowId } = position;
