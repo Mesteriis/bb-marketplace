@@ -116,3 +116,26 @@ test("limits the latest history to eight chats, fifty rows per chat and two minu
   cache.remember("3", { before: null, messages: [{ ...messages[0]!, oneView: "photo" }] }, 50);
   expect(cache.get("3", 51)).toBeUndefined();
 });
+
+test("previews the tail without splitting an album and restores the entire fresh page", async () => {
+  const { page, load, select } = setup();
+  const messages = Array.from({ length: 50 }, (_, i) => ({
+    id: String(i + 1), time: "", text: "Line " + i, author: "Fixture",
+    albumId: i >= 27 && i <= 39 ? "33" : undefined,
+  }));
+  let finish!: (value: HistoryPage) => void;
+  load.mockReset().mockResolvedValueOnce({ messages, before: null }).mockResolvedValueOnce(history("Initial B"))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  try {
+    select("1");
+    await page.findByText("Line 0");
+    select("2");
+    await page.findByText("Initial B");
+    select("1");
+    expect(page.queryByText("Line 0")).toBeNull();
+    expect(page.getByText("Line 49")).toBeTruthy();
+    expect(page.getByText("Line 27")).toBeTruthy();
+    await act(async () => finish({ messages, before: null }));
+    expect(page.getByText("Line 0")).toBeTruthy();
+  } finally { page.unmount(); }
+});
