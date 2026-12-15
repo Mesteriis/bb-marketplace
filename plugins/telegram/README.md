@@ -1403,6 +1403,13 @@ time still requires TDLib. If the connection drops, saved pages remain readable
 while BB and the authorized TDLib session are running. A cached preview never
 marks messages read. An outdated unread position can require a fresh page.
 
+Pressing the main mouse button on a chat can start reading its local copy.
+Only the click opens the conversation and starts the Telegram refresh.
+When you return to a recently opened chat, BB can show the latest screenful
+from memory. Scroll up to reveal the rest of that page (up to 50 messages)
+while Telegram checks for updates. The visible message stays in place as the
+page expands.
+
 Under **Chat details → Chat settings**, turn on **Keep full history on this
 device** for a chat. BB fetches available history in the background in small
 pages, yields to open conversations, and resumes from committed progress.

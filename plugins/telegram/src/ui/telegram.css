@@ -391,6 +391,9 @@
     content-visibility: auto;
     contain-intrinsic-block-size: auto 80px;
   }
+  /* The first screen of text is already bounded. Resolve its actual height
+     once, before scrolling, instead of replacing placeholder heights on paint. */
+  .mtg .mtg-history[data-text-preview] > .mtg-message { content-visibility: visible; }
 }
 .mtg-outgoing { justify-content: flex-end; }
 .mtg-bubble { width: fit-content; max-width: min(87%, 560px); border-radius: 14px 14px 14px 5px; background: var(--mtg-muted); padding: 8px 12px 5px; overflow-wrap: anywhere; }

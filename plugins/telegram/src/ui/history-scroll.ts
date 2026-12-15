@@ -27,8 +27,8 @@ export function rememberReadingPlace(places: ReadingPlaces, chatId: string, mess
   if (places.size > 32) places.delete(places.keys().next().value!);
 }
 
-export function isAwayFromLatest(list: HTMLElement) {
-  return list.scrollHeight - list.clientHeight - list.scrollTop > 64;
+export function isAwayFromLatest(list: HTMLElement, top = list.scrollTop) {
+  return list.scrollHeight - list.clientHeight - top > 64;
 }
 
 type ScrollDirection = "up" | "down";
@@ -117,35 +117,42 @@ function restoreHistoryRow(list: HTMLElement, { row, rowId, rowOffset }: History
   return true;
 }
 
-export function observeHistoryResize(list: HTMLElement, isActive: () => boolean, followsLatest: () => boolean, onAdjusted: () => void,
+export function observeHistoryResize(list: HTMLElement, isActive: () => boolean, followsLatest: () => boolean,
+  onAdjusted: (entries: ResizeObserverEntry[]) => void,
   restored?: HistoryViewport) {
   if (typeof ResizeObserver !== "function") return;
   let position = restored ? { ...restored, top: list.scrollTop, height: list.scrollHeight, row: undefined }
-    : captureHistoryScroll(list, "keep");
+    : followsLatest() ? undefined : captureHistoryScroll(list, "keep");
   let width = list.clientWidth;
   let height = list.clientHeight;
   function rememberPosition() {
+    if (!isActive()) return;
+    if (!position) {
+      // The native scroll listener can run before React updates followsLatest.
+      if (!followsLatest() || isAwayFromLatest(list)) position = captureHistoryScroll(list, "keep");
+      return;
+    }
     // Resizing can clamp scrollTop before the observer has restored the visible row.
     const sameGeometry = list.clientWidth === width && list.clientHeight === height && list.scrollHeight === position.height;
-    if (isActive() && (!position.rowId || sameGeometry) && list.scrollTop !== position.top) {
+    if ((!position.rowId || sameGeometry) && list.scrollTop !== position.top) {
       position = captureHistoryScroll(list, "keep");
     }
   }
-  const observer = new ResizeObserver(() => {
+  const observer = new ResizeObserver((entries) => {
     if (!isActive()) return;
     width = list.clientWidth;
     height = list.clientHeight;
     if (followsLatest()) {
       list.scrollTop = list.scrollHeight;
-      position = captureHistoryScroll(list, "keep");
-    } else if (restoreHistoryRow(list, position)) {
+      position = undefined;
+    } else if (position && restoreHistoryRow(list, position)) {
       // Keep the original row across consecutive reflows. A taller viewport can
       // temporarily expose a different row without the user moving the history.
       position = { ...position, top: list.scrollTop, height: list.scrollHeight };
     } else {
       position = captureHistoryScroll(list, "keep");
     }
-    onAdjusted();
+    onAdjusted(entries);
   });
   list.addEventListener("scroll", rememberPosition, { passive: true });
   observer.observe(list);

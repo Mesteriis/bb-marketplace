@@ -55,6 +55,23 @@ function setup(unread = 0) {
   return { live, page, request, local, open, erase: () => act(() => remove({ id: "1", messageIds: ["11"] })) };
 }
 
+test("activation without a mouse queues the local read first without blocking the live refresh", async () => {
+  const { page, open, local, live, request } = setup();
+  const disk = delayed<HistoryPage>();
+  const started: string[] = [];
+  local.mockImplementationOnce(() => { started.push("local"); return disk.promise; });
+  live.loadUnreadHistory.mockImplementationOnce(() => { started.push("live"); return request.promise; });
+  try {
+    open("First");
+    expect(started).toEqual(["local", "live"]);
+    await act(async () => disk.resolve(history("On disk")));
+    expect(page.getByText("On disk")).toBeTruthy();
+    await act(async () => request.resolve(history("Up to date")));
+    expect(page.getByText("Up to date")).toBeTruthy();
+    expect(page.queryByText("On disk")).toBeNull();
+  } finally { page.unmount(); }
+});
+
 test("displays local history first and replaces it with the authoritative result", async () => {
   const { page, open, request } = setup();
   try {
@@ -216,13 +233,140 @@ test.each(["disk", "cold"])("the first %s paint uses a bounded tail, then reveal
     open("First");
     if (source === "cold") await act(async () => request.resolve({ messages: saved, before: null }));
     await page.findByText("Offline 50");
+    expect(page.container.querySelector(".mtg-history[data-text-preview]")).toBeTruthy();
     expect(page.queryByText("Offline 1")).toBeNull();
     expect(page.getByText("Offline 33")).toBeTruthy();
     expect(page.queryByText("Offline 32")).toBeNull();
     await act(async () => frames.splice(0).forEach(callback => callback(10)));
     await act(async () => frames.splice(0).forEach(callback => callback(30)));
     await page.findByText("Offline 1");
+    expect(page.container.querySelector(".mtg-history[data-text-preview]")).toBeNull();
     expect(page.getAllByText("Offline 50")).toHaveLength(1);
     expect(local).toHaveBeenCalledTimes(1);
   } finally { frame.mockRestore(); vi.unstubAllGlobals(); page.unmount(); }
+});
+
+test("opening a chat does not measure an empty history while waiting for the local page", async () => {
+  const { page, open, local } = setup();
+  const read = delayed<HistoryPage | null>();
+  const observed: Element[] = [];
+  vi.stubGlobal("ResizeObserver", class {
+    observe(element: Element) { observed.push(element); }
+    disconnect() {}
+    unobserve() {}
+  });
+  try {
+    local.mockReturnValueOnce(read.promise);
+    open("First");
+    const list = page.container.querySelector(".mtg-history")!;
+    expect(list).toBeTruthy();
+    expect(observed).not.toContain(list);
+    await act(async () => read.resolve(history("Stored row")));
+    expect(page.getByText("Stored row")).toBeTruthy();
+    expect(observed).toContain(list);
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+function press(row: HTMLElement, pointerType = "mouse", init: MouseEventInit = {}) {
+  // jsdom has MouseEvent but no PointerEvent constructor.
+  const event = new MouseEvent("pointerdown", { bubbles: true, button: 0, ...init });
+  Object.defineProperty(event, "pointerType", { value: pointerType });
+  fireEvent(row, event);
+}
+
+test("a primary mouse press reads only the local page, and the click reuses it exactly once", async () => {
+  const { page, local, live, request } = setup();
+  const row = page.getByText("First", { selector: ".mtg-row strong" });
+  try {
+    press(row, "touch");
+    press(row, "mouse", { button: 2 });
+    press(row, "mouse", { ctrlKey: true });
+    expect(local).not.toHaveBeenCalled();
+    await act(async () => press(row));
+    expect(local).toHaveBeenCalledWith("1");
+    expect(live.loadUnreadHistory).not.toHaveBeenCalled();
+    expect(live.loadHistory).not.toHaveBeenCalled();
+    expect(page.queryByText("Local row")).toBeNull();
+    expect(row.closest("button")?.getAttribute("aria-current")).not.toBe("true");
+    fireEvent.click(row, { detail: 1 });
+    await page.findByText("Local row");
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(live.loadUnreadHistory).toHaveBeenCalledTimes(1);
+    await act(async () => request.resolve(history("Current")));
+    expect(page.getByText("Current")).toBeTruthy();
+    press(row);
+    expect(local).toHaveBeenCalledTimes(1);
+  } finally { page.unmount(); }
+});
+
+test.each(["cancel", "drag", "deletion", "revision", "account", "keyboard", "other chat"])(
+  "does not reuse a pressed local page after %s", async reason => {
+    const { page, local, live, erase } = setup();
+    local.mockResolvedValueOnce(history("Discard this")).mockResolvedValueOnce(history("Keep this", "24"));
+    const row = page.getByText("First", { selector: ".mtg-row strong" });
+    try {
+      press(row);
+      expect(local).toHaveBeenCalledTimes(1);
+      if (reason === "cancel") fireEvent.pointerCancel(row);
+      if (reason === "drag") fireEvent.dragStart(row);
+      if (reason === "deletion") erase();
+      if (reason === "revision") page.rerender(<TelegramPage live={{ ...live, liveRevision: 1 }} connectionScope="one" />);
+      if (reason === "account") page.rerender(<TelegramPage live={live} connectionScope="two" />);
+      const next = page.getByText(reason === "other chat" ? "Second" : "First", { selector: ".mtg-row strong" });
+      fireEvent.click(next, { detail: reason === "keyboard" ? 0 : 1 });
+      expect(local).toHaveBeenCalledTimes(2);
+      await page.findByText("Keep this");
+      expect(page.queryByText("Discard this")).toBeNull();
+    } finally { page.unmount(); }
+  },
+);
+
+test("a pressed local request can finish after the authoritative result without replacing it", async () => {
+  const { page, local, request } = setup();
+  const pending = delayed<HistoryPage>();
+  const row = page.getByText("First", { selector: ".mtg-row strong" });
+  try {
+    local.mockReturnValueOnce(pending.promise);
+    press(row);
+    expect(local).toHaveBeenCalledWith("1");
+    fireEvent.click(row, { detail: 1 });
+    await act(async () => request.resolve(history("Current")));
+    await act(async () => pending.resolve(history("Stale")));
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(page.getByText("Current")).toBeTruthy();
+    expect(page.queryByText("Stale")).toBeNull();
+  } finally { page.unmount(); }
+});
+
+test("a mouse press and click skip local reads for a protected chat", async () => {
+  const { page, live, local } = setup();
+  try {
+    page.rerender(<TelegramPage live={{ ...live, chats: [{ ...live.chats[0]!, historyRestricted: true }] }} connectionScope="one" />);
+    const row = page.getByText("First", { selector: ".mtg-row strong" });
+    press(row);
+    fireEvent.click(row, { detail: 1 });
+    expect(live.loadUnreadHistory).toHaveBeenCalledWith("1");
+    expect(local).not.toHaveBeenCalled();
+  } finally { page.unmount(); }
+});
+
+test("pressing a warm chat uses the existing memory preview without starting a local read", async () => {
+  const { page, live, local, request, open } = setup();
+  try {
+    open("First");
+    await act(async () => request.resolve(history("First cached")));
+    live.loadUnreadHistory.mockResolvedValueOnce(history("Second cached", "23"));
+    open("Second");
+    await page.findByText("Second cached");
+    local.mockClear();
+    live.loadUnreadHistory.mockReturnValueOnce(delayed<HistoryPage>().promise);
+    const row = page.getByText("First", { selector: ".mtg-row strong" });
+    press(row);
+    fireEvent.click(row, { detail: 1 });
+    expect(page.getByText("First cached")).toBeTruthy();
+    expect(local).not.toHaveBeenCalled();
+  } finally { page.unmount(); }
 });
