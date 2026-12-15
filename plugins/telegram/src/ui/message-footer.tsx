@@ -60,7 +60,12 @@ export function MessageFooter({ message, chatId, beforeTime, afterTime, reply, s
     setOpenScope(undefined);
     if (restore) trigger.current?.focus({ preventScroll: true });
   }
-  const selectionCommands = selectionActions?.(() => close(true));
+  // Keep inline fallback controls available on hosts without popovers.
+  // With an inspector the trigger is always available. Other views discover
+  // commands from the DOM. Keep an opened menu mounted for nested dialogs.
+  const [mountedScope, setMountedScope] = useState<string>();
+  const mountMenu = !inspector || mountedScope === scope || typeof HTMLElement === "undefined" || !("popover" in HTMLElement.prototype);
+  const selectionCommands = (open || !inspector) && selectionActions?.(() => close(true));
 
   useLayoutEffect(() => {
     const footer = menu.current?.parentElement;
@@ -78,6 +83,7 @@ export function MessageFooter({ message, chatId, beforeTime, afterTime, reply, s
     const bubble = trigger.current?.closest(".mtg-bubble");
     const controls = bubble?.querySelectorAll<HTMLElement>(mediaControls);
     setMedia(controls ? controlActions(Array.from(controls)) : []);
+    setMountedScope(scope);
     setOpenScope(scope);
   }
 
@@ -150,11 +156,11 @@ export function MessageFooter({ message, chatId, beforeTime, afterTime, reply, s
         <Info size={15} aria-hidden="true" />
       </Button>}
       {(inspector || hasCommands || selectionCommands || open) && <Button ref={trigger} variant="ghost" size="icon" type="button" aria-label={tr("Message options")} data-message-menu
-        aria-controls={menuId} aria-expanded={open} onClick={toggle}>
+        aria-controls={mountMenu ? menuId : undefined} aria-expanded={open} onClick={toggle}>
         <Ellipsis size={16} aria-hidden="true" />
       </Button>}
     </div>
-    <div ref={menu} id={menuId} className="mtg-message-actions" popover="manual" data-open={open}
+    {mountMenu && <div ref={menu} id={menuId} className="mtg-message-actions" popover="manual" data-open={open}
       role={open ? "group" : undefined} aria-label={open ? tr("Message actions") : undefined}
       onKeyDown={(event) => {
         if (event.defaultPrevented || !(event.target instanceof Element) || event.target.closest("dialog")) return;
@@ -185,6 +191,6 @@ export function MessageFooter({ message, chatId, beforeTime, afterTime, reply, s
       {children}
       <div ref={slot?.setTarget} className="mtg-message-extra-actions" />
       </div>
-    </div>
+    </div>}
   </div>;
 }
