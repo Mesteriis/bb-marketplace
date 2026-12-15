@@ -47,6 +47,17 @@ export async function fillHistoryGap(
   return { page: { ...latest, messages, before: disconnected ? cursor : latest.before }, disconnected };
 }
 
+// A fresh page replaces its whole range, including rows Telegram deleted
+// offline. Keep only the older, overlapping part already being read.
+export function refreshLocalHistory(saved: HistoryPage, fresh: HistoryPage): HistoryPage {
+  if (!fresh.before || fresh.openAt || fresh.after || !fresh.messages.length) return fresh;
+  const ids = new Set(fresh.messages.map(row => row.id));
+  if (!saved.messages.some(row => ids.has(row.id))) return fresh;
+  const oldest = Number(fresh.messages[0]!.id);
+  const older = saved.messages.filter(row => Number(row.id) < oldest);
+  return older.length ? { ...fresh, messages: [...older, ...fresh.messages], before: saved.before } : fresh;
+}
+
 export function mergeLatestHistory(previous: HistoryPage | undefined, latest: HistoryPage): HistoryPage {
   if (!previous) return latest;
   const merged = new Map(previous.messages.map((message) => [message.id, message]));

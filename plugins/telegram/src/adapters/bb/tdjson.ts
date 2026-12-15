@@ -55,6 +55,7 @@ export class TdTimeoutError extends Error {
 }
 
 export class TdError extends Error {
+  readonly retryAfterSeconds?: number;
   readonly unsupportedMethod: boolean;
   readonly communityRequestCreated: boolean;
   readonly preparedMessageError?: "ID_EXPIRED" | "ID_INVALID";
@@ -62,6 +63,10 @@ export class TdError extends Error {
 
   constructor(readonly code: number, nativeMessage?: unknown) {
     super("Telegram rejected the request");
+    if (code === 429 && typeof nativeMessage === "string") {
+      const wait = /retry after (\d{1,8})\b/i.exec(nativeMessage);
+      if (wait) this.retryAfterSeconds = Number(wait[1]);
+    }
     this.unsupportedMethod = code === 400 && typeof nativeMessage === "string"
       && /^Failed to parse JSON object as TDLib request: Unknown class "[A-Za-z][A-Za-z0-9]*"$/.test(nativeMessage);
     this.communityRequestCreated = nativeMessage === "COMMUNITY_REQUEST_CREATED";

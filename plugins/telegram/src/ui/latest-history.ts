@@ -4,6 +4,16 @@ const maxChats = 8;
 const maxRows = 50;
 const maxAgeMs = 120_000;
 
+export function historyPreview(messages: HistoryPage["messages"], viewportHeight: number) {
+  // Use the window as an upper bound without forcing layout on the history.
+  // Reserve two extra rows beyond a screen of compact messages.
+  let start = messages.length - Math.ceil(viewportHeight / 56) - 2;
+  if (start <= 0) return messages;
+  const album = messages[start]?.albumId;
+  while (album && start > 0 && messages[start - 1]?.albumId === album) start--;
+  return messages.slice(start);
+}
+
 // Display only. Never restore drafts, read cursors or pagination from a snapshot.
 export function createLatestHistory() {
   const entries = new Map<string, { messages: HistoryPage["messages"]; expires: number }>();
@@ -13,13 +23,7 @@ export function createLatestHistory() {
       if (!entry || now >= entry.expires) return;
       const { messages } = entry;
       if (!viewportHeight) return messages;
-      // Use the window as an upper bound without forcing layout on the history.
-      // Reserve two extra rows beyond a screen of compact messages.
-      let start = messages.length - Math.ceil(viewportHeight / 56) - 2;
-      if (start <= 0) return messages;
-      const album = messages[start]?.albumId;
-      while (album && start > 0 && messages[start - 1]?.albumId === album) start--;
-      return messages.slice(start);
+      return historyPreview(messages, viewportHeight);
     },
     forget(id: string) {
       entries.delete(id);

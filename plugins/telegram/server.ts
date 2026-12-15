@@ -32,6 +32,7 @@ import { agentSendTool, registerAgentSend } from "./src/adapters/bb/agent-send.t
 import { createTelegramAgentCli } from "./src/adapters/bb/agent-cli.ts";
 import { findTdjsonLibrary } from "./src/adapters/bb/tdjson.ts";
 import { createTelegram } from "./src/adapters/bb/telegram.ts";
+import { createLocalStore, localMigrations } from "./src/adapters/bb/local-store.ts";
 import { createPrivateHistory, privateHistoryMigration, privateMediaMigration } from "./src/adapters/bb/private-history.ts";
 
 export const rpcContract = defineRpcContract(schemas);
@@ -224,7 +225,7 @@ export default async function activate(bb: BbPluginApi) {
       const directory = join(dirname(database.name), selected === "primary" ? "tdlib" : `tdlib-${selected}`);
       const key = selected === "primary" ? sessionKey : createHmac("sha256", Buffer.from(sessionKey, "base64"))
         .update(`makosh-telegram/tdlib/${selected}`).digest("base64");
-      bb.storage.migrate(database, [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration]);
+      bb.storage.migrate(database, [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations]);
       const channelPosts = createChannelPostReceipts(database, sessionKey);
       const privateHistory = createPrivateHistory(database, sessionKey);
       const miniAppStorage = createMiniAppDeviceStorage(database);
@@ -241,7 +242,7 @@ export default async function activate(bb: BbPluginApi) {
         }
         pendingProgress = undefined;
       };
-      session = createTelegram({ ...credentials, library, directory, key, channelPosts, privateHistory, miniAppStorage, miniAppSecureStorage,
+      session = createTelegram({ ...credentials, library, directory, key, localStore: createLocalStore(database, key), channelPosts, privateHistory, miniAppStorage, miniAppSecureStorage,
         callsPython: privateCallPython(), notifyPrivateCallChanged: () => {
           if (!disposed && generation === attempt) bb.realtime.publish(privateCallChangedChannel, {});
         },
@@ -1345,6 +1346,22 @@ export default async function activate(bb: BbPluginApi) {
     },
     updateRecentSearch: (change, context) => {
       guard(context); return safe(connected().updateRecentSearch(change), "Could not update recent Telegram chats.");
+    },
+    storageStatus: (_, context) => {
+      guard(context);
+      return safe(connected().storageStatus(), "Could not read local storage.");
+    },
+    configureStorage: (command, context) => {
+      guard(context);
+      return safe(connected().configureStorage(command), "Could not update local storage.");
+    },
+    localChatPage: ({ list }, context) => {
+      guard(context);
+      return safe(connected().localChatPage(list), "Could not read the local chat list.");
+    },
+    localHistory: ({ id, before, topicId }, context) => {
+      guard(context);
+      return safe(connected().localHistory(id, before, topicId), "Could not read local history.");
     },
     chatPage: ({ list, offset, incremental }, context) => {
       guard(context);
