@@ -1,5 +1,5 @@
 import { useTelegramLocale } from "./i18n/index.tsx";
-import { MessageActionEntry } from "./message-action-slot.tsx";
+import { MessageActionEntry, MessageMenuSlot } from "./message-action-slot.tsx";
 import { SmilePlus } from "lucide-react";
 import { useContext, useRef, useState } from "react";
 import { reactionKey, type MessageReactions as Reactions, type ReactionType, type SelectableReaction } from "../core/contract.ts";
@@ -185,6 +185,7 @@ export function MessageReactions({ chatId, messageId, reactions, actions }: {
         <InlineCustomEmoji key={type.id} id={type.id} label="✦" load={loadEmoji} />
       </span></span> : reactionLabel(type);
   }
+  const slot = useContext(MessageMenuSlot);
   const quick = actions?.quickReaction;
   const quickKey = quick && reactionKey(quick);
   const quickChosen = reactions?.items.some(({ type, chosen }) => chosen && reactionKey(type) === quickKey) ?? false;
@@ -216,6 +217,7 @@ export function MessageReactions({ chatId, messageId, reactions, actions }: {
         load={actions.loadPaidPeople} setAnonymity={actions.setPaidAnonymity} />}
     {reactions && loadPeople && <button type="button" className="mtg-action" aria-haspopup="dialog"
       onClick={(event) => setPeople({ trigger: event.currentTarget })}>{tr("Who reacted")}</button>}
+    </MessageActionEntry>
     {reactions && loadPeople && people && <ReactionPeople chatId={chatId} messageId={messageId}
       filters={reactions.items.flatMap(({ type, count }) => type.kind === "paid"
         ? [] : [{ reaction: type, label: reactionLabel(type), count }])}
@@ -223,7 +225,9 @@ export function MessageReactions({ chatId, messageId, reactions, actions }: {
         people.trigger.focus({ preventScroll: true });
         setPeople(undefined);
       }} />}
-    </MessageActionEntry>
+    {/* Double-click delegates to this button even before the menu exists. */}
+    {quick && slot && !slot.reactions && <button type="button" hidden data-quick-reaction disabled={busy}
+      onClick={() => void choose(quick, !quickChosen)} />}
     <MessageActionEntry reactionPicker>
     <div className="mtg-message-reaction-shortcuts">
     {quick && <button type="button" className="mtg-reply-action" data-quick-reaction aria-pressed={quickChosen}
