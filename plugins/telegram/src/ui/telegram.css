@@ -383,6 +383,15 @@
 .mtg-history-day { margin-block: 4px; text-align: center; }
 .mtg-unread-divider { align-self: stretch; border-radius: 6px; background: var(--mtg-selected); color: var(--mtg-fg); }
 .mtg-message { display: flex; }
+/* Virtualize standalone rows, keeping the last measured height for scroll anchoring.
+   Albums share a layout. Active controls need unrestricted overlay positioning. */
+@supports (content-visibility: auto) and (contain-intrinsic-block-size: auto 80px) {
+  .mtg-history > .mtg-message:not(:focus-within, :has([aria-expanded="true"], dialog[open])) {
+    flex-shrink: 0;
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 80px;
+  }
+}
 .mtg-outgoing { justify-content: flex-end; }
 .mtg-bubble { width: fit-content; max-width: min(87%, 560px); border-radius: 14px 14px 14px 5px; background: var(--mtg-muted); padding: 8px 12px 5px; overflow-wrap: anywhere; }
 .mtg-bubble strong { display: block; color: var(--mtg-link); font-size: 12px; }
