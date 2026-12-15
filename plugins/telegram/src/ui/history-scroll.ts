@@ -59,14 +59,36 @@ export function focusUnreadBoundary(list: HTMLOListElement, divider: HTMLElement
   list.scrollTop += divider.getBoundingClientRect().top - list.getBoundingClientRect().top;
 }
 
+// Only top-level rows are ordered vertically. Album tiles may share a line.
+function* visibleCandidates(list: HTMLElement, top: number, bottom: number) {
+  const rows = list.children;
+  let low = 0;
+  let high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const rect = rows[mid]!.getBoundingClientRect();
+    if (!rect.height) break;
+    if (rect.bottom <= top) low = mid + 1;
+    else high = mid;
+  }
+  for (let i = low; i < rows.length; i++) {
+    const row = rows[i] as HTMLElement;
+    const rect = row.getBoundingClientRect();
+    if (rect.height && rect.top >= bottom) break;
+    if (row.hasAttribute("data-message-id")) yield { item: row, rect };
+    else for (const item of Array.from(row.querySelectorAll<HTMLElement>("[data-message-id]"))) {
+      yield { item, rect: item.getBoundingClientRect() };
+    }
+  }
+}
+
 export function captureHistoryScroll(list: HTMLElement, mode: "keep" | "prepend", excluded?: ReadonlySet<string>) {
   const viewport = list.getBoundingClientRect();
   const bottom = viewport.top + (list.clientHeight || viewport.height);
   let row: HTMLElement | undefined;
   let rowOffset: number | undefined;
-  for (const item of Array.from(list.querySelectorAll<HTMLElement>("[data-message-id]"))) {
+  for (const { item, rect } of visibleCandidates(list, viewport.top, bottom)) {
     if (excluded?.has(item.dataset.messageId ?? "")) continue;
-    const rect = item.getBoundingClientRect();
     if (rect.bottom <= viewport.top || rect.top >= bottom) continue;
     if (!row || rect.top >= viewport.top) {
       row = item;
