@@ -1,12 +1,12 @@
 {
   "sdkMajor": 0,
-  "sdkVersion": "0.6.157",
-  "artifactFormatVersion": 1,
+  "sdkVersion": "0.6.255",
+  "artifactFormatVersion": 2,
   "pluginId": "makosh-remote-hub",
-  "pluginVersion": "0.2.1",
+  "pluginVersion": "0.2.2",
   "builtWith": {
-    "bbVersion": "0.50.1",
-    "pluginSdkVersion": "0.6.157"
+    "bbVersion": "0.52.0",
+    "pluginSdkVersion": "0.6.255"
   },
   "runtimeSlots": [
     "classVarianceAuthority",
@@ -17,5 +17,16 @@
     "react",
     "reactDom",
     "tailwindMerge"
-  ]
+  ],
+  "chunks": [
+    "chunks/chunk-CDXSSWAF.js",
+    "chunks/chunk-DCANE7XH.js",
+    "chunks/chunk-JOTISW4L.js",
+    "chunks/chunk-Q4RWYXZW.js",
+    "chunks/chunk-VARTNRFN.js"
+  ],
+  "entryChunks": [
+    "chunks/chunk-DCANE7XH.js"
+  ],
+  "chunkRuntimeSlots": []
 }
