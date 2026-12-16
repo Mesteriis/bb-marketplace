@@ -390,6 +390,22 @@ describe("advanceTransfer", () => {
     expect(fakes.calls).not.toContain("archive:old");
   });
 
+  it("blocks the archive when verification fails without details", async () => {
+    const fakes = createFakes({}, { children: ["c1"], verify: { ok: false, problems: [], skipped: [] } });
+    fakes.files.add(MANIFEST);
+    seed(fakes, waitingState());
+    const state = await advanceTransfer("old", fakes.ports);
+    expect(state).toEqual(waitingState({ step: "moved", blockedBy: ["Сверка копирования не прошла"] }));
+    expect(fakes.calls).toEqual([
+      "get:old",
+      "get:new",
+      EXISTS_MANIFEST,
+      VERIFY,
+      "environmentThreads:e",
+      "archiveCascade:old",
+    ]);
+  });
+
   it("lists every reason in a fixed order", async () => {
     const fakes = createFakes(
       {},

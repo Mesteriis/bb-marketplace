@@ -128,7 +128,7 @@ async function checkCopy(state: TransferState, newInfo: ThreadInfo, oldInfo: Thr
     newInfo.storageRoot.replace(/\/+$/, ""),
   );
   const blockedBy = [
-    ...verification.problems,
+    ...(verification.ok || verification.problems.length > 0 ? verification.problems : ["Сверка копирования не прошла"]),
     ...verification.skipped.map((item) => `Не скопировано: ${item.path} (${Math.floor(item.bytes / 1_000_000)} МБ)`),
   ];
   if (!(await threads.environmentThreads(oldInfo.environmentId)).includes(newInfo.id)) {
