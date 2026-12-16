@@ -14,7 +14,10 @@ export interface FakeConfig {
   verify: CopyVerification;
   children: string[];
   environmentThreads: string[];
-  cascade: string[];
+  /** Fixed answer of archiveCascade; when absent the answer is computed from `children` and `owned`. */
+  cascade?: string[];
+  /** Children the old thread owns (lifecycle owner): BB archives them even after a reparent. */
+  owned: string[];
   digest: DigestEntry[];
   /** Port method name -> error message thrown when it is called. */
   throwOn: Record<string, string>;
@@ -75,7 +78,7 @@ export function createFakes(
     verify: { ok: true, problems: [], skipped: [] },
     children: [],
     environmentThreads: ["old", "new"],
-    cascade: ["old"],
+    owned: [],
     digest: [],
     throwOn: {},
     ...overrides,
@@ -86,6 +89,14 @@ export function createFakes(
     const message = cfg.throwOn[name];
     if (message !== undefined) throw new Error(message);
     return result();
+  }
+
+  const reparented = new Set<string>();
+  // BB: the cascade holds the thread, its owned children, and its children that still have it as parent.
+  function cascadeOf(id: string): string[] {
+    if (cfg.cascade !== undefined) return [...cfg.cascade];
+    const plain = cfg.children.filter((child) => !cfg.owned.includes(child) && !reparented.has(child));
+    return [id, ...cfg.owned, ...plain];
   }
 
   const ports: TransferPorts = {
@@ -104,10 +115,10 @@ export function createFakes(
           return { threadId: "new" };
         }),
       children: (id) => call("children", `children:${id}`, () => [...cfg.children]),
-      reparent: (child, parent) => call("reparent", `reparent:${child}->${parent}`, () => undefined),
+      reparent: (child, parent) => call("reparent", `reparent:${child}->${parent}`, () => void reparented.add(child)),
       environmentThreads: (env) =>
         call("environmentThreads", `environmentThreads:${env}`, () => [...cfg.environmentThreads]),
-      archiveCascade: (id) => call("archiveCascade", `archiveCascade:${id}`, () => [...cfg.cascade]),
+      archiveCascade: (id) => call("archiveCascade", `archiveCascade:${id}`, () => cascadeOf(id)),
       archive: (id) => call("archive", `archive:${id}`, () => undefined),
       digestEntries: (id) => call("digestEntries", `digestEntries:${id}`, () => [...cfg.digest]),
     },

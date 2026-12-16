@@ -489,19 +489,19 @@ describe("advanceTransfer", () => {
       EXISTS_MANIFEST,
       VERIFY,
       "environmentThreads:e",
-      "archiveCascade:old",
       "children:old",
       "reparent:c1->new",
+      "archiveCascade:old",
       "archive:old",
     ]);
   });
 
   it("does not reparent a child that already is the new thread", async () => {
-    const fakes = createFakes({}, { children: ["new", "c1"] });
+    const fakes = createFakes({}, { children: ["new", "c1"], cascade: ["old"] });
     fakes.files.add(MANIFEST);
     seed(fakes, waitingState());
     await advanceTransfer("old", fakes.ports);
-    expect(fakes.calls.slice(-3)).toEqual(["children:old", "reparent:c1->new", "archive:old"]);
+    expect(fakes.calls.slice(-4)).toEqual(["children:old", "reparent:c1->new", "archiveCascade:old", "archive:old"]);
   });
 
   it("does not archive when auto-archive is off", async () => {
@@ -517,7 +517,6 @@ describe("advanceTransfer", () => {
       EXISTS_MANIFEST,
       VERIFY,
       "environmentThreads:e",
-      "archiveCascade:old",
     ]);
   });
 
@@ -555,7 +554,6 @@ describe("advanceTransfer", () => {
       EXISTS_MANIFEST,
       VERIFY,
       "environmentThreads:e",
-      "archiveCascade:old",
     ]);
   });
 
@@ -569,7 +567,7 @@ describe("advanceTransfer", () => {
           skipped: [{ path: "/s/old/big", bytes: 2_500_999 }],
         },
         environmentThreads: ["other"],
-        cascade: ["old", "c1", "c2"],
+        children: ["c1", "c2"],
       },
     );
     fakes.ports.autoArchive = false;
@@ -581,28 +579,61 @@ describe("advanceTransfer", () => {
       "p2",
       "Не скопировано: /s/old/big (2 МБ)",
       "Окружение не занято новым тредом",
-      "Архивация заберёт другие треды: 2",
       "Автоархивация выключена",
     ]);
     expect(state.step).toBe("moved");
+    expect(fakes.calls).not.toContain("children:old");
+    expect(fakes.calls).not.toContain("archiveCascade:old");
   });
 
-  it("does not archive when the cascade would take other threads", async () => {
-    const fakes = createFakes({}, { cascade: ["old", "c1"], children: ["c1"] });
+  it("moves a plain child and an owned child, then does not archive because the owned one stays in the cascade", async () => {
+    const fakes = createFakes({}, { children: ["c1", "c2"], owned: ["c2"] });
     fakes.files.add(MANIFEST);
     seed(fakes, waitingState());
     const state = await advanceTransfer("old", fakes.ports);
     expect(state).toEqual(
       waitingState({ step: "moved", blockedBy: ["Архивация заберёт другие треды: 1"] }),
     );
+    expect(stored(fakes)).toEqual(state);
     expect(fakes.calls).toEqual([
       "get:old",
       "get:new",
       EXISTS_MANIFEST,
       VERIFY,
       "environmentThreads:e",
+      "children:old",
+      "reparent:c1->new",
+      "reparent:c2->new",
       "archiveCascade:old",
     ]);
+  });
+
+  it("moves two plain children and then archives, because nothing else is left in the cascade", async () => {
+    const fakes = createFakes({}, { children: ["c1", "c2"] });
+    fakes.files.add(MANIFEST);
+    seed(fakes, waitingState());
+    const state = await advanceTransfer("old", fakes.ports);
+    expect(state).toEqual(waitingState({ step: "archived" }));
+    expect(fakes.calls.slice(-5)).toEqual([
+      "children:old",
+      "reparent:c1->new",
+      "reparent:c2->new",
+      "archiveCascade:old",
+      "archive:old",
+    ]);
+  });
+
+  it("is harmless to retry: a child already under the new thread is moved again, once per call", async () => {
+    const fakes = createFakes({}, { children: ["c1", "c2"], owned: ["c2"] });
+    fakes.files.add(MANIFEST);
+    seed(fakes, waitingState());
+    await advanceTransfer("old", fakes.ports);
+    seed(fakes, waitingState({ step: "moved", blockedBy: ["Архивация заберёт другие треды: 1"] }));
+    const again = await archiveMoved("old", fakes.ports);
+    expect(again.step).toBe("moved");
+    expect(again.blockedBy).toEqual(["Архивация заберёт другие треды: 1"]);
+    expect(fakes.calls.filter((call) => call === "reparent:c1->new")).toHaveLength(2);
+    expect(fakes.calls).not.toContain("archive:old");
   });
 
   it("records a port failure and keeps the new thread id", async () => {
@@ -636,9 +667,9 @@ describe("archiveMoved", () => {
     const state = await archiveMoved("old", fakes.ports);
     expect(state).toEqual(waitingState({ step: "archived" }));
     expect(fakes.calls).toEqual([
-      "archiveCascade:old",
       "children:old",
       "reparent:c1->new",
+      "archiveCascade:old",
       "archive:old",
     ]);
 
@@ -649,15 +680,20 @@ describe("archiveMoved", () => {
     expect(other.calls).toEqual([]);
   });
 
-  it("refuses when the cascade would take other threads", async () => {
-    const fakes = createFakes({}, { cascade: ["c1", "c2"], children: ["c1", "c2"] });
+  it("moves the children, then refuses when the cascade would still take other threads", async () => {
+    const fakes = createFakes({}, { children: ["c1", "c2"], owned: ["c1", "c2"] });
     seed(fakes, moved());
     const state = await archiveMoved("old", fakes.ports);
     expect(state).toEqual(
       waitingState({ step: "moved", blockedBy: ["Архивация заберёт другие треды: 2"] }),
     );
     expect(stored(fakes)).toEqual(state);
-    expect(fakes.calls).toEqual(["archiveCascade:old"]);
+    expect(fakes.calls).toEqual([
+      "children:old",
+      "reparent:c1->new",
+      "reparent:c2->new",
+      "archiveCascade:old",
+    ]);
   });
 
   it("records a port failure", async () => {
@@ -679,6 +715,6 @@ describe("archiveMoved", () => {
         error: "Нет нового треда для перепривязки",
       }),
     );
-    expect(fakes.calls).toEqual(["archiveCascade:old"]);
+    expect(fakes.calls).toEqual([]);
   });
 });

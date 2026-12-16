@@ -119,6 +119,8 @@ function moved(ports: TransferPorts, state: TransferState, blockedBy: string[]):
   return save(ports, { ...state, step: "moved", blockedBy });
 }
 
+// Subthreads follow the work: they move under the new thread first, so that BB's archive cascade
+// (by parent link and by lifecycle owner) only finds what cannot be moved out (owned subthreads).
 async function archiveOld(state: TransferState, ports: TransferPorts): Promise<TransferState> {
   const { threads } = ports;
   const { newThreadId } = state;
@@ -126,13 +128,10 @@ async function archiveOld(state: TransferState, ports: TransferPorts): Promise<T
   for (const child of await threads.children(state.threadId)) {
     if (child !== newThreadId) await threads.reparent(child, newThreadId);
   }
+  const others = (await threads.archiveCascade(state.threadId)).filter((id) => id !== state.threadId);
+  if (others.length > 0) return moved(ports, state, [`Архивация заберёт другие треды: ${others.length}`]);
   await threads.archive(state.threadId);
   return save(ports, { ...state, step: "archived", blockedBy: [] });
-}
-
-async function cascadeReason(threadId: string, ports: TransferPorts): Promise<string | null> {
-  const others = (await ports.threads.archiveCascade(threadId)).filter((id) => id !== threadId);
-  return others.length > 0 ? `Архивация заберёт другие треды: ${others.length}` : null;
 }
 
 async function checkCopy(
@@ -161,8 +160,6 @@ async function checkCopy(
   if (!(await threads.environmentThreads(oldInfo.environmentId)).includes(newInfo.id)) {
     blockedBy.push("Окружение не занято новым тредом");
   }
-  const cascade = await cascadeReason(state.threadId, ports);
-  if (cascade !== null) blockedBy.push(cascade);
   if (!ports.autoArchive) blockedBy.push("Автоархивация выключена");
   return blockedBy.length === 0 ? archiveOld(state, ports) : moved(ports, state, blockedBy);
 }
@@ -229,7 +226,6 @@ export async function archiveMoved(threadId: string, ports: TransferPorts): Prom
   if (state === null) throw new Error(NOT_STARTED);
   if (state.step !== "moved") return state;
   return guarded(state, ports, async () => {
-    const cascade = await cascadeReason(threadId, ports);
-    return cascade !== null ? moved(ports, state, [cascade]) : archiveOld(state, ports);
+    return archiveOld(state, ports);
   });
 }
