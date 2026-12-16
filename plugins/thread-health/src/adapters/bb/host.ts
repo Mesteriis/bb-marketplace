@@ -1,7 +1,148 @@
+// Runs on the machine of the thread: reads and checks files there. Provider
+// session files are only read; the one write goes into the thread's own storage.
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk";
+import { createReadStream } from "node:fs";
+import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createInterface } from "node:readline";
+import { checkManifestPaths, isInsideRoot, parseCopyManifest } from "../../core/copy-manifest.ts";
+import { createSessionScanner } from "../../core/session-scan.ts";
+import type { AttachmentWeight } from "../../core/types.ts";
 import { hostContract } from "./host-contract.ts";
+
+const MAX_DIRECTORIES = 5000;
+const MAX_DEPTH = 3;
+const MAX_MANIFEST_BYTES = 5_000_000;
+const UNREADABLE_MANIFEST = "Манифест копирования не читается";
+
+// Walks the dated folders of <codexHome>/sessions, newest first, so the first match is the newest file.
+async function findRollout(root: string, sessionId: string, signal: AbortSignal): Promise<string | null> {
+  let visited = 0;
+  const suffix = `-${sessionId}.jsonl`;
+  async function walk(path: string, depth: number): Promise<string | null> {
+    signal.throwIfAborted();
+    visited += 1;
+    if (visited > MAX_DIRECTORIES) {
+      throw new Error("Поиск сессии просмотрел больше 5000 каталогов. Уточните каталог Codex в настройках.");
+    }
+    let entries;
+    try {
+      entries = await readdir(path, { withFileTypes: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+    entries.sort((a, b) => b.name.localeCompare(a.name));
+    for (const entry of entries) {
+      if (entry.isFile() && entry.name.startsWith("rollout-") && entry.name.endsWith(suffix)) {
+        return join(path, entry.name);
+      }
+      if (depth < MAX_DEPTH && entry.isDirectory() && /^\d{2,4}$/.test(entry.name)) {
+        const found = await walk(join(path, entry.name), depth + 1);
+        if (found !== null) return found;
+      }
+    }
+    return null;
+  }
+  return walk(root, 0);
+}
+
+// Lines go to the scanner one by one; the file is never held in memory and has no size limit.
+function scanFile(path: string, signal: AbortSignal): Promise<AttachmentWeight> {
+  const scanner = createSessionScanner();
+  return new Promise((resolvePromise, reject) => {
+    const input = createReadStream(path, { encoding: "utf8", signal });
+    const lines = createInterface({ input, crlfDelay: Infinity });
+    input.once("error", (error) => {
+      lines.close();
+      reject(error);
+    });
+    lines.on("line", (line) => scanner.pushLine(line));
+    lines.once("close", () => {
+      if (signal.aborted) reject(signal.reason);
+      else resolvePromise(scanner.result());
+    });
+  });
+}
+
+async function fileSize(path: string): Promise<number | null> {
+  try {
+    const info = await stat(path);
+    return info.isFile() ? info.size : null;
+  } catch {
+    return null;
+  }
+}
+
+function leavesRoot(rel: string): boolean {
+  return isAbsolute(rel) || rel.split(sep)[0] === "..";
+}
+
+function within(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return rel !== "" && !leavesRoot(rel);
+}
+
+const OUTSIDE = "Путь вне хранилища треда: запись отклонена.";
 
 export default experimental_defineHostEntry({
   contract: hostContract,
-  handlers: {},
+  handlers: {
+    async scanSession({ sessionId, codexHome }, { signal }) {
+      const home = codexHome || process.env.CODEX_HOME || join(homedir(), ".codex");
+      if (!isAbsolute(home)) throw new Error("Codex home must be an absolute path on the thread host.");
+      const path = await findRollout(join(home, "sessions"), sessionId, signal);
+      if (path === null) return { found: false, attachments: null };
+      return { found: true, attachments: await scanFile(path, signal) };
+    },
+
+    async exists({ path }) {
+      return { exists: (await fileSize(path)) !== null };
+    },
+
+    async writeText({ path, text, storageRoot }) {
+      if (!isAbsolute(storageRoot) || !isAbsolute(path)) {
+        throw new Error("Запись разрешена только по абсолютному пути внутри хранилища треда.");
+      }
+      const root = resolve(storageRoot);
+      const target = resolve(path);
+      if (!within(root, target)) throw new Error(OUTSIDE);
+      await mkdir(dirname(target), { recursive: true });
+      // A folder inside the storage that links out of it, or a link in place of the file, must not redirect the write.
+      if (leavesRoot(relative(await realpath(root), await realpath(dirname(target))))) throw new Error(OUTSIDE);
+      const existing = await lstat(target).catch(() => null);
+      if (existing?.isSymbolicLink()) throw new Error(OUTSIDE);
+      await writeFile(target, text, "utf8");
+      return { ok: true as const };
+    },
+
+    async verifyCopies({ manifestPath, oldRoot, newRoot }) {
+      const unreadable = { ok: false, problems: [UNREADABLE_MANIFEST], skipped: [] };
+      if (!isInsideRoot(newRoot, manifestPath)) return unreadable;
+      let manifest;
+      try {
+        if ((await stat(manifestPath)).size > MAX_MANIFEST_BYTES) return unreadable;
+        manifest = parseCopyManifest(await readFile(manifestPath, "utf8"));
+      } catch {
+        return unreadable;
+      }
+      if (manifest === null) return unreadable;
+      const problems: string[] = [];
+      for (const item of manifest.copied) {
+        // A path the check rejects is reported and never looked at.
+        const rejected = checkManifestPaths({ copied: [item], skipped: [] }, oldRoot, newRoot);
+        if (rejected.length > 0) {
+          problems.push(...rejected);
+          continue;
+        }
+        if ((await fileSize(item.from)) === null) problems.push(`Нет файла: ${item.from}`);
+        const copied = await fileSize(item.to);
+        if (copied === null) problems.push(`Нет файла: ${item.to}`);
+        else if (copied !== item.bytes) problems.push(`Размер не совпал: ${item.to}`);
+      }
+      problems.push(...checkManifestPaths({ copied: [], skipped: manifest.skipped }, oldRoot, newRoot));
+      return { ok: problems.length === 0, problems, skipped: manifest.skipped };
+    },
+  },
 });
