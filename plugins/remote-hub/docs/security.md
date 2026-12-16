@@ -48,19 +48,19 @@
   view"); it never attaches by itself. "Watch in split" opens the live view in the main pane and the agent's thread in a
   split beside it (BB can split a thread from a plugin but cannot split a plugin page, hence this arrangement); the
   thread comes from the service's record of who holds or opened the session, never from the directive text. The owner's
-  screen is moved automatically only when they are already looking at that agent's thread; anywhere else the banner asks. Reads (terminal text,
-  screenshots) need no watcher but are listed in Agent activity. The gate has no per-connection switch; there is ONE plugin-wide owner setting, "Agents may act only while I am watching the session" (default ON, stored in SQLite, changed only by the owner RPC from the Agent activity screen, every change audited and listed under Access changes). OFF means an agent can act while nobody looks: input and commands are not refused and leases are not suspended, but the banner, the live-view line, the pointer and the live command list stay. Tool results carry `watchingRequired`. The corner banner (AgentBanner) can be hidden by the owner on the Agent activity screen ("Плашка агента в углу экрана"): a display preference of that browser window (localStorage), not an access rule — the Agent activity list, the live-view line and the agent's session card stay.
+  screen is moved automatically only when they are already looking at that agent's thread; anywhere else the session card in the reply is the way in. Reads (terminal text,
+  screenshots) need no watcher but are listed in Agent activity. The gate has no per-connection switch; there is ONE plugin-wide owner setting, "Agents may act only while I am watching the session" (default ON, stored in SQLite, changed only by the owner RPC from the Agent activity screen, every change audited and listed under Access changes). OFF means an agent can act while nobody looks: input and commands are not refused and leases are not suspended, but the session card, the live-view line, the pointer and the live command list stay. Tool results carry `watchingRequired`. There is no corner pop-up notice: the Agent activity list, the live-view line and the agent's session card are the standing indicators.
 - **The overlay while an agent drives.** The live view (terminal and desktop, on the page, in the tab and wherever the widget is
   mounted) shows a slim bar ABOVE the widget, "Agent is controlling this session" (with the agent thread's title when the
   service knows the thread) and one button, "Take control", which uses the owner's existing take-over path (audited the same
-  way as the banner's); and a field of small dots over the widget with a visible travelling wave. The dots are drawn by
+  way as the Agent activity screen's); and a field of small dots over the widget with a visible travelling wave. The dots are drawn by
   tsParticles (`@tsparticles/engine` 4.6.0, MIT, engine only; about 81 kB minified, loaded lazily when an agent lease first
   appears, so pages without an agent run none of it): at most 30 frames per second, one dot per 900 px² with a floor of 24 and
   a hard maximum of 360, paused while the document is hidden or the view is off screen, destroyed (canvas, listeners, loop)
   when the lease ends or the view goes away. Under `prefers-reduced-motion`, or if the library fails to load, no particle code
   runs and static CSS dots stay. The dots are a picture only: translucent, no blur or dimming, the canvas takes no pointer
   events (text can still be selected; the human's input is refused by the service while the agent drives, which stays the
-  source of truth). The overlay follows the same lease state the banner uses; it is a sibling of the widget, so it neither
+  source of truth). The overlay follows the same lease state the Agent activity screen uses; it is a sibling of the widget, so it neither
   counts as "not watching" nor changes the view's on-screen ratio (the bar takes its own row, so the widget is a little
   shorter while an agent drives).
 - **Suspension.** When the last watcher goes (closed, hidden, stalled) an agent's lease is suspended at once: its owner tag
@@ -68,14 +68,14 @@
   takeover), its input is refused, and it resumes when a watcher returns. The lease still expires as usual.
 - **What the owner sees.** `remote_connect` / `remote_control_acquire` return a `liveView` line (`::remote-session{id=…}`)
   that the agent is told to put in its reply; BB renders it as this plugin's live view of the session. The owner's pages
-  also show a standing banner ("An agent is driving…", Watch / Take control) fed by the plugin's realtime signal,
-  which carries session identifiers only. Typed input appears in the same terminal; a desktop shows the agent's pointer.
+  also list agent sessions (Agent activity: Watch / Take control) fed by the plugin's realtime signal,
+  which carries session identifiers only. There is no corner pop-up. Typed input appears in the same terminal; a desktop shows the agent's pointer.
 - **Experimental SDK surfaces used** (each has a fallback): `bb.realtime.publish` + `useRealtime`;
-  `slots.experimental_appOverlay` (the banner); `slots.experimental_tab` + `experimental_useAppPanel().openTab` (opens the
-  live view on a thread's side panel without a click — BB answers false when there is no panel, and then the banner and
-  the directive are what the owner has); `slots.messageDirective` (stable). They may change between BB releases.
+  `slots.experimental_appOverlay` (the automatic split, no visible UI; the access-request notice); `slots.experimental_tab` + `experimental_useAppPanel().openTab` (opens the
+  live view on a thread's side panel without a click — BB answers false when there is no panel, and then the directive and
+  Agent activity are what the owner has); `slots.messageDirective` (stable). They may change between BB releases.
 - **Limit.** The gate proves a visible view is open, not that a person is looking at it. A directive in the agent's reply
-  depends on the agent following the skill text; the banner does not.
+  depends on the agent following the skill text; Agent activity does not.
 
 ## Remote commands (stage 4b-2)
 
@@ -239,7 +239,7 @@ Limits, plainly:
    focused on it counts. "On screen" is viewport intersection of the view's element, so an element drawn over the view (a modal,
    another panel) does not stop it counting. The owner can
    switch the rule off, and then an agent can act while nobody looks.
-5. The live-view line in a reply depends on the agent following the skill text; the banner and the audit do not.
+5. The live-view line in a reply depends on the agent following the skill text; Agent activity and the audit do not.
 6. `openTab` (opening the live view without a click) is best effort and untested against a real BB; the SDK surfaces used
    are experimental and may change.
 7. Up to 8 KiB of desktop input already in the engine pipe, and whatever the engine already wrote to the server's socket, are

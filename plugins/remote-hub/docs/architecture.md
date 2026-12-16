@@ -539,7 +539,7 @@ and `useProfiles` around the existing session pages; Quick connect stays.
   `ui/split-watch.ts` + `ui/session-card.tsx` (the directive is a card; "Watch in split" = live view in the main pane, the agent's
   thread in a split; automatic only when the owner is already on that thread),
   `core/agent-feed.ts` (what an agent does, to the open views: typed length, desktop pointer, commands),
-  `adapters/bb/agent-signals.ts` (realtime signal with identifiers only), UI `live-session.tsx`, `agent-banner.tsx`,
+  `adapters/bb/agent-signals.ts` (realtime signal with identifiers only), UI `live-session.tsx`,
   `command-log.tsx`. A lease nobody watches changes its owner tag (`suspended:<lease>`), which the helper treats as any change
   of driver (drop queued input, release held keys, the RDP engine does it against its own framebuffer).
 - **The owner's rule.** `core/agent-settings.ts`: "Agents may act only while I am watching the session", default ON, stored in
