@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { TransferState } from "../core/transfer-ports.ts";
 import type { Diagnosis } from "../core/types.ts";
 import { bannerTitle } from "./format.ts";
@@ -25,6 +25,7 @@ export interface HealthBannerProps {
 export function HealthBanner(props: HealthBannerProps) {
   const { diagnosis, transfer, hidden, newThreadTitle, busy, actionError } = props;
   const [expanded, setExpanded] = useState(false);
+  const tableId = useId();
   if (transfer === null && !(diagnosis.showBanner && !hidden)) return null;
 
   const failed = transfer?.step === "failed";
@@ -40,7 +41,7 @@ export function HealthBanner(props: HealthBannerProps) {
             <p className={`text-sm font-medium ${WRAP}`}>{bannerTitle(diagnosis.signs)}</p>
             <p className={`text-sm text-muted-foreground ${WRAP}`}>Стоит продолжить в новом треде с передачей.</p>
           </div>
-          {expanded ? <SignTable signs={diagnosis.signs} /> : null}
+          {expanded ? <SignTable id={tableId} signs={diagnosis.signs} /> : null}
           <div className={ACTIONS}>
             <button type="button" className={BUTTON_PRIMARY} disabled={busy} onClick={props.onTransfer}>
               Перенести в новый тред
@@ -49,6 +50,7 @@ export function HealthBanner(props: HealthBannerProps) {
               type="button"
               className={BUTTON}
               aria-expanded={expanded}
+              aria-controls={tableId}
               onClick={() => {
                 setExpanded(!expanded);
                 if (!expanded) props.onOpenInfo();

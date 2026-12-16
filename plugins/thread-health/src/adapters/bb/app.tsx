@@ -2,7 +2,7 @@
 // and a «Здоровье треда» section in the thread's Info tab. The components in
 // src/ui take data and callbacks; this file reads the plugin's RPC and wires
 // the actions.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   definePluginApp,
   experimental_InfoSection as HostInfoSection,
@@ -42,23 +42,39 @@ function useHealth(threadId: string | null) {
     return () => clearInterval(timer);
   }, [waitingCopy]);
 
-  // A refusal lands in the mutation's `error`; the rejection itself needs no second report.
-  const settle = (request: Promise<unknown>) => void request.then(() => refetch.current(), () => refetch.current());
+  // `pending` runs from the press until the refetch after the write has settled, so the buttons
+  // cannot be pressed again in the window where the screen still shows the old state.
+  const [pending, setPending] = useState(false);
   const resetErrors = () => {
     start.reset();
     archive.reset();
     dismiss.reset();
   };
+  // A refusal lands in the mutation's `error`; the rejection itself needs no second report.
   const run = (mutate: (input: { threadId: string }) => Promise<unknown>) => {
-    if (threadId === null) return;
+    if (threadId === null || pending) return;
     resetErrors();
-    settle(mutate({ threadId }));
+    setPending(true);
+    void mutate({ threadId })
+      .catch(() => undefined)
+      .then(() => refetch.current())
+      .catch(() => undefined)
+      .finally(() => setPending(false));
   };
+
+  // A refusal belongs to the state it was made in: a different step makes it stale.
+  const step = query.data?.transfer?.step ?? null;
+  const lastStep = useRef(step);
+  useEffect(() => {
+    if (lastStep.current === step) return;
+    lastStep.current = step;
+    resetErrors();
+  });
 
   return {
     health: query.error === null ? (query.data ?? null) : null,
     failed: query.error !== null,
-    busy: start.isPending || archive.isPending || dismiss.isPending,
+    busy: pending || start.isPending || archive.isPending || dismiss.isPending,
     actionError: start.error?.message ?? archive.error?.message ?? dismiss.error?.message ?? null,
     transfer: () => run(start.mutate),
     archive: () => run(archive.mutate),

@@ -62,7 +62,18 @@ describe("formatThreshold", () => {
     expect(formatThreshold(heavyCritical)).toBe("8 МБ / 32 МБ");
     expect(formatThreshold(contextOk)).toBe("85% / 95%");
     expect(formatThreshold(slowOk)).toBe("45 с");
-    expect(formatThreshold(dropsWarn)).toBe("3 / 2 подряд");
+    expect(formatThreshold(dropsWarn)).toBe("3 обрыва / 2 хода подряд");
+  });
+  it.each([
+    [1, 1, "1 обрыв / 1 ход подряд"],
+    [5, 5, "5 обрывов / 5 ходов подряд"],
+    [21, 22, "21 обрыв / 22 хода подряд"],
+    [11, 12, "11 обрывов / 12 ходов подряд"],
+  ])("declines the words for %i and %i", (warnAt, criticalAt, expected) => {
+    expect(formatThreshold({ ...dropsWarn, warnAt, criticalAt })).toBe(expected);
+  });
+  it("shows only the warn limit when there is no critical one", () => {
+    expect(formatThreshold({ ...dropsWarn, warnAt: 3, criticalAt: null })).toBe("3 обрыва");
   });
 });
 

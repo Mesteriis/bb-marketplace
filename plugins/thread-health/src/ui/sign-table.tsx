@@ -3,9 +3,9 @@ import { formatSignValue, formatThreshold, signName } from "./format.ts";
 import { TABLE, TD, TH } from "./styles.ts";
 
 /** The four signs with value and threshold. */
-export function SignTable({ signs }: { signs: readonly Sign[] }) {
+export function SignTable({ signs, id }: { signs: readonly Sign[]; id?: string }) {
   return (
-    <table aria-label="Признаки" className={TABLE}>
+    <table id={id} aria-label="Признаки" className={TABLE}>
       <thead>
         <tr>
           <th scope="col" className={TH}>Признак</th>

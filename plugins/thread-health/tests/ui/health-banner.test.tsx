@@ -6,6 +6,22 @@ import { healthy, incident, transfer } from "./fixtures.ts";
 
 afterEach(cleanup);
 
+function bannerProps(overrides: Partial<HealthBannerProps> = {}): HealthBannerProps {
+  return {
+    diagnosis: incident,
+    transfer: null,
+    hidden: false,
+    newThreadTitle: null,
+    busy: false,
+    actionError: null,
+    onTransfer: vi.fn(),
+    onDismiss: vi.fn(),
+    onArchive: vi.fn(),
+    onOpenInfo: vi.fn(),
+    ...overrides,
+  };
+}
+
 function show(overrides: Partial<HealthBannerProps> = {}) {
   const handlers = { onTransfer: vi.fn(), onDismiss: vi.fn(), onArchive: vi.fn(), onOpenInfo: vi.fn() };
   const props: HealthBannerProps = {
@@ -60,6 +76,22 @@ describe("HealthBanner", () => {
     fireEvent.click(less);
     expect(screen.queryByRole("table")).toBeNull();
     expect(onOpenInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it("«Подробнее» points at the table it expands, with an id of its own per instance", () => {
+    const first = show();
+    const more = screen.getByRole("button", { name: "Подробнее" });
+    expect(more.getAttribute("aria-controls")).toBeTruthy();
+    fireEvent.click(more);
+    const table = screen.getByRole("table");
+    expect(table.id).toBe(more.getAttribute("aria-controls"));
+    first.unmount();
+    const a = render(<HealthBanner {...bannerProps()} />);
+    const b = render(<HealthBanner {...bannerProps()} />);
+    const ids = [...Array.from(a.container.querySelectorAll("button")), ...Array.from(b.container.querySelectorAll("button"))]
+      .filter((button) => button.textContent === "Подробнее")
+      .map((button) => button.getAttribute("aria-controls"));
+    expect(new Set(ids).size).toBe(2);
   });
 
   it("is a status region with an accessible name", () => {

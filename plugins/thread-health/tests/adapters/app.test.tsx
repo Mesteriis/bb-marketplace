@@ -92,6 +92,62 @@ describe("the composer banner", () => {
     slot.lifecycle.unmount();
   });
 
+  it("keeps the buttons disabled from the press until the refetch after the write settles", async () => {
+    let releaseRefetch: (value: HealthGetOutput) => void = () => {};
+    let reads = 0;
+    const start = vi.fn(() => transfer({ step: "spawning" }));
+    const slot = await render({
+      "health.get": () => {
+        reads += 1;
+        return reads === 1 ? view() : new Promise<HealthGetOutput>((resolve) => (releaseRefetch = resolve));
+      },
+      "transfer.start": start,
+    });
+    const press = await slot.findByRole("button", { name: "Перенести в новый тред" });
+    fireEvent.click(press);
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(reads).toBe(2));
+    // The write has returned; the refetch has not: a second press must still do nothing.
+    expect((slot.getByRole("button", { name: "Перенести в новый тред" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(slot.getByRole("button", { name: "Перенести в новый тред" }));
+    expect(start).toHaveBeenCalledTimes(1);
+    releaseRefetch(view({ transfer: transfer({ step: "spawning" }) }));
+    await slot.findByText("Создаётся новый тред…");
+    slot.lifecycle.unmount();
+  });
+
+  it("enables the buttons again after the refetch of a refused write", async () => {
+    const slot = await render({
+      "health.get": () => view(),
+      "transfer.start": () => {
+        throw new Error("Тред занят");
+      },
+    });
+    fireEvent.click(await slot.findByRole("button", { name: "Перенести в новый тред" }));
+    await slot.findByText("Тред занят");
+    await waitFor(() =>
+      expect((slot.getByRole("button", { name: "Перенести в новый тред" }) as HTMLButtonElement).disabled).toBe(false),
+    );
+    slot.lifecycle.unmount();
+  });
+
+  it("clears a shown refusal when the refetch brings a different transfer step", async () => {
+    let reads = 0;
+    const slot = await render({
+      "health.get": () => {
+        reads += 1;
+        return reads === 1 ? view() : view({ transfer: transfer({ step: "spawning" }) });
+      },
+      "transfer.start": () => {
+        throw new Error("Тред занят");
+      },
+    });
+    fireEvent.click(await slot.findByRole("button", { name: "Перенести в новый тред" }));
+    expect(await slot.findByText("Создаётся новый тред…")).toBeTruthy();
+    expect(slot.queryByText("Тред занят")).toBeNull();
+    slot.lifecycle.unmount();
+  });
+
   it("renders nothing for a healthy thread and while the read fails", async () => {
     const quiet = await render({ "health.get": () => view({ diagnosis: healthy }) });
     await waitFor(() => expect(quiet.inspection.rpcCalls).toHaveLength(1));

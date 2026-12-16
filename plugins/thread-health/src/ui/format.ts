@@ -49,6 +49,19 @@ export function formatSignValue(sign: Sign): string {
   }
 }
 
+type Forms = readonly [one: string, few: string, many: string];
+
+const DROP_FORMS: Forms = ["обрыв", "обрыва", "обрывов"];
+const TURN_FORMS: Forms = ["ход", "хода", "ходов"];
+
+/** «1 обрыв», «3 обрыва», «5 обрывов», «11 обрывов»: the Russian plural form that goes with the number. */
+function plural(count: number, [one, few, many]: Forms): string {
+  const tens = count % 100;
+  const last = count % 10;
+  const form = tens >= 11 && tens <= 14 ? many : last === 1 ? one : last >= 2 && last <= 4 ? few : many;
+  return `${count} ${form}`;
+}
+
 /** Warn and critical thresholds in the unit of the sign's value. */
 export function formatThreshold(sign: Sign): string {
   const { warnAt, criticalAt } = sign;
@@ -57,7 +70,9 @@ export function formatThreshold(sign: Sign): string {
       return criticalAt === null ? formatMb(warnAt) : `${formatMb(warnAt)} / ${formatMb(criticalAt)}`;
     case "stream-drops":
       // The critical limit is a run of failed turns, not a count of drops.
-      return criticalAt === null ? String(warnAt) : `${warnAt} / ${criticalAt} подряд`;
+      return criticalAt === null
+        ? plural(warnAt, DROP_FORMS)
+        : `${plural(warnAt, DROP_FORMS)} / ${plural(criticalAt, TURN_FORMS)} подряд`;
     case "context-limit":
       return criticalAt === null ? `${warnAt}%` : `${warnAt}% / ${criticalAt}%`;
     case "slow-start":
