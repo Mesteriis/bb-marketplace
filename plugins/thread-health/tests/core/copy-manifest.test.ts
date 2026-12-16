@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkManifestPaths, parseCopyManifest } from "../../src/core/copy-manifest.ts";
+import { checkManifestPaths, isInsideRoot, parseCopyManifest } from "../../src/core/copy-manifest.ts";
 
 const manifest = (from: string, to: string) => ({
   copied: [{ from, to, bytes: 10 }],
@@ -21,6 +21,26 @@ describe("checkManifestPaths", () => {
     expect(checkManifestPaths(manifest("/s/old/a", "/s/newer/a"), "/s/old", "/s/new")).toEqual([
       "Назначение вне хранилища нового треда: /s/newer/a",
     ]);
+  });
+
+  it("requires absolute paths", () => {
+    expect(checkManifestPaths({ copied: [{ from: "old/a", to: "/s/new/a", bytes: 1 }], skipped: [{ path: "x/y", bytes: 2 }] }, "/s/old", "/s/new")).toEqual([
+      "Путь не абсолютный: old/a",
+      "Путь не абсолютный: x/y",
+    ]);
+  });
+
+  it("cuts a long path in a problem to 300 characters", () => {
+    const long = `/etc/${"n".repeat(500)}`;
+    expect(checkManifestPaths(manifest(long, "/s/new/a"), "/s/old", "/s/new")).toEqual([
+      `Источник вне хранилища старого треда: ${long.slice(0, 300)}…`,
+    ]);
+  });
+
+  it("does not take a path with a .. segment as inside", () => {
+    expect(isInsideRoot("/s/new", "/s/new/../x")).toBe(false);
+    expect(isInsideRoot("/s/new", "s/new/x")).toBe(false);
+    expect(isInsideRoot("/s/new", "/s/new/x")).toBe(true);
   });
 
   it("treats a trailing slash on a root as the same root", () => {

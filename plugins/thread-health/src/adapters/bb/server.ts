@@ -37,7 +37,7 @@ function start(bb: BbPluginApi, deps: PluginDeps): void {
   const settings = bb.settings.define(settingDescriptors);
   const host = bb.hosts.experimental_client({ contract: hostContract });
   const store = createStore(bb.storage.kv);
-  const threads = createThreadsPort(bb.sdk);
+  const threads = createThreadsPort(bb.sdk, { now: deps.now });
   let disposed = false;
 
   const invalidate = (threadId: string): void => {
@@ -149,6 +149,7 @@ function start(bb: BbPluginApi, deps: PluginDeps): void {
 
   bb.onDispose(() => {
     disposed = true;
+    runner.dispose();
     snapshots.clear();
   });
 }

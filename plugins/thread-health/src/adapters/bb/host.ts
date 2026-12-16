@@ -4,9 +4,9 @@ import { experimental_defineHostEntry } from "@get-bb/plugin-sdk";
 import { createReadStream } from "node:fs";
 import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { checkManifestPaths, isInsideRoot, parseCopyManifest } from "../../core/copy-manifest.ts";
+import { checkManifestPaths, isInsideRoot, parseCopyManifest, shorten } from "../../core/copy-manifest.ts";
 import { createSessionScanner } from "../../core/session-scan.ts";
 import type { AttachmentWeight } from "../../core/types.ts";
 import { hostContract } from "./host-contract.ts";
@@ -49,21 +49,19 @@ async function findRollout(root: string, sessionId: string, signal: AbortSignal)
 }
 
 // Lines go to the scanner one by one; the file is never held in memory and has no size limit.
-function scanFile(path: string, signal: AbortSignal): Promise<AttachmentWeight> {
+// A failure to open, a read error and an abort all reject, and the stream is closed on every exit.
+async function scanFile(path: string, signal: AbortSignal): Promise<AttachmentWeight> {
   const scanner = createSessionScanner();
-  return new Promise((resolvePromise, reject) => {
-    const input = createReadStream(path, { encoding: "utf8", signal });
-    const lines = createInterface({ input, crlfDelay: Infinity });
-    input.once("error", (error) => {
-      lines.close();
-      reject(error);
-    });
-    lines.on("line", (line) => scanner.pushLine(line));
-    lines.once("close", () => {
-      if (signal.aborted) reject(signal.reason);
-      else resolvePromise(scanner.result());
-    });
-  });
+  const input = createReadStream(path, { encoding: "utf8", signal });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  try {
+    for await (const line of lines) scanner.pushLine(line);
+    signal.throwIfAborted();
+    return scanner.result();
+  } finally {
+    lines.close();
+    input.destroy();
+  }
 }
 
 async function fileSize(path: string): Promise<number | null> {
@@ -72,6 +70,34 @@ async function fileSize(path: string): Promise<number | null> {
     return info.isFile() ? info.size : null;
   } catch {
     return null;
+  }
+}
+
+type Found = { kind: "missing" } | { kind: "other" } | { kind: "file"; size: number };
+
+// lstat: a link in place of a file is not a regular file.
+async function inspect(path: string): Promise<Found> {
+  try {
+    const info = await lstat(path);
+    return info.isFile() ? { kind: "file", size: info.size } : { kind: "other" };
+  } catch {
+    return { kind: "missing" };
+  }
+}
+
+// The deepest existing ancestor is resolved through links; the missing rest is appended unchanged.
+async function realResolve(path: string): Promise<string> {
+  const rest: string[] = [];
+  let current = path;
+  for (;;) {
+    try {
+      return join(await realpath(current), ...rest.reverse());
+    } catch (error) {
+      const parent = dirname(current);
+      if (parent === current || (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      rest.push(basename(current));
+      current = parent;
+    }
   }
 }
 
@@ -108,9 +134,9 @@ export default experimental_defineHostEntry({
       const root = resolve(storageRoot);
       const target = resolve(path);
       if (!within(root, target)) throw new Error(OUTSIDE);
+      // Containment is settled on the real location before anything is created.
+      if (leavesRoot(relative(await realResolve(root), await realResolve(dirname(target))))) throw new Error(OUTSIDE);
       await mkdir(dirname(target), { recursive: true });
-      // A folder inside the storage that links out of it, or a link in place of the file, must not redirect the write.
-      if (leavesRoot(relative(await realpath(root), await realpath(dirname(target))))) throw new Error(OUTSIDE);
       const existing = await lstat(target).catch(() => null);
       if (existing?.isSymbolicLink()) throw new Error(OUTSIDE);
       await writeFile(target, text, "utf8");
@@ -136,13 +162,14 @@ export default experimental_defineHostEntry({
           problems.push(...rejected);
           continue;
         }
-        if ((await fileSize(item.from)) === null) problems.push(`Нет файла: ${item.from}`);
-        const copied = await fileSize(item.to);
-        if (copied === null) problems.push(`Нет файла: ${item.to}`);
-        else if (copied !== item.bytes) problems.push(`Размер не совпал: ${item.to}`);
+        if ((await fileSize(item.from)) === null) problems.push(`Нет файла: ${shorten(item.from)}`);
+        const copied = await inspect(item.to);
+        if (copied.kind === "missing") problems.push(`Нет файла: ${shorten(item.to)}`);
+        else if (copied.kind === "other") problems.push(`Не файл: ${shorten(item.to)}`);
+        else if (copied.size !== item.bytes) problems.push(`Размер не совпал: ${shorten(item.to)}`);
       }
       problems.push(...checkManifestPaths({ copied: [], skipped: manifest.skipped }, oldRoot, newRoot));
-      return { ok: problems.length === 0, problems, skipped: manifest.skipped };
+      return { ok: problems.length === 0, problems, skipped: manifest.skipped.map((item) => ({ path: shorten(item.path), bytes: item.bytes })) };
     },
   },
 });

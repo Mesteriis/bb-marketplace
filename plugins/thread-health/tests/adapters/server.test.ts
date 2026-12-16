@@ -61,7 +61,16 @@ async function load(world: World, settings: Record<string, string | number | boo
           source: "client/thread/start",
         }),
         storageLocation: async ({ threadId }: { threadId: string }) => ({ hostId: "host_a", storageRootPath: `/s/${threadId}` }),
+        timeline: async () => ({ maxSeq: 100 }),
         events: {
+          wait: async (args: { waitMs: string }) => {
+            await world.waitGate;
+            if (world.waitResult === "no-match") {
+              world.clock += Number(args.waitMs);
+              return null;
+            }
+            return { id: "e200", scope: { kind: "thread" }, threadId: "thr_old", seq: 200, createdAt: 200, type: "turn/completed", data: { status: "completed", providerThreadId: null } };
+          },
           list: async (args: { types?: readonly string[]; order?: string; limit?: string; beforeSeq?: string }) => {
             const before = args.beforeSeq === undefined ? Number.POSITIVE_INFINITY : Number(args.beforeSeq);
             return world.rows
@@ -271,13 +280,30 @@ describe("transfer.start", () => {
     await h.harness.lifecycle.dispose();
   });
 
+  it("does nothing more after the plugin is disposed while the old agent is still working", async () => {
+    const world = makeWorld();
+    let release: () => void = () => undefined;
+    world.waitGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    world.files.add("/s/thr_old/handoff.md");
+    const h = await load(world);
+    await h.call("transfer.start");
+    const invalidations = h.harness.inspection.experimental_rpcInvalidations.length;
+    await h.harness.lifecycle.dispose();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(h.harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(0);
+    expect(h.harness.inspection.experimental_rpcInvalidations).toHaveLength(invalidations);
+  });
+
   it("runs two simultaneous starts as one transfer", async () => {
     const world = makeWorld();
     world.files.add("/s/thr_old/handoff.md");
     const h = await load(world);
     const [a, b] = await Promise.all([h.call("transfer.start"), h.call("transfer.start")]);
     expect(a).toMatchObject({ threadId: "thr_old", step: "asking-old" });
-    expect(b).toMatchObject({ threadId: "thr_old" });
+    expect(b).toMatchObject({ threadId: "thr_old", step: "asking-old" });
     await vi.waitFor(async () => expect(await h.savedStep()).toBe("waiting-copy"));
     expect(h.harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(1);
     expect(h.harness.inspection.sdk.callsTo("threads.send")).toHaveLength(1);

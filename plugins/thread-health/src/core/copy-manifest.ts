@@ -26,20 +26,29 @@ function segments(path: string): string[] {
   return path.split(/[\\/]+/).filter((part) => part !== "" && part !== ".");
 }
 
+/** A path from the manifest, cut so text written by an agent cannot bloat what is stored or returned. */
+export function shorten(path: string): string {
+  return path.length <= 300 ? path : `${path.slice(0, 300)}…`;
+}
+
+const isAbsolutePath = (path: string): boolean => path.startsWith("/");
+
 // By path segments, never by string prefix: "/s/newer" is not inside "/s/new".
 export function isInsideRoot(root: string, path: string): boolean {
   const base = segments(root);
   const parts = segments(path);
+  if (!isAbsolutePath(path) || parts.includes("..")) return false;
   if (base.length === 0 || parts.length <= base.length) return false;
   return base.every((part, index) => parts[index] === part);
 }
 
-/** One problem per offending path: a `..` segment, a source outside the old storage, a target outside the new one. */
+/** One problem per offending path: a `..` segment, a relative path, a source outside the old storage, a target outside the new one. */
 export function checkManifestPaths(manifest: CopyManifest, oldRoot: string, newRoot: string): string[] {
   const problems: string[] = [];
   const check = (path: string, root: string, outside: string): void => {
-    if (segments(path).includes("..")) problems.push(`Путь с «..»: ${path}`);
-    else if (!isInsideRoot(root, path)) problems.push(`${outside}: ${path}`);
+    if (segments(path).includes("..")) problems.push(`Путь с «..»: ${shorten(path)}`);
+    else if (!isAbsolutePath(path)) problems.push(`Путь не абсолютный: ${shorten(path)}`);
+    else if (!isInsideRoot(root, path)) problems.push(`${outside}: ${shorten(path)}`);
   };
   for (const item of manifest.copied) {
     check(item.from, oldRoot, "Источник вне хранилища старого треда");

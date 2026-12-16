@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { experimental_createHostEntryHarness } from "@get-bb/plugin-sdk/testing/host";
@@ -84,6 +84,29 @@ describe("scanSession", () => {
     await expect(
       harness.experimental_call("scanSession", { sessionId: SESSION, codexHome: "relative/dir" }),
     ).rejects.toThrow("Codex home must be an absolute path");
+  });
+
+  it.skipIf(process.getuid?.() === 0)("rejects when the rollout file cannot be opened", async () => {
+    const path = await rollout(SESSION, [line([{ audio_url: AUDIO }])]);
+    await chmod(path, 0o000);
+    try {
+      await expect(harness.experimental_call("scanSession", { sessionId: SESSION, codexHome: dir })).rejects.toThrow();
+    } finally {
+      await chmod(path, 0o600);
+    }
+  });
+
+  it("rejects when the call is aborted while the file is being read", async () => {
+    const big = line([{ type: "input_audio", audio_url: AUDIO, filler: "x".repeat(180) }]);
+    await rollout(SESSION, Array.from({ length: 150_000 }, () => big));
+    const controller = new AbortController();
+    const call = harness.experimental_call(
+      "scanSession",
+      { sessionId: SESSION, codexHome: dir },
+      { signal: controller.signal },
+    );
+    setTimeout(() => controller.abort(), 5);
+    await expect(call).rejects.toThrow();
   });
 
   it("stops when the call is aborted", async () => {
@@ -184,6 +207,36 @@ describe("verifyCopies", () => {
     ]);
   });
 
+  it("reports a relative path and a manifest outside the new root", async () => {
+    await manifest([{ from: "old/a.txt", to: join(newRoot, "a.txt"), bytes: 5 }]);
+    expect((await verify()).problems).toEqual(["Путь не абсолютный: old/a.txt"]);
+    const elsewhere = join(dir, "other-manifest.json");
+    await writeFile(elsewhere, JSON.stringify({ copied: [], skipped: [] }));
+    expect(await harness.experimental_call("verifyCopies", { manifestPath: elsewhere, oldRoot, newRoot })).toEqual({
+      ok: false,
+      problems: ["Манифест копирования не читается"],
+      skipped: [],
+    });
+    expect(
+      await harness.experimental_call("verifyCopies", { manifestPath: `${newRoot}/../new/handoff-copied.json`, oldRoot, newRoot }),
+    ).toEqual({ ok: false, problems: ["Манифест копирования не читается"], skipped: [] });
+  });
+
+  it("refuses a link in place of the copied file", async () => {
+    await writeFile(join(oldRoot, "a.txt"), "hello");
+    await writeFile(join(dir, "real.txt"), "hello");
+    await symlink(join(dir, "real.txt"), join(newRoot, "a.txt"));
+    await manifest([{ from: join(oldRoot, "a.txt"), to: join(newRoot, "a.txt"), bytes: 5 }]);
+    expect(await verify()).toEqual({ ok: false, problems: [`Не файл: ${join(newRoot, "a.txt")}`], skipped: [] });
+  });
+
+  it("cuts a long path in a problem to 300 characters", async () => {
+    const long = join(newRoot, "n".repeat(500));
+    await manifest([{ from: join(oldRoot, "a.txt"), to: long, bytes: 1 }]);
+    const problems = (await verify()).problems;
+    expect(problems[1]).toBe(`Нет файла: ${long.slice(0, 300)}…`);
+  });
+
   it("reports paths outside the roots and does not look at them", async () => {
     const outside = join(dir, "elsewhere.txt");
     await writeFile(outside, "hello");
@@ -242,6 +295,18 @@ describe("writeText", () => {
       harness.experimental_call("writeText", { path: join(storage, "file.md"), text: "x", storageRoot: storage }),
     ).rejects.toThrow();
     expect(await readFile(join(elsewhere, "target.md"), "utf8")).toBe("keep");
+  });
+
+  it("creates nothing outside the storage root when a folder in the way is a link", async () => {
+    const storage = join(dir, "storage");
+    const elsewhere = join(dir, "elsewhere");
+    await mkdir(storage, { recursive: true });
+    await mkdir(elsewhere, { recursive: true });
+    await symlink(elsewhere, join(storage, "link"));
+    await expect(
+      harness.experimental_call("writeText", { path: join(storage, "link", "deep", "x.md"), text: "x", storageRoot: storage }),
+    ).rejects.toThrow();
+    await expect(stat(join(elsewhere, "deep"))).rejects.toThrow();
   });
 
   it("refuses a relative storage root", async () => {

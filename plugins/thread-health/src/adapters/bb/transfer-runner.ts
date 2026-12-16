@@ -23,6 +23,8 @@ export interface TransferRunner {
   run(threadId: string, work: () => Promise<TransferState>): Promise<TransferState>;
   /** Runs `work` in the background unless the thread already has work; failures are logged. */
   resume(threadId: string, work: () => Promise<TransferState>): void;
+  /** After this a run in flight ends at its next save: nothing is saved, invalidated or logged. */
+  dispose(): void;
 }
 
 export function createTransferRunner(deps: Deps): TransferRunner {
@@ -44,9 +46,15 @@ export function createTransferRunner(deps: Deps): TransferRunner {
     return result;
   }
 
+  let disposed = false;
+  const log = (message: string): void => {
+    if (!disposed) deps.log(message);
+  };
+
   const store: TransferStore = {
     load: (threadId) => deps.store.load(threadId),
     async save(state) {
+      if (disposed) throw new Error("Плагин выгружен: перенос остановлен.");
       await deps.store.save(state);
       firstSaveResolvers.get(state.threadId)?.(state);
       deps.onSaved(state.threadId);
@@ -58,6 +66,9 @@ export function createTransferRunner(deps: Deps): TransferRunner {
   return {
     store,
     isActive: (threadId) => tails.has(threadId),
+    dispose() {
+      disposed = true;
+    },
 
     start(threadId, work) {
       if (tails.has(threadId)) {
@@ -72,7 +83,7 @@ export function createTransferRunner(deps: Deps): TransferRunner {
           (state) => resolve(state),
           (error: unknown) => {
             reject(error);
-            deps.log(`transfer of ${threadId} stopped: ${describe(error)}`);
+            log(`transfer of ${threadId} stopped: ${describe(error)}`);
           },
         );
         // The run goes on in the background after the answer; later saves find no waiting resolver.
@@ -89,7 +100,7 @@ export function createTransferRunner(deps: Deps): TransferRunner {
     resume(threadId, work) {
       if (tails.has(threadId)) return;
       enqueue(threadId, work).catch((error: unknown) => {
-        deps.log(`transfer of ${threadId} stopped: ${describe(error)}`);
+        log(`transfer of ${threadId} stopped: ${describe(error)}`);
       });
     },
   };

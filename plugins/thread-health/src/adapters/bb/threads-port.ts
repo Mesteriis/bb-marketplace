@@ -28,8 +28,32 @@ async function listIds(sdk: Sdk, filter: { parentThreadId: string } | { environm
   }
 }
 
-export function createThreadsPort(sdk: Sdk): ThreadsPort {
+const WAIT_SLICE_MS = 30_000;
+const NOT_PLACED = "Не удалось определить позицию в журнале треда: задание не отправлено.";
+const QUEUED_REMOVED = "Задание не стартовало: тред поставил его в очередь. Оно убрано из очереди, повторите перенос позже.";
+const QUEUED_STUCK =
+  "Задание не стартовало: тред поставил его в очередь, убрать не удалось. Задание осталось в очереди старого треда.";
+
+export function createThreadsPort(sdk: Sdk, options: { now?: () => number } = {}): ThreadsPort {
+  const now = options.now ?? Date.now;
+  // Newest event seq of a thread just before the prompt was sent: the asked turn completes after it.
+  const askedAfter = new Map<string, number>();
   const status = async (threadId: string) => (await sdk.threads.get({ threadId })).status;
+
+  // The turn started by our prompt is the first `turn/completed` after the recorded seq.
+  async function waitTurn(threadId: string, afterSeq: number, timeoutMs: number): Promise<"idle" | "failed" | "timeout"> {
+    const deadline = now() + timeoutMs;
+    for (let left = timeoutMs; left > 0; left = deadline - now()) {
+      const row = await sdk.threads.events.wait({
+        threadId,
+        type: "turn/completed",
+        afterSeq: String(afterSeq),
+        waitMs: String(Math.min(left, WAIT_SLICE_MS)),
+      });
+      if (row !== null && row.type === "turn/completed") return row.data.status === "failed" ? "failed" : "idle";
+    }
+    return "timeout";
+  }
 
   return {
     async get(threadId): Promise<ThreadInfo> {
@@ -56,12 +80,33 @@ export function createThreadsPort(sdk: Sdk): ThreadsPort {
     },
 
     async sendPrompt(threadId, text) {
-      await sdk.threads.send({ threadId, mode: "start", input: [{ type: "text", text, mentions: [] }] });
+      let before: number;
+      try {
+        before = (await sdk.threads.timeline({ threadId, summaryOnly: "true", segmentLimit: "1" })).maxSeq;
+      } catch {
+        throw new Error(NOT_PLACED);
+      }
+      const sent = await sdk.threads.send({ threadId, mode: "start", input: [{ type: "text", text, mentions: [] }] });
+      if (sent.delivery !== "sent") {
+        // A queued prompt would start later, on its own, next to the new thread: take it back or say it stays.
+        try {
+          await sdk.threads.queuedMessages.delete({ threadId, queuedMessageId: sent.queuedMessage.id });
+        } catch {
+          throw new Error(QUEUED_STUCK);
+        }
+        throw new Error(QUEUED_REMOVED);
+      }
+      askedAfter.set(threadId, before);
     },
 
     // The declarations only show a result with `matched: true`; how an expired wait ends (a
     // rejection or a result without `matched`) is not in the package, so both end in a status check.
     async waitIdle(threadId, timeoutMs) {
+      const after = askedAfter.get(threadId);
+      if (after !== undefined) {
+        askedAfter.delete(threadId);
+        return waitTurn(threadId, after, timeoutMs);
+      }
       let matched = false;
       try {
         const result: { matched?: boolean } = await sdk.threads.wait({ threadId, status: "idle", timeoutMs });

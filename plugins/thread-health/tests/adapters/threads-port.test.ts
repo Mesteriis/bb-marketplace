@@ -4,7 +4,23 @@ import { createThreadsPort } from "../../src/adapters/bb/threads-port.ts";
 
 type Status = "idle" | "active" | "error" | "starting";
 
-function fakeSdk(opts: { status?: Status; wait?: () => Promise<unknown>; environmentId?: string | null; model?: string | null } = {}) {
+interface EventWait {
+  /** One answer per call of events.wait; `null` is an expired wait. */
+  answers: ({ seq: number; status: "completed" | "failed" | "interrupted" } | null)[];
+  clock: { t: number };
+}
+
+function fakeSdk(
+  opts: {
+    status?: Status;
+    wait?: () => Promise<unknown>;
+    environmentId?: string | null;
+    model?: string | null;
+    sendResult?: unknown;
+    deleteFails?: boolean;
+    eventWait?: EventWait;
+  } = {},
+) {
   const calls: { path: string; args: unknown }[] = [];
   const record = <T>(path: string, result: T) => async (args: unknown): Promise<T> => {
     calls.push({ path, args });
@@ -34,7 +50,26 @@ function fakeSdk(opts: { status?: Status; wait?: () => Promise<unknown>; environ
         calls.push({ path: "wait", args });
         return opts.wait ? opts.wait() : { matched: true };
       },
-      send: record("send", { delivery: "sent", ok: true }),
+      send: record("send", opts.sendResult ?? { delivery: "sent", ok: true }),
+      timeline: async (args: unknown) => {
+        calls.push({ path: "timeline", args });
+        return { maxSeq: 100 };
+      },
+      queuedMessages: {
+        delete: async (args: unknown) => {
+          calls.push({ path: "deleteQueued", args });
+          if (opts.deleteFails) throw new Error("gone");
+          return { ok: true };
+        },
+      },
+      events: {
+        wait: async (args: { waitMs: string }) => {
+          calls.push({ path: "eventsWait", args });
+          const answer = opts.eventWait?.answers.shift() ?? null;
+          if (answer === null && opts.eventWait) opts.eventWait.clock.t += Number(args.waitMs);
+          return answer === null ? null : { seq: answer.seq, type: "turn/completed", data: { status: answer.status, providerThreadId: null } };
+        },
+      },
       stop: record("stop", { ok: true }),
       archive: record("archive", { archivedThreadIds: ["thr_old"], ok: true }),
       update: record("update", makeThreadResponse()),
@@ -95,6 +130,7 @@ describe("sendPrompt and spawn", () => {
     const { sdk, calls } = fakeSdk();
     await createThreadsPort(sdk).sendPrompt("thr_old", "привет");
     expect(calls).toEqual([
+      { path: "timeline", args: { threadId: "thr_old", summaryOnly: "true", segmentLimit: "1" } },
       { path: "send", args: { threadId: "thr_old", mode: "start", input: [{ type: "text", text: "привет", mentions: [] }] } },
     ]);
   });
@@ -198,5 +234,96 @@ describe("tree operations", () => {
       { path: "stop", args: { threadId: "thr_old" } },
       { path: "archive", args: { threadId: "thr_old" } },
     ]);
+  });
+});
+
+const QUEUED = {
+  delivery: "queued",
+  ok: true,
+  queuedMessage: { id: "q1" },
+};
+
+describe("a prompt that was not started", () => {
+  it("rejects a queued prompt after taking it out of the queue, and never waits", async () => {
+    const { sdk, calls } = fakeSdk({ sendResult: QUEUED });
+    const port = createThreadsPort(sdk);
+    await expect(port.sendPrompt("thr_old", "привет")).rejects.toThrow(
+      "Задание не стартовало: тред поставил его в очередь. Оно убрано из очереди, повторите перенос позже.",
+    );
+    expect(calls.map((c) => c.path)).toEqual(["timeline", "send", "deleteQueued"]);
+    expect(calls[2]?.args).toEqual({ threadId: "thr_old", queuedMessageId: "q1" });
+    // no turn was recorded for the thread, so a wait falls back to the status
+    expect(await port.waitIdle("thr_old", 5000)).toBe("idle");
+    expect(calls.some((c) => c.path === "eventsWait")).toBe(false);
+  });
+
+  it("says so when the queued prompt could not be taken back", async () => {
+    const { sdk } = fakeSdk({ sendResult: QUEUED, deleteFails: true });
+    await expect(createThreadsPort(sdk).sendPrompt("thr_old", "привет")).rejects.toThrow(
+      "Задание не стартовало: тред поставил его в очередь, убрать не удалось. Задание осталось в очереди старого треда.",
+    );
+  });
+});
+
+describe("waitIdle after a prompt", () => {
+  const completion = (status: "completed" | "failed" | "interrupted", seq = 105) => ({ seq, status });
+
+  it("waits for the turn that follows the prompt even though the status already reads idle", async () => {
+    const clock = { t: 0 };
+    const eventWait: EventWait = { answers: [null, null, completion("completed")], clock };
+    const { sdk, calls } = fakeSdk({ status: "idle", eventWait });
+    const port = createThreadsPort(sdk, { now: () => clock.t });
+    await port.sendPrompt("thr_old", "привет");
+    expect(await port.waitIdle("thr_old", 100_000)).toBe("idle");
+    const waits = calls.filter((c) => c.path === "eventsWait");
+    expect(waits).toHaveLength(3);
+    expect(waits[0]?.args).toEqual({ threadId: "thr_old", type: "turn/completed", afterSeq: "100", waitMs: "30000" });
+    expect(calls.some((c) => c.path === "wait")).toBe(false);
+  });
+
+  it("maps a failed and an interrupted turn", async () => {
+    for (const [status, expected] of [["failed", "failed"], ["interrupted", "idle"]] as const) {
+      const clock = { t: 0 };
+      const { sdk } = fakeSdk({ eventWait: { answers: [completion(status)], clock } });
+      const port = createThreadsPort(sdk, { now: () => clock.t });
+      await port.sendPrompt("thr_old", "x");
+      expect(await port.waitIdle("thr_old", 100_000)).toBe(expected);
+    }
+  });
+
+  it("times out when no turn completes before the deadline, in waits no longer than what is left", async () => {
+    const clock = { t: 0 };
+    const eventWait: EventWait = { answers: [], clock };
+    const { sdk, calls } = fakeSdk({ eventWait });
+    const port = createThreadsPort(sdk, { now: () => clock.t });
+    await port.sendPrompt("thr_old", "x");
+    expect(await port.waitIdle("thr_old", 70_000)).toBe("timeout");
+    expect(calls.filter((c) => c.path === "eventsWait").map((c) => (c.args as { waitMs: string }).waitMs)).toEqual([
+      "30000",
+      "30000",
+      "10000",
+    ]);
+  });
+
+  it("uses the recorded turn once: a second wait falls back to the status", async () => {
+    const clock = { t: 0 };
+    const { sdk, calls } = fakeSdk({ status: "idle", eventWait: { answers: [completion("completed")], clock } });
+    const port = createThreadsPort(sdk, { now: () => clock.t });
+    await port.sendPrompt("thr_old", "x");
+    expect(await port.waitIdle("thr_old", 5000)).toBe("idle");
+    expect(await port.waitIdle("thr_old", 5000)).toBe("idle");
+    expect(calls.filter((c) => c.path === "eventsWait")).toHaveLength(1);
+    expect(calls.filter((c) => c.path === "wait")).toHaveLength(1);
+  });
+
+  it("does not send a prompt it cannot place in the event order", async () => {
+    const { sdk, calls } = fakeSdk();
+    (sdk as { threads: { timeline: unknown } }).threads.timeline = async () => {
+      throw new Error("down");
+    };
+    await expect(createThreadsPort(sdk).sendPrompt("thr_old", "x")).rejects.toThrow(
+      "Не удалось определить позицию в журнале треда: задание не отправлено.",
+    );
+    expect(calls.some((c) => c.path === "send")).toBe(false);
   });
 });
