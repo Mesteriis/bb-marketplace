@@ -120,4 +120,21 @@ describe("diagnose", () => {
     const d = diagnose({ attachments: null, turns: [], context: null }, T);
     expect(d.signs.map((s) => s.id)).toEqual(["heavy-history", "stream-drops", "context-limit", "slow-start"]);
   });
+
+  it("computes the context percent without float error", () => {
+    const d = diagnose(
+      { attachments: weight(0), turns: quiet, context: { usedTokens: 57, windowTokens: 100, turnsSinceCompaction: null } },
+      T,
+    );
+    expect(d.signs.find((s) => s.id === "context-limit")!.value).toBe(57);
+  });
+
+  it("mentions compaction only for a critical context sign", () => {
+    const text = (c: ContextUsage) =>
+      diagnose({ attachments: weight(0), turns: quiet, context: c }, T).signs.find((s) => s.id === "context-limit")!.text;
+    expect(text(ctx(40))).toBe("Контекст заполнен на 40%");
+    expect(text(ctx(90))).toBe("Контекст заполнен на 90%");
+    expect(text(ctx(95, 5))).toBe("Контекст заполнен на 95%");
+    expect(text(ctx(95, 4))).toBe("Контекст заполнен на 95%, сжатие уже не помогает");
+  });
 });

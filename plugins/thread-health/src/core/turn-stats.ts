@@ -46,7 +46,9 @@ export function buildTurnStats(events: ThreadEventLite[]): { turns: TurnStat[]; 
         turnsSinceCompaction = 0;
         break;
       case "thread/contextWindowUsage/updated":
-        usage = { usedTokens: event.usedTokens ?? 0, windowTokens: event.windowTokens ?? 0 };
+        if (event.usedTokens !== undefined && event.windowTokens !== undefined) {
+          usage = { usedTokens: event.usedTokens, windowTokens: event.windowTokens };
+        }
         break;
       default:
         break;

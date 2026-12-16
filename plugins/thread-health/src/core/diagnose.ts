@@ -34,14 +34,14 @@ function contextLimit(snapshot: ThreadSnapshot, t: Thresholds): Sign {
   if (!ctx || ctx.windowTokens <= 0) {
     return { ...base, severity: "unknown", value: null, text: "Нет данных о контексте" };
   }
-  const pct = Math.floor((ctx.usedTokens / ctx.windowTokens) * 100);
+  const pct = Math.floor((ctx.usedTokens * 100) / ctx.windowTokens);
   const recentlyCompacted = ctx.turnsSinceCompaction !== null && ctx.turnsSinceCompaction < t.compactionRecentTurns;
   const severity: Severity =
     pct >= t.contextCriticalPct && recentlyCompacted ? "critical" : pct >= t.contextWarnPct ? "warn" : "ok";
   const text =
-    severity === "ok"
-      ? `Контекст заполнен на ${pct}%`
-      : `Контекст заполнен на ${pct}%, сжатие уже не помогает`;
+    severity === "critical"
+      ? `Контекст заполнен на ${pct}%, сжатие уже не помогает`
+      : `Контекст заполнен на ${pct}%`;
   return { ...base, severity, value: pct, text };
 }
 

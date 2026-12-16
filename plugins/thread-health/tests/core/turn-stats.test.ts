@@ -38,9 +38,27 @@ describe("buildTurnStats", () => {
   });
 
   it("keeps only the last three turns", () => {
-    const events = [1, 3, 5, 7].flatMap(completedTurn);
-    const r = buildTurnStats(events);
-    expect(r.turns).toHaveLength(3);
+    const turnWithDrops = (seq: number, drops: number): ThreadEventLite[] => [
+      { seq, type: "turn/started", createdAt: seq * 1000 },
+      ...Array.from({ length: drops }, (_, i): ThreadEventLite => ({
+        seq: seq + 1 + i,
+        type: "provider/error",
+        createdAt: seq * 1000 + 1 + i,
+        errorCategory: "stream-disconnected",
+      })),
+      { seq: seq + 1 + drops, type: "turn/completed", createdAt: seq * 1000 + 500, turnStatus: "completed" },
+    ];
+    const r = buildTurnStats([turnWithDrops(10, 1), turnWithDrops(20, 2), turnWithDrops(30, 3), turnWithDrops(40, 4)].flat());
+    expect(r.turns.map((t) => t.streamDrops)).toEqual([2, 3, 4]);
+  });
+
+  it("skips a usage event without tokens and keeps the earlier reading", () => {
+    const r = buildTurnStats([
+      { seq: 1, type: "thread/contextWindowUsage/updated", createdAt: 100, usedTokens: 201240, windowTokens: 258400 },
+      { seq: 2, type: "thread/contextWindowUsage/updated", createdAt: 200 },
+      { seq: 3, type: "thread/contextWindowUsage/updated", createdAt: 300, usedTokens: 5 },
+    ]);
+    expect(r.context).toEqual({ usedTokens: 201240, windowTokens: 258400, turnsSinceCompaction: null });
   });
 
   it("reads context usage and turns since compaction", () => {
