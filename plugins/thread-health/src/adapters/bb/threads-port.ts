@@ -134,7 +134,8 @@ export function createThreadsPort(
       return matched ? "idle" : "timeout";
     },
 
-    // The thread may stay `stopping` when the machine does not confirm; the transfer goes on regardless.
+    // The thread may stay `stopping` when the machine does not confirm; the core then waits up to
+    // 30 seconds for it to settle and fails the transfer instead of spawning next to a live agent.
     async stop(threadId) {
       await sdk.threads.stop({ threadId });
     },
