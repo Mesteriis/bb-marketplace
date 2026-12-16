@@ -1,0 +1,61 @@
+{
+  "name": "bb-plugin-makosh-thread-health",
+  "version": "0.1.0",
+  "description": "Shows when a thread is overloaded and moves the work to a new thread with a handoff.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Mesteriis",
+  "homepage": "https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/thread-health#readme",
+  "bugs": {
+    "url": "https://github.com/Mesteriis/bb-marketplace/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mesteriis/bb-marketplace.git",
+    "directory": "plugins/thread-health"
+  },
+  "keywords": [
+    "bb-plugin",
+    "makosh",
+    "thread",
+    "handoff"
+  ],
+  "engines": {
+    "bb": ">=0.49",
+    "bbPluginSdk": ">=0.6.132"
+  },
+  "bb": {
+    "name": "Makosh Thread Health",
+    "description": "Shows when a thread is overloaded and moves the work to a new thread with a handoff.",
+    "branding": {
+      "icon": "./assets/icon.svg"
+    },
+    "server": "./src/adapters/bb/server.ts",
+    "app": "./src/adapters/bb/app.tsx",
+    "host": "./src/adapters/bb/host.ts",
+    "skills": []
+  },
+  "scripts": {
+    "build": "bb plugin build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test"
+  },
+  "dependencies": {
+    "@get-bb/plugin-sdk": "0.6.132",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "jsdom": "^26.1.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "^5.7.0",
+    "vitest": "^5.1.0"
+  }
+}

@@ -1909,6 +1909,26 @@
           "subdir": "plugins/ledger"
         }
       }
+    },
+    {
+      "id": "makosh-thread-health",
+      "displayName": "Makosh Thread Health",
+      "description": "Shows when a thread is overloaded and moves the work to a new thread with a handoff.",
+      "icon": {
+        "url": "./plugins/thread-health/assets/icon.svg"
+      },
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/thread-health",
+          "ref": "main"
+        }
+      }
     }
   ]
 }
