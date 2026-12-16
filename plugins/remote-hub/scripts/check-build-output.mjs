@@ -5,7 +5,7 @@
 // reported as a warning, with the advice not to ship it).
 // With --release: bin/remote-hub-helper and bin/SHA256SUMS must exist and agree, and the binary must be an arm64 Mach-O.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkHelperIntegrity } from "../src/adapters/bb/helper-integrity.ts";
@@ -25,7 +25,9 @@ if (problems.length === 0) {
   if (meta.pluginId !== "makosh-remote-hub") problems.push(`dist/app.meta.json pluginId is ${meta.pluginId}`);
   if (meta.pluginVersion !== pkg.version) problems.push(`dist/app.meta.json pluginVersion ${meta.pluginVersion} != package.json ${pkg.version}`);
   const home = homedir();
-  for (const f of readdirSync(join(root, "dist"))) {
+  // Artifact format 2 puts shared code under dist/chunks/: scan it too.
+  for (const f of readdirSync(join(root, "dist"), { recursive: true })) {
+    if (!statSync(join(root, "dist", f)).isFile()) continue;
     const text = readFileSync(join(root, "dist", f), "utf8");
     // The only home-looking string the app itself carries is the placeholder shown in the key-file field.
     const leaks = [...text.matchAll(new RegExp(home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[^\"'\\s]*", "g"))].length;
