@@ -322,11 +322,12 @@ it("does not spawn twice when started again or resumed", /* startTransfer twice 
 it("keeps parent and section and never sets the old thread as lifecycle owner", /* SpawnArgs equals {projectId:"p", environmentId:"e", providerId:"codex", model:"m", title:"t (продолжение)", parentThreadId:"par", sectionId:"sec", prompt: expect.any(String)} */);
 it("waits while the manifest is missing and the deadline has not passed", /* advance → step stays "waiting-copy", no archive */);
 it("marks moved after 30 minutes without a manifest", /* now = startedAt + 1_800_001 → step "moved", blockedBy ["Новый тред не подтвердил копирование за 30 минут"] */);
-it("archives when everything checks out and auto-archive is on", /* verify ok, env has new thread, autoArchive true, children ["c1"] → calls end with "reparent:c1->new","archive:old"; step "archived" */);
+it("archives when everything checks out and auto-archive is on", /* verify ok, env has new thread, autoArchive true, children ["c1"] → calls end with "reparent:c1->new","archiveCascade:old","archive:old"; step "archived" */);
 it("does not archive when auto-archive is off", /* same but autoArchive false → step "moved", blockedBy ["Автоархивация выключена"], no archive */);
 it("lists skipped directories and verification problems", /* skipped [{path:"/s/old/large-v3",bytes:4_100_000_000}], problems ["Размер не совпал: a.txt"] → blockedBy ["Размер не совпал: a.txt","Не скопировано: /s/old/large-v3 (4100 МБ)", …] */);
-it("does not archive when the cascade would take other threads", /* archiveCascade ["old","c1"], everything else ok, autoArchive true → step "moved", blockedBy ["Архивация заберёт другие треды: 1"], no reparent, no archive */);
-it("archiveMoved refuses when the cascade would take other threads", /* step "moved", two owned children → both reparented first, then archiveCascade returns the owned ones → step "moved", blockedBy ["Архивация заберёт другие треды: 2"], no archive */);
+it("moves a plain child and an owned child and does not archive", /* children ["c1","c2"], old thread owns "c2", everything else ok, autoArchive true → both re-parented, then archiveCascade; step "moved", blockedBy ["Архивация заберёт другие треды: 1"], no archive */);
+it("moves two plain children and then archives", /* children ["c1","c2"], none owned → both re-parented, archiveCascade, "archive:old"; step "archived" */);
+it("archiveMoved refuses when the cascade would take other threads", /* step "moved", the old thread owns "c1" and "c2" → both re-parented, archiveCascade; step "moved", blockedBy ["Архивация заберёт другие треды: 2"], no archive */);
 it("archiveMoved archives only from the moved step", /* from "moved" → archived; from "waiting-copy" → unchanged, no archive */);
 it("retry after a failure reuses the already spawned thread", /* state failed with newThreadId "new" → startTransfer → step "waiting-copy", no spawn call */);
 it("records a port failure and keeps the new thread id", /* archive throws → step "failed", error set, newThreadId "new" */);
