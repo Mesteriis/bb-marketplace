@@ -8,11 +8,15 @@ interface EventWait {
   /** One answer per call of events.wait; `null` is an expired wait. */
   answers: ({ seq: number; status: "completed" | "failed" | "interrupted" } | null)[];
   clock: { t: number };
+  /** An expired wait that returns at once, without moving the clock. */
+  instant?: boolean;
 }
 
 function fakeSdk(
   opts: {
     status?: Status;
+    /** One status per call of threads.get; the last one repeats. */
+    statuses?: Status[];
     wait?: () => Promise<unknown>;
     environmentId?: string | null;
     model?: string | null;
@@ -38,7 +42,7 @@ function fakeSdk(
           title: "Старый",
           parentThreadId: "thr_par",
           sectionId: "sec_1",
-          status: opts.status ?? "idle",
+          status: (opts.statuses && (opts.statuses.length > 1 ? opts.statuses.shift() : opts.statuses[0])) ?? opts.status ?? "idle",
         });
       },
       defaultExecutionOptions: async () =>
@@ -66,7 +70,7 @@ function fakeSdk(
         wait: async (args: { waitMs: string }) => {
           calls.push({ path: "eventsWait", args });
           const answer = opts.eventWait?.answers.shift() ?? null;
-          if (answer === null && opts.eventWait) opts.eventWait.clock.t += Number(args.waitMs);
+          if (answer === null && opts.eventWait && !opts.eventWait.instant) opts.eventWait.clock.t += Number(args.waitMs);
           return answer === null ? null : { seq: answer.seq, type: "turn/completed", data: { status: answer.status, providerThreadId: null } };
         },
       },
@@ -158,13 +162,24 @@ describe("sendPrompt and spawn", () => {
 
 describe("waitIdle", () => {
   it("is idle when the wait matched and the thread is idle", async () => {
+    const { sdk, calls } = fakeSdk({ statuses: ["active", "idle"] });
+    expect(await createThreadsPort(sdk).waitIdle("thr_old", 5000)).toBe("idle");
+    expect(calls.find((c) => c.path === "wait")).toEqual({
+      path: "wait",
+      args: { threadId: "thr_old", status: "idle", timeoutMs: 5000 },
+    });
+  });
+
+  it("returns at once when the thread is already idle, without waiting", async () => {
     const { sdk, calls } = fakeSdk({ status: "idle" });
     expect(await createThreadsPort(sdk).waitIdle("thr_old", 5000)).toBe("idle");
-    expect(calls[0]).toEqual({ path: "wait", args: { threadId: "thr_old", status: "idle", timeoutMs: 5000 } });
+    expect(calls.map((c) => c.path)).toEqual(["get"]);
   });
 
   it("is failed when the thread ended in error", async () => {
-    expect(await createThreadsPort(fakeSdk({ status: "error" }).sdk).waitIdle("thr_old", 5000)).toBe("failed");
+    const { sdk, calls } = fakeSdk({ status: "error" });
+    expect(await createThreadsPort(sdk).waitIdle("thr_old", 5000)).toBe("failed");
+    expect(calls.map((c) => c.path)).toEqual(["get"]);
   });
 
   it("is timeout when the wait result has no match and the thread is busy", async () => {
@@ -182,14 +197,14 @@ describe("waitIdle", () => {
     const wait = async () => {
       throw new Error("Timed out waiting for thread");
     };
-    expect(await createThreadsPort(fakeSdk({ status: "idle", wait }).sdk).waitIdle("thr_old", 5000)).toBe("idle");
+    expect(await createThreadsPort(fakeSdk({ statuses: ["active", "idle"], wait }).sdk).waitIdle("thr_old", 5000)).toBe("idle");
   });
 
   it("passes a rejection that is not a timeout on", async () => {
     const wait = async () => {
       throw new Error("thread not found");
     };
-    await expect(createThreadsPort(fakeSdk({ wait }).sdk).waitIdle("thr_old", 5000)).rejects.toThrow("thread not found");
+    await expect(createThreadsPort(fakeSdk({ status: "active", wait }).sdk).waitIdle("thr_old", 5000)).rejects.toThrow("thread not found");
   });
 });
 
@@ -305,6 +320,40 @@ describe("waitIdle after a prompt", () => {
     ]);
   });
 
+  it("sleeps a second after a wait that returned at once, so it never spins hot", async () => {
+    const clock = { t: 0 };
+    const sleeps: number[] = [];
+    const eventWait: EventWait = { answers: [], clock, instant: true };
+    const { sdk, calls } = fakeSdk({ eventWait });
+    const port = createThreadsPort(sdk, {
+      now: () => clock.t,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        clock.t += ms;
+      },
+    });
+    await port.sendPrompt("thr_old", "x");
+    expect(await port.waitIdle("thr_old", 5000)).toBe("timeout");
+    expect(sleeps).toEqual([1000, 1000, 1000, 1000, 1000]);
+    expect(calls.filter((c) => c.path === "eventsWait").map((c) => (c.args as { waitMs: string }).waitMs)).toEqual([
+      "5000",
+      "4000",
+      "3000",
+      "2000",
+      "1000",
+    ]);
+  });
+
+  it("does not sleep after a wait that took its full time", async () => {
+    const clock = { t: 0 };
+    const sleeps: number[] = [];
+    const { sdk } = fakeSdk({ eventWait: { answers: [], clock } });
+    const port = createThreadsPort(sdk, { now: () => clock.t, sleep: async (ms) => void sleeps.push(ms) });
+    await port.sendPrompt("thr_old", "x");
+    expect(await port.waitIdle("thr_old", 70_000)).toBe("timeout");
+    expect(sleeps).toEqual([]);
+  });
+
   it("uses the recorded turn once: a second wait falls back to the status", async () => {
     const clock = { t: 0 };
     const { sdk, calls } = fakeSdk({ status: "idle", eventWait: { answers: [completion("completed")], clock } });
@@ -313,7 +362,8 @@ describe("waitIdle after a prompt", () => {
     expect(await port.waitIdle("thr_old", 5000)).toBe("idle");
     expect(await port.waitIdle("thr_old", 5000)).toBe("idle");
     expect(calls.filter((c) => c.path === "eventsWait")).toHaveLength(1);
-    expect(calls.filter((c) => c.path === "wait")).toHaveLength(1);
+    // The thread already reads idle, so the second wait does not ask the host to wait at all.
+    expect(calls.filter((c) => c.path === "wait")).toHaveLength(0);
   });
 
   it("does not send a prompt it cannot place in the event order", async () => {

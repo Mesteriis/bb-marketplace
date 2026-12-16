@@ -19,6 +19,8 @@ export interface HealthBannerProps {
   onDismiss(): void;
   onArchive(): void;
   onOpenInfo(): void;
+  /** Opens the new thread of a transfer. */
+  onOpenNewThread?: () => void;
 }
 
 /** The banner above the composer: an overloaded thread, or the transfer that follows. */
@@ -70,6 +72,7 @@ export function HealthBanner(props: HealthBannerProps) {
           busy={busy}
           onTransfer={props.onTransfer}
           onArchive={props.onArchive}
+          onOpenNewThread={props.onOpenNewThread}
         />
       )}
       {actionError === null ? null : <p className={ERROR_TEXT}>{actionError}</p>}

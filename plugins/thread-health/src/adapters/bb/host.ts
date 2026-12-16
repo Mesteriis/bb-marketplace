@@ -6,7 +6,7 @@ import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from "node
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { checkManifestPaths, isInsideRoot, parseCopyManifest, shorten } from "../../core/copy-manifest.ts";
+import { checkManifestPaths, isInsideRoot, parseCopyManifest, shorten, UNREADABLE_MANIFEST } from "../../core/copy-manifest.ts";
 import { createSessionScanner } from "../../core/session-scan.ts";
 import type { AttachmentWeight } from "../../core/types.ts";
 import { hostContract } from "./host-contract.ts";
@@ -14,7 +14,8 @@ import { hostContract } from "./host-contract.ts";
 const MAX_DIRECTORIES = 5000;
 const MAX_DEPTH = 3;
 const MAX_MANIFEST_BYTES = 5_000_000;
-const UNREADABLE_MANIFEST = "Манифест копирования не читается";
+const MAX_PROBLEMS = 20;
+const MAX_SKIPPED = 20;
 
 // Walks the dated folders of <codexHome>/sessions, newest first, so the first match is the newest file.
 async function findRollout(root: string, sessionId: string, signal: AbortSignal): Promise<string | null> {
@@ -148,7 +149,9 @@ export default experimental_defineHostEntry({
       if (!isInsideRoot(newRoot, manifestPath)) return unreadable;
       let manifest;
       try {
-        if ((await stat(manifestPath)).size > MAX_MANIFEST_BYTES) return unreadable;
+        // lstat: a link or a directory in place of the manifest is not a manifest.
+        const info = await lstat(manifestPath);
+        if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) return unreadable;
         manifest = parseCopyManifest(await readFile(manifestPath, "utf8"));
       } catch {
         return unreadable;
@@ -162,6 +165,14 @@ export default experimental_defineHostEntry({
           problems.push(...rejected);
           continue;
         }
+        // The folder of the target is settled on its real location: a link inside the new storage
+        // that leads into the old one must not pass.
+        const realNew = await realResolve(newRoot);
+        const realTarget = await realResolve(dirname(item.to)).catch(() => null);
+        if (realTarget === null || !within(realNew, join(realTarget, basename(item.to)))) {
+          problems.push(`Вне хранилища нового треда: ${shorten(item.to)}`);
+          continue;
+        }
         if ((await fileSize(item.from)) === null) problems.push(`Нет файла: ${shorten(item.from)}`);
         const copied = await inspect(item.to);
         if (copied.kind === "missing") problems.push(`Нет файла: ${shorten(item.to)}`);
@@ -169,7 +180,13 @@ export default experimental_defineHostEntry({
         else if (copied.size !== item.bytes) problems.push(`Размер не совпал: ${shorten(item.to)}`);
       }
       problems.push(...checkManifestPaths({ copied: [], skipped: manifest.skipped }, oldRoot, newRoot));
-      return { ok: problems.length === 0, problems, skipped: manifest.skipped.map((item) => ({ path: shorten(item.path), bytes: item.bytes })) };
+      const shown = problems.slice(0, MAX_PROBLEMS);
+      if (problems.length > MAX_PROBLEMS) shown.push(`и ещё ${problems.length - MAX_PROBLEMS}`);
+      if (manifest.skipped.length > MAX_SKIPPED) {
+        shown.push(`Не скопировано ещё каталогов: ${manifest.skipped.length - MAX_SKIPPED}`);
+      }
+      const skipped = manifest.skipped.slice(0, MAX_SKIPPED).map((item) => ({ path: shorten(item.path), bytes: item.bytes }));
+      return { ok: shown.length === 0, problems: shown, skipped };
     },
   },
 });

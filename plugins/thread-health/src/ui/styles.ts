@@ -22,3 +22,14 @@ export const TABLE = `w-full table-fixed border-collapse text-left text-xs ${WRA
 export const TH = "py-1 pr-2 font-medium text-muted-foreground";
 export const TD = "py-1 pr-2 align-top text-foreground";
 export const ERROR_TEXT = `text-sm text-destructive ${WRAP}`;
+
+/** A sign's state next to its text: a modest accent, the word carries the meaning. */
+export const STATE_TEXT: Record<"ok" | "warn" | "critical" | "unknown", string> = {
+  ok: "text-muted-foreground",
+  warn: "font-medium text-foreground",
+  critical: "font-medium text-destructive",
+  unknown: "text-muted-foreground",
+};
+
+/** A link-styled button inside a sentence. */
+export const LINK_BUTTON = `inline cursor-pointer rounded-sm p-0 text-left text-foreground underline underline-offset-2 hover:opacity-80 ${FOCUS}`;

@@ -14,6 +14,8 @@ export interface HealthSectionProps {
   actionError: string | null;
   onTransfer(): void;
   onArchive(): void;
+  /** Opens the new thread of a transfer. */
+  onOpenNewThread?: () => void;
 }
 
 const STATUS_LABELS: Record<Diagnosis["status"], string> = {
@@ -75,6 +77,7 @@ export function HealthSection(props: HealthSectionProps) {
           busy={busy}
           onTransfer={props.onTransfer}
           onArchive={props.onArchive}
+          onOpenNewThread={props.onOpenNewThread}
         />
       )}
       {actionError === null ? null : <p className={ERROR_TEXT}>{actionError}</p>}

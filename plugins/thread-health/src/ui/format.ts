@@ -1,5 +1,5 @@
 import type { TransferStep } from "../core/transfer-ports.ts";
-import { SIGN_IDS, type Sign, type SignId } from "../core/types.ts";
+import { SIGN_IDS, type Severity, type Sign, type SignId } from "../core/types.ts";
 
 import { formatMb } from "../core/format.ts";
 
@@ -30,6 +30,18 @@ export function signName(id: SignId): string {
 }
 
 export const NO_DATA = "нет данных";
+
+const SEVERITY_LABELS: Record<Severity, string> = {
+  ok: "норма",
+  warn: "внимание",
+  critical: "критично",
+  unknown: NO_DATA,
+};
+
+/** The state of a sign as a word, so it is not told by colour alone. */
+export function severityLabel(severity: Severity): string {
+  return SEVERITY_LABELS[severity];
+}
 
 function seconds(ms: number): string {
   return `${Math.round(ms / 1000)} с`;

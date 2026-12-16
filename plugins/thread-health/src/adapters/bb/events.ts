@@ -29,9 +29,11 @@ export function toLite(event: EventRow): ThreadEventLite | null {
   const base = { seq: event.seq, type: event.type, createdAt: event.createdAt };
   switch (event.type) {
     case "turn/started":
-    case "item/started":
     case "thread/compacted":
       return base;
+    // The user's own message starts the turn; the slow-start sign measures the wait for the agent.
+    case "item/started":
+      return event.data.item.type === "userMessage" ? null : base;
     case "turn/completed":
       return { ...base, turnStatus: event.data.status };
     case "provider/error": {

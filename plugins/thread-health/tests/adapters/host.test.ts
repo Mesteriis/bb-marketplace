@@ -237,6 +237,55 @@ describe("verifyCopies", () => {
     expect(problems[1]).toBe(`Нет файла: ${long.slice(0, 300)}…`);
   });
 
+  it("refuses a manifest that is a link or a directory", async () => {
+    const unreadable = { ok: false, problems: ["Манифест копирования не читается"], skipped: [] };
+    const real = join(dir, "real-manifest.json");
+    await writeFile(real, JSON.stringify({ copied: [], skipped: [] }));
+    await symlink(real, manifestPath);
+    expect(await verify()).toEqual(unreadable);
+    await rm(manifestPath);
+    await mkdir(manifestPath);
+    expect(await verify()).toEqual(unreadable);
+  });
+
+  it("checks containment of a target on its real path", async () => {
+    await writeFile(join(oldRoot, "a.txt"), "hello");
+    await symlink(oldRoot, join(newRoot, "shadow"));
+    const to = join(newRoot, "shadow", "a.txt");
+    await manifest([{ from: join(oldRoot, "a.txt"), to, bytes: 5 }]);
+    expect(await verify()).toEqual({ ok: false, problems: [`Вне хранилища нового треда: ${to}`], skipped: [] });
+  });
+
+  it("accepts a target below a real folder of the new storage", async () => {
+    await writeFile(join(oldRoot, "a.txt"), "hello");
+    await mkdir(join(newRoot, "sub"));
+    await writeFile(join(newRoot, "sub", "a.txt"), "hello");
+    await manifest([{ from: join(oldRoot, "a.txt"), to: join(newRoot, "sub", "a.txt"), bytes: 5 }]);
+    expect(await verify()).toEqual({ ok: true, problems: [], skipped: [] });
+  });
+
+  it("caps the problems at 20 and counts the rest", async () => {
+    await manifest(Array.from({ length: 25 }, (_, i) => ({ from: `rel/${i}.txt`, to: join(newRoot, `${i}.txt`), bytes: 1 })));
+    const result = await verify();
+    expect(result.ok).toBe(false);
+    expect(result.problems).toHaveLength(21);
+    expect(result.problems[0]).toBe("Путь не абсолютный: rel/0.txt");
+    expect(result.problems[19]).toBe("Путь не абсолютный: rel/19.txt");
+    expect(result.problems[20]).toBe("и ещё 5");
+  });
+
+  it("returns at most 20 skipped entries and reports the rest as one problem", async () => {
+    await manifest(
+      [],
+      Array.from({ length: 25 }, (_, i) => ({ path: join(oldRoot, `big-${i}`), bytes: 9_000_000 })),
+    );
+    const result = await verify();
+    expect(result.ok).toBe(false);
+    expect(result.skipped).toHaveLength(20);
+    expect(result.skipped[19]).toEqual({ path: join(oldRoot, "big-19"), bytes: 9_000_000 });
+    expect(result.problems).toEqual(["Не скопировано ещё каталогов: 5"]);
+  });
+
   it("reports paths outside the roots and does not look at them", async () => {
     const outside = join(dir, "elsewhere.txt");
     await writeFile(outside, "hello");

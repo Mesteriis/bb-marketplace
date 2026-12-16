@@ -44,6 +44,8 @@ export function buildTurnStats(events: ThreadEventLite[]): { turns: TurnStat[]; 
         break;
       case "thread/compacted":
         turnsSinceCompaction = 0;
+        // The usage reported before a compaction no longer describes the thread.
+        usage = null;
         break;
       case "thread/contextWindowUsage/updated":
         if (event.usedTokens !== undefined && event.windowTokens !== undefined) {

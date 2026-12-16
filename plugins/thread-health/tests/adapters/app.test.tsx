@@ -80,6 +80,16 @@ describe("the composer banner", () => {
     slot.lifecycle.unmount();
   });
 
+  it("opens the new thread of a finished transfer in the host", async () => {
+    const slot = await render({
+      "health.get": () =>
+        view({ transfer: transfer({ step: "archived", newThreadId: "thr_b" }), newThreadTitle: "Свежий" }),
+    });
+    fireEvent.click(await slot.findByRole("button", { name: "Свежий" }));
+    expect(slot.inspection.navigateCalls).toEqual([{ method: "toThread", threadId: "thr_b" }]);
+    slot.lifecycle.unmount();
+  });
+
   it("shows a refused write as text", async () => {
     const slot = await render({
       "health.get": () => view(),

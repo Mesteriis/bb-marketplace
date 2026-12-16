@@ -11,6 +11,7 @@ import {
   experimental_usePanelTabs as usePanelTabs,
   experimental_useRpcMutation as useRpcMutation,
   experimental_useRpcQuery as useRpcQuery,
+  useBbNavigate,
   useComposer,
   type ExperimentalThreadInfoProps,
 } from "@get-bb/plugin-sdk/app";
@@ -93,11 +94,18 @@ function useOpenInfo(): () => void {
   };
 }
 
+/** Opens the transfer's new thread, or nothing to open yet. */
+function useOpenNewThread(newThreadId: string | null): (() => void) | undefined {
+  const navigate = useBbNavigate();
+  return newThreadId === null ? undefined : () => navigate.toThread(newThreadId);
+}
+
 function ComposerBanner() {
   const composer = useComposer();
   const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
   const { health, busy, actionError, ...actions } = useHealth(threadId);
   const openInfo = useOpenInfo();
+  const openNewThread = useOpenNewThread(health?.transfer?.newThreadId ?? null);
   if (health === null) return null;
   return (
     <HealthBanner
@@ -111,12 +119,14 @@ function ComposerBanner() {
       onDismiss={actions.dismiss}
       onArchive={actions.archive}
       onOpenInfo={openInfo}
+      onOpenNewThread={openNewThread}
     />
   );
 }
 
 function ThreadHealthInfo({ threadId }: ExperimentalThreadInfoProps) {
   const { health, failed, busy, actionError, ...actions } = useHealth(threadId);
+  const openNewThread = useOpenNewThread(health?.transfer?.newThreadId ?? null);
   return (
     <HostInfoSection label="Здоровье треда">
       {health !== null ? (
@@ -129,6 +139,7 @@ function ThreadHealthInfo({ threadId }: ExperimentalThreadInfoProps) {
           actionError={actionError}
           onTransfer={actions.transfer}
           onArchive={actions.archive}
+          onOpenNewThread={openNewThread}
         />
       ) : (
         <p className="text-sm text-muted-foreground">

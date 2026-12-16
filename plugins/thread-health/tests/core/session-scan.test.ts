@@ -104,4 +104,10 @@ describe("createSessionScanner", () => {
     expect(first.totalBytes).toBe(26);
     expect(s.result().totalBytes).toBe(54);
   });
+
+  it("counts nothing for a data URL in the middle of a longer string", () => {
+    const s = createSessionScanner();
+    s.pushLine(item([{ type: "input_audio", audio_url: `see ${AUDIO} for the clip` }]));
+    expect(s.result()).toEqual(ZERO);
+  });
 });

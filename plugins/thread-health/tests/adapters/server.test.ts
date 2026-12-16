@@ -37,6 +37,7 @@ function makeWorld() {
     waitGate: null as Promise<void> | null,
     waitResult: "matched" as "matched" | "no-match",
     onSend: null as (() => void) | null,
+    onStop: null as (() => void) | null,
   };
   return world;
 }
@@ -88,7 +89,10 @@ async function load(world: World, settings: Record<string, string | number | boo
           await world.waitGate;
           return world.waitResult === "matched" ? { matched: true, target: { kind: "status", status: "idle" }, threadId: "thr_old" } : {};
         },
-        stop: async () => ({ ok: true }),
+        stop: async () => {
+          world.onStop?.();
+          return { ok: true };
+        },
         spawn: async (args: { title: string }) => {
           const created = makeThreadResponse({ id: "thr_new", projectId: "proj_1", environmentId: "env_1", providerId: "codex", title: args.title });
           world.threads.set("thr_new", created);
@@ -257,10 +261,10 @@ describe("transfer.start", () => {
     world.waitGate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    world.files.add("/s/thr_old/handoff.md");
+    world.files.add("/s/thr_old/handoff-1000000.md");
     const h = await load(world);
     const first = await h.call("transfer.start");
-    expect(first).toMatchObject({ threadId: "thr_old", step: "asking-old", route: "old-agent", handoffPath: "/s/thr_old/handoff.md" });
+    expect(first).toMatchObject({ threadId: "thr_old", step: "asking-old", route: "old-agent", handoffPath: "/s/thr_old/handoff-1000000.md" });
     expect(await h.savedStep()).toBe("asking-old");
     expect(h.harness.inspection.experimental_rpcInvalidations).toContainEqual(["health:thr_old"]);
 
@@ -286,7 +290,7 @@ describe("transfer.start", () => {
     world.waitGate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    world.files.add("/s/thr_old/handoff.md");
+    world.files.add("/s/thr_old/handoff-1000000.md");
     const h = await load(world);
     await h.call("transfer.start");
     const invalidations = h.harness.inspection.experimental_rpcInvalidations.length;
@@ -299,7 +303,7 @@ describe("transfer.start", () => {
 
   it("runs two simultaneous starts as one transfer", async () => {
     const world = makeWorld();
-    world.files.add("/s/thr_old/handoff.md");
+    world.files.add("/s/thr_old/handoff-1000000.md");
     const h = await load(world);
     const [a, b] = await Promise.all([h.call("transfer.start"), h.call("transfer.start")]);
     expect(a).toMatchObject({ threadId: "thr_old", step: "asking-old" });
@@ -342,12 +346,29 @@ describe("transfer.start", () => {
     world.waitResult = "no-match";
     // The prompt starts a turn that never ends: the thread is active when the wait gives up.
     world.onSend = () => world.threads.set("thr_old", { ...world.threads.get("thr_old")!, status: "active" });
+    world.onStop = () => world.threads.set("thr_old", { ...world.threads.get("thr_old")!, status: "idle" });
     const h = await load(world);
     await h.call("transfer.start");
     await vi.waitFor(async () => expect(await h.savedStep()).toBe("waiting-copy"));
     expect(h.harness.inspection.sdk.callsTo("threads.stop")).toEqual([[{ threadId: "thr_old" }]]);
     expect(await h.bb.storage.kv.get("transfer:thr_old")).toMatchObject({ route: "new-agent", handoffPath: null });
     expect(world.written).toHaveLength(1);
+    await h.harness.lifecycle.dispose();
+  });
+
+  it("spawns nothing while the stopped old agent is still running", async () => {
+    const world = makeWorld();
+    world.waitResult = "no-match";
+    world.files.add("/s/thr_old/handoff-1000000.md");
+    world.onSend = () => world.threads.set("thr_old", { ...world.threads.get("thr_old")!, status: "active" });
+    const h = await load(world);
+    await h.call("transfer.start");
+    await vi.waitFor(async () => expect(await h.savedStep()).toBe("failed"));
+    expect(await h.bb.storage.kv.get("transfer:thr_old")).toMatchObject({
+      error: "Старый тред не остановился. Дождитесь остановки и повторите перенос.",
+      newThreadId: null,
+    });
+    expect(h.harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(0);
     await h.harness.lifecycle.dispose();
   });
 });

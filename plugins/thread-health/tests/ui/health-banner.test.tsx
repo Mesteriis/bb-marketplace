@@ -152,4 +152,59 @@ describe("HealthBanner", () => {
     show({ actionError: "Сервер не ответил" });
     expect(screen.getByText("Сервер не ответил")).toBeTruthy();
   });
+
+  it("links to the new thread when the host can open it", () => {
+    const onOpenNewThread = vi.fn();
+    show({
+      transfer: transfer({ step: "archived", newThreadId: "thr_b" }),
+      newThreadTitle: "Свежий",
+      onOpenNewThread,
+    });
+    const link = screen.getByRole("button", { name: "Свежий" });
+    expect(link.getAttribute("type")).toBe("button");
+    expect(link.parentElement?.textContent).toBe("Работа перенесена в «Свежий». Этот тред заархивирован.");
+    fireEvent.click(link);
+    expect(onOpenNewThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("links to the new thread in the list of blockers too", () => {
+    const onOpenNewThread = vi.fn();
+    show({
+      transfer: transfer({ step: "moved", newThreadId: "thr_b", blockedBy: ["Автоархивация выключена"] }),
+      newThreadTitle: "Свежий",
+      onOpenNewThread,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Свежий" }));
+    expect(onOpenNewThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows plain text without a callback or without a new thread", () => {
+    show({ transfer: transfer({ step: "archived", newThreadId: "thr_b" }), newThreadTitle: "Свежий" });
+    expect(screen.queryByRole("button", { name: "Свежий" })).toBeNull();
+    expect(screen.getByText("Работа перенесена в «Свежий». Этот тред заархивирован.")).toBeTruthy();
+    cleanup();
+    show({
+      transfer: transfer({ step: "archived", newThreadId: null }),
+      newThreadTitle: "Свежий",
+      onOpenNewThread: vi.fn(),
+    });
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("says the new thread failed when that is among the reasons", () => {
+    show({
+      transfer: transfer({ step: "moved", blockedBy: ["Новый тред завершился сбоем"] }),
+      newThreadTitle: "Свежий",
+    });
+    expect(screen.getByText("Новый тред создан, но завершился сбоем. Старый тред не заархивирован:")).toBeTruthy();
+    expect(screen.queryByText(/Работа перенесена/)).toBeNull();
+  });
+
+  it("lists two equal reasons without a key clash", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    show({ transfer: transfer({ step: "moved", blockedBy: ["Одинаково", "Одинаково"] }) });
+    expect(screen.getAllByText("Одинаково")).toHaveLength(2);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
 });

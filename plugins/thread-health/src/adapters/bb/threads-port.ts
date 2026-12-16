@@ -34,8 +34,15 @@ const QUEUED_REMOVED = "Задание не стартовало: тред по�
 const QUEUED_STUCK =
   "Задание не стартовало: тред поставил его в очередь, убрать не удалось. Задание осталось в очереди старого треда.";
 
-export function createThreadsPort(sdk: Sdk, options: { now?: () => number } = {}): ThreadsPort {
+// A wait that returns sooner than this without an answer is followed by a pause of this length.
+const MIN_WAIT_MS = 1000;
+
+export function createThreadsPort(
+  sdk: Sdk,
+  options: { now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
+): ThreadsPort {
   const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   // Newest event seq of a thread just before the prompt was sent: the asked turn completes after it.
   const askedAfter = new Map<string, number>();
   const status = async (threadId: string) => (await sdk.threads.get({ threadId })).status;
@@ -44,6 +51,7 @@ export function createThreadsPort(sdk: Sdk, options: { now?: () => number } = {}
   async function waitTurn(threadId: string, afterSeq: number, timeoutMs: number): Promise<"idle" | "failed" | "timeout"> {
     const deadline = now() + timeoutMs;
     for (let left = timeoutMs; left > 0; left = deadline - now()) {
+      const startedAt = now();
       const row = await sdk.threads.events.wait({
         threadId,
         type: "turn/completed",
@@ -51,6 +59,8 @@ export function createThreadsPort(sdk: Sdk, options: { now?: () => number } = {}
         waitMs: String(Math.min(left, WAIT_SLICE_MS)),
       });
       if (row !== null && row.type === "turn/completed") return row.data.status === "failed" ? "failed" : "idle";
+      // An expired wait that came back early must not turn the loop into a busy poll.
+      if (now() - startedAt < MIN_WAIT_MS) await sleep(MIN_WAIT_MS);
     }
     return "timeout";
   }
@@ -107,6 +117,10 @@ export function createThreadsPort(sdk: Sdk, options: { now?: () => number } = {}
         askedAfter.delete(threadId);
         return waitTurn(threadId, after, timeoutMs);
       }
+      // Whether `wait` returns at once for a thread that is already idle is not in the declarations.
+      const initial = await status(threadId);
+      if (initial === "idle") return "idle";
+      if (initial === "error") return "failed";
       let matched = false;
       try {
         const result: { matched?: boolean } = await sdk.threads.wait({ threadId, status: "idle", timeoutMs });

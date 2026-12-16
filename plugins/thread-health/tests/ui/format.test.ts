@@ -5,8 +5,10 @@ import {
   formatSignValue,
   formatThreshold,
   signName,
+  severityLabel,
   stepLabel,
 } from "../../src/ui/format.ts";
+import type { Severity } from "../../src/core/types.ts";
 import { contextOk, dropsWarn, heavyCritical, slowOk } from "./fixtures.ts";
 
 describe("formatMb", () => {
@@ -90,5 +92,14 @@ describe("bannerTitle", () => {
       "Тред перегружен: 10 обрывов потока за последние ходы; Контекст заполнен на 90%",
     );
     expect(bannerTitle([{ ...heavyCritical, severity: "unknown" }, contextOk])).toBe("Тред перегружен");
+  });
+
+  it("names the state of a sign in words", () => {
+    expect(["ok", "warn", "critical", "unknown"].map((severity) => severityLabel(severity as Severity))).toEqual([
+      "норма",
+      "внимание",
+      "критично",
+      "нет данных",
+    ]);
   });
 });

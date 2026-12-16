@@ -9,6 +9,8 @@ import type {
 
 export interface FakeConfig {
   waitIdle: "idle" | "failed" | "timeout";
+  /** The answer to the short wait that follows a stop (30 seconds). */
+  settle: "idle" | "failed" | "timeout";
   verify: CopyVerification;
   children: string[];
   environmentThreads: string[];
@@ -69,6 +71,7 @@ export function createFakes(
   const threads: Record<string, ThreadInfo> = { old: { ...OLD }, new: { ...NEW } };
   const cfg: FakeConfig = {
     waitIdle: "idle",
+    settle: "idle",
     verify: { ok: true, problems: [], skipped: [] },
     children: [],
     environmentThreads: ["old", "new"],
@@ -93,7 +96,7 @@ export function createFakes(
         return { ...info };
       }),
       sendPrompt: (id, text) => call("sendPrompt", `sendPrompt:${id}`, () => void prompts.push(text)),
-      waitIdle: (id, timeoutMs) => call("waitIdle", `waitIdle:${id}:${timeoutMs}`, () => cfg.waitIdle),
+      waitIdle: (id, timeoutMs) => call("waitIdle", `waitIdle:${id}:${timeoutMs}`, () => (timeoutMs === 30_000 ? cfg.settle : cfg.waitIdle)),
       stop: (id) => call("stop", `stop:${id}`, () => undefined),
       spawn: (args) =>
         call("spawn", "spawn", () => {

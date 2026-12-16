@@ -30,7 +30,8 @@ describe("HealthSection", () => {
       ),
     };
     render(<HealthSection {...props({ diagnosis: heavyUnknown })} />);
-    expect(screen.getByText("нет данных")).toBeTruthy();
+    const heavy = screen.getByText("Тяжёлая история").closest("tr")!;
+    expect(within(heavy).getAllByText("нет данных")).toHaveLength(2);
     const breakdown = screen.getByRole("table", { name: "Вложения" });
     expect(within(breakdown).getByText("Аудио")).toBeTruthy();
     expect(within(breakdown).getByText("266")).toBeTruthy();
@@ -59,12 +60,18 @@ describe("HealthSection", () => {
     const table = screen.getByRole("table", { name: "Признаки" });
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
       "Признак",
+      "Состояние",
       "Значение",
       "Порог",
     ]);
     const heavy = within(table).getByText("Тяжёлая история").closest("tr")!;
+    expect(within(heavy).getByText("критично")).toBeTruthy();
     expect(within(heavy).getByText("59,6 МБ")).toBeTruthy();
     expect(within(heavy).getByText("8 МБ / 32 МБ")).toBeTruthy();
+    const drops = within(table).getByText("Обрывы потока").closest("tr")!;
+    expect(within(drops).getByText("внимание")).toBeTruthy();
+    const context = within(table).getByText("Контекст на пределе").closest("tr")!;
+    expect(within(context).getByText("норма")).toBeTruthy();
     const slow = within(table).getByText("Медленный ответ").closest("tr")!;
     expect(within(slow).getByText("83 с")).toBeTruthy();
     expect(within(slow).getByText("45 с")).toBeTruthy();
@@ -110,6 +117,30 @@ describe("HealthSection", () => {
     expect(screen.getByText("x")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Повторить перенос" }));
     expect(onTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it("links to the new thread when the host can open it", () => {
+    const onOpenNewThread = vi.fn();
+    render(
+      <HealthSection
+        {...props({
+          transfer: transfer({ step: "archived", newThreadId: "thr_b" }),
+          newThreadTitle: "Свежий",
+          onOpenNewThread,
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Свежий" }));
+    expect(onOpenNewThread).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no link without a callback", () => {
+    render(
+      <HealthSection
+        {...props({ transfer: transfer({ step: "archived", newThreadId: "thr_b" }), newThreadTitle: "Свежий" })}
+      />,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("shows a failed action as text", () => {

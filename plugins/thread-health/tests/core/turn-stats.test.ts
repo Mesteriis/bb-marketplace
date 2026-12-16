@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { diagnose } from "../../src/core/diagnose.ts";
+import { DEFAULT_THRESHOLDS } from "../../src/core/thresholds.ts";
 import { buildTurnStats } from "../../src/core/turn-stats.ts";
 import type { ThreadEventLite } from "../../src/core/types.ts";
 
@@ -123,5 +125,25 @@ describe("buildTurnStats", () => {
       { seq: 1, type: "thread/contextWindowUsage/updated", createdAt: 100, usedTokens: 50, windowTokens: 0 },
     ]);
     expect(zero.context).toBeNull();
+  });
+
+  it("forgets the usage reported before a compaction and counts only what follows it", () => {
+    const before: ThreadEventLite[] = [
+      { seq: 1, type: "turn/started", createdAt: 1000 },
+      { seq: 2, type: "thread/contextWindowUsage/updated", createdAt: 1500, usedTokens: 250000, windowTokens: 258400 },
+      { seq: 3, type: "turn/completed", createdAt: 2000, turnStatus: "completed" },
+      { seq: 4, type: "thread/compacted", createdAt: 3000 },
+    ];
+    const compacted = buildTurnStats(before);
+    expect(compacted.context).toBeNull();
+    const d = diagnose({ attachments: null, turns: compacted.turns, context: compacted.context }, DEFAULT_THRESHOLDS);
+    expect(d.signs.find((sign) => sign.id === "context-limit")?.severity).toBe("unknown");
+    expect(d.showBanner).toBe(false);
+
+    const after = buildTurnStats([
+      ...before,
+      { seq: 5, type: "thread/contextWindowUsage/updated", createdAt: 3500, usedTokens: 40000, windowTokens: 258400 },
+    ]);
+    expect(after.context).toEqual({ usedTokens: 40000, windowTokens: 258400, turnsSinceCompaction: 0 });
   });
 });

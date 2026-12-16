@@ -22,6 +22,9 @@ export function parseCopyManifest(json: string): CopyManifest | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** The one problem verifyCopies reports for a manifest that is missing, too large or not valid. */
+export const UNREADABLE_MANIFEST = "Манифест копирования не читается";
+
 function segments(path: string): string[] {
   return path.split(/[\\/]+/).filter((part) => part !== "" && part !== ".");
 }

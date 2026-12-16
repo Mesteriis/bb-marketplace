@@ -41,6 +41,14 @@ describe("toLite", () => {
     });
   });
 
+  it("does not count the user's own message as the first item of a turn", () => {
+    const event = row(7, 8, "item/started", {
+      providerThreadId: "p",
+      item: { type: "userMessage", id: "u1", content: [{ type: "text", text: "привет" }] },
+    });
+    expect(toLite(event)).toBeNull();
+  });
+
   it("falls back to the snapshot when the top-level numbers are null", () => {
     const usage = row(12, 7, "thread/contextWindowUsage/updated", {
       providerThreadId: "p",
