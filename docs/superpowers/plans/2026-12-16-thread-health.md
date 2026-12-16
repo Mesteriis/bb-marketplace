@@ -281,6 +281,7 @@ export interface ThreadsPort {
   children(threadId: string): Promise<string[]>;
   reparent(childId: string, parentId: string): Promise<void>;
   environmentThreads(environmentId: string): Promise<string[]>;
+  archiveCascade(threadId: string): Promise<string[]>;
   archive(threadId: string): Promise<void>;
   digestEntries(threadId: string): Promise<DigestEntry[]>;
 }
@@ -303,8 +304,9 @@ export interface TransferPorts { threads: ThreadsPort; files: FilesPort; store: 
 - `startTransfer`: если состояние уже есть и шаг не `failed`, вернуть его без действий. Повтор после `failed`: если в состоянии есть `newThreadId`, новый тред не создаётся — шаг становится `waiting-copy` с новым сроком; иначе перенос начинается заново. Если тред `busy` — `failed` с `error: "Тред выполняет ход. Остановите его и повторите."`, ничего не отправлять. Маршрут `new-agent`, если у `heavy-history` или `stream-drops` тяжесть `critical`; иначе `old-agent`. Сохранить состояние (`asking-old` или `spawning`) до любых действий.
 - Шаг `asking-old`: `sendPrompt` с `oldAgentPrompt({ handoffPath: <storageRoot>/handoff.md })`, `waitIdle(…, OLD_AGENT_TIMEOUT_MS)`. При `timeout` — `stop`. Если после этого `files.exists(handoffPath)` — оставить `handoffPath`; иначе `handoffPath = null`, `route = "new-agent"`. Перейти к `spawning`.
 - Шаг `spawning`: при `handoffPath === null` записать выжимку `buildDigest(await digestEntries(…), { fieldLimit: 4000, maxEntries: 400 })` в `<oldRoot>/thread-health/digest.md`. `spawn` с тем же проектом, окружением, провайдером, моделью, родителем и секцией; `title` = `<старое название> (продолжение)`. Сохранить `newThreadId` сразу после `spawn`, `copyDeadlineAt = now() + COPY_TIMEOUT_MS`, шаг `waiting-copy`.
-- Шаг `waiting-copy`: если нового треда `failed` — `moved` с `blockedBy: ["Новый тред завершился сбоем"]`. Если `<newRoot>/handoff-copied.json` нет и срок не истёк — состояние не меняется. Срок истёк — `moved` с `blockedBy: ["Новый тред не подтвердил копирование за 30 минут"]`. Манифест есть — `verifyCopies`; собрать `blockedBy`: каждая строка из `problems`; `Не скопировано: <path> (<N> МБ)` для каждого `skipped`; `Окружение не занято новым тредом`, если `environmentThreads` не содержит `newThreadId`; `Автоархивация выключена`, если `!autoArchive`. Пусто — перепривязать `children` к новому треду, `archive`, шаг `archived`. Иначе шаг `moved`.
-- `archiveMoved`: только из шага `moved`; перепривязать детей, `archive`, шаг `archived`.
+- Шаг `waiting-copy`: если нового треда `failed` — `moved` с `blockedBy: ["Новый тред завершился сбоем"]`. Если `<newRoot>/handoff-copied.json` нет и срок не истёк — состояние не меняется. Срок истёк — `moved` с `blockedBy: ["Новый тред не подтвердил копирование за 30 минут"]`. Манифест есть — `verifyCopies`; собрать `blockedBy`: каждая строка из `problems`; `Не скопировано: <path> (<N> МБ)` для каждого `skipped`; `Окружение не занято новым тредом`, если `environmentThreads` не содержит `newThreadId`; `Архивация заберёт другие треды: <N>`, если `archiveCascade(threadId)` возвращает хотя бы один тред, кроме самого старого (`N` — их число); `Автоархивация выключена`, если `!autoArchive`. Пусто — перепривязать `children` к новому треду, `archive`, шаг `archived`. Иначе шаг `moved`.
+- `archiveMoved`: только из шага `moved`. Сначала `archiveCascade`: если архивация заберёт другие треды, ничего не перепривязывать и не архивировать, шаг остаётся `moved`, `blockedBy: ["Архивация заберёт другие треды: <N>"]`. Иначе перепривязать детей, `archive`, шаг `archived`.
+- `archiveCascade` (добавлено 2026-12-16 после сверки с SDK): `threads.update` не меняет `lifecycleOwnerThreadId`, поэтому подтреды, которыми старый тред владеет, уходят в архив вместе с ним даже после перепривязки. Порт возвращает треды, которые BB заархивирует вместе с указанным (`experimental_listCascade`, `action: "archive"`).
 - Любое исключение порта: шаг `failed`, `error` = сообщение, уже созданный `newThreadId` сохраняется в состоянии.
 
 - [ ] **Step 1:** `tests/core/fakes.ts`: подставные порты в памяти с журналом вызовов (`calls: string[]`), настраиваемыми ответами `waitIdle`, набором существующих файлов и результатом `verifyCopies`.
@@ -323,6 +325,8 @@ it("marks moved after 30 minutes without a manifest", /* now = startedAt + 1_800
 it("archives when everything checks out and auto-archive is on", /* verify ok, env has new thread, autoArchive true, children ["c1"] → calls end with "reparent:c1->new","archive:old"; step "archived" */);
 it("does not archive when auto-archive is off", /* same but autoArchive false → step "moved", blockedBy ["Автоархивация выключена"], no archive */);
 it("lists skipped directories and verification problems", /* skipped [{path:"/s/old/large-v3",bytes:4_100_000_000}], problems ["Размер не совпал: a.txt"] → blockedBy ["Размер не совпал: a.txt","Не скопировано: /s/old/large-v3 (4100 МБ)", …] */);
+it("does not archive when the cascade would take other threads", /* archiveCascade ["old","c1"], everything else ok, autoArchive true → step "moved", blockedBy ["Архивация заберёт другие треды: 1"], no reparent, no archive */);
+it("archiveMoved refuses when the cascade would take other threads", /* step "moved", archiveCascade ["c1","c2"] → step "moved", blockedBy ["Архивация заберёт другие треды: 2"], no reparent, no archive */);
 it("archiveMoved archives only from the moved step", /* from "moved" → archived; from "waiting-copy" → unchanged, no archive */);
 it("retry after a failure reuses the already spawned thread", /* state failed with newThreadId "new" → startTransfer → step "waiting-copy", no spawn call */);
 it("records a port failure and keeps the new thread id", /* archive throws → step "failed", error set, newThreadId "new" */);
