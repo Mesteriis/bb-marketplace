@@ -14,7 +14,6 @@ import { HubPage } from "./src/ui/hub-page.tsx";
 import { HubSidebarConnected } from "./src/ui/sidebar/hub-sidebar-connected.tsx";
 import type { PveConsoleLaunch } from "./src/ui/pve-consoles.tsx";
 import { createConnectBridge } from "./src/ui/rpc-bridge.ts";
-import { AgentBanner, type AgentBannerApi } from "./src/ui/agent-banner.tsx";
 import { PluginRequestBanner, type PluginRequestBannerApi } from "./src/ui/plugin-request-banner.tsx";
 import { hubBus } from "./src/ui/hub-bus.ts";
 import { LiveSession, parseSessionKey, type LiveSessionApi } from "./src/ui/live-session.tsx";
@@ -160,20 +159,16 @@ function LiveTab({ params }: { params: unknown }) {
   );
 }
 
-/** App-wide: a standing notice while an agent is active, and a best-effort opening of its live view. */
-function AgentBannerOverlay() {
+/** App-wide, no visible UI: when an agent opens a session, split its live view beside the thread the owner is already looking at. */
+function AgentSplitOverlay() {
   const rpc = useRpc<typeof rpcContract>();
-  const navigate = useBbNavigate();
-  const panel = experimental_useAppPanel();
   const split = useSplitActions();
   const context = useBbContext();
   const contextRef = useRef(context);
   contextRef.current = context;
-  const listeners = useRef(new Set<() => void>());
   const autoDone = useRef(new Set<string>());
   useRealtime(AGENT_CHANNEL, (payload) => {
-    // Only the session id is read. The owner's screen is moved ONLY when they are already looking at that agent's thread;
-    // anywhere else the banner below is what tells them.
+    // Only the session id is read. The owner's screen is moved ONLY when they are already looking at that agent's thread.
     const id = typeof payload === "object" && payload !== null ? (payload as { sessionId?: unknown }).sessionId : undefined;
     const handle = typeof id === "string" ? parseSessionKey(id) : null;
     if (typeof id === "string" && handle !== null) {
@@ -186,26 +181,8 @@ function AgentBannerOverlay() {
         watchInSplit: split.watchInSplit,
       }).catch(() => undefined);
     }
-    for (const l of listeners.current) l();
   });
-  const api = useMemo<AgentBannerApi>(
-    () => ({
-      sessions: () => rpc.call("agent_sessions", {}) as ReturnType<AgentBannerApi["sessions"]>,
-      takeover: (h) => rpc.call("agent_control_takeover", { generation: h.generation, sessionId: h.sessionId }),
-      watch: (key) => {
-        // The tab if BB can open it here, else the plugin's page on that session.
-        if (!revealSession(panel, key, new Set())) navigate.toPluginPanel(SESSION_PAGE, { subPath: key });
-      },
-      watchInSplit: split.watchInSplit,
-      openThread: split.openThread,
-      subscribe: (cb) => {
-        listeners.current.add(cb);
-        return () => void listeners.current.delete(cb);
-      },
-    }),
-    [rpc, navigate, panel, split],
-  );
-  return <AgentBanner api={api} />;
+  return null;
 }
 
 
@@ -343,7 +320,7 @@ export default definePluginApp((app) => {
     useVisible: ({ threadId }) => useThreadSessionKeys(threadId).length > 0,
   });
   app.slots.messageDirective({ id: "remote-session", component: RemoteSessionDirective });
-  app.slots.experimental_appOverlay({ id: "remote-hub-agent-banner", component: AgentBannerOverlay });
+  app.slots.experimental_appOverlay({ id: "remote-hub-agent-split", component: AgentSplitOverlay });
   app.slots.experimental_appOverlay({ id: "remote-hub-plugin-requests", component: PluginRequestOverlay });
   app.slots.experimental_appOverlay({ id: "remote-hub-embed", component: RemoteEmbedSlot });
   app.slots.experimental_tab({
