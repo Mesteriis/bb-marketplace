@@ -160,7 +160,7 @@
     {
       "id": "android-emulator",
       "displayName": "Android Emulator",
-      "description": "See and control Android emulators on your bb hosts from a thread panel, with agent commands for the same device.",
+      "description": "Run an Android emulator on another computer and test your app on the same virtual phone your agent can control.",
       "icon": "Smartphone",
       "author": {
         "name": "nicolay-i",
