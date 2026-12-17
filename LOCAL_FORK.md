@@ -4,7 +4,7 @@ Upstream: https://github.com/ai-ecoverse/bb-gh-copilot
 
 Upstream directory: `.`
 
-Base revision: `896a8e1aef350d17fea9fecd6403091601e2f438`
+Base revision: `c542881b0f173add35aa7ae38bef2119afca5f80`
 
 Maintained fork: https://github.com/Mesteriis/bb-gh-copilot
 
