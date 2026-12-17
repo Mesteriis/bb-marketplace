@@ -4,7 +4,7 @@ Upstream: https://github.com/charpeni/bb-plugins
 
 Upstream directory: `plugins/agent-traces`
 
-Base revision: `de00e14f21632bbedebd0f957ab2b1bb5f25e58d`
+Base revision: `3857b64acb859ac7d4d3273a753af83d731ba1ce`
 
 Maintained fork: https://github.com/Mesteriis/charpeni-bb-plugins
 
