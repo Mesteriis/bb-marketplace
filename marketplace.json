@@ -748,26 +748,6 @@
       }
     },
     {
-      "id": "hotspot",
-      "displayName": "Hotspot",
-      "description": "Records when your Mac runs hot and names the BB thread that caused it.",
-      "icon": {
-        "url": "./plugins/hotspot/assets/icon.svg"
-      },
-      "author": {
-        "name": "Hazihell",
-        "github": "Hazihell",
-        "url": "https://github.com/Hazihell"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/Mesteriis/bb-marketplace.git",
-          "subdir": "plugins/hotspot",
-          "ref": "main"
-        }
-      }
-    },
-    {
       "id": "image-preview",
       "displayName": "Image Preview",
       "description": "Turn chat images into compact previews with an accessible click-to-expand lightbox.",
@@ -873,6 +853,26 @@
         "git": {
           "url": "https://github.com/Mesteriis/bb-marketplace.git",
           "subdir": "plugins/mail",
+          "ref": "main"
+        }
+      }
+    },
+    {
+      "id": "makosh-pepel",
+      "displayName": "Makosh Pepel",
+      "description": "Shows what loads your Mac and which BB thread causes it, adjusts the thread limit to the load, and frees resources on request.",
+      "icon": {
+        "url": "./plugins/pepel/assets/icon.svg"
+      },
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/pepel",
           "ref": "main"
         }
       }

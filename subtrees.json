@@ -458,18 +458,6 @@
       "upstreamRemote": "upstream-hooks"
     },
     {
-      "id": "hotspot",
-      "prefix": "plugins/hotspot",
-      "upstream": "https://github.com/Hazihell/bb-plugin-hotspot.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "2c1fc02cd0baab5495f36249972ff5509b0d7735",
-      "fork": "https://github.com/Mesteriis/bb-plugin-hotspot.git",
-      "branch": "marketplace/hotspot",
-      "commit": "71a2e6e4e6a58fb0390488c67825dda8851ef28d",
-      "remote": "plugin-hotspot",
-      "upstreamRemote": "upstream-hotspot"
-    },
-    {
       "id": "image-preview",
       "prefix": "plugins/image-preview",
       "upstream": "https://github.com/Dwite/bb-plugin-image-preview.git",

@@ -1,0 +1,92 @@
+/** Cleanup through the loaded plugin: RPC, CLI, and what stays out of agents' reach. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { createHotspot } from "../server.ts";
+
+const reading = (at) => ({ at, thermal: 0, cpu: 5, load: 0.1, memory: null, threads: [], procs: [], bb: null });
+
+async function load(deps = {}) {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel" });
+  await createHotspot(bb, { takeReading: async (at, options) => ({ live: reading(at), stored: options.store ? reading(at) : null }), ...deps });
+  return { bb, harness };
+}
+
+/** One Docker image row and what was removed. */
+function imageSource() {
+  const removed = [];
+  const row = {
+    id: "image:ubuntu:24.04", kind: "docker-images", title: "ubuntu:24.04", detail: "created 2 days ago",
+    bytes: 141_000_000, preselected: false, skipped: null, fingerprint: "sha256:aa",
+  };
+  return {
+    removed,
+    source: {
+      kind: "docker-images",
+      collect: async () => ({ kind: "docker-images", unavailable: null, rows: [row] }),
+      apply: async (entry) => {
+        removed.push(entry.id);
+        return { ok: true, detail: null };
+      },
+    },
+  };
+}
+
+test("a plan from the app removes nothing; applying it removes the ticked row once", async () => {
+  const { removed, source } = imageSource();
+  const { harness } = await load({ cleanupSources: [source] });
+  const plan = await harness.callRpc("cleanupPlan", null);
+  assert.deepEqual(plan.reports.map((report) => [report.kind, report.rows.map((row) => row.id)]), [["docker-images", ["image:ubuntu:24.04"]]]);
+  assert.deepEqual(removed, []);
+  const outcome = await harness.callRpc("cleanupApply", { planId: plan.planId, rowIds: ["image:ubuntu:24.04"] });
+  assert.deepEqual(outcome, { expired: false, results: [{ id: "image:ubuntu:24.04", ok: true, detail: null }], stale: [] });
+  assert.deepEqual(await harness.callRpc("cleanupApply", { planId: plan.planId, rowIds: ["image:ubuntu:24.04"] }), { expired: true, results: [], stale: [] });
+  assert.deepEqual(removed, ["image:ubuntu:24.04"]);
+});
+
+test("cleanupApply takes only a plan id the server minted", async () => {
+  const { removed, source } = imageSource();
+  const { harness } = await load({ cleanupSources: [source] });
+  await assert.rejects(harness.callRpc("cleanupApply", { planId: "not-a-uuid", rowIds: ["image:ubuntu:24.04"] }));
+  await assert.rejects(harness.callRpc("cleanupApply", { rowIds: ["image:ubuntu:24.04"] }));
+  assert.deepEqual(removed, []);
+});
+
+test("without a runner there is nothing to clean and PEPEL reads as absent", async () => {
+  const { harness } = await load();
+  assert.deepEqual((await harness.callRpc("cleanupPlan", null)).reports, []);
+  assert.deepEqual(await harness.callRpc("memoryFreePreview", null), { available: false, text: "PEPEL is not installed." });
+  assert.deepEqual(await harness.callRpc("memoryFreeApply", null), { ok: false, text: "PEPEL is not installed." });
+});
+
+test("bb makosh-pepel cleanup prints the plan and removes nothing", async () => {
+  const { removed, source } = imageSource();
+  const { harness } = await load({ cleanupSources: [source] });
+  const cli = await harness.runCli(["cleanup"]);
+  assert.equal(cli.exitCode, 0);
+  assert.equal(
+    cli.stdout,
+    "Docker images no container uses\n  ubuntu:24.04  141 MB  created 2 days ago\n\nNothing was removed. Remove from the Makosh Pepel page in BB, after ticking the rows.",
+  );
+  assert.deepEqual(JSON.parse((await harness.runCli(["cleanup", "--json"])).stdout).reports[0].rows.length, 1);
+  assert.deepEqual(removed, []);
+  assert.notEqual((await harness.runCli(["cleanup", "--yes"])).exitCode, 0, "the CLI has no way to apply");
+});
+
+test("free memory goes through the injected PEPEL and reports its words", async () => {
+  const calls = [];
+  const { harness } = await load({
+    memoryFree: {
+      preview: async () => (calls.push("preview"), { available: true, text: "13.4 GB of cached files become free" }),
+      apply: async () => (calls.push("apply"), { ok: true, text: "Freed 13.4 GB." }),
+    },
+  });
+  assert.equal((await harness.callRpc("memoryFreePreview", null)).text, "13.4 GB of cached files become free");
+  assert.deepEqual(await harness.callRpc("memoryFreeApply", null), { ok: true, text: "Freed 13.4 GB." });
+  assert.deepEqual(calls, ["preview", "apply"]);
+});
+
+test("agents get two read-only tools and nothing that cleans, kills or frees", async () => {
+  const { harness } = await load({ cleanupSources: [imageSource().source] });
+  assert.deepEqual(harness.registrations.agentTools.map((tool) => tool.name).sort(), ["hotspot_history", "pepel_limit_status"]);
+});

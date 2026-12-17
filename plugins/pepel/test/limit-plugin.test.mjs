@@ -1,0 +1,133 @@
+/** The thread limit through the loaded plugin: sampler → limiter → RPC, CLI and agent tool. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { createHotspot } from "../server.ts";
+import { LIMIT_CHANGED, LIMIT_STUCK } from "../lib/signals.ts";
+
+const HOST = "host_qu7wvy3gxm";
+const THREAD = "thr_busythread1";
+const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The plugin with a fake `bb concurrency-limit` and a sampler that reports `reading` once per run of the service. */
+async function load({ override = 6, reading = {}, settings } = {}) {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel", settings });
+  harness.sdk.stub("threads.get", async ({ threadId }) => ({ id: threadId, title: "Busy build", status: "idle" }));
+  const host = { override, automatic: 18 };
+  const sets = [];
+  const sample = (at) => ({
+    at, thermal: 0, cpu: 80, load: 1.0, memory: null,
+    threads: [{ threadId: THREAD, cpu: 60, processes: 3 }], procs: [],
+    bb: { cpu: 60, memBytes: 1, processes: 3, app: { cpu: 0, memBytes: 0, processes: 0 }, threads: { cpu: 60, memBytes: 1, processes: 3 } },
+    ...reading,
+  });
+  await createHotspot(bb, {
+    takeReading: async (at, options) => ({ live: sample(at), stored: options.store ? sample(at) : null }),
+    load5: () => 1.0,
+    limitCli: {
+      read: async () => ({ hostId: HOST, override: host.override, effective: host.override ?? host.automatic, automatic: host.automatic }),
+      set: async (hostId, limit) => {
+        sets.push([hostId, limit]);
+        host.override = limit;
+        return true;
+      },
+    },
+  });
+  /** Runs the sampler until it has stored one sample. */
+  async function sampleOnce() {
+    const service = harness.runService("sampler");
+    await tick();
+    service.controller.abort();
+    await service.done;
+  }
+  const signals = (channel) => harness.inspection.realtimeSignals.filter((signal) => signal.channel === channel);
+  return { bb, harness, host, sets, sampleOnce, signals };
+}
+
+test("a stored overloaded sample lowers the host limit and the app is told", async () => {
+  const { harness, sets, sampleOnce, signals } = await load({ reading: { load: 2.5 } });
+  await sampleOnce();
+  assert.deepEqual(sets, [[HOST, 4]]);
+  assert.equal(signals(LIMIT_CHANGED).length, 1);
+  const status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual([status.available, status.limit, status.auto, status.last.cause, status.last.load1], [true, 4, true, "load", 2.5]);
+  const timeline = await harness.callRpc("timeline", { range: "24h" });
+  assert.deepEqual(timeline.limits.map((row) => [row.from, row.to, row.source]), [[6, 4, "rule"]]);
+});
+
+test("without an injected runner the limit reads as unavailable and nothing is written", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel" });
+  await createHotspot(bb, {
+    takeReading: async (at, options) => {
+      const reading = { at, thermal: 0, cpu: 99, load: 3, memory: null, threads: [], procs: [], bb: null };
+      return { live: reading, stored: options.store ? reading : null };
+    },
+  });
+  const service = harness.runService("sampler");
+  await tick();
+  service.controller.abort();
+  await service.done;
+  const status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual([status.available, status.limit, status.last], [false, null, null]);
+});
+
+test("the Auto switch stops the rule and survives as a setting", async () => {
+  const { bb, harness, sets, sampleOnce } = await load({ reading: { load: 2.5 } });
+  const off = await harness.callRpc("limitAuto", { enabled: false });
+  assert.equal(off.auto, false);
+  await sampleOnce();
+  assert.deepEqual(sets, []);
+  assert.equal((await harness.callRpc("limitAuto", { enabled: true })).auto, true);
+});
+
+test("a hold from the app pins the limit; one above the host's automatic limit is refused", async () => {
+  const { harness, sets, sampleOnce, signals } = await load({ reading: { load: 2.5 } });
+  const held = await harness.callRpc("limitHold", { limit: 9, hours: 2 });
+  assert.deepEqual([held.limit, held.hold.limit], [9, 9]);
+  await sampleOnce();
+  assert.deepEqual(sets, [[HOST, 9]]);
+  await assert.rejects(harness.callRpc("limitHold", { limit: 19, hours: 2 }), /automatic limit/);
+  await assert.rejects(harness.callRpc("limitHold", { limit: 4, hours: 3 }));
+  assert.equal((await harness.callRpc("limitRelease", null)).hold, null);
+  assert.ok(signals(LIMIT_CHANGED).length >= 2);
+});
+
+test("stuck at the minimum names the busiest thread", async () => {
+  const { sampleOnce, signals, sets, bb } = await load({ override: 2, reading: { load: 3 } });
+  // Three stored samples in a row: the service is restarted with an old last sample each time.
+  for (let i = 0; i < 3; i += 1) {
+    bb.storage.database().prepare("DELETE FROM samples").run();
+    await sampleOnce();
+  }
+  assert.deepEqual(sets, []);
+  assert.deepEqual(signals(LIMIT_STUCK).map((signal) => signal.payload), [{ limit: 2, top: { threadId: THREAD, title: "Busy build" } }]);
+});
+
+test("the limit bounds come from settings", async () => {
+  const { sets, sampleOnce } = await load({ override: 10, settings: { limitMax: 8 } });
+  await sampleOnce();
+  assert.deepEqual(sets, [[HOST, 8]]);
+});
+
+test("pepel_limit_status and bb makosh-pepel limit print the limit and its latest change", async () => {
+  const { harness, sampleOnce } = await load({ reading: { load: 2.5 } });
+  await sampleOnce();
+  const tool = harness.registrations.agentTools.find((entry) => entry.name === "pepel_limit_status");
+  const parsed = tool.parse({});
+  assert.equal(parsed.ok, true);
+  const text = await tool.execute(parsed.value, { threadId: "thr_caller0000", projectId: "proj_x", signal: new AbortController().signal });
+  assert.match(text, /^Thread limit 4 · auto\nHost host_qu7wvy3gxm: automatic limit 18; the rule keeps it within 2–12\.\nAutomatic adjustment: on\.\nRecent changes, newest first:\n  −2 at .+: load 2\.5× cores$/);
+
+  const cli = await harness.runCli(["limit"]);
+  assert.equal(cli.exitCode, 0);
+  assert.equal(cli.stdout, text);
+  const json = JSON.parse((await harness.runCli(["limit", "--json"])).stdout);
+  assert.deepEqual([json.limit, json.changes.length, json.changes[0].to], [4, 1, 4]);
+});
+
+test("no agent tool takes a limit, a hold or a switch", async () => {
+  const { harness } = await load();
+  const tool = harness.registrations.agentTools.find((entry) => entry.name === "pepel_limit_status");
+  assert.equal(tool.parse({ limit: 12 }).ok === true ? Object.keys(tool.parse({ limit: 12 }).value).length : 0, 0);
+  assert.equal(harness.registrations.agentTools.some((entry) => /limit_(set|hold|auto)/.test(entry.name)), false);
+});

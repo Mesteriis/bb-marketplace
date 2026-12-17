@@ -1372,3 +1372,18 @@ Read Aloud local ports the audio chunk validation, download and recovery code an
   No imports or runtime calls to other plugins.
 - License: MIT, Copyright (c) 2026 Yuri Smirnov. Full notice:
   `plugins/composer/licenses/plan-progress-MIT.txt`.
+
+## Makosh Pepel
+
+- Source: <https://github.com/Hazihell/bb-plugin-hotspot>, revision
+  `2c1fc02cd0baab5495f36249972ff5509b0d7735`, through the maintained fork
+  <https://github.com/Mesteriis/bb-plugin-hotspot> at
+  `71a2e6e4e6a58fb0390488c67825dda8851ef28d`. Makosh Pepel continues that code
+  as an owned package; it no longer tracks the upstream.
+- Path: `plugins/pepel/` (everything outside `src/`).
+- License: MIT, copyright (c) 2026 Roger Serra. See
+  [the retained license](plugins/pepel/LICENSE).
+- `plugins/pepel/lib/procs.ts`, `lib/kill.ts` and `lib/memory.ts` include code
+  adapted from Ballast (<https://github.com/braedonsaunders/bb-plugin-ballast>),
+  MIT, copyright (c) Braedon Saunders. See
+  [the retained notice](plugins/pepel/NOTICE).

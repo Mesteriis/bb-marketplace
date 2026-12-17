@@ -22,6 +22,13 @@
    "own": true
   },
   {
+   "id": "makosh-pepel",
+   "name": "Makosh Pepel",
+   "description": "Shows what loads your Mac and which BB thread causes it, adjusts the thread limit to the load, and frees resources on request.",
+   "author": "Mesteriis",
+   "own": true
+  },
+  {
    "id": "makosh-sidebar",
    "name": "Makosh Sidebar [Experimental]",
    "description": "Project tree with hiding, recent activity sorting and an Active section for running threads and unread results.",
@@ -278,13 +285,6 @@
    "name": "Hooks",
    "description": "Run your own shell commands or webhooks on thread events, and gate message dispatch with custom policy.",
    "author": "MacHatter1",
-   "own": false
-  },
-  {
-   "id": "hotspot",
-   "name": "Hotspot",
-   "description": "Records when your Mac runs hot and names the BB thread that caused it.",
-   "author": "Hazihell",
    "own": false
   },
   {
