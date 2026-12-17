@@ -1,0 +1,43 @@
+{
+  // Lint only (no formatter): `npm run check` runs `biome lint --error-on-warnings`.
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "**",
+      // Vendored BB UI kit: kept unchanged.
+      "!components",
+      "!lib",
+      "!hooks",
+      // Build tooling and data, not plugin source.
+      "!icon-sets",
+      "!test/fixtures",
+      "!assets",
+      "!dist"
+    ]
+  },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "style": {
+        // Baseline: 22 `!` assertions after lookups the tests/parsers already guard.
+        "noNonNullAssertion": "off"
+      },
+      "complexity": {
+        // Baseline: style-only suggestions in existing code; not changed to keep runtime logic untouched.
+        "useOptionalChain": "off",
+        "noUselessFragments": "off"
+      },
+      "suspicious": {
+        // Baseline: `Object.prototype.hasOwnProperty.call` in svg-allowlist.ts is intentional (no own-prop shadowing).
+        "noPrototypeBuiltins": "off"
+      },
+      "correctness": {
+        // Baseline: two test casts in test/settings.test.tsx where `upload` is asserted defined by the preceding expectations.
+        "noUnsafeOptionalChaining": "off"
+      }
+    }
+  }
+}

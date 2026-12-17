@@ -23,6 +23,13 @@ The plugin never changes providers; disabling it restores the original icons.
   `build.sh` that rebuilds them from pinned npm packages, licences. Not part
   of the bundle; changing it needs no release.
 
+## Map
+
+Tests are in `test/`: `sanitize.test.ts` (xml.ts, sanitize.ts, allowlist), `state.test.ts`
+and `cli.test.ts` (IconStore, CLI), `render-tree.test.tsx`, `mark.test.tsx`,
+`settings.test.tsx` (app), `language.test.ts` (string tables). Terms: provider, set
+(uploaded SVG set), icon tree (sanitized SVG), assignment (provider → icon + tint).
+
 ## Critical Rules
 
 1. **Sanitize on the server, render only trees.** Uploaded SVG is parsed by
@@ -49,7 +56,11 @@ The plugin never changes providers; disabling it restores the original icons.
 
 ## Commands
 
-- Check: `npm ci && npm run typecheck && npm test && npm run build && bb plugin types --check`.
+- Check: `npm run check` (tsc, Biome lint with warnings as errors, knip, vitest); the pre-push
+  hook and CI run it. Install the hook once per clone: `scripts/install-hooks.sh`.
+  Before a release also run `npm run build && bb plugin types --check` (need the bb CLI).
+- knip is pinned to 5.60.2: newer versions load `oxc-parser`, whose native binding
+  crashes (SIGILL) on clovis. Raise the pin only after checking `npm run knip` there.
 - Live test from the checkout: `npm run build && bb plugin install "$PWD" --yes`,
   then open `/settings/plugins/agent-icons` or run `bb agent-icons list`.
 - App tests need `// @vitest-environment jsdom` and `cleanup()` in `afterEach`
@@ -91,7 +102,7 @@ The plugin never changes providers; disabling it restores the original icons.
 
 - Ownership: public (`ponomr/bb-plugin-agent-icons`), MIT. Not yet on the
   BB marketplace; publishing needs the owner's approval.
-- Checks: the command above; there is no CI yet.
+- Checks: the command above. CI (`.github/workflows/check.yml`, free runner) runs `npm ci` and `npm run check`; build and `bb plugin types --check` need the bb CLI and stay manual.
 - Release: bump `version` in `package.json` and `package-lock.json` in the PR,
   merge it, tag the merge commit `vX.Y.Z` and push the tag.
 - Deploy: on the BB host, update the checkout to the tag and run

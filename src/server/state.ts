@@ -12,6 +12,7 @@
 import { experimental_PluginRpcRefusal as Refusal, type PluginKvStorage } from "@get-bb/plugin-sdk";
 import { isBuiltinIcon } from "../shared/builtin-icons";
 import {
+  fileBaseName,
   iconRef,
   pointsAt,
   type Assignment,
@@ -64,7 +65,7 @@ function slugify(name: string): string {
 /** `icons/Team Bot.svg` -> `Team Bot`. */
 export function iconNameFromFile(fileName: string): string {
   const base = fileName.split(/[\\/]/).pop() ?? fileName;
-  const name = base.replace(/\.svg$/i, "").trim();
+  const name = fileBaseName(base);
   return (name || "icon").slice(0, 80);
 }
 
@@ -83,6 +84,10 @@ function requireIcon(record: SetRecord, iconId: string, t: Strings): SetRecord["
 
 function sameName(a: string, b: string): boolean {
   return a.localeCompare(b, "en", { sensitivity: "accent" }) === 0;
+}
+
+function iconIdByName(record: SetRecord, name: string): string | undefined {
+  return Object.entries(record.icons).find(([, meta]) => sameName(meta.name, name))?.[0];
 }
 
 export class IconStore {
@@ -127,8 +132,9 @@ export class IconStore {
   }
 
   private async saveSet(setId: string, record: SetRecord, index: SetSummary[]): Promise<void> {
-    const bytes = Object.values(record.icons).reduce((sum, icon) => sum + icon.bytes, 0);
-    const summary: SetSummary = { id: setId, name: record.name, iconCount: Object.keys(record.icons).length, bytes };
+    const icons = Object.values(record.icons);
+    const bytes = icons.reduce((sum, icon) => sum + icon.bytes, 0);
+    const summary: SetSummary = { id: setId, name: record.name, iconCount: icons.length, bytes };
     await this.kv.set(setKey(setId), record);
     const next = index.some((s) => s.id === setId)
       ? index.map((s) => (s.id === setId ? summary : s))
@@ -159,15 +165,16 @@ export class IconStore {
       const source = assignment.source;
       if ("set" in source) setIcons.set(iconRef(source.set, source.icon), source);
     }
-    const setIds = [...new Set([...setIcons.values()].map((s) => s.set))];
+    const entries = [...setIcons];
+    const setIds = [...new Set(entries.map(([, source]) => source.set))];
     const records = new Map(
       await Promise.all(setIds.map(async (id) => [id, await this.kv.get<SetRecord>(setKey(id))] as const)),
     );
     const trees = await Promise.all(
-      [...setIcons.values()].map((source) => this.kv.get<SvgNode>(iconKey(source.set, source.icon))),
+      entries.map(([, source]) => this.kv.get<SvgNode>(iconKey(source.set, source.icon))),
     );
     const icons: IconsState["icons"] = {};
-    [...setIcons].forEach(([ref, source], i) => {
+    entries.forEach(([ref, source], i) => {
       const meta = records.get(source.set)?.icons[source.icon];
       const tree = trees[i];
       if (meta && tree) icons[ref] = { name: meta.name, tree };
@@ -203,7 +210,7 @@ export class IconStore {
     const record = await this.kv.get<SetRecord>(setKey(setId));
     if (!record) return undefined;
     if (Object.hasOwn(record.icons, ref)) return ref;
-    return Object.entries(record.icons).find(([, meta]) => sameName(meta.name, ref))?.[0];
+    return iconIdByName(record, ref);
   }
 
   assign(providerId: string, source: IconSource, tint?: Tint): Promise<{ providerId: string }> {
@@ -278,7 +285,7 @@ export class IconStore {
           result.rejected.push({ fileName: file.fileName, reason: sanitized.reason });
           continue;
         }
-        const existingId = Object.entries(record.icons).find(([, meta]) => sameName(meta.name, name))?.[0];
+        const existingId = iconIdByName(record, name);
         const previousBytes = existingId ? record.icons[existingId]!.bytes : 0;
         if (!existingId && Object.keys(record.icons).length >= MAX_ICONS_PER_SET) {
           result.rejected.push({

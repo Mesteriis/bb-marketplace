@@ -217,3 +217,48 @@ describe("sets", () => {
     expect(icons.every((i) => typeof i.tree === "object")).toBe(true);
   });
 });
+
+it("counts a replaced icon once and records the bytes of the surviving trees", async () => {
+  const t = await setup();
+  const setId = await t.createSet("Summary");
+  await t.upload(setId, ["a", "b", "a"].map((id, i) => ({ fileName: `${id}.svg`, text: tinySvg(i) })));
+  const { icons } = await t.call<{ icons: { bytes: number }[] }>("setIcons", { setId });
+  expect(icons).toHaveLength(2);
+  const bytes = icons.reduce((total, icon) => total + icon.bytes, 0);
+  expect(await t.state()).toMatchObject({ sets: [{ iconCount: 2, bytes }], totalBytes: bytes });
+});
+
+it("keeps server path removal and the empty icon name fallback", async () => {
+  const t = await setup();
+  const setId = await t.createSet("Names");
+  const { accepted } = await t.upload(setId, [
+    { fileName: "folder\\ Team Bot .SvG", text: tinySvg() },
+    { fileName: "folder/.svg", text: tinySvg() },
+  ]);
+  expect(accepted.map((item) => item.name)).toEqual(["Team Bot", "icon"]);
+});
+
+it("matches case but keeps accented names distinct on reimport", async () => {
+  const t = await setup();
+  const setId = await t.createSet("Names");
+  const { accepted } = await t.upload(setId, ["Cafe", "Café", "CAFÉ"].map((name) => ({
+    fileName: `${name}.svg`, text: tinySvg(),
+  })));
+  expect(accepted).toHaveLength(3);
+  expect(accepted[0]!.iconId).not.toBe(accepted[1]!.iconId);
+  expect(accepted[2]!.iconId).toBe(accepted[1]!.iconId);
+});
+
+it("keeps identically named icons from two sets separate while sharing repeated references", async () => {
+  const t = await setup();
+  const a = await t.createSet("A");
+  const b = await t.createSet("B");
+  await t.upload(a, [{ fileName: "Same.svg", text: tinySvg(1) }]);
+  await t.upload(b, [{ fileName: "Same.svg", text: tinySvg(2) }]);
+  for (const [i, set] of [b, a, b].entries()) {
+    await t.call("assign", { providerId: `agent-${i}`, source: { set, icon: "same" } });
+  }
+  const { icons } = await t.state();
+  expect(Object.keys(icons)).toEqual([`${b}/same`, `${a}/same`]);
+  expect(icons[`${b}/same`]!.tree).not.toEqual(icons[`${a}/same`]!.tree);
+});
