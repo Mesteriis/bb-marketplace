@@ -29,8 +29,8 @@ login (`gh auth login`) or a token; see [Requirements](#requirements).
   or waiting on a review. A coloured stripe shows the worst one at a glance.
 - **Fix it from bb.** Read the failing checks, walk the changed files with review
   threads under their lines, reply, comment on a line or a range, submit a review,
-  mark it ready for review, and close or reopen it. Or hand a review comment or a failed job to
-  an agent with **Fix with agent**.
+  mark it ready for review, and close or reopen it. Or pick review comments and failed
+  jobs with **Fix with agent** and send them to an agent as one prompt.
 - **Find anything in a long queue.** Search, hide repositories, fold groups, and
   reach your whole Merged and Closed history.
 - **Move by keyboard.** From the list to a pull request, between its files and
@@ -41,7 +41,7 @@ login (`gh auth login`) or a token; see [Requirements](#requirements).
   in My PRs, or on GitHub if My PRs cannot load it. Cmd/Ctrl-click and "Open on
   GitHub" links still go to GitHub.
 
-<img width="2880" height="1800" alt="1-list" src="https://github.com/user-attachments/assets/53b57abd-ab97-4d6f-a499-fe535014b7a9" />
+<img width="3200" height="2000" alt="01-list" src="https://github.com/user-attachments/assets/9654333c-5e06-46e5-8cb6-268c24bf320f" />
 
 
 
@@ -60,7 +60,7 @@ login (`gh auth login`) or a token; see [Requirements](#requirements).
   ready to merge) and a "New since you last looked" list of alerts.
 - Coming back from a pull request returns you to where you were in the list.
 
-<img width="2880" height="1800" alt="8-reviewed" src="https://github.com/user-attachments/assets/b5645530-66be-4791-877b-c2b661800d5f" />
+<img width="3200" height="2000" alt="02-reviewed" src="https://github.com/user-attachments/assets/d5df8139-4a4f-464d-833c-487274b13271" />
 
 
 
@@ -71,7 +71,7 @@ and removed, its reviewers with each one's verdict (or that a review is still
 requested), its labels, where it sits in a stack, and its blockers as the headline. A pencil
 beside the title edits it, when GitHub lets you. **Previous** and **Next** step through the list as you left it.
 
-<img width="2880" height="1800" alt="2-overview" src="https://github.com/user-attachments/assets/1caeff5f-f5d7-4f31-ba00-e43f488792a3" />
+<img width="3200" height="2000" alt="03-overview" src="https://github.com/user-attachments/assets/0847ae85-e2aa-4369-8f75-b3118b17cf46" />
 
 
 - **Overview** (first): the description in its own panel, with a pencil to edit it,
@@ -87,21 +87,30 @@ beside the title edits it, when GitHub lets you. **Previous** and **Next** step 
   waits on, and **Show in diff** to jump to its line.
 - On your own pull request, mark a draft **Ready for review** or **Convert to draft**; **close** an open pull
   request (with a confirm step) or **reopen** a closed one.
+- Once every check is green, **Merge** an open pull request (with a confirm step), using the repo's
+  default merge method. The merge is refused if new commits landed after the checks you saw.
 
-<img width="2880" height="1800" alt="3-files" src="https://github.com/user-attachments/assets/da77bc58-5ea9-4c2c-8e0c-b3fc66e64993" />
+<img width="3200" height="2000" alt="04-files" src="https://github.com/user-attachments/assets/802b360d-9aed-48ba-b7b4-925fba29c856" />
 
-
-<img width="2880" height="1800" alt="4-commits" src="https://github.com/user-attachments/assets/906a1818-efdb-46ec-9c3a-10aa0be19c6b" />
+<img width="3200" height="2000" alt="05-commits" src="https://github.com/user-attachments/assets/5f73b296-e2b9-4dba-8a7d-5fb24f0557a4" />
 
 
 
 ### Fix with agent
 
 Every unresolved review thread (in Comments and under its line in Files) and every
-failed job in Checks has a **Fix with agent** button. It writes a prompt with the pull
-request's link, repository and branch, then either the file, line or range, the comment
-with every reply and who wrote each, or the job's name, its error annotations and its
-log link.
+failed job in Checks has a **Fix with agent** button. A click picks that finding (the
+button shows a tick; click again to unpick it). While anything is picked, a bar under
+every tab reads "3 to fix" with **Send to agent** and **Clear**. Picks stay while you
+switch tabs, and clear when you send them or move to another pull request.
+
+**Send to agent** writes one prompt with the pull request's link, repository and branch,
+then each picked finding in the pull request's order: for a review comment, the file,
+line or range and the comment with every reply and who wrote each; for a failed job, its
+name, its error annotations and its log link. The agent is asked to work through them in
+order, say why if a comment is wrong instead of changing the code, and finish with a
+short summary. A thread in your pending review can't be picked, so its button sends it
+at once.
 
 - If a bb thread is working on the pull request's branch in its repository, the prompt
   goes to that thread (queued if it is busy) and a toast links to it. The newest such
@@ -109,8 +118,10 @@ log link.
   knows it; otherwise the project's git remote has to match the repository.
 - Otherwise bb's New thread screen opens with the prompt filled in, in the
   pull request's project (see below), so you choose where it runs.
+  
+<img width="3200" height="2000" alt="06-checks" src="https://github.com/user-attachments/assets/fbbc60b4-01e5-4f69-9b5b-a5ab973db71f" />
 
-<img width="2880" height="1800" alt="5-checks" src="https://github.com/user-attachments/assets/821c7618-4b3c-476d-a86c-9329785f350e" />
+<img width="3200" height="2000" alt="07-batch" src="https://github.com/user-attachments/assets/e04d9a52-2727-49df-a1f9-5c36a68fc4f1" />
 
 
 
@@ -119,13 +130,14 @@ log link.
 - **Link to thread**: pick any bb thread (the PR's branch thread and its project's threads come first) and send it
   the pull request's link, title and branches as context.
 - **Ask a question** and **Explain this PR** open New thread with the pull request filled in.
-- **Fix findings in a thread** sends every unresolved review thread and failed job at once, the way Fix with agent
-  sends one.
+- **Fix findings in a thread** sends every unresolved review thread and failed job at once, the way Send to agent
+  sends the ones you picked.
 - **Open on GitHub**, **Copy link**, **Copy PR number**, and **Close pull request** (with a confirm step).
 
 New threads start in the pull request's project: the one whose git remote is the repository, else one named like it
 (`Billing API` for `acme/billing-api`), but never a guess between two.
-<img width="2880" height="1800" alt="7-menu" src="https://github.com/user-attachments/assets/8ae3d648-78c9-47f1-bfc8-6ab57f1f9475" />
+
+<img width="3200" height="2000" alt="08-menu" src="https://github.com/user-attachments/assets/f4bace6a-e0b5-4a8f-8e7a-212a6f5c23b8" />
 
 
 
@@ -143,7 +155,7 @@ finish it as **Comment**, **Approve** or **Request changes**, or discard it. Rep
 any thread where it is, **Resolve** or **Unresolve** it when GitHub lets you, and delete your own comments and replies (after a confirm
 step) from the trash button beside them. Nothing is written to GitHub until you click.
 
-<img width="2880" height="1800" alt="6-comments" src="https://github.com/user-attachments/assets/ce54e487-9e7e-4b9b-9680-a0b4e2372a97" />
+![Uploading 09-comments.png…]()
 
 
 
@@ -214,13 +226,13 @@ list does not mute its alerts.
 Requests go to GitHub only for what you open, all from the bb server: one GraphQL
 request for the tab you open (with every tab's count), one for a pull request, one
 REST request when you open its Files tab, the Merged or Closed history only when you
-search or filter it, and one per alert check. **Fix with agent** asks bb, not GitHub, which thread is on the
+search or filter it, and one per alert check. **Send to agent** asks bb, not GitHub, which thread is on the
 branch (bb's GitHub PR Status may check with GitHub). Alerts and their state stay in this
 plugin's storage on your bb server. Desktop notifications hand each alert's headline
 (repository, number, who) and pull request title to bb's Push notifications plugin,
 which forwards them to registered phones through its push relay (Expo by default);
-turn `showDesktop` off to keep them on the server. The page loads 130 KB of script and 103 KB of CSS
-(31 KB and 10 KB gzipped); an install takes about 11 MB on disk.
+turn `showDesktop` off to keep them on the server. The page loads 108 KB of script and 131 KB of CSS
+(33 KB and 10 KB gzipped); an install takes about 11 MB on disk.
 
 ## Develop
 

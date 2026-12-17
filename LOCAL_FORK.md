@@ -4,7 +4,7 @@ Upstream: https://github.com/ahsan7162/bb-github-pr-dashboard
 
 Upstream directory: `.`
 
-Base revision: `e1e1881a6beddb7419bf117c9bd1743ada73a22e`
+Base revision: `65db8158804d0ae7ae8cb29cb4fdbced07e6d6c1`
 
 Maintained fork: https://github.com/Mesteriis/bb-github-pr-dashboard
 

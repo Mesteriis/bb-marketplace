@@ -8,13 +8,17 @@ import { Markdown, UrlLink, experimental_useCodeTheme, useBbNavigate, useRpc, us
 import { PatchDiff, type DiffLineAnnotation, type SelectedLineRange } from "@pierre/diffs/react";
 import type { rpcContract } from "./server";
 import {
+  canMerge,
   canSubmitReview,
   findingsPrompt,
   fixPrompt,
+  fixSubjects,
+  subjectKey,
   jiraHref,
   jiraPrefixes,
   jiraSite,
   linkJira,
+  detailBlockersOf,
   prPrompts,
   fullPatch,
   parsePatch,
@@ -219,6 +223,8 @@ function Composer({
 
 /** The PR on screen, for "Fix with agent" buttons deep in the tabs. */
 const PrContext = createContext<PrDetail | null>(null);
+/** Findings picked to go to the agent together, by subjectKey; held by the detail view so picks survive tab switches. */
+const BatchContext = createContext<{ keys: string[]; toggle: (key: string) => void } | null>(null);
 
 /** Sends a comment or failed job to the bb thread on this PR's branch, else opens a new thread prefilled with it. */
 /**
@@ -254,6 +260,7 @@ function useHandOff() {
 
 function FixWithAgent({ subject }: { subject: FixSubject }) {
   const pr = useContext(PrContext);
+  const batch = useContext(BatchContext);
   const { handOff } = useHandOff();
   const [busy, setBusy] = useState(false);
   if (!pr) return null;
@@ -265,11 +272,50 @@ function FixWithAgent({ subject }: { subject: FixSubject }) {
       setBusy(false);
     }
   };
+  const key = subjectKey(subject);
+  // Drafts and id-less threads can't be batched (fixSubjects leaves them out), so they still send at once.
+  const batchable = !!batch && fixSubjects(pr).some((s) => subjectKey(s) === key);
+  const added = batchable && batch.keys.includes(key);
   return (
-    <Button size="sm" variant="outline" onClick={run} disabled={busy}>
-      <Glyph name="fix" className="size-3.5" />
+    <Button
+      size="sm"
+      variant={added ? "secondary" : "outline"}
+      aria-pressed={batchable ? added : undefined}
+      onClick={batchable ? () => batch.toggle(key) : run}
+      disabled={busy}
+    >
+      {added ? <Icon name="CircleCheck" className="size-3.5" /> : <Glyph name="fix" className="size-3.5" />}
       Fix with agent
     </Button>
+  );
+}
+
+/** The picked findings, in the PR's order, sent as one prompt; shown under every tab while anything is picked. */
+function BatchBar({ pr, keys, onClear }: { pr: PrDetail; keys: string[]; onClear: () => void }) {
+  const { handOff } = useHandOff();
+  const [busy, setBusy] = useState(false);
+  const chosen = fixSubjects(pr).filter((s) => keys.includes(subjectKey(s)));
+  if (chosen.length === 0) return null;
+  const run = async () => {
+    setBusy(true);
+    try {
+      await handOff(pr, findingsPrompt(pr, chosen), "fix");
+      onClear();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="sticky bottom-3 z-10 mx-auto flex w-fit items-center gap-2 rounded-[var(--prd-radius-control)] border border-border bg-background px-3 py-2 shadow-lg">
+      <span className="text-sm">{chosen.length} to fix</span>
+      <Button size="sm" onClick={() => void run()} disabled={busy}>
+        <Glyph name="fix" className="size-3.5" />
+        {busy ? "Sending…" : "Send to agent"}
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onClear} disabled={busy}>
+        Clear
+      </Button>
+    </div>
   );
 }
 
@@ -1705,10 +1751,7 @@ function LinkToThread({ pr, onClose }: { pr: PrDetail; onClose: () => void }) {
 /** The PR's ⋯ menu: hand it to a thread, ask or explain it, fix what blocks it, copy it, close it. */
 function PrMenu({ pr, onRefresh, onClose, onLink }: { pr: PrDetail; onRefresh: () => void; onClose: () => void; onLink: () => void }) {
   const { handOff } = useHandOff();
-  const subjects: FixSubject[] = [
-    ...pr.threads.filter((t) => !!t.id && !t.isResolved && !t.isPending).map((thread) => ({ kind: "thread" as const, thread })),
-    ...pr.checks.filter((c) => c.status === "failing").map((check) => ({ kind: "check" as const, check })),
-  ];
+  const subjects = fixSubjects(pr);
   const copy = (text: string, what: string) =>
     navigator.clipboard.writeText(text).then(
       () => toast.success(`Copied ${what}`),
@@ -1776,6 +1819,45 @@ function DraftButton({ prId, state, isDraft, onDone }: { prId: string; state: st
     <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run()}>
       <Icon name="GitPullRequestDraft" className="size-3.5" />
       {busy ? "Converting…" : "Convert to draft"}
+    </Button>
+  );
+}
+
+const MERGE_LABEL = { MERGE: "Merge", SQUASH: "Squash and merge", REBASE: "Rebase and merge" } as const;
+
+/** Merge once every check is green, with a confirm step; merges the head commit those checks ran on. */
+function MergeButton({ detail, onDone }: { detail: PrDetail; onDone: () => void }) {
+  const rpc = useRpc<typeof rpcContract>();
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  if (!canMerge(detail)) return null;
+  const label = MERGE_LABEL[detail.mergeMethod];
+  const run = async () => {
+    setBusy(true);
+    try {
+      await rpc.call("pr_merge", { prId: detail.id, headOid: detail.headOid, method: detail.mergeMethod });
+      toast.success("Pull request merged");
+      onDone();
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  };
+  return confirming ? (
+    <>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>
+        Cancel
+      </Button>
+      <Button size="sm" disabled={busy} onClick={() => void run()}>
+        {busy ? "Merging…" : `Confirm ${label.toLowerCase()}`}
+      </Button>
+    </>
+  ) : (
+    <Button size="sm" onClick={() => setConfirming(true)}>
+      <Icon name="GitMerge" className="size-3.5" />
+      {label}
     </Button>
   );
 }
@@ -2045,6 +2127,11 @@ export function PrDetailView({
   const [editing, setEditing] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [batch, setBatch] = useState<string[]>([]);
+  const batchContext = useMemo(
+    () => ({ keys: batch, toggle: (key: string) => setBatch((b) => (b.includes(key) ? b.filter((k) => k !== key) : [...b, key])) }),
+    [batch],
+  );
   const [jira, setJira] = useState(cachedJira);
   useEffect(() => {
     if (cachedJira) return;
@@ -2061,6 +2148,7 @@ export function PrDetailView({
     setEditing(false);
     setConfirmClose(false);
     setLinking(false);
+    setBatch([]);
   }, [repo, number]);
   const load = useCallback(() => {
     setLoading(true);
@@ -2091,7 +2179,7 @@ export function PrDetailView({
 
   const state = prState(detail ?? summary ?? { isDraft: false });
   // The stack line below the title already says "Stacked on #N", with a link.
-  const blockers = (summary?.blockers ?? []).filter((b) => !b.startsWith("Stacked on"));
+  const blockers = (detail ? detailBlockersOf(detail) : (summary?.blockers ?? [])).filter((b) => !b.startsWith("Stacked on"));
   const activeTab = tab ?? (detail ? firstTab(detail) : "checks");
   const { files, error: filesError } = usePrFiles(repo, number, activeTab === "files");
   const failing = detail?.checks.filter((c) => c.status === "failing").length ?? 0;
@@ -2108,7 +2196,7 @@ export function PrDetailView({
       ? "warn"
       : state.label === "Merged"
         ? "merged"
-        : state.label === "Open" && summary
+        : state.label === "Open" && (detail || summary)
           ? "good"
           : "neutral";
 
@@ -2316,6 +2404,15 @@ export function PrDetailView({
               />
             ) : null}
             {detail ? (
+              <MergeButton
+                detail={detail}
+                onDone={() => {
+                  load();
+                  onStateChanged();
+                }}
+              />
+            ) : null}
+            {detail ? (
               <StateButton
                 prId={detail.id}
                 state={detail.state}
@@ -2327,7 +2424,9 @@ export function PrDetailView({
                 }}
               />
             ) : null}
-            {loading ? <Icon name="RotateCcw" className="size-4 animate-spin text-muted-foreground" aria-label="Refreshing" /> : null}
+            <Button variant="ghost" size="icon" aria-label={loading ? "Refreshing" : "Refresh"} disabled={loading} onClick={load}>
+              <Icon name="RotateCcw" className={cn("size-4", loading && "animate-spin")} />
+            </Button>
             <UrlLink
               href={`https://github.com/${repo}/pull/${number}`}
               className="inline-flex h-8 items-center gap-1.5 rounded-[var(--prd-radius-control)] border border-border px-3 text-xs font-medium transition-colors duration-[var(--prd-hover)] ease-[var(--prd-ease-out)] hover:bg-accent"
@@ -2483,6 +2582,7 @@ export function PrDetailView({
               </nav>
             ) : null}
             <PrContext.Provider value={detail}>
+            <BatchContext.Provider value={batchContext}>
             <div className="min-w-0">
             {activeTab === "checks" ? <ChecksTab checks={detail.checks} /> : null}
             {activeTab === "files" ? (
@@ -2517,7 +2617,9 @@ export function PrDetailView({
             {activeTab === "conversation" ? (
               <ConversationTab timeline={detail.timeline} prUrl={detail.url} subjectId={detail.id} body={detail.body} canEdit={detail.canEdit} onPosted={load} />
             ) : null}
+            <BatchBar pr={detail} keys={batch} onClear={() => setBatch([])} />
             </div>
+            </BatchContext.Provider>
             </PrContext.Provider>
           </div>
         </div>
