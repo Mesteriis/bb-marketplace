@@ -21,8 +21,8 @@ on, sets the host's override with `bb concurrency-limit host <id> <n>`:
 | load above 2× cores | −2 |
 | load from 1.5× to 2× cores | −1 |
 | memory pressure warn | −1, and no raise |
-| thermal pressure heavy or worse | −1 |
-| load under 0.8× cores, five-minute load under 1× cores, no memory pressure, no heavy heat, five samples in a row | +1 |
+| thermal pressure heavy or worse, with load from 0.8× cores | −1 |
+| load under 0.8× cores, five-minute load under 1× cores, no memory pressure, five samples in a row | +1 |
 
 The strongest reading decides, a lowering is followed by a two-sample pause,
 and the limit stays within `limitMin`–`limitMax` (2–12) and under the host's

@@ -131,3 +131,24 @@ test("the rule never sets a limit above the host's automatic one, even with a hi
   assert.deepEqual([decide({}, 1, undefined, tiny).limit, decide({}, 1, undefined, tiny).cause], [1, null]);
   assert.equal(decide({ load1: 3 }, 1, undefined, tiny).limit, 1);
 });
+
+test("heat lowers the limit only while the machine is actually loaded", () => {
+  const loaded = decide({ thermal: 2, load1: 0.8 }, 8);
+  assert.deepEqual([loaded.limit, loaded.cause], [7, "thermal"]);
+  const light = decide({ thermal: 2, load1: 0.79 }, 8);
+  assert.deepEqual([light.limit, light.cause], [8, null]);
+  assert.equal(decide({ thermal: 4, load1: 0.43, load5: 0.71 }, 8).limit, 8);
+  // The run that took the limit from 7 to 2 on 2026-12-17: heavy heat, load never above 1.05× cores.
+  const evening = run([
+    { thermal: 2, load1: 0.95, load5: 0.93 }, {}, {}, { thermal: 2, load1: 1.01, load5: 0.99 }, {}, {},
+    { thermal: 2, load1: 0.43, load5: 0.71 }, {}, {}, { thermal: 2, load1: 0.79, load5: 0.88 },
+  ], 7);
+  assert.deepEqual(evening.filter((d) => d.cause === "thermal").map((d) => d.limit), [6, 5]);
+  assert.equal(evening.at(-1).limit, 5);
+});
+
+test("heat alone does not stop the limit from rising once the load is calm", () => {
+  const five = (thermal) => run(Array.from({ length: 5 }, () => ({ ...calm, thermal })), 6)[4];
+  assert.deepEqual([five(2).limit, five(2).cause], [7, "calm"]);
+  assert.equal(five(4).limit, 7);
+});

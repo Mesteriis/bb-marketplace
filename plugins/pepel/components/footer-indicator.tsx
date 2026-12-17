@@ -231,9 +231,10 @@ export function FooterIndicator() {
   const state = useStatus();
   const { status } = state;
   const [open, setOpen] = useState(false);
-  const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  // The cell of the row: what is measured for room. The button inside is only as wide as what it shows.
+  const [cell, setCell] = useState<HTMLDivElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
-  const box = useTextBox(button);
+  const box = useTextBox(cell);
   const limit = useLimit();
   if (slot === null) return null;
   const view = footerView({
@@ -253,10 +254,11 @@ export function FooterIndicator() {
   const tooltip =
     state.error !== null && status === null ? `Hotspot: can't read the sampler (${state.error})` : `${view.tooltip}${threadsNote}`;
   return createPortal(
+    // The cell keeps the side padding of the button, so the room measured beside the flame is the same.
+    <div ref={setCell} className="w-full min-w-0 px-1 text-xs max-md:pointer-coarse:px-0">
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
-          ref={setButton}
           type="button"
           title={tooltip}
           aria-label={tooltip}
@@ -264,7 +266,7 @@ export function FooterIndicator() {
           data-hotspot-line={layout === "text" ? `${line.layout}: ${line.text}` : `pill-${layout}`}
           className={cn(
             // On a phone the drawer leaves ~75px beside the other readouts: no padding, so both numbers still fit.
-            "flex w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-xs tabular-nums outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:pointer-coarse:px-0",
+            "-mx-1 flex w-fit max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-1.5 rounded-md px-1 text-xs tabular-nums outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:pointer-coarse:mx-0 max-md:pointer-coarse:max-w-full max-md:pointer-coarse:px-0",
             layout === "text" ? "h-8" : "h-10",
             // Without room for the flame, the pill's edge carries the heat.
             layout === "compact" && cn("border-l-2 pl-1.5", HEAT_EDGE[view.heat ?? "calm"]),
@@ -319,7 +321,8 @@ export function FooterIndicator() {
           />
         ) : null}
       </PopoverContent>
-    </Popover>,
+    </Popover>
+    </div>,
     slot,
   );
 }

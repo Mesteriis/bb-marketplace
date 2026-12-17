@@ -334,8 +334,8 @@ function HotspotPage({ subPath }: { subPath: string }) {
           <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
             With Auto on, the limit on threads running at once on this Mac follows the load, once a minute. It drops
             by 2 when load is above 2× cores or memory pressure is critical, and by 1 from 1.5× cores, on a memory
-            warning or under heavy thermal pressure; then it waits three minutes before dropping again. It rises by 1
-            after five calm minutes. Load that BB did not cause does not lower it. Running threads are never stopped.
+            warning, or under heavy thermal pressure while load is at least 0.8× cores; then it waits three minutes
+            before dropping again. It rises by 1 after five calm minutes, whatever the heat. Load that BB did not cause does not lower it. Running threads are never stopped.
           </p>
         </section>
 

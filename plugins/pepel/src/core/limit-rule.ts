@@ -56,6 +56,8 @@ const CALM_SAMPLES = 5;
 const COOLDOWN_SAMPLES = 3;
 const STUCK_SAMPLES = 3;
 const HEAVY_THERMAL = 2;
+/** Load per core from which the machine counts as loaded; below it, a sample can be calm. */
+const LOADED = 0.8;
 
 /** No calm run yet, and far enough from any lowering that the first one is not held back. */
 export const INITIAL_LIMIT_STATE: LimitState = { calm: 0, sinceLowered: COOLDOWN_SAMPLES, floorStreak: 0 };
@@ -66,16 +68,18 @@ function wantedStep(input: LimitInput): { by: number; cause: "memory" | "load" |
   if (input.load1 > 2.0) return { by: 2, cause: "load" };
   if (input.load1 >= 1.5) return { by: 1, cause: "load" };
   if (input.pressure === "warn") return { by: 1, cause: "memory" };
-  if (input.thermal !== null && input.thermal >= HEAVY_THERMAL) return { by: 1, cause: "thermal" };
+  // Heat counts only while the machine is loaded: macOS can report heavy
+  // thermal pressure for hours with cores to spare, and fewer threads would
+  // not cool it then.
+  if (input.thermal !== null && input.thermal >= HEAVY_THERMAL && input.load1 >= LOADED) return { by: 1, cause: "thermal" };
   return null;
 }
 
 function isCalm(input: LimitInput): boolean {
   return (
-    input.load1 < 0.8 &&
+    input.load1 < LOADED &&
     input.load5 < 1.0 &&
-    (input.pressure === "normal" || input.pressure === null) &&
-    (input.thermal ?? 0) < HEAVY_THERMAL
+    (input.pressure === "normal" || input.pressure === null)
   );
 }
 
