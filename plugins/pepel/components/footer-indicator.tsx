@@ -255,7 +255,8 @@ export function FooterIndicator() {
     state.error !== null && status === null ? `Hotspot: can't read the sampler (${state.error})` : `${view.tooltip}${threadsNote}`;
   return createPortal(
     // The cell keeps the side padding of the button, so the room measured beside the flame is the same.
-    <div ref={setCell} className="w-full min-w-0 px-1 text-xs max-md:pointer-coarse:px-0">
+    // It takes the row's spare width; the button sits at its right end, so that width is not left empty after it.
+    <div ref={setCell} className="flex w-full min-w-0 justify-end px-1 text-xs max-md:pointer-coarse:px-0">
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
