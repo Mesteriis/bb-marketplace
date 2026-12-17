@@ -2,7 +2,7 @@
  * The FirstMate tab on any thread. What it shows depends on the thread: the board on the first mate's,
  * the worker's card on a crewmate's, and on any other an offer to adopt it or a way to the first mate.
  */
-import { useBbNavigate, useRpc } from "@get-bb/plugin-sdk/app";
+import { experimental_useTabVisible, useBbNavigate, useRpc } from "@get-bb/plugin-sdk/app";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -11,8 +11,8 @@ import type { rpcContract } from "../server";
 import type { Fleet } from "../shared/types";
 import { Board } from "./board";
 import { CrewPanel } from "./crew-panel";
+import { openIntro } from "./intro-store";
 import { reportError } from "./notify";
-import { useTabVisible } from "./tab-visible";
 import { useFleet } from "./use-fleet";
 
 function Notice({ title, children }: { title: string; children?: React.ReactNode }) {
@@ -60,11 +60,14 @@ function Elsewhere({ fleet, threadId, onChanged }: { fleet: Fleet; threadId: str
         <p className="text-xs text-muted-foreground">The recorded first mate's thread is gone (archived or deleted).</p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        Launch one from FirstMate's settings. A thread can be adopted only if it works in the first mate's home,{" "}
+        Get started sets one up in a few steps, or launch one from FirstMate's settings. A thread can be adopted only if it works in the first mate's home,{" "}
         <span className="font-mono break-all">{fleet.home}</span>, where its charter is.
       </p>
-      <div>
-        <Button size="sm" disabled={busy} onClick={adopt}>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy} onClick={openIntro}>
+          Get started
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={adopt}>
           Adopt this thread
         </Button>
       </div>
@@ -85,7 +88,7 @@ function PanelBody({ fleet, threadId, reload }: { fleet: Fleet; threadId: string
 }
 
 export function Panel({ threadId }: { threadId: string }) {
-  const { fleet, error, reload } = useFleet(useTabVisible());
+  const { fleet, error, reload } = useFleet(experimental_useTabVisible());
 
   if (fleet === null) {
     return <p className="text-sm text-muted-foreground">{error ?? "Loading…"}</p>;

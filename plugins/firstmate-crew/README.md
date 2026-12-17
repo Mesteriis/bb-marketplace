@@ -39,25 +39,43 @@ _Crew cards: Steer, Interrupt, Relaunch and End for each worker, and a warning w
 parent is set so that the first mate isn't told when it finishes._
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/files-dark.png">
+  <img width="560" alt="A card's Files list open beside it: report.md, checklist-phone.md, signed-in.png and results.json, each with its folder, size and age, and the first mate's instructions folded; the card below, with no files, has no Files button" src="docs/screenshots/files-light.png">
+</picture>
+
+_A card's Files: what the work on its task left in the first mate's home, newest first. Pick one to open
+it in bb, beside the board._
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/crew-header-dark.png">
+  <img alt="A worker's thread with a line under its header: the task login-redirect, the title Fix the login redirect, the Blocked column, its last words asking whether to merge, and a Board button" src="docs/screenshots/crew-header-light.png">
+</picture>
+
+_A worker's own thread: its task, column and last word under the header, and Board to go back._
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-phone-dark.png">
   <img width="240" alt="The FirstMate board on a phone-width screen, with suggestions and a blocked card's Merge and Hold buttons" src="docs/screenshots/board-phone-light.png">
 </picture>
 
 _The board on a phone, where it takes the screen over the chat._
 
-![Opening the board from the thread's panel, reading a long suggestion whole, and typing an answer on a card waiting for the captain](docs/screenshots/board-demo.gif)
+![The first-run guide: the "Start using FirstMate?" toast, Start, a new FirstMate folder made for the home with Browse, the model and machine, Start the first mate, and the first mate's chat opening with the FirstMate board beside it, where it welcomes the captain and asks which project to work on first](docs/screenshots/first-run-demo.gif)
+
+_The first-run guide, right after installing: three short steps, then the first mate's chat opens with
+its board beside it and the first mate shows you around._
 
 ## What you need
 
-- bb 0.47 or newer. On bb 0.46, install with `@^0.6.0` instead of `@>=0.7.0`; on bb 0.45, with `@^0.4.0`.
+- bb 0.51 or newer. On bb 0.47 to 0.50, FirstMate stays at 0.12, the last release for them; on bb 0.46,
+  install with `@^0.6.0` instead of `@>=0.7.0`; on bb 0.45, with `@^0.4.0`.
 - A capable model for the first mate. It spends its day reading records and deciding who does what, and a
   small model gets the commands wrong. Claude Sonnet or better, or a comparable Codex model, works.
 - `git` for the projects it works on, and, for the pull request watch, the `gh` command, logged in.
 
 ## Install
 
-From the BB Community marketplace, once it is listed there: find **FirstMate Crew** under Plugins in bb,
-or run
+From the BB Community marketplace: find **FirstMate Crew** under Plugins in bb, or run
 
 ```bash
 bb plugin install firstmate-crew@bb-community
@@ -78,19 +96,46 @@ there, and `bb plugin dev` to rebuild on save. See [`AGENTS.md`](AGENTS.md).
 
 ## Getting started
 
-1. Open bb's settings, find **FirstMate**, pick the first mate's provider and model, and press **Launch**.
-   If you already started a thread in the first mate's home (the **Home directory** setting), open its
-   **FirstMate** tab and press **Adopt this thread** instead. Only a thread working in the home can be
-   adopted, because the charter the first mate follows is the home's `AGENTS.md`.
-2. The first mate is now pinned in the sidebar, in a project called **FirstMate** (its home). Open it and
-   tell it about a project: "the web app is in bb as `web` and ships through pull requests". It keeps a
-   registry, so you say this once.
+1. Right after you install FirstMate, a toast asks **Start using FirstMate?** Press **Start** for a short
+   guided setup:
+   - **Home folder**: where the first mate keeps its charter, backlog and notes, `~/FirstMate` unless you
+     choose another. Use a new or empty folder: type its path, or **Browse…** the folders on bb's machine,
+     where **New folder** makes one. In the desktop app on that machine, Browse opens the system's picker.
+   - **Model and machine**: the agent that will be your first mate. It runs on the machine bb runs on,
+     next to its home folder; your crew can still work in projects on your other machines.
+   - **Start the first mate**: FirstMate starts it, opens its chat with the **FirstMate** board beside
+     it, and the first mate walks you through your first session: what it does, your
+     first project, and a first small task.
+
+   **Later** asks again the next time you open bb; **Don't ask again** stops asking. Either way, the guide
+   is always in the command palette (**FirstMate: get started**), in FirstMate's settings (**Guided
+   setup…**) and on the FirstMate tab of any thread while no first mate is aboard. If FirstMate was already
+   set up when you updated to this version, you are never asked.
+
+   To set it up by hand instead, open bb's settings, find **FirstMate**, pick the first mate's provider and
+   model, and press **Launch**. If you already started a thread in the first mate's home (the **Home
+   directory** setting), open its **FirstMate** tab and press **Adopt this thread** instead. Only a thread
+   working in the home can be adopted, because the charter the first mate follows is the home's
+   `AGENTS.md`.
+2. The first mate is now pinned in the sidebar, in a project called **FirstMate** (its home). Tell it about
+   a project, if the guide has not already: "the web app is in bb as `web` and ships through pull
+   requests". It keeps a registry, so you say this once.
 3. Ask for work: "fix the flaky login test and add dark mode". Two workers appear under it in the sidebar
    and on the board, each in its own worktree. Minutes later:
 
    > PR ready for review, captain: https://github.com/you/web/pull/42 (fix the flaky login test - risk: low - CI green)
 
 4. "Merge it." The first mate never merges without your word, unless you have told it a project may.
+
+Two bb settings are worth a look once you are under way. FirstMate changes neither; they are yours to set:
+
+- **Resume interrupted threads after a restart** (Settings → General, off by default, or
+  `bb settings general resumeThreadsAfterRestart true`). With it on, bb picks up the workers a restart of
+  bb or of a machine cut off, and tells each what was interrupted, instead of leaving them for the first
+  mate to nudge. The first mate checks whether bb already did before it steers one.
+- **Warm worktrees** (Settings → Warm worktrees, or `bb worktree pool set <project-id> <1-4>`). For a
+  project the first mate sends a lot of work to, bb keeps a few worktrees set up in advance, so each new
+  worker starts in seconds rather than waiting for a fetch, a checkout and the setup script.
 
 ## Talking to the first mate
 
@@ -107,7 +152,7 @@ there, and `bb plugin dev` to rebuild on save. See [`AGENTS.md`](AGENTS.md).
   send, and requests up to 12,000 bytes fit. Only you can start it: agents do not use it on their own.
 - **Bearings** is where everything stands in four sections: what needs your call, what landed, what is
   under way, what is next. It is a button on the board and an entry in the command palette
-  (FirstMate: bearings), next to FirstMate: open.
+  (FirstMate: bearings), next to FirstMate: open and FirstMate: get started.
 - **Suggestions.** When the first mate has an idea of what you will want next ("Land web#42"), it shows
   as a button above the columns. Pressing one sends that request to the first mate as if you had typed
   it; it joins a turn under way, or starts one, and never interrupts. Once the first mate has it, the
@@ -136,6 +181,13 @@ Press **FirstMate** on the first mate's thread. Each card is a worker, a backlog
 - **End** archives the worker. If its task is not in Done, it asks first: bb removes the worktree after
   its grace period, and only committed work can be restored.
 - **Open thread** goes to the worker's own thread.
+- **Files** lists, newest first, what the work on a card's task has left in the first mate's home (its
+  report, checklists, screenshots, review passes, results), and any file the card's line or the worker's
+  last words name, with the first mate's own instructions to the worker folded away below. The list is
+  read again each time it opens. Pick a file to open it in bb, beside the board: Markdown, text, HTML,
+  images and video show there, from a phone through bb Connect too, and anything else offers a download.
+  A card with no files has no button. Hidden files and key files (`.env`, `*.p8`, `*.pem` and the like)
+  are never listed, nor anything outside the home. Suggestions that name a file get the button too.
 - **The captain's call.** A card waiting on you shows what the first mate needs, and under it a button for
   each answer it expects ("Merge", "Hold"). Pressing one sends that answer to the first mate as if you had
   typed it, as a suggestion does, and brings its chat into view. For anything else, type in the card's
@@ -155,6 +207,10 @@ card but not sent yet. On a worker's own thread the
 FirstMate tab shows just its card, with a note box that tells the first mate something about that worker
 without touching the worker; on any other thread it offers to adopt it (when it works in the home), or a
 way to the first mate.
+
+A worker's own thread also gets a line under its header: its task, its title and column on the board,
+and its last word on what it is doing, with a **Board** button that goes to the first mate's thread with
+the board open.
 
 Above the sections, the board shows a notice when FirstMate's own charter has moved on since you edited
 yours, and below them the watches.
@@ -177,7 +233,7 @@ panel to read or edit any of it.
 | `data/suggestions.md` | The suggestion buttons. |
 | `data/suggestions-dismissed.md` | The suggestions you trashed, the newest 50; the board writes it. Delete a line to let that suggestion back. |
 | `data/learnings.md` | Facts worth keeping across sessions. |
-| `data/<task>/` | Each task's brief, and a scout's report. |
+| `data/<task>/` | Each task's brief, and what the work leaves: reports, checklists, screenshots. A card's **Files** lists them. |
 | `watches/` | The scripts the plugin runs on a schedule. |
 
 The plugin never overwrites `captain.md`, `opening.md`, or the records once written.
