@@ -4,7 +4,7 @@ Upstream: https://github.com/hungv47/bb-plugin-app-preview
 
 Upstream directory: `app`
 
-Base revision: `daea8cba1b6ecc78b0fbdb69f80ec51d5bbad719`
+Base revision: `7f1a71c5cc40748349dd0e833afee51671d22a6a`
 
 Maintained fork: https://github.com/Mesteriis/bb-plugin-app-preview
 
