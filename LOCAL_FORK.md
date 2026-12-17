@@ -4,7 +4,7 @@ Upstream: https://github.com/steveafrost/bb-plugin-voice-mode
 
 Upstream directory: `.`
 
-Base revision: `cc7b3c077250147eaf85a9e4765f45da14075a7d`
+Base revision: `a43d831a61d410501e3a902a95d63ec5a4020487`
 
 Maintained fork: https://github.com/Mesteriis/bb-plugin-voice-mode
 
