@@ -17,9 +17,7 @@ export function affectedProviders(state: IconsState, setId: string, iconId?: str
     .sort();
 }
 
-export function fileBaseName(fileName: string): string {
-  return fileName.replace(/\.svg$/i, "").trim();
-}
+export { fileBaseName } from "../../shared/contract";
 
 export interface PickedFile {
   fileName: string;

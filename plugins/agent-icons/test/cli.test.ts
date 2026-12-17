@@ -129,3 +129,12 @@ describe("bb agent-icons", () => {
     expect(stdout).toContain("acp-beta: builtin:Calendar");
   });
 });
+
+it("lists missing assignments in id order and excludes the active provider", async () => {
+  const t = await setup([{ id: "beta", displayName: "Beta" }]);
+  for (const providerId of ["zeta", "beta", "alpha"]) {
+    await t.call("assign", { providerId, source: { builtin: "Archive" } });
+  }
+  const { stdout } = await t.harness.behavior.runCli(["list"]);
+  expect(stdout).toContain("Not in bb:\n  alpha: builtin:Archive\n  zeta: builtin:Archive");
+});

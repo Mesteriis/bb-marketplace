@@ -11,7 +11,7 @@ import {
   PluginCliError,
   type PluginCliRegistration,
 } from "@get-bb/plugin-sdk";
-import { colorSchema, iconRef, providerIdSchema, type Assignment, type IconSource, type IconsState } from "../shared/contract";
+import { absentProviderIds, colorSchema, iconRef, providerIdSchema, type Assignment, type IconSource, type IconsState } from "../shared/contract";
 import { BUILTIN_ICONS } from "../shared/builtin-icons";
 import { tooLargeReason, type Language } from "../shared/i18n";
 import { MAX_FILE_BYTES } from "../shared/limits";
@@ -60,7 +60,6 @@ function formatList(
   t: Strings,
 ): string {
   const lines: string[] = [];
-  const known = new Set(providers?.map((p) => p.id) ?? []);
   if (providers) {
     lines.push(t.providersHeading);
     for (const p of providers) {
@@ -70,9 +69,7 @@ function formatList(
   } else {
     lines.push(t.providersUnavailable);
   }
-  const absent = Object.keys(state.assignments)
-    .filter((id) => !known.has(id))
-    .sort();
+  const absent = absentProviderIds(state, providers ?? []);
   if (absent.length > 0) {
     lines.push(providers ? t.notInBb : t.assignmentsHeading);
     for (const id of absent) lines.push(`  ${id}: ${describe(state.assignments[id]!, state, t)}`);

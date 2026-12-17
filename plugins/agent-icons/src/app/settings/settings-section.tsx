@@ -1,7 +1,7 @@
 import { experimental_useProviders, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { Button } from "../../../components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../../components/ui/card";
-import { iconsContract } from "../../shared/contract";
+import { absentProviderIds, iconsContract } from "../../shared/contract";
 import { DEFAULT_LANGUAGE } from "../../shared/i18n";
 import { LanguageProvider, strings } from "../strings";
 import { errorMessage } from "./model";
@@ -31,10 +31,7 @@ export function SettingsSection() {
   const state = query.data;
   const s = strings(state.language);
   const list = providers.status === "ready" ? providers.providers : [];
-  const known = new Set(list.map((p) => p.id));
-  const absent = Object.keys(state.assignments)
-    .filter((id) => !known.has(id))
-    .sort();
+  const absent = absentProviderIds(state, list);
   const absentTitle = providers.status === "ready" ? s.notInBb : s.assignmentsTitle;
   const reloadPending = Object.keys(state.assignments).some((id) => needsReload(id, state));
 
