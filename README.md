@@ -13,7 +13,7 @@ Hand a bb thread off to Codex, Claude Code, Kimi, opencode, Cursor and more,<br>
 or adopt a terminal session that never ran in bb at all.
 
 <a href="https://github.com/vburojevic/bb-plugin-handoff/releases/latest"><img src="https://img.shields.io/github/v/release/vburojevic/bb-plugin-handoff?style=flat-square&color=57606a&label=release" alt="Latest release"></a>
-<a href="https://getbb.app"><img src="https://img.shields.io/badge/bb-%E2%89%A5%200.49-57606a?style=flat-square" alt="Requires bb 0.49 or newer"></a>
+<a href="https://getbb.app"><img src="https://img.shields.io/badge/bb-%E2%89%A5%200.51-57606a?style=flat-square" alt="Requires bb 0.51 or newer"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-57606a?style=flat-square" alt="MIT license"></a>
 <a href="https://github.com/get-bb/marketplace"><img src="https://img.shields.io/badge/BB%20Community-marketplace-57606a?style=flat-square" alt="Listed in the BB Community marketplace"></a>
 
@@ -41,7 +41,7 @@ bb plugin install git:https://github.com/vburojevic/bb-plugin-handoff.git
 ```
 
 > [!NOTE]
-> Requires bb 0.49 or newer. No keys, no configuration, no external services: it only talks to your own bb and the session files already on your disks. Older bb keeps the last release it supports, because bb only updates a plugin to a release whose engine range it meets.
+> Requires bb 0.51 or newer. No keys, no configuration, no external services: it only talks to your own bb and the session files already on your disks. Older bb keeps the last release it supports, because bb only updates a plugin to a release whose engine range it meets.
 
 ## Why
 
@@ -171,6 +171,7 @@ Or just browse recent sessions per project and tap one.
 
 - **Claude Code profiles.** Claude Code's store moves with `CLAUDE_CONFIG_DIR`. Adoption reads the configured directory, the default `~/.claude`, and any sibling profile directory (`~/.claude-work`, `~/.claude-personal`), so sessions started under a non-default profile are adoptable too, on this machine and on another one.
 - **Pi sessions.** Adoption imports the last persisted branch, not abandoned alternatives. User and assistant text, tool-call summaries, compactions and branch summaries carry over; system prompts, thinking, tool output, image bytes and extension state do not. Context edits on that branch are honored, and the source files stay untouched. Local discovery respects `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` in the **bb server process**. Remote discovery reads the default `~/.pi/agent/sessions` store; per-invocation `--session-dir` paths and Pi settings-file overrides are not discovered.
+- **OpenCode sessions.** Adoption reads both of OpenCode's layouts: current builds (`session_v2` and `session_message`) and older ones (`session`, `message` and `part`), including a store upgraded from one to the other. User and assistant text and tool calls carry over; reasoning and OpenCode's own bookkeeping rows (system notices, automatic continue prompts, compactions, model and agent switches) do not. The store is read with the `sqlite3` command, or with the SQLite built into bb's runtime where that command is missing, as on a stock Windows install.
 - **Same directory.** The new thread starts **in the session's own directory**, so the files are exactly where you left them.
 - **Clean timeline.** The transcript rides along as agent-only context: your bb timeline stays clean, the agent gets the full history.
 - **Project matching.** The project is matched from the directory (longest project-source prefix). If nothing covers it, one is created.
