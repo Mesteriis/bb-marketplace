@@ -4,7 +4,7 @@ Upstream: https://github.com/juanbermudez/bb-plugin-cua-driver
 
 Upstream directory: `.`
 
-Base revision: `b2cd7c918ae0a15c6d09d89a54980bb82e1a4691`
+Base revision: `068c7ef943bc6c2e605601e176b9f64c7fd9ad0a`
 
 Maintained fork: https://github.com/Mesteriis/bb-plugin-cua-driver
 
