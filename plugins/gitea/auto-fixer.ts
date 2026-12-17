@@ -647,13 +647,11 @@ export const pullWatchMaxTimeoutMs = 600_000;
 export type PullSignal = {
   lifecycle: PullLifecycle["state"] | "unknown";
   head: string;
-  base: string;
   mergeable: boolean | null;
   updatedAt: string;
   comments: number;
   reviewComments: number;
   checks: string;
-  statuses: string[];
 };
 
 function count(value: unknown): number {
@@ -666,7 +664,11 @@ function sha(value: unknown): string {
     : "";
 }
 
-/** The cheap change signal for one pull request: its record plus the combined head status. */
+/**
+ * The cheap change signal for one pull request: its record plus the combined head status.
+ * The base branch tip is left out: every merge to the base moves it for every open pull
+ * request, and a base move matters only when it makes a conflict, which `mergeable` shows.
+ */
 export function pullSignal(pull: unknown, combined: unknown): PullSignal {
   const entry = (
     typeof pull === "object" && pull !== null ? pull : {}
@@ -674,24 +676,14 @@ export function pullSignal(pull: unknown, combined: unknown): PullSignal {
   const status = (
     typeof combined === "object" && combined !== null ? combined : {}
   ) as Record<string, unknown>;
-  const statuses = Array.isArray(status.statuses) ? status.statuses : [];
   return {
     lifecycle: parseLifecycle(pull)?.state ?? "unknown",
     head: sha(entry.head),
-    base: sha(entry.base),
     mergeable: typeof entry.mergeable === "boolean" ? entry.mergeable : null,
     updatedAt: nonEmpty(entry.updated_at) ?? "",
     comments: count(entry.comments),
     reviewComments: count(entry.review_comments),
     checks: nonEmpty(status.state) ?? "",
-    statuses: statuses
-      .map((raw) => {
-        const item = (
-          typeof raw === "object" && raw !== null ? raw : {}
-        ) as Record<string, unknown>;
-        return `${nonEmpty(item.context) ?? ""}=${nonEmpty(item.status) ?? nonEmpty(item.state) ?? ""}@${nonEmpty(item.updated_at) ?? ""}`;
-      })
-      .sort(),
   };
 }
 
