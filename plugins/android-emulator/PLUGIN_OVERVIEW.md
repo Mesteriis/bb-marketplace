@@ -1,26 +1,15 @@
-Keep the app you are building and the device it runs on side by side: the emulator screen lives in a thread panel, and agents drive the same device from the CLI.
+Working from your laptop while the Android SDK is on another machine? Start the virtual phone there and open its screen beside your conversation in BB.
 
-## What you get
+### Use the computer that already has Android set up
 
-- Live H.264 screen of an emulator on any of your bb hosts, with touch, scroll, keyboard and system buttons.
-- Unicode text paste into the focused field and clipboard sync in both directions.
-- Environment checks for the Android SDK, ADB, emulator, hardware acceleration and AVDs, each with a hint when it fails.
-- Start an existing AVD headless and stop a running emulator.
-- Agent commands: `bb android-emulator hosts`, `list`, `start`, `stop`, `key` and `paste`.
-- Interface in 12 languages.
+Choose the connected BB host in the panel. Start a virtual device that's already set up there and watch its live screen in the chat.
 
-## How it works
+### Let the agent start the device
 
-The plugin runs on the Android host inside the bb host worker. It talks to the emulator through ADB and the bundled scrcpy-server 3.3.3, and the browser decodes the stream with WebCodecs. Each viewer connection needs a one-time token and the panel's exact origin. You pick the host in the panel; one device stream is active per host.
+Your agent can list the available virtual phones, start one, send a system key or paste text. It can stop the emulator when you're done testing.
 
-## Connection
+### Pick up on the same virtual phone
 
-- **BB network** (default) streams through bb connect shared ports and needs bb opened at getbb.app.
-- **LAN / VPN** connects the browser straight to the host over plain `ws://`, for trusted networks only. Chromium asks for local network access.
+Open the running emulator and carry on from the screen the agent left you on. Tap, scroll and enter text from the panel next to your chat.
 
-## Requirements
-
-- A bb host on Windows or Linux with the Android SDK (`platform-tools`, `emulator`), at least one AVD and working hardware acceleration (WHPX/AEHD or KVM). macOS is untested.
-- A browser with WebCodecs H.264 support.
-
-The plugin does not install the SDK, system images or hypervisors, and does not create or change AVDs.
+**Requirements:** BB 0.46+ (Plugin SDK 0.6.49+), a connected Windows or Linux BB host with the Android SDK, an existing virtual device and hardware acceleration, and a browser with H.264 WebCodecs support. The default connection uses getbb.app; trusted LAN and VPN connections are also supported. [Setup guide](https://github.com/nicolay-i/bb-plugin-android-emulator/tree/v0.1.3#requirements).
