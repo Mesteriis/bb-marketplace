@@ -9,14 +9,13 @@ responsible, and you can stop it from BB.
 
 ## What you get
 
-- **A footer readout.** A flame that turns amber or red with the heat, plus
-  CPU and memory figures, updated every 2 seconds while a BB window is on
-  screen.
-- **A popover with the answer.** Click the footer for a verdict such as
-  "Running hot since 2:13 PM, mostly Run e2e test suite", a numbers row (heat,
-  CPU, memory with swap, load per core, each with a line for the last hour),
-  the busiest threads with their CPU and memory under a **BB total** row, and
-  your recent hot spells.
+- **A footer readout.** Threads running against the limit, CPU and memory in
+  two short lines, with a flame that turns amber or red with the heat. It
+  updates every 2 seconds while a BB window is on screen.
+- **A popover with the answer.** Click the footer to see how many threads run
+  of how many allowed, who holds each place, and why the limit last moved.
+  Change the limit with − and +, or switch Auto off. Below are CPU, memory,
+  heat and load with a line for the last hour, and the latest hot spell.
 - **A drill-down for each thread.** Unfold a thread to see its five busiest
   processes. Stop its running turn, kill all its work processes, or kill one
   process with its × button. Each kill first lists what gets stopped and what

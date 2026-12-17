@@ -185,32 +185,42 @@ counts (`bb plugin logs makosh-pepel`).
 
 ## In the BB window
 
-The sidebar footer shows Hotspot's flame and labelled figures, `CPU 16%`
-and `MEM 62%`. The flame is grey while calm, amber when warm or busy, red
-when hot, and no word repeats it (the tooltip starts with `Hot`, `Warm`
-or `Busy`); the top thread's title joins the figures when they fit. In the
-usual 320px sidebar the two figures stack on two lines; narrower, MEM goes
-(or CPU, when only memory is flagged). A figure never shows without its label.
-A figure turns red at the CPU threshold, and MEM turns amber or red under
-kernel memory pressure. Hovering shows the full line; clicking opens a
-popover that leads with a verdict (running cool, warming up, working hard
-or running hot, and the thread to blame), then heat, CPU, memory (with
-swap) and load per core with a line for the last hour, then BB's total CPU and memory (the
-app's own processes plus every thread's; memory is summed RSS, so shared
-pages count more than once) and the five
-busiest threads with CPU and memory, one line each (the title opens the
-thread; "…" unfolds its five busiest processes, Stop turn and Kill
-processes…; a process the kill would target has its own × to kill just it
-and what it started, after the same confirmation, and its row then reads
-"killed"; threads under 1% CPU and
-1 GB fold into "N idle threads"), other
-busy processes with an Activity Monitor button (opens the OS monitor on
+The sidebar footer shows a two-line readout: how many threads run a turn
+against the host's limit (`2/4`, with one pip per place), then `CPU` and
+`MEM`, each a labelled number over a thin bar. The flame beside it is grey
+while calm, amber when warm or busy, red when hot. A number is coloured only
+when it crossed a line: CPU at the threshold, memory under kernel pressure,
+the thread count when every place is taken. When the row is too narrow the
+flame goes and the readout's left edge takes its colour; narrower still, it
+falls back to the one-line text (`CPU 16% · MEM 62%`), which sheds the
+thread title, then stacks, then drops MEM. A figure never shows without its
+label. Hovering shows the full line, with the thread count.
+
+Clicking opens a popover. It leads with the thread limit: `2 of 4 threads
+running`, the limit with − and + buttons, the Auto switch, a scale that
+places the limit between the rule's bounds and the host's automatic limit,
+and a sentence on the last change (`Auto lowered the limit by 1 at 19:59:
+thermal pressure heavy.`). − and + set the limit and hold it for 2 hours;
+the popover then says `Held at 6 until 21:59` with Release.
+
+Below, the threads that run a turn are listed first, each with the number
+of the place it holds (amber when the limit dropped below it), then up to
+two free places and a count of the rest, then threads that have processes
+but no turn, and the fold of idle ones (under 1% CPU and 1 GB). The header
+row carries BB's total CPU and memory. A row's title opens the thread; "…"
+unfolds its five busiest processes, Stop turn and Kill processes…; a
+process the kill would target has its own × to kill just it and what it
+started, after the same confirmation, and its row then reads "killed". A
+running thread too quiet to be in the reading still holds its place, with
+no figures.
+
+Then CPU, memory, heat and load per core, each with a line for the last
+hour, and what is busy outside BB; the latest hot spell, which opens on the
+page; and Clean up…, the Activity Monitor button (opens the OS monitor on
 the server's machine; hidden on a phone; the user's button, not an agent
-tool), the last three episodes ("hot spells" in the UI; each
-opens on the Hotspot page) and a link to the page. The page adds a memory
-plot under the CPU timeline. On a phone the
-indicator is in the sidebar drawer's footer and the popover is a bottom
-sheet.
+tool) and Full history. The page adds a memory plot under the CPU timeline.
+On a phone the indicator is in the sidebar drawer's footer and the popover
+is a bottom sheet.
 
 ## Settings
 

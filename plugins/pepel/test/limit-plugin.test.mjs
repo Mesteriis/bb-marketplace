@@ -131,3 +131,31 @@ test("no agent tool takes a limit, a hold or a switch", async () => {
   assert.equal(tool.parse({ limit: 12 }).ok === true ? Object.keys(tool.parse({ limit: 12 }).value).length : 0, 0);
   assert.equal(harness.registrations.agentTools.some((entry) => /limit_(set|hold|auto)/.test(entry.name)), false);
 });
+
+test("the limit status lists the threads that run a turn, and says so again when one starts or ends", async () => {
+  const { harness, signals } = await load();
+  harness.sdk.stub("threads.list", async () => [
+    { id: "thr_running001", title: "Build the page", status: "active", updatedAt: 1, activity: {} },
+    { id: "thr_starting01", title: null, status: "starting", updatedAt: 1, activity: {} },
+    { id: "thr_idle000001", title: "Done yesterday", status: "idle", updatedAt: 1, activity: {} },
+  ]);
+  const status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual(status.running, [
+    { threadId: "thr_running001", title: "Build the page" },
+    { threadId: "thr_starting01", title: null },
+  ]);
+  const before = signals(LIMIT_CHANGED).length;
+  const thread = (id) => ({ thread: { id, projectId: "proj_x", status: "active" } });
+  await harness.emitThreadEvent("thread.active", thread("thr_idle000001"));
+  await harness.emitThreadEvent("thread.idle", { ...thread("thr_running001"), lastAssistantText: null });
+  assert.equal(signals(LIMIT_CHANGED).length, before + 2);
+});
+
+test("when BB's threads cannot be listed the status still answers, with running unknown", async () => {
+  const { harness } = await load();
+  harness.sdk.stub("threads.list", async () => {
+    throw new Error("HTTP 503");
+  });
+  const status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual([status.available, status.limit, status.running], [true, 6, null]);
+});

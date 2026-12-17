@@ -80,3 +80,12 @@ export function describeLimit(status: LimitStatusText, changes: readonly LimitCh
   else lines.push("Recent changes, newest first:", ...changes.map((change) => `  ${changeLine(change, clock)}`));
   return lines;
 }
+
+/** `Auto lowered the limit by 1 at 19:59: thermal pressure heavy.` */
+export function changeSentence(change: LimitChangeText, clock: Clock): string {
+  const at = clock(change.at);
+  if (change.source === "hold") return `You set the limit to ${change.to} at ${at}.`;
+  if (change.source === "manual") return `The limit was set to ${change.to} outside Makosh Pepel at ${at}.`;
+  const step = change.to - change.from;
+  return `Auto ${step < 0 ? "lowered" : "raised"} the limit by ${Math.abs(step)} at ${at}: ${reason(change)}.`;
+}

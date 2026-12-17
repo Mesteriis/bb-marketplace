@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildSlots, pillLayout, scaleMarks, stepTarget } from "../src/core/slots.ts";
+
+const t = (n) => ({ threadId: `thr_${n}`, title: `T${n}` });
+
+test("running threads take numbered places and the rest of the limit is free", () => {
+  const slots = buildSlots(4, [t(1), t(2)]);
+  assert.deepEqual(slots.rows, [
+    { slot: 1, threadId: "thr_1", title: "T1", over: false },
+    { slot: 2, threadId: "thr_2", title: "T2", over: false },
+  ]);
+  assert.deepEqual([slots.occupied, slots.free, slots.freeShown, slots.freeHidden, slots.over], [2, 2, 2, 0, 0]);
+});
+
+test("only two free places are drawn; the others are counted", () => {
+  const slots = buildSlots(12, [t(1)]);
+  assert.deepEqual([slots.free, slots.freeShown, slots.freeHidden], [11, 2, 9]);
+  const full = buildSlots(2, [t(1), t(2)]);
+  assert.deepEqual([full.free, full.freeShown, full.freeHidden], [0, 0, 0]);
+});
+
+test("threads still running above a lowered limit are marked as over it", () => {
+  const slots = buildSlots(2, [t(1), t(2), t(3)]);
+  assert.deepEqual(slots.rows.map((row) => [row.slot, row.over]), [[1, false], [2, false], [3, true]]);
+  assert.deepEqual([slots.occupied, slots.free, slots.over], [3, 0, 1]);
+  const paused = buildSlots(0, [t(1)]);
+  assert.deepEqual([paused.rows[0].over, paused.free, paused.over], [true, 0, 1]);
+});
+
+test("without a readable limit the running threads are listed and nothing is called free or over", () => {
+  const slots = buildSlots(null, [t(1), t(2)]);
+  assert.deepEqual(slots.rows.map((row) => row.over), [false, false]);
+  assert.deepEqual([slots.occupied, slots.free, slots.freeShown, slots.over], [2, 0, 0, 0]);
+  assert.deepEqual(buildSlots(4, []).rows, []);
+});
+
+test("the scale places the limit and the rule's bounds along the host's automatic limit", () => {
+  assert.deepEqual(scaleMarks({ limit: 4, min: 2, max: 12, automatic: 18 }), {
+    fill: 22.2,
+    marks: [{ value: 2, at: 11.1 }, { value: 12, at: 66.7 }, { value: 18, at: 100 }],
+  });
+  assert.deepEqual(scaleMarks({ limit: 18, min: 2, max: 12, automatic: 18 }).fill, 100);
+  assert.deepEqual(scaleMarks({ limit: 25, min: 2, max: 12, automatic: 18 }).fill, 100);
+});
+
+test("bounds outside the host's limit, or equal to it, are not drawn twice", () => {
+  assert.deepEqual(scaleMarks({ limit: 4, min: 2, max: 18, automatic: 18 }).marks, [{ value: 2, at: 11.1 }, { value: 18, at: 100 }]);
+  assert.deepEqual(scaleMarks({ limit: 4, min: 0, max: 30, automatic: 18 }).marks, [{ value: 18, at: 100 }]);
+  assert.equal(scaleMarks({ limit: null, min: 2, max: 12, automatic: 18 }), null);
+  assert.equal(scaleMarks({ limit: 4, min: 2, max: 12, automatic: null }), null);
+  assert.equal(scaleMarks({ limit: 4, min: 2, max: 12, automatic: 0 }), null);
+});
+
+test("a step moves the limit by one within 0 and the host's automatic limit", () => {
+  assert.equal(stepTarget(4, 1, 18), 5);
+  assert.equal(stepTarget(4, -1, 18), 3);
+  assert.equal(stepTarget(0, -1, 18), null);
+  assert.equal(stepTarget(18, 1, 18), null);
+  assert.equal(stepTarget(20, -1, 18), 18, "above the host's limit: a step down lands on it");
+  assert.equal(stepTarget(null, 1, 18), null);
+  assert.equal(stepTarget(4, 1, null), null);
+});
+
+test("the footer pill sheds the flame, then falls back to plain text, as the row narrows", () => {
+  assert.equal(pillLayout(140), "full");
+  assert.equal(pillLayout(118), "full");
+  assert.equal(pillLayout(117), "compact");
+  assert.equal(pillLayout(99), "compact");
+  assert.equal(pillLayout(98), "text");
+  assert.equal(pillLayout(Number.POSITIVE_INFINITY), "full");
+});

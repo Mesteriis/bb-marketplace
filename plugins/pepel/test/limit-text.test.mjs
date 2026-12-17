@@ -54,3 +54,13 @@ test("the status text lists the limit, the bounds, the hold and the latest chang
     "`bb concurrency-limit status` gave no usable host. With several hosts, set limitHostId.",
   ]);
 });
+
+test("the popover says the last change as a sentence, and who made it", async () => {
+  const { changeSentence } = await import("../src/core/limit-text.ts");
+  assert.equal(changeSentence(change({ from: 5, to: 4, cause: "thermal", thermal: 2 }), clock), "Auto lowered the limit by 1 at t5: thermal pressure heavy.");
+  assert.equal(changeSentence(change(), clock), "Auto lowered the limit by 2 at t5: load 2.34× cores.");
+  assert.equal(changeSentence(change({ from: 6, to: 7, cause: "calm", load1: 0.4 }), clock), "Auto raised the limit by 1 at t5: calm for 5 samples (load 0.4× cores).");
+  assert.equal(changeSentence(change({ from: 18, to: 12, cause: "clamp" }), clock), "Auto lowered the limit by 6 at t5: brought back inside the bounds.");
+  assert.equal(changeSentence(change({ from: 6, to: 4, source: "hold", cause: null }), clock), "You set the limit to 4 at t5.");
+  assert.equal(changeSentence(change({ from: 6, to: 9, source: "manual", cause: null }), clock), "The limit was set to 9 outside Makosh Pepel at t5.");
+});

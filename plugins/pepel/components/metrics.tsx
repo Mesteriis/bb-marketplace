@@ -151,7 +151,16 @@ const peakOf = (values: Array<number | null>) =>
  * Heat, CPU, memory and load. Four columns; two on a narrow page. Renders
  * nothing before the first sample.
  */
-export function MetricsRow({ status, size }: { status: Status | null; size: "sheet" | "page" }) {
+export function MetricsRow({
+  status,
+  size,
+  lead = "heat",
+}: {
+  status: Status | null;
+  size: "sheet" | "page";
+  /** Which comes first: heat (the page), or CPU and memory (the popover, where heat follows them). */
+  lead?: "heat" | "usage";
+}) {
   const latest = status?.latest ?? null;
   if (status === null || latest === null) return null;
   const recent: TimelinePoint[] = status.recent;
@@ -177,13 +186,7 @@ export function MetricsRow({ status, size }: { status: Status | null; size: "she
   const loadPeak = peakOf(loadValues);
   const loadAlert: Alert = latest.load >= 1 ? "warn" : null;
 
-  return (
-    <div
-      className={cn(
-        "grid gap-x-4 gap-y-3",
-        size === "page" ? "grid-cols-2 rounded-lg border border-border bg-card p-4 sm:grid-cols-4 sm:gap-x-6" : "grid-cols-4",
-      )}
-    >
+  const heatCell = (
       <Metric
         label="Heat"
         value={capitalize(thermalLabel(thermal))}
@@ -194,6 +197,9 @@ export function MetricsRow({ status, size }: { status: Status | null; size: "she
       >
         <HeatStrip levels={levels} />
       </Metric>
+  );
+  const usageCells = (
+    <>
       <Metric
         label="CPU"
         value={pct(latest.cpu)}
@@ -219,6 +225,9 @@ export function MetricsRow({ status, size }: { status: Status | null; size: "she
       >
         <Spark values={memValues} max={100} alert={memAlert} />
       </Metric>
+    </>
+  );
+  const loadCell = (
       <Metric
         label="Load"
         value={latest.load.toFixed(2)}
@@ -229,6 +238,19 @@ export function MetricsRow({ status, size }: { status: Status | null; size: "she
       >
         <Spark values={loadValues} max={Math.max(1, loadPeak ?? 0)} alert={loadAlert} />
       </Metric>
+  );
+
+  return (
+    <div
+      className={cn(
+        "grid gap-x-4 gap-y-3",
+        size === "page" ? "grid-cols-2 rounded-lg border border-border bg-card p-4 sm:grid-cols-4 sm:gap-x-6" : "grid-cols-4",
+      )}
+    >
+      {lead === "heat" ? heatCell : null}
+      {usageCells}
+      {lead === "usage" ? heatCell : null}
+      {loadCell}
     </div>
   );
 }

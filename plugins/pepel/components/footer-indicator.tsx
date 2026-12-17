@@ -7,8 +7,9 @@
 // sidebar, and portals React into it. The <li> carries this plugin's scope
 // attributes so its Tailwind classes apply. The server decides every kill;
 // this file only shows a plan and returns the plan id it was given.
-import { LimitRow } from "@/components/limit-row";
-import { useLimit } from "@/hooks/use-limit";
+import { FooterPill } from "@/components/footer-pill";
+import { LimitHero } from "@/components/limit-hero";
+import { type LimitState, useLimit } from "@/hooks/use-limit";
 import { type FocusEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -28,9 +29,10 @@ import { usePortalScopeProps } from "../lib/portal-scope";
 import { bbTotalTitle, cpuText, dayClockText, durationText, pct, threadMeta } from "../lib/present";
 import { RUNNING_CHANGED, SAMPLED } from "../lib/signals";
 import { emptyList, listRows, nextList } from "../lib/thread-list";
+import { buildSlots, pillLayout } from "../src/core/slots";
 import { cn } from "../lib/utils";
 import { type StatusState, useStatus } from "../hooks/use-status";
-import { ErrorNote, FlameIcon, HEAT_ICON, SkeletonLine, VerdictBlock, thermalSwatch } from "./heat";
+import { ErrorNote, FlameIcon, HEAT_ICON, thermalSwatch } from "./heat";
 import { MetricsRow } from "./metrics";
 import { KillConfirm } from "./kill-confirm";
 import { MonitorButton, useOpenMonitor } from "./monitor-button";
@@ -126,6 +128,14 @@ function closeSidebarDrawer(from: Element) {
 export const ALERT_TEXT: Record<Exclude<MetricAlert, null>, string> = {
   warn: "text-[var(--warning-text)]",
   hot: "text-destructive",
+};
+
+/** The pill's left edge when the flame does not fit: the same colours as the flame. */
+const HEAT_EDGE: Record<FooterHeat | "calm", string> = {
+  calm: "border-muted-foreground/50",
+  Busy: "border-[var(--warning)]",
+  Warm: "border-[var(--warning)]",
+  Hot: "border-destructive",
 };
 
 /** The flame, its gap and a little slack, in px, beside the measured text. */
@@ -224,6 +234,7 @@ export function FooterIndicator() {
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const content = useRef<HTMLDivElement>(null);
   const box = useTextBox(button);
+  const limit = useLimit();
   if (slot === null) return null;
   const view = footerView({
     latest: status?.latest ?? null,
@@ -233,7 +244,14 @@ export function FooterIndicator() {
   const line = fitFooter(view, box?.width ?? Number.POSITIVE_INFINITY, (text, size) =>
     box === null ? 0 : textWidth(text, size === "stack" ? box.stack : box.line),
   );
-  const tooltip = state.error !== null && status === null ? `Hotspot: can't read the sampler (${state.error})` : view.tooltip;
+  const running = limit.status?.running?.length ?? null;
+  const hostLimit = limit.status?.available === true ? limit.status.limit : null;
+  // The two-line readout when the row has room for it; the text line when it does not, or before the first sample.
+  const layout = status?.latest == null ? "text" : pillLayout((box?.width ?? Number.POSITIVE_INFINITY) + ICON_AND_GAP);
+  const threadsNote =
+    running === null ? "" : `\nThreads: ${running}${hostLimit === null ? "" : ` of ${hostLimit}`} running`;
+  const tooltip =
+    state.error !== null && status === null ? `Hotspot: can't read the sampler (${state.error})` : `${view.tooltip}${threadsNote}`;
   return createPortal(
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -243,21 +261,37 @@ export function FooterIndicator() {
           title={tooltip}
           aria-label={tooltip}
           data-testid="hotspot-footer-indicator"
-          data-hotspot-line={`${line.layout}: ${line.text}`}
+          data-hotspot-line={layout === "text" ? `${line.layout}: ${line.text}` : `pill-${layout}`}
           className={cn(
             // On a phone the drawer leaves ~75px beside the other readouts: no padding, so both numbers still fit.
-            "flex h-8 w-full min-w-0 items-center gap-1 rounded-md px-1 text-xs tabular-nums outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:pointer-coarse:px-0",
+            "flex w-full min-w-0 items-center gap-1.5 rounded-md px-1 text-xs tabular-nums outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring max-md:pointer-coarse:px-0",
+            layout === "text" ? "h-8" : "h-10",
+            // Without room for the flame, the pill's edge carries the heat.
+            layout === "compact" && cn("border-l-2 pl-1.5", HEAT_EDGE[view.heat ?? "calm"]),
             TOUCH,
           )}
         >
-          <FlameIcon
-            className={cn(
-              "size-3.5",
-              HEAT_ICON[view.heat ?? "calm"],
-              view.tone === "idle" && "opacity-50",
-            )}
-          />
-          <FooterText line={line} />
+          {layout === "compact" ? null : (
+            <FlameIcon
+              className={cn(
+                "size-3.5",
+                HEAT_ICON[view.heat ?? "calm"],
+                view.tone === "idle" && "opacity-50",
+              )}
+            />
+          )}
+          {layout === "text" ? (
+            <FooterText line={line} />
+          ) : (
+            <FooterPill
+              running={running}
+              limit={hostLimit}
+              cpu={view.cpu}
+              cpuPercent={status?.latest?.cpu ?? null}
+              mem={view.mem}
+              memPercent={status?.latest?.memory?.percent ?? null}
+            />
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -277,6 +311,7 @@ export function FooterIndicator() {
         {open ? (
           <HotspotPopover
             state={state}
+            limit={limit}
             close={() => {
               setOpen(false);
               closeSidebarDrawer(slot);
@@ -386,8 +421,7 @@ function useNoShrink(reset: unknown) {
   return setElement;
 }
 
-function HotspotPopover({ state, close }: { state: StatusState; close: () => void }) {
-  const limit = useLimit();
+export function HotspotPopover({ state, limit, close }: { state: StatusState; limit: LimitState; close: () => void }) {
   const rpc = useRpc<typeof rpcContract>();
   const navigate = useBbNavigate();
   const { overview, refetch } = useOverview();
@@ -466,10 +500,51 @@ function HotspotPopover({ state, close }: { state: StatusState; close: () => voi
       />
     );
 
-  const threads = showIdle ? [...busyThreads, ...idleThreads] : busyThreads;
+  // A place under the limit belongs to a thread that runs a turn, however
+  // little CPU it uses: those rows lead the list, numbered. The limit's own
+  // list names them all; the overview covers the reading's top threads while
+  // that list loads.
+  const runningIds = new Set((limit.status?.running ?? []).map((thread) => thread.threadId));
+  const runsTurn = (threadId: string) =>
+    limit.status?.running != null ? runningIds.has(threadId) : overview?.running[threadId] === true;
+  const sampled = [...busyThreads, ...idleThreads];
+  const sampledRunning = sampled.filter((row) => runsTurn(row.thread.threadId));
+  const sampledIds = new Set(sampled.map((row) => row.thread.threadId));
+  // Running threads the reading left out: too quiet to be among its top threads.
+  const quietRunning = (limit.status?.running ?? []).filter((thread) => !sampledIds.has(thread.threadId));
+  const slots = buildSlots(limit.status?.available === true ? limit.status.limit : null, [
+    ...sampledRunning.map((row) => ({ threadId: row.thread.threadId, title: row.thread.title })),
+    ...quietRunning,
+  ]);
+  const slotOf = new Map(slots.rows.map((row) => [row.threadId, row] as const));
+  const restBusy = busyThreads.filter((row) => !runsTurn(row.thread.threadId));
+  const restIdle = idleThreads.filter((row) => !runsTurn(row.thread.threadId));
+  const rest = showIdle ? [...restBusy, ...restIdle] : restBusy;
   const cpuThreshold = status?.cpuThreshold ?? 80;
   const others = latest?.procs.filter((proc) => proc.cpu >= 1).slice(0, 3) ?? [];
-  const threadCount = busyThreads.length + idleThreads.length;
+  const nothingListed = slots.rows.length + slots.freeShown + restBusy.length + restIdle.length === 0;
+  const threadRow = ({ thread, present }: (typeof sampled)[number]) => (
+    <ThreadRow
+      key={thread.threadId}
+      thread={thread}
+      present={present}
+      slot={slotOf.get(thread.threadId) ?? null}
+      running={overview === null ? null : runsTurn(thread.threadId)}
+      hot={present && thread.cpu >= cpuThreshold}
+      expanded={expanded === thread.threadId}
+      onToggle={() => setExpanded((current) => (current === thread.threadId ? null : thread.threadId))}
+      onOpen={() => {
+        close();
+        navigate.toThread(thread.threadId);
+      }}
+      busy={busy}
+      allowKill={overview?.allowKill === true}
+      onStop={stopTurn}
+      onKill={planKill}
+      ended={ended}
+      confirming={plan !== null}
+    />
+  );
 
   // Only the thread list scrolls: the verdict and numbers above it and the
   // hot spells below stay in view however many threads there are. The
@@ -487,19 +562,7 @@ function HotspotPopover({ state, close }: { state: StatusState; close: () => voi
             <ErrorNote title="Can't read Hotspot right now" detail={state.error} onRetry={state.retry} />
           ) : (
             <>
-              <VerdictBlock status={status} size="sheet" onNavigate={close} />
-              <MetricsRow status={status} size="sheet" />
-              <LimitRow state={limit} />
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  close();
-                  navigate.toPluginPanel("makosh-pepel", { subPath: "cleanup" });
-                }}
-              >
-                Clean up…
-              </Button>
+              <LimitHero state={limit} />
             </>
           )}
         </div>
@@ -512,9 +575,9 @@ function HotspotPopover({ state, close }: { state: StatusState; close: () => voi
               read as parts of it.
             */}
             <div className="flex shrink-0 items-baseline gap-3 px-4 text-xs font-medium text-muted-foreground">
-              <h3 className="min-w-0 flex-1 truncate">Busiest threads</h3>
+              <h3 className="min-w-0 flex-1 truncate">Threads</h3>
               {latest.bb == null ? (
-                threads.length === 0 ? null : (
+                nothingListed ? null : (
                   <>
                     <span className={CPU_COLUMN}>CPU</span>
                     <span className={MEM_COLUMN}>Memory</span>
@@ -533,40 +596,43 @@ function HotspotPopover({ state, close }: { state: StatusState; close: () => voi
                 open, except when the user hides the idle threads.
               */}
               <div ref={listRef} className={LIST_FLOOR}>
-                {threadCount === 0 ? (
-                  <Empty>No BB thread is using the CPU.</Empty>
+                {nothingListed ? (
+                  <Empty>No BB thread is running or using the CPU.</Empty>
                 ) : (
                   <ul>
-                    {threads.map(({ thread, present }) => (
-                      <ThreadRow
+                    {sampledRunning.map(threadRow)}
+                    {quietRunning.map((thread) => (
+                      <QuietSlotRow
                         key={thread.threadId}
-                        thread={thread}
-                        present={present}
-                        running={overview === null ? null : overview.running[thread.threadId] === true}
-                        hot={present && thread.cpu >= cpuThreshold}
-                        expanded={expanded === thread.threadId}
-                        onToggle={() => setExpanded((current) => (current === thread.threadId ? null : thread.threadId))}
+                        slot={slotOf.get(thread.threadId) ?? null}
+                        title={thread.title ?? thread.threadId}
                         onOpen={() => {
                           close();
                           navigate.toThread(thread.threadId);
                         }}
-                        busy={busy}
-                        allowKill={overview?.allowKill === true}
-                        onStop={stopTurn}
-                        onKill={planKill}
-                        ended={ended}
-                        confirming={plan !== null}
                       />
                     ))}
+                    {Array.from({ length: slots.freeShown }, (_, index) => (
+                      <FreeSlotRow key={`free-${index}`} slot={slots.occupied + index + 1} />
+                    ))}
+                    {slots.freeHidden === 0 ? null : (
+                      <li className="flex h-6 items-center pl-2 text-xs text-muted-foreground tabular-nums">
+                        +{slots.freeHidden} more free
+                      </li>
+                    )}
+                    {rest.length === 0 ? null : (
+                      <li className="pt-2 pb-0.5 pl-2 text-xs text-muted-foreground">No turn running</li>
+                    )}
+                    {rest.map(threadRow)}
                   </ul>
                 )}
-                {idleThreads.length === 0 ? null : (
+                {restIdle.length === 0 ? null : (
                   <button
                     type="button"
                     aria-expanded={showIdle}
                     onClick={() => {
                       // An unfolded idle row folds away with the others.
-                      if (showIdle && idleThreads.some((row) => row.thread.threadId === expanded)) setExpanded(null);
+                      if (showIdle && restIdle.some((row) => row.thread.threadId === expanded)) setExpanded(null);
                       if (showIdle) setIdleHidden((count) => count + 1);
                       setShowIdle(!showIdle);
                     }}
@@ -577,77 +643,72 @@ function HotspotPopover({ state, close }: { state: StatusState; close: () => voi
                   >
                     <Icon name="ChevronRight" className={cn("size-3.5 transition-transform", showIdle && "rotate-90")} />
                     {showIdle
-                      ? `Hide ${idleThreads.length === 1 ? "the idle thread" : "idle threads"}`
-                      : `${idleThreads.length} idle thread${idleThreads.length === 1 ? "" : "s"}`}
+                      ? `Hide ${restIdle.length === 1 ? "the idle thread" : "idle threads"}`
+                      : `${restIdle.length} idle thread${restIdle.length === 1 ? "" : "s"}`}
                   </button>
                 )}
-                {/*
-                  Its line is kept when nothing outside BB is busy, so the list
-                  does not grow when something is. The monitor button and its
-                  failure share the line, so neither adds height.
-                */}
-                <div className="flex items-center gap-2 py-1 text-xs">
-                  {monitorError !== null ? (
-                    <p role="alert" title={monitorError} className="min-w-0 flex-1 truncate text-destructive">
-                      {monitorError}
-                    </p>
-                  ) : others.length === 0 ? (
-                    <p aria-hidden="true" className="min-w-0 flex-1">
-                      &nbsp;
-                    </p>
-                  ) : (
-                    <p className="min-w-0 flex-1 truncate tabular-nums text-muted-foreground">
-                      Also busy outside BB: {others.map((proc) => `${proc.name} ${pct(proc.cpu)}`).join(" · ")}
-                    </p>
-                  )}
-                  {status?.monitor == null ? null : (
-                    <MonitorButton monitor={status.monitor} onOpen={openMonitor} busy={monitorBusy} className="-my-1 -mr-1 px-1 py-1" />
-                  )}
-                </div>
               </div>
             </div>
           </section>
         )}
 
-        <Section
-          title="Recent hot spells"
-          columns={
-            <button
-              type="button"
-              onClick={() => {
-                close();
-                navigate.toPluginPanel("makosh-pepel");
-              }}
-              className="-my-1 -mr-1 flex shrink-0 items-center gap-0.5 rounded-md px-1 py-1 font-normal text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring max-md:pointer-coarse:min-h-11"
-            >
-              Full history
-              <Icon name="ChevronRight" className="size-3.5" />
-            </button>
-          }
-        >
-          {overview === null ? (
-            <div className={cn("space-y-2 py-2", EPISODES_FLOOR)}>
-              <SkeletonLine className="w-3/4" />
-              <SkeletonLine className="w-2/3" />
-            </div>
-          ) : overview.episodes.length === 0 ? (
-            <Empty>None recorded. Hotspot will tell you when your Mac starts running hot.</Empty>
-          ) : (
-            // Room for three spells, so a new one does not grow the popover.
-            <ul className={cn("-mx-2 pt-1", EPISODES_FLOOR)}>
-              {overview.episodes.slice(0, 3).map((episode) => (
-                <EpisodeRow
-                  key={episode.id}
-                  episode={episode}
-                  onOpen={() => {
-                    close();
-                    navigate.toPluginPanel("makosh-pepel", { subPath: `episode/${episode.id}` });
-                  }}
-                />
-              ))}
+        {latest === null ? null : (
+          <section className="shrink-0 space-y-2 border-t border-border px-4 py-3">
+            <MetricsRow status={status} size="sheet" lead="usage" />
+            {monitorError !== null ? (
+              <p role="alert" title={monitorError} className="truncate text-xs text-destructive">
+                {monitorError}
+              </p>
+            ) : others.length === 0 ? null : (
+              <p className="truncate text-xs tabular-nums text-muted-foreground">
+                Also busy outside BB: {others.map((proc) => `${proc.name} ${pct(proc.cpu)}`).join(" · ")}
+              </p>
+            )}
+          </section>
+        )}
+
+        {overview === null || overview.episodes.length === 0 ? null : (
+          <section className="shrink-0 border-t border-border px-2 py-1.5">
+            <ul>
+              <EpisodeRow
+                episode={overview.episodes[0]}
+                onOpen={() => {
+                  close();
+                  navigate.toPluginPanel("makosh-pepel", { subPath: `episode/${overview.episodes[0].id}` });
+                }}
+              />
             </ul>
+          </section>
+        )}
+
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 text-xs">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              close();
+              navigate.toPluginPanel("makosh-pepel", { subPath: "cleanup" });
+            }}
+          >
+            <Icon name="BrushCleaning" fallback="Trash2" className="size-3.5" />
+            Clean up…
+          </Button>
+          <span className="min-w-0 flex-1" />
+          {status?.monitor == null ? null : (
+            <MonitorButton monitor={status.monitor} onOpen={openMonitor} busy={monitorBusy} className="px-1 py-1" />
           )}
-        </Section>
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              navigate.toPluginPanel("makosh-pepel");
+            }}
+            className="flex shrink-0 items-center gap-1 rounded-md px-1 py-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring max-md:pointer-coarse:min-h-11"
+          >
+            <Icon name="History" fallback="Clock" className="size-3.5" />
+            Full history
+          </button>
+        </div>
       </div>
     </>
   );
@@ -680,9 +741,60 @@ function BbTotal({ bb }: { bb: NonNullable<NonNullable<Status["latest"]>["bb"]> 
  * runs, Stop turn and Kill processes…), so the rare actions cost no space
  * until asked for and Kill stays one step further away than Open.
  */
+/** The numbered place a running thread holds; amber when the limit dropped below it. */
+function SlotBadge({ slot, over }: { slot: number; over: boolean }) {
+  return (
+    <span
+      title={over ? "Running above the limit; it finishes its turn" : `Place ${slot} under the limit`}
+      className={cn(
+        "grid size-[18px] shrink-0 place-items-center rounded-[5px] text-[11px] leading-none font-bold tabular-nums",
+        over ? "bg-[var(--warning)] text-background" : "bg-primary text-primary-foreground",
+      )}
+    >
+      {slot}
+    </span>
+  );
+}
+
+/** A running thread the reading left out: it holds a place but its CPU and memory are not known. */
+function QuietSlotRow({ slot, title, onOpen }: { slot: { slot: number; over: boolean } | null; title: string; onOpen: () => void }) {
+  return (
+    <li className="-mx-2 my-0.5 flex items-center gap-3 rounded-md bg-muted/40 pl-2">
+      <button
+        type="button"
+        onClick={onOpen}
+        title={`${title}\nRunning a turn; not among the busiest threads in the latest reading`}
+        className={cn(
+          "group flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          TOUCH,
+        )}
+      >
+        {slot === null ? null : <SlotBadge slot={slot.slot} over={slot.over} />}
+        <span className="truncate decoration-muted-foreground/60 underline-offset-4 group-hover:underline">{title}</span>
+      </button>
+      <span className={cn(CPU_COLUMN, "text-muted-foreground")}>—</span>
+      <span className={cn(MEM_COLUMN, "text-muted-foreground")}>—</span>
+      <span aria-hidden="true" className={ACTIONS_COLUMN} />
+    </li>
+  );
+}
+
+/** A place under the limit nobody holds. */
+function FreeSlotRow({ slot }: { slot: number }) {
+  return (
+    <li className="-mx-2 my-0.5 flex h-7 items-center gap-2 rounded-md border border-dashed border-border pl-2 text-xs text-muted-foreground">
+      <span className="grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-muted text-[11px] leading-none tabular-nums">
+        {slot}
+      </span>
+      free
+    </li>
+  );
+}
+
 function ThreadRow({
   thread,
   present,
+  slot = null,
   running,
   hot,
   expanded,
@@ -698,6 +810,8 @@ function ThreadRow({
   thread: ThreadEntry;
   /** False when the latest reading left this thread out: CPU is unknown, memory is the last seen. */
   present: boolean;
+  /** The place under the limit this thread holds while it runs a turn. */
+  slot?: { slot: number; over: boolean } | null;
   /** Null while the overview loads. */
   running: boolean | null;
   hot: boolean;
@@ -719,7 +833,7 @@ function ThreadRow({
   // The meta line in the panel says why Stop turn is off ("no turn running").
   const metaId = `hotspot-meta-${thread.threadId}`;
   return (
-    <li className={cn("-mx-2 rounded-md", expanded && "bg-muted/60")}>
+    <li className={cn("-mx-2 rounded-md", slot !== null && "my-0.5", expanded ? "bg-muted/60" : slot !== null && "bg-muted/40")}>
       <div className="flex items-center gap-3 pr-0 pl-2">
         <button
           type="button"
@@ -730,9 +844,10 @@ function ThreadRow({
             TOUCH,
           )}
         >
+          {slot === null ? null : <SlotBadge slot={slot.slot} over={slot.over} />}
           <span className="truncate decoration-muted-foreground/60 underline-offset-4 group-hover:underline">{title}</span>
-          {/* A phone's row has no room for the tag; the unfolded panel says it there. */}
-          {running === true ? (
+          {/* The badge already says it runs; without one, a phone's row has no room for the tag. */}
+          {slot === null && running === true ? (
             <span className="shrink-0 text-xs font-normal text-muted-foreground max-sm:sr-only">· running</span>
           ) : null}
         </button>
@@ -1004,21 +1119,6 @@ const MEM_COLUMN = "w-16 shrink-0 text-right";
 const ACTIONS_COLUMN = "w-8 shrink-0 max-md:pointer-coarse:w-11";
 /** Room for three lines (rows or the idle fold), 32px each or 44px under a finger, and the outside-BB line. */
 const LIST_FLOOR = "min-h-30 max-md:pointer-coarse:min-h-39";
-/** Room for three hot spells and the list's top padding. */
-const EPISODES_FLOOR = "min-h-25 max-md:pointer-coarse:min-h-34";
-
-function Section({ title, columns, children }: { title: string; columns?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="shrink-0 border-t border-border px-4 pt-3 pb-2">
-      <div className="flex items-baseline gap-3 text-xs font-medium text-muted-foreground">
-        <h3 className="min-w-0 flex-1">{title}</h3>
-        {columns}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 function Empty({ children }: { children: ReactNode }) {
   return <p className="py-2 text-xs text-muted-foreground">{children}</p>;
 }

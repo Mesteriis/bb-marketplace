@@ -94,7 +94,7 @@ import type { CleanupSource, IdleThread } from "./src/adapters/bb/cleanup/source
 import { createProcessesSource, createRuntimesSource } from "./src/adapters/bb/cleanup/threads";
 import { type LimitCli, createLimitCli } from "./src/adapters/bb/limit-cli";
 import { createLimitStore } from "./src/adapters/bb/limit-store";
-import { LimitRefused, createLimiter } from "./src/adapters/bb/limiter";
+import { type LimitStatus, LimitRefused, createLimiter } from "./src/adapters/bb/limiter";
 import { type RunCommand, bbEnv, createSystemRun, resolveBb, resolveTool } from "./src/adapters/bb/run-command";
 
 const TITLE_TTL_MS = 10 * 60_000;
@@ -387,9 +387,15 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     const payload: RunningChangedSignal = { threadId, running };
     bb.realtime.publish(RUNNING_CHANGED, payload);
   }
-  bb.events.on("thread.active", ({ thread }) => announceRunning(thread.id, true));
-  bb.events.on("thread.idle", ({ thread }) => announceRunning(thread.id, false));
-  bb.events.on("thread.failed", ({ thread }) => announceRunning(thread.id, false));
+  // Any thread starting or ending a turn changes how many places under the
+  // limit are taken, whether or not the popover lists that thread.
+  function turnChanged(threadId: string, running: boolean): void {
+    announceRunning(threadId, running);
+    bb.realtime.publish(LIMIT_CHANGED, null);
+  }
+  bb.events.on("thread.active", ({ thread }) => turnChanged(thread.id, true));
+  bb.events.on("thread.idle", ({ thread }) => turnChanged(thread.id, false));
+  bb.events.on("thread.failed", ({ thread }) => turnChanged(thread.id, false));
 
   /**
    * A fresh-enough reading for "now": the last one, or a new one that peeks
@@ -492,6 +498,20 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       bb.realtime.publish(LIMIT_STUCK, signal);
     },
   });
+  /** The threads running a turn, which are what the limit counts; null when they cannot be listed. */
+  async function runningThreads(): Promise<{ threadId: string; title: string | null }[] | null> {
+    try {
+      const threads = await bb.sdk.threads.list({ archived: false, limit: 200 });
+      return threads
+        .filter((thread) => RUNNING.has(thread.status))
+        .slice(0, 50)
+        .map((thread) => ({ threadId: thread.id, title: thread.title ?? null }));
+    } catch {
+      return null;
+    }
+  }
+  /** The limit as the app shows it: the limiter's status plus who holds the places. */
+  const limitView = async (status: LimitStatus) => ({ ...status, running: await runningThreads() });
   /** A refused hold is the user's input, not a server fault. */
   async function limitCall<T>(work: () => Promise<T>): Promise<T> {
     try {
@@ -684,24 +704,24 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       bb.log.info(`memory free from the app: ${result.ok ? "done" : "failed"}`);
       return result;
     },
-    limitStatus: () => limiter.status(),
+    limitStatus: async () => limitView(await limiter.status()),
     limitHold: ({ limit, hours }) =>
       limitCall(async () => {
         const status = await limiter.hold(limit, hours);
         bb.log.info(`thread limit held at ${limit} for ${hours} h from the app`);
         bb.realtime.publish(LIMIT_CHANGED, null);
-        return status;
+        return limitView(status);
       }),
     async limitRelease() {
       const status = await limiter.release();
       bb.realtime.publish(LIMIT_CHANGED, null);
-      return status;
+      return limitView(status);
     },
     async limitAuto({ enabled }) {
       await settings.experimental_set({ autoLimit: enabled });
       bb.log.info(`automatic thread limit turned ${enabled ? "on" : "off"} from the app`);
       bb.realtime.publish(LIMIT_CHANGED, null);
-      return limiter.status();
+      return limitView(await limiter.status());
     },
     async overview() {
       const latest = latestSample();
