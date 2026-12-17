@@ -4,7 +4,7 @@ Upstream: https://github.com/patleeman/bb-plugins
 
 Upstream directory: `packages/bb-plugin-copy-session-id`
 
-Base revision: `05c933a272b7dd2077897a6a0fbb64a4e78dc1e3`
+Base revision: `7c571582d2c94f557a99be391a5946e992ce546a`
 
 Maintained fork: https://github.com/Mesteriis/patleeman-bb-plugins
 
