@@ -4,7 +4,7 @@ Upstream: https://github.com/nicolay-i/bb-plugin-android-emulator
 
 Upstream directory: `.`
 
-Base revision: `50355119c3de81f74078c589e3aef98803c0370c`
+Base revision: `cf8ba06c00c22c2a0383bd95772ecf278e36f810`
 
 Maintained fork: https://github.com/Mesteriis/bb-plugin-android-emulator
 
