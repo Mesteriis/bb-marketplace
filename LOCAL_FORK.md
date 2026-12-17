@@ -4,7 +4,7 @@ Upstream: https://github.com/CrazyCoder/bb-plugin-next-prompt
 
 Upstream directory: `.`
 
-Base revision: `3ff3742a6569a397b298168bc47cce739d04853b`
+Base revision: `a0537c08bb1e41bb045f58e760a27ddf466800b0`
 
 Maintained fork: https://github.com/Mesteriis/bb-plugin-next-prompt
 
