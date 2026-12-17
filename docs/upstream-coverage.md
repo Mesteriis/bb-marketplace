@@ -4,6 +4,146 @@ The detailed baseline inventory below describes **released BB 0.4.0**, not an
 assertion that every difference is still present in later releases. Keep this inventory
 available as a current document instead of relying on old Git history.
 
+## 0.6.2 changes
+
+Fix release: one change in the reminder logic.
+
+**Changed**
+
+- A reminder whose threshold (3 calls without a bar, 6 without an update) is
+  reached is sent only after a later `item/started` of a work call in the same
+  root turn. Starts of `plan_progress` (BB or original) and `ToolSearch`, starts
+  that precede the threshold by `seq` (parallel calls), helper-scope starts and
+  starts after `turn/completed` do not count. Counting by `item/completed` is
+  unchanged. `refreshDiagnostic` now also requests `item/started`; diagnostics
+  ignore these rows. Saved state gets two optional fields (`armedSeq`,
+  `continued`); records without them are read and re-armed.
+
+**Based on**: the event log of one Claude Code thread: 6 reminders, all accepted
+into the running turn, none started a new turn, 2 arrived after the final
+answer (the provider hands a steer message to the agent only at the next
+boundary: the next tool result or after a finished answer).
+
+**Checked** by unit tests and integration tests (built plugin in the SDK fake
+host) that fail on the 0.6.1 logic.
+
+**Not checked**
+
+- Other providers beyond single probes on 0.6.1: OpenCode v2 with Claude Haiku
+  showed the same late delivery (reminder accepted into the turn, shown after
+  the final answer); Codex showed the reminder before the final answer. One run
+  each; Pi not run.
+- A call that is last and quick can still receive the reminder after the answer.
+- The start of an ACP code wrapper (`execute`) counts as a work call; its
+  inner calls are visible only at completion.
+- With `item/started` rows the 100-event window and 5-page read cover fewer
+  turns than before.
+- No live run of 0.6.2 with a real agent before release; replaying the recorded
+  event logs through the new logic removed both late reminders and kept the
+  four timely ones.
+
+**Changed after probes (before the tag)**
+
+- Two release modes, chosen by the thread's provider. "On start" (the change
+  above) only for `claude-code`, `codex` and `opencode2`
+  (`START_RELEASE_PROVIDERS` in `reminders.ts`). "Between calls" for every
+  other provider, including any ACP provider, `pi`, unknown and future ones,
+  and when the provider cannot be read: the armed reminder is released when a
+  later work call of the same root turn completes (by `seq`) and no main-agent
+  tool call is open (started, not completed: commands, reads, edits,
+  `toolCall`/`mcpToolCall`, web and image tools, delegations; `plan_progress`
+  and `ToolSearch` included). Reasoning and message items are not calls. A
+  completed `plan_progress` still resets the count and never releases it.
+- Open calls are tracked by item id in the saved state (`open`, `openKnown`);
+  records without these fields are read, and between calls they stay silent
+  until the next observed root start. A completion whose start was not seen,
+  or a first read after reload whose 100-event window may not reach the saved
+  state, makes the tracking unknown: no reminder in that mode until the next
+  root start.
+- The provider is taken from event payloads, else read once per thread.
+- The final check before sending also looks for a call start after the events
+  read; if one began, nothing is sent and the reminder waits for the next
+  completion. One reminder per turn as before.
+
+**Based on**: probes on 0.6.2 with one model each. Codex and OpenCode v2: the
+running command finished; the reminder arrived before the final answer. Claude
+Code stays in the early mode on the event log behind the change above (the
+message waits for the next tool result); no separate probe of this change. Kimi (`acp-kimi-code`): the reminder sent at the start of a
+command interrupted it (status `failed`, "Interrupted by user", exit code 1),
+and the model ran it again. In that event log item ids pair starts with
+completions, one call can report several starts, and reasoning items start
+without ever completing.
+
+**Checked** by unit tests (both modes on the same events, parallel calls,
+`plan_progress`, unknown provider, old state) and integration tests (`acp-…`
+and unknown providers send only after completion with nothing open; a call
+starting during the final check holds it; `codex` sends at the start), all
+failing on the code before this change.
+
+**Not checked**
+
+- Pi and a second ACP provider; whether a message between calls interrupts a
+  model's reasoning or text in ACP providers.
+- A live run of this change; acceptance probes are left to the release check.
+- A provider that reports completions without starts would never get a
+  reminder between calls in that turn.
+- Delegations stay open until they complete, so a long-running subagent holds
+  the reminder.
+
+**Live probes of the final 0.6.2 build** (BB 0.50.1, one run per case): Kimi
+through ACP received the reminder after the seventh command had completed, with
+no call running, and no command was interrupted; a three-command Kimi task got
+no reminder. Codex and OpenCode v2 behaved as before the change: reminder at the
+start of the seventh command, command not interrupted, seen before the final
+answer; short tasks got none. Not run: Pi, the second ACP provider, Claude Code.
+
+## 0.6.1 changes
+
+Fix release; no new features. Test counts of this release are in the pull
+request description, not repeated here.
+
+**Fixed**
+
+- `next` after `failed` closes the failed step (it used to close an earlier
+  open one and leave the failed one in error).
+- An op with no known action is refused and does not touch the bar; unknown
+  extra fields are ignored and named in the answer. The tool schema is now a
+  loose zod object so extra keys reach the plugin instead of being dropped.
+- A plan sent without steps answers with the format ("could not read the
+  breakdown"); a bare op on a missing bar still says "No bar".
+- `active`/`failed` on a title shared by several finished steps is refused as
+  ambiguous; `done` on such titles stays a harmless no-op.
+- `bb plan-progress`: `--thread=ID`, unknown options and stray words. BB leaves
+  argv parsing to a hand-written plugin `run`, so this is parsed in the plugin.
+- Answer evidence is read only while a plan waits on a person; a failed bar read
+  in the event handler is logged.
+- Reminders: a fresh thread-status and `turn/completed` check right before the
+  send; file reads do not count toward the six-call rule once a bar exists.
+- Interface: auto-hide waits for the helper list, the clock runs only while
+  something can change, a finished bar's animations are paused, skipped steps
+  are dimmed and struck through, counters count what is shown.
+
+**Carried over from the original (commit aa1c260)**
+
+Plain-string steps (in stages and in a flat list), `title` as a stage name, and
+the "could not read the breakdown" message. The three regression cases of the
+author are covered by our engine and integration tests. Not carried over: the
+original's flat-list stage name "Tasks" (we keep an unnamed stage) and substeps.
+
+**Checked** by unit, integration (built plugin in the SDK fake host) and UI
+(jsdom) tests that failed before each change and pass after it.
+
+**Not checked**
+
+- The reminder race (turn ending between the final check and delivery) is
+  narrowed, not closed: the SDK send has no "only into a running turn" option
+  or expected turn id for plugins. A `message.dispatch` hook that rejects a
+  plugin-originated start-turn dispatch was read in the types but not tried.
+- Whether BB's real tool host passes unknown keys through to the plugin (the
+  SDK test host does); live agent calls were not made.
+- Animation behaviour and counters in a real BB window; only jsdom was used.
+- Windows, Claude Code, and the other live connections listed for 0.6.0.
+
 ## 0.6.0 changes and verification
 
 Version 0.6.0 adds scope-aware routing/reminders, observed failure outcomes,
