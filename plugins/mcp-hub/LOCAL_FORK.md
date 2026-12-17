@@ -4,7 +4,7 @@ Upstream: https://github.com/fgbm/bb-plugin-mcp-hub
 
 Upstream directory: `.`
 
-Base revision: `32da66b04f80bcf83dcc1e39ddc887264d555a17`
+Base revision: `18266498039bba30c659a5702b03faa47ce77dac`
 
 Maintained fork: https://github.com/Mesteriis/bb-plugin-mcp-hub
 
