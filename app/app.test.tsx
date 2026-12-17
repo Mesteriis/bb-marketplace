@@ -20,7 +20,7 @@ import { forgetViewStates } from "./view-state";
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 
 /** What the stand-in saw: each render's patch and annotations array, and how many times one mounted. */
-const pierre = vi.hoisted(() => ({ renders: [] as { patch: string; annotations: unknown }[], mounts: 0 }));
+const pierre = vi.hoisted(() => ({ renders: [] as { patch: string; annotations: unknown }[], mounts: 0, throwOn: null as string | null }));
 
 vi.mock("@pierre/diffs/react", async () => {
   const { useEffect } = await import("react");
@@ -50,6 +50,7 @@ vi.mock("@pierre/diffs/react", async () => {
     selectedLines?: { start: number; side?: string } | null;
   }) => {
     pierre.renders.push({ patch: props.patch, annotations: props.lineAnnotations });
+    if (props.patch === pierre.throwOn) throw new Error("Pierre could not draw this");
     useEffect(() => {
       pierre.mounts += 1;
     }, []);
@@ -85,6 +86,7 @@ afterEach(() => {
   cleanup();
   scrolls.length = 0;
   pierre.renders.length = 0;
+  pierre.throwOn = null;
   pierre.mounts = 0;
   vi.clearAllMocks();
   window.localStorage.clear();
@@ -130,6 +132,7 @@ const VIEW: Extract<ReviewView, { ok: true }> = {
   viewable: true,
   pullRequest: null,
   branchPullRequest: null,
+  repos: [],
   files: [
     {
       path: "src/a.ts",
@@ -212,6 +215,10 @@ describe("the app", () => {
     expect(action.label).toBe("Review");
     await action.run({ requestRename: () => undefined });
     expect(calls).toEqual([{ tab: { id: "review", context: { kind: "thread" }, availability: "action" } }]);
+    // bb 0.51 hands the thread action's item `panel`.
+    const renamed = actions[0]!.item({ thread: { id: "thr_1" }, data: undefined, panel })!;
+    await renamed.run({ requestRename: () => undefined });
+    expect(calls).toHaveLength(2);
   });
 });
 
@@ -227,6 +234,23 @@ describe("the palette's commands, find and Go to", () => {
     const calls: unknown[] = [];
     registered.find((command) => command.id === "go-to")!.run({ threadId: "thr_1", projectId: null, experimental_panel: { openTab: (options: unknown) => (calls.push(options), true) } });
     expect(calls).toEqual([{ tab: { id: "review", context: { kind: "thread" }, availability: "action" } }]);
+  });
+
+  it("opens the tab through bb 0.51's `panel`, and the older `experimental_panel` on bb 0.48–0.50", async () => {
+    const registered: { id: string; run(context: unknown): void }[] = [];
+    const definition = (await import("../app")).default as unknown as { setup(builder: unknown): void };
+    const slots = new Proxy({}, { get: () => () => undefined });
+    definition.setup({ slots, commands: { register: (command: (typeof registered)[number]) => registered.push(command) }, composer: { customize: () => undefined } });
+    const open = registered.find((command) => command.id === "open")!;
+    const calls: string[] = [];
+    const panel = (name: string) => ({ openTab: () => (calls.push(name), true) });
+    open.run({ threadId: "thr_1", projectId: null, panel: panel("panel") });
+    open.run({ threadId: "thr_1", projectId: null, experimental_panel: panel("experimental_panel") });
+    // bb 0.51 passes both names; the new one wins.
+    open.run({ threadId: "thr_1", projectId: null, panel: panel("both: panel"), experimental_panel: panel("both: experimental_panel") });
+    expect(calls).toEqual(["panel", "experimental_panel", "both: panel"]);
+    // A context with neither opens nothing and does not throw.
+    expect(() => open.run({ threadId: "thr_1", projectId: null })).not.toThrow();
   });
 
   it("takes a command left for it before the tab showed, and opens what it names", async () => {
@@ -590,6 +614,41 @@ describe("explanations", () => {
     await waitFor(() =>
       expect(slot.inspection.rpcCalls.find((call) => call.method === "startExplain")?.input).toMatchObject({ filePath: "src/a.ts", side: "new", startLine: 1, endLine: 2, code: "const a = 1;\nconst b = 3;" }),
     );
+  });
+});
+
+describe("a thread with more than one repository", () => {
+  const MAIN = { label: "", rootPath: "/work/repo", source: "main", error: null };
+  const SHARED = { label: "../shared", rootPath: "/work/shared", source: "folder", error: null };
+  const sharedFile = (name: string) => ({ ...VIEW.files[0]!, path: `../shared/${name}`, revision: `rev-${name}`, patch: PATCH.replaceAll("src/a.ts", name) });
+
+  it("groups the files under a heading per repository, as bb's Changes panel does", async () => {
+    render({ getReview: () => ({ ...VIEW, threads: [], repos: [MAIN, SHARED], files: [VIEW.files[0]!, sharedFile("lib.ts"), sharedFile("util.ts")] }) });
+    const headings = await waitFor(() => {
+      const found = Array.from(document.querySelectorAll("[data-repo-header]"));
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    expect(headings.map((heading) => [heading.getAttribute("data-repo-header"), heading.textContent])).toEqual([
+      ["/work/repo", "repo1 file"],
+      ["/work/shared", "../shared2 files"],
+    ]);
+  });
+
+  it("draws no heading for a thread with one repository, or a view read before repositories were listed", async () => {
+    render({ getReview: () => ({ ...VIEW, repos: [MAIN] }) });
+    expect(await screen.findByText(/1 file ·/)).toBeTruthy();
+    expect(document.querySelectorAll("[data-repo-header]")).toHaveLength(0);
+    cleanup();
+    const { repos: _repos, ...older } = VIEW;
+    render({ getReview: () => older });
+    expect(await screen.findByText(/1 file ·/)).toBeTruthy();
+    expect(document.querySelectorAll("[data-repo-header]")).toHaveLength(0);
+  });
+
+  it("says which repository's changes could not be read", async () => {
+    render({ getReview: () => ({ ...VIEW, repos: [MAIN, { ...SHARED, error: "not a git repository" }] }) });
+    expect(await screen.findByText("Couldn't read the changes in ../shared: not a git repository")).toBeTruthy();
   });
 });
 
@@ -1538,6 +1597,24 @@ describe("the Review tab", () => {
     expect(screen.getByTestId("patch").getAttribute("data-patch")).toBe(PATCH);
   });
 
+  it("says a file changed meanwhile when its patch comes back empty, rather than drawing it", async () => {
+    // Pierre throws on an empty patch, which took the whole tab down: a file that went back to
+    // unchanged between the file list and its patch (an agent's sandbox adds and removes files).
+    const unloaded = { ...VIEW.files[0]!, patch: null, loadMode: "on_demand" as const };
+    renderSlot(
+      { component: ReviewPanel },
+      { threadId: "thr_1", environment: ENVIRONMENT, params: null },
+      {
+        rpc: {
+          getReview: () => ({ ...VIEW, threads: [], files: [unloaded] }),
+          loadPatches: () => ({ patches: [{ path: "src/a.ts", patch: "", truncated: false }] }),
+        },
+      },
+    );
+    await screen.findByText("No diff for this file now; it changed meanwhile. Reload the review.");
+    expect(screen.queryByTestId("patch")).toBeNull();
+  });
+
   it("offers to try again when a patch fails to load, and says why a file has no diff", async () => {
     const view = {
       ...VIEW,
@@ -2271,5 +2348,34 @@ describe("the Review tab", () => {
   it("says why there is nothing to review", async () => {
     renderSlot({ component: ReviewPanel }, { threadId: "thr_1", environment: ENVIRONMENT, params: null }, { rpc: { getReview: () => ({ ok: false, message: "No workspace." }) } });
     await screen.findByText("No workspace.");
+  });
+});
+
+describe("a diff that could not be drawn", () => {
+  const views = {
+    staged: { ...VIEW, target: { kind: "staged" as const }, viewable: false, threads: [] },
+    "pull request": {
+      ...VIEW,
+      target: { kind: "pr" as const, owner: "o", repo: "r", number: 7 },
+      viewable: false,
+      threads: [],
+      pullRequest: { number: 7, title: "Add b", url: "https://github.com/o/r/pull/7", state: "OPEN", baseRefName: "main", headRefName: "feature", headSha: "a".repeat(40), baseSha: "b".repeat(40), syncedAt: Date.now(), syncError: null, viewedError: null },
+    },
+  };
+
+  // Their patches come with the file list, so asking for one file's patch again cannot get a new one.
+  it.each(Object.entries(views))("in the %s view, tries again by reloading the view", async (_name, view) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let loads = 0;
+    const loadPatches = vi.fn(() => ({ patches: [] }));
+    pierre.throwOn = PATCH;
+    render({ getReview: () => (++loads, view), loadPatches });
+    await screen.findByText(/Could not show this file's diff/);
+    pierre.throwOn = null;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(loads).toBe(2));
+    expect(screen.getByTestId("patch").getAttribute("data-patch")).toBe(PATCH);
+    expect(loadPatches).not.toHaveBeenCalled();
   });
 });
