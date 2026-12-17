@@ -4,6 +4,8 @@
 // passes the results in, so a story can render every state without a server.
 import { useState, type RefObject } from "react";
 import { Markdown } from "@get-bb/plugin-sdk/app";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { PencilEdit02Icon } from "@hugeicons/core-free-icons";
 import { canSave, isDirty, type EditorState } from "./save";
 import { ANCHOR_HEIGHT, ANCHOR_WIDTH } from "./selection";
 import type { MarkdownDocument } from "./document";
@@ -122,6 +124,10 @@ export interface EditorTabViewProps {
   onReload: () => void;
   onDiscard: () => void;
   onAddToChat: () => void;
+  /** Copies the file's path, which clicking the filename does. */
+  onCopyPath: () => void;
+  /** Opens the file in the editor chosen in bb, or undefined when it cannot. */
+  onOpenInEditor?: () => void;
 }
 
 export function EditorTabView({
@@ -141,6 +147,8 @@ export function EditorTabView({
   onReload,
   onDiscard,
   onAddToChat,
+  onCopyPath,
+  onOpenInEditor,
 }: EditorTabViewProps) {
   const { directory, name } = splitPath(path);
   const dirty = isDirty(state);
@@ -160,10 +168,29 @@ export function EditorTabView({
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
         <Icon name="FileText" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-xs">
-          <span className="text-muted-foreground">{directory}</span>
-          <span className="text-foreground">{name}</span>
-        </span>
+        <div className="flex min-w-0 flex-1">
+          <button
+            type="button"
+            className="min-w-0 truncate rounded-sm text-left text-xs underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            title="Copy file path"
+            aria-label={`Copy file path of ${name}`}
+            onClick={onCopyPath}
+          >
+            <span className="text-muted-foreground">{directory}</span>
+            <span className="text-foreground">{name}</span>
+          </button>
+          {onOpenInEditor !== undefined ? (
+            <button
+              type="button"
+              className="ml-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              title="Open in editor"
+              aria-label={`Open ${name} in editor`}
+              onClick={onOpenInEditor}
+            >
+              <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
 
         {/*
           Discard rides on the save state rather than sitting among the

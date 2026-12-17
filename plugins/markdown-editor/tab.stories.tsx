@@ -82,6 +82,8 @@ function Tab(props: Partial<EditorTabViewProps>) {
         onReload={noop}
         onDiscard={noop}
         onAddToChat={noop}
+        onCopyPath={noop}
+        onOpenInEditor={noop}
         {...props}
       />
     </Stage>

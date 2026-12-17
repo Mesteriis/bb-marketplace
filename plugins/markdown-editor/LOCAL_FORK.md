@@ -4,7 +4,7 @@ Upstream: https://github.com/danielbachhuber/bb-plugins
 
 Upstream directory: `bb-plugin-markdown-editor`
 
-Base revision: `ca8bc0660b8bd06e68dc3a81eb2f9f1b78b95fb4`
+Base revision: `d5070cda726899d5d3feffa086f9ebd3357b3e0e`
 
 Maintained fork: https://github.com/Mesteriis/danielbachhuber-bb-plugins
 
