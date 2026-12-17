@@ -4,7 +4,7 @@ Upstream: https://github.com/vburojevic/bb-plugin-handoff
 
 Upstream directory: `.`
 
-Base revision: `1286e545210eedf65ca04158a2968c3cf2dae5b9`
+Base revision: `1c0fc9a27c92a6979182837e1029df0a127c48d6`
 
 Maintained fork: https://github.com/Mesteriis/bb-plugin-handoff
 
