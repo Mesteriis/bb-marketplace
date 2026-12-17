@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CREW_METADATA, type BacklogItem, type CrewReport, type CrewSummary, type ThreadStatus, type WatchSummary } from "../shared/types";
+import { CREW_METADATA, NO_FILES, type BacklogItem, type CrewReport, type CrewSummary, type ThreadStatus, type WatchSummary } from "../shared/types";
 import { parseBacklog } from "./backlog";
-import { ReportCache, backlogColumn, buildCards, crewColumn, loadFleet, type FleetDeps } from "./fleet";
+import { ReportCache, backlogColumn, buildCards, crewColumn, loadCrewHeader, loadFleet, type FleetDeps } from "./fleet";
 import { defaultSettings, type FirstmateSettings } from "./settings";
 import { fakeLog, fakeProjects, fakeThreads, memoryStore } from "./testing/fakes";
 
@@ -74,6 +74,7 @@ describe("backlogColumn", () => {
     url: null,
     reportPath: null,
     outcome: null,
+    line: "",
     ...overrides,
   });
 
@@ -321,6 +322,38 @@ describe("loadFleet", () => {
     expect(fleet.cards.find((card) => card.taskId === "next")).toMatchObject({ column: "queued", crew: null });
   });
 
+  describe("loadCrewHeader", () => {
+    it("gives a crewmate's row its card's task, title, column and status line, and the first mate's id", async () => {
+      const { deps, store, threads } = await setup({ "data/backlog.md": "## In flight\n- [ ] fix-login - Fix the login (project: web)\n" });
+      const mate = threads.add({ id: "thr_mate" });
+      await store.setMateThreadId(mate.id);
+      threads.add({ id: "thr_a", title: "Login", parentThreadId: mate.id, status: "idle" });
+      threads.setMetadata("thr_a", { [CREW_METADATA.task]: "fix-login" });
+      threads.setText("thr_a", "Waiting on a key.\nblocked: need a deploy key");
+
+      expect(await loadCrewHeader(deps, "thr_a")).toEqual({
+        mateThreadId: "thr_mate",
+        taskId: "fix-login",
+        title: "Fix the login",
+        column: "blocked",
+        report: { state: "blocked", text: "need a deploy key" },
+      });
+      // One crewmate's row reads that crewmate, never the whole crew.
+      expect(threads.callsTo("children")).toEqual([]);
+    });
+
+    it("is null for the first mate, another thread, or any thread with no first mate aboard", async () => {
+      const { deps, store, threads } = await setup();
+      threads.add({ id: "thr_mate" });
+      threads.add({ id: "thr_stray", parentThreadId: "thr_other" });
+      expect(await loadCrewHeader(deps, "thr_stray")).toBeNull();
+      await store.setMateThreadId("thr_mate");
+      expect(await loadCrewHeader(deps, "thr_mate")).toBeNull();
+      expect(await loadCrewHeader(deps, "thr_stray")).toBeNull();
+      expect(await loadCrewHeader(deps, "thr_unknown")).toBeNull();
+    });
+  });
+
   it("carries each crewmate's Notify parent setting onto its card", async () => {
     const { deps, store, threads } = await setup();
     const mate = threads.add({ id: "thr_mate" });
@@ -449,7 +482,45 @@ describe("loadFleet", () => {
     const partial = await setup({ "data/backlog.md": "## In flight\n- [ ] ok - Fine\n- [ ", "data/suggestions.md": "- Good :: prompt\n- [ " });
     const fleet = await loadFleet(partial.deps);
     expect(fleet.cards.map((card) => card.taskId)).toEqual(["ok"]);
-    expect(fleet.suggestions).toEqual([{ label: "Good", prompt: "prompt" }]);
+    expect(fleet.suggestions).toEqual([{ label: "Good", prompt: "prompt", files: NO_FILES }]);
+  });
+
+  it("gives every kind of card the files of its task and the files its words name, and none to the rest", async () => {
+    const { deps, store, threads, home } = await setup({
+      "data/backlog.md": [
+        "## In flight",
+        "- [ ] fix-login - Fix login (thread: thr_a)",
+        "## Queued",
+        "- [ ] dark-mode - Dark mode",
+        "- [ ] pick-db - Choose the database (kind: captain) (hold: see notes/db.md)",
+        "## Done",
+        "- [x] old-task - Old thing (merged 2026-09-01) data/old-task/report.md",
+        "",
+      ].join("\n"),
+      "data/suggestions.md": "- Review :: Read data/old-task/report.md and decide\n- Plain :: Nothing to read\n",
+    });
+    for (const path of ["data/fix-login/brief.md", "data/fix-login/report.md", "data/old-task/report.md", "notes/db.md", "data/fix-login/.env"]) {
+      await mkdir(join(home, path, ".."), { recursive: true });
+      await writeFile(join(home, path), "x");
+    }
+    const mate = threads.add({ id: "thr_mate" });
+    await store.setMateThreadId(mate.id);
+    threads.add({ id: "thr_a", title: "Fix login", parentThreadId: mate.id });
+    threads.setMetadata("thr_a", { [CREW_METADATA.task]: "fix-login" });
+    threads.add({ id: "thr_b", title: "Untagged", parentThreadId: mate.id });
+    threads.setText("thr_b", "done: wrote notes/db.md");
+
+    const fleet = await loadFleet(deps);
+    const files = new Map(fleet.cards.map((card) => [card.crew?.threadId ?? card.taskId, card.files]));
+    expect(files.get("thr_a")).toEqual({ taskId: "fix-login", paths: [], count: 2, more: false });
+    expect(files.get("thr_b")).toEqual({ taskId: null, paths: ["notes/db.md"], count: 1, more: false });
+    expect(files.get("dark-mode")).toEqual(NO_FILES);
+    expect(files.get("pick-db")).toEqual({ taskId: "pick-db", paths: ["notes/db.md"], count: 1, more: false });
+    expect(files.get("old-task")).toEqual({ taskId: "old-task", paths: ["data/old-task/report.md"], count: 1, more: false });
+    expect(fleet.suggestions).toEqual([
+      { label: "Review", prompt: "Read data/old-task/report.md and decide", files: { taskId: null, paths: ["data/old-task/report.md"], count: 1, more: false } },
+      { label: "Plain", prompt: "Nothing to read", files: NO_FILES },
+    ]);
   });
 
   it("carries the suggestions, the watches and the charter state", async () => {
@@ -470,7 +541,7 @@ describe("loadFleet", () => {
     const { deps } = await setup({ "data/suggestions.md": "- Go :: do the thing\n" }, [watch]);
     const fleet = await loadFleet(deps);
     expect(fleet.watches).toEqual([watch]);
-    expect(fleet.suggestions).toEqual([{ label: "Go", prompt: "do the thing" }]);
+    expect(fleet.suggestions).toEqual([{ label: "Go", prompt: "do the thing", files: NO_FILES }]);
     // Only what the board acts on crosses the wire, never the ~30 KB charter text.
     expect(fleet.charter).toEqual({ edited: false, outdated: false });
   });

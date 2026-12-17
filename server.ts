@@ -9,15 +9,17 @@ import { join } from "node:path";
 
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 
-import { FLEET_TAG, rpcContract } from "./shared/contract";
+import { FLEET_TAG, INTRO_TAG, rpcContract } from "./shared/contract";
 import { STATE_DIR } from "./shared/types";
 import { AUTOCOMPACT_INTERVAL_MS, checkAutoCompact, FailureLog } from "./server/autocompact";
 import { bbProjects, bbThreads } from "./server/bb-ports";
+import { listCardFiles } from "./server/card-files";
 import { acknowledgeCharter, NEW_CHARTER_FILE, writeNewCharter } from "./server/charter-file";
 import { firstmateCli } from "./server/cli";
 import { endCrew, interruptCrew, noteCrew, relaunchCrew, steerCrew } from "./server/crew";
-import { loadFleet, ReportCache } from "./server/fleet";
+import { loadCrewHeader, loadFleet, ReportCache } from "./server/fleet";
 import { dismissSuggestion, isHomeReady, prepareHome, removeSuggestion } from "./server/home";
+import { considerIntro, dismissIntro, finishIntro, introStatus, startIntro, type IntroDeps } from "./server/intro";
 import {
   activeHome,
   adoptMate,
@@ -34,6 +36,7 @@ import {
 import type { ProjectsPort, ThreadsPort } from "./server/ports";
 import { quietShipshape } from "./server/quiet-shipshape";
 import { serialized } from "./server/serialize";
+import { sharedLoop } from "./server/shared-loop";
 import { autoCompactRules, DEFAULT_REFRESH_SECONDS, homeConfig, homePath, refreshMs, SETTINGS } from "./server/settings";
 import { createStore } from "./server/store";
 import { createDeliver } from "./server/watch-delivery";
@@ -96,6 +99,43 @@ export default async function plugin(bb: BbPluginApi) {
   function publishFleet(): void {
     bb.rpc.experimental_invalidate([FLEET_TAG]);
   }
+
+  // --- The first-run guide --------------------------------------------------------------------------
+
+  /** `deps` plus the one settings write the guide makes. Getters, as in `deps`: bb.sdk is reached on first use. */
+  const introDeps: IntroDeps = {
+    get threads() {
+      return deps.threads;
+    },
+    get projects() {
+      return deps.projects;
+    },
+    store,
+    settings: deps.settings,
+    log: bb.log,
+    async setHomeDirectory(value) {
+      await settings.experimental_set({ homeDirectory: value });
+    },
+    async installedVersions() {
+      return (await bb.sdk.plugins.getSource({ pluginId: bb.pluginId })).history.map((entry) => entry.version);
+    },
+  };
+
+  /**
+   * A first mate came aboard: the guide is done, and every window's offer goes. The launch or adoption has
+   * already happened, so a failure here is logged rather than reported as the launch's.
+   */
+  async function mateAboard(): Promise<void> {
+    try {
+      await finishIntro(deps);
+    } catch (error) {
+      bb.log.error(`The first-run guide could not be marked done: ${reason(error)}`);
+    }
+    bb.rpc.experimental_invalidate([INTRO_TAG]);
+  }
+
+  // Decided at load, before the captain can change anything, so an install that is set up never sees it.
+  void considerIntro(introDeps).catch((error: unknown) => bb.log.error(`The first-run guide could not be considered: ${reason(error)}`));
 
   // --- Watches -------------------------------------------------------------------------------------
 
@@ -266,8 +306,24 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.events.on("thread.created", ({ thread }) => publishOnFleetThread("thread.created", thread));
   bb.events.on("thread.active", ({ thread }) => publishOnFleetThread("thread.active", thread));
-  bb.events.on("thread.failed", ({ thread }) => publishOnFleetThread("thread.failed", thread));
-  bb.events.on("thread.archived", ({ thread }) => publishOnFleetThread("thread.archived", thread));
+  /**
+   * A crewmate failed, archived or deleted leaves its column or the board now. bb 0.51 announces each as one
+   * `experimental_thread.settled` outcome; `completed` is `thread.idle`'s (below), which has more to do, and
+   * `cancelled` (a queued message removed) changes nothing the board shows. The event is experimental: a bb
+   * that refuses it gets the three thread events it stands for, so each still publishes once.
+   */
+  try {
+    bb.events.on("experimental_thread.settled", (settled) => {
+      if (settled.outcome === "failed" || settled.outcome === "archived" || settled.outcome === "deleted") {
+        return publishOnFleetThread(`experimental_thread.settled (${settled.outcome})`, settled.thread);
+      }
+    });
+  } catch (error) {
+    bb.log.warn(`bb refused experimental_thread.settled; listening to thread.failed, thread.archived and thread.deleted: ${reason(error)}`);
+    bb.events.on("thread.failed", ({ thread }) => publishOnFleetThread("thread.failed", thread));
+    bb.events.on("thread.archived", ({ thread }) => publishOnFleetThread("thread.archived", thread));
+    bb.events.on("thread.deleted", ({ thread }) => publishOnFleetThread("thread.deleted", thread));
+  }
   // A crewmate waiting on a permission or a question moves to Blocked now, not at the next poll.
   bb.events.on("interaction.pending", ({ thread }) => publishOnFleetThread("interaction.pending", thread));
   // A thread moved under the first mate, or off it, joins or leaves the board now (bb 0.46.1).
@@ -307,14 +363,30 @@ export default async function plugin(bb: BbPluginApi) {
         watches: () => (runner === null ? Promise.resolve([]) : runner.summaries()),
         log: bb.log,
       }),
+    "crew.header": ({ threadId }) => loadCrewHeader({ ...deps, reports: reportCache(), log: bb.log }, threadId),
+    "intro.status": () => introStatus(introDeps),
+    "intro.dismiss": async () => {
+      await dismissIntro(deps);
+      bb.rpc.experimental_invalidate([INTRO_TAG]);
+      return null;
+    },
+    "intro.start": async (input) => {
+      const mate = await startIntro(introDeps, input);
+      bb.rpc.experimental_invalidate([INTRO_TAG]);
+      void syncRunner();
+      publishFleet();
+      return { threadId: mate.id };
+    },
     "mate.launch": async (pick) => {
       const mate = await launchMate(deps, pick);
+      await mateAboard();
       void syncRunner();
       publishFleet();
       return { threadId: mate.id };
     },
     "mate.adopt": async ({ threadId }) => {
       await adoptMate(deps, threadId);
+      await mateAboard();
       void syncRunner();
       publishFleet();
       return null;
@@ -368,6 +440,7 @@ export default async function plugin(bb: BbPluginApi) {
       await acknowledgeCharter(await currentHome());
       return null;
     },
+    "card.files": async (query) => listCardFiles(await currentHome(), query),
     "watch.note": async ({ file }) => readWatchNote(await currentHome(), file),
     "watch.toggle": async ({ name, enabled }) => {
       // Read and written as one step, so two quick toggles cannot undo each other.
@@ -382,23 +455,30 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   /**
-   * While any board is open, every `refreshSeconds` it reads the fleet again, for what no event reports (a
-   * backlog edit, a status line, a watch's last run). One wait on the server for every window, run by bb
-   * while the read is watched: it ends when the last board closes, or on bb 0.48 is hidden.
+   * While any board or crewmate header row is open, every `refreshSeconds` it reads the fleet again, for
+   * what no event reports (a backlog edit, a status line, a plugin form answered, a watch's last run). One
+   * wait on the server for every window and both reads, run by bb while either is watched: it ends when the
+   * last of them closes, or on bb 0.48 is hidden. Both reads carry the fleet tag, so one publish refreshes
+   * them all.
    */
-  bb.rpc.experimental_whileWatched("fleet.load", async (_read, signal) => {
-    while (!signal.aborted) {
-      let wait: number;
-      try {
-        wait = refreshMs(await settings.get());
-      } catch (error) {
-        bb.log.warn(`The board refresh setting could not be read: ${reason(error)}`);
-        wait = DEFAULT_REFRESH_SECONDS * 1000;
+  const holdRefresh = sharedLoop(
+    async (signal) => {
+      while (!signal.aborted) {
+        let wait: number;
+        try {
+          wait = refreshMs(await settings.get());
+        } catch (error) {
+          bb.log.warn(`The board refresh setting could not be read: ${reason(error)}`);
+          wait = DEFAULT_REFRESH_SECONDS * 1000;
+        }
+        await pause(wait, signal);
+        if (!signal.aborted) publishFleet();
       }
-      await pause(wait, signal);
-      if (!signal.aborted) publishFleet();
-    }
-  });
+    },
+    (error) => bb.log.warn(`The board refresh stopped: ${reason(error)}`),
+  );
+  bb.rpc.experimental_whileWatched("fleet.load", (_read, signal) => holdRefresh(signal));
+  bb.rpc.experimental_whileWatched("crew.header", (_read, signal) => holdRefresh(signal));
 
   bb.cli.register(firstmateCli(deps));
 

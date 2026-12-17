@@ -8,7 +8,7 @@ import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { BacklogItem, CrewSummary, FleetCard } from "../shared/types";
+import { NO_FILES, type BacklogItem, type CrewSummary, type FleetCard } from "../shared/types";
 import { Card } from "./card";
 import { answerText } from "./format";
 
@@ -40,6 +40,7 @@ function backlog(overrides: Partial<BacklogItem> = {}): BacklogItem {
     url: null,
     reportPath: null,
     outcome: null,
+    line: "",
     ...overrides,
   };
 }
@@ -56,6 +57,7 @@ function cardOf(item: BacklogItem): FleetCard {
     crew: null,
     report: null,
     url: null,
+    files: NO_FILES,
   };
 }
 
@@ -369,6 +371,7 @@ describe("Answer box on a crewmate card", () => {
       },
       report: { state: "done", text: "PR https://github.com/you/web/pull/42" },
       url: "https://github.com/you/web/pull/42",
+      files: NO_FILES,
     };
   }
 
@@ -408,5 +411,80 @@ describe("Answer box on a crewmate card", () => {
     const view = renderWorker(workerCard({ taskId: null, backlog: null, title: "A loose worker" }));
     await send(view, "Answer for thr_worker", "What is this one doing?");
     expect(view.rpcCalls).toEqual([{ method: "mate.ask", input: { text: "thr_worker — A loose worker: What is this one doing?" } }]);
+  });
+});
+
+describe("Long card text", () => {
+  /** jsdom lays nothing out; make every box report a height past three lines when its text is long. */
+  function layOutLongTextAsOverflowing(): () => void {
+    const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    const client = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return (this.textContent ?? "").length > 200 ? 400 : 60;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 60 });
+    return () => {
+      if (scroll !== undefined) Object.defineProperty(HTMLElement.prototype, "scrollHeight", scroll);
+      if (client !== undefined) Object.defineProperty(HTMLElement.prototype, "clientHeight", client);
+    };
+  }
+
+  const LONG = "Merged main in; runs 1-3 done on the phone, prompts and all. ".repeat(20).trim();
+
+  it("folds a long title and a long hold to three lines, each with the whole text a click away", () => {
+    const restore = layOutLongTextAsOverflowing();
+    try {
+      renderCard(backlog({ title: `Fix login ${LONG}`, hold: `Which one? ${LONG}` }));
+      const title = screen.getByText(`Fix login ${LONG}`);
+      expect(title.className).toContain("line-clamp-3");
+      expect(title.getAttribute("title")).toBe(`Fix login ${LONG}`);
+
+      fireEvent.click(screen.getByRole("button", { name: "Show all of the title" }));
+      expect(title.className).not.toContain("line-clamp-3");
+      expect(screen.getByRole("button", { name: "Show less of the title" }).getAttribute("aria-expanded")).toBe("true");
+
+      const hold = screen.getByRole("button", { name: "Show all of the captain's call" });
+      expect(hold.previousElementSibling?.className).toContain("line-clamp-3");
+      expect(hold.previousElementSibling?.textContent).toBe(`Captain's call: Which one? ${LONG}`);
+      fireEvent.click(hold);
+      expect(screen.getByRole("button", { name: "Show less of the captain's call" }).previousElementSibling?.className).not.toContain(
+        "line-clamp-3",
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Show less of the title" }));
+      expect(title.className).toContain("line-clamp-3");
+    } finally {
+      restore();
+    }
+  });
+
+  it("shows no button for text that fits", () => {
+    const restore = layOutLongTextAsOverflowing();
+    try {
+      renderCard(backlog());
+      expect(screen.getByText("Choose the database").getAttribute("title")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Show (all|less) of/ })).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe("Files on a card", () => {
+  function renderWithFiles(files: FleetCard["files"], mateThreadId: string | null = "thr_mate") {
+    return renderSlot({ component: Card }, { card: { ...cardOf(backlog()), files }, mateThreadId, onChanged: () => undefined }, { rpc: {} });
+  }
+
+  it("puts a Files button with the count beside the title of a card that has files", () => {
+    renderWithFiles({ taskId: "pick-db", paths: [], count: 3, more: false });
+    expect(screen.getByRole("button", { name: "Files of pick-db: 3" })).toBeTruthy();
+  });
+
+  it("draws no Files button on a card without files", () => {
+    renderWithFiles(NO_FILES);
+    expect(screen.queryByRole("button", { name: /^Files of/ })).toBeNull();
   });
 });

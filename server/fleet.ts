@@ -8,15 +8,18 @@
  */
 import {
   CREW_METADATA,
+  NO_FILES,
   type BacklogItem,
   type CharterState,
   type ColumnId,
   type CrewReport,
+  type CrewHeader,
   type CrewSummary,
   type Fleet,
   type FleetCard,
   type WatchSummary,
 } from "../shared/types";
+import { summarizeCardFiles } from "./card-files";
 import { readCharterState } from "./charter-file";
 import { parseCrewReport, reportUrl } from "./crew-report";
 import { isHomeReady, readBacklog, readSuggestions } from "./home";
@@ -162,6 +165,7 @@ export function buildCards(backlog: readonly BacklogItem[], crew: readonly CrewM
       crew: summary,
       report,
       url: (report === null ? null : reportUrl(report.text)) ?? item?.url ?? null,
+      files: NO_FILES,
     });
   }
 
@@ -178,6 +182,7 @@ export function buildCards(backlog: readonly BacklogItem[], crew: readonly CrewM
       crew: null,
       report: null,
       url: item.url,
+      files: NO_FILES,
     });
   });
   return cards;
@@ -257,6 +262,32 @@ export type FleetDeps = MateDeps & {
 };
 
 /**
+ * One crewmate's card, for the row under its thread's header: what `loadFleet` would put on the board for
+ * it, from the backlog and this one thread, without the rest of the crew or any card's files. Null for a
+ * thread that is not a live child of the stored first mate, which is every other thread bb shows, so that
+ * answer costs one kv read and one thread read.
+ */
+export async function loadCrewHeader(deps: Pick<FleetDeps, "threads" | "projects" | "store" | "settings" | "reports" | "log">, threadId: string): Promise<CrewHeader | null> {
+  const mateId = await deps.store.mateThreadId();
+  if (mateId === null || threadId === mateId) return null;
+  const thread = await deps.threads.get(threadId);
+  if (thread === null || thread.parentThreadId !== mateId) return null;
+  const home = await activeHome(deps);
+  const [backlog, metadata] = await Promise.all([
+    orFallback(deps.log, "the backlog", [], () => readBacklog(home), home),
+    orFallback(deps.log, `the metadata of ${threadId}`, {}, () => deps.threads.metadata(threadId)),
+  ]);
+  const summary = await summarizeCrew(deps.threads, thread, metadata, deps.log);
+  const report = await deps.reports.report(summary).catch((error: unknown) => {
+    deps.log.error(`Could not read the status line of ${threadId}: ${errorText(error)}`);
+    return null;
+  });
+  const card = buildCards(backlog, [{ summary, report }]).find((each) => each.crew?.threadId === threadId);
+  if (card === undefined) return null;
+  return { mateThreadId: mateId, taskId: card.taskId, title: card.title, column: card.column, report: card.report };
+}
+
+/**
  * The whole board. A first mate that is gone leaves the backlog on the board with no crew joined to it.
  * The home's files and the watches are read one by one: one that cannot be read is logged with the home
  * and shown as empty, so the rest of the board still loads.
@@ -287,13 +318,32 @@ export async function loadFleet(deps: FleetDeps): Promise<Fleet> {
     }),
   );
 
+  // Each card's files, from its task's folder and the paths its words name. One that cannot be read is logged
+  // and drawn without a Files button.
+  const filesOf = (what: string, taskId: string | null, texts: Array<string | null>) =>
+    orFallback(deps.log, `the files of ${what}`, NO_FILES, () => summarizeCardFiles(home, taskId, texts), home);
+  const [cards, suggestionCards] = await Promise.all([
+    Promise.all(
+      buildCards(backlog, crew).map(async (card) => ({
+        ...card,
+        files: await filesOf(card.taskId ?? card.key, card.taskId, [card.backlog?.line ?? null, card.report?.text ?? null]),
+      })),
+    ),
+    Promise.all(
+      suggestions.map(async (suggestion) => ({
+        ...suggestion,
+        files: await filesOf(`the suggestion "${suggestion.label}"`, null, [suggestion.label, suggestion.prompt]),
+      })),
+    ),
+  ]);
+
   return {
     home,
     homeReady,
     mate: mate === null ? null : { threadId: mate.id, status: mate.status, title: mate.title },
     mateMissing: storedMateId !== null && mate === null,
-    cards: buildCards(backlog, crew),
-    suggestions,
+    cards,
+    suggestions: suggestionCards,
     charter,
     watches,
   };

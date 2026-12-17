@@ -5,6 +5,73 @@ Notable changes to `firstmate`. The other plugins in this repository version sep
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.13.0
+
+FirstMate now needs bb 0.51 or newer. On bb 0.47 to 0.50 it stays at 0.12.
+
+### Added
+
+- **The task on every worker's thread.** A line under a worker's thread header shows its task, its title
+  and column on the board, and its last word on what it is doing. **Board** takes you to the first mate's
+  thread with the board open.
+- **The first mate hears about more.** It now knows the notice bb sends when a plugin's question card
+  (such as a question from a Codex worker) waits on a worker, and passes questions meant for you on to you
+  instead of answering them. When a worker's turn fails, it reads bb's reason before trying again, and
+  brings you the ones that would only fail again, such as a provider refusing the request.
+- **Two settings worth knowing.** The README, and the first mate in your first session, suggest bb's
+  *Resume interrupted threads after a restart* and *Warm worktrees*. FirstMate changes neither.
+
+### Changed
+
+- **Gentler handling of stuck workers.** Before stopping a worker whose turn is held up by one command
+  that never ends, such as a dev server, the first mate stops just that command and lets the worker go on.
+- **No double "carry on" after a restart.** With bb's *Resume interrupted threads after a restart* on, bb
+  picks the interrupted workers up itself; the first mate now checks first and leaves a worker that is
+  already working again alone.
+
+### Fixed
+
+- **A deleted worker leaves the board at once**, instead of at the next refresh.
+
+## 0.12.0
+
+### Added
+
+- **Files on every card.** A card whose task has produced files — reports, checklists, screenshots,
+  review passes, results — shows a **Files** button with their count. It opens a list of them, newest
+  first, with each one's folder, size and age; the first mate's own instructions to the worker are
+  folded away under them. Pick a file to open it in bb beside the board: Markdown, text, HTML, images and
+  video show there, also from a phone through bb Connect, and anything else offers a download. The list
+  is read again every time it opens, so new files show up straight away. Files the card's line or the
+  worker's last words name count too, and so do those a suggestion names. A card with no files has no
+  button. Only files inside the first mate's home are listed, never hidden ones or key files such as
+  `.env`.
+
+## 0.11.0
+
+### Added
+
+- **A guided first session.** Right after installing FirstMate, a toast asks *Start using FirstMate?*
+  *Start* opens a short setup: where the first mate keeps its home folder, which model it uses and which
+  machine it runs on. Then FirstMate starts the first mate, opens its chat with the FirstMate board beside
+  it, and the first mate walks you through your first session: what it does, your first
+  project and a first small task. *Later* asks again the next time you open bb; *Don't ask again* stops
+  asking. If FirstMate was already set up, you are never asked. The home folder can be typed or chosen
+  with *Browse…*, which lists the folders on the machine bb runs on and can make a new one, from any
+  window, the browser and the phone included.
+- **FirstMate: get started** in the command palette, **Guided setup…** in FirstMate's settings and
+  **Get started** on the FirstMate tab open the same setup whenever no first mate is aboard.
+
+## 0.10.3
+
+### Fixed
+
+- **A card's title is only its title.** A note or question on a backlog item that itself held parentheses
+  ended up in the card's title, which could run to thousands of characters. Such notes are now read whole
+  and kept off the card.
+- **No card's text fills the board.** A card shows at most three lines of its title and of the captain's
+  call; when there is more, *Show more* opens the rest and *Show less* folds it again.
+
 ## 0.10.2
 
 ### Fixed

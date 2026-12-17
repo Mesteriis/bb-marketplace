@@ -1,18 +1,23 @@
-// Shot list for FirstMate: the board beside the first mate's chat, with suggestions, a crewmate at
+// Shot list for FirstMate. First the first-run guide, on the fresh install the harness makes: its toast,
+// each setup step, and the first mate it starts greeting the captain beside the board, as stills and as
+// the README's demo GIF. Then the board beside the first mate's chat, with suggestions, a crewmate at
 // work, held cards with the captain's answer buttons, a failed and a parked crewmate (Notify parent
-// off), queued and done work, and the watches; light and dark, on a desktop window and at phone
-// width; and a GIF of opening the board and starting an answer. Run with `npm run shots -- firstmate-crew` in tools/shots; it writes into
+// off), queued and done work, and the watches; light and dark, on a desktop window and at phone width.
+// Run with `npm run shots -- firstmate-crew` in tools/shots; it writes into
 // firstmate-crew/docs/screenshots/.
 //
-// The first mate's home is a fixture inside the dev bb's fake HOME: its backlog, suggestions and
-// projects are written before the launch, which keeps them (the plugin never overwrites records).
-// Its one watch is the built-in pr-watch, replaced by an inert copy that prints nothing and calls
-// nothing (the plugin keeps an edited copy as it is), with a last run seeded in its state file. The
-// first mate and its crew run on the scripted agent; the crew is dispatched with the plugin's own
-// `crew spawn`, run as the first mate's thread (bb's CLI takes the caller's thread from
-// BB_THREAD_ID). Nothing is sent from the browser.
+// The guide's first mate runs on the scripted agent in ~/FirstMate in the dev bb's fake HOME, a folder the
+// demo makes with the guide's folder browser, and is released and archived once shot. The board's first mate lives in a second home,
+// ~/Voyage, a fixture: its backlog, suggestions and projects are written before its launch, which keeps
+// them (the plugin never overwrites records). Its one watch is the built-in pr-watch, replaced by an
+// inert copy that prints nothing and calls nothing (the plugin keeps an edited copy as it is), with a
+// last run seeded in its state file. The board's first mate and its crew run on the scripted agent;
+// the crew is dispatched with the plugin's own `crew spawn`, run as the first mate's thread (bb's CLI
+// takes the caller's thread from BB_THREAD_ID). Nothing is sent from the browser: the guide's start is
+// the plugin's own RPC, which spawns on the scripted agent.
 import { createHash } from "node:crypto";
-import { chmodSync, readFileSync } from "node:fs";
+import { chmodSync, readFileSync, utimesSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { THREAD_EVENTS, writeTree } from "../../tools/shots/lib/seed.mjs";
@@ -98,7 +103,21 @@ const BEARINGS =
   "**Under way**\n\n- Dark mode is being built. The date library upgrade waits for date-fns 4.1.\n\n" +
   "**Next**\n\n- Full-text search, once rate limiting lands. The nightly run failed on memory; I can rerun it with more.";
 
+/** The guide's first mate, greeting a new captain as `templates/messages/first-session.md` asks. */
+const GREETING =
+  "Welcome aboard, captain! I'm your first mate.\n\n" +
+  "You tell me what you want done. I turn it into work items, start a crewmate for each one in its own git worktree, keep an eye on them, and come back to you only for decisions, work ready for review, failures and credentials. Nothing merges without your word.\n\n" +
+  "Let's set up your first project. You have **Acme Web** and **Acme API** in bb. Which one should I work on first?";
+
 export const turns = [
+  {
+    match: "my first time with FirstMate",
+    reply: GREETING,
+    tools: [
+      { title: "Read AGENTS.md", kind: "read" },
+      { title: "bb project list --json", kind: "execute" },
+    ],
+  },
   {
     match: "You are the first mate",
     reply: "Aboard, captain. Two projects on the books, Acme Web and Acme API, both shipping through pull requests. Nothing under way yet. What first?",
@@ -167,7 +186,7 @@ ${line(dates, " (mode: reviewed-PR)")}
 
 - Land web#42 :: Merge https://github.com/acme/web/pull/42
 - Review loop on api#17 :: Run a review loop on https://github.com/acme/api/pull/17 until it comes back clean: fix what it finds, rerun the load test in scripts/load.js, and tell me whether the limits still hold at twice today's peak traffic
-- Rerun nightly :: Rerun the nightly end-to-end suite with twice the memory
+- Rerun nightly :: Rerun the nightly end-to-end suite with twice the memory; its last failure is in data/nightly-e2e/failure.log
 `;
   const projects = `# Projects
 
@@ -198,6 +217,83 @@ exit 0
 `;
 }
 
+/**
+ * A PNG of a phone screen: the sign-in page a deep link now lands back on. Drawn here rather than kept as
+ * a file in the repo.
+ */
+function phoneShot() {
+  const width = 300;
+  const height = 520;
+  const pixel = (x, y) => {
+    const card = x > 24 && x < width - 24 && y > 150 && y < 360;
+    const field = card && x > 48 && x < width - 48 && ((y > 196 && y < 228) || (y > 244 && y < 276));
+    const button = card && x > 48 && x < width - 48 && y > 300 && y < 336;
+    const bar = y < 64;
+    if (field) return [241, 243, 247];
+    if (button) return [37, 99, 235];
+    if (card) return [255, 255, 255];
+    if (bar) return [30, 41, 59];
+    const t = y / height;
+    return [Math.round(224 - 40 * t), Math.round(231 - 30 * t), 255];
+  };
+  const rows = [];
+  for (let y = 0; y < height; y++) {
+    const row = Buffer.alloc(1 + width * 3);
+    for (let x = 0; x < width; x++) Buffer.from(pixel(x, y)).copy(row, 1 + x * 3);
+    rows.push(row);
+  }
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.concat(rows))), chunk("IEND", Buffer.alloc(0))]);
+}
+
+const REPORT = `# Login redirect: report
+
+**Outcome:** fixed in https://github.com/acme/web/pull/42, green.
+
+## Cause
+
+The session cookie was written after the redirect, so the dashboard saw no session yet and sent the
+visitor home.
+
+## Fix
+
+- Set the cookie before redirecting (\`src/auth/login.ts\`).
+- A new test signs in from a deep link and checks the page it lands on.
+
+## Checked
+
+| Where | Result |
+| --- | --- |
+| Desktop, Chrome | lands on the page asked for |
+| Phone, Safari | lands on the page asked for (see the checklist) |
+`;
+
+/**
+ * Files the crew's work left in the home, by task, as `data/<task>/` holds them; each with how many
+ * minutes ago it was written. The briefs are written beside them by the seed.
+ */
+const TASK_FILES = {
+  "data/login-redirect/report.md": [REPORT, 4],
+  "data/login-redirect/checklist-phone.md": ["# Phone checklist\n\n- [x] Deep link to /orders signs in and lands on /orders\n- [x] Back button returns to the sign-in page\n- [ ] Face ID prompt (needs a device)\n", 9],
+  "data/login-redirect/screens/signed-in.png": [null, 12],
+  "data/login-redirect/results.json": [JSON.stringify({ suite: "auth", passed: 48, failed: 0, durationSeconds: 31 }, null, 2) + "\n", 15],
+  "data/login-redirect/steer-1.md": ["Keep the change to the login handler; leave the session store alone.\n", 50],
+  "data/rate-limit/report.html": [`<!doctype html><title>Rate limiting</title><h1>Rate limiting</h1><p>100 requests a minute per key, then 429 with Retry-After.</p>\n`, 30],
+  "data/slow-dashboard/report.md": ["# Slow dashboard\n\nThe dashboard ran one query per widget. One batched query brings the load from 4.1 s to 0.6 s.\n", 7 * 24 * 60],
+  "data/nightly-e2e/failure.log": ["nightly e2e — run 3 of 3\nchromium: out of memory after 41 of 212 specs\n", 70],
+};
+
 /** Waits until the first mate has taken every turn bb gave it and stays idle for a moment. */
 async function mateSettled(bb, mateId) {
   let quietSince = 0;
@@ -214,8 +310,13 @@ async function mateSettled(bb, mateId) {
   );
 }
 
-export async function seed({ bb, seed }) {
-  const home = join(seed.home, "FirstMate");
+/** The board's home: a second one, so the guide's run in the default home stays apart from it. */
+const voyageHome = (seed) => join(seed.home, "Voyage");
+
+export async function seed({ seed }) {
+  const home = voyageHome(seed);
+  // A lived-in home folder for the guide's folder browser (hidden files keep the folders and list nothing).
+  seed.homeFiles(Object.fromEntries(["Desktop", "Documents", "Downloads", "Developer"].map((folder) => [`${folder}/.keep`, ""])));
   seed.project(WEB, { "README.md": "# Acme Web\n\nThe Acme customer site.\n" });
   seed.project(API, { "README.md": "# Acme API\n\nThe Acme public API.\n" });
 
@@ -233,9 +334,20 @@ export async function seed({ bb, seed }) {
       dropped: 0,
     }),
     ...briefs,
+    ...Object.fromEntries(Object.entries(TASK_FILES).map(([path, [text]]) => [path, text ?? phoneShot()])),
   });
   chmodSync(join(home, "watches", "pr-watch"), 0o755);
+  const now = Date.now() / 1000;
+  for (const [path, [, minutes]] of Object.entries(TASK_FILES)) utimesSync(join(home, path), now - minutes * 60, now - minutes * 60);
+  for (const path of Object.keys(briefs)) utimesSync(join(home, path), now - 3600, now - 3600);
+}
 
+/**
+ * The board's voyage, after the guide has been shot: its first mate launched in ~/Voyage, the crew
+ * dispatched and settled, and a bearings report. Returns the first mate's thread id.
+ */
+async function sailVoyage({ bb, seed }) {
+  const home = voyageHome(seed);
   bb.cli(["plugin", "config", PLUGIN, "set", "homeDirectory", home]);
   bb.cli(["plugin", "config", PLUGIN, "set", "crewProvider", "acp-demo"]);
   bb.cli(["plugin", "config", PLUGIN, "set", "crewModel", "demo"]);
@@ -277,6 +389,7 @@ export async function seed({ bb, seed }) {
   await mateSettled(bb, mateId);
   await seed.send({ threadId: mateId, prompt: "Bearings, please." });
   await mateSettled(bb, mateId);
+  return mateId;
 }
 
 /**
@@ -291,6 +404,11 @@ const LAYOUTS = {
 /** The first mate's thread with the board open in its panel, as the captain opens it: + → FirstMate. */
 async function openBoard(shots, variant, mateId, layout) {
   const page = await shots.page(variant, "/");
+  return showBoard(page, variant, mateId, layout);
+}
+
+/** `openBoard` on a page already open (a video's). */
+async function showBoard(page, variant, mateId, layout) {
   await page.evaluate(({ order, folds }) => {
     localStorage.setItem("firstmate.order", JSON.stringify(order));
     localStorage.setItem("firstmate.folds", JSON.stringify(folds));
@@ -305,21 +423,144 @@ async function openBoard(shots, variant, mateId, layout) {
   if (layout === "calls") await page.getByRole("button", { name: /^Merge: send/ }).waitFor();
   else await page.getByText(/Notify parent is Off/).waitFor();
   await page.getByText("pr-watch", { exact: true }).waitFor();
+  // An install with a first mate aboard is never offered the guide.
+  if ((await page.locator("[data-sonner-toast]").filter({ hasText: "Start using FirstMate?" }).count()) > 0) {
+    throw new Error("the first-run guide was offered to an install that is set up");
+  }
   // Away from every card, so none is drawn hovered.
   await page.mouse.move(2, (variant.viewport.height ?? 800) - 2);
   await page.waitForTimeout(600);
   return page;
 }
 
-function mateOf(bb) {
-  const listed = bb.cliJson(["thread", "list", "--json"]);
-  const mate = (listed.threads ?? listed).find((thread) => thread.title === "First mate");
-  if (!mate) throw new Error("no first mate was launched");
-  return mate.id;
+/** A card on the board, by its title. */
+const cardByTitle = (page, title) => page.getByText(title, { exact: true }).last().locator("xpath=ancestor::div[contains(@class,'border-l-4')][1]");
+
+/** The card whose files the shots open, and a card beside it with none. */
+const LOGIN_CARD = "Fix the login redirect";
+const NO_FILES_CARD = "Postgres or SQLite for the analytics store?";
+
+/** Opens a card's Files list and waits for its rows. */
+async function openFiles(page, title, firstRow) {
+  await cardByTitle(page, title).getByRole("button", { name: /^Files of / }).click();
+  await page.getByRole("button", { name: `Open ${firstRow}` }).waitFor();
+  await page.waitForTimeout(400);
 }
 
-export async function shoot({ bb, shots, VARIANTS }) {
-  const mateId = mateOf(bb);
+/** The board, once the guide has opened the FirstMate tab beside the first mate's chat. */
+async function boardShown(page) {
+  await page.getByRole("button", { name: "Bearings", exact: true }).waitFor({ timeout: 20_000 });
+}
+
+/** The fresh install's first page: bb's toast stack offers the guide on its own. */
+async function toastShown(page) {
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Start using FirstMate?" });
+  await toast.waitFor({ timeout: 20_000 });
+  return toast;
+}
+
+/** The setup dialog, from its Start button in the toast. */
+async function openSetup(page, toast) {
+  await toast.getByRole("button", { name: "Start", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Step 1 of 3").waitFor();
+  return dialog;
+}
+
+/** The guide's folder browser, opened from Browse… on the home step and listing the fake HOME. */
+async function openBrowser(dialog) {
+  await dialog.getByRole("button", { name: "Browse…" }).click();
+  await dialog.getByRole("button", { name: "Documents", exact: true }).waitFor();
+}
+
+/**
+ * Steps 1 and 2 as a new captain takes them: a new FirstMate folder made in the home folder with the
+ * browser, the default model, the one machine.
+ */
+async function stepToStart(page, dialog, { pace = 0 } = {}) {
+  await dialog.getByRole("textbox", { name: "Home folder" }).waitFor();
+  await page.waitForTimeout(pace);
+  await openBrowser(dialog);
+  await page.waitForTimeout(pace);
+  await dialog.getByRole("button", { name: /New folder/ }).click();
+  await dialog.getByRole("textbox", { name: "New folder name" }).pressSequentially("FirstMate", { delay: 90 });
+  await page.waitForTimeout(pace / 2);
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await dialog.getByText("No folders here.").waitFor();
+  await page.waitForTimeout(pace);
+  await dialog.getByRole("button", { name: "Use this folder" }).click();
+  const home = await dialog.getByRole("textbox", { name: "Home folder" }).inputValue();
+  if (!home.endsWith("/FirstMate")) throw new Error(`the browser picked ${home}, not the new FirstMate folder`);
+  await page.waitForTimeout(pace);
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByText("Step 2 of 3").waitFor();
+  await dialog.getByText("Studio Mac").waitFor();
+  await page.waitForTimeout(pace);
+  await dialog.getByRole("button", { name: "Next" }).click();
+  await dialog.getByText("Step 3 of 3").waitFor();
+}
+
+export async function shoot({ bb, seed, shots, VARIANTS }) {
+  // The guide, step by step, as stills; cancelled at the last step, so the install still offers it.
+  {
+    const page = await shots.page(VARIANTS.desktopLight, "/");
+    const toast = await toastShown(page);
+    await page.waitForTimeout(600);
+    await shots.still(page, "first-run-toast.png");
+    const dialog = await openSetup(page, toast);
+    await dialog.getByRole("textbox", { name: "Home folder" }).waitFor();
+    await openBrowser(dialog);
+    await page.waitForTimeout(400);
+    await shots.still(page, "first-run-home.png");
+    await dialog.getByRole("button", { name: "Next" }).click();
+    await dialog.getByText("Studio Mac").waitFor();
+    await page.waitForTimeout(800);
+    await shots.still(page, "first-run-agent.png");
+    await dialog.getByRole("button", { name: "Next" }).click();
+    await dialog.getByText("Step 3 of 3").waitFor();
+    await page.waitForTimeout(400);
+    await shots.still(page, "first-run-start.png");
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await shots.closePage(page);
+  }
+
+  // The demo: from the toast to the first mate greeting the captain beside the board. The last frame is
+  // also the end state's still.
+  let guideMate = null;
+  await shots.video(
+    "first-run-demo",
+    { ...VARIANTS.desktopLight, viewport: { width: 1280, height: 800 } },
+    async (page) => {
+      const toast = await toastShown(page);
+      await page.waitForTimeout(1800);
+      const dialog = await openSetup(page, toast);
+      await stepToStart(page, dialog, { pace: 1400 });
+      await page.waitForTimeout(1600);
+      await dialog.getByRole("button", { name: "Start the first mate" }).click();
+      await page.getByText("Welcome aboard, captain!").first().waitFor({ timeout: 30_000 });
+      await boardShown(page);
+      await page.getByText("Which one should I work on first?").first().waitFor({ timeout: 30_000 });
+      // Only the first mate's chat and its board: no pane left over from the page the guide started on.
+      if ((await page.getByPlaceholder("Ask anything.").count()) > 0) {
+        throw new Error("the guide left an empty New thread pane beside the first mate");
+      }
+      await page.mouse.move(2, 798);
+      await page.waitForTimeout(3500);
+      await shots.still(page, "first-run-aboard.png");
+      guideMate = new URL(page.url()).pathname;
+    },
+    { formats: ["gif"] },
+  );
+  console.log(`  the guide's first mate was shown at ${guideMate}`);
+
+  // The guide is done: its first mate goes, and the board's voyage gets its own.
+  const { mate } = seed.rpc(PLUGIN, "fleet.load", {});
+  if (!mate) throw new Error("the guide started no first mate");
+  seed.rpc(PLUGIN, "mate.release", {});
+  bb.cli(["thread", "archive", mate.threadId]);
+  const mateId = await sailVoyage({ bb, seed });
   const wide = (variant) => ({ ...variant, viewport: { width: 1440, height: 960 } });
 
   // The board beside the first mate's chat: suggestions, then the cards waiting on the captain.
@@ -344,6 +585,60 @@ export async function shoot({ bb, shots, VARIANTS }) {
     await shots.closePage(page);
   }
 
+  // A card's Files: the list beside its card (and a card with none under it), then a report open in bb's preview.
+  for (const [variant, file] of [
+    [wide(VARIANTS.desktopLight), "files-light.png"],
+    [wide(VARIANTS.desktopDark), "files-dark.png"],
+  ]) {
+    const page = await openBoard(shots, variant, mateId, "calls");
+    await openFiles(page, LOGIN_CARD, "data/login-redirect/report.md");
+    const blocked = page.getByRole("button", { name: /^Blocked \(\d+\)/i }).first();
+    await shots.still(page, file, { around: [blocked, cardByTitle(page, LOGIN_CARD), cardByTitle(page, NO_FILES_CARD), page.locator("[data-radix-popper-content-wrapper]")], pad: 16 });
+    if (file === "files-light.png") {
+      await page.getByRole("button", { name: "Open data/login-redirect/report.md" }).click();
+      await page.getByText("Desktop, Chrome").last().waitFor({ timeout: 20_000 });
+      await page.mouse.move(2, (variant.viewport.height ?? 800) - 2);
+      await page.waitForTimeout(800);
+      await shots.still(page, "files-preview-light.png");
+    }
+    await shots.closePage(page);
+  }
+
+  // At phone width the list is a sheet over the board.
+  {
+    const page = await openBoard(shots, VARIANTS.phoneLight, mateId, "calls");
+    await openFiles(page, LOGIN_CARD, "data/login-redirect/report.md");
+    await page.waitForTimeout(600);
+    await shots.still(page, "files-phone-light.png");
+    await shots.closePage(page);
+  }
+
+  // The demo: the Files list, the first mate's instructions unfolded, a report and a screenshot opened in bb.
+  await shots.video(
+    "files-demo",
+    { ...wide(VARIANTS.desktopLight), viewport: { width: 1440, height: 900 } },
+    async (page) => {
+      await showBoard(page, { viewport: { width: 1440, height: 900 } }, mateId, "calls");
+      await page.waitForTimeout(1500);
+      await openFiles(page, LOGIN_CARD, "data/login-redirect/report.md");
+      await page.waitForTimeout(1800);
+      await page.getByRole("button", { name: "The first mate's instructions (2)" }).click();
+      await page.waitForTimeout(1800);
+      await page.getByRole("button", { name: "Open data/login-redirect/report.md" }).click();
+      await page.getByText("Desktop, Chrome").last().waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(3000);
+      // Back to the board's tab, and the phone screenshot from the same list.
+      // The panel's tab strip comes after the chat's own "FirstMate" folder chip in the page.
+      await page.getByText("FirstMate", { exact: true }).last().click();
+      await openFiles(page, LOGIN_CARD, "data/login-redirect/screens/signed-in.png");
+      await page.waitForTimeout(1200);
+      await page.getByRole("button", { name: "Open data/login-redirect/screens/signed-in.png" }).click();
+      await page.locator("img[alt*='signed-in']").last().waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(3000);
+    },
+    { formats: ["gif"], gifWidth: 800, fps: 10 },
+  );
+
   // At phone width the board takes the screen over the chat.
   for (const [variant, file] of [
     [VARIANTS.phoneLight, "board-phone-light.png"],
@@ -354,35 +649,45 @@ export async function shoot({ bb, shots, VARIANTS }) {
     await shots.closePage(page);
   }
 
-  // The demo: open the board, read a long suggestion whole, and start an answer on a held card. Nothing
-  // is sent: the page closes with the answer still typed.
+  // A crewmate's own thread: the row under its header, with its task, column and last word.
+  const loginCrew = seed.rpc(PLUGIN, "fleet.load", {}).cards.find((card) => card.crew !== null && card.title === LOGIN_CARD)?.crew?.threadId;
+  if (!loginCrew) throw new Error(`no crewmate on "${LOGIN_CARD}"`);
+  const crewRow = async (page) => {
+    const row = page.getByLabel("FirstMate crewmate");
+    await row.waitFor({ timeout: 20_000 });
+    await row.getByText(/^Needs a decision: /).waitFor({ timeout: 20_000 });
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(800);
+    return row;
+  };
+  for (const [variant, file] of [
+    [wide(VARIANTS.desktopLight), "crew-header-light.png"],
+    [wide(VARIANTS.desktopDark), "crew-header-dark.png"],
+  ]) {
+    const page = await shots.page(variant, `/threads/${loginCrew}`);
+    const row = await crewRow(page);
+    await shots.still(page, file, { around: [row], pad: 56 });
+    await shots.closePage(page);
+  }
+
+  // The demo: from the crewmate's row, Board goes to the first mate with the board open beside it.
   await shots.video(
-    "board-demo",
-    { ...VARIANTS.desktopLight, viewport: { width: 1280, height: 800 } },
+    "crew-header-demo",
+    { ...wide(VARIANTS.desktopLight), viewport: { width: 1440, height: 900 } },
     async (page) => {
       await page.evaluate(({ order, folds }) => {
         localStorage.setItem("firstmate.order", JSON.stringify(order));
         localStorage.setItem("firstmate.folds", JSON.stringify(folds));
       }, LAYOUTS.calls);
-      await page.goto(new URL(`/threads/${mateId}`, page.url()).href, { waitUntil: "networkidle" });
-      await page.getByText("Needs your call", { exact: true }).waitFor();
-      await page.waitForTimeout(1500);
-      await page.getByRole("button", { name: "Show right panel (⌘ J)" }).click();
-      await page.waitForTimeout(700);
-      await page.getByRole("button", { name: "Open new tab (⌘ T)" }).click();
-      await page.waitForTimeout(1000);
-      await page.getByText("FirstMate", { exact: true }).last().click();
-      await page.getByRole("button", { name: /^Merge: send/ }).waitFor();
-      await page.waitForTimeout(1800);
-      await page.getByRole("button", { name: "Show the whole suggestion: Review loop on api#17" }).click();
+      await page.goto(new URL(`/threads/${loginCrew}`, page.url()).href, { waitUntil: "networkidle" });
+      const row = await crewRow(page);
       await page.waitForTimeout(2500);
-      await page.getByRole("button", { name: "Hide the whole suggestion: Review loop on api#17" }).click();
-      await page.waitForTimeout(800);
-      const answer = page.getByRole("textbox", { name: "Answer for login-redirect" });
-      await answer.click();
-      await answer.pressSequentially("Hold it until the release notes are out", { delay: 55 });
-      await page.waitForTimeout(2500);
+      await row.getByRole("button", { name: "Board" }).click();
+      await boardShown(page);
+      await page.getByRole("button", { name: /^Merge: send/ }).waitFor({ timeout: 20_000 });
+      await page.mouse.move(2, 898);
+      await page.waitForTimeout(3500);
     },
-    { formats: ["gif"] },
+    { formats: ["gif"], gifWidth: 800, fps: 10 },
   );
 }

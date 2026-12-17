@@ -14,27 +14,32 @@ crew metadata read against bb 0.46.0 and SDK 0.6.37, which it needs since 0.5.0;
 against bb 0.46.1's server and the same SDK; the board's live reads, the `experimental_tab`, compact-first
 sends and the host toolchain (0.7.0) against SDK 0.6.94, built with bb 0.47.1 (which it needs since 0.7.0)
 and 0.48.0; the Notify parent guard (0.8.0) against bb 0.48.1, with the same SDK; quiet shipshape (0.9.0)
-against bb 0.48.1's bundled push-notifications plugin, read from its build (not staged live).
+against bb 0.48.1's bundled push-notifications plugin, read from its build (not staged live); a card's
+Files (0.12.0) against bb 0.50.1, shot live in the screenshot harness's dev bb; the crew header row, the
+settled event and the palette's callback context (0.13.0) against bb 0.51.0 and SDK 0.6.216, which it
+needs since 0.13.0 (unit-tested and built, not staged live).
 
 ## Orientation
 
 | File | What it owns |
 | --- | --- |
-| `server.ts` | Wiring only: settings, the RPCs, `bb firstmate-crew`, the watch and autocompact services, the thread events that invalidate the `fleet` tag (created, active, idle, failed, archived, a pending interaction, and a thread moving to or from the first mate), and the `fleet.load` producer that invalidates it every `refreshSeconds` while a board watches. Every decision lives in `server/`. |
+| `server.ts` | Wiring only: settings, the RPCs, `bb firstmate-crew`, the watch and autocompact services, the thread events that invalidate the `fleet` tag (created, active, idle, a pending interaction, a thread moving to or from the first mate, and `experimental_thread.settled`'s failed, archived and deleted), and the producer that invalidates it every `refreshSeconds` while a board or a crew header row watches. Every decision lives in `server/`. |
 | `shared/contract.ts`, `shared/types.ts` | The RPC contract (zod), the card and fleet shapes, the crew metadata keys, `STATE_DIR`. The app imports the contract as a value (`experimental_useRpcQuery` takes it), so it imports nothing from the SDK at run time. |
 | `server/mate.ts` | Launch, adopt, release, restart, compact, `askMate`; the `mate` lock; the stored id. |
 | `server/crew.ts` | Steer, interrupt, end, relaunch, board note. |
 | `server/fleet.ts` | The first mate's children joined to backlog items on `task`; the seven columns; `ReportCache`. |
 | `server/cli.ts` | `bb firstmate-crew crew spawn` and `bb firstmate-crew tell` (words or `--message-base64`, always under the relay line). |
 | `server/bb-ports.ts`, `server/ports.ts` | The narrow `ThreadsPort` and `ProjectsPort` over `bb.sdk`, so everything else is tested against fakes. Where the machine rule below lives. |
-| `server/store.ts` | `bb.storage.kv`: the first mate's thread id, the switched-off watches and autocompact's marks. Nothing else. |
+| `server/store.ts` | `bb.storage.kv`: the first mate's thread id, the switched-off watches, autocompact's marks and the first-run guide's state. Nothing else. |
 | `server/settings.ts` | `bb.settings.define`: home directory, crew provider/model/reasoning, board refresh, quiet shipshape, and autocompact's six (on, thousands of tokens, idle minutes, for the first mate and for the crew). The token thresholds are set in thousands (`*KTokens`, ×1,000 in `autoCompactRules`) because bb's number field shows no thousands separators. |
+| `server/intro.ts` | The first-run guide's server half: whether this install is offered it (`considerIntro`, decided once), the home folder check, and `startIntro` (writes the home setting, launches with the first-session prompt). |
 | `server/quiet-shipshape.ts` | `mateQuietShipshape`: the no-op rule (`isNoOpReply`) and marking the first mate's no-op turn read. |
 | `server/autocompact.ts` | One autocompact check: which thread is at rest, idle long enough (bb's cache deadline, else the idle minutes) and over its threshold; the once-per-idle-stretch marks; `dueNow` for one thread. |
 | `server/compact-first.ts` | A message to a thread autocompact would compact now goes with bb's `compactFirst`. |
 | `server/home.ts`, `charter.ts`, `charter-file.ts` | Preparing the home; rendering `AGENTS.md`; the charter following the plugin until edited. |
 | `server/backlog.ts`, `suggestions.ts`, `crew-report.ts` | Parsing `data/backlog.md`, `data/suggestions.md` and `data/suggestions-dismissed.md`, and a worker's closing status line. |
 | `server/files.ts` | Confinement to the home (through symlinks) and `replaceTextIfUnchanged`. |
+| `server/card-files.ts` | A card's files: its task's `data/<task>/` folder and the paths its words name, confined and filtered, for the board's Files button. |
 | `server/watch-schedule.ts`, `watch-files.ts`, `watch-run.ts`, `watches.ts`, `watch-delivery.ts`, `watch-notes.ts` | Crontab parsing, which files are watches, one script run (through bb's host toolchain), the runner and its queue, when the queue reaches the first mate, and the line the captain sees with the saved note behind it. |
 | `server/serialize.ts` | One-at-a-time per key. |
 | `server/log.ts` | The `Log` every server module logs through, wired to `bb.log` in `server.ts`. |
@@ -42,7 +47,9 @@ against bb 0.48.1's bundled push-notifications plugin, read from its build (not 
 | `server/testing/` | `createFakeSdk` and the other fakes. |
 | `skills/fm/` | The `/fm` skill bb puts in every thread: it pipes the user's request, base64, into `tell --message-base64-stdin`. Its test is `server/fm-skill.test.ts`, because bb copies the skill's folder into threads whole. |
 | `templates/` | **Everything the plugin writes into the home**, laid out as it lands there, plus `messages/` (what the plugin says to the first mate) and `parts/` (pieces inside other files). The first mate's behaviour is `templates/data/charter.md`. |
-| `app.tsx`, `app/` | The "FirstMate" action tab (`experimental_tab`; `panel.tsx` branches on the thread), the board and cards, the settings section, the command palette entries, and the overlay that expands watch notes in chat. `use-fleet.ts` is the board's one read. |
+| `app/card-files.tsx` | A card's Files button and its list (a popover, a sheet on a phone), opening a file in bb's preview. |
+| `app.tsx`, `app/` | The "FirstMate" action tab (`experimental_tab`; `panel.tsx` branches on the thread), the board and cards, the settings section, the command palette entries (`commands.tsx`), the row under a crewmate's thread header (`crew-header.tsx`), and the overlay that expands watch notes in chat. `use-fleet.ts` is the board's one read. |
+| `app/intro.tsx`, `app/intro-store.ts`, `app/local-host.ts`, `app/folder-browser.tsx` | The first-run guide: the offer's toast and the setup dialog (an app overlay), the window's own state (open, "Later", which thread gets the board), the composer contribution that opens the FirstMate tab in the new first mate's pane, the desktop app's machine lookup for Browse, and the in-dialog folder browser. |
 | `components/ui/`, `lib/`, `hooks/` | Vendored shadcn components and helpers. |
 | `scripts/gen-templates.mjs` | Writes `server/templates.generated.ts` from `templates/`. |
 
@@ -116,6 +123,32 @@ Do not break these; each was paid for.
   of `data/charter.md` and the built-in watches go through `updateInHome`: a copy that changes between
   being assessed and replaced is read and assessed again, so an edit saved meanwhile is kept. The runner's saves go in the order
   they are asked for, each taking its snapshot when its turn comes.
+- **A card's Files lists only what is in the home and may be shown, and the plugin never serves a file.**
+  `server/card-files.ts` lists `data/<task id>/` (a task id of the backlog's id shape; never `.`, `..` or a
+  hidden name) and the paths a card's words name (its backlog line, kept whole as `BacklogItem.line`, its
+  crewmate's status line, a suggestion's label and prompt). A path set off in backticks, quotes or a
+  Markdown link's destination is taken whole, spaces and brackets included, before the prose's tokens; its
+  own tokens are tried only when the whole names no file (`"Read notes/report.md"`). Whole or piece, a card
+  keeps at most 20 written paths, one budget the summary and the popover's read share, and filling it
+  counts as "more" in both, so the paths the board sends back always fit `card.files`. A
+  link is followed only when its target is in the home; a hidden name (leading dot) or a key-like one
+  (`*.p8`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519_sk`, `*.env`, a name with the word `credentials` or
+  `secrets` in it between any non-alphanumeric characters…) is skipped at every depth, file or folder, for the link's name and its target's; a
+  folder is walked once; and the walk stops at 200 files, 2,000 entries or six folders down, saying there
+  are more. It streams each folder (`opendir`) and reads no entry past that budget, since the board's
+  refresh walks every card's folder every ten seconds. Summaries are not cached: a folder's time changes
+  only with its own entries, so a cache would miss a file written deeper down. The
+  fleet carries each card's count and written paths only, for its button; the list with sizes and times is
+  read when the popover opens (`card.files`), which checks every path it is sent again. The plugin reads
+  no listed file: the app opens it with `experimental_openFilePreview` in the first mate's workspace, the
+  home, so bb serves it with its own preview, which works through bb Connect. bb's sheet keeps the
+  popover's content mounted after it closes, so the list is keyed by opening.
+- **The board draws whatever a read brings, card by card.** Installing 0.12.0 over 0.11.0 with the FirstMate
+  tab open crashed the whole tab: the board the old copy had read, with no `files` anywhere, reached the
+  new Files button. So a field added to `Fleet` is read as possibly missing in the app (`CardFilesButton`
+  takes `files: CardFiles | undefined`), and each card, each suggestion and each Files button sits in an
+  `ErrorBoundary` (`app/error-boundary.tsx`): what cannot be drawn is logged and becomes a note (a card)
+  or nothing (a suggestion, a button), and the next read of the board tries it again.
 - **One watch runner at a time, drained before the next.** `WatchRunner.stop()` resolves only once its
   ticks, runs, deliveries and saves have settled, and `server.ts` changes runners through `syncRunner`,
   one change at a time, so a delivery still sending cannot overwrite what a new runner saved.
@@ -138,6 +171,11 @@ Do not break these; each was paid for.
   parses the charter's examples, so change the three together. The Paseo plugin's port parses the same
   lines by the same rules; keep the two in step. The field is taken out of the line before
   anything else is read, so a prompt's URLs and parentheses never reach the card's title, URL or fields.
+- **Every `(key: value)` group runs to its balanced `)`, whatever its key** (`takeGroups` in
+  `server/backlog.ts`), so a note or hold holding parentheses never lands in the card's title: a regex
+  that stopped at the first `(` inside a value once gave titles of thousands of characters. The board
+  still folds a card's title and hold to three lines (`app/clamped-text.tsx`), so no one card's text
+  can fill a column whatever the parser misses.
 - **Unsent words on a card outlive its unmount** — the Answer box, an open Steer or Relaunch line, a
   worker's Note. Leaving the first mate's thread unmounts the board, so they are kept in `localStorage`
   under the card's `cardSubject` id (`app/drafts.ts`), written on every edit, removed when emptied,
@@ -193,6 +231,45 @@ Do not break these; each was paid for.
   first shipshape after autocompact usually notifies (its `previous` is the compaction, which the captain
   has not opened). Every failure is logged and leaves bb's notification to go out; a late mark does the
   same. A shipshape turn leaves no unread mark in the sidebar either; the README says so.
+- **An install that was set up never sees the first-run guide.** Whether to offer it is decided once, the
+  first time it is considered (at load), and kept in kv (`introState`): `offered` only with nothing else in
+  kv, every setting at its default, no home prepared at the default folder, and no sign of an update in
+  bb's builds of the plugin (`bb.sdk.plugins.getSource`'s `history`, read last because it is the one check
+  that asks bb, and skipped with a warning when bb cannot answer). bb 0.49 lists there the last ten builds
+  it keeps, each kept seven days after it stops being used: versions for an npm install, commit SHAs for a
+  git one, nothing for a local folder. So more than one build, or a version before 0.11.0 (`GUIDE_SINCE`),
+  is an update (read from bb's server, `getSource`). Anything else is `settled` for good, so releasing a
+  first mate later does not bring it back. An install from a local folder that was never configured or
+  launched cannot be told from a new one and is offered it. Any launch or adoption makes it `done`; "Don't
+  ask again" makes it `dismissed`. "Later" is the window's alone (`app/intro-store.ts`) and lasts until the
+  app loads again. Starting the guide by hand reads none of this.
+- **The guide never writes into a folder that holds anything else.** Preparing a home overwrites its
+  `AGENTS.md`, so `checkHomeFolder` takes only a missing or empty folder, or an earlier home (its
+  `AGENTS.md` *and* `data/charter.md`): a project with its own `AGENTS.md` is refused, and so is a path
+  with a `.` or `..` part (`guideHomePath`: a missing folder followed by `..` names its parent once
+  created). The typed path is resolved to its real path once, up front (`canonicalHome`: the real path of
+  its nearest existing folder, then the parts still to be created), and the check, the placement, the
+  launch, the project and the setting all use that path, so a link in the typed path that is retargeted
+  meanwhile leads nowhere the guide writes. A new or empty folder is never written into: the home is
+  prepared in a staging folder beside it and renamed into place (`placeFreshHome`). The rename itself
+  refuses a folder filled since the check and a link or file swapped in, which no check-then-write could;
+  the launch then prepares the home again in place, so the charter names the home rather than the staging
+  folder. An earlier home is used in place after a second look (same folder, same names). The check, the
+  placement, the launch and the setting all run in one hold of the `mate` lock, and the launch gets the
+  checked home rather than reading the setting again, so two guides, or a guide and a launch or adoption,
+  cannot mix. The setting is written only once the first mate is aboard.
+- **A failed guide deletes nothing.** Once a home is placed, the captain or another window may already be
+  writing in it, and bb's project deletion takes the project's threads with it, so a failure leaves the
+  placed home and any project it registered (both harmless; the next start finds them) and only the
+  setting unwritten. Only a staging folder that was never placed is removed. A first mate that started but
+  could not be recorded (`launchInHome`, any launch) is left running and remembered in memory under the
+  `mate` lock (`unrecorded`, per store): the next launch or Start in the same home records that thread
+  instead of spawning, one in another home is refused while it waits, and a new one is spawned only once
+  that thread is gone. Adopting any thread and Release forget it too, so a released thread is never taken
+  back. A reload forgets it; the thread can still be adopted from its tab.
+- **The first-session prompt is only the guide's.** `templates/messages/first-session.md` follows the
+  opening in the guide's launch (`LaunchOptions.firstSession`); a launch from settings and a restart send
+  the opening alone.
 - **Nothing throws into the server's event loop.** Services and listeners catch and log per tick;
   everything is released in `bb.onDispose`.
 - **Server code logs only through the injected `Log` (`server/log.ts`), wired to `bb.log`**, never
@@ -244,17 +321,33 @@ Do not break these; each was paid for.
   the home.
 - **The board reads through bb's live queries.** `fleet.load` carries the `fleet` tag; the server
   invalidates it on every event that changes the board and, through `experimental_whileWatched`, every
-  `refreshSeconds` while any board watches it, so one wait serves every window and stops when the last
-  board goes. bb owns retries and the re-read after a reconnect. The tab passes
-  `experimental_useTabVisible()` (bb 0.48) as the read's `enabled`, because bb keeps a closed panel's tab
-  mounted; the settings section is not a tab and is always enabled. bb builds the app against its own
-  list of `@get-bb/plugin-sdk/app` exports: bb 0.47 refuses a named import of one it lacks and resolves a
-  namespace read of one to nothing. A git install keeps the bundle its bb built after bb is upgraded, so
-  `app/tab-visible.ts` reads the hook at run time from `globalThis.__bbPluginRuntime.pluginSdkApp`, the
-  object every bundle's shim reads the SDK's members from. `app/built-bundle.test.tsx` loads the
-  `dist/app.js` bb built (CI builds it before the tests) on a runtime that has the hook. The palette command opens the tab through
-  `ctx.experimental_panel` (bb 0.48) and falls back to bb 0.47's `openPanel`; bb 0.48's build warns about
-  that fallback, which is expected.
+  `refreshSeconds` while any board or crew header row watches it (`server/shared-loop.ts`: both reads
+  hold one loop), so one wait serves every window and stops when the last of them goes. bb owns retries and the re-read after a reconnect. The tab passes
+  `experimental_useTabVisible()` as the read's `enabled`, because bb keeps a closed panel's tab mounted;
+  the settings section is not a tab and is always enabled. `app/built-bundle.test.tsx` loads the
+  `dist/app.js` bb built (CI builds it before the tests) and checks a hidden board reads nothing. Up to
+  0.12 the hooks of bb 0.48 were looked up at run time for bundles bb 0.47 built; `engines.bb >=0.51`
+  (0.13.0) made that moot, so they are plain named imports.
+- **The palette commands use bb 0.51's callback context, with no app overlay.** `run` gets `sdk`,
+  `navigate` and `panel`; `ctx.panel.openTab` opens the tab, and `ctx.sdk.plugins.callRpc` reaches the
+  plugin's own RPCs (`callRpc` in `app/commands.tsx`, with the contract's output schema and the plugin id
+  `firstmate-crew` written out, since a command has no hook for it). Up to 0.12 a `command-bridge` overlay
+  handed the commands `useRpc` and `useBbNavigate`, and the tab opened through `experimental_panel` or bb
+  0.47's `openPanel`.
+- **The crew header row reads one crewmate, not the board.** `experimental_threadHeaderRow` mounts on
+  every thread pane, so `crew.header` answers null after one kv read and one thread read for anything not
+  a live child of the stored first mate, and for a crewmate reads the backlog, its metadata and its status
+  line (`loadCrewHeader` in `server/fleet.ts`), never the crew or any card's files. It carries the `fleet`
+  tag, so every event that refreshes the board refreshes it, and it holds the board's periodic refresh
+  while watched, so a backlog edit or an answered plugin form, which no event reports, reaches it within
+  `refreshSeconds` with no board open. The slot is experimental and
+  registered only when `app.slots` has it. **Board** goes to the first mate's thread and opens the tab
+  through the guide's `BoardOpener` (`introStore.showBoardFor`), for the reason given below.
+- **A crewmate that fails, is archived or is deleted is published once, through
+  `experimental_thread.settled`** (bb 0.51), whose `completed` outcome is ignored because `thread.idle`
+  does that work. The event is experimental: if `bb.events.on` refuses it, the server listens to
+  `thread.failed`, `thread.archived` and `thread.deleted` instead. Never listen to both, or the board
+  reads twice.
 - **Watches run through `@get-bb/plugin-sdk/process`.** `experimental_spawnHostProcess` gives a script the
   PATH bb gives its own tools. It is a server subpath bundled from the plugin's own install, so the SDK is
   a `dependency`, not a devDependency. It still runs each script in its own process group. The toolchain
@@ -263,8 +356,8 @@ Do not break these; each was paid for.
   the login shell once per load, before the first script, and stops waiting if the plugin stops.
 - **The tab's icon is the plugin's own SVG** (`icons/ship.svg`, declared in `bb.branding.experimental_icons`
   as `firstmate-crew/ship`): `experimental_tab` requires an icon, and bb's built-in set has no ship.
-  `bb.branding.icon` still names `Ship`, which bb draws as its generic bolt; changing it changes the
-  marketplace entry, so it waits for one.
+  `bb.branding.icon` still names `Ship`, which bb draws as its generic bolt. It is also the marketplace
+  listing's icon, so changing it changes the listing with the plugin's next release.
 - **The board is a thread tab, not a nav panel.** The first mate is a normal thread in bb's own chat; the
   Files view was dropped because its workspace is the home, which bb's file panel already opens.
 - **End archives.** Immediate when the task is in the backlog's Done; otherwise a confirmation, because
@@ -292,6 +385,26 @@ Do not break these; each was paid for.
   crewmate — the ones idle long enough to be compacted — would drop to Idle. `lastText` stays the latest
   turn's reply: quiet shipshape needs exactly that. The charter's §0 gives the first mate the same
   fallback as a `bb thread log … | jq` query.
+- **The guide's board opens from inside the first mate's thread.** The guide opens the thread with a
+  plain `useBbNavigate().toThread(id)` (`showFirstMate`), never `split: true`: a split keeps the view the
+  guide started from as a pane of its own, which on a new install is an empty New thread screen. Then it
+  has to open the FirstMate tab in the thread's pane. An
+  app overlay's `experimental_useAppPanel()` opens no pane's panel (bb 0.49, tried live), so a composer
+  contribution that draws nothing (`BoardOpener`, scope `thread`) opens it from the thread's own view once
+  its composer's scope names the thread, retrying for five seconds while bb mounts the pane.
+- **The guide's machine is the bb server's.** The home lives on the server's machine (no `bb.host`,
+  above), so the guide lists every machine but only that one can be chosen; the others are marked "for
+  crew only" or offline. Letting the first mate live on another machine needs the home moved behind a
+  `bb.host` entry first.
+- **The guide's Browse does what bb's Add project dialog does.** In the desktop app on the server's
+  machine (found through the local host daemon's `/status` as Herald does; bb internals) it opens the
+  system's picker (`hosts.pickFolder`); anywhere else, or when that picker fails, it opens a folder
+  browser in the dialog (`app/folder-browser.tsx`) over the server's machine. bb 0.49 does not export its
+  own browser to plugins, so this one uses the same calls: `hosts.directory` (absolute real paths; it
+  leaves out dot entries and `node_modules`, and lists the host's home folder when given no path) and
+  `files.mkdir` (non-recursive) for **New folder**. The browser only fills the Home folder field, which
+  can still be typed: the path goes to `intro.start` and through every check above, like a typed one. A
+  folder it makes is new and empty, which the guide takes as it takes a missing one.
 - **Relaunch is a message to the first mate**, which spawns the replacement with `--environment` set to
   the old worker's environment. The old thread stays stopped, not archived, so the shared worktree lives.
 
