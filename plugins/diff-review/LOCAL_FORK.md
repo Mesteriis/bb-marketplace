@@ -4,7 +4,7 @@ Upstream: https://github.com/gpambrozio/bb-plugins
 
 Upstream directory: `diff-review`
 
-Base revision: `240f0372f9292084756612227624f5f6185a341a`
+Base revision: `4a18542a8a94630616bc5f1d65ebdde590b689ef`
 
 Maintained fork: https://github.com/Mesteriis/gpambrozio-bb-plugins
 
