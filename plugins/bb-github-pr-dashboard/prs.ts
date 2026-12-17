@@ -193,7 +193,9 @@ export function toPr(raw: RawPr): Pr {
   return pr;
 }
 
-export function blockersOf(pr: Pr): string[] {
+export function blockersOf(
+  pr: Pick<Pr, "mergedAt" | "closedAt" | "isDraft" | "stackedOn" | "conflicts" | "ci" | "failingChecks" | "reviewDecision" | "unresolvedThreads">,
+): string[] {
   if (pr.mergedAt !== null || pr.closedAt !== null) return [];
   const out: string[] = [];
   if (pr.isDraft) out.push("Draft");
@@ -211,6 +213,23 @@ export function blockersOf(pr: Pr): string[] {
   }
   if (pr.reviewDecision === "REVIEW_REQUIRED") out.push("Awaiting review");
   return out;
+}
+
+/** The same blockers, from a loaded PR page, so its own Refresh updates them. */
+export function detailBlockersOf(d: PrDetail): string[] {
+  const failingChecks = d.checks.filter((c) => c.status === "failing");
+  return blockersOf({
+    // shortcut: no rollup here, so a commit with no check runs yet (rollup EXPECTED) shows no "CI running".
+    ci: failingChecks.length ? "failing" : d.checks.some((c) => c.status === "pending") ? "pending" : "none",
+    failingChecks,
+    mergedAt: d.state === "MERGED" ? "" : null,
+    closedAt: d.state === "CLOSED" ? "" : null,
+    isDraft: d.isDraft,
+    stackedOn: d.stackedOn,
+    conflicts: d.conflicts,
+    reviewDecision: d.reviewDecision,
+    unresolvedThreads: d.threads.filter((t) => !t.isResolved && !t.isPending).length,
+  });
 }
 
 /** Whether a row matches every word of a search, in its title, #number, repo, author, base branch or blockers. */
@@ -395,6 +414,10 @@ export interface PrDetail {
   state: string;
   isDraft: boolean;
   headRefName: string;
+  /** The head commit the checks below ran on; a merge is refused if the branch moved. */
+  headOid: string;
+  /** The method GitHub's merge button would offer you first in this repo. */
+  mergeMethod: MergeMethod;
   baseRefName: string;
   onDefaultBranch: boolean;
   stackedOn: StackRef | null;
@@ -453,10 +476,11 @@ export interface RawDetail {
   body: string;
   author: RawAuthor;
   headRefName: string;
+  headRefOid?: string;
   baseRefName: string;
   reviewDecision: string | null;
   mergeable: string;
-  repository: { nameWithOwner: string; defaultBranchRef?: { name: string } | null };
+  repository: { nameWithOwner: string; defaultBranchRef?: { name: string } | null; viewerDefaultMergeMethod?: MergeMethod };
   reviewThreads: {
     nodes: {
       id?: string;
@@ -587,6 +611,8 @@ export function toDetail(raw: RawDetail, viewer = ""): PrDetail {
     state: raw.state,
     isDraft: raw.isDraft,
     headRefName: raw.headRefName,
+    headOid: raw.headRefOid ?? "",
+    mergeMethod: raw.repository.viewerDefaultMergeMethod ?? "MERGE",
     baseRefName: raw.baseRefName,
     ...stackOf(raw),
     changedFiles: raw.changedFiles ?? 0,
@@ -860,6 +886,14 @@ export function commentRange(rows: DiffLine[], a: number, b: number): CommentRan
   return { ...end, start: from === to ? null : begin };
 }
 
+export type MergeMethod = "MERGE" | "SQUASH" | "REBASE";
+
+/** Open, not a draft, no conflicts, and at least one check with every check green; GitHub enforces the rest. */
+export function canMerge(d: Pick<PrDetail, "state" | "isDraft" | "conflicts" | "checks" | "headOid">): boolean {
+  return d.state === "OPEN" && !d.isDraft && !d.conflicts && d.headOid !== "" &&
+    d.checks.length > 0 && d.checks.every((c) => c.status === "passing" || c.status === "skipped");
+}
+
 export type ReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
 
 /** GitHub refuses Approve and Request changes on your own pull request. */
@@ -1072,6 +1106,17 @@ export const prPrompts = {
   explain: (pr: PromptPr) =>
     `${about(pr)}\n\nExplain this pull request. Read its description and diff (\`gh pr view\`, \`gh pr diff\`), then walk me through the change in a sensible reading order: what it does, why, and how the pieces fit. Point out what deserves a close read: risky logic, edge cases, missing tests, anything surprising.`,
 };
+
+/** What can go to an agent now: published unresolved threads, then failed jobs, in the PR's order. */
+export function fixSubjects(pr: Pick<PrDetail, "threads" | "checks">): FixSubject[] {
+  return [
+    ...pr.threads.filter((t) => !!t.id && !t.isResolved && !t.isPending).map((thread) => ({ kind: "thread" as const, thread })),
+    ...pr.checks.filter((c) => c.status === "failing").map((check) => ({ kind: "check" as const, check })),
+  ];
+}
+
+/** A subject's identity across reloads; checks keyed as latestChecks dedupes them. */
+export const subjectKey = (s: FixSubject) => (s.kind === "thread" ? `t:${s.thread.id}` : `c:${s.check.workflow ?? ""}|${s.check.name}`);
 
 /** Every unresolved review thread and failed job in one prompt; each section is what its own Fix with agent would send. */
 export function findingsPrompt(pr: PromptPr, subjects: readonly FixSubject[]): string {
