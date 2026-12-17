@@ -31,8 +31,8 @@ export interface TokenUsage {
   inputTokens: number;
   cachedInputTokens: number;
   outputTokens: number;
-  /** The most recent model call. */
-  lastCallTokens: number;
+  /** The most recent turn, as BB reports it (`tokenUsage.last`). */
+  lastTurnTokens: number;
 }
 
 export interface ContextUsage {
@@ -54,7 +54,7 @@ export function readTokenEvent(data: unknown): TokenUsage | null {
     inputTokens: total.inputTokens,
     cachedInputTokens: total.cachedInputTokens,
     outputTokens: total.outputTokens,
-    lastCallTokens: last.totalTokens,
+    lastTurnTokens: last.totalTokens,
   };
 }
 

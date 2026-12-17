@@ -135,7 +135,7 @@ export function usageMarkdown(snapshot: UsageSnapshot, options: MarkdownOptions 
   if (snapshot.threads.length === 0) lines.push("No thread has been active in the last day.");
   else {
     lines.push(
-      row(["Thread", "CPU, % of the machine", "Memory", "Tokens", "Cached input", "Output", "Last call", "Context"]),
+      row(["Thread", "CPU, % of the machine", "Memory", "Tokens", "Cached input", "Output", "Last turn", "Context"]),
       "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     );
     for (const thread of snapshot.threads.slice(0, maxRows)) {
@@ -146,7 +146,7 @@ export function usageMarkdown(snapshot: UsageSnapshot, options: MarkdownOptions 
         optional(thread.tokens?.totalTokens, tokensText),
         optional(thread.tokens?.cachedInputTokens, tokensText),
         optional(thread.tokens?.outputTokens, tokensText),
-        optional(thread.tokens?.lastCallTokens, tokensText),
+        optional(thread.tokens?.lastTurnTokens, tokensText),
         contextText(thread.context),
       ]));
     }

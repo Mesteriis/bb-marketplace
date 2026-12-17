@@ -325,7 +325,7 @@ export function UsageSection() {
             ) : (
               <Table
                 caption="Recently active threads"
-                head={[{ label: "Thread" }, { label: "CPU, % of the Mac", numeric: true }, { label: "Memory", numeric: true }, { label: "Tokens", numeric: true }, { label: "Cached input", numeric: true }, { label: "Output", numeric: true }, { label: "Last call", numeric: true }, { label: "Context" }]}
+                head={[{ label: "Thread" }, { label: "CPU, % of the Mac", numeric: true }, { label: "Memory", numeric: true }, { label: "Tokens", numeric: true }, { label: "Cached input", numeric: true }, { label: "Output", numeric: true }, { label: "Last turn", numeric: true }, { label: "Context" }]}
               >
                 {(allThreads ? snapshot.threads : snapshot.threads.slice(0, SHORT_LIST)).map((thread) => (
                   <tr key={thread.threadId}>
@@ -337,7 +337,7 @@ export function UsageSection() {
                     <td className={cn(td, num)}>{thread.tokens === null ? DASH : tokensText(thread.tokens.totalTokens)}</td>
                     <td className={cn(td, num)}>{thread.tokens === null ? DASH : tokensText(thread.tokens.cachedInputTokens)}</td>
                     <td className={cn(td, num)}>{thread.tokens === null ? DASH : tokensText(thread.tokens.outputTokens)}</td>
-                    <td className={cn(td, num)}>{thread.tokens === null ? DASH : tokensText(thread.tokens.lastCallTokens)}</td>
+                    <td className={cn(td, num)}>{thread.tokens === null ? DASH : tokensText(thread.tokens.lastTurnTokens)}</td>
                     <td className={td}>
                       <ContextCell thread={thread} />
                     </td>

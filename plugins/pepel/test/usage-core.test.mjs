@@ -114,13 +114,13 @@ test("without a previous snapshot there is no growth", () => {
   assert.deepEqual(pluginRows([plugin("a", 5, 300)], null).map((row) => row.delta), [null]);
 });
 
-test("a token event gives the thread's totals and its last call", () => {
+test("a token event gives the thread's totals and its last turn", () => {
   const part = (inputTokens, cachedInputTokens, outputTokens, totalTokens) => ({ inputTokens, cachedInputTokens, outputTokens, reasoningOutputTokens: 0, totalTokens });
   const usage = readTokenEvent({
     type: "thread/tokenUsage/updated", threadId: "thr_abc12345", providerThreadId: "p",
     tokenUsage: { total: part(1_200_000, 900_000, 45_000, 1_245_000), last: part(210_000, 200_000, 1_500, 211_500), modelContextWindow: 1_000_000 },
   });
-  assert.deepEqual(usage, { totalTokens: 1_245_000, inputTokens: 1_200_000, cachedInputTokens: 900_000, outputTokens: 45_000, lastCallTokens: 211_500 });
+  assert.deepEqual(usage, { totalTokens: 1_245_000, inputTokens: 1_200_000, cachedInputTokens: 900_000, outputTokens: 45_000, lastTurnTokens: 211_500 });
   assert.equal(readTokenEvent({ tokenUsage: { total: { totalTokens: "many" } } }), null);
   assert.equal(readTokenEvent(undefined), null);
 });
@@ -200,7 +200,7 @@ const SNAPSHOT = {
   threads: [
     {
       threadId: "thr_abc12345", title: "pepel: usage", cpu: 12.4, memBytes: 2_147_483_648,
-      tokens: { totalTokens: 1_245_000, inputTokens: 1_200_000, cachedInputTokens: 900_000, outputTokens: 45_000, lastCallTokens: 211_500 },
+      tokens: { totalTokens: 1_245_000, inputTokens: 1_200_000, cachedInputTokens: 900_000, outputTokens: 45_000, lastTurnTokens: 211_500 },
       context: { usedTokens: 250_000, windowTokens: 1_000_000, percent: 25, compactAtTokens: 800_000, estimated: false },
     },
     { threadId: "thr_zzz99999", title: null, cpu: null, memBytes: null, tokens: null, context: null },
@@ -230,7 +230,7 @@ test("the summary reads as Markdown tables", () => {
     "",
     "## Threads",
     "",
-    "| Thread | CPU, % of the machine | Memory | Tokens | Cached input | Output | Last call | Context |",
+    "| Thread | CPU, % of the machine | Memory | Tokens | Cached input | Output | Last turn | Context |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     "| pepel: usage (thr_abc12345) | 12.4 | 2.00 GB | 1.25M | 900K | 45K | 212K | 25 % of 1M, compacts at 800K |",
     "| thr_zzz99999 | – | – | – | – | – | – | – |",

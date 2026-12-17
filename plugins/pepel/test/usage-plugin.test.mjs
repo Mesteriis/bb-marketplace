@@ -73,7 +73,7 @@ test("usageCollect returns the snapshot and usageLatest repeats it without readi
   assert.deepEqual(snapshot.plugins.map((row) => [row.id, row.count, row.delta]), [["bb-account", 3750, null]]);
   assert.deepEqual(snapshot.threads, [{
     threadId: THREAD, title: "Busy build", cpu: 12.4, memBytes: 2048 * MIB,
-    tokens: { totalTokens: 1_245_000, inputTokens: 1_200_000, cachedInputTokens: 900_000, outputTokens: 45_000, lastCallTokens: 211_500 },
+    tokens: { totalTokens: 1_245_000, inputTokens: 1_200_000, cachedInputTokens: 900_000, outputTokens: 45_000, lastTurnTokens: 211_500 },
     context: { usedTokens: 250_000, windowTokens: 1_000_000, percent: 25, compactAtTokens: null, estimated: false },
   }]);
   // One newest event of each kind, for the one thread active in the last day.

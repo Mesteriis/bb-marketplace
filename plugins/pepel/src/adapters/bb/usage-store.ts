@@ -4,10 +4,9 @@
  * out against the one before it when it is shown.
  */
 import type Database from "better-sqlite3";
-import type { PluginUsage } from "../../core/usage-plugins";
-import type { RoleUsage } from "../../core/usage-processes";
+import { z } from "zod";
+import { BB_ROLES } from "../../core/usage-processes";
 import type { StackSample } from "../../core/usage-stacks-text";
-import type { ThreadUsage } from "../../core/usage-text";
 
 type Db = Database.Database;
 
@@ -20,18 +19,79 @@ export const USAGE_MIGRATIONS = [
 export const SNAPSHOTS_KEPT = 50;
 export const STACKS_KEPT = 5;
 
+const roleUsageSchema = z.object({
+  role: z.enum(BB_ROLES),
+  count: z.number(),
+  /** Percent of one core. */
+  cpuPercent: z.number(),
+  rssBytes: z.number(),
+  cpuMs: z.number().nullable(),
+  /** The role's busiest process: what a stack sample is taken from. */
+  topPid: z.number(),
+});
+export const pluginUsageSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: z.string(),
+  count: z.number(),
+  /** Time callers waited, in ms; not processor time. */
+  totalMs: z.number(),
+  maxMs: z.number(),
+  errorCount: z.number(),
+});
+const threadUsageSchema = z.object({
+  threadId: z.string(),
+  title: z.string().nullable(),
+  /** Share of the whole machine, 0–100. */
+  cpu: z.number().nullable(),
+  memBytes: z.number().nullable(),
+  tokens: z
+    .object({
+      totalTokens: z.number(),
+      inputTokens: z.number(),
+      cachedInputTokens: z.number(),
+      outputTokens: z.number(),
+      lastTurnTokens: z.number(),
+    })
+    .nullable(),
+  context: z
+    .object({
+      usedTokens: z.number().nullable(),
+      windowTokens: z.number().nullable(),
+      percent: z.number().nullable(),
+      compactAtTokens: z.number().nullable(),
+      estimated: z.boolean(),
+    })
+    .nullable(),
+});
 /** A snapshot as read: plugin counters are BB's running totals. */
-export interface StoredSnapshot {
-  at: number;
-  processes: RoleUsage[];
-  plugins: PluginUsage[] | null;
-  threads: ThreadUsage[];
-  notes: string[];
-}
+export const storedSnapshotSchema = z.object({
+  at: z.number(),
+  processes: z.array(roleUsageSchema),
+  /** Null when BB's plugin list could not be read. */
+  plugins: z.array(pluginUsageSchema).nullable(),
+  threads: z.array(threadUsageSchema),
+  notes: z.array(z.string()),
+});
+export type StoredSnapshot = z.infer<typeof storedSnapshotSchema>;
 
-function parse<T>(body: string): T | null {
+export const stackSampleSchema = z.object({
+  at: z.number(),
+  role: z.enum(BB_ROLES),
+  pid: z.number(),
+  seconds: z.number(),
+  top: z.array(z.object({ symbol: z.string(), library: z.string().nullable(), count: z.number(), waiting: z.boolean() })),
+  busySamples: z.number(),
+  waitingSamples: z.number(),
+  /** The full report, on the server's machine. */
+  path: z.string(),
+});
+
+/** A stored row as the schema reads it; a row written by another build that does not fit is dropped. */
+function parse<T>(schema: z.ZodType<T>, body: string): T | null {
   try {
-    return JSON.parse(body) as T;
+    const parsed = schema.safeParse(JSON.parse(body));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -51,9 +111,9 @@ export function createUsageStore(db: Db) {
   const countSnapshots = db.prepare(`SELECT COUNT(*) AS n FROM usage_snapshots`);
   const removeSnapshots = db.prepare(`DELETE FROM usage_snapshots WHERE at < ?`);
   const removeStacks = db.prepare(`DELETE FROM usage_stacks WHERE at < ?`);
-  const read = <T>(statement: Database.Statement, limit: number) =>
+  const read = <T>(statement: Database.Statement, schema: z.ZodType<T>, limit: number) =>
     (statement.all(limit) as { body: string }[]).flatMap((row) => {
-      const value = parse<T>(row.body);
+      const value = parse(schema, row.body);
       return value === null ? [] : [value];
     });
 
@@ -64,7 +124,8 @@ export function createUsageStore(db: Db) {
     },
     /** The newest snapshot and the one before it, newest first. */
     latestTwo(): StoredSnapshot[] {
-      return read<StoredSnapshot>(newestSnapshots, 2);
+      // A few more rows than needed, so rows that no longer parse do not hide the ones that do.
+      return read(newestSnapshots, storedSnapshotSchema, 10).slice(0, 2);
     },
     count(): number {
       return (countSnapshots.get() as { n: number }).n;
@@ -75,7 +136,7 @@ export function createUsageStore(db: Db) {
     },
     /** Stack samples, newest first. */
     stacks(): StackSample[] {
-      return read<StackSample>(newestStacks, STACKS_KEPT);
+      return read<StackSample>(newestStacks, stackSampleSchema, STACKS_KEPT);
     },
     prune(cutoff: number): void {
       removeSnapshots.run(cutoff);

@@ -92,13 +92,13 @@ test("a snapshot holds BB's processes, the plugins and the threads active in the
   assert.deepEqual(snapshot.threads, [
     {
       threadId: "thr_cccccccc", title: "C", cpu: 12, memBytes: 100 * MIB,
-      tokens: { totalTokens: 40_000, inputTokens: 39_000, cachedInputTokens: 500, outputTokens: 1_000, lastCallTokens: 2_000 },
+      tokens: { totalTokens: 40_000, inputTokens: 39_000, cachedInputTokens: 500, outputTokens: 1_000, lastTurnTokens: 2_000 },
       context: null,
     },
     { threadId: "thr_dddddddd", title: null, cpu: 3, memBytes: 50 * MIB, tokens: null, context: null },
     {
       threadId: "thr_aaaaaaaa", title: "A", cpu: null, memBytes: null,
-      tokens: { totalTokens: 900_000, inputTokens: 899_000, cachedInputTokens: 500, outputTokens: 1_000, lastCallTokens: 2_000 },
+      tokens: { totalTokens: 900_000, inputTokens: 899_000, cachedInputTokens: 500, outputTokens: 1_000, lastTurnTokens: 2_000 },
       context: { usedTokens: 50_000, windowTokens: 200_000, percent: 25, compactAtTokens: null, estimated: false },
     },
   ]);
@@ -165,6 +165,19 @@ test("only the newest 50 snapshots are kept", async () => {
   }
   assert.equal(store.count(), 50);
   assert.equal(service.latest().at, NOW + 52_000);
+});
+
+test("a stored row another build wrote in another shape is skipped, not shown broken", async () => {
+  const db = new Database(":memory:");
+  for (const statement of MIGRATIONS) db.exec(statement);
+  const store = createUsageStore(db);
+  const good = { at: 1, processes: [], plugins: null, threads: [], notes: [] };
+  store.save(good);
+  db.prepare("INSERT INTO usage_snapshots (at, body) VALUES (?, ?)").run(2, JSON.stringify({ at: 2, processes: [{ role: "cli" }], plugins: null, threads: [], notes: [] }));
+  db.prepare("INSERT INTO usage_snapshots (at, body) VALUES (?, ?)").run(3, "not json");
+  db.prepare("INSERT INTO usage_stacks (at, body) VALUES (?, ?)").run(4, JSON.stringify({ at: 4, role: "server" }));
+  assert.deepEqual(store.latestTwo(), [good]);
+  assert.deepEqual(store.stacks(), []);
 });
 
 test("an export is anonymous unless titles are asked for", async () => {
