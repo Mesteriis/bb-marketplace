@@ -6,6 +6,9 @@ import type { BrowserToServer, ServerToBrowser } from "./server";
 import { BARGE_IN_CHUNKS, BARGE_IN_RMS, Player, startMic } from "./audio";
 
 const PLUGIN_ID = "voice-mode";
+const BARGE_IN_QUIET_CHUNKS = 2;
+/** How long an error stays up before it clears itself. */
+export const ERROR_DISMISS_MS = 6000;
 
 export type Phase = "off" | "connecting" | "listening" | "speaking" | "error";
 
@@ -31,9 +34,22 @@ export class VoiceSession {
   state: VoiceState = OFF;
   private readonly listeners = new Set<() => void>();
   private teardown: (() => Promise<void>) | null = null;
+  /**
+   * The teardown in flight (mic stopping, AudioContext closing), however it
+   * began: stop(), a server ENDED or ERROR, the socket closing. stop() and the
+   * next start() wait for it, so two runs never hold the mic at once. Never rejects.
+   */
+  private stopping: Promise<void> | null = null;
   private player: Player | null = null;
   private micLevel = 0;
   private mounts = 0;
+  /** Counts start() calls, to tell one run from the next. */
+  private runs = 0;
+  /** The run that holds the session, from the first line of start() until it ends; 0 when none. */
+  private owner = 0;
+  // Held here, not in the pill: an error must time out even when no pill for
+  // this thread is mounted, or it shows stale on the next visit.
+  private errorTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly threadId: string) {}
 
@@ -80,57 +96,130 @@ export class VoiceSession {
   }
 
   dismissError() {
+    if (this.errorTimer) clearTimeout(this.errorTimer);
+    this.errorTimer = null;
     if (this.state.phase === "error") this.set({ phase: "off", caption: "" });
   }
 
   async stop() {
+    // Also abandons a start() that is still waiting for another session to end.
+    this.owner = 0;
     const run = this.teardown;
     this.teardown = null;
-    await run?.();
+    // A teardown already under way (another stop(), or the server ended the
+    // session) has taken `teardown`; wait for that one instead of returning early.
+    if (run) await run();
+    else await this.stopping;
   }
 
   async start() {
-    if (this.teardown) return;
+    // Claim the session before the first await: a second start() (double
+    // click, click plus shortcut) must not open a second socket, and a stop()
+    // during the wait must cancel this one.
+    if (this.owner) return;
+    const run = ++this.runs;
+    this.owner = run;
     for (const other of sessions.values()) if (other !== this) await other.stop();
+    // This session's previous run may still be letting go of the mic and its player.
+    await this.stopping;
+    if (this.owner !== run) return;
+    if (this.errorTimer) clearTimeout(this.errorTimer);
+    this.errorTimer = null;
     this.set({ phase: "connecting", caption: "", agentStatus: null, muted: false });
     const ws = new WebSocket(sessionUrl(this.threadId));
     let stopMic: (() => Promise<void>) | null = null;
+    let player: Player | null = null;
     let ended = false;
+    let readyReceived = false;
+    let bargeInActive = false;
+    let quietChunks = 0;
     const send = (message: BrowserToServer) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
     };
-    const cleanup = async (next: Phase = "off") => {
-      if (ended) return;
+    let ending: Promise<void> | null = null;
+    const cleanup = (next: Phase = "off"): Promise<void> => {
+      // A second caller waits for the teardown already running.
+      if (ending) return ending;
+      if (ended) return Promise.resolve();
+      const work = release(next);
+      const settled = work.then(
+        () => {},
+        () => {},
+      );
+      ending = settled;
+      this.stopping = settled;
+      void settled.then(() => {
+        if (this.stopping === settled) this.stopping = null;
+      });
+      return work;
+    };
+    const release = async (next: Phase) => {
       ended = true;
-      this.teardown = null;
+      bargeInActive = false;
+      quietChunks = 0;
+      // Give up only what this run owns; a newer run may hold the session by now.
+      if (this.owner === run) this.owner = 0;
+      if (this.teardown === teardown) this.teardown = null;
       send({ type: "END" });
       ws.close();
+      const closePlayer = player?.close();
+      if (this.player === player) this.player = null;
       await stopMic?.();
-      await this.player?.close();
-      this.player = null;
+      await closePlayer;
+      // A restart that claimed the session during the awaits above owns the
+      // state now. One that was cancelled while it waited does not: then this
+      // run still has to put the phase back, or the pill stays up with no session.
+      if (this.owner) return;
       this.micLevel = 0;
       this.set({ phase: next, muted: false, ...(next === "off" ? { caption: "" } : {}) });
+      if (next === "error") this.errorTimer = setTimeout(() => this.dismissError(), ERROR_DISMISS_MS);
     };
-    this.teardown = () => cleanup("off");
+    const teardown = () => cleanup("off");
+    this.teardown = teardown;
 
     ws.onmessage = async (event) => {
+      if (ended) return;
       const message = JSON.parse(String(event.data)) as ServerToBrowser;
       switch (message.type) {
         case "READY": {
-          const player = new Player(message.outputHz);
-          this.player = player;
-          player.onIdle = () => {
-            if (this.state.phase === "speaking") this.set({ phase: "listening" });
-          };
+          readyReceived = true;
+          let unavailable = "Audio playback unavailable";
           try {
+            const output = new Player(message.outputHz);
+            player = output;
+            this.player = output;
             let loudChunks = 0;
+            const bargeIn = () => {
+              // interrupt() reports idle synchronously; suppress new audio first.
+              bargeInActive = true;
+              output.interrupt();
+            };
+            output.onActive = () => {
+              if (ended) return;
+              // Speech may have started while output was still buffering.
+              if (bargeInActive || loudChunks >= BARGE_IN_CHUNKS) bargeIn();
+              else if (this.state.phase === "listening") this.set({ phase: "speaking" });
+            };
+            output.onIdle = () => {
+              if (!ended && this.state.phase === "speaking") this.set({ phase: "listening" });
+            };
+            await output.ready;
+            if (ended) break;
+
+            unavailable = "Microphone unavailable";
             stopMic = await startMic(message.inputHz, () => this.state.muted, (base64Data, rms) => {
+              if (ended) return;
               send({ type: "AUDIO", base64Data });
               this.micLevel = rms;
-              loudChunks = rms > BARGE_IN_RMS ? loudChunks + 1 : 0;
-              if (loudChunks >= BARGE_IN_CHUNKS && player.playing) {
-                player.interrupt();
-                this.set({ phase: "listening" });
+              if (rms > BARGE_IN_RMS) {
+                loudChunks += 1;
+                quietChunks = 0;
+                if (loudChunks >= BARGE_IN_CHUNKS && (output.playing || output.hasQueuedSpeech)) bargeIn();
+              } else {
+                loudChunks = 0;
+                if (bargeInActive && ++quietChunks >= BARGE_IN_QUIET_CHUNKS) {
+                  bargeInActive = false;
+                }
               }
             });
             // The user may have ended the session while the permission prompt was open.
@@ -138,22 +227,27 @@ export class VoiceSession {
               await stopMic();
               break;
             }
-            this.set({ phase: "listening" });
+            this.set({ phase: output.playing ? "speaking" : "listening" });
           } catch (error) {
-            this.set({ caption: `Microphone unavailable: ${error instanceof Error ? error.message : String(error)}` });
+            if (ended) break;
+            this.set({ caption: `${unavailable}: ${error instanceof Error ? error.message : String(error)}` });
             await cleanup("error");
           }
           break;
         }
         case "AUDIO":
-          this.player?.enqueue(message.base64Data);
-          if (this.state.phase !== "speaking") this.set({ phase: "speaking" });
+          if (bargeInActive) break;
+          player?.enqueue(message.base64Data, message.pts);
           break;
         case "INTERRUPTION":
-          this.player?.interrupt();
-          this.set({ phase: "listening" });
+          bargeInActive = false;
+          quietChunks = 0;
+          player?.interrupt();
           break;
         case "TRANSCRIPT":
+          // Captions never release the barge-in latch: GPT-Live streams the
+          // interrupted reply's transcript deltas while the user still talks.
+          // INTERRUPTION and quiet mic chunks release it.
           this.set({ caption: `${message.role === "user" ? "You" : "Voice"}: ${message.text}` });
           break;
         case "TOOL":
@@ -179,10 +273,25 @@ export class VoiceSession {
       }
     };
     ws.onerror = () => {
+      if (ended) return;
       this.set({ caption: "Could not reach the Voice Mode backend" });
       void cleanup("error");
     };
-    ws.onclose = () => void cleanup("off");
+    ws.onclose = (event) => {
+      if (ended) return;
+      if (!readyReceived) {
+        const reason = event?.reason?.trim();
+        const detail = reason
+          ? ` (${reason})`
+          : event?.code && event.code !== 1000
+            ? ` (code ${event.code})`
+            : "";
+        this.set({ caption: `Could not reach the Voice Mode backend${detail}` });
+        void cleanup("error");
+        return;
+      }
+      void cleanup("off");
+    };
   }
 }
 
@@ -198,12 +307,18 @@ export function subscribeAll(listener: () => void) {
   return () => void allListeners.delete(listener);
 }
 
-/** The session to show in the floating pill: live, but no composer of its thread on screen. */
+/**
+ * The session to show in the floating pill: live, or just failed, with no
+ * composer of its thread on screen. A live one wins over another thread's error.
+ */
 export function undockedSession(): VoiceSession | null {
+  let failed: VoiceSession | null = null;
   for (const session of sessions.values()) {
-    if (isLive(session.state.phase) && !session.docked) return session;
+    if (session.docked) continue;
+    if (isLive(session.state.phase)) return session;
+    if (session.state.phase === "error") failed ??= session;
   }
-  return null;
+  return failed;
 }
 
 export function sessionFor(threadId: string): VoiceSession {

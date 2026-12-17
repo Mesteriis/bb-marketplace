@@ -10,8 +10,8 @@
 // the composer form so app.css can hide bb's controls. On wide screens a
 // composer action places the portal; bb doesn't mount plugin actions in its
 // compact (phone / collapsed) composer, so there the app overlay hosts the same
-// UI and pairs each host with a form by position.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+// UI and pairs its host with the one compact form.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   definePluginApp,
@@ -19,11 +19,22 @@ import {
   useBbNavigate,
   useComposer,
   useComposers,
-  useSettings,
+  useRealtime,
+  useRpc,
 } from "@get-bb/plugin-sdk/app";
 import { isLive, sessionFor, stopAllSessions, subscribeAll, undockedSession, type Phase, type VoiceSession } from "./session";
-import { compactThreadComposers, planCompactHosts, type CompactComposer } from "./compact-hosts";
-import { ConnectionPluginsSection } from "./connection-plugins";
+import { composerCanStart } from "./compact-hosts";
+import type { VoiceSettings, voiceModeRpcContract } from "./contract";
+import { MIC_BUTTON_SELECTOR, afterNextPaint, compactComposerForms } from "./dom";
+import { LevelWave } from "./level-wave";
+import { mountSidebarSlot } from "./sidebar-slot";
+import { useCompactHosts } from "./use-compact-hosts";
+import {
+  SETTINGS_CHANNEL,
+  VoiceBehaviorSettings,
+  VoiceConnectionSettings,
+  VoiceModeModelSettings,
+} from "./settings";
 import "./app.css";
 
 const LABELS: Record<Phase, string> = {
@@ -33,7 +44,6 @@ const LABELS: Record<Phase, string> = {
   speaking: "Speaking",
   error: "Voice mode error",
 };
-const ERROR_DISMISS_MS = 6000;
 
 const cn = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -49,66 +59,6 @@ const LIVE_ATTR = "data-voice-mode-live";
 
 function useVoiceState(session: VoiceSession) {
   return useSyncExternalStore(session.subscribe, session.getState);
-}
-
-// Codex-style waveform: seven rounded bars, tallest in the middle, driven by
-// the live audio level (mic while listening, the model's voice while speaking).
-const PROFILE = [0.35, 0.6, 0.85, 1, 0.85, 0.6, 0.35];
-const BAR_W = 2.5;
-const GAP = 1.5;
-const H = 16;
-const MIN_H = 2.5;
-
-function LevelWave({ session, phase, muted }: { session: VoiceSession; phase: Phase; muted: boolean }) {
-  const bars = useRef<(SVGRectElement | null)[]>([]);
-  useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const current = PROFILE.map(() => MIN_H);
-    let frame = 0;
-    const tick = (now: number) => {
-      const level = session.level();
-      const gain = phase === "speaking" ? 5 : 7;
-      PROFILE.forEach((weight, i) => {
-        let amount: number;
-        if (muted) amount = 0;
-        else if (phase === "connecting") amount = reduce ? 0.4 : 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(now / 220 - i * 0.7));
-        else if (reduce) amount = 0.5;
-        else {
-          const wobble = 0.12 + 0.06 * Math.sin(now / 160 + i * 1.3);
-          amount = Math.min(1, wobble + level * gain * (0.75 + 0.25 * Math.sin(now / 90 + i * 2.1)));
-        }
-        const target = MIN_H + (H - MIN_H) * weight * amount;
-        current[i] += (target - current[i]) * 0.35;
-        const rect = bars.current[i];
-        if (rect) {
-          rect.setAttribute("height", current[i].toFixed(2));
-          rect.setAttribute("y", ((H - current[i]) / 2).toFixed(2));
-        }
-      });
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [session, phase, muted]);
-
-  const width = PROFILE.length * BAR_W + (PROFILE.length - 1) * GAP;
-  return (
-    <svg viewBox={`0 0 ${width} ${H}`} width={width} height={H} fill="currentColor" aria-hidden className="shrink-0">
-      {PROFILE.map((_, i) => (
-        <rect
-          key={i}
-          ref={(el) => {
-            bars.current[i] = el;
-          }}
-          x={i * (BAR_W + GAP)}
-          y={(H - MIN_H) / 2}
-          width={BAR_W}
-          height={MIN_H}
-          rx={BAR_W / 2}
-        />
-      ))}
-    </svg>
-  );
 }
 
 // Lucide mic / mic-off / x / undo-2 glyphs, inlined because bb's icon set lacks MicOff.
@@ -191,7 +141,7 @@ function rememberExpandFrom(session: VoiceSession, button: HTMLElement, docked: 
   // Docked, the mic sits left of the waveform and goes away with it, so start
   // from its left edge too; then nothing else in the composer row moves.
   // Undocked (fallback), the mic stays put, so the pill grows from the button.
-  const mic = docked ? button.closest("form")?.querySelector<HTMLElement>('button[aria-label="Start voice input"]') : null;
+  const mic = docked ? button.closest("form")?.querySelector<HTMLElement>(MIC_BUTTON_SELECTOR) : null;
   const left = mic?.getBoundingClientRect().width ? mic.getBoundingClientRect().left : button.getBoundingClientRect().left;
   const background = getComputedStyle(button).backgroundColor;
   expandFrom.set(session, { width: right - left, background });
@@ -310,12 +260,6 @@ function VoicePill({
   useSlidingWidth(pill, session, state.phase !== "off");
   useSlideClosed(pill, session, closing && state.phase === "off", toStart, onClosed);
 
-  useEffect(() => {
-    if (phase !== "error") return;
-    const timer = setTimeout(() => session.dismissError(), ERROR_DISMISS_MS);
-    return () => clearTimeout(timer);
-  }, [phase, session]);
-
   if (phase === "off") return null;
   const micActive = phase === "listening" || phase === "speaking";
   // Errors are usually setup problems (no key, no connection plugin), so say
@@ -380,79 +324,27 @@ function ComposerVoice() {
   // bb renders no plugin composer actions in its compact composer, so nothing
   // here mounts there; CompactVoiceButtons hosts it from the app overlay.
   if (!threadId || composer.layout === "compact") return null;
-  return <ThreadComposerVoice threadId={threadId} canStart={composer.isEmpty && !composer.isRunning} />;
-}
-
-/**
- * bb's composer is a plugin (`builtin:composer`), swappable under Settings →
- * Appearance → Composer, so these markers belong to that plugin rather than to
- * a stable bb API. A different composer can therefore leave a composer compact
- * with no marker to find; the count check in planCompactHosts already refuses
- * to guess there, and warnUnhostedComposers says so out loud instead of the
- * button quietly not appearing.
- */
-const COMPACT_FORM_SELECTOR = "form[data-promptbox][data-promptbox-compact]";
-
-/**
- * The composers on screen that bb is drawing compact: collapsed or phone
- * width, the case where its action row leaves our composer action out.
- */
-function compactComposerForms(): HTMLFormElement[] {
-  return Array.from(document.querySelectorAll<HTMLFormElement>(COMPACT_FORM_SELECTOR));
-}
-
-/** One warning per distinct lament, so a re-render cannot flood the console. */
-const warned = new Set<string>();
-function warnOnce(message: string, detail?: unknown) {
-  if (warned.has(message)) return;
-  warned.add(message);
-  console.warn(`[voice-mode] ${message}`, detail ?? "");
-}
-
-/**
- * Say so when a composer is compact and we can't find its form, which is what a
- * swapped composer looks like from here. Without this the button just doesn't
- * appear, and a silent feature loss is hard to tell from a bug.
- */
-function warnUnhostedComposers(composers: readonly CompactComposer[], formCount: number) {
-  const compact = compactThreadComposers(composers).length;
-  if (!compact) return;
-  if (!formCount) {
-    warnOnce(
-      `voice mode can't place its button: ${compact} compact thread composer(s) but no ${COMPACT_FORM_SELECTOR}. ` +
-        "bb's compact composer has no plugin action slot, so voice mode hosts its own. If you switched composer " +
-        "under Settings → Appearance → Composer, this marker may not be there.",
-    );
-    return;
-  }
-  if (formCount !== compact) {
-    warnOnce(
-      `voice mode is standing down: ${compact} compact thread composer(s) vs ${formCount} compact form(s).`,
-      { composers: compact, forms: formCount },
-    );
-  }
+  // Keyed by thread: bb can keep this action mounted across a thread switch,
+  // and the last thread's phase must not slide closed in the next composer.
+  return <ThreadComposerVoice key={threadId} threadId={threadId} canStart={composerCanStart(composer)} />;
 }
 
 /**
  * The app overlay's stand-in for the composer action, for the thread composers
  * bb is drawing compact. Their plugin action slots exist but never render, so
- * this is the only way in. Each host pairs with a form by position; when the
- * counts disagree (a composer in the way that we don't host) it renders
- * nothing, leaving bb's own controls untouched rather than guessing.
+ * this is the only way in. The host pairs with the form only when there is one
+ * of each; otherwise (two compact composers, or one in the way that we don't
+ * host) it renders nothing, leaving bb's own controls untouched rather than
+ * guessing.
  */
 function CompactVoiceButtons() {
-  const composers = useComposers();
-  const formCount = compactComposerForms().length;
-  const hosts = planCompactHosts(composers, formCount);
-  if (!hosts) {
-    warnUnhostedComposers(composers, formCount);
-    return null;
-  }
+  const hosts = useCompactHosts(useComposers());
+  if (!hosts) return null;
   return (
     <>
       {hosts.map((host) => (
         <ThreadComposerVoice
-          key={host.key}
+          key={`${host.key}:${host.threadId}`}
           threadId={host.threadId}
           canStart={host.canStart}
           compactIndex={host.compactIndex}
@@ -469,10 +361,14 @@ function CompactVoiceButtons() {
  */
 function useSendButtonLook(ref: React.RefObject<HTMLElement | null>) {
   const [look, setLook] = useState<React.CSSProperties>({});
-  useEffect(() => {
-    const form = ref.current?.closest("form");
-    if (!form) return;
+  // A layout effect, so the copied look lands before the first paint. With a
+  // plain effect the button painted once with its fallback classes (a
+  // rounded-md box) on every thread switch, then snapped to the send shape.
+  useLayoutEffect(() => {
     const read = () => {
+      // Looked up on every read: the button can move to another form's portal.
+      const form = ref.current?.closest("form");
+      if (!form) return;
       // The compact composer has no send menu: bb sends from a plain button in
       // the submit group, so copy that one's size and colors instead.
       const menu = form.querySelector<HTMLElement>(SEND_SELECTOR);
@@ -526,8 +422,14 @@ function useSendButtonLook(ref: React.RefObject<HTMLElement | null>) {
     observer.observe(document.head, { childList: true, subtree: true });
     // Touch layouts size send differently (h-10); follow viewport changes too.
     window.addEventListener("resize", read);
+    // bb also restyles send by the composer's own width (container queries),
+    // e.g. when a split or the sidebar narrows it without a window resize.
+    const form = ref.current?.closest("form");
+    const resize = form ? new ResizeObserver(read) : null;
+    if (form) resize?.observe(form);
     return () => {
       observer.disconnect();
+      resize?.disconnect();
       window.removeEventListener("resize", read);
     };
   }, [ref]);
@@ -537,6 +439,14 @@ function useSendButtonLook(ref: React.RefObject<HTMLElement | null>) {
 function StartVoiceButton({ session, docked }: { session: VoiceSession; docked: boolean }) {
   const ref = useRef<HTMLButtonElement>(null);
   const look = useSendButtonLook(ref);
+  // No transitions until the copied look has painted once. bb (or a theme) can
+  // put `transition: all` on buttons, and then the button animates from its
+  // fallback shape (a rounded-md box) to the send shape on every thread switch,
+  // even though the look is applied before the first paint.
+  // "Painted once" takes two frames: an effect can run before its commit has
+  // painted, and a frame asked for there runs ahead of that paint.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => afterNextPaint(() => setSettled(true)), []);
   return (
     <span className="voice-mode-start ml-1 inline-flex" data-tip="Start new voice chat">
       <button
@@ -547,7 +457,7 @@ function StartVoiceButton({ session, docked }: { session: VoiceSession; docked: 
           rememberExpandFrom(session, event.currentTarget, docked);
           void session.start();
         }}
-        style={look}
+        style={settled ? look : { ...look, transition: "none" }}
         className="inline-flex h-8 cursor-pointer items-center justify-center rounded-md bg-foreground px-2 text-background transition-[filter] duration-150 hover:brightness-90 hover:duration-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:pointer-coarse:h-10 max-md:pointer-coarse:px-3"
       >
         <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden className="size-4">
@@ -602,9 +512,16 @@ function ThreadComposerVoice({
   }
   const showing = phase !== "off" || closing;
 
-  useEffect(() => session.retain(), [session]);
+  // Layout effects from here down: retaining, placing the portal and flagging
+  // the form must all land before the first paint. With plain effects a thread
+  // switch painted bb's send arrow (or the pill in the action slot, or both
+  // buttons) for a frame before our control took its place.
+  // An overlay host with no form to sit in shows nothing itself, so it leaves
+  // the session undocked and the floating pill shows it.
+  const hosted = !inOverlay || host !== null;
+  useLayoutEffect(() => (hosted ? session.retain() : undefined), [session, hosted]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const start = anchor.current;
     if (!start) return;
     const portal = document.createElement("span");
@@ -621,8 +538,15 @@ function ThreadComposerVoice({
         composerRoot?.querySelector(SUBMIT_GROUP_SELECTOR) ??
         null;
       if (group && portal.nextSibling !== group) group.before(portal);
+      // Without the host nothing of ours stands in for bb's controls: unhide them.
+      if (!portal.isConnected) {
+        composerRoot?.removeAttribute(VOICE_SEND_ATTR);
+        composerRoot?.removeAttribute(LIVE_ATTR);
+      }
       setHost(portal.isConnected ? portal : null);
     };
+    // Only observer callbacks wait for a frame (to batch a burst of mutations);
+    // the first placement in watch() is synchronous.
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(place);
     };
@@ -663,7 +587,7 @@ function ThreadComposerVoice({
   // pill stands in for bb's mic (and for send, until you type).
   const showStart = canStart && phase === "off" && !closing;
   const hideSend = canStart && phase !== "error";
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = host?.closest("form");
     if (!root) return;
     root.toggleAttribute(VOICE_SEND_ATTR, hideSend);
@@ -676,8 +600,9 @@ function ThreadComposerVoice({
     <VoicePill session={session} closing={closing} toStart={canStart && !!host} onClosed={() => setClosing(false)} />
   );
   // Without a composer slot to sit in, only a live session is worth showing
-  // (mute, end, back to the thread).
-  const inline = undocked || isLive(phase) || phase === "error" || closing;
+  // (mute, end, back to the thread). Never inline from the app overlay: there
+  // it would draw unpositioned at the top of the app.
+  const inline = !inOverlay && (undocked || isLive(phase) || phase === "error" || closing);
   return (
     <>
       <span ref={anchor} hidden />
@@ -689,59 +614,15 @@ function ThreadComposerVoice({
 /**
  * A slot of our own at the bottom of the sidebar's panel body, just above the
  * footer (the Settings / more menu), so the pill stays inside the panel's
- * border, takes space from the thread list, and the footer doesn't move. Found
- * by bb's `data-testid="app-sidebar-body"` marker (the flex column inside the
- * nav-rail panel, so the icon rail beside it is left alone); null when the
- * sidebar is collapsed or the marker is gone. bb has no plugin slot here.
+ * border, takes space from the thread list, and the footer doesn't move. Null
+ * when the sidebar is collapsed or its marker is gone (see sidebar-slot.ts);
+ * bb has no plugin slot here.
  */
 function useSidebarSlot(enabled: boolean): HTMLElement | null {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let frame = 0;
-    let current: HTMLElement | null = null;
-    const place = () => {
-      frame = 0;
-      const body =
-        Array.from(document.querySelectorAll<HTMLElement>('[data-testid="app-sidebar-body"]')).find(
-          (el) => !el.hidden && el.getBoundingClientRect().width > 80,
-        ) ?? null;
-      // React may append its own children after ours; keep ours last.
-      if (current && body && current.parentElement === body && body.lastElementChild === current) return;
-      if (current && body && current.parentElement === body) {
-        body.appendChild(current);
-        return;
-      }
-      current?.remove();
-      current = null;
-      if (body) {
-        current = document.createElement("div");
-        current.setAttribute("data-voice-mode-sidebar-slot", "");
-        body.appendChild(current);
-      }
-      setSlot(current);
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(place);
-    };
-    place();
-    // Sidebar collapse, mobile drawer, remounts: re-place on DOM and size changes.
-    const observer = new MutationObserver(schedule);
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-state", "data-collapsible", "style", "hidden"],
-    });
-    window.addEventListener("resize", schedule);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", schedule);
-      cancelAnimationFrame(frame);
-      current?.remove();
-      setSlot(null);
-    };
-  }, [enabled]);
+  // A layout effect: the first placement is synchronous, so the pill goes
+  // straight into the sidebar instead of painting once as a floating chip.
+  useLayoutEffect(() => (enabled ? mountSidebarSlot(setSlot) : undefined), [enabled]);
   return slot;
 }
 
@@ -751,25 +632,73 @@ function useSidebarSlot(enabled: boolean): HTMLElement | null {
  * sidebar, above its footer, so you can still see, mute, end, or jump back to
  * the conversation. With the sidebar hidden it floats at the bottom-left.
  */
+/**
+ * The user's widget style, read from the plugin's backend and kept current.
+ * `isLoading` is true only until the first read answers or fails.
+ */
+function useWidgetStyle(): { widgetStyle: VoiceSettings["widgetStyle"] | undefined; isLoading: boolean } {
+  const rpc = useRpc<typeof voiceModeRpcContract>();
+  const [widgetStyle, setWidgetStyle] = useState<VoiceSettings["widgetStyle"]>();
+  const [isLoading, setIsLoading] = useState(true);
+  // The latest read; an older one that answers late is dropped.
+  const request = useRef(0);
+  const load = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const settings = await rpc.call("settings.get", null);
+      if (id === request.current) setWidgetStyle(settings.widgetStyle);
+    } catch {
+      // Keep the last style read; with none, the pill draws detailed.
+    } finally {
+      if (id === request.current) setIsLoading(false);
+    }
+  }, [rpc]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useRealtime(SETTINGS_CHANNEL, () => {
+    void load();
+  });
+  return { widgetStyle, isLoading };
+}
+
 function FloatingVoice() {
   const session = useSyncExternalStore(subscribeAll, undockedSession);
   const slot = useSidebarSlot(session !== null);
+  // Read here, not in the pill: this overlay is always mounted, so the setting
+  // is loaded long before a pill shows. Read in the pill, it loaded after the
+  // pill's first paint, and a compact pill drew detailed for a few frames.
+  const settings = useWidgetStyle();
   if (!session) return null;
-  if (!slot) return <FloatingPill session={session} placement="floating" />;
-  return createPortal(<FloatingPill session={session} placement="sidebar" />, slot);
+  // Still loading (a session left within moments of bb starting): wait rather
+  // than draw one style and flip. A failed load falls through to detailed.
+  if (!settings.widgetStyle && settings.isLoading) return null;
+  const detailed = settings.widgetStyle !== "compact";
+  if (!slot) return <FloatingPill session={session} placement="floating" detailed={detailed} />;
+  return createPortal(<FloatingPill session={session} placement="sidebar" detailed={detailed} />, slot);
 }
 
-function FloatingPill({ session, placement }: { session: VoiceSession; placement: "sidebar" | "floating" }) {
+function FloatingPill({
+  session,
+  placement,
+  detailed,
+}: {
+  session: VoiceSession;
+  placement: "sidebar" | "floating";
+  /** The user's widget style; compact when false. */
+  detailed: boolean;
+}) {
   const { phase, muted, caption, agentStatus } = useVoiceState(session);
   const navigate = useBbNavigate();
-  // Detailed unless the user picked compact (also while settings are loading, so it doesn't flip).
-  const detailed = useSettings().values?.widgetStyle !== "compact";
   const micActive = phase === "listening" || phase === "speaking";
-  const status = muted && micActive ? "Muted" : LABELS[phase];
+  // A session that fails while its thread is off screen says why here (the
+  // session clears the error itself after a few seconds).
+  const failed = phase === "error";
+  const status = failed ? caption || "Voice error" : muted && micActive ? "Muted" : LABELS[phase];
   const detail = [agentStatus ? `Agent: ${agentStatus}` : "", caption].filter(Boolean).join("\n");
   const statusRow = (
     <span role="status" aria-live="polite" className="inline-flex min-w-0 items-center gap-2">
-      <LevelWave session={session} phase={phase} muted={muted && micActive} />
+      {failed ? <Glyph name="alert" className="size-4 shrink-0" /> : <LevelWave session={session} phase={phase} muted={muted && micActive} />}
       <span className="truncate text-xs font-medium text-foreground/80">{status}</span>
     </span>
   );
@@ -803,9 +732,9 @@ function FloatingPill({ session, placement }: { session: VoiceSession; placement
       ) : null}
       <button
         type="button"
-        aria-label="End voice mode"
-        title="End voice mode"
-        onClick={() => void session.stop()}
+        aria-label={failed ? "Dismiss voice mode error" : "End voice mode"}
+        title={failed ? "Dismiss" : "End voice mode"}
+        onClick={() => void (failed ? session.dismissError() : session.stop())}
         className={DOCK_BUTTON_IDLE}
       >
         {/* Lucide's x fills only the middle half of its box; 24px matches the 20px mic optically. */}
@@ -822,7 +751,13 @@ function FloatingPill({ session, placement }: { session: VoiceSession; placement
         "voice-mode-floating border border-border/60 bg-background",
         detailed ? "flex flex-col rounded-xl p-1" : "inline-flex h-10 items-center gap-1 rounded-full px-1",
         placement === "sidebar" ? "w-full" : "fixed bottom-4 left-4 z-50 max-w-72 shadow-lg",
-        muted && micActive ? "text-muted-foreground" : phase === "speaking" ? "text-sky-500" : "text-foreground",
+        failed
+          ? "text-destructive"
+          : muted && micActive
+            ? "text-muted-foreground"
+            : phase === "speaking"
+              ? "text-sky-500"
+              : "text-foreground",
       )}
     >
       {detailed ? (
@@ -885,13 +820,23 @@ export default definePluginApp((app) => {
     component: CompactVoiceButtons,
   });
 
-  // The Connection setting's description can only be plain text, so the two
-  // known connection plugins get links and install commands here.
+  // The whole settings page, in the order bb draws it.
   app.slots.settingsSection({
-    id: "connection-plugins",
-    title: "Connection plugins",
-    description: "Voice Mode installs with none of these. Install one and leave Connection on auto.",
-    component: ConnectionPluginsSection,
+    id: "voice-connection",
+    title: "Connection",
+    component: VoiceConnectionSettings,
+  });
+
+  app.slots.settingsSection({
+    id: "voice-behavior",
+    title: "Voice & behavior",
+    component: VoiceBehaviorSettings,
+  });
+
+  app.slots.settingsSection({
+    id: "voice-models",
+    title: "Models",
+    component: VoiceModeModelSettings,
   });
 
   app.contentScripts.register({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactThreadComposers, planCompactHosts, type CompactComposer } from "../compact-hosts";
+import { composerCanStart, compactThreadComposers, planCompactHosts, type CompactComposer } from "../compact-hosts";
 
 const thread = (key: string, over: Partial<CompactComposer> = {}): CompactComposer => ({
   key,
@@ -11,12 +11,15 @@ const thread = (key: string, over: Partial<CompactComposer> = {}): CompactCompos
 });
 
 describe("planCompactHosts", () => {
-  it("pairs one host per compact form, in composer order", () => {
-    const hosts = planCompactHosts([thread("a"), thread("b")], 2);
-    expect(hosts).toEqual([
-      { key: "a", threadId: "thr_a", canStart: true, compactIndex: 0, compactCount: 2 },
-      { key: "b", threadId: "thr_b", canStart: true, compactIndex: 1, compactCount: 2 },
+  it("pairs the one compact thread composer with the one compact form", () => {
+    expect(planCompactHosts([thread("a")], 1)).toEqual([
+      { key: "a", threadId: "thr_a", canStart: true, compactIndex: 0, compactCount: 1 },
     ]);
+  });
+
+  it("renders nothing for two compact thread composers: list order is not DOM order", () => {
+    expect(planCompactHosts([thread("a"), thread("b")], 2)).toBeNull();
+    expect(planCompactHosts([thread("b"), thread("a")], 2)).toBeNull();
   });
 
   it("renders nothing when no composer is compact", () => {
@@ -60,11 +63,35 @@ describe("planCompactHosts", () => {
   });
 
   it("canStart needs an empty composer that is not running", () => {
-    const hosts = planCompactHosts(
-      [thread("a"), thread("b", { isEmpty: false }), thread("c", { isRunning: true })],
-      3,
-    );
-    expect(hosts?.map((host) => host.canStart)).toEqual([true, false, false]);
+    const canStart = (over: Partial<CompactComposer>) => planCompactHosts([thread("a", over)], 1)?.[0]?.canStart;
+    expect(canStart({})).toBe(true);
+    expect(canStart({ isEmpty: false })).toBe(false);
+    expect(canStart({ isRunning: true })).toBe(false);
+  });
+
+  it("canStart waits while bb is sending the message or uploading a file, when the draft is already empty", () => {
+    const canStart = (over: Partial<CompactComposer>) => planCompactHosts([thread("a", over)], 1)?.[0]?.canStart;
+    expect(canStart({ isSubmitting: true })).toBe(false);
+    expect(canStart({ isAttaching: true })).toBe(false);
+    expect(canStart({ isSubmitting: false, isAttaching: false })).toBe(true);
+  });
+});
+
+describe("composerCanStart", () => {
+  const idle = { isEmpty: true, isRunning: false };
+
+  it("treats a composer from a bb that predates isSubmitting and isAttaching as not busy", () => {
+    expect(composerCanStart(idle)).toBe(true);
+    expect(composerCanStart({ ...idle, isSubmitting: undefined, isAttaching: undefined })).toBe(true);
+  });
+
+  it.each([
+    ["has text", { isEmpty: false }],
+    ["is running", { isRunning: true }],
+    ["is sending", { isSubmitting: true }],
+    ["is uploading", { isAttaching: true }],
+  ])("is false while the composer %s", (_what, over) => {
+    expect(composerCanStart({ ...idle, ...over })).toBe(false);
   });
 });
 

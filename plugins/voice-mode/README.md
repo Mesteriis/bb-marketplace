@@ -19,8 +19,9 @@ agent is done, and stops talking the moment you talk over it.
   bb's send button for the waveform while the composer is empty and the agent
   is idle, and shows a
   pill (live waveform, status, mute, end) in place of bb's mic while a session
-  runs. Mic capture is 24 kHz PCM with echo cancellation; playback can be cut
-  instantly on barge-in.
+  runs. Mic capture is 24 kHz PCM with echo cancellation. It uses an AudioWorklet,
+  or falls back to ScriptProcessor if the worklet cannot load. Playback stops
+  immediately on barge-in.
 - `skills/voice-mode/SKILL.md` — tells the thread's agent how voice messages
   arrive (the user's own transcribed words, optionally marked `[Voice Mode]`)
   and that its final message is read back.
@@ -28,46 +29,99 @@ agent is done, and stops talking the moment you talk over it.
 
 ## Setup
 
-Pick one in **Settings → Plugins → Voice Mode** (or `bb plugin config voice-mode`):
+Pick one in **Settings → Plugins → Voice Mode**, under **Connection** (or with
+[`bb voice-mode config`](#settings)):
 
-- **OpenAI API key** — set `openaiApiKey`. Choose `model` (`gpt-realtime-2`
-  by default) and `voice`. The key is only ever sent to
-  `wss://api.openai.com/v1/realtime`, and audio goes straight to OpenAI,
+- **OpenAI API key** — save a key under **Connection**. Choose **Realtime voice model** (`gpt-realtime-2`
+  by default) and a **Voice**. The session connects to `wss://api.openai.com/v1/realtime`
+  or, for a `gpt-live-*` model, `wss://api.openai.com/v1/live/sessions`. Audio goes straight to OpenAI,
   around any company proxy. For another endpoint, use a connection plugin.
 - **A connection plugin** — any installed plugin that publishes a discoverable
   `realtimeConnection` rpc returning
-  `{ protocol: "openai-realtime", url, headers, model? }` (`url` must be
-  `wss://`). That plugin picks the model; Voice Mode's `model` setting
-  doesn't apply. This lets a company proxy own credentials and the model
+  `{ protocol, url, headers, model? }`. The protocol is `openai-realtime` or
+  `openai-live`, the URL must be `wss://`, and `openai-live` requires a model.
+  The plugin picks the model unless you explicitly choose one in Voice Mode. This lets a company proxy own credentials and the model
   choice. See [Connection plugins](#connection-plugins) for the two that are
   known to work.
 
-`connection` decides which one:
+**Connection mode** (`connection`) decides which one:
 
-- `auto` (the default) prefers an installed connection plugin. If none is
+- **Automatic** (`auto`, the default) prefers an installed connection plugin. If none is
   available, or discovering or resolving its connection fails (for example,
   it has no token or returns an invalid connection), Voice Mode uses your
   configured OpenAI API key instead. Plugin resolution failures are logged
   on the server; switching to the key does not ask for confirmation. This
   sends audio and session context directly to OpenAI, bypassing any company
   proxy, and uses your OpenAI API account.
-- `plugin` uses only a connection plugin. If it is missing or fails, the
+- **Connection plugin only** (`plugin`) uses only a connection plugin. If it is missing or fails, the
   session fails; a configured OpenAI API key is never used. Choose this mode
   when sessions must stay on your company's connection.
-- `openai-api-key` uses only the configured OpenAI API key and ignores
-  connection plugins.
+- **OpenAI API key** (`openai-api-key`) uses only the configured OpenAI API
+  key and ignores connection plugins.
+
+The top of the Connection section says which one a session would use right
+now: the connection plugin it found, your OpenAI API key, or "Not configured".
+
+### Settings
+
+**Settings → Plugins → Voice Mode** has three sections:
+
+- **Connection** — save an OpenAI key or open **Browse connection plugins**
+  for install commands. Plugin-only mode never uses a saved key, but you can
+  still remove it. Key-only mode hides the plugin list.
+- **Voice & behavior** — the spoken voice, the sidebar widget's style, whether
+  the agent gets your words verbatim or rewritten, and whether spoken messages
+  are tagged `[Voice Mode]`.
+- **Models** — the realtime voice model, and under **Advanced model
+  overrides** the input transcription model and the GPT-Live delegation
+  model.
+
+The same settings are on the command line, for scripts and agents:
+
+```bash
+bb voice-mode config                        # every setting; add --json for JSON
+bb voice-mode config set voice cedar
+bb voice-mode config set connection plugin
+bb voice-mode config unset voice            # back to the default
+printf %s "$OPENAI_API_KEY" | bb voice-mode config set openaiApiKey --value-stdin
+bb voice-mode config unset openaiApiKey     # remove the key
+```
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `connection` | `auto`, `plugin`, `openai-api-key` | `auto` |
+| `voice` | `marin`, `cedar`, `alloy`, `ash`, `ballad`, `coral`, `echo`, `sage`, `shimmer`, `verse` | `marin` |
+| `widgetStyle` | `detailed`, `compact` | `detailed` |
+| `messageText` | `verbatim`, `rewritten` | `verbatim` |
+| `prefixMessages` | `true`, `false` | `false` |
+| `realtimeModel` | a model id, or empty for the connection's default | empty |
+| `transcribeModel` | a model id | `gpt-4o-mini-transcribe` |
+| `delegationModel` | a model id, or empty for automatic | empty |
+| `openaiApiKey` | your key | not set |
+
+The OpenAI API key is kept in a file only your user can read (mode `0600`) in
+the plugin's data directory on the bb host. It is never sent back to the
+browser, never printed by `bb voice-mode config` (which shows `set` or
+`not set`), and never written to the plugin's database. On bb versions older
+than 0.52, which give a plugin no directory of its own, the key stays in bb's
+own secret setting and is edited in the Configuration field above the
+sections.
+
+Settings saved by an earlier version (with `bb plugin config voice-mode`) move
+over by themselves the first time this version loads.
 
 ### Connection plugins
 
 Voice Mode installs with none of these. Both below plug into the
 `realtimeConnection` hook, so Voice Mode itself doesn't need to know about
-them. Install one and leave `connection` on `auto`.
+them. Install one and leave **Connection mode** on Automatic. The Connection
+section lists them too, with commands to copy.
 
 **Realtime Gateway** — runs sessions through a Vercel AI Gateway key, so voice
 bills to one gateway account and the bb host never needs an OpenAI key:
 
 ```bash
-bb plugin install 'git:github.com/steveafrost/bb-plugin-realtime-gateway@^0.1.1'
+bb plugin install 'git:github.com/steveafrost/bb-plugin-realtime-gateway@v0.1.1'
 bb realtime-gateway test   # mint a secret and open one real session
 ```
 
@@ -78,14 +132,14 @@ Voice Mode the ChatGPT token `codex login` already stores on disk. This is the
 subscription path:
 
 ```bash
-bb plugin install 'git:github.com/gpambrozio/bb-plugins@>=0.1.0' --plugin codex-realtime --tag-prefix codex-realtime/
+bb plugin install 'git:github.com/gpambrozio/bb-plugins@codex-realtime/v0.1.0' --plugin codex-realtime
 ```
 
 Docs: https://github.com/gpambrozio/bb-plugins/tree/main/codex-realtime
 
 Only one connection plugin can serve a session: if two are installed, Voice
 Mode asks the first one discovery returns and ignores the rest. Uninstall the
-other, or set `connection` explicitly.
+other, or set the connection mode explicitly.
 
 ### Subscriptions and ChatGPT sign-in
 
@@ -102,7 +156,7 @@ sign-in this way is not something this project has verified. Voice chats
 started this way count against that ChatGPT plan.
 
 To see which path a session used, check the source Voice Mode logs
-(`bb plugin logs voice-mode`). Setting `connection` to `plugin` makes a
+(`bb plugin logs voice-mode`). Setting the connection mode to **Connection plugin only** makes a
 failing plugin's reason appear on screen instead of falling back to the key.
 
 Without a usable plugin connection or API key, the session fails with setup
@@ -113,6 +167,22 @@ providers.
 
 Keys stay on the bb server host; the browser only talks to the plugin's own
 WebSocket route.
+
+## GPT-Live
+
+Pick a `gpt-live-*` model in **Realtime voice model**, or let a connection
+plugin return `protocol: "openai-live"`. The Live model talks to you and
+transcribes your speech natively, so **Input transcription model** does not
+apply. It delegates tool calls (`send_to_agent`, `stop_agent`,
+`get_agent_status`) to an OpenAI Responses model. **Delegation backend model**
+picks that model. On Auto, Voice Mode takes the first current model from the
+live catalog that matches `luna`, `nano`, `mini`, or `fast`, in that order.
+If the catalog lists no model, the session fails with a setup message.
+
+The agent's turn results reach the Live model as commentary, at most 900
+characters each. Commentary is data. It never enters the instructions and
+never triggers a tool. GPT-Live streams silent audio while idle, so Voice Mode
+drops silent frames after a 400 ms hangover. Silent frames do not reset the idle timeout.
 
 ## Use
 
@@ -130,8 +200,8 @@ WebSocket route.
 - Leave the thread (Settings, another thread) and the conversation keeps
   going in a pill at the bottom of the sidebar, above its footer (bottom-left
   of the window when the sidebar is collapsed): mute, end, or ↩ back to the
-  thread from there. `widgetStyle` picks `detailed` (with the thread's name,
-  the default) or `compact` (one line, no name).
+  thread from there. **Sidebar widget** picks Detailed (with the thread's name,
+  the default) or Compact (one line, no name).
 
 ## Privacy
 
@@ -146,9 +216,9 @@ instructions, replies to them can't call tools, and the voice model can
 forward at most one message to the agent per thing you say. By default that
 message is your own words as transcribed, not the voice model's rewording, so
 the agent sees what you actually said (filler and mishearings included). Set
-`messageText` to `rewritten` to have the voice model write a clean instruction
+**Messages to agent** to Rewritten to have the voice model write a clean instruction
 instead; it reads better but can drift from what you said. Turn on
-`prefixMessages` to start spoken messages with `[Voice Mode]` so the agent can
+**Tag spoken messages** to start spoken messages with `[Voice Mode]` so the agent can
 tell them from typed ones; it's off by default.
 
 ## Limits
