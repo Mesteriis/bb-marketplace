@@ -339,3 +339,13 @@ test("freeing memory previews without --yes, applies with it, and never passes -
   assert.deepEqual(await absent.preview(), { available: false, text: "PEPEL is not installed." });
   assert.deepEqual(await absent.apply(), { ok: false, text: "PEPEL is not installed." });
 });
+
+test("a long PEPEL preview is cut with a visible mark, never silently", async () => {
+  const long = `${"step\n".repeat(4000)}`;
+  const memory = createMemoryFree(scripted({ free: ok(long) }).run, "pepel");
+  const { text } = await memory.preview();
+  assert.equal(text.length <= 12_100, true);
+  assert.equal(text.endsWith("\n… PEPEL listed more than fits here; run `pepel free` in a terminal to see all of it."), true);
+  const short = await createMemoryFree(scripted({ free: ok("one step\n") }).run, "pepel").preview();
+  assert.equal(short.text, "one step");
+});

@@ -139,8 +139,10 @@ server reads everything again and leaves alone any ticked row that changed.
 
 A thread is idle with no turn, nothing in the background and no activity for
 `idleMinutes`. **Free memory** on the same page shows what `pepel free` would
-do and then runs it with its default steps (flushing the file cache); it
-never stops programs. There is no agent tool for any of this.
+do, in PEPEL's own words, and then runs the steps PEPEL marked. PEPEL
+chooses them: it may stop helpers that closed applications left behind,
+suspend quiet agent sessions and flush the file cache. `--all` is never
+passed. There is no agent tool for any of this.
 
 ## What a kill touches
 

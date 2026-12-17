@@ -210,7 +210,7 @@ function CleanupRow({
   );
 }
 
-/** PEPEL's "free memory": its own preview first, then the same steps for real. */
+/** PEPEL's "free memory": its own preview first, then the steps it marked, for real. */
 function FreeMemory() {
   const rpc = useRpc<typeof rpcContract>();
   const [preview, setPreview] = useState<{ available: boolean; text: string } | null>(null);
@@ -226,7 +226,8 @@ function FreeMemory() {
     <div className="space-y-2 border-t border-border pt-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-muted-foreground">
-          Free memory: PEPEL flushes the file cache. It never stops your programs from here.
+          Free memory: PEPEL picks the steps and lists them first. It may stop helpers that closed applications left
+          behind, suspend quiet agent sessions and flush the file cache. Free now runs the steps it marked [x].
         </p>
         {preview?.available === true && result === null ? (
           <>
