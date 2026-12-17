@@ -50,9 +50,9 @@ async function load({ status = "active", extra = [] } = {}) {
   return { bb, harness, signals, stopped };
 }
 
-test("agents get history and the limit status, and no tool that kills, stops, cleans or sets the limit", async () => {
+test("agents get history, the limit status and the usage summary, and no tool that kills, stops, cleans or sets the limit", async () => {
   const { harness } = await load();
-  assert.deepEqual(harness.registrations.agentTools.map((tool) => tool.name).sort(), ["hotspot_history", "pepel_limit_status"]);
+  assert.deepEqual(harness.registrations.agentTools.map((tool) => tool.name).sort(), ["hotspot_history", "pepel_limit_status", "pepel_usage"]);
 });
 
 test("killPlan lists targets and the spared agent; killApply accepts only a minted plan id, once", async () => {

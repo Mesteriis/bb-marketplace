@@ -43,6 +43,29 @@ ticked row only if it is still the one listed (`src/core/cleanup-plan.ts`).
 Docker images are never forced and volumes are never listed. Agent runtimes
 and Free memory use the `pepel` CLI and appear only where it is installed.
 
+## Usage
+
+The page's Usage section answers "who uses what in BB". Collect takes a
+snapshot: BB's own processes by role (window, server, graphics, host daemon,
+plugin workers, provider bridges) with CPU, memory and CPU time; each plugin's
+handler calls, time, longest call and errors from `bb plugin list`, with the
+growth since the previous snapshot; and the threads active in the last day
+(40 at most) with CPU, memory, tokens and how full their context is, from
+BB's own thread events. Nothing is read on a timer. Handler time is the time
+callers waited, not processor time.
+
+"Sample 10 s" runs macOS's `sample` on a role's busiest process and lists the
+top of its stacks; the process is looked at from outside and is neither
+signalled nor restarted. Only a process that is BB's own and belongs to the
+current user is sampled, one at a time. "Export to files" writes the snapshot
+and the stack samples as Markdown and JSON under the plugin's data directory
+(`usage/`), with threads named by id unless titles are ticked (that copy gets
+`-titles` in its name); command lines and paths are never written. The full
+`sample` reports stay apart in `usage/stacks/`, newest five kept, and do name
+the user's directories. `bb makosh-pepel usage` prints the same summary,
+and agents read it with the `pepel_usage` tool, which can neither take a
+stack sample nor export.
+
 ## Readout and history
 
 A background service stores a sample every minute: the macOS thermal pressure level

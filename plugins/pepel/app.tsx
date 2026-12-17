@@ -15,6 +15,7 @@ import { definePluginApp, useBbNavigate, useRealtime, useRpc } from "@get-bb/plu
 import { toast } from "sonner";
 import type { Episode, Range, Timeline, rpcContract } from "./lib/contract";
 import { CleanupSection } from "@/components/cleanup-section";
+import { UsageSection } from "@/components/usage-section";
 import { FooterIndicator } from "@/components/footer-indicator";
 import { ErrorNote, SkeletonLine, VerdictBlock, thermalSwatch } from "@/components/heat";
 import { LimitJournal, LimitRow } from "@/components/limit-row";
@@ -338,6 +339,8 @@ function HotspotPage({ subPath }: { subPath: string }) {
             before dropping again. It rises by 1 after five calm minutes, whatever the heat. Load that BB did not cause does not lower it. Running threads are never stopped.
           </p>
         </section>
+
+        <UsageSection />
 
         <CleanupSection />
 

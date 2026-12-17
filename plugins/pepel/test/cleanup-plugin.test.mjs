@@ -86,7 +86,7 @@ test("free memory goes through the injected PEPEL and reports its words", async 
   assert.deepEqual(calls, ["preview", "apply"]);
 });
 
-test("agents get two read-only tools and nothing that cleans, kills or frees", async () => {
+test("agents get three read-only tools and nothing that cleans, kills or frees", async () => {
   const { harness } = await load({ cleanupSources: [imageSource().source] });
-  assert.deepEqual(harness.registrations.agentTools.map((tool) => tool.name).sort(), ["hotspot_history", "pepel_limit_status"]);
+  assert.deepEqual(harness.registrations.agentTools.map((tool) => tool.name).sort(), ["hotspot_history", "pepel_limit_status", "pepel_usage"]);
 });

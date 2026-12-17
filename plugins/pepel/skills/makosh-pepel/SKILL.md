@@ -53,6 +53,7 @@ bb makosh-pepel episodes [--since 24h] [--until <time>] [--limit 10] [--json]
 bb makosh-pepel kill <threadId> [--pid <pid>] [--yes] [--json]
 bb makosh-pepel limit [--json]
 bb makosh-pepel cleanup [--json]
+bb makosh-pepel usage [--export [--titles]] [--json]
 ```
 
 `status` takes a fresh reading (or reuses one under 5 seconds old), so its
@@ -115,6 +116,28 @@ automatic limit, whether Auto is on, a hold, and the latest changes with
 their reasons (`−2 at 18:40: load 2.34× cores`). Both only read. There is no
 agent tool that changes the limit, sets a hold or flips Auto; to change it,
 point the user to the popover.
+
+## Usage: who uses what in BB
+
+When the user asks what in BB eats CPU, memory, tokens or context, or which
+plugin or thread is the heavy one, call the `pepel_usage` tool (or run
+`bb makosh-pepel usage`). It returns three tables: BB's own processes by role,
+plugins by handler time with the growth since the previous snapshot, and
+recently active threads with CPU, memory, tokens and context fill. Pass
+`refresh: true` for a new snapshot; without it the last one is returned, and
+two snapshots a few minutes apart show what each plugin did in between.
+
+Read the figures for what they are. A plugin's time is how long callers
+waited for its handlers since BB's server started, so a plugin that waits on
+the network reads high without using the processor. Process CPU is percent of
+one core; thread CPU is percent of the whole machine. Tokens are read for
+threads active in the last 24 hours, 40 at most.
+
+Stack samples and exports are the user's: the Usage section of the Makosh
+Pepel page has "Sample 10 s" per BB process and "Export to files". The tool
+lists samples already taken but cannot start one. `bb makosh-pepel usage
+--export` writes the files and prints their paths; thread titles are left out
+unless `--titles` is given.
 
 ## Cleanup
 

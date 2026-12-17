@@ -24,7 +24,7 @@
   {
    "id": "makosh-pepel",
    "name": "Makosh Pepel",
-   "description": "Shows what loads your Mac and which BB thread causes it, adjusts the thread limit to the load, and frees resources on request.",
+   "description": "Shows what loads your Mac, which BB thread causes it and what BB itself uses; adjusts the thread limit to load; frees resources on request.",
    "author": "Mesteriis",
    "own": true
   },

@@ -10,6 +10,7 @@ import { episodeViewSchema, sampleViewSchema, timelinePointSchema } from "./sche
 import { WATCH_REASONS } from "./signals";
 import { limitChangeSchema } from "../src/adapters/bb/limit-store";
 import { CLEANUP_KINDS } from "../src/core/cleanup-plan";
+import { BB_ROLES } from "../src/core/usage-processes";
 
 export const RANGES = ["24h", "7d"] as const;
 /** The sparklines' window: one hour in 30 two-minute buckets. */
@@ -100,7 +101,98 @@ const kindReportSchema = z.object({
   rows: z.array(cleanupRowSchema),
 });
 
+const tokenUsageSchema = z.object({
+  totalTokens: z.number(),
+  inputTokens: z.number(),
+  cachedInputTokens: z.number(),
+  outputTokens: z.number(),
+  lastCallTokens: z.number(),
+});
+const contextUsageSchema = z.object({
+  usedTokens: z.number().nullable(),
+  windowTokens: z.number().nullable(),
+  percent: z.number().nullable(),
+  compactAtTokens: z.number().nullable(),
+  estimated: z.boolean(),
+});
+/** Who uses what in BB at one moment (src/adapters/bb/usage-service.ts). */
+const usageSnapshotSchema = z.object({
+  at: z.number(),
+  /** When the snapshot the plugins' growth is measured from was taken. */
+  previousAt: z.number().nullable().optional(),
+  processes: z.array(
+    z.object({
+      role: z.enum(BB_ROLES),
+      count: z.number(),
+      /** Percent of one core. */
+      cpuPercent: z.number(),
+      rssBytes: z.number(),
+      cpuMs: z.number().nullable(),
+      /** The role's busiest process: what `usageSample` takes. */
+      topPid: z.number(),
+    }),
+  ),
+  /** Null when BB's plugin list could not be read. */
+  plugins: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        status: z.string(),
+        count: z.number(),
+        /** Time callers waited, in ms; not processor time. */
+        totalMs: z.number(),
+        maxMs: z.number(),
+        errorCount: z.number(),
+        averageMs: z.number(),
+        delta: z.object({ count: z.number(), totalMs: z.number(), errorCount: z.number() }).nullable(),
+      }),
+    )
+    .nullable(),
+  threads: z.array(
+    z.object({
+      threadId: z.string(),
+      title: z.string().nullable(),
+      /** Share of the whole machine, 0–100. */
+      cpu: z.number().nullable(),
+      memBytes: z.number().nullable(),
+      tokens: tokenUsageSchema.nullable(),
+      context: contextUsageSchema.nullable(),
+    }),
+  ),
+  notes: z.array(z.string()),
+});
+const stackSampleSchema = z.object({
+  at: z.number(),
+  role: z.enum(BB_ROLES),
+  pid: z.number(),
+  seconds: z.number(),
+  top: z.array(z.object({ symbol: z.string(), library: z.string().nullable(), count: z.number(), waiting: z.boolean() })),
+  busySamples: z.number(),
+  waitingSamples: z.number(),
+  /** The full report, on the server's machine. */
+  path: z.string(),
+});
+const usageViewSchema = z.object({ snapshot: usageSnapshotSchema.nullable(), stacks: z.array(stackSampleSchema) });
+
 export const rpcContract = defineRpcContract({
+  /** The last usage snapshot and stack samples. Reads nothing new. */
+  usageLatest: { input: z.null(), output: usageViewSchema },
+  /** Takes a new usage snapshot. */
+  usageCollect: { input: z.null(), output: usageViewSchema },
+  /** Samples the stacks of one of BB's own processes for ten seconds. Never throws: a refusal is `ok: false`. */
+  usageSample: {
+    input: z.object({ pid: z.number().int().min(1).max(2_147_483_647) }).strict(),
+    output: z.discriminatedUnion("ok", [
+      z.object({ ok: z.literal(true), sample: stackSampleSchema }),
+      z.object({ ok: z.literal(false), error: z.string() }),
+    ]),
+  },
+  /** Writes the last snapshot and stack samples to files on the server's machine. */
+  usageExport: {
+    input: z.object({ titles: z.boolean() }).strict(),
+    output: z.object({ markdown: z.string(), json: z.string() }),
+  },
   /** What could be removed now. Removes nothing. */
   cleanupPlan: {
     input: z.null(),
@@ -205,6 +297,9 @@ export type { EpisodeView as Episode, SampleView as Sample, TimelinePoint } from
 export type Status = z.infer<(typeof rpcContract)["status"]["output"]>;
 export type Timeline = z.infer<(typeof rpcContract)["timeline"]["output"]>;
 export type Overview = z.infer<(typeof rpcContract)["overview"]["output"]>;
+export type UsageView = z.infer<typeof usageViewSchema>;
+export type UsageSnapshotView = z.infer<typeof usageSnapshotSchema>;
+export type StackSampleView = z.infer<typeof stackSampleSchema>;
 export type CleanupPlanView = z.infer<(typeof rpcContract)["cleanupPlan"]["output"]>;
 export type CleanupOutcomeView = z.infer<(typeof rpcContract)["cleanupApply"]["output"]>;
 export type CleanupRowView = z.infer<typeof cleanupRowSchema>;

@@ -1,0 +1,41 @@
+Analysis of sampling node (pid 85497) every 1 millisecond
+Process:         node [85497]
+Path:            /Users/*/node
+Load Address:    0x102654000
+Identifier:      node
+Version:         0
+Code Type:       FFFFFFFF
+Platform:        macOS
+Parent Process:  zsh [85478]
+Target Type:     live task
+
+Date/Time:       2026-12-17 20:31:38.547 +0100
+Launch Time:     2026-12-17 20:31:37.966 +0100
+OS Version:      macOS 27.0.1 (26A434)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         15.0M
+Physical footprint (peak):  15.0M
+Idle exit:                  untracked
+----
+
+Call graph:
+    1251 Thread_30469939   DispatchQueue_1: com.apple.main-thread  (serial)
+
+Sort by top of stack, same collapsed (when >= 5):
+        __psynch_cvwait  (in libsystem_kernel.dylib)        5004
+        kevent  (in libsystem_kernel.dylib)        1251
+        semaphore_wait_trap  (in libsystem_kernel.dylib)        1251
+        v8::base::FastDtoa(double, v8::base::FastDtoaMode, int, v8::base::Vector<char>, int*, int*)  (in node)        304
+        v8::internal::JsonStringifier::Serialize_<false>(v8::internal::Handle<v8::internal::Union<v8::internal::Smi, v8::internal::HeapNumber, v8::internal::BigInt, v8::internal::String, v8::internal::Symbol, v8::internal::Boolean, v8::internal::Null, v8::internal::Undefined, v8::internal::JSReceiver>>, bool, v8::internal::Handle<v8::internal::Object>)  (in node)        84
+        mach_absolute_time  (in libsystem_kernel.dylib)        81
+        v8::internal::JsonStringifier::SerializeDouble(double)  (in node)        74
+        v8::internal::JsonStringifier::Serialize_<true>(v8::internal::Handle<v8::internal::Union<v8::internal::Smi, v8::internal::HeapNumber, v8::internal::BigInt, v8::internal::String, v8::internal::Symbol, v8::internal::Boolean, v8::internal::Null, v8::internal::Undefined, v8::internal::JSReceiver>>, bool, v8::internal::Handle<v8::internal::Object>)  (in node)        69
+        v8::internal::JsonStringifier::SerializeString<false>(v8::internal::Handle<v8::internal::String>)  (in node)        57
+        v8::internal::JsonStringifier::InitializeReplacer(v8::internal::Handle<v8::internal::Union<v8::internal::Smi, v8::internal::HeapNumber, v8::internal::BigInt, v8::internal::String, v8::internal::Symbol, v8::internal::Boolean, v8::internal::Null, v8::internal::Undefined, v8::internal::JSReceiver>>)  (in node)        37
+        v8::internal::Builtin_JsonStringify(int, unsigned long*, v8::internal::Isolate*)  (in node)        32
+        v8::internal::DoubleToStringView(double, v8::base::Vector<char>)  (in node)        30
+        v8::internal::JsonStringify(v8::internal::Isolate*, v8::internal::Handle<v8::internal::Union<v8::internal::Smi, v8::internal::HeapNumber, v8::internal::BigInt, v8::internal::String, v8::internal::Symbol, v8::internal::Boolean, v8::internal::Null, v8::internal::Undefined, v8::internal::JSReceiver>>, v8::internal::Handle<v8::internal::Union<v8::internal::Smi, v8::internal::HeapNumber, v8::internal::BigInt, v8::internal::String, v8::internal::Symbol, v8::internal::Boolean, v8::internal::Null, v8::internal::Undefined, v8::internal::JSReceiver>>, v8::internal::Handle<v8::internal::Object>)  (in node)        25
+
+Binary Images:

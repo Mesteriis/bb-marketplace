@@ -1,0 +1,83 @@
+{
+ "plugins": [
+  {
+   "id": "account-pool",
+   "name": "Account Pooler [Experimental]",
+   "version": "0.1.0",
+   "enabled": true,
+   "status": "running",
+   "handlerStats": {
+    "count": 38041,
+    "totalMs": 20804861.075407974,
+    "maxMs": 176780.29812499997,
+    "errorCount": 0
+   },
+   "services": [
+    {
+     "name": "hub",
+     "state": "running"
+    }
+   ],
+   "schedules": []
+  },
+  {
+   "id": "makosh-pepel",
+   "name": "Makosh Pepel",
+   "version": "0.1.0",
+   "enabled": true,
+   "status": "running",
+   "handlerStats": {
+    "count": 741,
+    "totalMs": 43654.82616691291,
+    "maxMs": 10475.06387500465,
+    "errorCount": 1
+   },
+   "services": [
+    {
+     "name": "sampler",
+     "state": "running"
+    }
+   ],
+   "schedules": [
+    {
+     "name": "prune",
+     "cron": "17 * * * *",
+     "nextRunAt": 1797538620000,
+     "lastRunAt": 1797535022294,
+     "lastStatus": "ok",
+     "lastError": null
+    }
+   ]
+  },
+  {
+   "id": "quality-guard",
+   "name": "Quality Guard",
+   "version": "0.1.0",
+   "enabled": true,
+   "status": "running",
+   "handlerStats": {
+    "count": 1085,
+    "totalMs": 413611.97516517056,
+    "maxMs": 5026.20679199975,
+    "errorCount": 175
+   },
+   "services": [],
+   "schedules": []
+  },
+  {
+   "id": "account-pool-balanced",
+   "name": "OXI Account Pool",
+   "version": "0.4.87",
+   "enabled": false,
+   "status": "disabled",
+   "handlerStats": {
+    "count": 0,
+    "totalMs": 0,
+    "maxMs": 0,
+    "errorCount": 0
+   },
+   "services": [],
+   "schedules": []
+  }
+ ]
+}

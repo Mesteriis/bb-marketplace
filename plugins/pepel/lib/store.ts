@@ -10,6 +10,7 @@
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { LIMIT_MIGRATIONS } from "../src/adapters/bb/limit-store";
+import { USAGE_MIGRATIONS } from "../src/adapters/bb/usage-store";
 import { type DetectorState, type Episode, type Sample, episodeSchema, sampleSchema } from "./schemas";
 
 /** The columns the timeline reads; `mem` is null in rows from before memory was sampled. */
@@ -68,6 +69,8 @@ export const MIGRATIONS = [
    WHERE key = 'detector' AND json_type(value, '$.streak') = 'object'`,
   // The thread limit's journal (src/adapters/bb/limit-store.ts).
   ...LIMIT_MIGRATIONS,
+  // Usage snapshots and stack samples (src/adapters/bb/usage-store.ts).
+  ...USAGE_MIGRATIONS,
 ];
 
 export const DAY_MS = 86_400_000;

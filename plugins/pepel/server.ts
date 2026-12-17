@@ -20,6 +20,7 @@
 // monitor (lib/monitor.ts), which opens on this machine, not the viewer's.
 import { randomUUID } from "node:crypto";
 import os from "node:os";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
@@ -46,7 +47,7 @@ import {
 import { readPepel, releasePepel } from "./lib/pepel";
 import { type MonitorRunner, findMonitor, openMonitor, systemMonitorRunner } from "./lib/monitor";
 import { displayCommand } from "./lib/proc-name";
-import { systemProcessSource } from "./lib/procs";
+import { readProcesses, systemProcessSource } from "./lib/procs";
 import { type DetectorState, type Episode, restoreState, step } from "./lib/episodes";
 import {
   bucketSamples,
@@ -96,6 +97,13 @@ import { type LimitCli, createLimitCli } from "./src/adapters/bb/limit-cli";
 import { createLimitStore } from "./src/adapters/bb/limit-store";
 import { type LimitStatus, LimitRefused, createLimiter } from "./src/adapters/bb/limiter";
 import { type RunCommand, bbEnv, createSystemRun, resolveBb, resolveTool } from "./src/adapters/bb/run-command";
+import { type StackSampler, createStackSampler } from "./src/adapters/bb/stack-sampler";
+import { THREAD_PAGE, type UsageSources, createUsageService } from "./src/adapters/bb/usage-service";
+import { createUsageStore } from "./src/adapters/bb/usage-store";
+import { parseJson } from "./src/adapters/bb/cleanup/source";
+import { parsePluginList } from "./src/core/usage-plugins";
+import { stackMarkdown } from "./src/core/usage-stacks-text";
+import { stamp, usageMarkdown } from "./src/core/usage-text";
 
 const TITLE_TTL_MS = 10 * 60_000;
 /** Consecutive hot samples that open an episode, and normal ones that close it. */
@@ -193,6 +201,15 @@ export interface HotspotDeps {
   /** What a cleanup can remove; defaults to the real sources when `run` is given, and to none without it. */
   cleanupSources?: readonly CleanupSource[];
   memoryFree?: MemoryFree;
+  /**
+   * The usage summary's readers. Without `run` (every test) BB's processes
+   * and plugin counters read as absent and stack samples are refused.
+   */
+  usage?: Partial<Pick<UsageSources, "readProcesses" | "readPlugins">> & {
+    stacks?: StackSampler | null;
+    dir?: string;
+    now?: () => number;
+  };
 }
 
 /** A process and its ancestors in `rows`: the chain that is running Hotspot. */
@@ -695,7 +712,91 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       ? { preview: async () => ({ available: false, text: "PEPEL is not installed." }), apply: async () => ({ ok: false, text: "PEPEL is not installed." }) }
       : createMemoryFree(run, pepelPath));
 
+  // The usage summary: who uses what in BB, collected when asked (src/adapters/bb/usage-service.ts).
+  const TOKEN_EVENT = "thread/tokenUsage/updated";
+  const CONTEXT_EVENT = "thread/contextWindowUsage/updated";
+  const usageDir = deps.usage?.dir ?? join(bb.server.experimental_dataDir, "plugins", "makosh-pepel", "usage");
+  const readAllProcesses = deps.usage?.readProcesses ?? (run === null ? async () => [] : () => readProcesses(systemProcessSource));
+  const usageStore = createUsageStore(db);
+  const usageNow = deps.usage?.now ?? (() => Date.now());
+  /** An agent's refresh within this of the last snapshot returns that snapshot: the page compares against it. */
+  const TOOL_REFRESH_MS = 60_000;
+  const usage = createUsageService({
+    store: usageStore,
+    sources: {
+      readProcesses: readAllProcesses,
+      readPlugins:
+        deps.usage?.readPlugins ??
+        (async () => {
+          if (run === null) return null;
+          const result = await run(resolveBb(process.env, os.homedir()), ["plugin", "list", "--json"], { timeoutMs: 30_000 });
+          return result.code === 0 ? parsePluginList(parseJson(result.stdout)) : null;
+        }),
+      async listThreads() {
+        const threads = await bb.sdk.threads.list({ archived: false, limit: THREAD_PAGE });
+        return threads.map((thread) => {
+          const updated = typeof thread.updatedAt === "number" ? thread.updatedAt : Date.parse(String(thread.updatedAt));
+          return { id: thread.id, title: thread.title ?? null, updatedAt: Number.isFinite(updated) ? updated : null };
+        });
+      },
+      async threadLoad() {
+        const now = await readNow();
+        return (now?.threads ?? []).map((thread) => ({ threadId: thread.threadId, cpu: thread.cpu, memBytes: thread.memBytes }));
+      },
+      async latestEvent(threadId, kind) {
+        const [event] = await bb.sdk.threads.events.list({
+          threadId,
+          types: [kind === "tokens" ? TOKEN_EVENT : CONTEXT_EVENT],
+          order: "desc",
+          limit: "1",
+        });
+        return (event as { data?: unknown } | undefined)?.data ?? null;
+      },
+    },
+    stacks:
+      deps.usage?.stacks !== undefined
+        ? deps.usage.stacks
+        : run === null
+          ? null
+          : createStackSampler({
+              platform: process.platform,
+              uid: typeof process.getuid === "function" ? process.getuid() : null,
+              // Apart from the exports: a full report names the user's directories.
+              dir: join(usageDir, "stacks"),
+              run,
+              readProcesses: readAllProcesses,
+              now: () => Date.now(),
+            }),
+    exportDir: usageDir,
+    now: usageNow,
+  });
+  const usageView = () => ({ snapshot: usage.latest(), stacks: usage.stackSamples() });
+  /** The summary as text: the last snapshot, or a new one when there is none or `refresh` asks. */
+  async function usageText(refresh: boolean, maxRows: number): Promise<string> {
+    const last = usage.latest();
+    const reuse = last !== null && (!refresh || usageNow() - last.at < TOOL_REFRESH_MS);
+    const snapshot = reuse ? last : await usage.collect();
+    const lines = usageMarkdown(snapshot, { maxRows });
+    for (const sample of usage.stackSamples()) lines.push("", ...stackMarkdown(sample, stamp(sample.at, undefined)));
+    return lines.join("\n");
+  }
+
   bb.rpc.register(rpcContract, {
+    usageLatest: async () => usageView(),
+    async usageCollect() {
+      await usage.collect();
+      return usageView();
+    },
+    async usageSample({ pid }) {
+      const result = await usage.sample(pid);
+      bb.log.info(`stack sample of pid ${pid} from the app: ${result.ok ? result.sample.role : `refused (${result.error})`}`);
+      return result;
+    },
+    async usageExport({ titles }) {
+      const files = await usage.export({ titles });
+      bb.log.info(`usage exported ${titles ? "with" : "without"} thread titles`);
+      return files;
+    },
     cleanupPlan: () => cleanup.plan(),
     cleanupApply: ({ planId, rowIds }) => cleanup.apply(planId, rowIds),
     memoryFreePreview: () => memoryFree.preview(),
@@ -919,6 +1020,28 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     },
   });
 
+  bb.agents.registerTool({
+    name: "pepel_usage",
+    description:
+      "Who uses what in BB on the machine its server runs on: BB's own processes by role (window, server, host " +
+      "daemon, plugin workers…) with CPU and memory, each plugin's handler calls, time and errors with the growth " +
+      "since the previous snapshot, and each recently active thread's CPU, memory, tokens and context fill. " +
+      "Also lists stack samples the user took from the Makosh Pepel page. Read-only: it cannot take a stack " +
+      "sample, export a file or stop anything.",
+    instructions:
+      "Call pepel_usage when asked what in BB eats CPU, memory, tokens or context, or which plugin or thread is " +
+      "the heavy one. Pass refresh: true for a new snapshot (taken at most once a minute); without it the last one is returned.",
+    presentation: {
+      label: { pending: "Reading BB usage", completed: "Read BB usage" },
+    },
+    parameters: z.object({
+      refresh: z.boolean().default(false).describe("Take a new snapshot instead of returning the last one."),
+    }),
+    async execute({ refresh }) {
+      return clampText(await usageText(refresh, 15), TOOL_MAX_CHARS);
+    },
+  });
+
   bb.cli.register(
     defineCli({
       name: "makosh-pepel",
@@ -975,6 +1098,25 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
             const { reports } = await cleanup.plan();
             if (input.options.json) return { exitCode: 0, stdout: JSON.stringify({ reports }) };
             return { exitCode: 0, stdout: clampText(describeCleanup(reports).join("\n"), CLI_MAX_CHARS) };
+          },
+        }),
+        usage: cliCommand({
+          summary: "Who uses what in BB now: its processes by role, plugins' handler time, threads' CPU, memory, tokens and context",
+          options: {
+            export: { type: "boolean", description: "Write the summary to Markdown and JSON files and print their paths" },
+            titles: { type: "boolean", description: "With --export: include thread titles (left out by default)" },
+            json: { type: "boolean", description: "Emit JSON" },
+          },
+          async run(input) {
+            await usage.collect();
+            if (input.options.export) {
+              const files = await usage.export({ titles: input.options.titles === true });
+              if (input.options.json) return { exitCode: 0, stdout: JSON.stringify(files) };
+              const titles = input.options.titles === true ? "Thread titles are included." : "Thread titles are left out. Add --titles to include them.";
+              return { exitCode: 0, stdout: `Wrote ${files.markdown}\nWrote ${files.json}\n${titles}` };
+            }
+            if (input.options.json) return { exitCode: 0, stdout: JSON.stringify(usageView()) };
+            return { exitCode: 0, stdout: clampText(await usageText(false, 40), CLI_MAX_CHARS) };
           },
         }),
         limit: cliCommand({
@@ -1048,6 +1190,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     const { retentionDays } = await settings.get();
     const removed = store.prune(Date.now(), retentionDays);
     limitStore.prune(Date.now() - retentionDays * DAY_MS);
+    usageStore.prune(Date.now() - retentionDays * DAY_MS);
     if (removed.samples + removed.episodes > 0) {
       bb.log.info(`pruned ${removed.samples} samples and ${removed.episodes} episodes`);
     }
