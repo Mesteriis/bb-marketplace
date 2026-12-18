@@ -4,7 +4,7 @@
  * sending in every thread when a hook handler throws, so `decide` never
  * throws and answers `proceed` on any failure.
  */
-import { type AdmissionInput, decideAdmission, waitReason } from "../../core/admission";
+import { type AdmissionInput, type AdmissionPass, decideAdmission, waitReason } from "../../core/admission";
 import type { ThreadParents } from "./thread-parents";
 
 export interface GateContext {
@@ -54,6 +54,16 @@ export async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, 
 
 const PROCEED: GateDecision = { action: "proceed" };
 
+/** Passes decided before any counting; more running threads cannot change them. */
+const FINAL_PASSES: ReadonlySet<AdmissionPass> = new Set<AdmissionPass>([
+  "joining",
+  "no-limit",
+  "main",
+  "other-host",
+  "child-reply",
+  "child-notice",
+]);
+
 export function createAdmissionGate(deps: AdmissionGateDeps): { decide(context: GateContext): Promise<GateDecision> } {
   const warn = (message: string): void => {
     try {
@@ -81,16 +91,15 @@ export function createAdmissionGate(deps: AdmissionGateDeps): { decide(context: 
           hasChildren: (id) => deps.parents.hasChildren(id),
         };
         // First pass without a count: every check that precedes counting
-        // answers here, and more running threads can never turn a wait into a
-        // proceed. Only `free` depends on the count.
+        // answers here. Only these passes are final; a wait, `free` or `lent`
+        // depends on the running threads (and the shares), so they are listed.
         const first = decideAdmission(input);
-        if (first.action === "wait") return { action: "wait", reason: waitReason(first.limit) };
-        if (first.why !== "free") return PROCEED;
+        if (first.action === "proceed" && FINAL_PASSES.has(first.why)) return PROCEED;
 
         const running = await withTimeout((signal) => deps.listRunning({ signal }), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
         if (!Array.isArray(running)) throw new Error("listRunning did not return a list");
         const second = decideAdmission({ ...input, running });
-        return second.action === "wait" ? { action: "wait", reason: waitReason(second.limit) } : PROCEED;
+        return second.action === "wait" ? { action: "wait", reason: waitReason(second) } : PROCEED;
       } catch (error) {
         warn(`admission gate: ${error instanceof Error ? error.message : String(error)}`);
         return PROCEED;

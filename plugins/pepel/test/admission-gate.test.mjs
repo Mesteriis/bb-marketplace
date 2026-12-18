@@ -147,3 +147,15 @@ for (const [name, thread, extra, setup] of NO_COUNT_CASES) {
     assert.equal(calls.listRunning, 0);
   });
 }
+
+test("a zero limit lists the running threads once and waits", async () => {
+  const { gate, calls } = make({ limit: () => ({ limit: 0, hostId: "h1" }) });
+  assert.deepEqual(await gate.decide(ctx(SUB)), { action: "wait", reason: "0 of 0 subthreads running" });
+  assert.equal(calls.listRunning, 1);
+});
+
+test("a subthread with a free place lists the running threads once", async () => {
+  const { gate, calls } = make({ limit: () => ({ limit: 3, hostId: "h1" }) });
+  assert.deepEqual(await gate.decide(ctx(SUB)), { action: "proceed" });
+  assert.equal(calls.listRunning, 1);
+});
