@@ -263,6 +263,11 @@ popover, `components/metrics.tsx` the numbers row,
 shared verdict block and heat colours.
 `components/ui/` is vendored source you own.
 
+## Popover stand
+
+`stand/` renders the popover in named states in headless Chromium, for UI checks and
+pixel comparisons; see `stand/README.md`. It is not part of the plugin build or `tsconfig`.
+
 ## Install
 
 ```

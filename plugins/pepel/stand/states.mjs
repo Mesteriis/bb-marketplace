@@ -1,0 +1,129 @@
+// The popover stand's states: one plain object per name, each the answer the
+// plugin's `limitStatus` call would give (lib/contract.ts, limitStatusSchema).
+// Add a state by adding one entry to STATES; build.sh and shoot.sh pick it up
+// from `NAMES`.
+//
+//   status   what `limitStatus` answers (and what every other call resolves with)
+//   rejects  { <rpc method>: "message" } calls the stub fails
+//   click    the label of a priority segment the page presses once after mount
+
+const MINUTE = 60_000;
+const NOW = Date.now();
+
+/** 120 characters, the longest title the popover has to hold. */
+const LONG_TITLE = "Investigate why the nightly synchronisation of the accounting ledger fails after the schema migration and plan rollback.";
+
+const family = (n, title, priority, running, share, waiting, mainRunning, settable = true) => ({
+  threadId: `thr_main${n}`,
+  title,
+  priority,
+  running,
+  share,
+  waiting,
+  mainRunning,
+  settable,
+});
+
+const subthreads = (count) =>
+  Array.from({ length: count }, (_, index) => ({ threadId: `thr_sub${index + 1}`, title: `Subthread ${index + 1}: task ${index + 1}` }));
+
+/** A status with the fields every state shares; `over` replaces what differs. */
+function status({ limit = 8, running = 0, families, ...over }) {
+  return {
+    available: true,
+    hostId: "local",
+    limit,
+    ceiling: null,
+    automatic: 12,
+    auto: true,
+    hold: null,
+    min: 2,
+    max: 12,
+    last: { at: NOW - 20 * MINUTE, from: limit + 1, to: limit, source: "rule", cause: "load", load1: 5.2, load5: 4.1, pressure: "normal", thermal: 1, bbShare: 0.4 },
+    running: subthreads(running),
+    families,
+    ...over,
+  };
+}
+
+const THREE = [
+  family(1, "Main: plan the release", "high", 2, 4, 1, true),
+  family(2, "Main: review mail plugin", "normal", 1, 2, 0, false),
+  family(3, "Main: docs sweep", "normal", 0, 2, 0, true),
+];
+
+export const STATES = {
+  empty: { status: status({ running: 0, families: [] }) },
+  "three-of-eight": { status: status({ running: 3, families: THREE }) },
+  full: {
+    status: status({
+      running: 8,
+      families: [1, 2, 3, 4, 5].map((n) =>
+        family(n, `Main ${n}: coordinator ${n}`, n === 1 ? "high" : n === 5 ? "background" : "normal", n === 5 ? 0 : 2, n === 5 ? 0 : 2, n === 2 ? 1 : 0, n % 2 === 1),
+      ),
+    }),
+  },
+  over: { status: status({ running: 10, families: THREE }) },
+  ceiling: { status: status({ limit: 8, ceiling: 4, running: 3, families: THREE }) },
+  "long-title": {
+    status: status({
+      running: 1,
+      families: [family(1, LONG_TITLE, "normal", 1, 8, 0, true), family(2, "Main: short", "high", 0, 4, 0, true)],
+    }),
+  },
+  "three-families": {
+    status: status({
+      running: 4,
+      families: [family(1, "Main: urgent fix", "high", 2, 4, 0, true), family(2, "Main: nightly refactor", "normal", 1, 2, 0, true), family(3, "Main: indexing", "background", 1, 0, 0, false)],
+    }),
+  },
+  background: {
+    status: status({
+      running: 2,
+      families: [family(1, "Main: nightly refactor", "normal", 1, 8, 0, true), family(2, "Main: background indexing", "background", 1, 0, 0, true)],
+    }),
+  },
+  "not-settable": {
+    status: status({
+      running: 2,
+      families: [family(1, "Main: plan the release", "normal", 1, 4, 0, true), family(2, "Root that is not a main thread", "normal", 1, 4, 0, false, false)],
+    }),
+  },
+  "priority-error": {
+    status: status({ running: 2, families: [family(1, "Main: plan the release", "normal", 2, 8, 0, true)] }),
+    rejects: { prioritySet: "That thread is not a main thread." },
+    click: "High",
+  },
+  held: {
+    status: status({
+      limit: 5,
+      running: 3,
+      auto: false,
+      hold: { limit: 5, until: NOW + 2 * 60 * MINUTE },
+      families: THREE,
+    }),
+  },
+};
+
+export const NAMES = Object.keys(STATES);
+
+/** The newest sampler reading the popover's other sections show; the same in every state. */
+export function latestFor(state) {
+  return {
+    at: NOW,
+    thermal: 1,
+    cpu: 42,
+    load: 0.8,
+    memory: { percent: 71, totalBytes: 32e9, usedBytes: 22e9, appBytes: 12e9, wiredBytes: 4e9, compressedBytes: 2e9, swapUsedBytes: 0, pressure: "normal" },
+    threads: state.status.running.slice(0, 2).map((thread, index) => ({
+      threadId: thread.threadId,
+      title: thread.title,
+      cpu: 10 - index * 3,
+      processes: 3,
+      memBytes: 8e8,
+      top: null,
+    })),
+    procs: [{ pid: 1, name: "Safari", cpu: 6 }],
+    bb: { cpu: 21, memBytes: 6e9, processes: 40, app: { cpu: 3, memBytes: 1e9, processes: 8 }, threads: { cpu: 18, memBytes: 5e9, processes: 32 } },
+  };
+}

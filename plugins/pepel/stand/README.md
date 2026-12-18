@@ -1,0 +1,42 @@
+# Popover stand
+
+Renders the real footer pill and hotspot popover in headless Chromium, in the
+named states of `states.mjs`, to check the UI and to compare pixels before and
+after a refactor. Nothing it generates lives in the repository: both scripts
+write to directories you pass.
+
+## Build and shoot
+
+```sh
+stand/build.sh /tmp/pepel-stand            # copy of the plugin + bundles
+stand/shoot.sh /tmp/pepel-stand /tmp/pepel-shots [state ...]
+```
+
+`shoot.sh` writes `<state>-<width>.png` for widths 1440, 1024 and 390 (light) and
+`<state>-<width>-dark.png` for 1440 and 390. Open one state by hand with
+`index.html#<state>,<light|dark>` in the build directory.
+
+Needs the plugin's `node_modules` (`npm ci`), `bb` on PATH, and an esbuild:
+`ESBUILD=/path/to/esbuild`, or one on PATH, or one in `~/.npm/_npx/*`. esbuild is
+not a dependency of the plugin and `package.json` is not changed: `build.sh` edits
+the copy's `package.json` only (`bb.app` -> `./stand.tsx`). Chromium
+(`chrome-headless-shell` from the Playwright cache) must run outside the command
+sandbox. The popover's clock-dependent text ("Auto lowered the limit ... at 11:56 PM")
+follows the time of the run, so compare layouts, not those words.
+
+## Real and stubbed
+
+Real: React, `HotspotPopover`, `FooterPill`, `useLimit()`, every component and the
+built `app.css`. Stubbed (`runtime-shim.mjs`): the Plugin SDK (`useRpc`,
+`useRealtime`, navigation), the host's icon set (only the glyphs the popover uses are
+drawn) and the host's CSS variables (`index.html`). The RPC stub answers `limitStatus`
+from the state, `overview` with an empty overview, and every other call with the same
+status; `prioritySet` also applies the new priority. The sampler reading shown in the
+CPU/memory part is the same in every state (`latestFor`).
+
+## Add a state
+
+Add one entry to `STATES` in `states.mjs`: `{ status }` is the `limitStatus` answer
+(`limitStatusSchema`); optional `rejects: { method: "message" }` fails a call, and
+`click: "High"` presses that priority segment once after mount. `test/stand-states.test.mjs`
+checks every state against the schema; add the new name to its list.

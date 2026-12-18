@@ -1,0 +1,50 @@
+// The popover stand's states (stand/states.mjs) must be real status answers:
+// each one parses with the plugin's own schema, and the brief's names exist.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { limitStatusSchema } from "../lib/contract.ts";
+import { STATES } from "../stand/states.mjs";
+
+const NAMES = [
+  "empty",
+  "three-of-eight",
+  "full",
+  "over",
+  "ceiling",
+  "long-title",
+  "three-families",
+  "background",
+  "not-settable",
+  "priority-error",
+  "held",
+];
+
+test("the stand has the agreed states", () => {
+  assert.deepEqual(Object.keys(STATES), NAMES);
+});
+
+for (const name of NAMES) {
+  test(`stand state ${name} is a valid limit status`, () => {
+    assert.doesNotThrow(() => limitStatusSchema.parse(STATES[name].status));
+  });
+}
+
+test("full has every place used and over has more running than the limit", () => {
+  assert.equal(STATES.full.status.running.length, 8);
+  assert.equal(STATES.full.status.limit, 8);
+  assert.equal(STATES.over.status.running.length, 10);
+  assert.equal(STATES.over.status.limit, 8);
+});
+
+test("not-settable has a family whose priority cannot be set", () => {
+  assert.equal(STATES["not-settable"].status.families.some((family) => family.settable === false), true);
+});
+
+test("long-title carries a 120-character title", () => {
+  assert.equal(STATES["long-title"].status.families[0].title.length, 120);
+});
+
+test("held pins the limit and stops the rule", () => {
+  assert.equal(STATES.held.status.auto, false);
+  assert.equal(STATES.held.status.hold.limit, 5);
+});
