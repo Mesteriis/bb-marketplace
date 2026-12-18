@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSlots, markLabel, pillLayout, scaleMarks, stepTarget } from "../src/core/slots.ts";
+import { buildSlots, markLabel, scaleLabel, pillLayout, scaleMarks, stepTarget } from "../src/core/slots.ts";
 
 const t = (n) => ({ threadId: `thr_${n}`, title: `T${n}` });
 
@@ -99,4 +99,12 @@ test("each mark on the scale has a kind and a plain label", () => {
   assert.equal(markLabel("max"), "rule maximum");
   assert.equal(markLabel("ceiling"), "host ceiling");
   assert.equal(markLabel("automatic"), "host automatic limit");
+});
+
+test("the scale's accessible name carries the limit and every mark", () => {
+  const scale = scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 9 });
+  assert.equal(
+    scaleLabel(6, 18, scale.marks),
+    "Limit 6 of 18; rule minimum 2, host ceiling 9, rule maximum 12, host automatic limit 18",
+  );
 });

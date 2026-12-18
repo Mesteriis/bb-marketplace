@@ -449,6 +449,8 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
   // away leaves its room, so the rows above do not move after the click.
   const [idleHidden, setIdleHidden] = useState(0);
   const listRef = useNoShrink(idleHidden);
+  // The main threads block keeps its tallest height too, so the popover does not shrink when a main thread ends its turn.
+  const mainsRef = useNoShrink(0);
   const { open: openMonitor, busy: monitorBusy, error: monitorError } = useOpenMonitor();
 
   /** With `key`, one process of the thread (a drill-down row) and the targets it started. */
@@ -659,13 +661,15 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 )}
               </div>
             </div>
-            <MainThreadsBlock
-              mains={part.mains}
-              onOpen={(threadId) => {
-                close();
-                navigate.toThread(threadId);
-              }}
-            />
+            <div ref={mainsRef}>
+              <MainThreadsBlock
+                mains={part.mains}
+                onOpen={(threadId) => {
+                  close();
+                  navigate.toThread(threadId);
+                }}
+              />
+            </div>
           </section>
         )}
 

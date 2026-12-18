@@ -101,6 +101,12 @@ export function scaleMarks(input: {
   return { fill: Math.min(100, percent(limit, automatic)), marks };
 }
 
+/** The accessible name of the whole scale: the limit and, in order, what every mark stands for. */
+export function scaleLabel(limit: number | null, automatic: number | null, marks: readonly { value: number; kind: MarkKind }[]): string {
+  const list = marks.map((mark) => `${markLabel(mark.kind)} ${mark.value}`).join(", ");
+  return `Limit ${limit} of ${automatic}; ${list}`;
+}
+
 /** The limit one step away, or null when there is nowhere to step. */
 export function stepTarget(limit: number | null, delta: 1 | -1, automatic: number | null): number | null {
   if (limit === null || automatic === null) return null;
