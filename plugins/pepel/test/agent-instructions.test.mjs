@@ -9,17 +9,18 @@ const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("the main thread's text names the reason, the tools and stays short", () => {
   const text = agentInstructions({ subthread: false });
-  for (const part of ["pepel_limit_status", "N of N subthreads running", "hotspot_history", "pepel_usage", "bb makosh-pepel status"]) {
+  for (const part of ["pepel_limit_status", "N of N subthreads running", "hotspot_history", "pepel_usage", "bb makosh-pepel status", "bb thread archive"]) {
     assert.ok(text.includes(part), part);
   }
-  assert.ok(text.length <= 900, `length ${text.length}`);
+  assert.ok(text.length <= 1100, `length ${text.length}`);
 });
 
 test("the subthread's text says so, keeps the sizing advice and stays short", () => {
   const text = agentInstructions({ subthread: true });
   assert.ok(text.includes("you are a subthread"));
   assert.ok(text.includes("pepel_limit_status"));
-  assert.ok(text.length <= 900, `length ${text.length}`);
+  assert.ok(text.includes("bb thread archive"));
+  assert.ok(text.length <= 1100, `length ${text.length}`);
   assert.notEqual(text, agentInstructions({ subthread: false }));
 });
 

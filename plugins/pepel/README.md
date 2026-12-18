@@ -52,7 +52,7 @@ switch and a hold for 1–8 hours. The rule is a pure function in
 
 With the `agentInstructions` setting on (the default), the plugin adds a short
 section to every thread's instructions: a subthread may queue, which Pepel
-tools exist, and that only the user changes the limit
+tools exist, that only the user changes the limit, and to archive finished subthreads
 (`src/core/agent-instructions.ts`, `src/adapters/bb/agent-instructions.ts`).
 A thread keeps the text it started with, so the section holds no numbers;
 `pepel_limit_status` does. Agents still have no tool that changes the limit.

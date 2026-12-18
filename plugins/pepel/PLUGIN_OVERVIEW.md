@@ -33,8 +33,8 @@ fans spin up you see whose dev server, build or test run is responsible.
   message to a full limit queues until a place frees; running threads are
   never stopped. The popover shows the limit, Auto and a hold for a few
   hours; the timeline marks every change.
-- **Agents are told.** Pepel adds a short section about the limit and its
-  tools to every thread's instructions; the `agentInstructions` setting
+- **Agents are told.** A short section in every thread's instructions covers
+  the limit, its tools and archiving finished subthreads; `agentInstructions`
   turns it off.
 - **Cleanup by list.** The page lists Docker's build cache and unused images,
   the terminals, processes and agent runtimes of idle threads, and removable

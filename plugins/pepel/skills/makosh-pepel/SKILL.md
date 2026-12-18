@@ -139,7 +139,8 @@ the user to the popover. Before fanning out several subthreads, call
 
 With the `agentInstructions` setting on (the default), the plugin adds a short
 section to every thread's instructions saying all this: a subthread may queue,
-which Pepel tools exist, and that only the user changes the limit. A thread
+which Pepel tools exist, that only the user changes the limit, and to archive subthreads they no
+longer need. A thread
 keeps the text it started with, so the section holds no numbers; use
 `pepel_limit_status` for them. `bb plugin config makosh-pepel set
 agentInstructions false` turns it off for threads started afterwards.
