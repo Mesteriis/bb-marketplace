@@ -70,3 +70,34 @@ test("a thread forgotten while the list is in flight stays unknown", async () =>
   await seeding;
   assert.equal(parents.parentOf("thr_s"), undefined);
 });
+
+test("rootOf walks to the topmost known ancestor", async () => {
+  const { parents } = make(async () => [
+    { id: "thr_m", parentThreadId: null },
+    { id: "thr_s", parentThreadId: "thr_m" },
+    { id: "thr_t", parentThreadId: "thr_s" },
+    { id: "thr_q", parentThreadId: "thr_missing" },
+  ]);
+  await parents.seed();
+  assert.equal(parents.rootOf("thr_t"), "thr_m");
+  assert.equal(parents.rootOf("thr_m"), "thr_m");
+  assert.equal(parents.rootOf("thr_x"), undefined);
+  assert.equal(parents.rootOf("thr_q"), "thr_q");
+});
+
+test("rootOf stops on a cycle", async () => {
+  const { parents } = make(async () => [
+    { id: "thr_a", parentThreadId: "thr_b" },
+    { id: "thr_b", parentThreadId: "thr_a" },
+  ]);
+  await parents.seed();
+  assert.equal(typeof parents.rootOf("thr_a"), "string");
+});
+
+test("rootOf stops on a chain deeper than 32 steps", async () => {
+  const list = [{ id: "t0", parentThreadId: null }];
+  for (let i = 1; i <= 40; i++) list.push({ id: `t${i}`, parentThreadId: `t${i - 1}` });
+  const { parents } = make(async () => list);
+  await parents.seed();
+  assert.equal(typeof parents.rootOf("t40"), "string");
+});

@@ -19,7 +19,14 @@ export interface ThreadParents {
   /** `undefined` means the thread is unknown; `null` means a known main thread. */
   parentOf(threadId: string): string | null | undefined;
   hasChildren(threadId: string): boolean;
+  /**
+   * Topmost known ancestor; the thread itself when it has no known parent; `undefined` when the
+   * thread is unknown. Walks at most 32 steps, so a cycle or a very deep chain ends on a string.
+   */
+  rootOf(threadId: string): string | undefined;
 }
+
+const MAX_ROOT_STEPS = 32;
 
 export function createThreadParents(deps: {
   list(): Promise<ParentRecord[]>;
@@ -57,6 +64,16 @@ export function createThreadParents(deps: {
     hasChildren(threadId) {
       for (const parent of parents.values()) if (parent === threadId) return true;
       return false;
+    },
+    rootOf(threadId) {
+      if (!parents.has(threadId)) return undefined;
+      let current = threadId;
+      for (let step = 0; step < MAX_ROOT_STEPS; step++) {
+        const parent = parents.get(current);
+        if (parent === null || parent === undefined || !parents.has(parent)) return current;
+        current = parent;
+      }
+      return current;
     },
   };
 }
