@@ -7,7 +7,7 @@ import type { Priority } from "../../core/family-shares";
 import { buildFamilies, type FamilyRow } from "../../core/family-view";
 import type { PriorityStore } from "./priority-store";
 import type { ThreadParents } from "./thread-parents";
-import type { QueuedEntry, Waiting } from "./waiting";
+import type { QueuedEntry, Waiting, WaitingRow } from "./waiting";
 
 export type SetPriorityResult = "set" | "unknown_thread" | "not_a_main_thread";
 
@@ -32,6 +32,10 @@ export function createFamilies(deps: { parents: ThreadParents; priorities: Prior
         priorityOf,
       });
     },
+    /** The waiting threads with their reasons, longest wait first. */
+    waitingRows: (): WaitingRow[] => deps.waiting.rows(),
+    /** Takes the rows the queue held for this plugin before it started. */
+    seedWaiting: (entries: readonly QueuedEntry[]): void => deps.waiting.seed(entries),
     /** A queued row appeared or moved; counted only if this plugin holds it. True when it released a row Pepel was holding. */
     queued: (entry: QueuedEntry): boolean => deps.waiting.queued(entry),
     /** A queued row dispatched or was cancelled; true when Pepel was holding it. */

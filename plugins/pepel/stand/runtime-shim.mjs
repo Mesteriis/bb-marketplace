@@ -58,7 +58,7 @@ globalThis.__bbPluginRuntime = {
   classVarianceAuthority: cva, clsx, tailwindMerge: twm, pluginSdkApp: sdk,
 };
 
-/** Mounts the harness for `name`; a state with `click` presses that priority segment once, one with `editLimit` opens the limit field. */
+/** Mounts the harness for `name`; a state with `click` presses that priority segment once, one with `editLimit` opens the limit field, one with `openWaiting` unfolds the waiting list. */
 globalThis.__standStart = (root, Harness, name) => {
   const state = STATES[name];
   if (state === undefined) throw new Error(`unknown stand state "${name}"; known: ${Object.keys(STATES).join(", ")}`);
@@ -70,6 +70,9 @@ globalThis.__standStart = (root, Harness, name) => {
       const segment = [...document.querySelectorAll('[role="group"][aria-label^="Priority of"] button')].find((button) => button.textContent === state.click);
       segment?.click();
     }, 400);
+  }
+  if (state.openWaiting === true) {
+    setTimeout(() => document.querySelector('button[aria-controls="pepel-waiting-list"]')?.click(), 400);
   }
   if (state.editLimit === true) {
     setTimeout(() => document.querySelector('button[aria-label="Set the limit"]')?.click(), 400);

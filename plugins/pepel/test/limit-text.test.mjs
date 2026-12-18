@@ -136,3 +136,26 @@ test("the hold line says the limit and when it ends; zero says that nothing star
   assert.equal(holdLine({ limit: 3, until: 1 }, at18), "Held at 3 until 18:40");
   assert.equal(holdLine({ limit: 0, until: 1 }, at18), "Held at 0 until 18:40: no subthread starts");
 });
+
+test("describeLimit lists who waits, longest first, with the bare duration", () => {
+  const queue = [
+    { threadId: "thr_b1", title: "B1", familyId: "thr_m2", cause: "limit", reason: "4 of 4 subthreads running", since: 1_000 },
+    { threadId: "thr_b2", title: null, familyId: null, cause: "share", reason: "x", since: 290_000 },
+    { threadId: "thr_b3", title: "B3", familyId: null, cause: null, reason: "held by something else", since: 295_000 },
+  ];
+  const lines = describeLimit(status(), [], clock, null, queue, 300_000);
+  const at = lines.indexOf("Waiting, longest first:");
+  assert.deepEqual(lines.slice(at), [
+    "Waiting, longest first:",
+    "  4 min  limit full  B1 (thr_b1)",
+    "  <1 min  place kept for another main thread  thr_b2",
+    "  <1 min  held by something else  B3 (thr_b3)",
+    "No changes recorded.",
+  ]);
+});
+
+test("describeLimit prints no waiting block for an empty or missing queue", () => {
+  for (const queue of [null, []]) {
+    assert.ok(!describeLimit(status(), [], clock, null, queue, 0).some((line) => line.startsWith("Waiting")));
+  }
+});

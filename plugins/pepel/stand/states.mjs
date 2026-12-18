@@ -6,6 +6,7 @@
 //   status   what `limitStatus` answers (and what every other call resolves with)
 //   rejects  { <rpc method>: "message" } calls the stub fails
 //   click    the label of a priority segment the page presses once after mount
+//   openWaiting  true: the page unfolds the waiting list once after mount
 //   editLimit  true: the page presses the limit number once after mount, opening the field to type it
 
 const MINUTE = 60_000;
@@ -45,6 +46,7 @@ function status({ limit = 8, running = 0, families, ...over }) {
     last: { at: NOW - 20 * MINUTE, from: limit + 1, to: limit, source: "rule", cause: "load", load1: 5.2, load5: 4.1, pressure: "normal", thermal: 1, bbShare: 0.4 },
     running: subthreads(running),
     families,
+    queue: null,
     ...over,
   };
 }
@@ -54,6 +56,13 @@ const THREE = [
   family(2, "Main: review mail plugin", "normal", 1, 2, 0, false),
   family(3, "Main: docs sweep", "normal", 0, 2, 0, true),
 ];
+
+/** Three waiting threads: a full limit, a kept place, and a reason Pepel did not write; one title is the longest. */
+const WAITING = [
+  { threadId: "thr_wait1", title: "Subthread: index the mail archive", familyId: "thr_main1", cause: "limit", reason: "8 of 8 subthreads running", since: NOW - 4 * MINUTE },
+  { threadId: "thr_wait2", title: LONG_TITLE, familyId: "thr_main2", cause: "share", reason: "2 of 2 places of this main thread used; a free place is kept for another", since: NOW - 90 * MINUTE },
+  { threadId: "thr_wait3", title: null, familyId: null, cause: null, reason: "held by another limiter", since: NOW - 20_000 },
+].sort((a, b) => a.since - b.since);
 
 export const STATES = {
   empty: { status: status({ running: 0, families: [] }) },
@@ -106,6 +115,8 @@ export const STATES = {
       families: THREE,
     }),
   },
+  "waiting-collapsed": { status: status({ running: 8, families: THREE, queue: WAITING }) },
+  "waiting-open": { status: status({ running: 8, families: THREE, queue: WAITING }), openWaiting: true },
   editing: { status: status({ limit: 5, running: 3, families: THREE }), editLimit: true },
 };
 

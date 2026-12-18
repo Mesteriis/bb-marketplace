@@ -1,0 +1,66 @@
+// The threads Pepel holds for a place (the status `queue`), under the places list and outside its
+// scrolling box like the main threads block. Folded by default: the header says how many wait; the
+// rows say who, why and for how long, longest first.
+import { useState } from "react";
+import { cn } from "@/lib/utils";
+import type { LimitStatusView } from "../lib/contract";
+import { causeLabel, waitedText } from "../src/core/wait-cause";
+import { TOUCH } from "./popover-columns";
+import { Icon } from "./ui/icon";
+
+type Row = NonNullable<LimitStatusView["queue"]>[number];
+
+function WaitingRow({ row, now, onOpen }: { row: Row; now: number; onOpen: () => void }) {
+  const title = row.title ?? row.threadId;
+  return (
+    <li className="rounded-md pl-2">
+      <button
+        type="button"
+        onClick={onOpen}
+        title={title}
+        className={cn(
+          "group flex h-8 w-full min-w-0 items-center rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          "max-md:pointer-coarse:h-11",
+        )}
+      >
+        <span className="truncate decoration-muted-foreground/60 underline-offset-4 group-hover:underline">{title}</span>
+      </button>
+      <p className="truncate text-xs tabular-nums text-muted-foreground" title={row.reason}>
+        {causeLabel(row.cause, row.reason)} · {waitedText(row.since, now)}
+      </p>
+    </li>
+  );
+}
+
+/** Nothing when nobody waits or the queue could not be read. */
+export function WaitingList({ queue, onOpen }: { queue: LimitStatusView["queue"]; onOpen: (threadId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  if (queue === null || queue.length === 0) return null;
+  const now = Date.now();
+  const panelId = "pepel-waiting-list";
+  return (
+    <section aria-label="Waiting for a place" className="shrink-0 px-4 pt-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen(!open)}
+        className={cn(
+          "-mx-2 flex h-8 w-[calc(100%+1rem)] items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium text-muted-foreground outline-none hover:bg-state-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring",
+          TOUCH,
+        )}
+      >
+        <Icon name="ChevronRight" className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+        <span className="truncate tabular-nums">Waiting · {queue.length}</span>
+      </button>
+      {open ? (
+        // About two rows tall, then it scrolls (the popover has a fixed height); the -mx-2 keeps the row highlight inside the clipping box.
+        <ul id={panelId} className="-mx-2 max-h-24 overflow-y-auto">
+          {queue.map((row) => (
+            <WaitingRow key={row.threadId} row={row} now={now} onOpen={() => onOpen(row.threadId)} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}

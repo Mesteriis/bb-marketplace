@@ -2,6 +2,7 @@
  * How the thread limit and its changes read: one wording for the popover,
  * the page, the CLI and the agent tool.
  */
+import { causeLabel, waitedFor, type WaitCause } from "./wait-cause";
 
 export interface LimitChangeText {
   at: number;
@@ -121,6 +122,22 @@ export function familyCaption(family: Pick<FamilyText, "priority" | "running" | 
   return family.waiting > 0 ? `${used} · ${family.waiting} waiting` : used;
 }
 
+/** A thread waiting for a place; the shape `limitStatus` reports. */
+export interface QueueText {
+  threadId: string;
+  title: string | null;
+  cause: WaitCause | null;
+  reason: string;
+  since: number;
+}
+
+/** `  4 min  limit full  Title (thr_b1)`; under a minute the duration reads `<1 min`. */
+export function queueLine(row: QueueText, now: number): string {
+  const waited = waitedFor(row.since, now);
+  const name = row.title === null ? row.threadId : `${row.title} (${row.threadId})`;
+  return `  ${waited === "under a minute" ? "<1 min" : waited}  ${causeLabel(row.cause, row.reason)}  ${name}`;
+}
+
 /** How many main threads run a turn outside the limit; an idle root with running subthreads is not one. */
 export function mainsOutside(families: readonly { mainRunning: boolean }[] | null): number | null {
   return families === null ? null : families.filter((family) => family.mainRunning).length;
@@ -132,6 +149,8 @@ export function describeLimit(
   changes: readonly LimitChangeText[],
   clock: Clock,
   families: readonly FamilyText[] | null = null,
+  queue: readonly QueueText[] | null = null,
+  now: number = Date.now(),
 ): string[] {
   const lines = [limitLabel(status, clock)];
   if (!status.available || status.limit === null) {
@@ -148,6 +167,7 @@ export function describeLimit(
   if (families !== null && families.length > 0) {
     lines.push("Main threads by priority (places used of the share):", ...families.map(familyLine));
   }
+  if (queue !== null && queue.length > 0) lines.push("Waiting, longest first:", ...queue.map((row) => queueLine(row, now)));
   if (changes.length === 0) lines.push("No changes recorded.");
   else lines.push("Recent changes, newest first:", ...changes.map((change) => `  ${changeLine(change, clock)}`));
   return lines;

@@ -17,6 +17,8 @@ const NAMES = [
   "not-settable",
   "priority-error",
   "held",
+  "waiting-collapsed",
+  "waiting-open",
   "editing",
 ];
 
@@ -77,4 +79,14 @@ test("editing opens the limit field on an unheld limit", () => {
   assert.equal(STATES.editing.editLimit, true);
   assert.equal(STATES.editing.status.hold, null);
   assert.equal(STATES.editing.status.limit, 5);
+});
+
+test("the waiting states hold three rows, longest wait first: a limit, a share and an unknown reason", () => {
+  for (const name of ["waiting-collapsed", "waiting-open"]) {
+    const queue = STATES[name].status.queue;
+    assert.deepEqual(queue.map((row) => row.cause), ["share", "limit", null]);
+    assert.ok(queue.every((row, i) => i === 0 || queue[i - 1].since <= row.since));
+  }
+  assert.equal(STATES["waiting-open"].openWaiting, true);
+  assert.equal(STATES.empty.status.queue, null);
 });

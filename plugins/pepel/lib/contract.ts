@@ -105,6 +105,23 @@ export const limitStatusSchema = z.object({
       }),
     )
     .nullable(),
+  /**
+   * The threads Pepel holds for a place, one row each, longest wait first, at most 50. `cause` is the
+   * code behind `reason`, null for a text Pepel did not write; `familyId` is the main thread the
+   * waiting thread belongs to. Null when the queue could not be read.
+   */
+  queue: z
+    .array(
+      z.object({
+        threadId: z.string(),
+        title: z.string().nullable(),
+        familyId: z.string().nullable(),
+        cause: z.enum(["limit", "share"]).nullable(),
+        reason: z.string(),
+        since: z.number(),
+      }),
+    )
+    .nullable(),
 });
 
 const cleanupRowSchema = z.object({

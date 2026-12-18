@@ -1,14 +1,23 @@
 /**
- * The set of threads whose queued messages this plugin is holding, fed from
- * BB's queue events. The admission decision uses it to keep a free place for a
- * family that is under its share. In memory only; no method throws on odd input.
+ * The queued rows this plugin is holding, fed from BB's queue events and, at start, from the queue
+ * itself: for each row the thread, the reason BB shows and the time it began to wait. The admission
+ * decision reads the thread ids to keep a free place for a family under its share; the limit status
+ * reads the rows. In memory only; no method throws on odd input.
  */
 
 /** A structural subset of the SDK's `ThreadQueuedMessage`. */
 export interface QueuedEntry {
   id: string;
   threadId: string;
-  waitingOn: { kind: string; pluginId?: string } | null;
+  createdAt?: number;
+  waitingOn: { kind: string; pluginId?: string; reason?: string } | null;
+}
+
+/** One waiting thread: its earliest held row. */
+export interface WaitingRow {
+  threadId: string;
+  reason: string;
+  since: number;
 }
 
 export interface Waiting {
@@ -19,6 +28,15 @@ export interface Waiting {
   forget(threadId: string): void;
   /** Each thread once, in the order it first started waiting. */
   threads(): string[];
+  /** One row per thread (its earliest), the longest wait first. */
+  rows(): WaitingRow[];
+  /** Takes the rows the queue already holds for this plugin; a row an event delivered first is kept as it is. */
+  seed(entries: readonly QueuedEntry[] | null | undefined): void;
+}
+
+interface Held {
+  reason: string;
+  since: number;
 }
 
 function ids(entry: unknown): { id: string; threadId: string } | null {
@@ -27,8 +45,8 @@ function ids(entry: unknown): { id: string; threadId: string } | null {
   return { id: e.id, threadId: e.threadId };
 }
 
-export function createWaiting(pluginId: string): Waiting {
-  const held = new Map<string, Set<string>>();
+export function createWaiting(pluginId: string, now: () => number = Date.now): Waiting {
+  const held = new Map<string, Map<string, Held>>();
 
   function release(threadId: string, id: string): boolean {
     const rows = held.get(threadId);
@@ -38,18 +56,28 @@ export function createWaiting(pluginId: string): Waiting {
     return had;
   }
 
+  /** Whether the row is this plugin's; if so, it is recorded (a known row keeps the time it first had). */
+  function hold(entry: QueuedEntry, key: { id: string; threadId: string }, replace: boolean): boolean {
+    const wait = entry.waitingOn;
+    if (wait?.kind !== "plugin" || wait.pluginId !== pluginId) return false;
+    const rows = held.get(key.threadId) ?? new Map<string, Held>();
+    const known = rows.get(key.id);
+    if (known === undefined || replace) {
+      const created = typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt) ? entry.createdAt : null;
+      rows.set(key.id, {
+        reason: typeof wait.reason === "string" ? wait.reason : (known?.reason ?? ""),
+        since: created ?? known?.since ?? now(),
+      });
+    }
+    held.set(key.threadId, rows);
+    return true;
+  }
+
   return {
     queued(entry) {
       const key = ids(entry);
       if (!key) return false;
-      const wait = entry.waitingOn;
-      if (wait?.kind === "plugin" && wait.pluginId === pluginId) {
-        const rows = held.get(key.threadId) ?? new Set<string>();
-        rows.add(key.id);
-        held.set(key.threadId, rows);
-        return false;
-      }
-      return release(key.threadId, key.id);
+      return hold(entry, key, true) ? false : release(key.threadId, key.id);
     },
     gone(entry) {
       const key = ids(entry);
@@ -60,6 +88,22 @@ export function createWaiting(pluginId: string): Waiting {
     },
     threads() {
       return [...held.keys()];
+    },
+    rows() {
+      const out: WaitingRow[] = [];
+      for (const [threadId, rows] of held) {
+        let first: Held | null = null;
+        for (const row of rows.values()) if (first === null || row.since < first.since) first = row;
+        if (first !== null) out.push({ threadId, reason: first.reason, since: first.since });
+      }
+      return out.sort((a, b) => a.since - b.since);
+    },
+    seed(entries) {
+      if (!Array.isArray(entries)) return;
+      for (const entry of entries) {
+        const key = ids(entry);
+        if (key) hold(entry, key, false);
+      }
     },
   };
 }

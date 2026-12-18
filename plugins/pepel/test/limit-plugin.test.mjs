@@ -500,3 +500,124 @@ test("a family whose root has an unknown parent cannot take a priority", async (
   const rows = (await harness.callRpc("limitStatus", null)).families;
   assert.deepEqual(rows.map((f) => [f.threadId, f.settable]), [["thr_m", true], ["thr_o", false]]);
 });
+
+// Slice 6: who waits, why and for how long.
+const child = (id, title, parentThreadId, status = "idle") => ({ id, title, status, parentThreadId, updatedAt: 1, activity: {} });
+const ourRow = (id, threadId, createdAt, reason = "2 of 2 subthreads running", pluginId = "makosh-pepel") => ({
+  id, threadId, createdAt, waitingOn: { kind: "plugin", pluginId, reason },
+});
+const FAMILY = [child("thr_m2", "Main two", null), child("thr_b1", "B1", "thr_m2")];
+
+test("at start the plugin reads its queue rows once and lists them, longest first, in the limit status", async () => {
+  const asked = [];
+  const { harness } = await load({
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => FAMILY);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async (args) => {
+        asked.push(args);
+        return [ourRow("q1", "thr_b1", 1000), ourRow("q2", "thr_other", 500, "x", "other-plugin"), { id: "q3" }];
+      });
+    },
+  });
+  await tick();
+  assert.deepEqual(asked, [{ waitHolder: "plugin:makosh-pepel" }]);
+  assert.deepEqual((await harness.callRpc("limitStatus", null)).queue, [
+    { threadId: "thr_b1", title: "B1", familyId: "thr_m2", cause: "limit", reason: "2 of 2 subthreads running", since: 1000 },
+  ]);
+});
+
+test("a queue read that fails leaves the queue empty, logs one warning and does not stop the plugin", async () => {
+  const { harness } = await load({
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => FAMILY);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => { throw new Error("HTTP 503"); });
+    },
+  });
+  await tick();
+  assert.deepEqual((await harness.callRpc("limitStatus", null)).queue, []);
+  const warnings = harness.inspection.logEntries.filter((entry) => entry.level === "warn" && /queue/.test(entry.message));
+  assert.equal(warnings.length, 1);
+});
+
+test("a row that arrives by event while the start-up read is in flight is neither lost nor doubled", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { harness } = await load({
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => FAMILY);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => { await gate; return [ourRow("q1", "thr_b1", 1000)]; });
+    },
+  });
+  await harness.emitThreadEvent("message.queued", { entry: ourRow("q1", "thr_b1", 1000) });
+  await harness.emitThreadEvent("message.queued", { entry: ourRow("q2", "thr_m2", 2000, "4 of 4 subthreads running") });
+  release();
+  await tick();
+  const queue = (await harness.callRpc("limitStatus", null)).queue;
+  assert.deepEqual(queue.map((row) => [row.threadId, row.since]), [["thr_b1", 1000], ["thr_m2", 2000]]);
+  await harness.emitThreadEvent("message.dispatched", { entry: ourRow("q1", "thr_b1", 1000) });
+  assert.deepEqual((await harness.callRpc("limitStatus", null)).queue.map((row) => row.threadId), ["thr_m2"]);
+});
+
+test("an event row with an unknown reason keeps the text, and an unknown thread has no title or family", async () => {
+  const { harness } = await load({
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => []);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => []);
+    },
+  });
+  await harness.emitThreadEvent("message.queued", { entry: ourRow("q1", "thr_gone", 1000, "held by something else") });
+  assert.deepEqual((await harness.callRpc("limitStatus", null)).queue, [
+    { threadId: "thr_gone", title: null, familyId: null, cause: null, reason: "held by something else", since: 1000 },
+  ]);
+});
+
+test("the status lists at most 50 waiting threads, longest first", async () => {
+  const { harness } = await load({
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => []);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => Array.from({ length: 60 }, (_, i) => ourRow(`q${i}`, `thr_w${i}`, 60_000 - i)));
+    },
+  });
+  await tick();
+  const queue = (await harness.callRpc("limitStatus", null)).queue;
+  assert.deepEqual([queue.length, queue[0].threadId, queue[49].threadId], [50, "thr_w59", "thr_w10"]);
+});
+
+test("pepel_limit_status and bb makosh-pepel limit print who waits", async () => {
+  const since = Date.now() - 245_000;
+  const { harness, sampleOnce } = await load({
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => FAMILY);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => [ourRow("q1", "thr_b1", since, "4 of 4 subthreads running")]);
+    },
+  });
+  await sampleOnce();
+  const tool = harness.registrations.agentTools.find((entry) => entry.name === "pepel_limit_status");
+  const text = await tool.execute(tool.parse({}).value, { threadId: "thr_caller0000", projectId: "proj_x", signal: new AbortController().signal });
+  assert.match(text, /\nWaiting, longest first:\n  4 min  limit full  B1 \(thr_b1\)\n/);
+  assert.equal((await harness.runCli(["limit"])).stdout, text);
+});
+
+test("the thread directory is filled from every page of the thread list", async () => {
+  const pages = [];
+  const { harness, sampleOnce } = await load({
+    before: (h) => {
+      const all = [child("thr_m", "Main", null), ...Array.from({ length: 249 }, (_, i) => child(`thr_s${i + 1}`, null, "thr_m"))];
+      h.sdk.stub("threads.list", async (args) => {
+        pages.push([args.offset ?? 0, args.limit]);
+        return all.slice(args.offset ?? 0, (args.offset ?? 0) + args.limit);
+      });
+      h.sdk.stub("threads.queue.list", async () => []);
+    },
+  });
+  await tick();
+  assert.deepEqual(pages.slice(0, 2), [[0, 200], [200, 200]]);
+  await harness.emitThreadEvent("message.queued", { entry: ourRow("q1", "thr_s249", 1000) });
+  assert.equal((await harness.callRpc("limitStatus", null)).queue[0].familyId, "thr_m");
+});

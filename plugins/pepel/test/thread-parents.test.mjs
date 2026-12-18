@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createThreadParents } from "../src/adapters/bb/thread-parents.ts";
+import { createThreadParents, listAllPages } from "../src/adapters/bb/thread-parents.ts";
 
 const LIST = [
   { id: "thr_m", parentThreadId: null },
@@ -100,4 +100,29 @@ test("rootOf stops on a chain deeper than 32 steps", async () => {
   const { parents } = make(async () => list);
   await parents.seed();
   assert.equal(parents.rootOf("t40"), "t8");
+});
+
+test("listAllPages reads page after page until a short page", async () => {
+  const calls = [];
+  const items = Array.from({ length: 450 }, (_, i) => i);
+  const all = await listAllPages(async (offset, limit) => {
+    calls.push([offset, limit]);
+    return items.slice(offset, offset + limit);
+  });
+  assert.equal(all.length, 450);
+  assert.deepEqual(calls, [[0, 200], [200, 200], [400, 200]]);
+});
+
+test("listAllPages stops after 50 pages", async () => {
+  let calls = 0;
+  const all = await listAllPages(async (_offset, limit) => {
+    calls += 1;
+    return Array.from({ length: limit }, () => 0);
+  });
+  assert.deepEqual([calls, all.length], [50, 10_000]);
+});
+
+test("listAllPages passes an error on, and a page that is not a list ends the read", async () => {
+  await assert.rejects(listAllPages(async () => { throw new Error("HTTP 503"); }), /HTTP 503/);
+  assert.deepEqual(await listAllPages(async () => null), []);
 });

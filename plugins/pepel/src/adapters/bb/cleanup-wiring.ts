@@ -19,6 +19,7 @@ import { createProcessesSource, createRuntimesSource } from "./cleanup/threads";
 import type { KillWiring } from "./kill-wiring";
 import { type RunCommand, resolveBb, resolveTool } from "./run-command";
 import { RUNNING } from "./running-status";
+import { listAllPages } from "./thread-parents";
 import type { PepelSettings } from "./settings";
 
 /** The injection points of HotspotDeps that the cleanup wiring reads. */
@@ -44,7 +45,7 @@ export function createCleanupWiring(args: {
   async function idleThreads(): Promise<IdleThread[]> {
     const { idleMinutes } = await settings.get();
     const now = Date.now();
-    const threads = await bb.sdk.threads.list({ archived: false, limit: 200 });
+    const threads = await listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset }));
     return threads.flatMap((thread) => {
       const activity = thread.activity;
       const busy =

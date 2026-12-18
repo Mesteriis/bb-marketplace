@@ -13,6 +13,7 @@ import { LIMIT_CHANGED, LIMIT_STUCK } from "../../../lib/signals";
 import type { Sample, SampleView } from "../../../lib/schemas";
 import { formatWhen } from "../../../lib/report";
 import { describeLimit } from "../../core/limit-text";
+import { waitCause } from "../../core/wait-cause";
 import { createAdmissionGate, DEFAULT_TIMEOUT_MS, withTimeout } from "./admission-gate";
 import { registerAgentInstructions } from "./agent-instructions";
 import { createDispatchHandler, createRecheck, splitRunning } from "./dispatch-wiring";
@@ -25,7 +26,7 @@ import type { RunCommand } from "./run-command";
 import { resolveBb } from "./run-command";
 import { RUNNING } from "./running-status";
 import type { PepelSettings } from "./settings";
-import { createThreadParents } from "./thread-parents";
+import { createThreadParents, listAllPages } from "./thread-parents";
 import { createWaiting } from "./waiting";
 
 /** The injection points of HotspotDeps that the limit wiring reads. */
@@ -51,7 +52,7 @@ export function createLimitWiring(args: {
   // Who is a subthread: thread → parent, from the thread list and lifecycle events.
   const parents = createThreadParents({
     list: async () =>
-      (await bb.sdk.threads.list({ archived: false, limit: 200 })).map((thread) => ({
+      (await listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset }))).map((thread) => ({
         id: thread.id,
         parentThreadId: thread.parentThreadId,
       })),
@@ -86,6 +87,15 @@ export function createLimitWiring(args: {
     priorities: createPriorityStore(db),
     waiting: createWaiting(bb.pluginId),
   });
+  // The rows BB already holds for this plugin (a restart empties the set). Not awaited: start-up does not
+  // wait for it, and a row an event delivers meanwhile is kept as it is.
+  void (async () => {
+    try {
+      families.seedWaiting(await bb.sdk.threads.queue.list({ waitHolder: `plugin:${bb.pluginId}` }));
+    } catch (error) {
+      bb.log.warn(`cannot read the queue at start: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  })();
   const recheckQueue = createRecheck(() => bb.experimental_hooks.recheck("message.dispatch"), (message) => bb.log.warn(message));
   // Until the seed settles, running main threads unknown to the directory count as subthreads,
   // and events missed while the plugin was down may have left queued messages waiting: ask BB to recheck.
@@ -165,7 +175,7 @@ export function createLimitWiring(args: {
   /** Subthreads (what the limit counts) and main threads that run a turn; null when BB's threads cannot be listed. */
   async function runningThreads() {
     try {
-      const threads = await bb.sdk.threads.list({ archived: false, limit: 200 });
+      const threads = await listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset }));
       const active = threads
         .filter((thread) => RUNNING.has(thread.status))
         .map((thread) => ({ threadId: thread.id, title: thread.title ?? null }));
@@ -192,7 +202,7 @@ export function createLimitWiring(args: {
         runningIds: new Set(active.map((entry) => entry.threadId)),
         titleOf: (id) => titles.get(id) ?? null,
       });
-      return { running: split.running.slice(0, 50), families: rows.slice(0, 50) };
+      return { running: split.running.slice(0, 50), families: rows.slice(0, 50), titles };
     } catch {
       return null;
     }
@@ -200,8 +210,19 @@ export function createLimitWiring(args: {
   /** The limit as the app shows it: the limiter's status plus who holds the places. */
   const limitView = async (status: LimitStatus) => {
     const threads = await runningThreads();
-    return { ...status, running: threads?.running ?? null, families: threads?.families ?? null };
+    return { ...status, running: threads?.running ?? null, families: threads?.families ?? null, queue: waitingQueue(threads?.titles) };
   };
+  /** Who waits for a place, longest first, at most 50; a title or a family unknown shows as null. */
+  function waitingQueue(titles: ReadonlyMap<string, string | null> | undefined) {
+    return families.waitingRows().slice(0, 50).map((row) => ({
+      threadId: row.threadId,
+      title: titles?.get(row.threadId) ?? null,
+      familyId: parents.rootOf(row.threadId) ?? null,
+      cause: waitCause(row.reason),
+      reason: row.reason,
+      since: row.since,
+    }));
+  }
   /** A refused hold is the user's input, not a server fault. */
   async function limitCall<T>(work: () => Promise<T>): Promise<T> {
     try {
@@ -214,8 +235,8 @@ export function createLimitWiring(args: {
   const clockText = (at: number) => formatWhen(at);
   async function limitText(): Promise<string> {
     const status = await limiter.status();
-    const { families: listed } = await limitView(status);
-    return describeLimit(status, limitStore.changes(0, Date.now(), 5), clockText, listed).join("\n");
+    const { families: listed, queue } = await limitView(status);
+    return describeLimit(status, limitStore.changes(0, Date.now(), 5), clockText, listed, queue, Date.now()).join("\n");
   }
 
   return { parents, families, limiter, recheckQueue, runningThreads, limitView, limitCall, limitText };

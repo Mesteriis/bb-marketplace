@@ -34,6 +34,7 @@ import { ACTIONS_COLUMN, ALERT_TEXT, CPU_COLUMN, LIST_FLOOR, MEM_COLUMN, TOUCH }
 import { type EndedAs, endedAfter } from "./process-list";
 import { BbTotal, Empty, EpisodeRow, FreeSlotRow, QuietSlotRow } from "./slot-rows";
 import { ThreadRow } from "./thread-row";
+import { WaitingList } from "./waiting-list";
 import { Button } from "./ui/button";
 import { Icon } from "./ui/icon";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -438,6 +439,13 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 )}
               </div>
             </div>
+            <WaitingList
+              queue={limit.status?.queue ?? null}
+              onOpen={(threadId) => {
+                close();
+                navigate.toThread(threadId);
+              }}
+            />
             <div ref={mainsRef}>
               <MainThreadsBlock
                 mains={part.mains}
