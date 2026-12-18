@@ -48,3 +48,26 @@ test("held pins the limit and stops the rule", () => {
   assert.equal(STATES.held.status.auto, false);
   assert.equal(STATES.held.status.hold.limit, 5);
 });
+
+test("ceiling sits below the limit", () => {
+  assert.equal(STATES.ceiling.status.limit, 8);
+  assert.equal(STATES.ceiling.status.ceiling, 4);
+});
+
+test("three-families has one family per priority", () => {
+  assert.deepEqual(
+    STATES["three-families"].status.families.map((family) => family.priority),
+    ["high", "normal", "background"],
+  );
+});
+
+test("background has a background family with no share", () => {
+  const background = STATES.background.status.families.filter((family) => family.priority === "background");
+  assert.equal(background.length, 1);
+  assert.equal(background[0].share, 0);
+});
+
+test("priority-error fails prioritySet and presses High", () => {
+  assert.equal(STATES["priority-error"].rejects.prioritySet, "That thread is not a main thread.");
+  assert.equal(STATES["priority-error"].click, "High");
+});

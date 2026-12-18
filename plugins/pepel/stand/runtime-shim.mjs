@@ -3,22 +3,7 @@
 //   real:    React, the plugin's own components, hooks and CSS
 //   stubbed: the Plugin SDK (`useRpc`, `useRealtime`, ...), the host's icon set,
 //            and the shared libraries the host injects as `__bbPluginRuntime`
-import { FIXED_NOW } from "./states.mjs";
-
-// Freeze the clock before anything reads it: `new Date()`, `Date.now()` and the
-// time shown by the components are the same instant in every run.
-const RealDate = Date;
-class FrozenDate extends RealDate {
-  constructor(...args) {
-    if (args.length === 0) super(FIXED_NOW);
-    else super(...args);
-  }
-  static now() {
-    return FIXED_NOW;
-  }
-}
-globalThis.Date = FrozenDate;
-
+import "./freeze-clock.mjs"; // first: the clock is frozen before the libraries below evaluate
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import { createRoot } from "react-dom/client";

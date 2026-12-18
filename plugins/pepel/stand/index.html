@@ -28,6 +28,9 @@ try {
   const { Harness } = globalThis.__standApp;
   globalThis.__standStart(document.getElementById("frame"), Harness, name);
 } catch (error) {
-  document.body.textContent = "STAND ERROR: " + error;
+  const failure = document.createElement("pre");
+  failure.id = "stand-error";
+  failure.textContent = "STAND ERROR: " + error;
+  document.body.replaceChildren(failure);
 }
 </script></body></html>

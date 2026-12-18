@@ -26,6 +26,12 @@ sandbox. The page's clock is frozen at 2026-12-19 12:00 UTC and Chromium runs wi
 and `--lang=en-US`; animations, transitions and the caret are off. The same build therefore
 gives byte-identical PNGs, which is what a before/after pixel comparison needs.
 
+`build.sh` only writes into a directory that is new, empty, or marked `.pepel-stand` by an earlier
+run, and refuses (touching nothing) the repository, anything inside it, a directory that contains it,
+a non-empty directory it did not make, or a path whose parent does not exist. `shoot.sh` applies the same
+repository rule to the shots directory, uses `CHROME=/path/to/chrome-headless-shell` if set, and exits 1
+when a state's page showed the `stand-error` element or did not mount.
+
 ## Real and stubbed
 
 Real: React, `HotspotPopover`, `FooterPill`, `useLimit()`, every component and the

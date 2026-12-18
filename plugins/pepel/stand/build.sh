@@ -1,5 +1,7 @@
 #!/bin/sh
-# Builds the popover stand into <out-dir>, which must be outside the repository.
+# Builds the popover stand into <out-dir>, which must be outside the repository and either new,
+# empty, or a directory this script made before (it holds a .pepel-stand marker); anything else is
+# refused untouched.
 #   <out-dir>/pepel/       a copy of the plugin (package.json edited, node_modules linked)
 #   <out-dir>/runtime.js   the stand's SDK stub and shared libraries, bundled by esbuild
 #   <out-dir>/index.html   the page; <out-dir>/states.mjs is not needed there (it is inside runtime.js)
@@ -7,11 +9,15 @@
 # esbuild is not a dependency of the plugin: set ESBUILD to a binary, or have one on PATH
 # or in an npx cache. The plugin's node_modules must be installed.
 set -eu
-OUT="${1:?out dir}"
+OUT_ARG="${1:?out dir}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN="$(cd "$HERE/.." && pwd)"
-case "$(mkdir -p "$OUT" && cd "$OUT" && pwd)" in "$PLUGIN"/*|"$PLUGIN") echo "out dir must be outside $PLUGIN" >&2; exit 2;; esac
-OUT="$(cd "$OUT" && pwd)"
+. "$HERE/out-dir.sh"
+OUT="$(resolve_out_dir "$OUT_ARG")" || exit 2
+if [ -e "$OUT" ] && [ ! -f "$OUT/.pepel-stand" ] && [ -n "$(ls -A "$OUT")" ]; then
+  echo "refusing $OUT_ARG: it exists, is not empty and was not made by this script (no .pepel-stand marker)" >&2
+  exit 2
+fi
 [ -d "$PLUGIN/node_modules" ] || { echo "install the plugin's dependencies first (npm ci)" >&2; exit 2; }
 
 ESBUILD="${ESBUILD:-}"
@@ -22,12 +28,14 @@ if [ -z "$ESBUILD" ] || [ ! -x "$ESBUILD" ]; then
   exit 2
 fi
 
+mkdir -p "$OUT"
+touch "$OUT/.pepel-stand"
 COPY="$OUT/pepel"
 rm -rf "$COPY"
 mkdir -p "$COPY"
 (cd "$PLUGIN" && tar --exclude=./node_modules --exclude=./dist --exclude=./stand --exclude=./test -cf - .) | (cd "$COPY" && tar -xf -)
 ln -s "$PLUGIN/node_modules" "$COPY/node_modules"
-cp "$HERE/stand.tsx" "$HERE/runtime-shim.mjs" "$HERE/states.mjs" "$COPY/"
+cp "$HERE/stand.tsx" "$HERE/runtime-shim.mjs" "$HERE/freeze-clock.mjs" "$HERE/states.mjs" "$COPY/"
 
 # The copy's package.json points the app at the stand; the real one is not touched.
 node -e '
