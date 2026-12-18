@@ -148,3 +148,69 @@ test("an event row the start-up read repeats is not counted twice", () => {
   w.gone(row("q1", "thr_a", 1000));
   assert.deepEqual(w.threads(), []);
 });
+
+// Rows that leave while the start-up read is in flight must not come back with its answer.
+test("a row dispatched while the seed read is in flight is not resurrected", () => {
+  const w = createWaiting("makosh-pepel");
+  const seed = w.beginSeed();
+  w.gone(row("q1", "thr_a", 1000));
+  seed.apply([row("q1", "thr_a", 1000), row("q2", "thr_b", 2000)]);
+  assert.deepEqual(w.rows(), [{ threadId: "thr_b", reason: "2 of 2 subthreads running", since: 2000 }]);
+});
+
+test("a thread forgotten while the seed read is in flight is not resurrected", () => {
+  const w = createWaiting("makosh-pepel");
+  const seed = w.beginSeed();
+  w.forget("thr_a");
+  seed.apply([row("q1", "thr_a", 1000)]);
+  assert.deepEqual(w.rows(), []);
+});
+
+test("a row moved to another holder while the seed read is in flight is not resurrected", () => {
+  const w = createWaiting("makosh-pepel");
+  const seed = w.beginSeed();
+  w.queued({ id: "q1", threadId: "thr_a", waitingOn: { kind: "plugin", pluginId: "other-plugin", reason: "x" } });
+  seed.apply([row("q1", "thr_a", 1000)]);
+  assert.deepEqual(w.rows(), []);
+});
+
+test("a row that arrives by event while the seed read is in flight stays once; later seeds are unaffected", () => {
+  const w = createWaiting("makosh-pepel");
+  const seed = w.beginSeed();
+  w.queued(row("q1", "thr_a", 1000));
+  seed.apply([row("q1", "thr_a", 1000)]);
+  assert.deepEqual(w.rows(), [{ threadId: "thr_a", reason: "2 of 2 subthreads running", since: 1000 }]);
+  w.gone(row("q1", "thr_a", 1000));
+  w.seed([row("q1", "thr_a", 1000)]);
+  assert.equal(w.rows().length, 1, "a release before a seed began is not remembered");
+});
+
+test("an abandoned seed read stops recording", () => {
+  const w = createWaiting("makosh-pepel");
+  w.beginSeed().abandon();
+  w.gone(row("q1", "thr_a", 1000));
+  w.seed([row("q1", "thr_a", 1000)]);
+  assert.equal(w.rows().length, 1);
+});
+
+test("onChange fires when the set changes and not for a row already held", () => {
+  let changes = 0;
+  const w = createWaiting("makosh-pepel", Date.now, () => { changes += 1; });
+  w.queued(row("q1", "thr_a", 1000));
+  assert.equal(changes, 1);
+  w.queued(row("q1", "thr_a", 1000));
+  assert.equal(changes, 1, "the same row again");
+  w.queued(row("q1", "thr_a", 1000, "4 of 4 subthreads running"));
+  assert.equal(changes, 2, "its reason changed");
+  w.queued({ id: "q9", threadId: "thr_z", waitingOn: { kind: "thread-busy" } });
+  assert.equal(changes, 2, "a row of another holder we never held");
+  w.gone(row("q1", "thr_a", 1000));
+  assert.equal(changes, 3);
+  w.gone(row("q1", "thr_a", 1000));
+  w.forget("thr_a");
+  assert.equal(changes, 3, "nothing left to release");
+  w.seed([row("q2", "thr_b", 1)]);
+  assert.equal(changes, 4);
+  w.forget("thr_b");
+  assert.equal(changes, 5);
+});

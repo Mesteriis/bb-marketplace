@@ -19,7 +19,7 @@ import { createProcessesSource, createRuntimesSource } from "./cleanup/threads";
 import type { KillWiring } from "./kill-wiring";
 import { type RunCommand, resolveBb, resolveTool } from "./run-command";
 import { RUNNING } from "./running-status";
-import { listAllPages } from "./thread-parents";
+import { listAllPages } from "./thread-pages";
 import type { PepelSettings } from "./settings";
 
 /** The injection points of HotspotDeps that the cleanup wiring reads. */

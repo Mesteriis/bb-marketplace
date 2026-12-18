@@ -82,12 +82,12 @@ export function MainThreadsBlock({
   if (mains === null || mains.length === 0) return null;
   const byId = new Map((families ?? []).map((family) => [family.threadId, family]));
   return (
-    <section aria-label="Main threads · share of the limit" className="shrink-0 px-4 pt-2">
-      <h4 title={MAIN_NEVER_HELD} className="pb-0.5 text-xs font-medium text-muted-foreground">
+    <section aria-label="Main threads · share of the limit" className="flex min-h-20 shrink-[0.05] flex-col px-4 pt-2">
+      <h4 title={MAIN_NEVER_HELD} className="shrink-0 pb-0.5 text-xs font-medium text-muted-foreground">
         Main threads · share of the limit
       </h4>
       {/* About three rows tall, then it scrolls; the -mx-2 keeps the row highlight inside the clipping box. */}
-      <ul className="-mx-2 max-h-40 overflow-y-auto">
+      <ul className="-mx-2 min-h-0 max-h-40 overflow-y-auto">
         {mains.map((thread) => (
           <MainThreadRow key={thread.threadId} thread={thread} family={byId.get(thread.threadId)} limit={limit} onOpen={() => onOpen(thread.threadId)} />
         ))}

@@ -108,7 +108,9 @@ export const limitStatusSchema = z.object({
   /**
    * The threads Pepel holds for a place, one row each, longest wait first, at most 50. `cause` is the
    * code behind `reason`, null for a text Pepel did not write; `familyId` is the main thread the
-   * waiting thread belongs to. Null when the queue could not be read.
+   * waiting thread belongs to. Empty when nobody waits and also when the start-up read of the queue failed; the
+   * plugin then knows only the rows it sees by event. The server always sends a list; null is accepted
+   * only so that an answer from before this field still parses.
    */
   queue: z
     .array(

@@ -117,6 +117,15 @@ export const STATES = {
   },
   "waiting-collapsed": { status: status({ running: 8, families: THREE, queue: WAITING }) },
   "waiting-open": { status: status({ running: 8, families: THREE, queue: WAITING }), openWaiting: true },
+  // A full limit, five families, a long queue and the panel open: the places list must keep two rows.
+  "waiting-crowded": {
+    status: status({
+      running: 8,
+      families: [1, 2, 3, 4, 5].map((n) => family(n, `Main ${n}: coordinator ${n}`, n === 1 ? "high" : "normal", 2, 2, n === 2 ? 1 : 0, n % 2 === 1)),
+      queue: [...WAITING, ...[4, 5, 6].map((n) => ({ threadId: `thr_wait${n}`, title: `Subthread ${n}: waiting task`, familyId: "thr_main2", cause: "limit", reason: "8 of 8 subthreads running", since: NOW - n * 2 * MINUTE }))].sort((a, b) => a.since - b.since),
+    }),
+    openWaiting: true,
+  },
   editing: { status: status({ limit: 5, running: 3, families: THREE }), editLimit: true },
 };
 

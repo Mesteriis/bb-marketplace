@@ -28,24 +28,6 @@ export interface ThreadParents {
 
 const MAX_ROOT_STEPS = 32;
 
-export const PAGE_SIZE = 200;
-export const MAX_PAGES = 50;
-
-/**
- * Reads a list that has only `offset` and `limit`: page after page until a short page, at most
- * `MAX_PAGES` pages. A failing page rejects; a page that is not a list ends the read.
- */
-export async function listAllPages<T>(page: (offset: number, limit: number) => Promise<readonly T[] | null | undefined>): Promise<T[]> {
-  const all: T[] = [];
-  for (let index = 0; index < MAX_PAGES; index++) {
-    const items = await page(index * PAGE_SIZE, PAGE_SIZE);
-    if (!Array.isArray(items)) break;
-    all.push(...items);
-    if (items.length < PAGE_SIZE) break;
-  }
-  return all;
-}
-
 export function createThreadParents(deps: {
   list(): Promise<ParentRecord[]>;
   warn(message: string): void;

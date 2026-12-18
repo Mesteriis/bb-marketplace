@@ -19,6 +19,7 @@ const NAMES = [
   "held",
   "waiting-collapsed",
   "waiting-open",
+  "waiting-crowded",
   "editing",
 ];
 

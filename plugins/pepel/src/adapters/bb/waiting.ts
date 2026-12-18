@@ -32,6 +32,11 @@ export interface Waiting {
   rows(): WaitingRow[];
   /** Takes the rows the queue already holds for this plugin; a row an event delivered first is kept as it is. */
   seed(entries: readonly QueuedEntry[] | null | undefined): void;
+  /**
+   * Starts a read of the queue. Until `apply` or `abandon`, the rows and threads that leave are
+   * noted, and `apply` leaves them out: they left after the read built its answer.
+   */
+  beginSeed(): { apply(entries: readonly QueuedEntry[] | null | undefined): void; abandon(): void };
 }
 
 interface Held {
@@ -45,17 +50,34 @@ function ids(entry: unknown): { id: string; threadId: string } | null {
   return { id: e.id, threadId: e.threadId };
 }
 
-export function createWaiting(pluginId: string, now: () => number = Date.now): Waiting {
+/** What left the set while one start-up read was in flight. */
+interface Departed {
+  rows: Set<string>;
+  threads: Set<string>;
+}
+
+export function createWaiting(pluginId: string, now: () => number = Date.now, onChange: () => void = () => {}): Waiting {
   const held = new Map<string, Map<string, Held>>();
+  const inFlight = new Set<Departed>();
+  const changed = (): void => {
+    try {
+      onChange();
+    } catch {
+      // A notification that fails must not stop the set from being kept.
+    }
+  };
 
   function release(threadId: string, id: string): boolean {
+    for (const departed of inFlight) departed.rows.add(id);
     const rows = held.get(threadId);
     if (!rows) return false;
     const had = rows.delete(id);
     if (rows.size === 0) held.delete(threadId);
+    if (had) changed();
     return had;
   }
 
+  let changedSet = false;
   /** Whether the row is this plugin's; if so, it is recorded (a known row keeps the time it first had). */
   function hold(entry: QueuedEntry, key: { id: string; threadId: string }, replace: boolean): boolean {
     const wait = entry.waitingOn;
@@ -64,10 +86,12 @@ export function createWaiting(pluginId: string, now: () => number = Date.now): W
     const known = rows.get(key.id);
     if (known === undefined || replace) {
       const created = typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt) ? entry.createdAt : null;
-      rows.set(key.id, {
+      const next = {
         reason: typeof wait.reason === "string" ? wait.reason : (known?.reason ?? ""),
         since: created ?? known?.since ?? now(),
-      });
+      };
+      rows.set(key.id, next);
+      if (known === undefined || known.reason !== next.reason || known.since !== next.since) changedSet = true;
     }
     held.set(key.threadId, rows);
     return true;
@@ -77,14 +101,20 @@ export function createWaiting(pluginId: string, now: () => number = Date.now): W
     queued(entry) {
       const key = ids(entry);
       if (!key) return false;
-      return hold(entry, key, true) ? false : release(key.threadId, key.id);
+      changedSet = false;
+      if (hold(entry, key, true)) {
+        if (changedSet) changed();
+        return false;
+      }
+      return release(key.threadId, key.id);
     },
     gone(entry) {
       const key = ids(entry);
       return key ? release(key.threadId, key.id) : false;
     },
     forget(threadId) {
-      held.delete(threadId);
+      for (const departed of inFlight) departed.threads.add(threadId);
+      if (held.delete(threadId)) changed();
     },
     threads() {
       return [...held.keys()];
@@ -99,11 +129,26 @@ export function createWaiting(pluginId: string, now: () => number = Date.now): W
       return out.sort((a, b) => a.since - b.since);
     },
     seed(entries) {
-      if (!Array.isArray(entries)) return;
-      for (const entry of entries) {
-        const key = ids(entry);
-        if (key) hold(entry, key, false);
-      }
+      this.beginSeed().apply(entries);
+    },
+    beginSeed() {
+      const departed: Departed = { rows: new Set(), threads: new Set() };
+      inFlight.add(departed);
+      return {
+        apply(entries) {
+          inFlight.delete(departed);
+          if (!Array.isArray(entries)) return;
+          changedSet = false;
+          for (const entry of entries) {
+            const key = ids(entry);
+            if (key && !departed.rows.has(key.id) && !departed.threads.has(key.threadId)) hold(entry, key, false);
+          }
+          if (changedSet) changed();
+        },
+        abandon() {
+          inFlight.delete(departed);
+        },
+      };
     },
   };
 }

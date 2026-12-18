@@ -383,7 +383,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 <BbTotal bb={latest.bb} />
               )}
             </div>
-            <div className="min-h-0 overflow-y-auto px-4 pt-1">
+            <div className="min-h-16 shrink overflow-y-auto px-4 pt-1 max-md:pointer-coarse:min-h-22">
               {/*
                 The popover hangs from the footer, so any change in its height
                 moves everything above the change. The list keeps room for
@@ -451,7 +451,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 navigate.toThread(threadId);
               }}
             />
-            <div ref={mainsRef}>
+            <div ref={mainsRef} className={cn("flex shrink-[0.05] flex-col", part.mains !== null && part.mains.length > 0 && "min-h-20")}>
               <MainThreadsBlock
                 mains={part.mains}
                 families={limit.status?.families ?? null}

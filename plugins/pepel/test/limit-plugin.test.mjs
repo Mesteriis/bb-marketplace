@@ -26,6 +26,7 @@ async function load({ override = 6, reading = {}, settings, before, extra = {} }
   await createHotspot(bb, {
     takeReading: async (at, options) => ({ live: sample(at), stored: options.store ? sample(at) : null }),
     load5: () => 1.0,
+    threadsReadWindowMs: 0,
     ...extra,
     limitCli: {
       read: async () => ({ hostId: HOST, override: host.override, effective: host.override ?? host.automatic, automatic: host.automatic }),
@@ -620,4 +621,60 @@ test("the thread directory is filled from every page of the thread list", async 
   assert.deepEqual(pages.slice(0, 2), [[0, 200], [200, 200]]);
   await harness.emitThreadEvent("message.queued", { entry: ourRow("q1", "thr_s249", 1000) });
   assert.equal((await harness.callRpc("limitStatus", null)).queue[0].familyId, "thr_m");
+});
+
+test("a row dispatched while the start-up queue read is in flight does not come back with its answer", async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { harness } = await load({
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => FAMILY);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => { await gate; return [ourRow("q1", "thr_b1", 1000)]; });
+    },
+  });
+  await harness.emitThreadEvent("message.dispatched", { entry: ourRow("q1", "thr_b1", 1000) });
+  release();
+  await tick();
+  assert.deepEqual((await harness.callRpc("limitStatus", null)).queue, []);
+});
+
+test("the app is told when the waiting set changes, once per change", async () => {
+  const { harness, signals } = await load({
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => FAMILY);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => []);
+    },
+  });
+  await tick();
+  const base = signals(LIMIT_CHANGED).length;
+  await harness.emitThreadEvent("message.queued", { entry: ourRow("q1", "thr_b1", 1000) });
+  assert.equal(signals(LIMIT_CHANGED).length, base + 1);
+  await harness.emitThreadEvent("message.queued", { entry: ourRow("q1", "thr_b1", 1000) });
+  assert.equal(signals(LIMIT_CHANGED).length, base + 1);
+  await harness.emitThreadEvent("message.dispatched", { entry: ourRow("q1", "thr_b1", 1000) });
+  assert.equal(signals(LIMIT_CHANGED).length, base + 2);
+});
+
+test("the thread list is read at most once per window for the status", async () => {
+  let now = 50_000;
+  let lists = 0;
+  const { harness } = await load({
+    extra: { threadsReadWindowMs: 2000, now: () => now },
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => { lists += 1; return FAMILY; });
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => []);
+    },
+  });
+  await tick();
+  now += 10_000;
+  const base = lists;
+  await harness.callRpc("limitStatus", null);
+  await harness.callRpc("limitStatus", null);
+  assert.equal(lists - base, 1);
+  now += 2000;
+  await harness.callRpc("limitStatus", null);
+  assert.equal(lists - base, 2);
 });

@@ -34,8 +34,8 @@ export function createFamilies(deps: { parents: ThreadParents; priorities: Prior
     },
     /** The waiting threads with their reasons, longest wait first. */
     waitingRows: (): WaitingRow[] => deps.waiting.rows(),
-    /** Takes the rows the queue held for this plugin before it started. */
-    seedWaiting: (entries: readonly QueuedEntry[]): void => deps.waiting.seed(entries),
+    /** Starts the read of the rows the queue held for this plugin before it started. */
+    beginWaitingSeed: () => deps.waiting.beginSeed(),
     /** A queued row appeared or moved; counted only if this plugin holds it. True when it released a row Pepel was holding. */
     queued: (entry: QueuedEntry): boolean => deps.waiting.queued(entry),
     /** A queued row dispatched or was cancelled; true when Pepel was holding it. */

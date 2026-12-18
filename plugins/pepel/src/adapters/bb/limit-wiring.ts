@@ -26,7 +26,8 @@ import type { RunCommand } from "./run-command";
 import { resolveBb } from "./run-command";
 import { RUNNING } from "./running-status";
 import type { PepelSettings } from "./settings";
-import { createThreadParents, listAllPages } from "./thread-parents";
+import { createThreadParents } from "./thread-parents";
+import { createRecentRead, listAllPages } from "./thread-pages";
 import { createWaiting } from "./waiting";
 
 /** The injection points of HotspotDeps that the limit wiring reads. */
@@ -35,6 +36,9 @@ export interface LimitDeps {
   listRunningTimeoutMs?: number;
   limitCli?: LimitCli;
   load5?: () => number;
+  /** How long one read of the thread list answers the status; default 2000. */
+  threadsReadWindowMs?: number;
+  now?: () => number;
 }
 
 export function createLimitWiring(args: {
@@ -85,14 +89,16 @@ export function createLimitWiring(args: {
   const families = createFamilies({
     parents,
     priorities: createPriorityStore(db),
-    waiting: createWaiting(bb.pluginId),
+    waiting: createWaiting(bb.pluginId, Date.now, () => bb.realtime.publish(LIMIT_CHANGED, null)),
   });
   // The rows BB already holds for this plugin (a restart empties the set). Not awaited: start-up does not
   // wait for it, and a row an event delivers meanwhile is kept as it is.
   void (async () => {
+    const seed = families.beginWaitingSeed();
     try {
-      families.seedWaiting(await bb.sdk.threads.queue.list({ waitHolder: `plugin:${bb.pluginId}` }));
+      seed.apply(await bb.sdk.threads.queue.list({ waitHolder: `plugin:${bb.pluginId}` }));
     } catch (error) {
+      seed.abandon();
       bb.log.warn(`cannot read the queue at start: ${error instanceof Error ? error.message : String(error)}`);
     }
   })();
@@ -172,10 +178,16 @@ export function createLimitWiring(args: {
   for (const name of ["thread.idle", "thread.failed", "thread.archived", "thread.deleted", "experimental_thread.parentChanged"] as const) {
     bb.events.on(name, () => recheckQueue());
   }
+  // The status reads every thread; callers inside the window (popover refetches, the tool, the CLI) share one read.
+  const listThreads = createRecentRead(
+    () => listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset })),
+    deps.now ?? (() => Date.now()),
+    deps.threadsReadWindowMs ?? 2000,
+  );
   /** Subthreads (what the limit counts) and main threads that run a turn; null when BB's threads cannot be listed. */
   async function runningThreads() {
     try {
-      const threads = await listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset }));
+      const threads = await listThreads();
       const active = threads
         .filter((thread) => RUNNING.has(thread.status))
         .map((thread) => ({ threadId: thread.id, title: thread.title ?? null }));
