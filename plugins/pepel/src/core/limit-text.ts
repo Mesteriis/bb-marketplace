@@ -69,6 +69,12 @@ export function limitLabel(status: LimitStatusText, clock: Clock): string {
   return `Subthread limit ${status.limit} · ${mode}`;
 }
 
+/** `3 of 8 subthreads running · 2 main threads outside the limit`; the suffix is left out with no main threads. */
+export function threadsHint(running: number, limit: number | null, mains: number | null): string {
+  const subthreads = `${running}${limit === null ? "" : ` of ${limit}`} ${running === 1 && limit === null ? "subthread" : "subthreads"} running`;
+  return mains === null || mains === 0 ? subthreads : `${subthreads} · ${mains} main ${mains === 1 ? "thread" : "threads"} outside the limit`;
+}
+
 /** The lines the CLI and the agent tool print. */
 export function describeLimit(status: LimitStatusText, changes: readonly LimitChangeText[], clock: Clock): string[] {
   const lines = [limitLabel(status, clock)];

@@ -41,11 +41,11 @@ export function LimitHero({ state }: { state: LimitState }) {
               {status.available && status.limit !== null ? ` of ${status.limit}` : ""}
             </span>
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">{running === 1 ? "thread running" : "threads running"}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{running === 1 ? "subthread running" : "subthreads running"}</p>
         </div>
         {status.available && status.limit !== null ? (
           <div className="flex shrink-0 items-center gap-3">
-            <div role="group" aria-label="Thread limit" className="flex items-center rounded-md border border-border">
+            <div role="group" aria-label="Subthread limit" className="flex items-center rounded-md border border-border">
               <button
                 type="button"
                 aria-label="Lower the limit by one"

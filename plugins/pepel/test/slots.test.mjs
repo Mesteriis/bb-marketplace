@@ -70,3 +70,18 @@ test("the footer pill sheds the flame, then falls back to plain text, as the row
   assert.equal(pillLayout(98), "text");
   assert.equal(pillLayout(Number.POSITIVE_INFINITY), "full");
 });
+
+test("the host's ceiling is marked on the scale when it is below the automatic limit", () => {
+  assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 18 }), {
+    fill: 33.3,
+    marks: [{ value: 2, at: 11.1 }, { value: 12, at: 66.7 }, { value: 18, at: 100 }],
+  });
+  assert.ok(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 9 }).marks.some((mark) => mark.value === 9 && mark.at === 50));
+  assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: null }).marks, [
+    { value: 2, at: 11.1 }, { value: 12, at: 66.7 }, { value: 18, at: 100 },
+  ]);
+  assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 12 }).marks, [
+    { value: 2, at: 11.1 }, { value: 12, at: 66.7 }, { value: 18, at: 100 },
+  ], "a ceiling equal to a bound is not drawn twice");
+  assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 25 }).marks.map((mark) => mark.value), [2, 12, 18]);
+});

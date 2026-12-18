@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeLine, describeLimit, limitLabel } from "../src/core/limit-text.ts";
+import { changeLine, describeLimit, limitLabel, threadsHint } from "../src/core/limit-text.ts";
 
 const clock = (at) => `t${at}`;
 const status = (over = {}) => ({
@@ -72,4 +72,12 @@ test("the popover says the last change as a sentence, and who made it", async ()
   assert.equal(changeSentence(change({ from: 6, to: 4, source: "hold", cause: null }), clock), "You set the limit to 4 at t5.");
   assert.equal(changeSentence(change({ from: 6, to: 9, source: "manual", cause: null }), clock), "The limit was set to 9 outside Makosh Pepel at t5.");
   assert.equal(changeSentence(change({ from: 11, to: 11, source: "migrate", cause: null }), clock), "The subthread limit was taken over from the host limit at t5.");
+});
+
+test("the footer hint counts subthreads against the limit and names the main threads outside it", () => {
+  assert.equal(threadsHint(3, 8, 2), "3 of 8 subthreads running · 2 main threads outside the limit");
+  assert.equal(threadsHint(3, 8, 1), "3 of 8 subthreads running · 1 main thread outside the limit");
+  assert.equal(threadsHint(3, 8, 0), "3 of 8 subthreads running");
+  assert.equal(threadsHint(3, 8, null), "3 of 8 subthreads running");
+  assert.equal(threadsHint(1, null, 2), "1 subthread running · 2 main threads outside the limit");
 });

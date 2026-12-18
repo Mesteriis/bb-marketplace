@@ -9,6 +9,7 @@
 // this file only shows a plan and returns the plan id it was given.
 import { FooterPill } from "@/components/footer-pill";
 import { LimitHero } from "@/components/limit-hero";
+import { MainThreadsBlock } from "@/components/main-threads";
 import { type LimitState, useLimit } from "@/hooks/use-limit";
 import { type FocusEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -29,6 +30,7 @@ import { usePortalScopeProps } from "../lib/portal-scope";
 import { bbTotalTitle, cpuText, dayClockText, durationText, pct, threadMeta } from "../lib/present";
 import { RUNNING_CHANGED, SAMPLED } from "../lib/signals";
 import { emptyList, listRows, nextList } from "../lib/thread-list";
+import { threadsHint } from "../src/core/limit-text";
 import { buildSlots, pillLayout } from "../src/core/slots";
 import { cn } from "../lib/utils";
 import { type StatusState, useStatus } from "../hooks/use-status";
@@ -250,7 +252,7 @@ export function FooterIndicator() {
   // The two-line readout when the row has room for it; the text line when it does not, or before the first sample.
   const layout = status?.latest == null ? "text" : pillLayout((box?.width ?? Number.POSITIVE_INFINITY) + ICON_AND_GAP);
   const threadsNote =
-    running === null ? "" : `\nThreads: ${running}${hostLimit === null ? "" : ` of ${hostLimit}`} running`;
+    running === null ? "" : `\n${threadsHint(running, hostLimit, limit.status?.mains?.length ?? null)}`;
   const tooltip =
     state.error !== null && status === null ? `Hotspot: can't read the sampler (${state.error})` : `${view.tooltip}${threadsNote}`;
   return createPortal(
@@ -630,6 +632,13 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                     {rest.map(threadRow)}
                   </ul>
                 )}
+                <MainThreadsBlock
+                  mains={limit.status?.mains ?? null}
+                  onOpen={(threadId) => {
+                    close();
+                    navigate.toThread(threadId);
+                  }}
+                />
                 {restIdle.length === 0 ? null : (
                   <button
                     type="button"

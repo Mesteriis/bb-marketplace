@@ -1,5 +1,5 @@
 /**
- * Places under the thread limit: which running thread holds which, how many
+ * Places under the subthread limit: which running subthread holds which, how many
  * are free, and how the limit sits between the rule's bounds. Pure; the
  * popover and the footer pill draw from it.
  */
@@ -56,21 +56,24 @@ export function buildSlots(limit: number | null, running: readonly SlotThread[])
 const percent = (value: number, of: number) => Math.round((value / of) * 1000) / 10;
 
 /**
- * The limit on a scale from 0 to the host's automatic limit, with the rule's
- * bounds and the host's limit marked. Null when either number is unknown.
+ * The subthread limit on a scale from 0 to the host's automatic limit, with
+ * the rule's bounds and the host's ceiling marked. Null when either number is unknown.
  */
 export function scaleMarks(input: {
   limit: number | null;
   min: number;
   max: number;
   automatic: number | null;
+  /** What the host limit enforces now; marked only when it is below `automatic`. */
+  ceiling?: number | null;
 }): { fill: number; marks: { value: number; at: number }[] } | null {
-  const { limit, min, max, automatic } = input;
+  const { limit, min, max, automatic, ceiling = null } = input;
   if (limit === null || automatic === null || automatic <= 0) return null;
   const inside = [min, max].filter((value, index, all) => value > 0 && value < automatic && all.indexOf(value) === index);
+  const hostCeiling = ceiling !== null && ceiling > 0 && ceiling < automatic && !inside.includes(ceiling) ? [ceiling] : [];
   return {
     fill: Math.min(100, percent(limit, automatic)),
-    marks: [...inside, automatic].map((value) => ({ value, at: percent(value, automatic) })),
+    marks: [...inside, ...hostCeiling].sort((a, b) => a - b).concat(automatic).map((value) => ({ value, at: percent(value, automatic) })),
   };
 }
 
