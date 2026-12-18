@@ -636,13 +636,6 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                     {rest.map(threadRow)}
                   </ul>
                 )}
-                <MainThreadsBlock
-                  mains={part.mains}
-                  onOpen={(threadId) => {
-                    close();
-                    navigate.toThread(threadId);
-                  }}
-                />
                 {restIdle.length === 0 ? null : (
                   <button
                     type="button"
@@ -666,6 +659,13 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 )}
               </div>
             </div>
+            <MainThreadsBlock
+              mains={part.mains}
+              onOpen={(threadId) => {
+                close();
+                navigate.toThread(threadId);
+              }}
+            />
           </section>
         )}
 

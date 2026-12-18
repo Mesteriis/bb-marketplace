@@ -8,7 +8,7 @@ import { type LimitState, STEP_HOLD_HOURS } from "@/hooks/use-limit";
 import { clockText } from "@/lib/present";
 import { cn } from "@/lib/utils";
 import { changeSentence, subthreadsWord } from "../src/core/limit-text";
-import { scaleMarks, stepTarget } from "../src/core/slots";
+import { markLabel, scaleMarks, stepTarget } from "../src/core/slots";
 
 const STEP_BUTTON =
   "grid size-7 place-items-center rounded-md text-muted-foreground outline-none hover:bg-state-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 max-md:pointer-coarse:size-11";
@@ -92,7 +92,8 @@ export function LimitHero({ state }: { state: LimitState }) {
           {scale.marks.map((mark) => (
             <span
               key={mark.value}
-              aria-hidden="true"
+              title={`${markLabel(mark.kind)}: ${mark.value}`}
+              aria-label={`${markLabel(mark.kind)}: ${mark.value}`}
               className={cn(
                 "absolute top-0 flex flex-col text-[10px] leading-none tabular-nums text-muted-foreground",
                 mark.at === 100 ? "right-0 items-end" : "-translate-x-1/2 items-center",

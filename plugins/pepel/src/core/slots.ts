@@ -55,6 +55,20 @@ export function buildSlots(limit: number | null, running: readonly SlotThread[])
 
 const percent = (value: number, of: number) => Math.round((value / of) * 1000) / 10;
 
+export type MarkKind = "min" | "max" | "ceiling" | "automatic";
+
+const MARK_LABELS: Record<MarkKind, string> = {
+  min: "rule minimum",
+  max: "rule maximum",
+  ceiling: "host ceiling",
+  automatic: "host automatic limit",
+};
+
+/** What a mark on the scale stands for, as a short phrase for a tooltip or screen reader. */
+export function markLabel(kind: MarkKind): string {
+  return MARK_LABELS[kind];
+}
+
 /**
  * The subthread limit on a scale from 0 to the host's automatic limit, with
  * the rule's bounds and the host's ceiling marked. Null when either number is unknown.
@@ -66,15 +80,25 @@ export function scaleMarks(input: {
   automatic: number | null;
   /** What the host limit enforces now; marked only when it is above 0, below `automatic` and not already a mark. */
   ceiling?: number | null;
-}): { fill: number; marks: { value: number; at: number }[] } | null {
+}): { fill: number; marks: { value: number; at: number; kind: MarkKind }[] } | null {
   const { limit, min, max, automatic, ceiling = null } = input;
   if (limit === null || automatic === null || automatic <= 0) return null;
-  const inside = [min, max].filter((value, index, all) => value > 0 && value < automatic && all.indexOf(value) === index);
-  const hostCeiling = ceiling !== null && ceiling > 0 && ceiling < automatic && !inside.includes(ceiling) ? [ceiling] : [];
-  return {
-    fill: Math.min(100, percent(limit, automatic)),
-    marks: [...inside, ...hostCeiling].sort((a, b) => a - b).concat(automatic).map((value) => ({ value, at: percent(value, automatic) })),
-  };
+  const bounds: { value: number; kind: MarkKind }[] = [
+    { value: min, kind: "min" },
+    { value: max, kind: "max" },
+  ];
+  const inside = bounds.filter(
+    (bound, index) => bound.value > 0 && bound.value < automatic && bounds.findIndex((other) => other.value === bound.value) === index,
+  );
+  const hostCeiling: { value: number; kind: MarkKind }[] =
+    ceiling !== null && ceiling > 0 && ceiling < automatic && !inside.some((bound) => bound.value === ceiling)
+      ? [{ value: ceiling, kind: "ceiling" }]
+      : [];
+  const marks = [...inside, ...hostCeiling]
+    .sort((a, b) => a.value - b.value)
+    .concat({ value: automatic, kind: "automatic" })
+    .map((mark) => ({ value: mark.value, at: percent(mark.value, automatic), kind: mark.kind }));
+  return { fill: Math.min(100, percent(limit, automatic)), marks };
 }
 
 /** The limit one step away, or null when there is nowhere to step. */

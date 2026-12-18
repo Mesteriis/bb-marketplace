@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSlots, pillLayout, scaleMarks, stepTarget } from "../src/core/slots.ts";
+import { buildSlots, markLabel, pillLayout, scaleMarks, stepTarget } from "../src/core/slots.ts";
 
 const t = (n) => ({ threadId: `thr_${n}`, title: `T${n}` });
 
@@ -38,15 +38,15 @@ test("without a readable limit the running threads are listed and nothing is cal
 test("the scale places the limit and the rule's bounds along the host's automatic limit", () => {
   assert.deepEqual(scaleMarks({ limit: 4, min: 2, max: 12, automatic: 18 }), {
     fill: 22.2,
-    marks: [{ value: 2, at: 11.1 }, { value: 12, at: 66.7 }, { value: 18, at: 100 }],
+    marks: [{ value: 2, at: 11.1, kind: "min" }, { value: 12, at: 66.7, kind: "max" }, { value: 18, at: 100, kind: "automatic" }],
   });
   assert.deepEqual(scaleMarks({ limit: 18, min: 2, max: 12, automatic: 18 }).fill, 100);
   assert.deepEqual(scaleMarks({ limit: 25, min: 2, max: 12, automatic: 18 }).fill, 100);
 });
 
 test("bounds outside the host's limit, or equal to it, are not drawn twice", () => {
-  assert.deepEqual(scaleMarks({ limit: 4, min: 2, max: 18, automatic: 18 }).marks, [{ value: 2, at: 11.1 }, { value: 18, at: 100 }]);
-  assert.deepEqual(scaleMarks({ limit: 4, min: 0, max: 30, automatic: 18 }).marks, [{ value: 18, at: 100 }]);
+  assert.deepEqual(scaleMarks({ limit: 4, min: 2, max: 18, automatic: 18 }).marks, [{ value: 2, at: 11.1, kind: "min" }, { value: 18, at: 100, kind: "automatic" }]);
+  assert.deepEqual(scaleMarks({ limit: 4, min: 0, max: 30, automatic: 18 }).marks, [{ value: 18, at: 100, kind: "automatic" }]);
   assert.equal(scaleMarks({ limit: null, min: 2, max: 12, automatic: 18 }), null);
   assert.equal(scaleMarks({ limit: 4, min: 2, max: 12, automatic: null }), null);
   assert.equal(scaleMarks({ limit: 4, min: 2, max: 12, automatic: 0 }), null);
@@ -74,18 +74,29 @@ test("the footer pill sheds the flame, then falls back to plain text, as the row
 test("the host's ceiling is marked on the scale when it is below the automatic limit", () => {
   assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 18 }), {
     fill: 33.3,
-    marks: [{ value: 2, at: 11.1 }, { value: 12, at: 66.7 }, { value: 18, at: 100 }],
+    marks: [{ value: 2, at: 11.1, kind: "min" }, { value: 12, at: 66.7, kind: "max" }, { value: 18, at: 100, kind: "automatic" }],
   });
-  assert.ok(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 9 }).marks.some((mark) => mark.value === 9 && mark.at === 50));
+  assert.ok(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 9 }).marks.some((mark) => mark.value === 9 && mark.at === 50 && mark.kind === "ceiling"));
   assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: null }).marks, [
-    { value: 2, at: 11.1 }, { value: 12, at: 66.7 }, { value: 18, at: 100 },
+    { value: 2, at: 11.1, kind: "min" }, { value: 12, at: 66.7, kind: "max" }, { value: 18, at: 100, kind: "automatic" },
   ]);
   assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 12 }).marks, [
-    { value: 2, at: 11.1 }, { value: 12, at: 66.7 }, { value: 18, at: 100 },
+    { value: 2, at: 11.1, kind: "min" }, { value: 12, at: 66.7, kind: "max" }, { value: 18, at: 100, kind: "automatic" },
   ], "a ceiling equal to a bound is not drawn twice");
   assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 25 }).marks.map((mark) => mark.value), [2, 12, 18]);
 });
 
 test("a ceiling of zero or less is not marked", () => {
   assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 0 }).marks.map((mark) => mark.value), [2, 12, 18]);
+});
+
+test("each mark on the scale has a kind and a plain label", () => {
+  assert.deepEqual(
+    scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 9 }).marks.map((mark) => [mark.value, mark.kind]),
+    [[2, "min"], [9, "ceiling"], [12, "max"], [18, "automatic"]],
+  );
+  assert.equal(markLabel("min"), "rule minimum");
+  assert.equal(markLabel("max"), "rule maximum");
+  assert.equal(markLabel("ceiling"), "host ceiling");
+  assert.equal(markLabel("automatic"), "host automatic limit");
 });
