@@ -25,9 +25,10 @@ first sample it takes over the host's override, or the host's limit capped by
 `limitMax`, and sets BB's built-in host limit back to `auto` with
 `bb concurrency-limit host <id> auto`. That built-in limit stays the overall
 ceiling for all threads, main ones included, and is only read from then on
-(`bb concurrency-limit status --json`). With Pepel off or `autoLimit` false
-only that ceiling applies. After every stored sample, while Auto is on, the
-plugin moves its own limit:
+(`bb concurrency-limit status --json`). With `autoLimit` off, or during a
+hold, the rule stops moving the limit but the stored limit is still
+enforced; only with the plugin disabled does just the ceiling apply. After
+every stored sample, while Auto is on, the plugin moves its own limit:
 
 | Reading | Change |
 | --- | --- |
@@ -39,7 +40,8 @@ plugin moves its own limit:
 | load under 0.8× cores, five-minute load under 1× cores, no memory pressure, five samples in a row | +1 |
 
 The strongest reading decides, a lowering is followed by a two-sample pause,
-and the limit stays within `limitMin`–`limitMax` (2–12) and under the host's
+and the limit stays within `limitMin`–`limitMax` (2–12) and under what the
+host's built-in limit enforces now. A hold is refused above the host's
 automatic limit. Load and heat that BB did not cause (BB under
 `foreignSharePercent` of the CPU use) do not lower it. Running threads are
 never stopped. Every change is journalled with the sample's numbers and drawn

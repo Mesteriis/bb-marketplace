@@ -260,7 +260,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     },
     autoLimit: {
       type: "boolean",
-      label: "Adjust this host's thread limit to the load",
+      label: "Move the subthread limit with the load",
       default: true,
     },
     limitMin: {
@@ -283,7 +283,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     },
     limitHostId: {
       type: "string",
-      label: "Host whose limit is adjusted (only needed with several hosts)",
+      label: "Host whose running subthreads the limit counts and whose built-in limit is the ceiling (only needed with several hosts)",
       default: "",
     },
     idleMinutes: {

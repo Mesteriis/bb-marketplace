@@ -98,8 +98,10 @@ The limit is kept by the plugin, not by BB. On the first sample the plugin
 takes over the host's override (or, without one, the host's limit capped by
 `limitMax`) and sets BB's built-in host limit back to `auto`. That built-in
 limit stays the overall ceiling for all threads, main ones included; Pepel
-only reads it. With the plugin off, or with `autoLimit` off and no hold, the
-subthread limit stays where it was and only the host's ceiling applies.
+only reads it. With `autoLimit` off, or during a hold, only the load rule
+stops moving the limit: the stored subthread limit is still enforced by the
+`message.dispatch` check. Only with the plugin disabled does just the host's
+ceiling apply.
 
 After every stored sample, with `autoLimit` on, the plugin moves its limit:
 
@@ -114,8 +116,9 @@ After every stored sample, with `autoLimit` on, the plugin moves its limit:
 
 Heat alone neither lowers the limit nor keeps it from rising: macOS can report
 heavy thermal pressure for hours with cores to spare. The strongest reading decides. After a lowering the next one waits until the
-third sample. The limit stays within `limitMin`–`limitMax` and never above the
-host's own automatic limit; a limit found outside the bounds is brought back
+third sample. The limit stays within `limitMin`–`limitMax` and never above what
+the host's built-in limit enforces now (`bb concurrency-limit status`); a
+hold is refused above the host's automatic limit. A limit found outside the bounds is brought back
 first. Load or heat while BB causes less than `foreignSharePercent` of the
 machine's CPU use does not lower it; memory pressure always does, including
 a warning that comes with such load. A running thread is never stopped.
