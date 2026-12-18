@@ -19,55 +19,27 @@
 // `bb makosh-pepel kill`; it is never offered to agents, and neither is stopping a
 // thread's turn. The other thing the user can start is the OS's own process
 // monitor (lib/monitor.ts), which opens on this machine, not the viewer's.
-import { randomUUID } from "node:crypto";
+//
+// This file holds the settings handle, storage, the sampler state and the order in
+// which the pieces register with BB; each piece lives in src/adapters/bb/*-wiring.ts,
+// rpc-table.ts, agent-tools.ts and cli.ts.
 import os from "node:os";
-import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { PluginCliError, cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { z } from "zod";
+import { type BbPluginApi } from "@get-bb/plugin-sdk";
 import {
-  type KillPlanView,
-  type KillResultView,
   type Range,
   RECENT_BUCKETS,
   RECENT_MS,
   rpcContract,
-  threadIdSchema,
 } from "./lib/contract";
-import {
-  type KillPlan,
-  type KillRow,
-  type PlanContext,
-  type Signal,
-  applyKill,
-  checkInteractiveCaller,
-  narrowPlan,
-  planKill,
-  readKillRows,
-} from "./lib/kill";
-import { readPepel, releasePepel } from "./lib/pepel";
+import type { readPepel, releasePepel } from "./lib/pepel";
 import { type MonitorRunner, findMonitor, openMonitor, systemMonitorRunner } from "./lib/monitor";
-import { displayCommand } from "./lib/proc-name";
-import { readProcesses, systemProcessSource } from "./lib/procs";
 import { type DetectorState, type Episode, restoreState, step } from "./lib/episodes";
-import {
-  bucketSamples,
-  clampText,
-  describeEpisode,
-  describeKillPlan,
-  describeKillResult,
-  describeSample,
-  describeWindow,
-  formatWhen,
-  parseWhen,
-  summarizeWindow,
-} from "./lib/report";
+import { bucketSamples } from "./lib/report";
 import {
   EPISODE_OPENED,
   type EpisodeOpenedSignal,
   LIMIT_CHANGED,
-  LIMIT_STUCK,
-  type LimitStuckSignal,
   LIVE,
   type LiveSignal,
   RUNNING_CHANGED,
@@ -76,51 +48,25 @@ import {
 } from "./lib/signals";
 import { TOP_THREADS, type TakeReading, createSampler, startupDelay } from "./lib/sample";
 import type { EpisodeView, Sample, SampleView } from "./lib/schemas";
-import {
-  createThreadDirectory,
-  idsToResolve,
-  isNotFound,
-  named,
-  viewEpisode,
-  viewSample,
-} from "./lib/threads";
+import { createThreadDirectory, idsToResolve, isNotFound, viewEpisode, viewSample } from "./lib/threads";
 import { DAY_MS, MIGRATIONS, createStore } from "./lib/store";
-import { isIdleThread } from "./src/core/cleanup-plan";
-import { describeLimit } from "./src/core/limit-text";
-import { createCleanupWiring } from "./src/adapters/bb/cleanup-wiring";
-import { createUsageWiring } from "./src/adapters/bb/usage-wiring";
-import { createLimitWiring } from "./src/adapters/bb/limit-wiring";
 import { registerAgentTools } from "./src/adapters/bb/agent-tools";
 import { registerCli } from "./src/adapters/bb/cli";
+import type { MemoryFree } from "./src/adapters/bb/cleanup/memory";
+import type { CleanupSource } from "./src/adapters/bb/cleanup/source";
+import { createCleanupWiring } from "./src/adapters/bb/cleanup-wiring";
 import { createHistoryText, resolveWindow } from "./src/adapters/bb/history-text";
-import { createKillWiring } from "./src/adapters/bb/kill-wiring";
-import { RUNNING } from "./src/adapters/bb/running-status";
-import { defineSettings } from "./src/adapters/bb/settings";
-import { createCleanupService } from "./src/adapters/bb/cleanup-service";
-import { describeCleanup } from "./src/adapters/bb/cleanup-text";
-import { createStorageSource, createTerminalsSource } from "./src/adapters/bb/cleanup/bb-resources";
-import { createDockerSources } from "./src/adapters/bb/cleanup/docker";
-import { type MemoryFree, createMemoryFree } from "./src/adapters/bb/cleanup/memory";
-import type { CleanupSource, IdleThread } from "./src/adapters/bb/cleanup/source";
-import { createProcessesSource, createRuntimesSource } from "./src/adapters/bb/cleanup/threads";
-import { type LimitCli, createLimitCli } from "./src/adapters/bb/limit-cli";
+import { type KillDeps, createKillWiring } from "./src/adapters/bb/kill-wiring";
+import type { LimitCli } from "./src/adapters/bb/limit-cli";
 import { createLimitStore } from "./src/adapters/bb/limit-store";
-import { type LimitStatus, LimitRefused, createLimiter } from "./src/adapters/bb/limiter";
-import { createAdmissionGate, DEFAULT_TIMEOUT_MS, withTimeout } from "./src/adapters/bb/admission-gate";
-import { registerAgentInstructions } from "./src/adapters/bb/agent-instructions";
-import { createFamilies } from "./src/adapters/bb/families";
-import { createPriorityStore } from "./src/adapters/bb/priority-store";
-import { createThreadParents } from "./src/adapters/bb/thread-parents";
-import { createWaiting } from "./src/adapters/bb/waiting";
-import { createDispatchHandler, createRecheck, splitRunning } from "./src/adapters/bb/dispatch-wiring";
-import { type RunCommand, bbEnv, createSystemRun, resolveBb, resolveTool } from "./src/adapters/bb/run-command";
-import { type StackSampler, createStackSampler } from "./src/adapters/bb/stack-sampler";
-import { THREAD_PAGE, type UsageSources, createUsageService } from "./src/adapters/bb/usage-service";
-import { createUsageStore } from "./src/adapters/bb/usage-store";
-import { parseJson } from "./src/adapters/bb/cleanup/source";
-import { parsePluginList } from "./src/core/usage-plugins";
-import { stackMarkdown } from "./src/core/usage-stacks-text";
-import { stamp, usageMarkdown } from "./src/core/usage-text";
+import { createLimitWiring } from "./src/adapters/bb/limit-wiring";
+import { cleanupHandlers, killHandlers, limitHandlers, usageHandlers } from "./src/adapters/bb/rpc-table";
+import { type RunCommand, bbEnv, createSystemRun } from "./src/adapters/bb/run-command";
+import { sleep } from "./src/adapters/bb/sleep";
+import { defineSettings } from "./src/adapters/bb/settings";
+import type { StackSampler } from "./src/adapters/bb/stack-sampler";
+import { createUsageWiring } from "./src/adapters/bb/usage-wiring";
+import type { UsageSources } from "./src/adapters/bb/usage-service";
 
 const TITLE_TTL_MS = 10 * 60_000;
 /** Consecutive hot samples that open an episode, and normal ones that close it. */
@@ -151,24 +97,6 @@ const WATCH_LEASE_MS = 20_000;
 const FRESH_MS = 5_000;
 
 /**
- * Resolves when `ms` elapses or `signal` aborts, whichever comes first.
- * `onWake`, if given, receives a function that ends the sleep early.
- */
-function sleep(ms: number, signal: AbortSignal, onWake?: (wake: () => void) => void): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve();
-    const timer = setTimeout(done, ms);
-    function done() {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", done);
-      resolve();
-    }
-    signal.addEventListener("abort", done, { once: true });
-    onWake?.(done);
-  });
-}
-
-/**
  * Milliseconds on a clock that never jumps. Everything the service schedules
  * (samples, live ticks, the lease) runs on it; the wall clock only stamps
  * samples.
@@ -181,13 +109,7 @@ export interface HotspotDeps {
   liveIntervalMs?: number;
   watchLeaseMs?: number;
   /** The process table and signals the kill action uses. */
-  kill?: {
-    readRows: () => Promise<KillRow[]>;
-    signal: (pid: number, signal: Signal) => void;
-    sleep?: (ms: number) => Promise<void>;
-    /** The plugin server's pid; its ancestors are BB. */
-    selfPid?: number;
-  };
+  kill?: KillDeps;
   /** How the OS process monitor is found and opened. */
   monitor?: MonitorRunner;
   readPepel?: typeof readPepel;
@@ -408,8 +330,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
 
   // Killing a thread's processes: plan, show, then apply by plan id only.
   const kill = createKillWiring({ bb, settings, directory, kill: deps.kill });
-  const { killDeps, planContext, makePlan, killTargets, applyPlan, isRunning, threadTitle } = kill;
-  const cores = Math.max(1, os.cpus().length);
+  const { isRunning } = kill;
 
   // The subthread limit: who is a subthread, the limiter and its events (src/adapters/bb/limit-wiring.ts).
   const run = deps.run ?? null;
@@ -422,75 +343,24 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     latestSample,
     view,
   });
-  const { parents, families, limiter, recheckQueue, limitView, limitCall, limitText } = limitWiring;
+  const { limiter, limitText } = limitWiring;
 
   // Which monitor exists does not change while the plugin is loaded: look once.
   const monitorRunner = deps.monitor ?? systemMonitorRunner;
   const monitor = findMonitor(monitorRunner).catch(() => null);
 
-
   // Cleanup: a plan of what could go, then the ticked rows (src/adapters/bb/cleanup-wiring.ts).
-  const { cleanup, memoryFree } = createCleanupWiring({ bb, settings, kill, deps, run });
+  const cleanupWiring = createCleanupWiring({ bb, settings, kill, deps, run });
+  const { cleanup } = cleanupWiring;
 
   // The usage summary: who uses what in BB, collected when asked (src/adapters/bb/usage-wiring.ts).
   const usageWiring = createUsageWiring({ bb, db, deps, run, readNow });
-  const { usage, usageStore, usageView, usageText } = usageWiring;
-
+  const { usageStore, usageText } = usageWiring;
 
   bb.rpc.register(rpcContract, {
-    usageLatest: async () => usageView(),
-    async usageCollect() {
-      await usage.collect();
-      return usageView();
-    },
-    async usageSample({ pid }) {
-      const result = await usage.sample(pid);
-      bb.log.info(`stack sample of pid ${pid} from the app: ${result.ok ? result.sample.role : `refused (${result.error})`}`);
-      return result;
-    },
-    async usageExport({ titles }) {
-      const files = await usage.export({ titles });
-      bb.log.info(`usage exported ${titles ? "with" : "without"} thread titles`);
-      return files;
-    },
-    cleanupPlan: () => cleanup.plan(),
-    cleanupApply: ({ planId, rowIds }) => cleanup.apply(planId, rowIds),
-    memoryFreePreview: () => memoryFree.preview(),
-    async memoryFreeApply() {
-      const result = await memoryFree.apply();
-      bb.log.info(`memory free from the app: ${result.ok ? "done" : "failed"}`);
-      return result;
-    },
-    limitStatus: async () => limitView(await limiter.status()),
-    async prioritySet({ threadId, priority }) {
-      const result = families.setPriority(threadId, priority);
-      if (result === "unknown_thread") throw new PluginCliError(`No known thread ${threadId}.`, { code: "unknown_thread" });
-      if (result === "not_a_main_thread") {
-        throw new PluginCliError(`Thread ${threadId} is a subthread; only a main thread takes a priority.`, { code: "not_a_main_thread" });
-      }
-      bb.log.info(`priority of ${threadId} set to ${priority} from the app`);
-      recheckQueue();
-      bb.realtime.publish(LIMIT_CHANGED, null);
-      return limitView(await limiter.status());
-    },
-    limitHold: ({ limit, hours }) =>
-      limitCall(async () => {
-        const status = await limiter.hold(limit, hours);
-        bb.log.info(`subthread limit held at ${limit} for ${hours} h from the app`);
-        bb.realtime.publish(LIMIT_CHANGED, null);
-        return limitView(status);
-      }),
-    async limitRelease() {
-      const status = await limiter.release();
-      bb.realtime.publish(LIMIT_CHANGED, null);
-      return limitView(status);
-    },
-    async limitAuto({ enabled }) {
-      await settings.experimental_set({ autoLimit: enabled });
-      bb.log.info(`automatic subthread limit turned ${enabled ? "on" : "off"} from the app`);
-      bb.realtime.publish(LIMIT_CHANGED, null);
-      return limitView(await limiter.status());
-    },
+    ...usageHandlers({ bb, usage: usageWiring }),
+    ...cleanupHandlers({ bb, cleanup: cleanupWiring }),
+    ...limitHandlers({ bb, settings, limit: limitWiring }),
     async overview() {
       const latest = latestSample();
       const threadIds = (latest?.threads ?? []).slice(0, TOP_THREADS).map((entry) => entry.threadId);
@@ -502,18 +372,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
         allowKill,
       };
     },
-    killPlan: ({ threadId, process: key }) => makePlan(threadId, key === undefined ? undefined : { key }),
-    killTargets: ({ threadId }) => killTargets(threadId),
-    killApply: ({ planId }) => applyPlan(planId),
-    async stopTurn({ threadId }) {
-      await threadTitle(threadId);
-      if (!(await isRunning(threadId))) {
-        throw new PluginCliError(`Thread ${threadId} is not running a turn.`, { code: "not_running" });
-      }
-      await bb.sdk.threads.stop({ threadId });
-      bb.log.info(`stopped the running turn of ${threadId} from the footer popover`);
-      return { ok: true as const };
-    },
+    ...killHandlers({ bb, kill }),
     async openMonitor() {
       const result = await openMonitor(await monitor, monitorRunner);
       if (result.ok) bb.log.info(`opened ${result.app} from the app`);
