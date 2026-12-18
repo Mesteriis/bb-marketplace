@@ -369,7 +369,7 @@ test("a hold that expires at a sample gives the previous limit back", async () =
   await limiter.onSample(sample());
   assert.equal((await limiter.status()).limit, 11);
   assert.deepEqual(releaseRows(journal()).map((row) => [row.from, row.to]), [[3, 11]]);
-  assert.ok(log.raised > raisedBefore);
+  assert.equal(log.raised - raisedBefore, 1);
   await feed();
   assert.equal(releaseRows(journal()).length, 1);
 });
@@ -438,4 +438,42 @@ test("a limiter created over an expired saved hold gives the limit back at its f
   assert.equal(reborn.current().limit, 3);
   assert.equal((await reborn.status()).limit, 11);
   assert.deepEqual(releaseRows(journal()).map((row) => [row.from, row.to]), [[3, 11]]);
+});
+
+test("a hold that expires at a sample while the host now enforces 8 gives back 8", async () => {
+  const { limiter, host, clock, journal } = setup({ limit: 11 });
+  await limiter.hold(3, 2);
+  host.override = 8;
+  clock.now = START + HOLD_MS + 1;
+  await limiter.onSample(sample());
+  assert.equal(limiter.current().limit, 8);
+  assert.deepEqual(releaseRows(journal()).map((row) => [row.from, row.to]), [[3, 8]]);
+});
+
+test("with Auto off an expired hold gives the limit back and the rule takes no step", async () => {
+  const { limiter, clock, journal } = setup({ limit: 11, settings: { autoLimit: false } });
+  await limiter.hold(3, 2);
+  clock.now = START + HOLD_MS + 1;
+  await limiter.onSample(sample({ load: 3 }));
+  assert.equal((await limiter.status()).limit, 11);
+  assert.deepEqual(journal().map((row) => row.source), ["release", "hold"]);
+});
+
+test("a status that notices an expired hold reads the host once", async () => {
+  const { limiter, clock, log } = setup({ limit: 11 });
+  await limiter.hold(3, 2);
+  clock.now = START + HOLD_MS + 1;
+  const before = log.cliCalls;
+  await limiter.status();
+  assert.equal(log.cliCalls - before, 1);
+});
+
+test("an expired hold with no stored limit is ended without restoring and status does not throw", async () => {
+  const { limiter, store, clock, journal } = setup({ limit: null });
+  store.saveState({ ...INITIAL_LIMITER_STATE, hold: { limit: 3, until: START - 1 }, previousLimit: 11 });
+  clock.now = START;
+  const after = await limiter.status();
+  assert.deepEqual([after.hold, after.limit], [null, null]);
+  assert.equal(store.state().hold, null);
+  assert.deepEqual(journal(), []);
 });

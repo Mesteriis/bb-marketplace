@@ -75,6 +75,6 @@ globalThis.__standStart = (root, Harness, name) => {
     setTimeout(() => document.querySelector('button[aria-controls="pepel-waiting-list"]')?.click(), 400);
   }
   if (state.editLimit === true) {
-    setTimeout(() => document.querySelector('button[aria-label="Set the limit"]')?.click(), 400);
+    setTimeout(() => document.querySelector('button[aria-label^="Set the limit"]')?.click(), 400);
   }
 };

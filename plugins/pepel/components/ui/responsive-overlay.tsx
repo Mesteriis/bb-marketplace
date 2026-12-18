@@ -13,6 +13,7 @@ import { useIsCompactViewport } from "./hooks/use-compact-viewport.js";
 import { usePointerCoarse } from "./hooks/use-pointer-coarse.js";
 import { usePortalScopeProps } from "../../lib/portal-scope.js";
 import { cn } from "../../lib/utils.js";
+import { escapeBelongsToDraft } from "../../src/core/limit-draft";
 
 export interface ResponsiveOverlayContextValue {
   isCompactViewport: boolean;
@@ -485,6 +486,8 @@ function registerOpenDrawer(
         return;
       }
       if (event.key === "Escape") {
+        // An open limit field takes its own Escape.
+        if (escapeBelongsToDraft(event.target as Element | null)) return;
         event.preventDefault();
         topEntry.requestClose();
       } else if (event.key === "Tab") {

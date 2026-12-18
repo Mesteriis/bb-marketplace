@@ -195,22 +195,31 @@ export function createLimiter(deps: LimiterDeps) {
    * way a hold ends: release, expiry at a sample and expiry noticed by
    * `status`. Runs inside the serial queue.
    */
-  async function endHold(at: number, hostRead?: HostLimit): Promise<void> {
+  async function endHold(at: number, hostRead?: HostLimit): Promise<HostLimit | null | undefined> {
     const state = store.state();
-    if (state.hold === null) return;
-    const held = known(state);
+    if (state.hold === null) return hostRead;
+    // A hold with no stored limit has nothing to restore: it is only dropped.
+    if (state.limit === null) {
+      saveState({ ...state, hold: null, previousLimit: null, rule: INITIAL_LIMIT_STATE });
+      raised();
+      return hostRead;
+    }
+    const held = state.limit;
     let restored = held;
+    let host: HostLimit | null | undefined = hostRead;
     if (state.previousLimit !== null) {
-      const host = hostRead ?? (await readHost());
+      host = hostRead ?? (await readHost());
       restored = host === null ? state.previousLimit : Math.min(state.previousLimit, host.effective);
     }
     saveState({ ...state, limit: restored, hold: null, previousLimit: null, rule: INITIAL_LIMIT_STATE });
     if (restored !== held) journal(change(at, held, restored, "release"));
     raised();
+    return host;
   }
 
-  async function readStatus(): Promise<LimitStatus> {
-    const [host, settings] = await Promise.all([readHost(), deps.settings()]);
+  /** `hostRead`: a host already read for this call (null: unreadable); left out, it is read here. */
+  async function readStatus(hostRead?: HostLimit | null): Promise<LimitStatus> {
+    const [host, settings] = await Promise.all([hostRead !== undefined ? hostRead : readHost(), deps.settings()]);
     const state = store.state();
     const now = deps.now();
     return {
@@ -236,8 +245,8 @@ export function createLimiter(deps: LimiterDeps) {
   function status(): Promise<LimitStatus> {
     if (!holdExpired()) return readStatus();
     return serial(async () => {
-      if (holdExpired()) await endHold(deps.now());
-      return readStatus();
+      const host = holdExpired() ? await endHold(deps.now()) : undefined;
+      return readStatus(host);
     });
   }
 
@@ -335,7 +344,7 @@ export function createLimiter(deps: LimiterDeps) {
       });
     },
 
-    /** End a hold now; the rule resumes from the current limit. */
+    /** End a hold now; the rule resumes from the limit it gave back. */
     release(): Promise<LimitStatus> {
       return serial(async () => {
         if (store.state().hold === null) saveState({ ...store.state(), rule: INITIAL_LIMIT_STATE });

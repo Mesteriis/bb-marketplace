@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { type LimitState, STEP_HOLD_HOURS } from "@/hooks/use-limit";
 import { clockText } from "@/lib/present";
 import { cn } from "@/lib/utils";
+import { LIMIT_DRAFT_ATTRIBUTE } from "../src/core/limit-draft";
 import { changeSentence, holdLine, subthreadsWord } from "../src/core/limit-text";
 import { markLabel, parseLimitDraft, scaleLabel, scaleMarks, stepTarget } from "../src/core/slots";
 
@@ -19,20 +20,35 @@ const NUMBER_BOX = "h-7 min-w-6 text-center text-sm font-semibold tabular-nums t
 function LimitNumber({ state, limit, automatic }: { state: LimitState; limit: number; automatic: number | null }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Enter and Escape hand focus back to the number; leaving the field by blur must not take it.
+  const refocus = useRef(false);
   const typing = draft !== null;
   useEffect(() => {
     if (typing) input.current?.select();
+    else if (refocus.current) {
+      refocus.current = false;
+      trigger.current?.focus();
+    }
   }, [typing]);
+  const finish = () => {
+    refocus.current = true;
+    setDraft(null);
+  };
 
   if (draft === null) {
     return (
       <button
+        ref={trigger}
         type="button"
-        aria-label="Set the limit"
+        aria-label={`Set the limit, now ${limit}`}
         title="Type a limit and hold it"
-        disabled={state.busy}
-        onClick={() => setDraft(String(limit))}
-        className={cn(NUMBER_BOX, "rounded-md outline-none hover:bg-state-hover focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60")}
+        // Not `disabled`: a disabled button cannot take the focus back after Enter.
+        aria-disabled={state.busy}
+        onClick={() => {
+          if (!state.busy) setDraft(String(limit));
+        }}
+        className={cn(NUMBER_BOX, "rounded-md outline-none hover:bg-state-hover focus-visible:ring-1 focus-visible:ring-ring aria-disabled:pointer-events-none aria-disabled:opacity-60")}
       >
         {limit}
       </button>
@@ -46,6 +62,7 @@ function LimitNumber({ state, limit, automatic }: { state: LimitState; limit: nu
       inputMode="numeric"
       aria-label="Subthread limit"
       aria-invalid={parsed === null}
+      {...{ [LIMIT_DRAFT_ATTRIBUTE]: "" }}
       value={draft}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => setDraft(null)}
@@ -54,11 +71,11 @@ function LimitNumber({ state, limit, automatic }: { state: LimitState; limit: nu
           event.preventDefault();
           if (parsed === null) return;
           state.hold(parsed, STEP_HOLD_HOURS);
-          setDraft(null);
+          finish();
         } else if (event.key === "Escape") {
+          // The popover leaves this Escape to the field (escapeBelongsToDraft).
           event.preventDefault();
-          event.stopPropagation();
-          setDraft(null);
+          finish();
         }
       }}
       className={cn(NUMBER_BOX, "w-6 rounded-md bg-transparent outline-none ring-1 ring-ring aria-[invalid=true]:text-destructive aria-[invalid=true]:ring-destructive")}
@@ -112,6 +129,9 @@ export function LimitHero({ state }: { state: LimitState }) {
                 <Icon name="Minus" fallback="ChevronDown" className="size-3.5" />
               </button>
               <LimitNumber state={state} limit={status.limit} automatic={status.automatic} />
+              <span className="sr-only" aria-live="polite">
+                Subthread limit {status.limit}
+              </span>
               <button
                 type="button"
                 aria-label="Raise the limit by one"

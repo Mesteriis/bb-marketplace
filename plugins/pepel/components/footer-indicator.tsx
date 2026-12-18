@@ -9,6 +9,7 @@
 // every kill; this file only shows a plan and returns the plan id it was given.
 import { FooterPill } from "@/components/footer-pill";
 import { LimitHero } from "@/components/limit-hero";
+import { escapeBelongsToDraft } from "../src/core/limit-draft";
 import { MainThreadsBlock } from "@/components/main-threads";
 import { type LimitState, useLimit } from "@/hooks/use-limit";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -174,6 +175,10 @@ export function FooterIndicator() {
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           content.current?.focus({ preventScroll: true });
+        }}
+        // An Escape pressed in the open limit field cancels that edit, not the popover.
+        onEscapeKeyDown={(event) => {
+          if (escapeBelongsToDraft(event.target as Element | null)) event.preventDefault();
         }}
         className="w-[26rem] max-w-[calc(100vw-1rem)] p-0"
       >
