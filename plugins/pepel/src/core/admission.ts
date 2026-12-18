@@ -85,6 +85,7 @@ function decideByShares(
   const { runningByRoot, waitingByRoot } = familyLoad({
     running: counted,
     waiting: families.waiting,
+    // All running threads, not just the counted ones: a waiting thread that already runs is not waiting.
     runningIds: new Set(input.running.map((entry) => entry.id)),
     skipId: input.thread.id,
     rootOf: families.rootOf,

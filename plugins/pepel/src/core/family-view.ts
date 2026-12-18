@@ -45,6 +45,8 @@ export interface FamilyRow {
   waiting: number;
   /** The root itself runs a turn now (it is one of the running main threads). */
   mainRunning: boolean;
+  /** The root is known to have no parent, so its priority can be set. */
+  settable: boolean;
 }
 
 const label = (row: FamilyRow): string => row.title ?? row.threadId;
@@ -62,6 +64,8 @@ export function buildFamilies(input: {
   runningIds: ReadonlySet<string>;
   rootOf(threadId: string): string | undefined;
   priorityOf(root: string): Priority;
+  /** The thread is known to have no parent. */
+  isMainThread(threadId: string): boolean;
   titleOf(threadId: string): string | null;
 }): FamilyRow[] {
   const { runningByRoot, waitingByRoot } = familyLoad(input);
@@ -80,6 +84,7 @@ export function buildFamilies(input: {
     share: shares.get(root) ?? 0,
     waiting: waitingByRoot.get(root) ?? 0,
     mainRunning: mainIds.has(root),
+    settable: input.isMainThread(root),
   }));
   return rows.sort(
     (a, b) =>

@@ -30,8 +30,11 @@ export function runWithDeadline<T>(call: () => Promise<T>, ms: number, timer: De
     if (over) return;
     over = true;
     timer.clear(handle);
-    report();
-    handlers.onDone();
+    try {
+      report();
+    } finally {
+      handlers.onDone();
+    }
   };
   const handle = timer.set(() => finish(() => handlers.onError(NO_ANSWER)), ms);
   let promise: Promise<T>;

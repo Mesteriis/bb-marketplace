@@ -1,8 +1,9 @@
 /**
  * Answers BB's `message.dispatch` check: a message to a subthread waits while
- * the subthread limit is full, anything else proceeds. BB fails message
- * sending in every thread when a hook handler throws, so `decide` never
- * throws and answers `proceed` on any failure.
+ * the subthread limit is full, or while a free place is kept for another family
+ * that is under its share; anything else proceeds. BB fails message sending in
+ * every thread when a hook handler throws, so `decide` never throws and answers
+ * `proceed` on any failure.
  */
 import { type AdmissionInput, type AdmissionPass, decideAdmission, waitReason } from "../../core/admission";
 import type { Priority } from "../../core/family-shares";

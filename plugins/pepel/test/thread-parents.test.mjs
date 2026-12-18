@@ -91,7 +91,7 @@ test("rootOf stops on a cycle", async () => {
     { id: "thr_b", parentThreadId: "thr_a" },
   ]);
   await parents.seed();
-  assert.equal(typeof parents.rootOf("thr_a"), "string");
+  assert.equal(parents.rootOf("thr_a"), "thr_a");
 });
 
 test("rootOf stops on a chain deeper than 32 steps", async () => {
@@ -99,5 +99,5 @@ test("rootOf stops on a chain deeper than 32 steps", async () => {
   for (let i = 1; i <= 40; i++) list.push({ id: `t${i}`, parentThreadId: `t${i - 1}` });
   const { parents } = make(async () => list);
   await parents.seed();
-  assert.equal(typeof parents.rootOf("t40"), "string");
+  assert.equal(parents.rootOf("t40"), "t8");
 });

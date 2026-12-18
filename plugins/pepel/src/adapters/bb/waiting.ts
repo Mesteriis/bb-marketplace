@@ -12,8 +12,8 @@ export interface QueuedEntry {
 }
 
 export interface Waiting {
-  /** Counts the row if this plugin holds it; otherwise releases it. */
-  queued(entry: QueuedEntry): void;
+  /** Counts the row if this plugin holds it; otherwise releases it. True when it released a row held until now. */
+  queued(entry: QueuedEntry): boolean;
   /** The row dispatched or was cancelled; true when it was one this plugin held. */
   gone(entry: QueuedEntry): boolean;
   forget(threadId: string): void;
@@ -41,15 +41,15 @@ export function createWaiting(pluginId: string): Waiting {
   return {
     queued(entry) {
       const key = ids(entry);
-      if (!key) return;
+      if (!key) return false;
       const wait = entry.waitingOn;
       if (wait?.kind === "plugin" && wait.pluginId === pluginId) {
         const rows = held.get(key.threadId) ?? new Set<string>();
         rows.add(key.id);
         held.set(key.threadId, rows);
-      } else {
-        release(key.threadId, key.id);
+        return false;
       }
+      return release(key.threadId, key.id);
     },
     gone(entry) {
       const key = ids(entry);

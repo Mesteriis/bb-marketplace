@@ -366,6 +366,21 @@ for (const name of ["message.dispatched", "message.cancelled"]) {
   });
 }
 
+test("a held row taken over by another plugin asks for one recheck; a repeat or a never-held row does not", async () => {
+  const { harness } = await load();
+  await tick();
+  await harness.emitThreadEvent("message.queued", { entry: queuedRow("q1", "thr_w") });
+  await tick();
+  const base = harness.recheckCount;
+  await harness.emitThreadEvent("message.queued", { entry: queuedRow("q1", "thr_w", "concurrency-limit") });
+  await tick();
+  assert.equal(harness.recheckCount, base + 1);
+  await harness.emitThreadEvent("message.queued", { entry: queuedRow("q1", "thr_w", "concurrency-limit") });
+  await harness.emitThreadEvent("message.queued", { entry: queuedRow("q9", "thr_zz", "concurrency-limit") });
+  await tick();
+  assert.equal(harness.recheckCount, base + 1);
+});
+
 // An RPC reports a thrown PluginCliError by its message; the codes (not_a_main_thread, unknown_thread) stay on the server side.
 test("prioritySet refuses a subthread and an unknown thread", async () => {
   const { harness } = await load();
@@ -389,8 +404,8 @@ test("prioritySet changes the shares in the answer, asks for a recheck and tells
   await harness.emitThreadEvent("thread.active", event("thr_s2", "thr_m2"));
   const before = await harness.callRpc("limitStatus", null);
   assert.deepEqual(before.families, [
-    { threadId: "thr_m1", title: "First", priority: "normal", running: 1, share: 2, waiting: 0, mainRunning: true },
-    { threadId: "thr_m2", title: "Second", priority: "normal", running: 1, share: 2, waiting: 0, mainRunning: true },
+    { threadId: "thr_m1", title: "First", priority: "normal", running: 1, share: 2, waiting: 0, mainRunning: true, settable: true },
+    { threadId: "thr_m2", title: "Second", priority: "normal", running: 1, share: 2, waiting: 0, mainRunning: true, settable: true },
   ]);
   await tick();
   const base = harness.recheckCount;
@@ -398,8 +413,8 @@ test("prioritySet changes the shares in the answer, asks for a recheck and tells
   const after = await harness.callRpc("prioritySet", { threadId: "thr_m1", priority: "high" });
   await tick();
   assert.deepEqual(after.families, [
-    { threadId: "thr_m1", title: "First", priority: "high", running: 1, share: 3, waiting: 0, mainRunning: true },
-    { threadId: "thr_m2", title: "Second", priority: "normal", running: 1, share: 1, waiting: 0, mainRunning: true },
+    { threadId: "thr_m1", title: "First", priority: "high", running: 1, share: 3, waiting: 0, mainRunning: true, settable: true },
+    { threadId: "thr_m2", title: "Second", priority: "normal", running: 1, share: 1, waiting: 0, mainRunning: true, settable: true },
   ]);
   assert.equal(harness.recheckCount, base + 1);
   assert.equal(signals(LIMIT_CHANGED).length, signalsBefore + 1);
@@ -427,13 +442,13 @@ test("deleting a main thread drops its priority and its waiting rows", async () 
   await harness.callRpc("prioritySet", { threadId: "thr_m1", priority: "high" });
   await harness.emitThreadEvent("message.queued", { entry: queuedRow("q1", "thr_m1") });
   assert.deepEqual(familiesById(await harness.callRpc("limitStatus", null)).thr_m1, {
-    threadId: "thr_m1", title: "First", priority: "high", running: 0, share: 4, waiting: 1, mainRunning: false,
+    threadId: "thr_m1", title: "First", priority: "high", running: 0, share: 4, waiting: 1, mainRunning: false, settable: true,
   });
   await harness.emitThreadEvent("thread.deleted", event("thr_m1", null, "idle"));
   harness.sdk.stub("threads.list", async () => [titled("thr_m1", "First", "active")]);
   await harness.emitThreadEvent("thread.active", event("thr_m1", null));
   assert.deepEqual(familiesById(await harness.callRpc("limitStatus", null)).thr_m1, {
-    threadId: "thr_m1", title: "First", priority: "normal", running: 0, share: 0, waiting: 0, mainRunning: true,
+    threadId: "thr_m1", title: "First", priority: "normal", running: 0, share: 0, waiting: 0, mainRunning: true, settable: true,
   });
 });
 
@@ -468,10 +483,20 @@ test("a thread with a priority that gets a parent counts in the family of the ne
   await harness.emitThreadEvent("thread.active", event("thr_xs", "thr_x"));
   await harness.callRpc("prioritySet", { threadId: "thr_x", priority: "high" });
   assert.deepEqual((await harness.callRpc("limitStatus", null)).families, [
-    { threadId: "thr_x", title: null, priority: "high", running: 1, share: 4, waiting: 0, mainRunning: true },
+    { threadId: "thr_x", title: null, priority: "high", running: 1, share: 4, waiting: 0, mainRunning: true, settable: true },
   ]);
   await harness.emitThreadEvent("experimental_thread.parentChanged", { ...event("thr_x", "thr_m"), previousParentThreadId: null });
   assert.deepEqual((await harness.callRpc("limitStatus", null)).families, [
-    { threadId: "thr_m", title: "Main", priority: "normal", running: 2, share: 4, waiting: 0, mainRunning: false },
+    { threadId: "thr_m", title: "Main", priority: "normal", running: 2, share: 4, waiting: 0, mainRunning: false, settable: true },
   ]);
+});
+
+test("a family whose root has an unknown parent cannot take a priority", async () => {
+  const { harness } = await load();
+  harness.sdk.stub("threads.list", async () => [titled("thr_o", "Orphan", "active"), titled("thr_m", "Main", "active")]);
+  harness.sdk.stub("threads.listRunning", async () => []);
+  await harness.emitThreadEvent("thread.active", event("thr_o", "thr_gone"));
+  await harness.emitThreadEvent("thread.active", event("thr_m", null));
+  const rows = (await harness.callRpc("limitStatus", null)).families;
+  assert.deepEqual(rows.map((f) => [f.threadId, f.settable]), [["thr_m", true], ["thr_o", false]]);
 });

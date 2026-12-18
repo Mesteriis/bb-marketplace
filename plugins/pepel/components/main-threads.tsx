@@ -9,7 +9,7 @@ import type { LimitStatusView } from "../lib/contract";
 import { familyCaption } from "../src/core/limit-text";
 
 type Family = NonNullable<LimitStatusView["families"]>[number];
-type MainThread = Pick<Family, "threadId" | "title"> & { mainRunning?: boolean };
+type MainThread = Pick<Family, "threadId" | "title">;
 
 const MAIN_NEVER_HELD = "Main threads are never held; their subthreads share the limit";
 const RUNNING_NOW = "Running a turn now; main threads are never held";
@@ -29,35 +29,36 @@ function MainThreadRow({
   const error = limit.priorityError?.threadId === thread.threadId ? limit.priorityError.message : null;
   return (
     <li className="rounded-md pl-2">
-      <div className="flex flex-wrap items-center gap-x-2">
+      {/* Line 1: marker slot, title, switch. Line 2: the caption. The same at every width. */}
+      <div className="flex items-center gap-2">
+        <span className="flex size-1.5 shrink-0 items-center justify-center">
+          {family?.mainRunning ? (
+            <span role="img" aria-label={RUNNING_NOW} title={RUNNING_NOW} className="size-1.5 rounded-full bg-muted-foreground/50" />
+          ) : null}
+        </span>
         <button
           type="button"
           onClick={onOpen}
           title={title}
           className={cn(
-            "group flex h-8 min-w-0 flex-1 basis-24 items-center rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            "group flex h-8 min-w-0 flex-1 items-center rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
             "max-md:pointer-coarse:h-11",
           )}
         >
           <span className="truncate decoration-muted-foreground/60 underline-offset-4 group-hover:underline">{title}</span>
         </button>
-        {family === undefined ? null : (
-          <>
-            {family.mainRunning ? (
-              <span role="img" aria-label={RUNNING_NOW} title={RUNNING_NOW} className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
-            ) : null}
-            <PrioritySwitch
-              title={title}
-              value={family.priority}
-              disabled={limit.priorityBusy !== null}
-              onChange={(priority) => limit.setPriority(thread.threadId, priority)}
-            />
-            <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">{familyCaption(family)}</span>
-          </>
-        )}
+        {family?.settable ? (
+          <PrioritySwitch
+            title={title}
+            value={family.priority}
+            disabled={limit.priorityBusy !== null}
+            onChange={(priority) => limit.setPriority(thread.threadId, priority)}
+          />
+        ) : null}
       </div>
+      {family === undefined ? null : <p className="truncate pl-3.5 text-xs tabular-nums text-muted-foreground">{familyCaption(family)}</p>}
       {error === null ? null : (
-        <p role="alert" title={error} className="truncate pb-1 text-xs text-destructive">
+        <p role="alert" title={error} className="truncate pb-1 pl-3.5 text-xs text-destructive">
           {error}
         </p>
       )}

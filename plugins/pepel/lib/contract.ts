@@ -100,6 +100,8 @@ export const limitStatusSchema = z.object({
         waiting: z.number(),
         /** The main thread itself runs a turn now; false for an idle root whose subthreads run. */
         mainRunning: z.boolean(),
+        /** The root is a known main thread; only then can its priority be set. */
+        settable: z.boolean(),
       }),
     )
     .nullable(),

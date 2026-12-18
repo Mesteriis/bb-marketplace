@@ -48,6 +48,7 @@ test("a rejection in time reports its message", async () => {
   runWithDeadline(() => Promise.reject(new Error("not a main thread")), 15000, timer, handlers);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(log, ["error:not a main thread", "done"]);
+  assert.equal(timer.count(), 0);
 });
 
 test("a settle after the deadline changes nothing", async () => {
@@ -66,5 +67,15 @@ test("a call that throws at once reports its message", () => {
   const { log, handlers } = recorder();
   runWithDeadline(() => { throw new Error("boom"); }, 15000, timer, handlers);
   assert.deepEqual(log, ["error:boom", "done"]);
+  assert.equal(timer.count(), 0);
+});
+
+test("done still runs when the report throws", () => {
+  const timer = manualTimer();
+  const log = [];
+  const handlers = { onResult() {}, onError: () => { throw new Error("render failed"); }, onDone: () => log.push("done") };
+  runWithDeadline(() => new Promise(() => {}), 15000, timer, handlers);
+  assert.throws(() => timer.fire(), /render failed/);
+  assert.deepEqual(log, ["done"]);
   assert.equal(timer.count(), 0);
 });

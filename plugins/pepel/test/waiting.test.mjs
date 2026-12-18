@@ -75,3 +75,14 @@ test("gone says whether it released a row this plugin held", () => {
   assert.equal(w.gone(ours("q9", "thr_zz")), false);
   assert.equal(w.gone({ id: 1 }), false);
 });
+
+test("queued says whether it released a row this plugin held", () => {
+  const w = createWaiting("makosh-pepel");
+  assert.equal(w.queued(ours("q1", "thr_b1")), false);
+  const taken = { id: "q1", threadId: "thr_b1", waitingOn: { kind: "plugin", pluginId: "concurrency-limit" } };
+  assert.equal(w.queued(taken), true);
+  assert.equal(w.queued(taken), false);
+  assert.equal(w.queued({ id: "q2", threadId: "thr_b2", waitingOn: null }), false);
+  assert.equal(w.queued(null), false);
+  assert.deepEqual(w.threads(), []);
+});

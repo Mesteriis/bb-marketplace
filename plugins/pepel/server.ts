@@ -603,8 +603,12 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     });
   }
   // BB tells every plugin about every queued row; the set keeps only the rows this plugin holds.
-  // A queued row is not rechecked: a recheck re-queues the waiting rows and would loop.
-  bb.events.on("message.queued", ({ entry }) => families.queued(entry));
+  // A row Pepel keeps is not rechecked when it is queued: a recheck re-queues the waiting rows and would loop.
+  // A row Pepel held that moved to another plugin is rechecked once: its place may have freed for others,
+  // and it cannot loop, because a released row is never released twice.
+  bb.events.on("message.queued", ({ entry }) => {
+    if (families.queued(entry)) recheckQueue();
+  });
   for (const name of ["message.dispatched", "message.cancelled"] as const) {
     bb.events.on(name, ({ entry }) => {
       // Only a row Pepel held can free a place for another; BB reports every plugin's rows.

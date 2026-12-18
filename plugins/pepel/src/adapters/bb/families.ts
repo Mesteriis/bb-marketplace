@@ -28,11 +28,12 @@ export function createFamilies(deps: { parents: ThreadParents; priorities: Prior
         ...input,
         waiting: deps.waiting.threads(),
         rootOf: (id) => deps.parents.rootOf(id),
+        isMainThread: (id) => deps.parents.parentOf(id) === null,
         priorityOf,
       });
     },
-    /** A queued row appeared or moved; counted only if this plugin holds it. */
-    queued: (entry: QueuedEntry): void => deps.waiting.queued(entry),
+    /** A queued row appeared or moved; counted only if this plugin holds it. True when it released a row Pepel was holding. */
+    queued: (entry: QueuedEntry): boolean => deps.waiting.queued(entry),
     /** A queued row dispatched or was cancelled; true when Pepel was holding it. */
     gone: (entry: QueuedEntry): boolean => deps.waiting.gone(entry),
     /** Only a known main thread takes a priority. */
@@ -45,8 +46,9 @@ export function createFamilies(deps: { parents: ThreadParents; priorities: Prior
     },
     /** The thread was archived or deleted. */
     forget(threadId: string): void {
-      deps.priorities.forget(threadId);
+      // The waiting set first: a failed database write must not leave it uncleaned.
       deps.waiting.forget(threadId);
+      deps.priorities.forget(threadId);
     },
   };
 }
