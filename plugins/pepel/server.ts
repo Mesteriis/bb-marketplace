@@ -1144,8 +1144,10 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     description:
       "The subthread limit of the machine BB's server runs on, and why it is what it is: the current limit " +
       "(it counts only threads that have a parent; main threads are never held), the host's own overall " +
-      "ceiling, whether Makosh Pepel adjusts the limit to the load, a hold the user set, and the latest " +
-      "changes with their reasons. Read-only: it cannot change the limit.",
+      "ceiling, whether Makosh Pepel adjusts the limit to the load, a hold the user set, the latest " +
+      "changes with their reasons, and the main threads (a main thread with all its subthreads) with " +
+      "their priority, share of the limit, places used and threads waiting. Read-only: it cannot change " +
+      "the limit or a priority.",
     instructions:
       "Call pepel_limit_status when asked how many threads may run at once, why threads are queued, or why " +
       "the limit changed. To change the limit the user uses the Makosh Pepel popover.",
@@ -1258,7 +1260,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
           },
         }),
         limit: cliCommand({
-          summary: "The subthread limit, the host's overall ceiling, whether the limit follows the load, and its latest changes",
+          summary: "The subthread limit, the host's overall ceiling, whether the limit follows the load, its latest changes, and each main thread's priority and share",
           options: { json: { type: "boolean", description: "Emit JSON" } },
           async run(input) {
             if (input.options.json) {

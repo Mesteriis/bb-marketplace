@@ -12,7 +12,7 @@ the interface. The thread limit and the cleanup are new.
 ## Subthread limit
 
 The limit counts only subthreads, threads that have a parent. A main thread
-is never held, and a message from a subthread to its parent starts the
+is never held (see "Priorities and shares" below), and a message from a subthread to its parent starts the
 parent's turn without waiting. A message that would start a subthread's turn
 while the limit is full waits in BB's queue (`N of N subthreads running`)
 until a place frees. The decision is made in the `message.dispatch` hook
@@ -51,11 +51,39 @@ switch and a hold for 1–8 hours. The rule is a pure function in
 `src/core/limit-rule.ts`; the wording is in `src/core/limit-text.ts`.
 
 With the `agentInstructions` setting on (the default), the plugin adds a short
-section to every thread's instructions: a subthread may queue, which Pepel
-tools exist, that only the user changes the limit, and to archive finished subthreads
+section to every thread's instructions: a subthread may queue (also while a
+place is kept for another main thread), which Pepel tools exist, that only the user changes the limit, and to archive finished subthreads
 (`src/core/agent-instructions.ts`, `src/adapters/bb/agent-instructions.ts`).
 A thread keeps the text it started with, so the section holds no numbers;
 `pepel_limit_status` does. Agents still have no tool that changes the limit.
+
+## Priorities and shares
+
+A family is a main thread with all its subthreads of any depth. The user sets
+each main thread's priority in the popover: `high`, `normal` (default) or
+`background`, weights 2, 1 and 0. The limit is divided between the active
+families (a running subthread, or one the plugin is holding) by largest
+remainders (`src/core/family-shares.ts`; the derivation of active families,
+shared by the gate and the status, is `src/core/family-view.ts`). A share is
+not a reservation: an unused share is lent. A subthread over its family's share
+starts while a place is free, but waits when a family under its share has a
+subthread waiting, with the reason `N of M places of this main thread used; a
+free place is kept for another` (`cause: "share"` in `src/core/admission.ts`).
+A background family has no share and runs on spare places.
+
+The threads the plugin holds are tracked from BB's queue events
+(`src/adapters/bb/waiting.ts`, bound to the parent directory and the stored
+priorities in `src/adapters/bb/families.ts`). The set is in memory: after a
+restart it rebuilds as rows queue again, and lending is briefly more generous.
+Priorities are stored in the plugin's `state` table
+(`src/adapters/bb/priority-store.ts`) and forgotten when the main thread is
+archived or deleted. Only the user changes one, through the `prioritySet` RPC
+behind the popover's switch (`components/main-threads.tsx`,
+`components/priority-switch.tsx`); there is no agent tool or CLI command for
+it. `bb makosh-pepel limit` and `pepel_limit_status` print one line per main
+thread (priority, places used of the share, waiting) and, to do so, read BB's
+thread list. An action in the popover that gets no answer within 15 seconds
+re-enables the controls and says so.
 
 ## Cleanup
 

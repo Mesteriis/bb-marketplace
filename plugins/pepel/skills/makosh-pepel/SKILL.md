@@ -90,7 +90,7 @@ and so does a system notice to a thread that has subthreads. A message that
 would start a subthread's turn while the limit is full waits in BB's queue
 with the reason `N of N subthreads running`; it starts when a place frees.
 That is not a failure: do not respawn the thread, resend the message or kill
-anything. A message to a thread already running joins its turn at once. The
+anything. (Between main threads' families there is a second reason, below.) A message to a thread already running joins its turn at once. The
 check is BB's `message.dispatch` hook; on any error it lets the message
 through.
 
@@ -132,18 +132,51 @@ busiest thread, at most once in 30 minutes.
 `pepel_limit_status` and `bb makosh-pepel limit` print the subthread limit,
 the host's overall ceiling, whether Auto is on, a hold, and the latest
 changes with their reasons (`−2 at 18:40: load 2.34× cores`; the first row
-reads `taken over from the host limit`). Both only read. There is no agent
-tool that changes the limit, sets a hold or flips Auto; to change it, point
-the user to the popover. Before fanning out several subthreads, call
+reads `taken over from the host limit`). They also list the main threads, one
+line each: priority, places used of the share, and waiting subthreads
+(`high        2 of 3  Title (thr_m1), 1 waiting`; a background family shows
+`0 of 0`). To list them they read BB's thread list as well, so they take a
+moment longer than before. Both only read. There is no agent tool that
+changes the limit, a priority, a hold or Auto; to change them, point the user
+to the popover. Before fanning out several subthreads, call
 `pepel_limit_status` and size the batch to the free places.
 
 With the `agentInstructions` setting on (the default), the plugin adds a short
 section to every thread's instructions saying all this: a subthread may queue,
-which Pepel tools exist, that only the user changes the limit, and to archive
-finished subthreads. A thread keeps the text it started with, so the section
+also while a place is kept for another main thread, which Pepel tools exist,
+that only the user changes the limit, and to archive finished subthreads. A thread keeps the text it started with, so the section
 holds no numbers; use
 `pepel_limit_status` for them. `bb plugin config makosh-pepel set
 agentInstructions false` turns it off for threads started afterwards.
+
+## Priorities and shares
+
+A **family** is a main thread with all its subthreads of any depth. The user
+gives each main thread a priority in the popover: `high` (weight 2), `normal`
+(weight 1, the default) or `background` (weight 0). The subthread limit is
+divided between the families that are **active**, that is, have a running
+subthread or one Pepel is holding, in proportion to their weights, by largest
+remainders (a tie goes to the higher priority, then the smaller thread id).
+A background family has no share. An active family left with 0 by the rounding
+takes one place from the family with the largest share if that share is above
+1. Example: a limit of 6 between a `high` and a `normal` family gives 4 and 2.
+
+A share is not a reservation. A family that does not use its places lends
+them: a subthread over its family's share still starts while a place is free,
+unless a family under its share has a subthread waiting. Then it waits with the
+reason `N of M places of this main thread used; a free place is kept for
+another`, and starts when a place frees. A background family runs only on such
+spare places: it waits whenever another family with a subthread waiting is
+under its share. A main thread itself is never held. A subthread over the
+whole limit still waits with `N of N subthreads running`. Both waits are
+normal; do not respawn, resend or kill.
+
+Only the user changes a priority, with the High / Normal / Background switch
+beside a main thread in the popover. There is no agent tool or CLI command for
+it. A priority is forgotten when the main thread is archived or deleted. The
+set of threads Pepel is holding is kept in memory, fed by BB's queue events;
+after a plugin restart it rebuilds itself as rows queue again, and until it
+does lending is briefly more generous than the shares say.
 
 ## Usage: who uses what in BB
 
@@ -253,7 +286,17 @@ subthreads running` (main threads outside the limit are counted beside it), the 
 places the limit between the rule's bounds and the host's automatic limit,
 and a sentence on the last change (`Auto lowered the limit by 1 at 19:59:
 thermal pressure heavy.`). − and + set the limit and hold it for 2 hours;
-the popover then says `Held at 6 until 21:59` with Release.
+the popover then says `Held at 6 until 21:59` with Release. An action that
+gets no answer within 15 seconds re-enables the controls and says so.
+
+Under the places, a **Main threads · share of the limit** block lists the main
+threads that run a turn (about three rows, then it scrolls) and the families
+active under others. Each row has the thread's title, a High / Normal /
+Background switch, and `2 of 3 · 1 waiting` (places used of the share, and
+subthreads Pepel holds); a background family reads `1 on spare places`. A dot
+marks a main thread running a turn; one that is only a family root with
+running subthreads is not counted as running outside the limit. The switch
+asks and the row changes when the answer arrives.
 
 Below, the threads that run a turn are listed first, each with the number
 of the place it holds (amber when the limit dropped below it), then up to
