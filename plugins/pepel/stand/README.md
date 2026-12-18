@@ -32,6 +32,16 @@ a non-empty directory it did not make, or a path whose parent does not exist. `s
 repository rule to the shots directory, uses `CHROME=/path/to/chrome-headless-shell` if set, and exits 1
 when a state's page showed the `stand-error` element or did not mount.
 
+## Layout check
+
+After a state settles, `index.html` measures the popover's sections (`data-pepel-area`: hero, places,
+waiting, mains, metrics, episode, footer, and the column that holds the first three) and what they
+draw, clipped by their clipping ancestors. A section that draws below its own box or outside the popover,
+or two sections whose drawn extents meet, add `<pre id="stand-overlap">` listing them; `shoot.sh` dumps each
+state at 1440, 1024 and 390 wide, prints `layout: <state> at <width>: <pairs>` and exits 1. The page also
+holds a hidden `<pre id="stand-areas">`: JSON with, for the places, waiting and mains areas, each row as
+`whole`, `cut` or `hidden`. A cut row inside its own box is allowed.
+
 ## Real and stubbed
 
 Real: React, `HotspotPopover`, `FooterPill`, `useLimit()`, every component and the

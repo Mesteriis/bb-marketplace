@@ -47,7 +47,7 @@ export function WaitingList({ queue, onOpen }: { queue: LimitStatusView["queue"]
   const panelId = "pepel-waiting-list";
   // The section gives up height first when the popover is short: the places list above keeps its rows.
   return (
-    <section aria-label="Waiting for a place" className={cn("flex flex-col px-4 pt-2", open ? "min-h-22 shrink-[100]" : "shrink-0")}>
+    <section aria-label="Waiting for a place" data-pepel-area="waiting" className={cn("flex flex-col px-4 pt-2", open ? "min-h-22 shrink-[100] overflow-hidden" : "shrink-0")}>
       <button
         type="button"
         aria-expanded={open}
@@ -63,7 +63,7 @@ export function WaitingList({ queue, onOpen }: { queue: LimitStatusView["queue"]
       </button>
       {open ? (
         // About two rows tall, then it scrolls (the popover has a fixed height); the -mx-2 keeps the row highlight inside the clipping box.
-        <ul id={panelId} className="-mx-2 min-h-0 max-h-24 overflow-y-auto">
+        <ul id={panelId} className="-mx-2 min-h-0 max-h-24 flex-1 overflow-y-auto">
           {queue.map((row) => (
             <WaitingRow key={row.threadId} row={row} now={now} onOpen={() => onOpen(row.threadId)} />
           ))}

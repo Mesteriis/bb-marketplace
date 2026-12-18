@@ -232,8 +232,6 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
   // away leaves its room, so the rows above do not move after the click.
   const [idleHidden, setIdleHidden] = useState(0);
   const listRef = useNoShrink(idleHidden);
-  // The main threads block keeps its tallest height too, so the popover does not shrink when a main thread ends its turn.
-  const mainsRef = useNoShrink(0);
   const { open: openMonitor, busy: monitorBusy, error: monitorError } = useOpenMonitor();
 
   /** With `key`, one process of the thread (a drill-down row) and the targets it started. */
@@ -352,7 +350,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
       <div
         className={cn("flex max-h-[min(40rem,80dvh)] flex-col text-sm max-md:max-h-[calc(92dvh-3rem)]", plan !== null && "hidden")}
       >
-        <div className="shrink-0 space-y-3 p-4 pb-3">
+        <div data-pepel-area="hero" className="shrink-0 space-y-3 p-4 pb-3">
           {state.error !== null && status === null ? (
             <ErrorNote title="Can't read Hotspot right now" detail={state.error} onRetry={state.retry} />
           ) : (
@@ -363,7 +361,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
         </div>
 
         {latest === null ? null : (
-          <section {...hold.handlers} className="flex min-h-0 flex-1 flex-col border-t border-border pt-3 pb-1.5">
+          <section {...hold.handlers} data-pepel-area="column" className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-border pt-3 pb-1.5">
             {/*
               The header row carries BB's total in the rows' own CPU and
               memory columns, so the total costs no height; the rows below
@@ -383,7 +381,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 <BbTotal bb={latest.bb} />
               )}
             </div>
-            <div className="min-h-16 shrink overflow-y-auto px-4 pt-1 max-md:pointer-coarse:min-h-22">
+            <div data-pepel-area="places" className="min-h-18 shrink overflow-y-auto px-4 pt-1 max-md:pointer-coarse:min-h-24">
               {/*
                 The popover hangs from the footer, so any change in its height
                 moves everything above the change. The list keeps room for
@@ -451,7 +449,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 navigate.toThread(threadId);
               }}
             />
-            <div ref={mainsRef} className={cn("flex shrink-[0.05] flex-col", part.mains !== null && part.mains.length > 0 && "min-h-20")}>
+            <div data-pepel-area="mains" className={cn("flex min-h-0 shrink-[4] flex-col overflow-hidden", part.mains !== null && part.mains.length > 0 && "min-h-20")}>
               <MainThreadsBlock
                 mains={part.mains}
                 families={limit.status?.families ?? null}
@@ -466,7 +464,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
         )}
 
         {latest === null ? null : (
-          <section className="shrink-0 space-y-2 border-t border-border px-4 py-3">
+          <section data-pepel-area="metrics" className="shrink-0 space-y-2 border-t border-border px-4 py-3">
             <MetricsRow status={status} size="sheet" lead="usage" />
             {monitorError !== null ? (
               <p role="alert" title={monitorError} className="truncate text-xs text-destructive">
@@ -481,7 +479,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
         )}
 
         {overview === null || overview.episodes.length === 0 ? null : (
-          <section className="shrink-0 border-t border-border px-2 py-1.5">
+          <section data-pepel-area="episode" className="shrink-0 border-t border-border px-2 py-1.5">
             <ul>
               <EpisodeRow
                 episode={overview.episodes[0]}
@@ -494,7 +492,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
           </section>
         )}
 
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 text-xs">
+        <div data-pepel-area="footer" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-2.5 text-xs">
           <Button
             variant="outline"
             size="sm"

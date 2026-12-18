@@ -5,7 +5,7 @@
 # The page's clock is frozen (runtime-shim.mjs) and Chromium runs with TZ=UTC and --lang=en-US,
 # so the same build gives byte-identical PNGs.
 # Chromium has to run outside the command sandbox.
-# Exits 1 when a state rendered the stand's error marker or did not mount. CHROME overrides the browser.
+# Exits 1 when a state rendered the stand's error marker, did not mount, or showed overlapping sections (stand-overlap, printed with the pairs). CHROME overrides the browser.
 set -eu
 BUILT="${1:?built dir (from build.sh)}"
 SHOTS_ARG="${2:?shots dir}"
@@ -34,6 +34,17 @@ for state in $STATES; do
   DOM="$(TZ=UTC "$CHROME" --headless --lang=en-US --disable-gpu --allow-file-access-from-files --virtual-time-budget=3000 \
     --dump-dom "file://$BUILT/index.html#$state,light" 2>/dev/null || true)"
   case "$DOM" in *'id="stand-error"'*) BAD="$BAD $state(error)";; *'id="pop"'*) ;; *) BAD="$BAD $state(not mounted)";; esac
+  # The layout check (index.html): sections that overlap or draw outside their box, at each width.
+  for width in 1440 1024 390; do
+    LAYOUT="$(TZ=UTC "$CHROME" --headless --lang=en-US --disable-gpu --allow-file-access-from-files --window-size="$width",900 --virtual-time-budget=3000 \
+      --dump-dom "file://$BUILT/index.html#$state,light" 2>/dev/null | tr '\n' ' ' || true)"
+    case "$LAYOUT" in
+      *'id="stand-overlap"'*)
+        PAIRS="$(printf '%s' "$LAYOUT" | sed -n 's/.*id="stand-overlap">\([^<]*\)<.*/\1/p')"
+        echo "layout: $state at $width: $PAIRS" >&2
+        BAD="$BAD $state(overlap@$width)";;
+    esac
+  done
   for width in 1440 1024 390; do shoot "$state" "$width" light "$state-$width.png"; done
   for width in 1440 390; do shoot "$state" "$width" dark "$state-$width-dark.png"; done
 done

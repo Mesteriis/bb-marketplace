@@ -1,7 +1,8 @@
 // Main threads (the status `families`), listed under the places: the subthread limit
 // never holds them, so they take no place themselves; each carries its priority switch and
 // how much of its share of the limit its subthreads use. The block sits under the scrolling
-// thread list, so its rows stay in view when the list is long.
+// thread list, so its rows stay in view when the list is long; short of height it keeps its heading and
+// one row, and scrolls inside its own box.
 import { PrioritySwitch } from "@/components/priority-switch";
 import type { LimitState } from "@/hooks/use-limit";
 import { cn } from "@/lib/utils";
@@ -82,7 +83,7 @@ export function MainThreadsBlock({
   if (mains === null || mains.length === 0) return null;
   const byId = new Map((families ?? []).map((family) => [family.threadId, family]));
   return (
-    <section aria-label="Main threads · share of the limit" className="flex min-h-20 shrink-[0.05] flex-col px-4 pt-2">
+    <section aria-label="Main threads · share of the limit" className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pt-2">
       <h4 title={MAIN_NEVER_HELD} className="shrink-0 pb-0.5 text-xs font-medium text-muted-foreground">
         Main threads · share of the limit
       </h4>

@@ -33,4 +33,77 @@ try {
   failure.textContent = "STAND ERROR: " + error;
   document.body.replaceChildren(failure);
 }
+
+// Layout check: after the state has settled, no section of the popover may draw outside its own box or
+// over another section. On a defect it adds a pre element whose id is the word stand, a hyphen and the word
+// overlap, listing the offenders (shoot.sh fails on it); always adds a hidden pre with the rows each scrolling area shows.
+setTimeout(() => {
+  try {
+    const pop = document.getElementById("pop");
+    if (!pop) return;
+    const R = (e) => e.getBoundingClientRect();
+    const meet = (a, b) => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
+    const real = (r) => r.right - r.left > 0.5 && r.bottom - r.top > 0.5;
+    const all = [...pop.querySelectorAll("[data-pepel-area]")];
+    const leaves = all.filter((e) => e.dataset.pepelArea !== "column");
+    /** The box of the area plus what its descendants draw, each clipped by the clipping ancestors up to the area. */
+    const extent = (area) => {
+      let box = R(area);
+      for (const e of area.querySelectorAll("*")) {
+        let r = R(e);
+        for (let up = e.parentElement; r && up; up = up.parentElement) {
+          if (getComputedStyle(up).overflowY !== "visible") r = meet(r, R(up));
+          if (up === area) break;
+        }
+        if (!r || !real(r)) continue;
+        box = { left: Math.min(box.left, r.left), top: Math.min(box.top, r.top), right: Math.max(box.right, r.right), bottom: Math.max(box.bottom, r.bottom) };
+      }
+      return box;
+    };
+    const problems = [];
+    const popBox = R(pop);
+    const ext = new Map(leaves.concat(all.filter((e) => e.dataset.pepelArea === "column")).map((e) => [e, extent(e)]));
+    for (const e of ext.keys()) {
+      const b = ext.get(e);
+      if (b.bottom > popBox.bottom + 0.5 || b.top < popBox.top - 0.5) problems.push(e.dataset.pepelArea + " draws outside the popover");
+      const own = R(e);
+      if (b.bottom > own.bottom + 0.5) problems.push(e.dataset.pepelArea + " draws " + Math.round(b.bottom - own.bottom) + "px below its own box");
+    }
+    for (let i = 0; i < leaves.length; i++) {
+      for (let j = i + 1; j < leaves.length; j++) {
+        const a = ext.get(leaves[i]);
+        const b = ext.get(leaves[j]);
+        const m = meet(a, b);
+        if (real(m)) problems.push(leaves[i].dataset.pepelArea + " x " + leaves[j].dataset.pepelArea + " (" + Math.round(m.bottom - m.top) + "px)");
+      }
+    }
+    if (problems.length > 0) {
+      const pre = document.createElement("pre");
+      pre.id = "stand-overlap";
+      pre.textContent = problems.join("; ");
+      document.body.append(pre);
+    }
+    const areas = {};
+    for (const name of ["places", "waiting", "mains"]) {
+      const area = pop.querySelector('[data-pepel-area="' + name + '"]');
+      if (!area) continue;
+      const box = R(area);
+      areas[name] = [...area.querySelectorAll("li")].map((li) => {
+        const r = R(li);
+        const state = r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 ? "whole" : r.bottom <= box.top || r.top >= box.bottom ? "hidden" : "cut";
+        return state + ": " + li.textContent.trim().slice(0, 40);
+      });
+    }
+    const dump = document.createElement("pre");
+    dump.id = "stand-areas";
+    dump.hidden = true;
+    dump.textContent = JSON.stringify(areas);
+    document.body.append(dump);
+  } catch (error) {
+    const failure = document.createElement("pre");
+    failure.id = "stand-error";
+    failure.textContent = "STAND CHECK ERROR: " + error;
+    document.body.append(failure);
+  }
+}, 1500);
 </script></body></html>
