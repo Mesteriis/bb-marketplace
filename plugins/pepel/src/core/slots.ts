@@ -64,7 +64,7 @@ export function scaleMarks(input: {
   min: number;
   max: number;
   automatic: number | null;
-  /** What the host limit enforces now; marked only when it is below `automatic`. */
+  /** What the host limit enforces now; marked only when it is above 0, below `automatic` and not already a mark. */
   ceiling?: number | null;
 }): { fill: number; marks: { value: number; at: number }[] } | null {
   const { limit, min, max, automatic, ceiling = null } = input;

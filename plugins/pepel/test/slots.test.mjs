@@ -85,3 +85,7 @@ test("the host's ceiling is marked on the scale when it is below the automatic l
   ], "a ceiling equal to a bound is not drawn twice");
   assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 25 }).marks.map((mark) => mark.value), [2, 12, 18]);
 });
+
+test("a ceiling of zero or less is not marked", () => {
+  assert.deepEqual(scaleMarks({ limit: 6, min: 2, max: 12, automatic: 18, ceiling: 0 }).marks.map((mark) => mark.value), [2, 12, 18]);
+});

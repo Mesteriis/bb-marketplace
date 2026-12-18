@@ -31,6 +31,7 @@ import { bbTotalTitle, cpuText, dayClockText, durationText, pct, threadMeta } fr
 import { RUNNING_CHANGED, SAMPLED } from "../lib/signals";
 import { emptyList, listRows, nextList } from "../lib/thread-list";
 import { threadsHint } from "../src/core/limit-text";
+import { partitionThreads } from "../src/core/thread-partition";
 import { buildSlots, pillLayout } from "../src/core/slots";
 import { cn } from "../lib/utils";
 import { type StatusState, useStatus } from "../hooks/use-status";
@@ -513,23 +514,26 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
   const runningIds = new Set((limit.status?.running ?? []).map((thread) => thread.threadId));
   const runsTurn = (threadId: string) =>
     limit.status?.running != null ? runningIds.has(threadId) : overview?.running[threadId] === true;
-  const sampled = [...busyThreads, ...idleThreads];
-  const sampledRunning = sampled.filter((row) => runsTurn(row.thread.threadId));
-  const sampledIds = new Set(sampled.map((row) => row.thread.threadId));
-  // Running threads the reading left out: too quiet to be among its top threads.
-  const quietRunning = (limit.status?.running ?? []).filter((thread) => !sampledIds.has(thread.threadId));
+  const part = partitionThreads({
+    busy: busyThreads,
+    idle: idleThreads,
+    running: limit.status?.running ?? null,
+    mains: limit.status?.mains ?? null,
+    runsTurn,
+  });
+  const { sampledRunning, quietRunning, restBusy, restIdle } = part;
   const slots = buildSlots(limit.status?.available === true ? limit.status.limit : null, [
     ...sampledRunning.map((row) => ({ threadId: row.thread.threadId, title: row.thread.title })),
     ...quietRunning,
   ]);
   const slotOf = new Map(slots.rows.map((row) => [row.threadId, row] as const));
-  const restBusy = busyThreads.filter((row) => !runsTurn(row.thread.threadId));
-  const restIdle = idleThreads.filter((row) => !runsTurn(row.thread.threadId));
   const rest = showIdle ? [...restBusy, ...restIdle] : restBusy;
   const cpuThreshold = status?.cpuThreshold ?? 80;
   const others = latest?.procs.filter((proc) => proc.cpu >= 1).slice(0, 3) ?? [];
-  const nothingListed = slots.rows.length + slots.freeShown + restBusy.length + restIdle.length === 0;
-  const threadRow = ({ thread, present }: (typeof sampled)[number]) => (
+  // Header columns follow the rows above the main threads; the empty text also waits for the main threads.
+  const nothingListed = part.listed + slots.freeShown === 0;
+  const nothingAtAll = part.empty && slots.freeShown === 0;
+  const threadRow = ({ thread, present }: (typeof busyThreads)[number]) => (
     <ThreadRow
       key={thread.threadId}
       thread={thread}
@@ -602,7 +606,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 open, except when the user hides the idle threads.
               */}
               <div ref={listRef} className={LIST_FLOOR}>
-                {nothingListed ? (
+                {nothingAtAll ? (
                   <Empty>No BB thread is running or using the CPU.</Empty>
                 ) : (
                   <ul>
@@ -633,7 +637,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                   </ul>
                 )}
                 <MainThreadsBlock
-                  mains={limit.status?.mains ?? null}
+                  mains={part.mains}
                   onOpen={(threadId) => {
                     close();
                     navigate.toThread(threadId);

@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { type LimitState, STEP_HOLD_HOURS } from "@/hooks/use-limit";
 import { clockText } from "@/lib/present";
 import { cn } from "@/lib/utils";
-import { changeSentence } from "../src/core/limit-text";
+import { changeSentence, subthreadsWord } from "../src/core/limit-text";
 import { scaleMarks, stepTarget } from "../src/core/slots";
 
 const STEP_BUTTON =
@@ -41,7 +41,9 @@ export function LimitHero({ state }: { state: LimitState }) {
               {status.available && status.limit !== null ? ` of ${status.limit}` : ""}
             </span>
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">{running === 1 ? "subthread running" : "subthreads running"}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {subthreadsWord(running ?? 0, status.available ? status.limit : null)}
+          </p>
         </div>
         {status.available && status.limit !== null ? (
           <div className="flex shrink-0 items-center gap-3">

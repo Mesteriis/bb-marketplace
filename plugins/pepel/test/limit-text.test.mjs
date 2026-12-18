@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeLine, describeLimit, limitLabel, threadsHint } from "../src/core/limit-text.ts";
+import { changeLine, describeLimit, limitLabel, subthreadsRunning, threadsHint } from "../src/core/limit-text.ts";
 
 const clock = (at) => `t${at}`;
 const status = (over = {}) => ({
@@ -80,4 +80,11 @@ test("the footer hint counts subthreads against the limit and names the main thr
   assert.equal(threadsHint(3, 8, 0), "3 of 8 subthreads running");
   assert.equal(threadsHint(3, 8, null), "3 of 8 subthreads running");
   assert.equal(threadsHint(1, null, 2), "1 subthread running · 2 main threads outside the limit");
+});
+
+test("the popover heading and the hint agree: with a limit it is always plural", () => {
+  assert.equal(threadsHint(1, 8, 0), "1 of 8 subthreads running");
+  assert.equal(subthreadsRunning(1, 8), "1 of 8 subthreads running");
+  assert.equal(subthreadsRunning(1, null), "1 subthread running");
+  assert.equal(subthreadsRunning(2, null), "2 subthreads running");
 });

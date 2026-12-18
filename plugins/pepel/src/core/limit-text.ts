@@ -69,9 +69,19 @@ export function limitLabel(status: LimitStatusText, clock: Clock): string {
   return `Subthread limit ${status.limit} · ${mode}`;
 }
 
+/** The words after the count: plural with a limit (`3 of 8 subthreads running`), singular only for one without. */
+export function subthreadsWord(running: number, limit: number | null): string {
+  return limit === null && running === 1 ? "subthread running" : "subthreads running";
+}
+
+/** `3 of 8 subthreads running`; without a readable limit `1 subthread running`. */
+export function subthreadsRunning(running: number, limit: number | null): string {
+  return `${running}${limit === null ? "" : ` of ${limit}`} ${subthreadsWord(running, limit)}`;
+}
+
 /** `3 of 8 subthreads running · 2 main threads outside the limit`; the suffix is left out with no main threads. */
 export function threadsHint(running: number, limit: number | null, mains: number | null): string {
-  const subthreads = `${running}${limit === null ? "" : ` of ${limit}`} ${running === 1 && limit === null ? "subthread" : "subthreads"} running`;
+  const subthreads = subthreadsRunning(running, limit);
   return mains === null || mains === 0 ? subthreads : `${subthreads} · ${mains} main ${mains === 1 ? "thread" : "threads"} outside the limit`;
 }
 
