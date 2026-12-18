@@ -90,6 +90,9 @@ import { describeLimit } from "./src/core/limit-text";
 import { createCleanupWiring } from "./src/adapters/bb/cleanup-wiring";
 import { createUsageWiring } from "./src/adapters/bb/usage-wiring";
 import { createLimitWiring } from "./src/adapters/bb/limit-wiring";
+import { registerAgentTools } from "./src/adapters/bb/agent-tools";
+import { registerCli } from "./src/adapters/bb/cli";
+import { createHistoryText, resolveWindow } from "./src/adapters/bb/history-text";
 import { createKillWiring } from "./src/adapters/bb/kill-wiring";
 import { RUNNING } from "./src/adapters/bb/running-status";
 import { defineSettings } from "./src/adapters/bb/settings";
@@ -135,11 +138,6 @@ const RANGE_SPECS: Record<Range, { spanMs: number; buckets: number }> = {
 const TIMELINE_EPISODE_LIMIT = 200;
 /** Culprits the page lists per episode. */
 const CULPRITS_SHOWN = 10;
-/** Output ceilings for the agent tool and the CLI (characters). */
-const TOOL_MAX_CHARS = 8_000;
-const CLI_MAX_CHARS = 32_000;
-const WHEN_HELP =
-  "`90m`, `3h`, `2d`, `1w` back from now; `15:00` for the most recent 15:00 (server-local); or an ISO date/time";
 
 /** How often a live reading is taken while someone is looking. */
 const LIVE_INTERVAL_MS = 2_000;
@@ -415,7 +413,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
 
   // The subthread limit: who is a subthread, the limiter and its events (src/adapters/bb/limit-wiring.ts).
   const run = deps.run ?? null;
-  const { parents, families, limiter, recheckQueue, limitView, limitCall, limitText } = createLimitWiring({
+  const limitWiring = createLimitWiring({
     bb,
     settings,
     db,
@@ -424,6 +422,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     latestSample,
     view,
   });
+  const { parents, families, limiter, recheckQueue, limitView, limitCall, limitText } = limitWiring;
 
   // Which monitor exists does not change while the plugin is loaded: look once.
   const monitorRunner = deps.monitor ?? systemMonitorRunner;
@@ -434,7 +433,8 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   const { cleanup, memoryFree } = createCleanupWiring({ bb, settings, kill, deps, run });
 
   // The usage summary: who uses what in BB, collected when asked (src/adapters/bb/usage-wiring.ts).
-  const { usage, usageStore, usageView, usageText } = createUsageWiring({ bb, db, deps, run, readNow });
+  const usageWiring = createUsageWiring({ bb, db, deps, run, readNow });
+  const { usage, usageStore, usageView, usageText } = usageWiring;
 
 
   bb.rpc.register(rpcContract, {
@@ -610,251 +610,18 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     },
   });
 
-  /** Episodes overlapping [from, to] plus, optionally, what the window looked like. */
-  async function historyText(options: {
-    from: number;
-    to: number;
-    limit: number;
-    culprits: number;
-    summary: boolean;
-  }): Promise<string> {
-    const { from, to, limit, culprits, summary } = options;
-    const lines = [`Hotspot history ${formatWhen(from)} → ${formatWhen(to)} (server-local time)`];
-    if (summary) {
-      const window = summarizeWindow(store.samples(from, to));
-      const known = await directory.resolve(idsToResolve(window.threads, 5));
-      lines.push("", "Window:", ...describeWindow(window, named(window.threads, known, 5)));
-    }
-    const episodes = await viewEpisodes(store.episodes(from, to, limit), culprits);
-    lines.push("", episodes.length === 0 ? "No hot episodes in this window." : `Hot episodes, newest first (max ${limit}):`);
-    for (const episode of episodes) lines.push(...describeEpisode(episode, culprits));
-    return lines.join("\n");
-  }
-
-  function resolveWindow(since: string, until: string | undefined, now: number) {
-    const from = parseWhen(since, now);
-    const to = until === undefined ? now : parseWhen(until, now);
-    if (from === null) return { error: `Cannot read time "${since}". Use ${WHEN_HELP}.` };
-    if (to === null) return { error: `Cannot read time "${until}". Use ${WHEN_HELP}.` };
-    if (from >= to) return { error: `"since" (${formatWhen(from)}) must be before "until" (${formatWhen(to)}).` };
-    return { from, to };
-  }
-
-  bb.agents.registerTool({
-    name: "hotspot_history",
-    description:
-      "Why was the Mac hot or slow, and which BB thread caused it? Returns recorded hot episodes " +
-      "(thermal pressure above nominal or sustained high CPU) overlapping a time window, each " +
-      "with its culprit threads ranked by CPU, plus a summary of CPU, memory used, swap, memory " +
-      "pressure, thermal level and the busiest threads (CPU and peak memory) across the whole " +
-      "window. Read-only; output is bounded.",
-    instructions:
-      "When the user asks why their Mac was hot, loud or slow at some time, call hotspot_history " +
-      "with a window around that time (e.g. since \"15:00\", until \"16:00\") before guessing.",
-    presentation: {
-      label: { pending: "Reading Hotspot history", completed: "Read Hotspot history" },
-    },
-    parameters: z.object({
-      since: z.string().max(40).default("24h").describe(`Window start: ${WHEN_HELP}. Default 24h.`),
-      until: z.string().max(40).optional().describe(`Window end, same forms as since. Default now.`),
-      limit: z.number().int().min(1).max(20).default(5).describe("Most episodes to list (1–20)."),
-    }),
-    async execute({ since, until, limit }) {
-      const window = resolveWindow(since, until, Date.now());
-      if ("error" in window) {
-        return { content: [{ type: "text", text: window.error ?? "" }], isError: true };
-      }
-      const text = await historyText({ ...window, limit, culprits: 5, summary: true });
-      return clampText(text, TOOL_MAX_CHARS);
-    },
+  const historyText = createHistoryText({ store, directory, viewEpisodes });
+  registerAgentTools({ bb, historyText, limitText, usageText });
+  registerCli({
+    bb,
+    kill,
+    cleanup,
+    usage: usageWiring,
+    limit: limitWiring,
+    limitStore,
+    status: { readNow, view, viewEpisodes, detector: { get open() { return detector.open; } } },
+    history: { store, historyText, resolveWindow },
   });
-
-  bb.agents.registerTool({
-    name: "pepel_limit_status",
-    description:
-      "The subthread limit of the machine BB's server runs on, and why it is what it is: the current limit " +
-      "(it counts only threads that have a parent; main threads are never held), the host's own overall " +
-      "ceiling, whether Makosh Pepel adjusts the limit to the load, a hold the user set, the latest " +
-      "changes with their reasons, and the main threads (a main thread with all its subthreads) with " +
-      "their priority, share of the limit, places used and threads waiting. Read-only: it cannot change " +
-      "the limit or a priority.",
-    instructions:
-      "Call pepel_limit_status when asked how many threads may run at once, why threads are queued, or why " +
-      "the limit changed. To change the limit the user uses the Makosh Pepel popover.",
-    presentation: {
-      label: { pending: "Reading the thread limit", completed: "Read the thread limit" },
-    },
-    parameters: z.object({}),
-    async execute() {
-      return clampText(await limitText(), TOOL_MAX_CHARS);
-    },
-  });
-
-  bb.agents.registerTool({
-    name: "pepel_usage",
-    description:
-      "Who uses what in BB on the machine its server runs on: BB's own processes by role (window, server, host " +
-      "daemon, plugin workers…) with CPU and memory, each plugin's handler calls, time and errors with the growth " +
-      "since the previous snapshot, and each recently active thread's CPU, memory, tokens and context fill. " +
-      "Also lists stack samples the user took from the Makosh Pepel page. Read-only: it cannot take a stack " +
-      "sample, export a file or stop anything.",
-    instructions:
-      "Call pepel_usage when asked what in BB eats CPU, memory, tokens or context, or which plugin or thread is " +
-      "the heavy one. Pass refresh: true for a new snapshot (taken at most once a minute); without it the last one is returned.",
-    presentation: {
-      label: { pending: "Reading BB usage", completed: "Read BB usage" },
-    },
-    parameters: z.object({
-      refresh: z.boolean().default(false).describe("Take a new snapshot instead of returning the last one."),
-    }),
-    async execute({ refresh }) {
-      return clampText(await usageText(refresh, 15), TOOL_MAX_CHARS);
-    },
-  });
-
-  bb.cli.register(
-    defineCli({
-      name: "makosh-pepel",
-      summary: "What loads the Mac, which BB thread causes it, and the thread limit",
-      commands: {
-        kill: cliCommand({
-          summary: "Plan (and with --yes, apply) killing a thread's work processes (dev servers, builds, test runners), or with --pid one of them",
-          positionals: [{ name: "threadId", description: "The thread whose processes to stop (thr_…)", required: true }],
-          options: {
-            pid: {
-              type: "integer",
-              min: 1,
-              max: 2_147_483_647,
-              description: "Only this process and the targets it started; nothing the thread's plan spares",
-            },
-            yes: { type: "boolean", description: "Apply the plan: SIGTERM, then SIGKILL after 5 s for survivors" },
-            json: { type: "boolean", description: "Emit JSON" },
-          },
-          async run(input) {
-            const threadId = threadIdSchema.safeParse(input.positionals.threadId);
-            if (!threadId.success) {
-              throw new PluginCliError(`"${input.positionals.threadId}" is not a thread id.`, {
-                code: "invalid_thread",
-                hint: "Pass an id like thr_abc12345; `bb makosh-pepel status` lists the busiest threads.",
-              });
-            }
-            const pid = input.options.pid;
-            const plan = await makePlan(threadId.data, pid === undefined ? undefined : { pid });
-            if (!input.options.yes || plan.targets.length === 0) {
-              if (input.options.json) return { exitCode: 0, stdout: JSON.stringify({ plan, applied: null }) };
-              const lines = describeKillPlan(plan);
-              if (plan.targets.length > 0) lines.push("", "Nothing was signalled. Run again with --yes to apply.");
-              return { exitCode: 0, stdout: clampText(lines.join("\n"), CLI_MAX_CHARS) };
-            }
-            // Kills from the CLI need a person at a terminal; agents' shells
-            // are refused here, and the popover is the one-click path.
-            const caller = checkInteractiveCaller(await killDeps.readRows(), threadId.data);
-            if (!caller.ok) {
-              throw new PluginCliError(`Refusing --yes: ${caller.reason}.`, {
-                code: "not_interactive",
-                hint: "Kill from the Makosh Pepel popover in the BB sidebar footer, or run this command yourself in a terminal. Without --yes it only prints the plan.",
-              });
-            }
-            const applied = await applyPlan(plan.planId);
-            if (input.options.json) return { exitCode: 0, stdout: JSON.stringify({ plan, applied }) };
-            const lines = [...describeKillPlan(plan), "", ...describeKillResult(applied)];
-            return { exitCode: 0, stdout: clampText(lines.join("\n"), CLI_MAX_CHARS) };
-          },
-        }),
-        cleanup: cliCommand({
-          summary: "What a cleanup could remove now: Docker cache and images, idle threads' terminals, processes and runtimes, BB storage. Removes nothing",
-          options: { json: { type: "boolean", description: "Emit JSON" } },
-          async run(input) {
-            const { reports } = await cleanup.plan();
-            if (input.options.json) return { exitCode: 0, stdout: JSON.stringify({ reports }) };
-            return { exitCode: 0, stdout: clampText(describeCleanup(reports).join("\n"), CLI_MAX_CHARS) };
-          },
-        }),
-        usage: cliCommand({
-          summary: "Who uses what in BB now: its processes by role, plugins' handler time, threads' CPU, memory, tokens and context",
-          options: {
-            export: { type: "boolean", description: "Write the summary to Markdown and JSON files and print their paths" },
-            titles: { type: "boolean", description: "With --export: include thread titles (left out by default)" },
-            json: { type: "boolean", description: "Emit JSON" },
-          },
-          async run(input) {
-            await usage.collect();
-            if (input.options.export) {
-              const files = await usage.export({ titles: input.options.titles === true });
-              if (input.options.json) return { exitCode: 0, stdout: JSON.stringify(files) };
-              const titles = input.options.titles === true ? "Thread titles are included." : "Thread titles are left out. Add --titles to include them.";
-              return { exitCode: 0, stdout: `Wrote ${files.markdown}\nWrote ${files.json}\n${titles}` };
-            }
-            if (input.options.json) return { exitCode: 0, stdout: JSON.stringify(usageView()) };
-            return { exitCode: 0, stdout: clampText(await usageText(false, 40), CLI_MAX_CHARS) };
-          },
-        }),
-        limit: cliCommand({
-          summary: "The subthread limit, the host's overall ceiling, whether the limit follows the load, its latest changes, and each main thread's priority and share",
-          options: { json: { type: "boolean", description: "Emit JSON" } },
-          async run(input) {
-            if (input.options.json) {
-              const status = await limiter.status();
-              return { exitCode: 0, stdout: JSON.stringify({ ...status, changes: limitStore.changes(0, Date.now(), 20) }) };
-            }
-            return { exitCode: 0, stdout: clampText(await limitText(), CLI_MAX_CHARS) };
-          },
-        }),
-        status: cliCommand({
-          summary: "Now: thermal level, CPU, memory, load, busiest threads and processes",
-          options: { json: { type: "boolean", description: "Emit JSON" } },
-          async run(input) {
-            const now = await readNow();
-            const latest = now === null ? null : await view(now);
-            const [open] = detector.open === null ? [null] : await viewEpisodes([detector.open], 5);
-            if (input.options.json) {
-              const trimmed = open === null ? null : { ...open, others: open.others.slice(0, 5) };
-              return { exitCode: 0, stdout: JSON.stringify({ latest, open: trimmed }) };
-            }
-            if (latest === null) {
-              return { exitCode: 0, stdout: "No samples yet. The first arrives within one interval of loading." };
-            }
-            const lines = describeSample(latest);
-            lines.push("", open === null ? "Not in a hot episode." : "Hot episode in progress:");
-            if (open !== null) lines.push(...describeEpisode(open, 5));
-            return { exitCode: 0, stdout: clampText(lines.join("\n"), CLI_MAX_CHARS) };
-          },
-        }),
-        episodes: cliCommand({
-          summary: "Hot episodes with their culprit threads, newest first",
-          options: {
-            since: {
-              type: "string",
-              default: "24h",
-              description: `Window start: ${WHEN_HELP}`,
-              aliases: ["from"],
-            },
-            until: { type: "string", description: "Window end, same forms as --since (default now)", aliases: ["to"] },
-            limit: { type: "integer", min: 1, max: 50, default: 10, description: "Most episodes to list (1–50)" },
-            json: { type: "boolean", description: "Emit JSON (top 5 culprits per episode)" },
-          },
-          async run(input) {
-            const { since, until, limit, json } = input.options;
-            const window = resolveWindow(since, until, Date.now());
-            if ("error" in window) {
-              throw new PluginCliError(window.error ?? "invalid window", {
-                code: "invalid_time",
-                hint: "Try `bb makosh-pepel episodes --since 24h` or `--since 15:00 --until 16:00`.",
-              });
-            }
-            if (json) {
-              const episodes = (await viewEpisodes(store.episodes(window.from, window.to, limit), 5)).map(
-                (episode) => ({ ...episode, others: episode.others.slice(0, 5) }),
-              );
-              return { exitCode: 0, stdout: JSON.stringify({ ...window, episodes }) };
-            }
-            const text = await historyText({ ...window, limit, culprits: 3, summary: false });
-            return { exitCode: 0, stdout: clampText(text, CLI_MAX_CHARS) };
-          },
-        }),
-      },
-    }),
-  );
 
   async function prune(): Promise<void> {
     const { retentionDays } = await settings.get();
