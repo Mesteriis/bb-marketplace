@@ -277,6 +277,24 @@ export function agentInstructions(input: { subthread: boolean }): string;
 - [ ] **Step 4: Запустить `npm run check`.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(pepel): tell each thread about the subthread limit and the plugin's tools`.
 
+### Task 5b: Пункт об архивации субтредов в правилах для тредов
+
+Добавлено 2026-12-18 через тред планирования (thr_yv4hwjx7ui) от имени владельца, после принятия задач 5a и 7.
+
+**Files:**
+- Modify: `src/core/agent-instructions.ts`
+- Modify: `skills/makosh-pepel/SKILL.md`, `PLUGIN_OVERVIEW.md`, `README.md` (упомянуть пункт)
+- Test: `test/agent-instructions.test.mjs`
+
+- В оба варианта текста (главный тред и субтред — субтред тоже может раздавать работу) добавить пункт: «When you no longer need a subthread — its work is accepted and its result is taken — archive it with `bb thread archive <id>`; do not leave finished subthreads open.»
+- Предел длины текста — 1100 символов вместо 900 (оба варианта).
+
+- [ ] **Step 1: Падающие тесты** (литералы): текст для главного содержит `bb thread archive` и не длиннее 1100 символов; текст для субтреда содержит `bb thread archive` и не длиннее 1100 символов. Прежние проверки длины «не длиннее 900» заменить на 1100.
+- [ ] **Step 2: Запустить, убедиться в падении.**
+- [ ] **Step 3: Реализовать** и дописать упоминание пункта в навык, обзор и README.
+- [ ] **Step 4: Запустить `npm run check`, `npm run build`, `node ../../scripts/check-manifests.mjs`.** Expected: все три с кодом 0.
+- [ ] **Step 5: Commit** `feat(pepel): tell threads to archive finished subthreads`.
+
 ### Task 6: Интерфейс
 
 **Files:**
