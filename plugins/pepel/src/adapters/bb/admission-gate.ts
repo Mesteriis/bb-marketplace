@@ -33,10 +33,10 @@ export interface AdmissionGateDeps {
 }
 
 /** BB gives a dispatch hook 10 s; the running list gets less so the answer still arrives in time. */
-const DEFAULT_TIMEOUT_MS = 3000;
+export const DEFAULT_TIMEOUT_MS = 3000;
 
 /** Runs `work` with an abort signal and rejects when it takes longer than `ms`; the timer is always cleared. */
-async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+export async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

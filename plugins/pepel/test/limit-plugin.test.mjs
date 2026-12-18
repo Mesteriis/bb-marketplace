@@ -10,7 +10,7 @@ const THREAD = "thr_busythread1";
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The plugin with a fake `bb concurrency-limit` and a sampler that reports `reading` once per run of the service. */
-async function load({ override = 6, reading = {}, settings, before } = {}) {
+async function load({ override = 6, reading = {}, settings, before, extra = {} } = {}) {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel", settings });
   before?.(harness);
   harness.sdk.stub("threads.get", async ({ threadId }) => ({ id: threadId, title: "Busy build", status: "idle" }));
@@ -26,6 +26,7 @@ async function load({ override = 6, reading = {}, settings, before } = {}) {
   await createHotspot(bb, {
     takeReading: async (at, options) => ({ live: sample(at), stored: options.store ? sample(at) : null }),
     load5: () => 1.0,
+    ...extra,
     limitCli: {
       read: async () => ({ hostId: HOST, override: host.override, effective: host.override ?? host.automatic, automatic: host.automatic }),
       set: async (hostId, limit) => {
@@ -284,4 +285,33 @@ test("the status counts the subthreads on the limit's host, like the gate", asyn
   const status = await harness.callRpc("limitStatus", null);
   assert.deepEqual(status.running.map((t) => t.threadId), ["thr_a", "thr_b"]);
   assert.deepEqual(status.mains.map((t) => t.threadId), ["thr_m"]);
+});
+
+test("the dispatch handler aborts the running-list request it abandons on timeout", async () => {
+  const { harness, sampleOnce } = await load({ override: 1, settings: { limitMin: 1 }, extra: { listRunningTimeoutMs: 20 } });
+  await sampleOnce();
+  let seen = null;
+  harness.sdk.stub("threads.listRunning", (args) => {
+    seen = args?.signal ?? null;
+    return new Promise(() => {});
+  });
+  assert.deepEqual(await dispatch(harness, "thr_s2", "thr_m"), { action: "proceed" });
+  assert.equal(seen?.aborted, true);
+});
+
+test("the limit status gives up on a hung running list and shows every running subthread", async () => {
+  const { harness, sampleOnce } = await load({ extra: { listRunningTimeoutMs: 20 } });
+  await sampleOnce();
+  let seen = null;
+  harness.sdk.stub("threads.list", async () => [row("thr_a", "active"), row("thr_m", "active")]);
+  harness.sdk.stub("threads.listRunning", (args) => {
+    seen = args?.signal ?? null;
+    return new Promise(() => {});
+  });
+  await harness.emitThreadEvent("thread.active", event("thr_m", null));
+  await harness.emitThreadEvent("thread.active", event("thr_a", "thr_m"));
+  const status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual(status.running.map((t) => t.threadId), ["thr_a"]);
+  assert.deepEqual(status.mains.map((t) => t.threadId), ["thr_m"]);
+  assert.equal(seen?.aborted, true);
 });

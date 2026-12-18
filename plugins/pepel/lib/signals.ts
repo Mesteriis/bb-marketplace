@@ -38,7 +38,7 @@ export interface EpisodeOpenedSignal {
   top: { threadId: string; title: string | null } | null;
 }
 
-/** The host's thread limit moved, or a hold or the automatic switch changed: refetch `limitStatus`. */
+/** The subthread limit moved, or a hold or the automatic switch changed: refetch `limitStatus`. */
 export const LIMIT_CHANGED = "limit-changed";
 /** The limit sits at its minimum and the load stays: the app raises a toast. */
 export const LIMIT_STUCK = "limit-stuck";

@@ -97,7 +97,7 @@ import { createProcessesSource, createRuntimesSource } from "./src/adapters/bb/c
 import { type LimitCli, createLimitCli } from "./src/adapters/bb/limit-cli";
 import { createLimitStore } from "./src/adapters/bb/limit-store";
 import { type LimitStatus, LimitRefused, createLimiter } from "./src/adapters/bb/limiter";
-import { createAdmissionGate } from "./src/adapters/bb/admission-gate";
+import { createAdmissionGate, DEFAULT_TIMEOUT_MS, withTimeout } from "./src/adapters/bb/admission-gate";
 import { registerAgentInstructions } from "./src/adapters/bb/agent-instructions";
 import { createThreadParents } from "./src/adapters/bb/thread-parents";
 import { createDispatchHandler, createRecheck, splitRunning } from "./src/adapters/bb/dispatch-wiring";
@@ -196,10 +196,12 @@ export interface HotspotDeps {
   releasePepel?: typeof releasePepel;
   /**
    * Runs `bb`, `docker` and `pepel`. Without it (every test) nothing outside
-   * the process is started: the thread limit reads as unavailable.
+   * the process is started: the subthread limit reads as unavailable.
    */
   run?: RunCommand;
-  /** The host's thread limit; defaults to `bb concurrency-limit` through `run`. */
+  /** How long BB's running-thread list may take before the dispatch gate and the limit status give up; default 3 s. */
+  listRunningTimeoutMs?: number;
+  /** The host's subthread limit; defaults to `bb concurrency-limit` through `run`. */
   limitCli?: LimitCli;
   /** Five-minute load average per core. */
   load5?: () => number;
@@ -569,7 +571,8 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       createAdmissionGate({
         parents,
         limit: () => limiter.current(),
-        listRunning: () => bb.sdk.threads.listRunning(),
+        listRunning: (options) => bb.sdk.threads.listRunning(options),
+        timeoutMs: deps.listRunningTimeoutMs,
         warn: (message) => bb.log.warn(message),
       }),
       (message) => bb.log.warn(message),
@@ -597,7 +600,8 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       const hosts = new Map<string, string | null>();
       if (limitHostId !== null) {
         try {
-          for (const entry of await bb.sdk.threads.listRunning()) hosts.set(entry.id, entry.hostId);
+          const listed = await withTimeout((signal) => bb.sdk.threads.listRunning({ signal }), deps.listRunningTimeoutMs ?? DEFAULT_TIMEOUT_MS);
+          for (const entry of listed) hosts.set(entry.id, entry.hostId);
         } catch {
           // The hosts are unknown: show every running subthread rather than none.
         }
@@ -896,7 +900,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     limitHold: ({ limit, hours }) =>
       limitCall(async () => {
         const status = await limiter.hold(limit, hours);
-        bb.log.info(`thread limit held at ${limit} for ${hours} h from the app`);
+        bb.log.info(`subthread limit held at ${limit} for ${hours} h from the app`);
         bb.realtime.publish(LIMIT_CHANGED, null);
         return limitView(status);
       }),
@@ -907,7 +911,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     },
     async limitAuto({ enabled }) {
       await settings.experimental_set({ autoLimit: enabled });
-      bb.log.info(`automatic thread limit turned ${enabled ? "on" : "off"} from the app`);
+      bb.log.info(`automatic subthread limit turned ${enabled ? "on" : "off"} from the app`);
       bb.realtime.publish(LIMIT_CHANGED, null);
       return limitView(await limiter.status());
     },
