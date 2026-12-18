@@ -41,3 +41,17 @@ test("the empty text is off whenever a main thread runs, and on only with nothin
   assert.equal(partitionThreads(input({ busy: [row(1)] })).empty, false);
   assert.equal(partitionThreads(input({ busy: [row(1)] })).listed, 1);
 });
+
+test("a family row whose main thread is not running does not take the thread out of the idle list", () => {
+  const out = partitionThreads(input({
+    idle: [row(1)],
+    mains: [{ threadId: "thr_1", title: "T1", mainRunning: false }],
+  }));
+  assert.deepEqual(ids(out.restIdle), ["thr_1"]);
+  assert.deepEqual(out.mains.map((m) => m.threadId), ["thr_1"]);
+  const running = partitionThreads(input({
+    idle: [row(1)],
+    mains: [{ threadId: "thr_1", title: "T1", mainRunning: true }],
+  }));
+  assert.deepEqual(ids(running.restIdle), []);
+});

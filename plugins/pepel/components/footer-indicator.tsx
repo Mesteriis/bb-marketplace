@@ -30,7 +30,7 @@ import { usePortalScopeProps } from "../lib/portal-scope";
 import { bbTotalTitle, cpuText, dayClockText, durationText, pct, threadMeta } from "../lib/present";
 import { RUNNING_CHANGED, SAMPLED } from "../lib/signals";
 import { emptyList, listRows, nextList } from "../lib/thread-list";
-import { threadsHint } from "../src/core/limit-text";
+import { mainsOutside, threadsHint } from "../src/core/limit-text";
 import { partitionThreads } from "../src/core/thread-partition";
 import { buildSlots, pillLayout } from "../src/core/slots";
 import { cn } from "../lib/utils";
@@ -253,7 +253,7 @@ export function FooterIndicator() {
   // The two-line readout when the row has room for it; the text line when it does not, or before the first sample.
   const layout = status?.latest == null ? "text" : pillLayout((box?.width ?? Number.POSITIVE_INFINITY) + ICON_AND_GAP);
   const threadsNote =
-    running === null ? "" : `\n${threadsHint(running, hostLimit, limit.status?.families?.length ?? null)}`;
+    running === null ? "" : `\n${threadsHint(running, hostLimit, mainsOutside(limit.status?.families ?? null))}`;
   const tooltip =
     state.error !== null && status === null ? `Hotspot: can't read the sampler (${state.error})` : `${view.tooltip}${threadsNote}`;
   return createPortal(

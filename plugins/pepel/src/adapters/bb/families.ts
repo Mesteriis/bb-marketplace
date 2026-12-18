@@ -33,8 +33,8 @@ export function createFamilies(deps: { parents: ThreadParents; priorities: Prior
     },
     /** A queued row appeared or moved; counted only if this plugin holds it. */
     queued: (entry: QueuedEntry): void => deps.waiting.queued(entry),
-    /** A queued row dispatched or was cancelled. */
-    gone: (entry: QueuedEntry): void => deps.waiting.gone(entry),
+    /** A queued row dispatched or was cancelled; true when Pepel was holding it. */
+    gone: (entry: QueuedEntry): boolean => deps.waiting.gone(entry),
     /** Only a known main thread takes a priority. */
     setPriority(threadId: string, priority: Priority): SetPriorityResult {
       const parent = deps.parents.parentOf(threadId);

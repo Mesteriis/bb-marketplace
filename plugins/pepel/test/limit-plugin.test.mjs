@@ -389,8 +389,8 @@ test("prioritySet changes the shares in the answer, asks for a recheck and tells
   await harness.emitThreadEvent("thread.active", event("thr_s2", "thr_m2"));
   const before = await harness.callRpc("limitStatus", null);
   assert.deepEqual(before.families, [
-    { threadId: "thr_m1", title: "First", priority: "normal", running: 1, share: 2, waiting: 0 },
-    { threadId: "thr_m2", title: "Second", priority: "normal", running: 1, share: 2, waiting: 0 },
+    { threadId: "thr_m1", title: "First", priority: "normal", running: 1, share: 2, waiting: 0, mainRunning: true },
+    { threadId: "thr_m2", title: "Second", priority: "normal", running: 1, share: 2, waiting: 0, mainRunning: true },
   ]);
   await tick();
   const base = harness.recheckCount;
@@ -398,14 +398,51 @@ test("prioritySet changes the shares in the answer, asks for a recheck and tells
   const after = await harness.callRpc("prioritySet", { threadId: "thr_m1", priority: "high" });
   await tick();
   assert.deepEqual(after.families, [
-    { threadId: "thr_m1", title: "First", priority: "high", running: 1, share: 3, waiting: 0 },
-    { threadId: "thr_m2", title: "Second", priority: "normal", running: 1, share: 1, waiting: 0 },
+    { threadId: "thr_m1", title: "First", priority: "high", running: 1, share: 3, waiting: 0, mainRunning: true },
+    { threadId: "thr_m2", title: "Second", priority: "normal", running: 1, share: 1, waiting: 0, mainRunning: true },
   ]);
   assert.equal(harness.recheckCount, base + 1);
   assert.equal(signals(LIMIT_CHANGED).length, signalsBefore + 1);
   // The same numbers are what the CLI prints.
   const cli = await harness.runCli(["limit"]);
   assert.match(cli.stdout, /\n  high        1 of 3  First \(thr_m1\)\n  normal      1 of 1  Second \(thr_m2\)\n/);
+});
+
+test("a dispatched or cancelled row Pepel was not holding does not ask for a recheck", async () => {
+  const { harness } = await load();
+  await tick();
+  const base = harness.recheckCount;
+  await harness.emitThreadEvent("message.dispatched", { entry: queuedRow("q7", "thr_w", "other-plugin") });
+  await harness.emitThreadEvent("message.cancelled", { entry: queuedRow("q8", "thr_nobody") });
+  await tick();
+  assert.equal(harness.recheckCount, base);
+});
+
+test("deleting a main thread drops its priority and its waiting rows", async () => {
+  const { harness, sampleOnce } = await load({ override: 4 });
+  await sampleOnce();
+  harness.sdk.stub("threads.list", async () => [titled("thr_m1", "First", "idle")]);
+  harness.sdk.stub("threads.listRunning", async () => []);
+  await harness.emitThreadEvent("thread.idle", { ...event("thr_m1", null, "idle"), lastAssistantText: null });
+  await harness.callRpc("prioritySet", { threadId: "thr_m1", priority: "high" });
+  await harness.emitThreadEvent("message.queued", { entry: queuedRow("q1", "thr_m1") });
+  assert.deepEqual(familiesById(await harness.callRpc("limitStatus", null)).thr_m1, {
+    threadId: "thr_m1", title: "First", priority: "high", running: 0, share: 4, waiting: 1, mainRunning: false,
+  });
+  await harness.emitThreadEvent("thread.deleted", event("thr_m1", null, "idle"));
+  harness.sdk.stub("threads.list", async () => [titled("thr_m1", "First", "active")]);
+  await harness.emitThreadEvent("thread.active", event("thr_m1", null));
+  assert.deepEqual(familiesById(await harness.callRpc("limitStatus", null)).thr_m1, {
+    threadId: "thr_m1", title: "First", priority: "normal", running: 0, share: 0, waiting: 0, mainRunning: true,
+  });
+});
+
+test("an idle main thread with running subthreads is a family row that is not a running main thread", async () => {
+  const { harness } = await load();
+  harness.sdk.stub("threads.list", async () => [titled("thr_m", "Main", "idle"), titled("thr_s", null, "active")]);
+  await harness.emitThreadEvent("thread.active", event("thr_m", null, "idle"));
+  await harness.emitThreadEvent("thread.active", event("thr_s", "thr_m"));
+  assert.deepEqual((await harness.callRpc("limitStatus", null)).families.map((f) => [f.threadId, f.running, f.mainRunning]), [["thr_m", 1, false]]);
 });
 
 test("archiving a main thread deletes its priority", async () => {
@@ -431,10 +468,10 @@ test("a thread with a priority that gets a parent counts in the family of the ne
   await harness.emitThreadEvent("thread.active", event("thr_xs", "thr_x"));
   await harness.callRpc("prioritySet", { threadId: "thr_x", priority: "high" });
   assert.deepEqual((await harness.callRpc("limitStatus", null)).families, [
-    { threadId: "thr_x", title: null, priority: "high", running: 1, share: 4, waiting: 0 },
+    { threadId: "thr_x", title: null, priority: "high", running: 1, share: 4, waiting: 0, mainRunning: true },
   ]);
   await harness.emitThreadEvent("experimental_thread.parentChanged", { ...event("thr_x", "thr_m"), previousParentThreadId: null });
   assert.deepEqual((await harness.callRpc("limitStatus", null)).families, [
-    { threadId: "thr_m", title: "Main", priority: "normal", running: 2, share: 4, waiting: 0 },
+    { threadId: "thr_m", title: "Main", priority: "normal", running: 2, share: 4, waiting: 0, mainRunning: false },
   ]);
 });

@@ -66,3 +66,12 @@ test("odd input never throws", () => {
   });
   assert.deepEqual(w.threads(), []);
 });
+
+test("gone says whether it released a row this plugin held", () => {
+  const w = createWaiting("makosh-pepel");
+  w.queued(ours("q1", "thr_b1"));
+  assert.equal(w.gone(ours("q1", "thr_b1")), true);
+  assert.equal(w.gone(ours("q1", "thr_b1")), false);
+  assert.equal(w.gone(ours("q9", "thr_zz")), false);
+  assert.equal(w.gone({ id: 1 }), false);
+});

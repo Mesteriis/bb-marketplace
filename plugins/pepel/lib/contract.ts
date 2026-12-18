@@ -98,6 +98,8 @@ export const limitStatusSchema = z.object({
         running: z.number(),
         share: z.number(),
         waiting: z.number(),
+        /** The main thread itself runs a turn now; false for an idle root whose subthreads run. */
+        mainRunning: z.boolean(),
       }),
     )
     .nullable(),

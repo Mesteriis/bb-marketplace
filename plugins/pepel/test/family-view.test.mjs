@@ -16,15 +16,15 @@ test("shares come from the active families; a main thread without subthreads is 
     waiting: ["w1"],
   });
   assert.deepEqual(families, [
-    { threadId: "m1", title: "Alpha", priority: "normal", running: 2, share: 2, waiting: 0 },
-    { threadId: "m2", title: "Beta", priority: "normal", running: 0, share: 2, waiting: 1 },
-    { threadId: "m4", title: "Delta", priority: "normal", running: 0, share: 0, waiting: 0 },
+    { threadId: "m1", title: "Alpha", priority: "normal", running: 2, share: 2, waiting: 0, mainRunning: false },
+    { threadId: "m2", title: "Beta", priority: "normal", running: 0, share: 2, waiting: 1, mainRunning: false },
+    { threadId: "m4", title: "Delta", priority: "normal", running: 0, share: 0, waiting: 0, mainRunning: true },
   ]);
 });
 
 test("a running main thread that has subthreads appears once, with the real numbers", () => {
   const families = buildFamilies({ ...base, running: [{ id: "s1" }], mains: [{ id: "m1" }], waiting: [] });
-  assert.deepEqual(families, [{ threadId: "m1", title: "Alpha", priority: "normal", running: 1, share: 4, waiting: 0 }]);
+  assert.deepEqual(families, [{ threadId: "m1", title: "Alpha", priority: "normal", running: 1, share: 4, waiting: 0, mainRunning: true }]);
 });
 
 test("rows are ordered by priority, then title; a thread that is running is not counted as waiting", () => {
@@ -44,5 +44,15 @@ test("rows are ordered by priority, then title; a thread that is running is not 
 
 test("a thread whose root is unknown is left out; without a limit every share is 0", () => {
   const families = buildFamilies({ ...base, limit: null, running: [{ id: "x1" }, { id: "s1" }], mains: [], waiting: ["x2"] });
-  assert.deepEqual(families, [{ threadId: "m1", title: "Alpha", priority: "normal", running: 1, share: 0, waiting: 0 }]);
+  assert.deepEqual(families, [{ threadId: "m1", title: "Alpha", priority: "normal", running: 1, share: 0, waiting: 0, mainRunning: false }]);
+});
+
+test("mainRunning is true only for a root that is itself a running main thread", () => {
+  const families = buildFamilies({
+    ...base,
+    running: [{ id: "s1" }, { id: "s3" }],
+    mains: [{ id: "m1" }],
+    waiting: [],
+  });
+  assert.deepEqual(families.map((f) => [f.threadId, f.mainRunning]), [["m1", true], ["m3", false]]);
 });

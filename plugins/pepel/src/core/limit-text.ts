@@ -93,6 +93,7 @@ export interface FamilyText {
   running: number;
   share: number;
   waiting: number;
+  mainRunning: boolean;
 }
 
 /** `  high        2 of 3  Title (thr_m1), 1 waiting`; the waiting count only when above 0. */
@@ -100,6 +101,11 @@ export function familyLine(family: FamilyText): string {
   const name = family.title === null ? family.threadId : `${family.title} (${family.threadId})`;
   const waiting = family.waiting > 0 ? `, ${family.waiting} waiting` : "";
   return `  ${family.priority.padEnd(10)}  ${`${family.running} of ${family.share}`.padEnd(6)}  ${name}${waiting}`;
+}
+
+/** How many main threads run a turn outside the limit; an idle root with running subthreads is not one. */
+export function mainsOutside(families: readonly { mainRunning: boolean }[] | null): number | null {
+  return families === null ? null : families.filter((family) => family.mainRunning).length;
 }
 
 /** The lines the CLI and the agent tool print; `families` is null or empty when there is nothing to list. */

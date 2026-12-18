@@ -607,8 +607,8 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   bb.events.on("message.queued", ({ entry }) => families.queued(entry));
   for (const name of ["message.dispatched", "message.cancelled"] as const) {
     bb.events.on(name, ({ entry }) => {
-      families.gone(entry);
-      recheckQueue();
+      // Only a row Pepel held can free a place for another; BB reports every plugin's rows.
+      if (families.gone(entry)) recheckQueue();
     });
   }
   for (const name of ["thread.idle", "thread.failed", "thread.archived", "thread.deleted", "experimental_thread.parentChanged"] as const) {

@@ -43,6 +43,8 @@ export interface FamilyRow {
   running: number;
   share: number;
   waiting: number;
+  /** The root itself runs a turn now (it is one of the running main threads). */
+  mainRunning: boolean;
 }
 
 const label = (row: FamilyRow): string => row.title ?? row.threadId;
@@ -68,7 +70,8 @@ export function buildFamilies(input: {
     input.limit ?? 0,
     active.map((root) => ({ root, priority: input.priorityOf(root) })),
   );
-  const roots = new Set<string>([...active, ...input.mains.map((main) => main.id)]);
+  const mainIds = new Set(input.mains.map((main) => main.id));
+  const roots = new Set<string>([...active, ...mainIds]);
   const rows: FamilyRow[] = [...roots].map((root) => ({
     threadId: root,
     title: input.titleOf(root),
@@ -76,6 +79,7 @@ export function buildFamilies(input: {
     running: runningByRoot.get(root) ?? 0,
     share: shares.get(root) ?? 0,
     waiting: waitingByRoot.get(root) ?? 0,
+    mainRunning: mainIds.has(root),
   }));
   return rows.sort(
     (a, b) =>

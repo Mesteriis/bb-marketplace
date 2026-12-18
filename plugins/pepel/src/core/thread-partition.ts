@@ -7,6 +7,8 @@
 export interface PartitionThread {
   threadId: string;
   title: string | null;
+  /** False: listed with the main threads but not running a turn, so it keeps its place in the other lists. */
+  mainRunning?: boolean;
 }
 
 export interface Partition<R> {
@@ -34,7 +36,7 @@ export function partitionThreads<R extends { thread: { threadId: string } }>(inp
   runsTurn: (threadId: string) => boolean;
 }): Partition<R> {
   const mains = [...(input.mains ?? [])];
-  const mainIds = new Set(mains.map((thread) => thread.threadId));
+  const mainIds = new Set(mains.filter((thread) => thread.mainRunning !== false).map((thread) => thread.threadId));
   const keep = (rows: readonly R[]) => rows.filter((row) => !mainIds.has(row.thread.threadId));
   const busy = keep(input.busy);
   const idle = keep(input.idle);

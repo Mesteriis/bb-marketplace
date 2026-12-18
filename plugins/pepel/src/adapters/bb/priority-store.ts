@@ -16,20 +16,20 @@ const STATE_KEY = "priorities";
 /** Any object of root id to value; values that are not a stored priority are dropped on load. */
 const storedSchema = z.record(z.string(), z.unknown());
 
-function load(db: Db): Record<string, StoredPriority> {
+function load(db: Db): Map<string, StoredPriority> {
   const row = db.prepare(`SELECT value FROM state WHERE key = ?`).get(STATE_KEY) as { value: string } | undefined;
-  if (row === undefined) return {};
+  if (row === undefined) return new Map();
   let json: unknown;
   try {
     json = JSON.parse(row.value);
   } catch {
-    return {};
+    return new Map();
   }
   const parsed = storedSchema.safeParse(json);
-  if (!parsed.success) return {};
-  const priorities: Record<string, StoredPriority> = {};
+  if (!parsed.success) return new Map();
+  const priorities = new Map<string, StoredPriority>();
   for (const [root, value] of Object.entries(parsed.data)) {
-    if (value === "high" || value === "background") priorities[root] = value;
+    if (value === "high" || value === "background") priorities.set(root, value);
   }
   return priorities;
 }
@@ -40,33 +40,33 @@ export function createPriorityStore(db: Db) {
   );
   let priorities = load(db);
 
-  const persist = (): void => {
-    upsert.run(STATE_KEY, JSON.stringify(priorities));
+  /** Writes first; the memory copy changes only once the database holds the new entries. */
+  const commit = (next: Map<string, StoredPriority>): void => {
+    upsert.run(STATE_KEY, JSON.stringify(Object.fromEntries(next)));
+    priorities = next;
   };
 
   return {
     /** "normal" when the thread has no entry. */
     get(root: string): Priority {
-      return priorities[root] ?? "normal";
+      return priorities.get(root) ?? "normal";
     },
     /** "normal" is the default, so it removes the entry. */
     set(root: string, priority: Priority): void {
-      const next = { ...priorities };
-      if (priority === "normal") delete next[root];
-      else next[root] = priority;
-      priorities = next;
-      persist();
+      const next = new Map(priorities);
+      if (priority === "normal") next.delete(root);
+      else next.set(root, priority);
+      commit(next);
     },
     forget(root: string): void {
-      if (!(root in priorities)) return;
-      const next = { ...priorities };
-      delete next[root];
-      priorities = next;
-      persist();
+      if (!priorities.has(root)) return;
+      const next = new Map(priorities);
+      next.delete(root);
+      commit(next);
     },
     /** A copy of the entries that differ from "normal". */
     all(): Record<string, StoredPriority> {
-      return { ...priorities };
+      return Object.fromEntries(priorities);
     },
   };
 }

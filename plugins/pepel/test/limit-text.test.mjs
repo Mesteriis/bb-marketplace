@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeLine, describeLimit, limitLabel, subthreadsRunning, threadsHint } from "../src/core/limit-text.ts";
+import { mainsOutside, changeLine, describeLimit, limitLabel, subthreadsRunning, threadsHint } from "../src/core/limit-text.ts";
 
 const clock = (at) => `t${at}`;
 const status = (over = {}) => ({
@@ -106,4 +106,11 @@ test("describeLimit prints one line per family under a heading, the waiting coun
   ]);
   assert.equal(describeLimit(status(), [], clock, []).includes("Main threads by priority (places used of the share):"), false);
   assert.equal(describeLimit(status(), [], clock, null).length, 5);
+});
+
+test("only families whose main thread runs a turn count as main threads outside the limit", () => {
+  const rows = [{ mainRunning: false }, { mainRunning: true }, { mainRunning: false }];
+  assert.equal(mainsOutside(rows), 1);
+  assert.equal(mainsOutside([{ mainRunning: false }]), 0);
+  assert.equal(mainsOutside(null), null);
 });

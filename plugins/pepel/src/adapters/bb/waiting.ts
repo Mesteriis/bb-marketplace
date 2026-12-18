@@ -14,8 +14,8 @@ export interface QueuedEntry {
 export interface Waiting {
   /** Counts the row if this plugin holds it; otherwise releases it. */
   queued(entry: QueuedEntry): void;
-  /** The row dispatched or was cancelled. */
-  gone(entry: QueuedEntry): void;
+  /** The row dispatched or was cancelled; true when it was one this plugin held. */
+  gone(entry: QueuedEntry): boolean;
   forget(threadId: string): void;
   /** Each thread once, in the order it first started waiting. */
   threads(): string[];
@@ -30,11 +30,12 @@ function ids(entry: unknown): { id: string; threadId: string } | null {
 export function createWaiting(pluginId: string): Waiting {
   const held = new Map<string, Set<string>>();
 
-  function release(threadId: string, id: string): void {
+  function release(threadId: string, id: string): boolean {
     const rows = held.get(threadId);
-    if (!rows) return;
-    rows.delete(id);
+    if (!rows) return false;
+    const had = rows.delete(id);
     if (rows.size === 0) held.delete(threadId);
+    return had;
   }
 
   return {
@@ -52,7 +53,7 @@ export function createWaiting(pluginId: string): Waiting {
     },
     gone(entry) {
       const key = ids(entry);
-      if (key) release(key.threadId, key.id);
+      return key ? release(key.threadId, key.id) : false;
     },
     forget(threadId) {
       held.delete(threadId);

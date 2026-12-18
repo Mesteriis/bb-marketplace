@@ -74,3 +74,23 @@ test("reads come from memory and all() returns a copy", () => {
   copy.thr_m1 = "background";
   assert.equal(store.get("thr_m1"), "high");
 });
+
+test("a database write that throws leaves the answer unchanged", () => {
+  const db = openDb();
+  const store = createPriorityStore(db);
+  store.set("thr_m1", "high");
+  db.exec("DROP TABLE state");
+  assert.throws(() => store.set("thr_m1", "background"));
+  assert.throws(() => store.set("thr_m2", "high"));
+  assert.throws(() => store.forget("thr_m1"));
+  assert.equal(store.get("thr_m1"), "high");
+  assert.equal(store.get("thr_m2"), "normal");
+  assert.deepEqual(store.all(), { thr_m1: "high" });
+});
+
+test("names from Object.prototype are not priorities", () => {
+  const store = createPriorityStore(openDb());
+  assert.equal(store.get("constructor"), "normal");
+  assert.equal(store.get("__proto__"), "normal");
+  assert.equal(store.get("toString"), "normal");
+});

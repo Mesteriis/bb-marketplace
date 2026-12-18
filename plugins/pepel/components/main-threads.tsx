@@ -4,7 +4,7 @@
 import { cn } from "@/lib/utils";
 import type { LimitStatusView } from "../lib/contract";
 
-type MainThread = Pick<NonNullable<LimitStatusView["families"]>[number], "threadId" | "title">;
+type MainThread = Pick<NonNullable<LimitStatusView["families"]>[number], "threadId" | "title"> & { mainRunning?: boolean };
 
 function MainThreadRow({ thread, onOpen }: { thread: MainThread; onOpen: () => void }) {
   const title = thread.title ?? thread.threadId;
@@ -13,7 +13,7 @@ function MainThreadRow({ thread, onOpen }: { thread: MainThread; onOpen: () => v
       <button
         type="button"
         onClick={onOpen}
-        title={`${title}\nA main thread: running outside the subthread limit`}
+        title={thread.mainRunning !== false ? `${title}\nA main thread: running outside the subthread limit` : title}
         className={cn(
           "group flex h-8 min-w-0 flex-1 items-center rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
           "max-md:pointer-coarse:h-11",
