@@ -87,6 +87,8 @@ import {
 import { DAY_MS, MIGRATIONS, createStore } from "./lib/store";
 import { isIdleThread } from "./src/core/cleanup-plan";
 import { describeLimit } from "./src/core/limit-text";
+import { createCleanupWiring } from "./src/adapters/bb/cleanup-wiring";
+import { createUsageWiring } from "./src/adapters/bb/usage-wiring";
 import { createLimitWiring } from "./src/adapters/bb/limit-wiring";
 import { createKillWiring } from "./src/adapters/bb/kill-wiring";
 import { RUNNING } from "./src/adapters/bb/running-status";
@@ -428,132 +430,12 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   const monitor = findMonitor(monitorRunner).catch(() => null);
 
 
-  // Cleanup: a plan of what could go, then the ticked rows (src/adapters/bb/cleanup-service.ts).
-  /** Threads with no turn, nothing in the background and no activity for the idle window. */
-  async function idleThreads(): Promise<IdleThread[]> {
-    const { idleMinutes } = await settings.get();
-    const now = Date.now();
-    const threads = await bb.sdk.threads.list({ archived: false, limit: 200 });
-    return threads.flatMap((thread) => {
-      const activity = thread.activity;
-      const busy =
-        activity.activeBackgroundAgentCount + activity.activeBackgroundCommandCount +
-        activity.activePlanModeCount + activity.activeWorkflowCount > 0;
-      const updated = typeof thread.updatedAt === "number" ? thread.updatedAt : Date.parse(String(thread.updatedAt));
-      const idle = isIdleThread(
-        { running: RUNNING.has(thread.status), busy, lastActivityAt: Number.isFinite(updated) ? updated : null },
-        now,
-        idleMinutes,
-      );
-      return idle ? [{ id: thread.id, title: thread.title ?? thread.id }] : [];
-    });
-  }
-  const pepelPath = resolveTool("pepel", os.homedir());
-  function realCleanupSources(run: RunCommand): CleanupSource[] {
-    const bbPath = resolveBb(process.env, os.homedir());
-    return [
-      ...createDockerSources(run, resolveTool("docker", os.homedir()), () => settings.get()),
-      createTerminalsSource(run, bbPath, idleThreads),
-      createProcessesSource({
-        idleThreads,
-        allowed: async () => (await settings.get()).allowKill,
-        async preview(threadId) {
-          const rows = await killDeps.readRows();
-          const { targets } = planKill(rows, threadId, planContext(rows));
-          return { targets: targets.map((target) => ({ pid: target.pid, name: target.name, key: target.key })) };
-        },
-        plan: (threadId) => makePlan(threadId),
-        apply: (planId) => applyPlan(planId),
-      }),
-      createRuntimesSource({
-        idleThreads,
-        read: deps.readPepel ?? ((signal) => readPepel(signal, pepelPath)),
-        release: deps.releasePepel ?? ((target, signal) => releasePepel(target, signal, pepelPath)),
-        now: () => Date.now(),
-      }),
-      createStorageSource(run, bbPath),
-    ];
-  }
-  const cleanup = createCleanupService({
-    sources: deps.cleanupSources ?? (run === null ? [] : realCleanupSources(run)),
-    now: () => Date.now(),
-    newId: () => randomUUID(),
-    info: (message) => bb.log.info(message),
-  });
-  const memoryFree: MemoryFree =
-    deps.memoryFree ??
-    (run === null
-      ? { preview: async () => ({ available: false, text: "PEPEL is not installed." }), apply: async () => ({ ok: false, text: "PEPEL is not installed." }) }
-      : createMemoryFree(run, pepelPath));
+  // Cleanup: a plan of what could go, then the ticked rows (src/adapters/bb/cleanup-wiring.ts).
+  const { cleanup, memoryFree } = createCleanupWiring({ bb, settings, kill, deps, run });
 
-  // The usage summary: who uses what in BB, collected when asked (src/adapters/bb/usage-service.ts).
-  const TOKEN_EVENT = "thread/tokenUsage/updated";
-  const CONTEXT_EVENT = "thread/contextWindowUsage/updated";
-  const usageDir = deps.usage?.dir ?? join(bb.server.experimental_dataDir, "plugins", "makosh-pepel", "usage");
-  const readAllProcesses = deps.usage?.readProcesses ?? (run === null ? async () => [] : () => readProcesses(systemProcessSource));
-  const usageStore = createUsageStore(db);
-  const usageNow = deps.usage?.now ?? (() => Date.now());
-  /** An agent's refresh within this of the last snapshot returns that snapshot: the page compares against it. */
-  const TOOL_REFRESH_MS = 60_000;
-  const usage = createUsageService({
-    store: usageStore,
-    sources: {
-      readProcesses: readAllProcesses,
-      readPlugins:
-        deps.usage?.readPlugins ??
-        (async () => {
-          if (run === null) return null;
-          const result = await run(resolveBb(process.env, os.homedir()), ["plugin", "list", "--json"], { timeoutMs: 30_000 });
-          return result.code === 0 ? parsePluginList(parseJson(result.stdout)) : null;
-        }),
-      async listThreads() {
-        const threads = await bb.sdk.threads.list({ archived: false, limit: THREAD_PAGE });
-        return threads.map((thread) => {
-          const updated = typeof thread.updatedAt === "number" ? thread.updatedAt : Date.parse(String(thread.updatedAt));
-          return { id: thread.id, title: thread.title ?? null, updatedAt: Number.isFinite(updated) ? updated : null };
-        });
-      },
-      async threadLoad() {
-        const now = await readNow();
-        return (now?.threads ?? []).map((thread) => ({ threadId: thread.threadId, cpu: thread.cpu, memBytes: thread.memBytes }));
-      },
-      async latestEvent(threadId, kind) {
-        const [event] = await bb.sdk.threads.events.list({
-          threadId,
-          types: [kind === "tokens" ? TOKEN_EVENT : CONTEXT_EVENT],
-          order: "desc",
-          limit: "1",
-        });
-        return (event as { data?: unknown } | undefined)?.data ?? null;
-      },
-    },
-    stacks:
-      deps.usage?.stacks !== undefined
-        ? deps.usage.stacks
-        : run === null
-          ? null
-          : createStackSampler({
-              platform: process.platform,
-              uid: typeof process.getuid === "function" ? process.getuid() : null,
-              // Apart from the exports: a full report names the user's directories.
-              dir: join(usageDir, "stacks"),
-              run,
-              readProcesses: readAllProcesses,
-              now: () => Date.now(),
-            }),
-    exportDir: usageDir,
-    now: usageNow,
-  });
-  const usageView = () => ({ snapshot: usage.latest(), stacks: usage.stackSamples() });
-  /** The summary as text: the last snapshot, or a new one when there is none or `refresh` asks. */
-  async function usageText(refresh: boolean, maxRows: number): Promise<string> {
-    const last = usage.latest();
-    const reuse = last !== null && (!refresh || usageNow() - last.at < TOOL_REFRESH_MS);
-    const snapshot = reuse ? last : await usage.collect();
-    const lines = usageMarkdown(snapshot, { maxRows });
-    for (const sample of usage.stackSamples()) lines.push("", ...stackMarkdown(sample, stamp(sample.at, undefined)));
-    return lines.join("\n");
-  }
+  // The usage summary: who uses what in BB, collected when asked (src/adapters/bb/usage-wiring.ts).
+  const { usage, usageStore, usageView, usageText } = createUsageWiring({ bb, db, deps, run, readNow });
+
 
   bb.rpc.register(rpcContract, {
     usageLatest: async () => usageView(),
