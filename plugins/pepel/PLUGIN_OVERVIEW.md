@@ -25,14 +25,12 @@ fans spin up you see whose dev server, build or test run is responsible.
 - **Answers for agents and terminals.** Ask an agent "why was my Mac hot at
   3pm?" and it reads `hotspot_history`; `bb makosh-pepel status` and
   `episodes` answer the same in a terminal.
-
 - **A subthread limit that follows the load.** Once a minute the limit drops
   when load, memory pressure or heat is high, and comes back one step after
   five calm minutes. It counts only threads that have a parent: a main thread
   never waits, and a reply from a subthread reaches its parent at once. A
   message to a full limit queues until a place frees; running threads are
-  never stopped. The popover shows the limit, Auto and a hold for a few
-  hours; the timeline marks every change.
+  never stopped. The timeline marks every change.
 - **Agents are told.** Pepel adds a short section to every thread's
   instructions: the limit, its tools, archiving finished subthreads. The
   setting `agentInstructions` turns it off.
@@ -49,7 +47,7 @@ Hotspot stores one sample a minute from `ps`, `notifyutil`, `vm_stat` and
 `sysctl`, and keeps seven days of history in its own database on the BB
 server. Three hot minutes in a row (thermal pressure above nominal, or CPU at
 80% of all cores) open a hot spell, and three normal minutes close it. Live
-readings are never stored. Sampling only reads and needs no root.
+readings are never stored. Sampling only reads and needs no account or root.
 
 A kill targets only a thread's own work: dev servers, builds, test runners
 and headless browsers its shells started, never the agent, BB, your apps or
