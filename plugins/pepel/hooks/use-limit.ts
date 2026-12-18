@@ -2,7 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import type { LimitStatusView, rpcContract } from "../lib/contract";
 import { LIMIT_CHANGED } from "../lib/signals";
+import { ACTION_DEADLINE_MS, type DeadlineTimer, runWithDeadline } from "../src/core/action-deadline";
+import type { Priority } from "../src/core/family-shares";
 import { stepTarget } from "../src/core/slots";
+
+const realTimer: DeadlineTimer = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
 
 export interface LimitState {
   /** The last status read; kept while a later read or an action fails. */
@@ -15,6 +22,12 @@ export interface LimitState {
   /** One step up or down, held for STEP_HOLD_HOURS; nothing when there is nowhere to step. */
   step: (delta: 1 | -1) => void;
   release: () => void;
+  /** Gives a main thread a priority; the status changes only with the answer. */
+  setPriority: (threadId: string, priority: Priority) => void;
+  /** The main thread whose priority change is in flight. */
+  priorityBusy: string | null;
+  /** Why the last priority change failed, for the row it concerned, until the next change. */
+  priorityError: { threadId: string; message: string } | null;
 }
 
 /** How long a limit set with the stepper stays before the rule takes over again. */
@@ -26,6 +39,8 @@ export function useLimit(): LimitState {
   const [status, setStatus] = useState<LimitStatusView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [priorityBusy, setPriorityBusy] = useState<string | null>(null);
+  const [priorityError, setPriorityError] = useState<{ threadId: string; message: string } | null>(null);
 
   const settle = useCallback((call: Promise<LimitStatusView>) => {
     call.then(
@@ -41,15 +56,29 @@ export function useLimit(): LimitState {
   useEffect(refetch, [refetch]);
   useRealtime(LIMIT_CHANGED, refetch);
 
-  const act = useCallback(
-    (call: () => Promise<LimitStatusView>) => {
-      setBusy(true);
-      settle(call()).then(
-        () => setBusy(false),
-        () => setBusy(false),
-      );
+  const act = useCallback((call: () => Promise<LimitStatusView>) => {
+    setBusy(true);
+    runWithDeadline(call, ACTION_DEADLINE_MS, realTimer, {
+      onResult: (next) => {
+        setStatus(next);
+        setError(null);
+      },
+      onError: setError,
+      onDone: () => setBusy(false),
+    });
+  }, []);
+
+  const setPriority = useCallback(
+    (threadId: string, priority: Priority) => {
+      setPriorityBusy(threadId);
+      setPriorityError(null);
+      runWithDeadline(() => rpc.call("prioritySet", { threadId, priority }), ACTION_DEADLINE_MS, realTimer, {
+        onResult: setStatus,
+        onError: (message) => setPriorityError({ threadId, message }),
+        onDone: () => setPriorityBusy(null),
+      });
     },
-    [settle],
+    [rpc],
   );
 
   return {
@@ -63,5 +92,8 @@ export function useLimit(): LimitState {
       if (target !== null) act(() => rpc.call("limitHold", { limit: target, hours: STEP_HOLD_HOURS }));
     },
     release: () => act(() => rpc.call("limitRelease")),
+    setPriority,
+    priorityBusy,
+    priorityError,
   };
 }

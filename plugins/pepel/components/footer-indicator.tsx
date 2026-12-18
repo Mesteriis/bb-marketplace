@@ -664,6 +664,8 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
             <div ref={mainsRef}>
               <MainThreadsBlock
                 mains={part.mains}
+                families={limit.status?.families ?? null}
+                limit={limit}
                 onOpen={(threadId) => {
                   close();
                   navigate.toThread(threadId);

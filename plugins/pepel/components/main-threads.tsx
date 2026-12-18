@@ -1,40 +1,94 @@
 // Main threads (the status `families`), listed under the places: the subthread limit
-// never holds them, so they take no place and carry no number. The block sits
-// under the scrolling thread list, so its rows stay in view when the list is long.
+// never holds them, so they take no place themselves; each carries its priority switch and
+// how much of its share of the limit its subthreads use. The block sits under the scrolling
+// thread list, so its rows stay in view when the list is long.
+import { PrioritySwitch } from "@/components/priority-switch";
+import type { LimitState } from "@/hooks/use-limit";
 import { cn } from "@/lib/utils";
 import type { LimitStatusView } from "../lib/contract";
+import { familyCaption } from "../src/core/limit-text";
 
-type MainThread = Pick<NonNullable<LimitStatusView["families"]>[number], "threadId" | "title"> & { mainRunning?: boolean };
+type Family = NonNullable<LimitStatusView["families"]>[number];
+type MainThread = Pick<Family, "threadId" | "title"> & { mainRunning?: boolean };
 
-function MainThreadRow({ thread, onOpen }: { thread: MainThread; onOpen: () => void }) {
+const MAIN_NEVER_HELD = "Main threads are never held; their subthreads share the limit";
+const RUNNING_NOW = "Running a turn now; main threads are never held";
+
+function MainThreadRow({
+  thread,
+  family,
+  limit,
+  onOpen,
+}: {
+  thread: MainThread;
+  family: Family | undefined;
+  limit: Pick<LimitState, "setPriority" | "priorityBusy" | "priorityError">;
+  onOpen: () => void;
+}) {
   const title = thread.title ?? thread.threadId;
+  const error = limit.priorityError?.threadId === thread.threadId ? limit.priorityError.message : null;
   return (
-    <li className="flex items-center rounded-md pl-2">
-      <button
-        type="button"
-        onClick={onOpen}
-        title={thread.mainRunning !== false ? `${title}\nA main thread: running outside the subthread limit` : title}
-        className={cn(
-          "group flex h-8 min-w-0 flex-1 items-center rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
-          "max-md:pointer-coarse:h-11",
+    <li className="rounded-md pl-2">
+      <div className="flex flex-wrap items-center gap-x-2">
+        <button
+          type="button"
+          onClick={onOpen}
+          title={title}
+          className={cn(
+            "group flex h-8 min-w-0 flex-1 basis-24 items-center rounded-sm text-left font-medium text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            "max-md:pointer-coarse:h-11",
+          )}
+        >
+          <span className="truncate decoration-muted-foreground/60 underline-offset-4 group-hover:underline">{title}</span>
+        </button>
+        {family === undefined ? null : (
+          <>
+            {family.mainRunning ? (
+              <span role="img" aria-label={RUNNING_NOW} title={RUNNING_NOW} className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
+            ) : null}
+            <PrioritySwitch
+              title={title}
+              value={family.priority}
+              disabled={limit.priorityBusy !== null}
+              onChange={(priority) => limit.setPriority(thread.threadId, priority)}
+            />
+            <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">{familyCaption(family)}</span>
+          </>
         )}
-      >
-        <span className="truncate decoration-muted-foreground/60 underline-offset-4 group-hover:underline">{title}</span>
-      </button>
+      </div>
+      {error === null ? null : (
+        <p role="alert" title={error} className="truncate pb-1 text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </li>
   );
 }
 
 /** Nothing when no main thread runs or they cannot be listed. */
-export function MainThreadsBlock({ mains, onOpen }: { mains: readonly MainThread[] | null; onOpen: (threadId: string) => void }) {
+export function MainThreadsBlock({
+  mains,
+  families,
+  limit,
+  onOpen,
+}: {
+  mains: readonly MainThread[] | null;
+  /** The status `families`, for each row's priority and numbers. */
+  families: LimitStatusView["families"];
+  limit: Pick<LimitState, "setPriority" | "priorityBusy" | "priorityError">;
+  onOpen: (threadId: string) => void;
+}) {
   if (mains === null || mains.length === 0) return null;
+  const byId = new Map((families ?? []).map((family) => [family.threadId, family]));
   return (
-    <section aria-label="Main threads outside the limit" className="shrink-0 px-4 pt-2">
-      <h4 className="pb-0.5 text-xs font-medium text-muted-foreground">Main threads · outside the limit</h4>
+    <section aria-label="Main threads · share of the limit" className="shrink-0 px-4 pt-2">
+      <h4 title={MAIN_NEVER_HELD} className="pb-0.5 text-xs font-medium text-muted-foreground">
+        Main threads · share of the limit
+      </h4>
       {/* About three rows tall, then it scrolls; the -mx-2 keeps the row highlight inside the clipping box. */}
-      <ul className="-mx-2 max-h-24 overflow-y-auto">
+      <ul className="-mx-2 max-h-40 overflow-y-auto">
         {mains.map((thread) => (
-          <MainThreadRow key={thread.threadId} thread={thread} onOpen={() => onOpen(thread.threadId)} />
+          <MainThreadRow key={thread.threadId} thread={thread} family={byId.get(thread.threadId)} limit={limit} onOpen={() => onOpen(thread.threadId)} />
         ))}
       </ul>
     </section>

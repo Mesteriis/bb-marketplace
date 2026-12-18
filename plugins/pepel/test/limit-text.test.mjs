@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mainsOutside, changeLine, describeLimit, limitLabel, subthreadsRunning, threadsHint } from "../src/core/limit-text.ts";
+import { familyCaption, mainsOutside, changeLine, describeLimit, limitLabel, subthreadsRunning, threadsHint } from "../src/core/limit-text.ts";
 
 const clock = (at) => `t${at}`;
 const status = (over = {}) => ({
@@ -113,4 +113,13 @@ test("only families whose main thread runs a turn count as main threads outside 
   assert.equal(mainsOutside(rows), 1);
   assert.equal(mainsOutside([{ mainRunning: false }]), 0);
   assert.equal(mainsOutside(null), null);
+});
+
+test("a family's caption says the places used of its share, then the ones waiting", () => {
+  assert.equal(familyCaption({ priority: "high", running: 2, share: 3, waiting: 1 }), "2 of 3 · 1 waiting");
+  assert.equal(familyCaption({ priority: "background", running: 1, share: 0, waiting: 0 }), "1 on spare places");
+  assert.equal(familyCaption({ priority: "normal", running: 0, share: 2, waiting: 0 }), "0 of 2");
+  assert.equal(familyCaption({ priority: "background", running: 1, share: 0, waiting: 2 }), "1 on spare places · 2 waiting");
+  assert.equal(familyCaption({ priority: "background", running: 0, share: 0, waiting: 0 }), "on spare places");
+  assert.equal(familyCaption({ priority: "normal", running: 1, share: 2, waiting: 0 }), "1 of 2");
 });

@@ -103,6 +103,17 @@ export function familyLine(family: FamilyText): string {
   return `  ${family.priority.padEnd(10)}  ${`${family.running} of ${family.share}`.padEnd(6)}  ${name}${waiting}`;
 }
 
+/** The places a family uses: `2 of 3 · 1 waiting`; a background family has no share: `1 on spare places`. */
+export function familyCaption(family: Pick<FamilyText, "priority" | "running" | "share" | "waiting">): string {
+  const used =
+    family.priority === "background"
+      ? family.running > 0
+        ? `${family.running} on spare places`
+        : "on spare places"
+      : `${family.running} of ${family.share}`;
+  return family.waiting > 0 ? `${used} · ${family.waiting} waiting` : used;
+}
+
 /** How many main threads run a turn outside the limit; an idle root with running subthreads is not one. */
 export function mainsOutside(families: readonly { mainRunning: boolean }[] | null): number | null {
   return families === null ? null : families.filter((family) => family.mainRunning).length;
