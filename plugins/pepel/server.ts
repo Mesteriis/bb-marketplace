@@ -97,6 +97,7 @@ import { type LimitCli, createLimitCli } from "./src/adapters/bb/limit-cli";
 import { createLimitStore } from "./src/adapters/bb/limit-store";
 import { type LimitStatus, LimitRefused, createLimiter } from "./src/adapters/bb/limiter";
 import { createAdmissionGate } from "./src/adapters/bb/admission-gate";
+import { registerAgentInstructions } from "./src/adapters/bb/agent-instructions";
 import { createThreadParents } from "./src/adapters/bb/thread-parents";
 import { createDispatchHandler, createRecheck, splitRunning } from "./src/adapters/bb/dispatch-wiring";
 import { type RunCommand, bbEnv, createSystemRun, resolveBb, resolveTool } from "./src/adapters/bb/run-command";
@@ -302,6 +303,11 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       label: "Offer \"Kill processes\" for a thread (footer popover and bb makosh-pepel kill)",
       default: true,
     },
+    agentInstructions: {
+      type: "boolean",
+      label: "Tell agents about the subthread limit and Makosh Pepel's tools",
+      default: true,
+    },
   });
 
   const db = bb.storage.database();
@@ -502,6 +508,17 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     warn: (message) => bb.log.warn(message),
   });
   void parents.seed();
+
+  // The rules text for threads reads this memory copy of the setting: it is
+  // refreshed once at load and on every settings change, never on the thread-start path.
+  let agentInstructionsOn = true;
+  void settings.get().then((values) => { agentInstructionsOn = values.agentInstructions; }, () => {});
+  settings.onChange((next) => { agentInstructionsOn = next.agentInstructions; });
+  registerAgentInstructions({
+    contribute: (provider) => bb.agents.contributeInstructions(provider),
+    enabled: () => agentInstructionsOn,
+    parentOf: (id) => parents.parentOf(id),
+  });
   const recheckQueue = createRecheck(() => bb.experimental_hooks.recheck("message.dispatch"), (message) => bb.log.warn(message));
 
   // The thread limit follows the load (src/adapters/bb/limiter.ts).
