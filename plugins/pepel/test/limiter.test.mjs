@@ -24,7 +24,7 @@ function setup({ limit = 6, override = null, automatic = 18, settings = {}, load
   for (const sql of LIMIT_MIGRATIONS) db.exec(sql);
   const store = createLimitStore(db);
   if (limit !== null) store.saveState({ ...INITIAL_LIMITER_STATE, limit, hostId: HOST, ceilingReleased: true });
-  const host = { override, automatic, readable: true, autoAccepted: true };
+  const host = { id: HOST, override, automatic, readable: true, autoAccepted: true };
   const sets = [];
   const autos = [];
   const log = { warn: [], info: [], changed: [], stuck: 0, raised: 0, cliCalls: 0 };
@@ -35,7 +35,7 @@ function setup({ limit = 6, override = null, automatic = 18, settings = {}, load
       read: async () => {
         log.cliCalls += 1;
         return host.readable
-          ? { hostId: HOST, override: host.override, effective: host.override ?? host.automatic, automatic: host.automatic }
+          ? { hostId: host.id, override: host.override, effective: host.override ?? host.automatic, automatic: host.automatic }
           : null;
       },
       set: async (hostId, value) => {
@@ -189,6 +189,42 @@ test("a limit stored by an earlier run is known before the first sample", () => 
   const { limiter, log } = setup({ limit: 9 });
   assert.deepEqual(limiter.current(), { limit: 9, hostId: HOST });
   assert.equal(log.cliCalls, 0);
+});
+
+test("the limit follows the host that is read: a new host id is stored, nothing is migrated or written again", async () => {
+  const { feed, limiter, autos, sets, journal, host } = setup({ limit: null, override: 11 });
+  await feed();
+  assert.equal(autos.length, 1);
+  host.id = "host_wxyz5678";
+  host.override = null;
+  await feed();
+  assert.deepEqual(limiter.current(), { limit: 11, hostId: "host_wxyz5678" });
+  assert.equal((await limiter.status()).hostId, "host_wxyz5678");
+  assert.deepEqual([autos.length, sets], [1, []]);
+  assert.deepEqual(journal().filter((row) => row.source === "migrate").length, 1);
+  assert.equal((await limiter.status()).ceiling, 18);
+});
+
+test("a refused auto warns once until it succeeds", async () => {
+  const { feed, host, log } = setup({ limit: null, override: 11 });
+  host.autoAccepted = false;
+  for (let i = 0; i < 3; i += 1) await feed();
+  assert.equal(log.warn.filter((line) => /back to auto/.test(line)).length, 1);
+  host.autoAccepted = true;
+  await feed();
+  assert.equal(log.warn.filter((line) => /back to auto/.test(line)).length, 1);
+});
+
+test("release with no hold does not ask for a recheck", async () => {
+  const { limiter, log } = setup();
+  await limiter.release();
+  assert.equal(log.raised, 0);
+});
+
+test("current returns a copy", () => {
+  const { limiter } = setup({ limit: 9 });
+  limiter.current().limit = 1;
+  assert.equal(limiter.current().limit, 9);
 });
 
 test("a hold pins the limit until it runs out, then the rule resumes", async () => {

@@ -73,7 +73,7 @@ export function limitLabel(status: LimitStatusText, clock: Clock): string {
 export function describeLimit(status: LimitStatusText, changes: readonly LimitChangeText[], clock: Clock): string[] {
   const lines = [limitLabel(status, clock)];
   if (!status.available || status.limit === null) {
-    lines.push("`bb concurrency-limit status` gave no usable host. With several hosts, set limitHostId.");
+    lines.push("The subthread limit is not known yet: the host limit has not been read. With several hosts, set limitHostId.");
     return lines;
   }
   lines.push(

@@ -59,7 +59,7 @@ test("the status text lists the limit, the bounds, the hold and the latest chang
   ]);
   assert.deepEqual(describeLimit(status({ available: false, limit: null, hostId: null, ceiling: null, automatic: null }), [], clock), [
     "Subthread limit unavailable",
-    "`bb concurrency-limit status` gave no usable host. With several hosts, set limitHostId.",
+    "The subthread limit is not known yet: the host limit has not been read. With several hosts, set limitHostId.",
   ]);
 });
 

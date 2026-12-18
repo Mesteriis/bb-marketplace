@@ -65,7 +65,7 @@ export const runtimeReleaseOutcome = z.enum([
 ]);
 
 export const limitStatusSchema = z.object({
-  /** False when `bb concurrency-limit` cannot be read or the host cannot be told apart. */
+  /** True once the subthread limit is known; false until the host limit has been read and taken over. */
   available: z.boolean(),
   hostId: z.string().nullable(),
   /** The subthread limit. */

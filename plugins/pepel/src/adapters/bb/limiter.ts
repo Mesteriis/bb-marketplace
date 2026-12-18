@@ -87,6 +87,12 @@ interface Settled {
   limit: number;
 }
 
+/** The stored limit when there is one; an explicit guard so that no limit is ever invented. */
+function known(state: LimiterState): number {
+  if (state.limit === null) throw new Error("the subthread limit is not stored");
+  return state.limit;
+}
+
 export function createLimiter(deps: LimiterDeps) {
   const { cli, store } = deps;
   const stored = store.state();
@@ -94,6 +100,7 @@ export function createLimiter(deps: LimiterDeps) {
   // caller that must not wait (the dispatch check) never touches `cli` or the database.
   let memory = { limit: stored.limit, hostId: stored.hostId };
   let unavailableLogged = false;
+  let autoRefusedLogged = false;
   // One decision at a time: a hold set while a sample is being decided must
   // not be overwritten by that sample's state.
   let queue: Promise<unknown> = Promise.resolve();
@@ -154,8 +161,15 @@ export function createLimiter(deps: LimiterDeps) {
       journal(change(deps.now(), host.override ?? host.effective, limit, "migrate"));
       deps.info(`subthread limit ${limit} taken over from the host limit of ${host.hostId}`);
     }
+    if (state.hostId !== host.hostId) {
+      // The host that is read changed (limitHostId): the limit carries over, and the
+      // new host's override, if any, is someone else's number, shown as the ceiling.
+      state = { ...state, hostId: host.hostId, ceilingReleased: true };
+      saveState(state);
+    }
     if (!state.ceilingReleased) {
       if (host.override === null || (await cli.setAuto(host.hostId))) {
+        autoRefusedLogged = false;
         state = { ...state, ceilingReleased: true };
         saveState(state);
         if (host.override !== null) {
@@ -163,11 +177,12 @@ export function createLimiter(deps: LimiterDeps) {
           if (fresh === null) return null;
           host = fresh;
         }
-      } else {
+      } else if (!autoRefusedLogged) {
+        autoRefusedLogged = true;
         deps.warn(`could not hand the thread limit of ${host.hostId} back to auto; trying again at the next sample`);
       }
     }
-    return { state, host, limit: state.limit ?? 0 };
+    return { state, host, limit: known(state) };
   }
 
   async function status(): Promise<LimitStatus> {
@@ -176,7 +191,7 @@ export function createLimiter(deps: LimiterDeps) {
     const now = deps.now();
     return {
       available: memory.limit !== null,
-      hostId: host?.hostId ?? memory.hostId,
+      hostId: memory.hostId,
       limit: memory.limit,
       ceiling: host?.effective ?? null,
       automatic: host?.automatic ?? null,
@@ -193,7 +208,7 @@ export function createLimiter(deps: LimiterDeps) {
 
     /** The subthread limit and its host as last known; no I/O. */
     current(): { limit: number | null; hostId: string | null } {
-      return memory;
+      return { ...memory };
     },
 
     /** One stored sample: maybe move the limit. Never throws. */
@@ -275,8 +290,9 @@ export function createLimiter(deps: LimiterDeps) {
     /** End a hold now; the rule resumes from the current limit. */
     release(): Promise<LimitStatus> {
       return serial(async () => {
-        store.saveState({ ...store.state(), hold: null, rule: INITIAL_LIMIT_STATE });
-        raised();
+        const state = store.state();
+        saveState({ ...state, hold: null, rule: INITIAL_LIMIT_STATE });
+        if (state.hold !== null) raised();
         return status();
       });
     },
