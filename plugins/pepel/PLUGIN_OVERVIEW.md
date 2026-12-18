@@ -57,7 +57,8 @@ Set `allowKill` to `false` to remove it.
 The subthread limit is kept by the plugin. On the first sample it takes over
 the host's limit and sets BB's built-in host limit to `auto`, which stays
 the overall ceiling for all threads; with the plugin disabled only that
-applies. Cleanup calls `docker`, `bb` and, where installed, `pepel`. Agents can read the limit and the main threads' priorities
+ceiling applies. Cleanup calls `docker`, `bb` and, where installed, `pepel`.
+Agents can read the limit and the main threads' priorities
 (`pepel_limit_status`) and the usage summary (`pepel_usage`); they cannot
 change, clean, kill, stop or sample anything.
 

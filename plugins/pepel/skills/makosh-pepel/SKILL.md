@@ -90,7 +90,8 @@ and so does a system notice to a thread that has subthreads. A message that
 would start a subthread's turn while the limit is full waits in BB's queue
 with the reason `N of N subthreads running`; it starts when a place frees.
 That is not a failure: do not respawn the thread, resend the message or kill
-anything. (Between main threads' families there is a second reason, below.) A message to a thread already running joins its turn at once. The
+anything. (Between main threads' families there is a second reason, below.)
+A message to a thread already running joins its turn at once. The
 check is BB's `message.dispatch` hook; on any error it lets the message
 through.
 
@@ -129,7 +130,8 @@ else is left alone: it becomes the ceiling. When the limit has sat at its
 minimum for three samples that still ask for less, BB shows a toast naming the
 busiest thread, at most once in 30 minutes.
 
-`pepel_limit_status` and `bb makosh-pepel limit` print the subthread limit,
+`pepel_limit_status` and `bb makosh-pepel limit` print (as text; `--json` carries
+the limit status and changes, not the families) the subthread limit,
 the host's overall ceiling, whether Auto is on, a hold, and the latest
 changes with their reasons (`−2 at 18:40: load 2.34× cores`; the first row
 reads `taken over from the host limit`). They also list the main threads, one

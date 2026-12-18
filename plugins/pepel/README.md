@@ -52,7 +52,8 @@ switch and a hold for 1–8 hours. The rule is a pure function in
 
 With the `agentInstructions` setting on (the default), the plugin adds a short
 section to every thread's instructions: a subthread may queue (also while a
-place is kept for another main thread), which Pepel tools exist, that only the user changes the limit, and to archive finished subthreads
+place is kept for another main thread), which Pepel tools exist, that only
+the user changes the limit, and to archive finished subthreads
 (`src/core/agent-instructions.ts`, `src/adapters/bb/agent-instructions.ts`).
 A thread keeps the text it started with, so the section holds no numbers;
 `pepel_limit_status` does. Agents still have no tool that changes the limit.
@@ -81,8 +82,9 @@ archived or deleted. Only the user changes one, through the `prioritySet` RPC
 behind the popover's switch (`components/main-threads.tsx`,
 `components/priority-switch.tsx`); there is no agent tool or CLI command for
 it. `bb makosh-pepel limit` and `pepel_limit_status` print one line per main
-thread (priority, places used of the share, waiting) and, to do so, read BB's
-thread list. An action in the popover that gets no answer within 15 seconds
+thread (priority, places used of the share, waiting) in their text output
+(`--json` carries the limit status and changes, not the families) and, to do
+so, read BB's thread list. An action in the popover that gets no answer within 15 seconds
 re-enables the controls and says so.
 
 ## Cleanup
@@ -168,7 +170,8 @@ unfold and only their numbers update. A row the thread's kill would target
 has an × button (Kill <name>…) that kills just that process and whatever it
 started that the thread's kill would also target, after the same
 confirmation; the row then stays, struck through, with "killed" in the CPU
-column. Rows the kill spares (the agent, MCP servers, walls) have no button. Every process name Hotspot shows, stores
+column. Rows the kill spares (the agent, MCP servers, walls) have no button.
+Every process name Hotspot shows, stores
 or returns (here, "Also busy outside BB", hot spells, kill plans, the CLI and
 the agent tool) is built by allowlist in `lib/proc-name.ts`: the executable;
 the file an interpreter runs (by basename or package) when every flag before
@@ -211,8 +214,9 @@ spells (episodes) shaded, a shorter memory plot under it on the same time
 axis, and the list of hot spells. Hover, tap or step through
 the chart with the arrow keys; selecting a shaded band, or a recent hot
 spell in the popover, opens that episode's culprits, each with its three
-busiest processes over the spell (recorded from this version on). Agents answer "why was my Mac hot at 3pm?" with the
-`hotspot_history` tool, and `bb makosh-pepel status` / `bb makosh-pepel episodes` do the
+busiest processes over the spell (recorded from this version on). Agents
+answer "why was my Mac hot at 3pm?" with the `hotspot_history` tool, and
+`bb makosh-pepel status` / `bb makosh-pepel episodes` do the
 same from a terminal. `skills/makosh-pepel/SKILL.md` documents the commands,
 settings and limits.
 
