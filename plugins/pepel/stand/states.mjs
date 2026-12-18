@@ -6,6 +6,7 @@
 //   status   what `limitStatus` answers (and what every other call resolves with)
 //   rejects  { <rpc method>: "message" } calls the stub fails
 //   click    the label of a priority segment the page presses once after mount
+//   editLimit  true: the page presses the limit number once after mount, opening the field to type it
 
 const MINUTE = 60_000;
 /** The instant every stand page is frozen at (runtime-shim.mjs): 2026-12-19 12:00 UTC. Same commit, same pixels. */
@@ -105,6 +106,7 @@ export const STATES = {
       families: THREE,
     }),
   },
+  editing: { status: status({ limit: 5, running: 3, families: THREE }), editLimit: true },
 };
 
 export const NAMES = Object.keys(STATES);

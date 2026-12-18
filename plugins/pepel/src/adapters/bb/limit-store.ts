@@ -26,14 +26,14 @@ export const LIMIT_MIGRATIONS = [
   `CREATE INDEX limit_changes_at ON limit_changes (at)`,
 ];
 
-export const LIMIT_SOURCES = ["rule", "hold", "manual", "migrate"] as const;
+export const LIMIT_SOURCES = ["rule", "hold", "manual", "migrate", "release"] as const;
 export const LIMIT_CAUSES = ["clamp", "memory", "load", "thermal", "calm", "foreign", "cooldown"] as const;
 
 export const limitChangeSchema = z.object({
   at: z.number(),
   from: z.number(),
   to: z.number(),
-  /** Who moved it: the rule, a hold the user set, a change made outside the plugin, or the one-time take-over of the host's limit. */
+  /** Who moved it: the rule, a hold the user set, a change made outside the plugin, the one-time take-over of the host's limit, or the end of a hold giving the earlier limit back. */
   source: z.enum(LIMIT_SOURCES),
   cause: z.enum(LIMIT_CAUSES).nullable(),
   /** The sample the rule decided on; null for holds and outside changes. */
@@ -53,6 +53,8 @@ const limiterStateSchema = z.object({
   }),
   /** A limit the user pinned, and when the rule takes over again. */
   hold: z.object({ limit: z.number().int().nonnegative(), until: z.number() }).nullable(),
+  /** The limit in force before the hold began; the hold's end gives it back. Null without a hold, and for a hold saved by 0.3.0. */
+  previousLimit: z.number().int().nonnegative().nullable().default(null),
   lastStuckAt: z.number().nullable(),
   /** The subthread limit; null until the host's limit has been taken over. */
   limit: z.number().int().nonnegative().nullable().default(null),
@@ -66,6 +68,7 @@ export type LimiterState = z.infer<typeof limiterStateSchema>;
 export const INITIAL_LIMITER_STATE: LimiterState = {
   rule: INITIAL_LIMIT_STATE,
   hold: null,
+  previousLimit: null,
   lastStuckAt: null,
   limit: null,
   hostId: null,

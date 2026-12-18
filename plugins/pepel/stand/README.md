@@ -46,5 +46,5 @@ CPU/memory part is the same in every state (`latestFor`).
 
 Add one entry to `STATES` in `states.mjs`: `{ status }` is the `limitStatus` answer
 (`limitStatusSchema`); optional `rejects: { method: "message" }` fails a call, and
-`click: "High"` presses that priority segment once after mount. `test/stand-states.test.mjs`
+`click: "High"` presses that priority segment once after mount; `editLimit: true` presses the limit number once, opening its field. `test/stand-states.test.mjs`
 checks every state against the schema; add the new name to its list.

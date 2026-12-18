@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { familyCaption, mainsOutside, changeLine, describeLimit, limitLabel, subthreadsRunning, threadsHint } from "../src/core/limit-text.ts";
+import { holdLine, familyCaption, mainsOutside, changeLine, describeLimit, changeSentence, limitLabel, subthreadsRunning, threadsHint } from "../src/core/limit-text.ts";
 
 const clock = (at) => `t${at}`;
 const status = (over = {}) => ({
@@ -122,4 +122,17 @@ test("a family's caption says the places used of its share, then the ones waitin
   assert.equal(familyCaption({ priority: "background", running: 1, share: 0, waiting: 2 }), "1 on spare places · 2 waiting");
   assert.equal(familyCaption({ priority: "background", running: 0, share: 0, waiting: 0 }), "on spare places");
   assert.equal(familyCaption({ priority: "normal", running: 1, share: 2, waiting: 0 }), "1 of 2");
+});
+
+test("a hold that ended reads as the limit coming back", () => {
+  const at18 = () => "18:40";
+  const ended = change({ from: 3, to: 11, source: "release", cause: null });
+  assert.equal(changeLine(ended, at18), "+8 at 18:40: hold ended, back to 11");
+  assert.equal(changeSentence(ended, at18), "The hold ended at 18:40; the limit is back to 11.");
+});
+
+test("the hold line says the limit and when it ends; zero says that nothing starts", () => {
+  const at18 = () => "18:40";
+  assert.equal(holdLine({ limit: 3, until: 1 }, at18), "Held at 3 until 18:40");
+  assert.equal(holdLine({ limit: 0, until: 1 }, at18), "Held at 0 until 18:40: no subthread starts");
 });

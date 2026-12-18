@@ -1,17 +1,70 @@
 // The head of the popover: how many threads run against the limit, the limit
 // itself with a stepper and the Auto switch, where it sits between the rule's
 // bounds, and why it last moved.
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Switch } from "@/components/ui/switch";
 import { type LimitState, STEP_HOLD_HOURS } from "@/hooks/use-limit";
 import { clockText } from "@/lib/present";
 import { cn } from "@/lib/utils";
-import { changeSentence, subthreadsWord } from "../src/core/limit-text";
-import { markLabel, scaleLabel, scaleMarks, stepTarget } from "../src/core/slots";
+import { changeSentence, holdLine, subthreadsWord } from "../src/core/limit-text";
+import { markLabel, parseLimitDraft, scaleLabel, scaleMarks, stepTarget } from "../src/core/slots";
 
 const STEP_BUTTON =
   "grid size-7 place-items-center rounded-md text-muted-foreground outline-none hover:bg-state-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 max-md:pointer-coarse:size-11";
+
+const NUMBER_BOX = "h-7 min-w-6 text-center text-sm font-semibold tabular-nums text-foreground max-md:pointer-coarse:h-11";
+
+/** The limit between − and +: a button that turns into a field for typing a number; Enter holds it, Escape or leaving cancels. */
+function LimitNumber({ state, limit, automatic }: { state: LimitState; limit: number; automatic: number | null }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const typing = draft !== null;
+  useEffect(() => {
+    if (typing) input.current?.select();
+  }, [typing]);
+
+  if (draft === null) {
+    return (
+      <button
+        type="button"
+        aria-label="Set the limit"
+        title="Type a limit and hold it"
+        disabled={state.busy}
+        onClick={() => setDraft(String(limit))}
+        className={cn(NUMBER_BOX, "rounded-md outline-none hover:bg-state-hover focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60")}
+      >
+        {limit}
+      </button>
+    );
+  }
+  const parsed = parseLimitDraft(draft, automatic);
+  return (
+    <input
+      ref={input}
+      autoFocus
+      inputMode="numeric"
+      aria-label="Subthread limit"
+      aria-invalid={parsed === null}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => setDraft(null)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (parsed === null) return;
+          state.hold(parsed, STEP_HOLD_HOURS);
+          setDraft(null);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          setDraft(null);
+        }
+      }}
+      className={cn(NUMBER_BOX, "w-6 rounded-md bg-transparent outline-none ring-1 ring-ring aria-[invalid=true]:text-destructive aria-[invalid=true]:ring-destructive")}
+    />
+  );
+}
 
 export function LimitHero({ state }: { state: LimitState }) {
   const { status, error, busy } = state;
@@ -58,9 +111,7 @@ export function LimitHero({ state }: { state: LimitState }) {
               >
                 <Icon name="Minus" fallback="ChevronDown" className="size-3.5" />
               </button>
-              <output aria-live="polite" className="min-w-6 text-center text-sm font-semibold tabular-nums text-foreground">
-                {status.limit}
-              </output>
+              <LimitNumber state={state} limit={status.limit} automatic={status.automatic} />
               <button
                 type="button"
                 aria-label="Raise the limit by one"
@@ -112,7 +163,7 @@ export function LimitHero({ state }: { state: LimitState }) {
       ) : held !== null ? (
         <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground tabular-nums">
           <span>
-            Held at {held.limit} until {clockText(held.until)}
+            {holdLine(held, clockText)}
             {status.auto ? "; then Auto takes over." : "."}
           </span>
           <button

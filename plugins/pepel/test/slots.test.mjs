@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildSlots, markLabel, scaleLabel, pillLayout, scaleMarks, stepTarget } from "../src/core/slots.ts";
+import { buildSlots, markLabel, scaleLabel, pillLayout, scaleMarks, stepTarget, parseLimitDraft } from "../src/core/slots.ts";
 
 const t = (n) => ({ threadId: `thr_${n}`, title: `T${n}` });
 
@@ -107,4 +107,13 @@ test("the scale's accessible name carries the limit and every mark", () => {
     scaleLabel(6, 18, scale.marks),
     "Limit 6 of 18; rule minimum 2, host ceiling 9, rule maximum 12, host automatic limit 18",
   );
+});
+
+test("a typed limit is a whole number from 0 to the host's automatic limit", () => {
+  assert.equal(parseLimitDraft("7", 18), 7);
+  assert.equal(parseLimitDraft("0", 18), 0);
+  assert.equal(parseLimitDraft(" 4 ", 18), 4);
+  assert.equal(parseLimitDraft("18", 18), 18);
+  for (const draft of ["19", "-1", "2.5", "", "x"]) assert.equal(parseLimitDraft(draft, 18), null, draft);
+  assert.equal(parseLimitDraft("4", null), null);
 });

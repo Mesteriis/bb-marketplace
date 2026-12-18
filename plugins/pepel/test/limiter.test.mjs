@@ -238,8 +238,10 @@ test("a hold pins the limit until it runs out, then the rule resumes", async () 
   assert.equal((await limiter.status()).limit, 10, "held: the overloaded sample changed nothing");
   clock.now = START + 2 * 60 * MINUTE;
   await feed({ load: 3 });
-  assert.equal((await limiter.status()).limit, 8);
+  // The hold gave the earlier limit of 6 back, and the overloaded sample lowered that by 2.
+  assert.equal((await limiter.status()).limit, 4);
   assert.equal((await limiter.status()).hold, null);
+  assert.deepEqual(journal().map((row) => [row.from, row.to, row.source]), [[6, 4, "rule"], [10, 6, "release"], [6, 10, "hold"]]);
   assert.deepEqual(sets, []);
 });
 
@@ -334,4 +336,106 @@ test("a state saved by the old limiter, with lastSeen and no limit, reads as not
   const state = createLimitStore(db).state();
   assert.deepEqual([state.limit, state.hostId, state.ceilingReleased, state.rule.calm], [null, null, false, 1]);
   assert.equal("lastSeen" in state, false);
+});
+
+// A hold that ends gives the limit it replaced back. Limit 11, host automatic 18.
+const HOLD_MS = 2 * 60 * MINUTE;
+const releaseRows = (rows) => rows.filter((row) => row.source === "release");
+
+test("release gives the limit that was in force before the hold back, and journals it once", async () => {
+  const { limiter, journal, log } = setup({ limit: 11 });
+  await limiter.hold(3, 2);
+  assert.equal((await limiter.status()).limit, 3);
+  const raisedBefore = log.raised;
+  const after = await limiter.release();
+  assert.deepEqual([after.limit, after.hold], [11, null]);
+  assert.deepEqual(journal()[0], { at: START, from: 3, to: 11, source: "release", cause: null, load1: null, load5: null, pressure: null, thermal: null, bbShare: null });
+  assert.equal(log.raised - raisedBefore, 1);
+  assert.equal(limiter.current().limit, 11);
+});
+
+test("a second hold keeps the first previous limit", async () => {
+  const { limiter } = setup({ limit: 11 });
+  await limiter.hold(3, 2);
+  await limiter.hold(5, 2);
+  assert.equal((await limiter.release()).limit, 11);
+});
+
+test("a hold that expires at a sample gives the previous limit back", async () => {
+  const { limiter, clock, log, journal, feed } = setup({ limit: 11 });
+  await limiter.hold(3, 2);
+  clock.now = START + HOLD_MS + 1;
+  const raisedBefore = log.raised;
+  await limiter.onSample(sample());
+  assert.equal((await limiter.status()).limit, 11);
+  assert.deepEqual(releaseRows(journal()).map((row) => [row.from, row.to]), [[3, 11]]);
+  assert.ok(log.raised > raisedBefore);
+  await feed();
+  assert.equal(releaseRows(journal()).length, 1);
+});
+
+test("an expired hold noticed by status gives the limit back once, even for two concurrent calls", async () => {
+  const { limiter, clock, journal, log } = setup({ limit: 11 });
+  await limiter.hold(3, 2);
+  clock.now = START + HOLD_MS + 1;
+  const raisedBefore = log.raised;
+  const [first, second] = await Promise.all([limiter.status(), limiter.status()]);
+  assert.deepEqual([first.limit, second.limit, first.hold, second.hold], [11, 11, null, null]);
+  assert.equal((await limiter.status()).limit, 11);
+  assert.equal(releaseRows(journal()).length, 1);
+  assert.equal(log.raised - raisedBefore, 1);
+  assert.equal(limiter.current().limit, 11);
+});
+
+test("the previous limit is capped at what the host enforces now", async () => {
+  const { limiter, host, journal } = setup({ limit: 11 });
+  await limiter.hold(3, 2);
+  host.override = 8;
+  const after = await limiter.release();
+  assert.equal(after.limit, 8);
+  assert.deepEqual(journal()[0], { at: START, from: 3, to: 8, source: "release", cause: null, load1: null, load5: null, pressure: null, thermal: null, bbShare: null });
+});
+
+test("with the host unreadable the previous limit comes back uncapped", async () => {
+  const { limiter, host } = setup({ limit: 11 });
+  await limiter.hold(3, 2);
+  host.readable = false;
+  await limiter.release();
+  assert.equal(limiter.current().limit, 11);
+});
+
+test("a hold saved by 0.3.0 has no previous limit: ending it leaves the limit and writes no row", async () => {
+  const { limiter, store, journal } = setup({ limit: 3 });
+  store.saveState({ ...INITIAL_LIMITER_STATE, limit: 3, hostId: HOST, ceilingReleased: true, hold: { limit: 3, until: START + HOLD_MS } });
+  const after = await limiter.release();
+  assert.deepEqual([after.limit, after.hold], [3, null]);
+  assert.deepEqual(releaseRows(journal()), []);
+});
+
+test("a hold at the current limit writes neither a hold nor a release row", async () => {
+  const { limiter, journal } = setup({ limit: 11 });
+  await limiter.hold(11, 1);
+  await limiter.release();
+  assert.deepEqual(journal(), []);
+  assert.equal(limiter.current().limit, 11);
+});
+
+test("a limiter created over an expired saved hold gives the limit back at its first status", async () => {
+  const { store, journal, clock } = setup({ limit: 11 });
+  store.saveState({ ...INITIAL_LIMITER_STATE, limit: 3, hostId: HOST, ceilingReleased: true, hold: { limit: 3, until: START - 1 }, previousLimit: 11 });
+  const reborn = createLimiter({
+    cli: { read: async () => ({ hostId: HOST, override: null, effective: 18, automatic: 18 }), set: async () => true, setAuto: async () => true },
+    store,
+    settings: async () => ({ autoLimit: true, limitMin: 2, limitMax: 12, foreignSharePercent: 30 }),
+    load5: () => 1,
+    now: () => clock.now,
+    warn() {},
+    info() {},
+    onChanged() {},
+    onStuck() {},
+    onRaised() {},
+  });
+  assert.equal(reborn.current().limit, 3);
+  assert.equal((await reborn.status()).limit, 11);
+  assert.deepEqual(releaseRows(journal()).map((row) => [row.from, row.to]), [[3, 11]]);
 });

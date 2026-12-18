@@ -114,6 +114,15 @@ export function stepTarget(limit: number | null, delta: 1 | -1, automatic: numbe
   return next < 0 || next === limit ? null : next;
 }
 
+/** The whole number a typed limit means, or null when it is not one from 0 to `automatic`. */
+export function parseLimitDraft(draft: string, automatic: number | null): number | null {
+  if (automatic === null) return null;
+  const text = draft.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  return value <= automatic ? value : null;
+}
+
 export type PillLayout = "full" | "compact" | "text";
 
 /** Content widths of the footer pill: with the flame, without it. */

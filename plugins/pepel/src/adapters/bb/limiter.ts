@@ -187,7 +187,29 @@ export function createLimiter(deps: LimiterDeps) {
     return { state, host, limit: known(state) };
   }
 
-  async function status(): Promise<LimitStatus> {
+  /**
+   * Ends the stored hold: gives back the limit that was in force before it
+   * (capped at what the host enforces now when the host can be read; a hold
+   * saved by 0.3.0 has none to give back and leaves the limit where it is),
+   * resets the rule and journals the change when the number moves. The one
+   * way a hold ends: release, expiry at a sample and expiry noticed by
+   * `status`. Runs inside the serial queue.
+   */
+  async function endHold(at: number, hostRead?: HostLimit): Promise<void> {
+    const state = store.state();
+    if (state.hold === null) return;
+    const held = known(state);
+    let restored = held;
+    if (state.previousLimit !== null) {
+      const host = hostRead ?? (await readHost());
+      restored = host === null ? state.previousLimit : Math.min(state.previousLimit, host.effective);
+    }
+    saveState({ ...state, limit: restored, hold: null, previousLimit: null, rule: INITIAL_LIMIT_STATE });
+    if (restored !== held) journal(change(at, held, restored, "release"));
+    raised();
+  }
+
+  async function readStatus(): Promise<LimitStatus> {
     const [host, settings] = await Promise.all([readHost(), deps.settings()]);
     const state = store.state();
     const now = deps.now();
@@ -203,6 +225,20 @@ export function createLimiter(deps: LimiterDeps) {
       max: settings.limitMax,
       last: store.changes(0, now, 1)[0] ?? null,
     };
+  }
+
+  const holdExpired = (): boolean => {
+    const { hold } = store.state();
+    return hold !== null && hold.until <= deps.now();
+  };
+
+  /** The status; a hold that has run out is ended first, in the queue, so that it is ended once. */
+  function status(): Promise<LimitStatus> {
+    if (!holdExpired()) return readStatus();
+    return serial(async () => {
+      if (holdExpired()) await endHold(deps.now());
+      return readStatus();
+    });
   }
 
   return {
@@ -224,7 +260,11 @@ export function createLimiter(deps: LimiterDeps) {
         let { state, limit } = settled;
         const now = deps.now();
 
-        if (state.hold !== null && state.hold.until <= now) state = { ...state, hold: null, rule: INITIAL_LIMIT_STATE };
+        if (state.hold !== null && state.hold.until <= now) {
+          await endHold(now, host);
+          state = store.state();
+          limit = known(state);
+        }
 
         const settings = await deps.settings();
         if (state.hold !== null || !settings.autoLimit) {
@@ -282,20 +322,25 @@ export function createLimiter(deps: LimiterDeps) {
         const settled = await settle(host);
         if (settled === null) throw new LimitRefused("The thread limit cannot be read right now.");
         const now = deps.now();
-        saveState({ ...settled.state, limit, hold: { limit, until: now + hours * HOUR_MS }, rule: INITIAL_LIMIT_STATE });
-        if (limit !== settled.limit) journal(change(now, settled.limit, limit, "hold"));
-        if (limit > settled.limit) raised();
-        return status();
+        // A hold that ran out unnoticed ends first, so this one replaces the limit it gave back.
+        if (settled.state.hold !== null && settled.state.hold.until <= now) await endHold(now, settled.host);
+        const state = store.state();
+        const before = known(state);
+        // A hold on a hold keeps the first previous limit.
+        const previousLimit = state.hold !== null ? state.previousLimit : before;
+        saveState({ ...state, limit, hold: { limit, until: now + hours * HOUR_MS }, previousLimit, rule: INITIAL_LIMIT_STATE });
+        if (limit !== before) journal(change(now, before, limit, "hold"));
+        if (limit > before) raised();
+        return readStatus();
       });
     },
 
     /** End a hold now; the rule resumes from the current limit. */
     release(): Promise<LimitStatus> {
       return serial(async () => {
-        const state = store.state();
-        saveState({ ...state, hold: null, rule: INITIAL_LIMIT_STATE });
-        if (state.hold !== null) raised();
-        return status();
+        if (store.state().hold === null) saveState({ ...store.state(), rule: INITIAL_LIMIT_STATE });
+        else await endHold(deps.now());
+        return readStatus();
       });
     },
   };

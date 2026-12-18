@@ -17,6 +17,7 @@ const NAMES = [
   "not-settable",
   "priority-error",
   "held",
+  "editing",
 ];
 
 test("the stand has the agreed states", () => {
@@ -70,4 +71,10 @@ test("background has a background family with no share", () => {
 test("priority-error fails prioritySet and presses High", () => {
   assert.equal(STATES["priority-error"].rejects.prioritySet, "That thread is not a main thread.");
   assert.equal(STATES["priority-error"].click, "High");
+});
+
+test("editing opens the limit field on an unheld limit", () => {
+  assert.equal(STATES.editing.editLimit, true);
+  assert.equal(STATES.editing.status.hold, null);
+  assert.equal(STATES.editing.status.limit, 5);
 });

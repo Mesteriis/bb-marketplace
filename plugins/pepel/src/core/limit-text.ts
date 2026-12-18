@@ -7,7 +7,7 @@ export interface LimitChangeText {
   at: number;
   from: number;
   to: number;
-  source: "rule" | "hold" | "manual" | "migrate";
+  source: "rule" | "hold" | "manual" | "migrate" | "release";
   cause: string | null;
   load1: number | null;
   pressure: string | null;
@@ -39,6 +39,7 @@ function reason(change: LimitChangeText): string {
   if (change.source === "migrate") return "taken over from the host limit";
   if (change.source === "manual") return "changed outside Makosh Pepel";
   if (change.source === "hold") return "held by you";
+  if (change.source === "release") return `hold ended, back to ${change.to}`;
   switch (change.cause) {
     case "load":
       return load(change.load1);
@@ -60,6 +61,12 @@ export function changeLine(change: LimitChangeText, clock: Clock): string {
   const step = change.to - change.from;
   const signed = step < 0 ? `−${-step}` : `+${step}`;
   return `${signed} at ${clock(change.at)}: ${reason(change)}`;
+}
+
+/** `Held at 3 until 18:40`; at 0 it adds that nothing starts. */
+export function holdLine(hold: { limit: number; until: number }, clock: Clock): string {
+  const base = `Held at ${hold.limit} until ${clock(hold.until)}`;
+  return hold.limit === 0 ? `${base}: no subthread starts` : base;
 }
 
 /** `Subthread limit 6 · auto`. */
@@ -151,6 +158,7 @@ export function changeSentence(change: LimitChangeText, clock: Clock): string {
   const at = clock(change.at);
   if (change.source === "migrate") return `The subthread limit was taken over from the host limit at ${at}.`;
   if (change.source === "hold") return `You set the limit to ${change.to} at ${at}.`;
+  if (change.source === "release") return `The hold ended at ${at}; the limit is back to ${change.to}.`;
   if (change.source === "manual") return `The limit was set to ${change.to} outside Makosh Pepel at ${at}.`;
   const step = change.to - change.from;
   return `Auto ${step < 0 ? "lowered" : "raised"} the limit by ${Math.abs(step)} at ${at}: ${reason(change)}.`;
