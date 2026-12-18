@@ -4,6 +4,7 @@
  * and the split of running threads into subthreads (counted) and main threads
  * (not counted). The rules themselves live in `core/admission` and the gate.
  */
+import type { MessageDispatchHookContext } from "@get-bb/plugin-sdk";
 import type { GateContext, GateDecision } from "./admission-gate";
 
 /** The part of BB's dispatch context the gate reads. */
@@ -14,6 +15,14 @@ export interface DispatchContextLike {
   senderThreadId: GateContext["senderThreadId"];
   initiator: GateContext["initiator"];
 }
+
+type MustBeTrue<T extends true> = T;
+
+/**
+ * Compile-time guard: BB's dispatch context must still provide every field the gate reads, with compatible
+ * types. If the SDK renames or retypes one, `tsc` fails here instead of the gate reading `undefined` at runtime.
+ */
+export type DispatchContextFitsGate = MustBeTrue<MessageDispatchHookContext extends DispatchContextLike ? true : false>;
 
 const PROCEED: GateDecision = { action: "proceed" };
 
