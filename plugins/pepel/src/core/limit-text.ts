@@ -7,7 +7,7 @@ export interface LimitChangeText {
   at: number;
   from: number;
   to: number;
-  source: "rule" | "hold" | "manual";
+  source: "rule" | "hold" | "manual" | "migrate";
   cause: string | null;
   load1: number | null;
   pressure: string | null;
@@ -17,7 +17,10 @@ export interface LimitChangeText {
 export interface LimitStatusText {
   available: boolean;
   hostId: string | null;
+  /** The subthread limit. */
   limit: number | null;
+  /** What the host's built-in limit enforces now. */
+  ceiling: number | null;
   automatic: number | null;
   auto: boolean;
   hold: { limit: number; until: number } | null;
@@ -33,6 +36,7 @@ const round2 = (value: number) => String(Math.round(value * 100) / 100);
 const load = (value: number | null) => (value === null ? "load unknown" : `load ${round2(value)}× cores`);
 
 function reason(change: LimitChangeText): string {
+  if (change.source === "migrate") return "taken over from the host limit";
   if (change.source === "manual") return "changed outside Makosh Pepel";
   if (change.source === "hold") return "held by you";
   switch (change.cause) {
@@ -58,11 +62,11 @@ export function changeLine(change: LimitChangeText, clock: Clock): string {
   return `${signed} at ${clock(change.at)}: ${reason(change)}`;
 }
 
-/** `Thread limit 6 · auto`. */
+/** `Subthread limit 6 · auto`. */
 export function limitLabel(status: LimitStatusText, clock: Clock): string {
-  if (!status.available || status.limit === null) return "Thread limit unavailable";
+  if (!status.available || status.limit === null) return "Subthread limit unavailable";
   const mode = status.hold !== null ? `held until ${clock(status.hold.until)}` : status.auto ? "auto" : "manual";
-  return `Thread limit ${status.limit} · ${mode}`;
+  return `Subthread limit ${status.limit} · ${mode}`;
 }
 
 /** The lines the CLI and the agent tool print. */
@@ -73,7 +77,10 @@ export function describeLimit(status: LimitStatusText, changes: readonly LimitCh
     return lines;
   }
   lines.push(
-    `Host ${status.hostId}: automatic limit ${status.automatic}; the rule keeps it within ${status.min}–${status.max}.`,
+    status.ceiling === null
+      ? "Main threads are not counted; the host's own limit cannot be read right now."
+      : `Main threads are not counted; host ${status.hostId} allows ${status.ceiling} threads in all.`,
+    `The rule keeps the subthread limit within ${status.min}–${status.max}.`,
     `Automatic adjustment: ${status.auto ? (status.hold !== null ? "on (paused by the hold)" : "on") : "off"}.`,
   );
   if (changes.length === 0) lines.push("No changes recorded.");
@@ -84,6 +91,7 @@ export function describeLimit(status: LimitStatusText, changes: readonly LimitCh
 /** `Auto lowered the limit by 1 at 19:59: thermal pressure heavy.` */
 export function changeSentence(change: LimitChangeText, clock: Clock): string {
   const at = clock(change.at);
+  if (change.source === "migrate") return `The subthread limit was taken over from the host limit at ${at}.`;
   if (change.source === "hold") return `You set the limit to ${change.to} at ${at}.`;
   if (change.source === "manual") return `The limit was set to ${change.to} outside Makosh Pepel at ${at}.`;
   const step = change.to - change.from;

@@ -495,7 +495,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     cli:
       deps.limitCli ??
       (run === null
-        ? { read: async () => null, set: async () => false }
+        ? { read: async () => null, set: async () => false, setAuto: async () => false }
         : createLimitCli(run, resolveBb(process.env, os.homedir()), async () => (await settings.get()).limitHostId)),
     store: limitStore,
     settings: () => settings.get(),
@@ -504,6 +504,8 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     warn: (message) => bb.log.warn(message),
     info: (message) => bb.log.info(message),
     onChanged: () => bb.realtime.publish(LIMIT_CHANGED, null),
+    // Task 6 asks BB to recheck its queue here.
+    onRaised: () => undefined,
     async onStuck() {
       const latest = latestSample();
       const [top] = latest === null ? [] : (await view(latest)).threads;

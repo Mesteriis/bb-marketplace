@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import Database from "better-sqlite3";
-import { LIMIT_MIGRATIONS, createLimitStore } from "../src/adapters/bb/limit-store.ts";
+import { INITIAL_LIMITER_STATE, LIMIT_MIGRATIONS, createLimitStore } from "../src/adapters/bb/limit-store.ts";
 import { LimitRefused, createLimiter } from "../src/adapters/bb/limiter.ts";
 
-const HOST = "host_qu7wvy3gxm";
+const HOST = "host_abcd1234";
 const MINUTE = 60_000;
 const START = 1_800_000_000_000;
 
@@ -12,29 +12,40 @@ const START = 1_800_000_000_000;
 const sample = (over = {}) => ({ load: 1.0, cpu: 50, thermal: 0, memory: { pressure: "normal" }, bb: { cpu: 50 }, ...over });
 
 /**
- * A limiter over an in-memory database and a fake `bb`: `host.override` is
- * what BB holds, `sets` every write, and each sample advances the clock a minute.
+ * A limiter over an in-memory database and a fake `bb`. `host.override` is the
+ * host's built-in limit, `sets` and `autos` every write to it. With `limit`
+ * the subthread limit is already stored (migrated); with `limit: null` the
+ * state is empty and the first sample migrates. Each sample advances the
+ * clock a minute.
  */
-function setup({ override = 6, automatic = 18, settings = {}, load5 = 1.0 } = {}) {
+function setup({ limit = 6, override = null, automatic = 18, settings = {}, load5 = 1.0 } = {}) {
   const db = new Database(":memory:");
   db.exec("CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
   for (const sql of LIMIT_MIGRATIONS) db.exec(sql);
   const store = createLimitStore(db);
-  const host = { override, automatic, readable: true, writable: true };
+  if (limit !== null) store.saveState({ ...INITIAL_LIMITER_STATE, limit, hostId: HOST, ceilingReleased: true });
+  const host = { override, automatic, readable: true, autoAccepted: true };
   const sets = [];
-  const log = { warn: [], info: [], changed: [], stuck: 0 };
+  const autos = [];
+  const log = { warn: [], info: [], changed: [], stuck: 0, raised: 0, cliCalls: 0 };
   const config = { autoLimit: true, limitMin: 2, limitMax: 12, foreignSharePercent: 30, ...settings };
   const clock = { now: START, load5 };
   const limiter = createLimiter({
     cli: {
-      read: async () =>
-        host.readable
+      read: async () => {
+        log.cliCalls += 1;
+        return host.readable
           ? { hostId: HOST, override: host.override, effective: host.override ?? host.automatic, automatic: host.automatic }
-          : null,
-      set: async (hostId, limit) => {
-        sets.push([hostId, limit]);
-        if (host.writable || host.lateApply) host.override = limit;
-        return host.writable;
+          : null;
+      },
+      set: async (hostId, value) => {
+        sets.push([hostId, value]);
+        return true;
+      },
+      setAuto: async (hostId) => {
+        autos.push(hostId);
+        if (host.autoAccepted) host.override = null;
+        return host.autoAccepted;
       },
     },
     store,
@@ -45,106 +56,179 @@ function setup({ override = 6, automatic = 18, settings = {}, load5 = 1.0 } = {}
     info: (message) => log.info.push(message),
     onChanged: (change) => log.changed.push(change),
     onStuck: () => void (log.stuck += 1),
+    onRaised: () => void (log.raised += 1),
   });
   const feed = async (over) => {
     clock.now += MINUTE;
     await limiter.onSample(sample(over));
   };
   const journal = () => store.changes(0, Number.MAX_SAFE_INTEGER, 50);
-  return { limiter, store, host, sets, log, config, clock, feed, journal };
+  return { limiter, store, host, sets, autos, log, config, clock, feed, journal };
 }
 
-test("an overloaded sample lowers the host limit and journals why, with the sample's numbers", async () => {
-  const { feed, sets, journal, host, log } = setup();
+test("an overloaded sample lowers the subthread limit, not the host's, and journals why", async () => {
+  const { feed, sets, journal, limiter, log } = setup();
   await feed({ load: 2.5, cpu: 80, bb: { cpu: 60 }, thermal: 1 });
-  assert.deepEqual(sets, [[HOST, 4]]);
-  assert.equal(host.override, 4);
+  assert.deepEqual(sets, []);
+  assert.equal((await limiter.status()).limit, 4);
   assert.deepEqual(journal(), [
     { at: START + MINUTE, from: 6, to: 4, source: "rule", cause: "load", load1: 2.5, load5: 1.0, pressure: "normal", thermal: 1, bbShare: 0.75 },
   ]);
   assert.equal(log.changed.length, 1);
+  assert.equal(log.raised, 0);
 });
 
-test("a steady sample writes nothing", async () => {
-  const { feed, sets, journal } = setup();
+test("a steady sample changes nothing", async () => {
+  const { feed, sets, journal, limiter } = setup();
   await feed();
-  assert.deepEqual([sets, journal()], [[], []]);
+  assert.deepEqual([sets, journal(), (await limiter.status()).limit], [[], [], 6]);
 });
 
-test("with the automatic limit off the rule never writes", async () => {
-  const { feed, sets, journal } = setup({ settings: { autoLimit: false } });
+test("with the automatic limit off the rule never moves the limit", async () => {
+  const { feed, sets, journal, limiter } = setup({ settings: { autoLimit: false } });
   await feed({ load: 3 });
   await feed({ memory: { pressure: "critical" } });
-  assert.deepEqual([sets, journal()], [[], []]);
+  assert.deepEqual([sets, journal(), (await limiter.status()).limit], [[], [], 6]);
 });
 
-test("a host that follows its automatic limit is brought inside the bounds first", async () => {
-  const { feed, sets, journal } = setup({ override: null });
+test("a stored limit above the bounds is brought inside them first", async () => {
+  const { feed, sets, journal } = setup({ limit: 18 });
   await feed();
-  assert.deepEqual(sets, [[HOST, 12]]);
+  assert.deepEqual(sets, []);
   assert.deepEqual([journal()[0].from, journal()[0].to, journal()[0].cause], [18, 12, "clamp"]);
 });
 
-test("a change made outside the plugin is journalled and becomes the new starting point", async () => {
-  const { feed, sets, journal, host } = setup();
+test("first sample with an override on the host: the override becomes the limit, the host goes back to auto", async () => {
+  const { feed, sets, autos, journal, limiter, host } = setup({ limit: null, override: 11 });
   await feed();
-  host.override = 9;
-  await feed({ load: 1.6 });
-  assert.deepEqual(sets, [[HOST, 8]]);
-  assert.deepEqual(journal().map((row) => [row.from, row.to, row.source, row.cause]), [
-    [9, 8, "rule", "load"],
-    [6, 9, "manual", null],
+  const status = await limiter.status();
+  assert.deepEqual([status.available, status.limit, status.ceiling, status.hostId], [true, 11, 18, HOST]);
+  assert.deepEqual(autos, [HOST]);
+  assert.deepEqual(sets, []);
+  assert.equal(host.override, null);
+  assert.deepEqual(journal(), [
+    { at: START + MINUTE, from: 11, to: 11, source: "migrate", cause: null, load1: null, load5: null, pressure: null, thermal: null, bbShare: null },
   ]);
 });
 
-test("when bb cannot be read nothing changes and the warning is logged once", async () => {
-  const { feed, sets, journal, host, log, limiter } = setup();
+test("first sample without an override: the smaller of the host ceiling and the maximum, host untouched", async () => {
+  const { feed, autos, sets, journal, limiter } = setup({ limit: null, override: null });
+  await feed();
+  assert.equal((await limiter.status()).limit, 12);
+  assert.deepEqual([autos, sets], [[], []]);
+  assert.deepEqual(journal().map((row) => [row.from, row.to, row.source]), [[18, 12, "migrate"]]);
+});
+
+test("when bb refuses auto the limit is kept, auto is tried again, and the journal gets one migrate row", async () => {
+  const { feed, autos, journal, limiter, host } = setup({ limit: null, override: 11 });
+  host.autoAccepted = false;
+  await feed();
+  assert.equal((await limiter.status()).limit, 11);
+  assert.equal(autos.length, 1);
+  await feed();
+  assert.equal(autos.length, 2);
+  host.autoAccepted = true;
+  await feed();
+  assert.equal(autos.length, 3);
+  await feed();
+  assert.equal(autos.length, 3, "released: no more tries");
+  assert.deepEqual(journal().map((row) => row.source), ["migrate"]);
+});
+
+test("a number someone else puts into the host limit later is left alone and shown as the ceiling", async () => {
+  const { feed, autos, sets, limiter } = setup({ limit: 6, override: 7 });
+  await feed();
+  assert.deepEqual([autos, sets], [[], []]);
+  const status = await limiter.status();
+  assert.deepEqual([status.limit, status.ceiling], [6, 7]);
+});
+
+test("the rule does not raise the limit above the host's ceiling", async () => {
+  const { feed, limiter, log } = setup({ limit: 8, override: 8, load5: 0.5 });
+  for (let i = 0; i < 5; i += 1) await feed({ load: 0.5 });
+  assert.equal((await limiter.status()).limit, 8);
+  assert.equal(log.raised, 0);
+});
+
+test("a calm run raises the limit and asks for a recheck", async () => {
+  const { feed, limiter, log, sets } = setup({ load5: 0.5 });
+  for (let i = 0; i < 5; i += 1) await feed({ load: 0.5, memory: null });
+  assert.equal((await limiter.status()).limit, 7);
+  assert.deepEqual(sets, []);
+  assert.equal(log.raised, 1);
+});
+
+test("when bb cannot be read after the move the limit still shows, the ceiling does not, and the rule waits", async () => {
+  const { feed, journal, host, log, limiter } = setup();
   host.readable = false;
   await feed({ load: 3 });
   await feed({ load: 3 });
-  assert.deepEqual([sets, journal(), log.warn.length], [[], [], 1]);
+  assert.deepEqual([journal(), log.warn.length], [[], 1]);
+  const status = await limiter.status();
+  assert.deepEqual([status.available, status.limit, status.ceiling, status.hostId], [true, 6, null, HOST]);
+});
+
+test("before the move an unreadable host leaves the limit unknown", async () => {
+  const { feed, host, limiter } = setup({ limit: null, override: 11 });
+  host.readable = false;
+  await feed();
   const status = await limiter.status();
   assert.deepEqual([status.available, status.limit, status.hostId], [false, null, null]);
 });
 
-test("a limit bb refuses is not journalled and is tried again on the next sample", async () => {
-  const { feed, sets, journal, host } = setup();
-  host.writable = false;
-  await feed({ load: 2.5 });
-  assert.deepEqual([sets, journal()], [[[HOST, 4]], []]);
-  host.writable = true;
-  await feed({ load: 2.5 });
-  assert.deepEqual(sets, [[HOST, 4], [HOST, 4]]);
-  assert.equal(journal().length, 1);
+test("current answers from memory, without asking bb", async () => {
+  const { feed, limiter, log } = setup({ limit: null, override: 11 });
+  assert.deepEqual(limiter.current(), { limit: null, hostId: null });
+  await feed();
+  const calls = log.cliCalls;
+  assert.deepEqual(limiter.current(), { limit: 11, hostId: HOST });
+  assert.equal(log.cliCalls, calls);
+});
+
+test("a limit stored by an earlier run is known before the first sample", () => {
+  const { limiter, log } = setup({ limit: 9 });
+  assert.deepEqual(limiter.current(), { limit: 9, hostId: HOST });
+  assert.equal(log.cliCalls, 0);
 });
 
 test("a hold pins the limit until it runs out, then the rule resumes", async () => {
-  const { limiter, feed, sets, journal, clock } = setup();
+  const { limiter, feed, sets, journal, clock, log } = setup();
   const held = await limiter.hold(10, 2);
   assert.deepEqual([held.limit, held.hold], [10, { limit: 10, until: START + 2 * 60 * MINUTE }]);
   assert.deepEqual(journal().map((row) => [row.from, row.to, row.source]), [[6, 10, "hold"]]);
+  assert.equal(log.raised, 1);
   await feed({ load: 3 });
-  assert.deepEqual(sets, [[HOST, 10]], "held: the overloaded sample changed nothing");
+  assert.equal((await limiter.status()).limit, 10, "held: the overloaded sample changed nothing");
   clock.now = START + 2 * 60 * MINUTE;
   await feed({ load: 3 });
-  assert.deepEqual(sets.at(-1), [HOST, 8]);
+  assert.equal((await limiter.status()).limit, 8);
   assert.equal((await limiter.status()).hold, null);
+  assert.deepEqual(sets, []);
+});
+
+test("a hold below the limit does not ask for a recheck", async () => {
+  const { limiter, log, sets } = setup();
+  await limiter.hold(3, 2);
+  assert.equal((await limiter.status()).limit, 3);
+  assert.deepEqual([log.raised, sets], [0, []]);
 });
 
 test("a hold that ran out while the plugin was off is dropped at the first sample", async () => {
-  const { limiter, feed, sets, clock } = setup();
+  const { limiter, feed, clock } = setup();
   await limiter.hold(6, 1);
   clock.now = START + 5 * 60 * MINUTE;
   await feed({ load: 2.5 });
-  assert.deepEqual(sets, [[HOST, 4]]);
+  assert.equal((await limiter.status()).limit, 4);
 });
 
-test("release ends a hold at once", async () => {
-  const { limiter, feed, sets } = setup();
+test("release ends a hold at once and asks for a recheck", async () => {
+  const { limiter, feed, log } = setup();
   await limiter.hold(6, 8);
+  const before = log.raised;
   assert.equal((await limiter.release()).hold, null);
+  assert.equal(log.raised, before + 1);
   await feed({ load: 2.5 });
-  assert.deepEqual(sets, [[HOST, 4]]);
+  assert.equal((await limiter.status()).limit, 4);
 });
 
 test("a hold above the host's automatic limit, below zero, fractional or of another length is refused", async () => {
@@ -157,22 +241,22 @@ test("a hold above the host's automatic limit, below zero, fractional or of anot
   assert.equal((await limiter.hold(0, 1)).limit, 0);
 });
 
-test("load that BB did not cause leaves the limit alone", async () => {
-  const { feed, sets } = setup();
-  await feed({ load: 2.5, cpu: 90, bb: { cpu: 20 } });
-  assert.deepEqual(sets, []);
-  await feed({ load: 2.5, cpu: 90, bb: null });
-  assert.deepEqual(sets, [[HOST, 4]], "unknown share: not treated as foreign");
+test("a hold while the host cannot be read is refused", async () => {
+  const { limiter, host } = setup();
+  host.readable = false;
+  await assert.rejects(limiter.hold(5, 1), /cannot be read right now/);
 });
 
-test("a sample without a memory reading neither lowers nor blocks a raise", async () => {
-  const { feed, sets } = setup({ load5: 0.5 });
-  for (let i = 0; i < 5; i += 1) await feed({ load: 0.5, memory: null });
-  assert.deepEqual(sets, [[HOST, 7]]);
+test("load that BB did not cause leaves the limit alone", async () => {
+  const { feed, limiter } = setup();
+  await feed({ load: 2.5, cpu: 90, bb: { cpu: 20 } });
+  assert.equal((await limiter.status()).limit, 6);
+  await feed({ load: 2.5, cpu: 90, bb: null });
+  assert.equal((await limiter.status()).limit, 4, "unknown share: not treated as foreign");
 });
 
 test("stuck at the minimum raises one signal, and no second one within half an hour", async () => {
-  const { feed, log, sets } = setup({ override: 2 });
+  const { feed, log, sets } = setup({ limit: 2 });
   for (let i = 0; i < 3; i += 1) await feed({ load: 3 });
   assert.equal(log.stuck, 1);
   await feed({ load: 1.0 });
@@ -184,13 +268,13 @@ test("stuck at the minimum raises one signal, and no second one within half an h
   assert.deepEqual(sets, []);
 });
 
-test("status reports the limit, the bounds, the automatic limit and the newest change", async () => {
+test("status reports the subthread limit, the ceiling, the bounds, the automatic limit and the newest change", async () => {
   const { limiter, feed } = setup();
   await feed({ load: 1.7 });
   const status = await limiter.status();
   assert.deepEqual(
     { ...status, last: [status.last.from, status.last.to, status.last.cause] },
-    { available: true, hostId: HOST, limit: 5, automatic: 18, auto: true, hold: null, min: 2, max: 12, last: [6, 5, "load"] },
+    { available: true, hostId: HOST, limit: 5, ceiling: 18, automatic: 18, auto: true, hold: null, min: 2, max: 12, last: [6, 5, "load"] },
   );
 });
 
@@ -203,14 +287,14 @@ test("the journal prunes by time and skips rows it cannot read", async () => {
   assert.deepEqual(store.changes(0, Number.MAX_SAFE_INTEGER, 50).map((row) => row.to), [4]);
 });
 
-test("a write bb reported as failed but applied is the rule's change, not an outside one", async () => {
-  const { feed, journal, host, sets } = setup();
-  // `bb` timed out after BB had already taken the value.
-  host.writable = false;
-  host.lateApply = true;
-  await feed({ load: 2.5 });
-  host.writable = true;
-  await feed({ load: 2.5 });
-  assert.deepEqual(journal().map((row) => [row.from, row.to, row.source]), [[6, 4, "rule"]]);
-  assert.deepEqual(sets, [[HOST, 4]], "the pause after a lowering still holds on the next sample");
+test("a state saved by the old limiter, with lastSeen and no limit, reads as not migrated and keeps its rule state", () => {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  for (const sql of LIMIT_MIGRATIONS) db.exec(sql);
+  db.prepare("INSERT INTO state (key, value) VALUES ('limiter', ?)").run(
+    JSON.stringify({ rule: { calm: 1, sinceLowered: 2, floorStreak: 0 }, hold: null, lastStuckAt: null, lastSeen: 11 }),
+  );
+  const state = createLimitStore(db).state();
+  assert.deepEqual([state.limit, state.hostId, state.ceilingReleased, state.rule.calm], [null, null, false, 1]);
+  assert.equal("lastSeen" in state, false);
 });

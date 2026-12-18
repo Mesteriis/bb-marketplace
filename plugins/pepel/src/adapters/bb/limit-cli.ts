@@ -35,6 +35,8 @@ export interface LimitCli {
   read(): Promise<HostLimit | null>;
   /** Sets the host's override; false when the value is refused or `bb` does not accept it. */
   set(hostId: string, limit: number): Promise<boolean>;
+  /** Hands the host's limit back to BB (`auto`); false when the id is not a host id or `bb` does not accept it. */
+  setAuto(hostId: string): Promise<boolean>;
 }
 
 /**
@@ -71,6 +73,15 @@ export function createLimitCli(run: RunCommand, bb: string, chosenHostId: () => 
       if (!HOST_ID.test(hostId) || !Number.isInteger(limit) || limit < 0 || limit > MAX_LIMIT) return false;
       try {
         const result = await run(bb, ["concurrency-limit", "host", hostId, String(limit), "--json"]);
+        return result.code === 0;
+      } catch {
+        return false;
+      }
+    },
+    async setAuto(hostId) {
+      if (!HOST_ID.test(hostId)) return false;
+      try {
+        const result = await run(bb, ["concurrency-limit", "host", hostId, "auto", "--json"]);
         return result.code === 0;
       } catch {
         return false;

@@ -4,17 +4,17 @@ import { changeLine, describeLimit, limitLabel } from "../src/core/limit-text.ts
 
 const clock = (at) => `t${at}`;
 const status = (over = {}) => ({
-  available: true, hostId: "host_a1b2c3", limit: 6, automatic: 18, auto: true, hold: null, min: 2, max: 12, last: null, ...over,
+  available: true, hostId: "host_a1b2c3", limit: 6, ceiling: 18, automatic: 18, auto: true, hold: null, min: 2, max: 12, last: null, ...over,
 });
 const change = (over = {}) => ({
   at: 5, from: 8, to: 6, source: "rule", cause: "load", load1: 2.34, load5: 1.9, pressure: "normal", thermal: 0, bbShare: 0.8, ...over,
 });
 
 test("the label says the limit and who moves it", () => {
-  assert.equal(limitLabel(status(), clock), "Thread limit 6 · auto");
-  assert.equal(limitLabel(status({ auto: false }), clock), "Thread limit 6 · manual");
-  assert.equal(limitLabel(status({ limit: 4, hold: { limit: 4, until: 90 } }), clock), "Thread limit 4 · held until t90");
-  assert.equal(limitLabel(status({ available: false, limit: null }), clock), "Thread limit unavailable");
+  assert.equal(limitLabel(status(), clock), "Subthread limit 6 · auto");
+  assert.equal(limitLabel(status({ auto: false }), clock), "Subthread limit 6 · manual");
+  assert.equal(limitLabel(status({ limit: 4, hold: { limit: 4, until: 90 } }), clock), "Subthread limit 4 · held until t90");
+  assert.equal(limitLabel(status({ available: false, limit: null }), clock), "Subthread limit unavailable");
 });
 
 test("a change reads as its step, its time and its reason in numbers", () => {
@@ -26,7 +26,13 @@ test("a change reads as its step, its time and its reason in numbers", () => {
   assert.equal(changeLine(change({ from: 8, to: 7, cause: "thermal", thermal: 3 }), clock), "−1 at t5: thermal pressure trapping");
   assert.equal(changeLine(change({ from: 18, to: 12, cause: "clamp" }), clock), "−6 at t5: brought back inside the bounds");
   assert.equal(changeLine(change({ from: 6, to: 9, source: "manual", cause: null }), clock), "+3 at t5: changed outside Makosh Pepel");
+  assert.equal(changeLine(change({ from: 11, to: 11, source: "migrate", cause: null }), clock), "+0 at t5: taken over from the host limit");
   assert.equal(changeLine(change({ from: 6, to: 4, source: "hold", cause: null }), clock), "−2 at t5: held by you");
+});
+
+test("when the host cannot be read the ceiling line says so", () => {
+  const text = describeLimit(status({ ceiling: null, automatic: null }), [], clock);
+  assert.equal(text[1], "Main threads are not counted; the host's own limit cannot be read right now.");
 });
 
 test("the status text lists the limit, the bounds, the hold and the latest changes", () => {
@@ -36,21 +42,23 @@ test("the status text lists the limit, the bounds, the hold and the latest chang
     clock,
   );
   assert.deepEqual(text, [
-    "Thread limit 6 · held until t90",
-    "Host host_a1b2c3: automatic limit 18; the rule keeps it within 2–12.",
+    "Subthread limit 6 · held until t90",
+    "Main threads are not counted; host host_a1b2c3 allows 18 threads in all.",
+    "The rule keeps the subthread limit within 2–12.",
     "Automatic adjustment: on (paused by the hold).",
     "Recent changes, newest first:",
     "  −2 at t5: load 2.34× cores",
     "  −1 at t3: load 1.6× cores",
   ]);
   assert.deepEqual(describeLimit(status({ auto: false }), [], clock), [
-    "Thread limit 6 · manual",
-    "Host host_a1b2c3: automatic limit 18; the rule keeps it within 2–12.",
+    "Subthread limit 6 · manual",
+    "Main threads are not counted; host host_a1b2c3 allows 18 threads in all.",
+    "The rule keeps the subthread limit within 2–12.",
     "Automatic adjustment: off.",
     "No changes recorded.",
   ]);
-  assert.deepEqual(describeLimit(status({ available: false, limit: null, hostId: null, automatic: null }), [], clock), [
-    "Thread limit unavailable",
+  assert.deepEqual(describeLimit(status({ available: false, limit: null, hostId: null, ceiling: null, automatic: null }), [], clock), [
+    "Subthread limit unavailable",
     "`bb concurrency-limit status` gave no usable host. With several hosts, set limitHostId.",
   ]);
 });
@@ -63,4 +71,5 @@ test("the popover says the last change as a sentence, and who made it", async ()
   assert.equal(changeSentence(change({ from: 18, to: 12, cause: "clamp" }), clock), "Auto lowered the limit by 6 at t5: brought back inside the bounds.");
   assert.equal(changeSentence(change({ from: 6, to: 4, source: "hold", cause: null }), clock), "You set the limit to 4 at t5.");
   assert.equal(changeSentence(change({ from: 6, to: 9, source: "manual", cause: null }), clock), "The limit was set to 9 outside Makosh Pepel at t5.");
+  assert.equal(changeSentence(change({ from: 11, to: 11, source: "migrate", cause: null }), clock), "The subthread limit was taken over from the host limit at t5.");
 });

@@ -1,14 +1,18 @@
 /**
- * Keeps the host's thread limit in step with the load.
+ * Keeps the subthread limit in step with the load.
  *
- * After every stored sample it reads the host limit, lets the rule
- * (src/core/limit-rule.ts) decide, writes a changed limit back and journals
- * it. It only ever touches the host's own override: never the overall limit,
- * and never a running thread.
+ * The limit lives in the plugin's own state (limit-store.ts), not in BB's
+ * built-in host limit. On the first sample the host's current override (or,
+ * without one, the smaller of the host's limit and the configured maximum)
+ * becomes the subthread limit, and the host limit goes back to `auto`; from
+ * then on the host limit is only read, as the ceiling. After every stored
+ * sample the rule (src/core/limit-rule.ts) decides, and a changed limit is
+ * kept in the state and journalled. It never writes a number into the host
+ * limit and never touches a running thread.
  */
 import { type LimitCause, type LimitInput, INITIAL_LIMIT_STATE, decideLimit } from "../../core/limit-rule";
-import type { LimitCli } from "./limit-cli";
-import type { LimitChange, LimitStore } from "./limit-store";
+import type { HostLimit, LimitCli } from "./limit-cli";
+import type { LimitChange, LimiterState, LimitStore } from "./limit-store";
 
 /** How often, at most, the "limit is at its minimum and the load stays" signal is raised. */
 const STUCK_EVERY_MS = 30 * 60_000;
@@ -35,11 +39,14 @@ export interface LimiterSample {
 }
 
 export interface LimitStatus {
-  /** False when `bb concurrency-limit` cannot be read or the host cannot be told apart. */
+  /** True once the subthread limit is known: taken over from the host and kept in the state. */
   available: boolean;
   hostId: string | null;
-  /** The host's limit: its override, or the automatic limit while it has none. */
+  /** The subthread limit. */
   limit: number | null;
+  /** What the host's built-in limit enforces now; null when the host cannot be read. */
+  ceiling: number | null;
+  /** The host's automatic limit, one thread per processor. */
   automatic: number | null;
   auto: boolean;
   hold: { limit: number; until: number } | null;
@@ -61,6 +68,8 @@ export interface LimiterDeps {
   onChanged(change: LimitChange): void;
   /** The limit sits at its minimum and the sample still asks for less. */
   onStuck(): void | Promise<void>;
+  /** The subthread limit grew or a hold ended: queued messages may fit now. */
+  onRaised(): void;
 }
 
 export class LimitRefused extends Error {}
@@ -71,8 +80,19 @@ function bbShare(sample: LimiterSample): number | null {
   return Math.min(1, sample.bb.cpu / sample.cpu);
 }
 
+/** The state once the subthread limit is known, with that limit as a plain number. */
+interface Settled {
+  state: LimiterState;
+  host: HostLimit;
+  limit: number;
+}
+
 export function createLimiter(deps: LimiterDeps) {
   const { cli, store } = deps;
+  const stored = store.state();
+  // The limit and its host, in memory: `current()` answers from here, so a
+  // caller that must not wait (the dispatch check) never touches `cli` or the database.
+  let memory = { limit: stored.limit, hostId: stored.hostId };
   let unavailableLogged = false;
   // One decision at a time: a hold set while a sample is being decided must
   // not be overwritten by that sample's state.
@@ -83,7 +103,7 @@ export function createLimiter(deps: LimiterDeps) {
     return next;
   }
 
-  async function readHost() {
+  async function readHost(): Promise<HostLimit | null> {
     const host = await cli.read();
     if (host === null) {
       if (!unavailableLogged) deps.warn("thread limit unavailable: `bb concurrency-limit status` gave no usable host");
@@ -91,7 +111,12 @@ export function createLimiter(deps: LimiterDeps) {
       return null;
     }
     unavailableLogged = false;
-    return { ...host, limit: host.override ?? host.automatic };
+    return host;
+  }
+
+  function saveState(state: LimiterState): void {
+    store.saveState(state);
+    memory = { limit: state.limit, hostId: state.hostId };
   }
 
   function journal(change: LimitChange): void {
@@ -99,18 +124,61 @@ export function createLimiter(deps: LimiterDeps) {
     deps.onChanged(change);
   }
 
-  const outside = (at: number, from: number, to: number): LimitChange => ({
-    at, from, to, source: "manual", cause: null, load1: null, load5: null, pressure: null, thermal: null, bbShare: null,
+  function raised(): void {
+    try {
+      deps.onRaised();
+    } catch (error) {
+      deps.warn(`thread limit recheck failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  const change = (at: number, from: number, to: number, source: LimitChange["source"]): LimitChange => ({
+    at, from, to, source, cause: null, load1: null, load5: null, pressure: null, thermal: null, bbShare: null,
   });
+
+  /**
+   * Takes the host's limit over once, then hands the host's own limit back to
+   * `auto`. The take-over is journalled when the limit is first stored; a
+   * refused `auto` is tried again on the next call. A number someone else
+   * puts into the host limit after that is left alone. Null when the host
+   * cannot be read again after the release.
+   */
+  async function settle(first: HostLimit): Promise<Settled | null> {
+    let host = first;
+    let state = store.state();
+    if (state.limit === null) {
+      const settings = await deps.settings();
+      const limit = host.override ?? Math.min(host.effective, settings.limitMax);
+      state = { ...state, limit, hostId: host.hostId };
+      saveState(state);
+      journal(change(deps.now(), host.override ?? host.effective, limit, "migrate"));
+      deps.info(`subthread limit ${limit} taken over from the host limit of ${host.hostId}`);
+    }
+    if (!state.ceilingReleased) {
+      if (host.override === null || (await cli.setAuto(host.hostId))) {
+        state = { ...state, ceilingReleased: true };
+        saveState(state);
+        if (host.override !== null) {
+          const fresh = await readHost();
+          if (fresh === null) return null;
+          host = fresh;
+        }
+      } else {
+        deps.warn(`could not hand the thread limit of ${host.hostId} back to auto; trying again at the next sample`);
+      }
+    }
+    return { state, host, limit: state.limit ?? 0 };
+  }
 
   async function status(): Promise<LimitStatus> {
     const [host, settings] = await Promise.all([readHost(), deps.settings()]);
     const state = store.state();
     const now = deps.now();
     return {
-      available: host !== null,
-      hostId: host?.hostId ?? null,
-      limit: host?.limit ?? null,
+      available: memory.limit !== null,
+      hostId: host?.hostId ?? memory.hostId,
+      limit: memory.limit,
+      ceiling: host?.effective ?? null,
       automatic: host?.automatic ?? null,
       auto: settings.autoLimit,
       hold: state.hold !== null && state.hold.until > now ? state.hold : null,
@@ -123,26 +191,27 @@ export function createLimiter(deps: LimiterDeps) {
   return {
     status,
 
+    /** The subthread limit and its host as last known; no I/O. */
+    current(): { limit: number | null; hostId: string | null } {
+      return memory;
+    },
+
     /** One stored sample: maybe move the limit. Never throws. */
     onSample(sample: LimiterSample): Promise<void> {
       return serial(async () => {
-        const host = await readHost();
-        if (host === null) return;
+        const first = await readHost();
+        if (first === null) return;
+        const settled = await settle(first);
+        if (settled === null) return;
+        const { host } = settled;
+        let { state, limit } = settled;
         const now = deps.now();
-        let state = store.state();
 
-        // A value we neither set nor saw before was changed outside the
-        // plugin. It becomes the new starting point, and ends a hold.
-        if (state.lastSeen !== null && state.lastSeen !== host.limit) {
-          journal(outside(now, state.lastSeen, host.limit));
-          state = { ...state, hold: null, rule: INITIAL_LIMIT_STATE };
-        }
-        state = { ...state, lastSeen: host.limit };
         if (state.hold !== null && state.hold.until <= now) state = { ...state, hold: null, rule: INITIAL_LIMIT_STATE };
 
         const settings = await deps.settings();
         if (state.hold !== null || !settings.autoLimit) {
-          store.saveState(state);
+          saveState(state);
           return;
         }
 
@@ -153,42 +222,38 @@ export function createLimiter(deps: LimiterDeps) {
           thermal: sample.thermal,
           bbShare: bbShare(sample),
         };
-        const decision = decideLimit(input, host.limit, state.rule, {
+        const decision = decideLimit(input, limit, state.rule, {
           min: settings.limitMin,
           max: settings.limitMax,
-          hostMax: host.automatic,
+          hostMax: host.effective,
           foreignShare: settings.foreignSharePercent / 100,
         });
 
-        if (decision.limit !== host.limit) {
-          // `bb` can time out after BB took the value: look before calling it a failure.
-          const written = (await cli.set(host.hostId, decision.limit)) || (await readHost())?.limit === decision.limit;
-          if (!written) {
-            // Keep the rule's state as it was, so the next sample decides again.
-            deps.warn(`could not set the thread limit of ${host.hostId} to ${decision.limit}`);
-            store.saveState(state);
-            return;
-          }
+        let grew = false;
+        if (decision.limit !== limit) {
           const cause: LimitCause | null = decision.cause;
           journal({
-            at: now, from: host.limit, to: decision.limit, source: "rule", cause,
+            at: now, from: limit, to: decision.limit, source: "rule", cause,
             load1: input.load1, load5: input.load5, pressure: input.pressure, thermal: input.thermal, bbShare: input.bbShare,
           });
-          deps.info(`thread limit ${host.limit} → ${decision.limit} (${cause ?? "rule"})`);
-          state = { ...state, lastSeen: decision.limit };
+          deps.info(`subthread limit ${limit} → ${decision.limit} (${cause ?? "rule"})`);
+          grew = decision.limit > limit;
+          limit = decision.limit;
+          state = { ...state, limit };
         }
         state = { ...state, rule: decision.state };
         if (decision.stuck && (state.lastStuckAt === null || now - state.lastStuckAt >= STUCK_EVERY_MS)) {
           state = { ...state, lastStuckAt: now };
           await deps.onStuck();
         }
-        store.saveState(state);
+        saveState(state);
+        if (grew) raised();
       }).catch((error: unknown) => {
         deps.warn(`thread limit step failed: ${error instanceof Error ? error.message : String(error)}`);
       });
     },
 
-    /** Pin the limit for some hours; the rule stays out until then. */
+    /** Pin the subthread limit for some hours; the rule stays out until then. */
     hold(limit: number, hours: number): Promise<LimitStatus> {
       return serial(async () => {
         if (!(HOLD_HOURS as readonly number[]).includes(hours)) throw new LimitRefused("A hold lasts 1, 2, 4 or 8 hours.");
@@ -197,14 +262,12 @@ export function createLimiter(deps: LimiterDeps) {
         if (!Number.isInteger(limit) || limit < 0 || limit > host.automatic) {
           throw new LimitRefused(`The limit must be a whole number from 0 to ${host.automatic}, this host's automatic limit.`);
         }
-        if (limit !== host.limit && !(await cli.set(host.hostId, limit))) {
-          throw new LimitRefused("BB did not accept the limit.");
-        }
+        const settled = await settle(host);
+        if (settled === null) throw new LimitRefused("The thread limit cannot be read right now.");
         const now = deps.now();
-        if (limit !== host.limit) {
-          journal({ ...outside(now, host.limit, limit), source: "hold" });
-        }
-        store.saveState({ ...store.state(), hold: { limit, until: now + hours * HOUR_MS }, lastSeen: limit, rule: INITIAL_LIMIT_STATE });
+        saveState({ ...settled.state, limit, hold: { limit, until: now + hours * HOUR_MS }, rule: INITIAL_LIMIT_STATE });
+        if (limit !== settled.limit) journal(change(now, settled.limit, limit, "hold"));
+        if (limit > settled.limit) raised();
         return status();
       });
     },
@@ -213,6 +276,7 @@ export function createLimiter(deps: LimiterDeps) {
     release(): Promise<LimitStatus> {
       return serial(async () => {
         store.saveState({ ...store.state(), hold: null, rule: INITIAL_LIMIT_STATE });
+        raised();
         return status();
       });
     },

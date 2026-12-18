@@ -68,8 +68,10 @@ export const limitStatusSchema = z.object({
   /** False when `bb concurrency-limit` cannot be read or the host cannot be told apart. */
   available: z.boolean(),
   hostId: z.string().nullable(),
-  /** The host's limit: its override, or the automatic limit while it has none. */
+  /** The subthread limit. */
   limit: z.number().nullable(),
+  /** What the host's built-in limit enforces now; null when the host cannot be read. */
+  ceiling: z.number().nullable(),
   automatic: z.number().nullable(),
   /** Whether the rule moves the limit. */
   auto: z.boolean(),

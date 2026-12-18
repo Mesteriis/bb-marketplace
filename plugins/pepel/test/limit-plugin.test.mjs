@@ -15,6 +15,7 @@ async function load({ override = 6, reading = {}, settings } = {}) {
   harness.sdk.stub("threads.get", async ({ threadId }) => ({ id: threadId, title: "Busy build", status: "idle" }));
   const host = { override, automatic: 18 };
   const sets = [];
+  const autos = [];
   const sample = (at) => ({
     at, thermal: 0, cpu: 80, load: 1.0, memory: null,
     threads: [{ threadId: THREAD, cpu: 60, processes: 3 }], procs: [],
@@ -31,6 +32,11 @@ async function load({ override = 6, reading = {}, settings } = {}) {
         host.override = limit;
         return true;
       },
+      setAuto: async (hostId) => {
+        autos.push(hostId);
+        host.override = null;
+        return true;
+      },
     },
   });
   /** Runs the sampler until it has stored one sample. */
@@ -41,18 +47,18 @@ async function load({ override = 6, reading = {}, settings } = {}) {
     await service.done;
   }
   const signals = (channel) => harness.inspection.realtimeSignals.filter((signal) => signal.channel === channel);
-  return { bb, harness, host, sets, sampleOnce, signals };
+  return { bb, harness, host, sets, autos, sampleOnce, signals };
 }
 
-test("a stored overloaded sample lowers the host limit and the app is told", async () => {
-  const { harness, sets, sampleOnce, signals } = await load({ reading: { load: 2.5 } });
+test("a stored overloaded sample lowers the subthread limit, hands the host limit back to auto, and the app is told", async () => {
+  const { harness, sets, autos, host, sampleOnce, signals } = await load({ reading: { load: 2.5 } });
   await sampleOnce();
-  assert.deepEqual(sets, [[HOST, 4]]);
-  assert.equal(signals(LIMIT_CHANGED).length, 1);
+  assert.deepEqual([sets, autos, host.override], [[], [HOST], null]);
+  assert.equal(signals(LIMIT_CHANGED).length, 2, "the take-over and the lowering");
   const status = await harness.callRpc("limitStatus", null);
   assert.deepEqual([status.available, status.limit, status.auto, status.last.cause, status.last.load1], [true, 4, true, "load", 2.5]);
   const timeline = await harness.callRpc("timeline", { range: "24h" });
-  assert.deepEqual(timeline.limits.map((row) => [row.from, row.to, row.source]), [[6, 4, "rule"]]);
+  assert.deepEqual(timeline.limits.map((row) => [row.from, row.to, row.source]), [[6, 4, "rule"], [6, 6, "migrate"]]);
 });
 
 test("without an injected runner the limit reads as unavailable and nothing is written", async () => {
@@ -85,11 +91,12 @@ test("a hold from the app pins the limit; one above the host's automatic limit i
   const held = await harness.callRpc("limitHold", { limit: 9, hours: 2 });
   assert.deepEqual([held.limit, held.hold.limit], [9, 9]);
   await sampleOnce();
-  assert.deepEqual(sets, [[HOST, 9]]);
+  assert.deepEqual(sets, []);
+  assert.equal((await harness.callRpc("limitStatus", null)).limit, 9, "held: the overloaded sample changed nothing");
   await assert.rejects(harness.callRpc("limitHold", { limit: 19, hours: 2 }), /automatic limit/);
   await assert.rejects(harness.callRpc("limitHold", { limit: 4, hours: 3 }));
   assert.equal((await harness.callRpc("limitRelease", null)).hold, null);
-  assert.ok(signals(LIMIT_CHANGED).length >= 2);
+  assert.ok(signals(LIMIT_CHANGED).length >= 3);
 });
 
 test("stuck at the minimum names the busiest thread", async () => {
@@ -104,9 +111,10 @@ test("stuck at the minimum names the busiest thread", async () => {
 });
 
 test("the limit bounds come from settings", async () => {
-  const { sets, sampleOnce } = await load({ override: 10, settings: { limitMax: 8 } });
+  const { harness, sets, sampleOnce } = await load({ override: 10, settings: { limitMax: 8 } });
   await sampleOnce();
-  assert.deepEqual(sets, [[HOST, 8]]);
+  assert.deepEqual(sets, []);
+  assert.equal((await harness.callRpc("limitStatus", null)).limit, 8);
 });
 
 test("pepel_limit_status and bb makosh-pepel limit print the limit and its latest change", async () => {
@@ -116,13 +124,13 @@ test("pepel_limit_status and bb makosh-pepel limit print the limit and its lates
   const parsed = tool.parse({});
   assert.equal(parsed.ok, true);
   const text = await tool.execute(parsed.value, { threadId: "thr_caller0000", projectId: "proj_x", signal: new AbortController().signal });
-  assert.match(text, /^Thread limit 4 · auto\nHost host_qu7wvy3gxm: automatic limit 18; the rule keeps it within 2–12\.\nAutomatic adjustment: on\.\nRecent changes, newest first:\n  −2 at .+: load 2\.5× cores$/);
+  assert.match(text, /^Subthread limit 4 · auto\nMain threads are not counted; host host_qu7wvy3gxm allows 18 threads in all\.\nThe rule keeps the subthread limit within 2–12\.\nAutomatic adjustment: on\.\nRecent changes, newest first:\n  −2 at .+: load 2\.5× cores\n  \+0 at .+: taken over from the host limit$/);
 
   const cli = await harness.runCli(["limit"]);
   assert.equal(cli.exitCode, 0);
   assert.equal(cli.stdout, text);
   const json = JSON.parse((await harness.runCli(["limit", "--json"])).stdout);
-  assert.deepEqual([json.limit, json.changes.length, json.changes[0].to], [4, 1, 4]);
+  assert.deepEqual([json.limit, json.changes.length, json.changes[0].to], [4, 2, 4]);
 });
 
 test("no agent tool takes a limit, a hold or a switch", async () => {
@@ -152,7 +160,8 @@ test("the limit status lists the threads that run a turn, and says so again when
 });
 
 test("when BB's threads cannot be listed the status still answers, with running unknown", async () => {
-  const { harness } = await load();
+  const { harness, sampleOnce } = await load();
+  await sampleOnce();
   harness.sdk.stub("threads.list", async () => {
     throw new Error("HTTP 503");
   });

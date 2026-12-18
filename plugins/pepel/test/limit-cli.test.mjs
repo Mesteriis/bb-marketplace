@@ -69,6 +69,21 @@ test("set refuses anything that is not a host id and a whole limit from 0 to 999
   assert.deepEqual(calls, []);
 });
 
+test("setAuto hands the host's limit back to BB and reports whether bb accepted it", async () => {
+  const accepted = runner(ok("{}"));
+  assert.equal(await createLimitCli(accepted.run, "bb", () => "").setAuto("host_abcd1234"), true);
+  assert.deepEqual(accepted.calls, [["bb", "concurrency-limit", "host", "host_abcd1234", "auto", "--json"]]);
+  assert.equal(await createLimitCli(runner({ code: 1, stdout: "", stderr: "no" }).run, "bb", () => "").setAuto("host_abcd1234"), false);
+  assert.equal(await createLimitCli(runner(new Error("gone")).run, "bb", () => "").setAuto("host_abcd1234"), false);
+});
+
+test("setAuto refuses anything that is not a host id, without running bb", async () => {
+  const { run, calls } = runner(ok("{}"));
+  const cli = createLimitCli(run, "bb", () => "");
+  for (const host of ["bad id", "--help", "", "host_"]) assert.equal(await cli.setAuto(host), false);
+  assert.deepEqual(calls, []);
+});
+
 test("bb is found through BB_CLI, then the known install paths, then PATH", () => {
   const exists = (known) => (path) => known.includes(path);
   assert.equal(resolveBb({ BB_CLI: "/x/bb" }, "/Users/me", exists(["/x/bb", "/opt/homebrew/bin/bb"])), "/x/bb");
