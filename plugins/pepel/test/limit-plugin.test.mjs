@@ -1,7 +1,7 @@
 /** The thread limit through the loaded plugin: sampler → limiter → RPC, CLI and agent tool. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost, makeMessageDispatchHookContext } from "@get-bb/plugin-sdk/testing";
 import { createHotspot } from "../server.ts";
 import { LIMIT_CHANGED, LIMIT_STUCK } from "../lib/signals.ts";
 
@@ -167,4 +167,74 @@ test("when BB's threads cannot be listed the status still answers, with running 
   });
   const status = await harness.callRpc("limitStatus", null);
   assert.deepEqual([status.available, status.limit, status.running], [true, 6, null]);
+});
+
+const row = (id, status) => ({ id, title: id === "thr_m" ? "Main" : null, status, updatedAt: 1, activity: {} });
+const event = (id, parentThreadId, status = "active") => ({ thread: { id, projectId: "proj_x", status, parentThreadId } });
+const dispatch = (harness, id, parentThreadId, extra = {}) =>
+  harness.registrations.hooks["message.dispatch"](
+    makeMessageDispatchHookContext({ thread: { id, status: "idle", parentThreadId }, host: { id: HOST }, ...extra }),
+  );
+
+test("the plugin registers one message.dispatch handler; a main thread proceeds and a subthread waits at a full limit", async () => {
+  const { harness, sampleOnce } = await load({ override: 1, settings: { limitMin: 1 } });
+  assert.equal(typeof harness.registrations.hooks["message.dispatch"], "function");
+  await sampleOnce();
+  harness.sdk.stub("threads.listRunning", async () => [{ id: "thr_s", hostId: HOST }]);
+  await harness.emitThreadEvent("thread.active", event("thr_m", null));
+  await harness.emitThreadEvent("thread.active", event("thr_s", "thr_m"));
+  assert.deepEqual(await dispatch(harness, "thr_m2", null), { action: "proceed" });
+  assert.deepEqual(await dispatch(harness, "thr_s2", "thr_m"), { action: "wait", reason: "1 of 1 subthreads running" });
+});
+
+test("the dispatch handler answers proceed when the running list fails", async () => {
+  const { harness, sampleOnce } = await load({ override: 1, settings: { limitMin: 1 } });
+  await sampleOnce();
+  harness.sdk.stub("threads.listRunning", async () => {
+    throw new Error("HTTP 503");
+  });
+  assert.deepEqual(await dispatch(harness, "thr_s2", "thr_m"), { action: "proceed" });
+});
+
+test("the limit status counts subthreads in running and lists main threads apart", async () => {
+  const { harness } = await load();
+  harness.sdk.stub("threads.list", async () => [row("thr_m", "active"), row("thr_s", "active"), row("thr_i", "idle")]);
+  await harness.emitThreadEvent("thread.active", event("thr_m", null));
+  await harness.emitThreadEvent("thread.active", event("thr_s", "thr_m"));
+  const status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual(status.running, [{ threadId: "thr_s", title: null }]);
+  assert.deepEqual(status.mains, [{ threadId: "thr_m", title: "Main" }]);
+});
+
+test("a running thread the directory does not know counts as a subthread, and an archived one is forgotten", async () => {
+  const { harness } = await load();
+  harness.sdk.stub("threads.list", async () => [row("thr_m", "active"), row("thr_u", "active")]);
+  await harness.emitThreadEvent("thread.active", event("thr_m", null));
+  let status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual([status.running.map((t) => t.threadId), status.mains.map((t) => t.threadId)], [["thr_u"], ["thr_m"]]);
+  await harness.emitThreadEvent("thread.archived", event("thr_m", null, "idle"));
+  status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual([status.running.map((t) => t.threadId), status.mains.map((t) => t.threadId)], [["thr_m", "thr_u"], []]);
+});
+
+test("a parent change moves the thread between the two lists at once", async () => {
+  const { harness } = await load();
+  harness.sdk.stub("threads.list", async () => [row("thr_x", "active")]);
+  await harness.emitThreadEvent("thread.active", event("thr_x", null));
+  assert.deepEqual((await harness.callRpc("limitStatus", null)).mains.map((t) => t.threadId), ["thr_x"]);
+  await harness.emitThreadEvent("experimental_thread.parentChanged", { ...event("thr_x", "thr_m"), previousParentThreadId: null });
+  const status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual([status.running.map((t) => t.threadId), status.mains], [["thr_x"], []]);
+});
+
+test("a thread that frees its place asks BB to recheck the queue; so does a raised hold", async () => {
+  const { harness, sampleOnce } = await load();
+  await sampleOnce();
+  const base = harness.recheckCount;
+  await harness.emitThreadEvent("thread.idle", { ...event("thr_s", "thr_m", "idle"), lastAssistantText: null });
+  await tick();
+  assert.equal(harness.recheckCount, base + 1);
+  await harness.callRpc("limitHold", { limit: 9, hours: 1 });
+  await tick();
+  assert.equal(harness.recheckCount, base + 2);
 });

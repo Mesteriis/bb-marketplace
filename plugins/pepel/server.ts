@@ -96,6 +96,9 @@ import { createProcessesSource, createRuntimesSource } from "./src/adapters/bb/c
 import { type LimitCli, createLimitCli } from "./src/adapters/bb/limit-cli";
 import { createLimitStore } from "./src/adapters/bb/limit-store";
 import { type LimitStatus, LimitRefused, createLimiter } from "./src/adapters/bb/limiter";
+import { createAdmissionGate } from "./src/adapters/bb/admission-gate";
+import { createThreadParents } from "./src/adapters/bb/thread-parents";
+import { createDispatchHandler, createRecheck, splitRunning } from "./src/adapters/bb/dispatch-wiring";
 import { type RunCommand, bbEnv, createSystemRun, resolveBb, resolveTool } from "./src/adapters/bb/run-command";
 import { type StackSampler, createStackSampler } from "./src/adapters/bb/stack-sampler";
 import { THREAD_PAGE, type UsageSources, createUsageService } from "./src/adapters/bb/usage-service";
@@ -489,6 +492,18 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   const cores = Math.max(1, os.cpus().length);
   const machineShare = (cpuPercent: number) => Math.round((cpuPercent / cores) * 10) / 10;
 
+  // Who is a subthread: thread → parent, from the thread list and lifecycle events.
+  const parents = createThreadParents({
+    list: async () =>
+      (await bb.sdk.threads.list({ archived: false, limit: 200 })).map((thread) => ({
+        id: thread.id,
+        parentThreadId: thread.parentThreadId,
+      })),
+    warn: (message) => bb.log.warn(message),
+  });
+  void parents.seed();
+  const recheckQueue = createRecheck(() => bb.experimental_hooks.recheck("message.dispatch"), (message) => bb.log.warn(message));
+
   // The thread limit follows the load (src/adapters/bb/limiter.ts).
   const run = deps.run ?? null;
   const limiter = createLimiter({
@@ -504,8 +519,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     warn: (message) => bb.log.warn(message),
     info: (message) => bb.log.info(message),
     onChanged: () => bb.realtime.publish(LIMIT_CHANGED, null),
-    // Task 6 asks BB to recheck its queue here.
-    onRaised: () => undefined,
+    onRaised: () => recheckQueue(),
     async onStuck() {
       const latest = latestSample();
       const [top] = latest === null ? [] : (await view(latest)).threads;
@@ -517,20 +531,46 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       bb.realtime.publish(LIMIT_STUCK, signal);
     },
   });
-  /** The threads running a turn, which are what the limit counts; null when they cannot be listed. */
-  async function runningThreads(): Promise<{ threadId: string; title: string | null }[] | null> {
+  bb.experimental_hooks.on(
+    "message.dispatch",
+    createDispatchHandler(
+      createAdmissionGate({
+        parents,
+        limit: () => limiter.current(),
+        listRunning: () => bb.sdk.threads.listRunning(),
+        warn: (message) => bb.log.warn(message),
+      }),
+      (message) => bb.log.warn(message),
+    ),
+  );
+  // The directory follows each thread's parent; a place freed asks BB to re-ask the queue.
+  for (const name of ["thread.active", "thread.idle", "thread.failed", "experimental_thread.parentChanged"] as const) {
+    bb.events.on(name, ({ thread }) => parents.note(thread));
+  }
+  for (const name of ["thread.archived", "thread.deleted"] as const) {
+    bb.events.on(name, ({ thread }) => parents.forget(thread.id));
+  }
+  for (const name of ["thread.idle", "thread.failed", "thread.archived", "thread.deleted"] as const) {
+    bb.events.on(name, () => recheckQueue());
+  }
+  /** Subthreads (what the limit counts) and main threads that run a turn; null when BB's threads cannot be listed. */
+  async function runningThreads() {
     try {
       const threads = await bb.sdk.threads.list({ archived: false, limit: 200 });
-      return threads
+      const active = threads
         .filter((thread) => RUNNING.has(thread.status))
-        .slice(0, 50)
         .map((thread) => ({ threadId: thread.id, title: thread.title ?? null }));
+      const split = splitRunning(active, (id) => parents.parentOf(id));
+      return { running: split.running.slice(0, 50), mains: split.mains.slice(0, 50) };
     } catch {
       return null;
     }
   }
   /** The limit as the app shows it: the limiter's status plus who holds the places. */
-  const limitView = async (status: LimitStatus) => ({ ...status, running: await runningThreads() });
+  const limitView = async (status: LimitStatus) => {
+    const threads = await runningThreads();
+    return { ...status, running: threads?.running ?? null, mains: threads?.mains ?? null };
+  };
   /** A refused hold is the user's input, not a server fault. */
   async function limitCall<T>(work: () => Promise<T>): Promise<T> {
     try {

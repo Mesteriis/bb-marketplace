@@ -79,8 +79,10 @@ export const limitStatusSchema = z.object({
   min: z.number(),
   max: z.number(),
   last: limitChangeSchema.nullable(),
-  /** Threads running a turn now, the ones the limit counts; null when BB's threads cannot be listed. */
+  /** Subthreads running a turn now, the ones the limit counts; null when BB's threads cannot be listed. */
   running: z.array(z.object({ threadId: z.string(), title: z.string().nullable() })).nullable(),
+  /** Main threads running a turn now; the limit never holds them. Null when BB's threads cannot be listed. */
+  mains: z.array(z.object({ threadId: z.string(), title: z.string().nullable() })).nullable(),
 });
 
 const cleanupRowSchema = z.object({
