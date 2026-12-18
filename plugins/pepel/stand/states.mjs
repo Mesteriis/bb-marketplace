@@ -8,7 +8,9 @@
 //   click    the label of a priority segment the page presses once after mount
 
 const MINUTE = 60_000;
-const NOW = Date.now();
+/** The instant every stand page is frozen at (runtime-shim.mjs): 2026-12-19 12:00 UTC. Same commit, same pixels. */
+export const FIXED_NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
+const NOW = FIXED_NOW;
 
 /** 120 characters, the longest title the popover has to hold. */
 const LONG_TITLE = "Investigate why the nightly synchronisation of the accounting ledger fails after the schema migration and plan rollback.";

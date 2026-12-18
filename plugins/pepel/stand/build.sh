@@ -14,8 +14,13 @@ case "$(mkdir -p "$OUT" && cd "$OUT" && pwd)" in "$PLUGIN"/*|"$PLUGIN") echo "ou
 OUT="$(cd "$OUT" && pwd)"
 [ -d "$PLUGIN/node_modules" ] || { echo "install the plugin's dependencies first (npm ci)" >&2; exit 2; }
 
-ESBUILD="${ESBUILD:-$(command -v esbuild || ls "$HOME"/.npm/_npx/*/node_modules/.bin/esbuild 2>/dev/null | head -1 || true)}"
-[ -n "$ESBUILD" ] && [ -x "$ESBUILD" ] || { echo "esbuild not found; set ESBUILD=/path/to/esbuild" >&2; exit 2; }
+ESBUILD="${ESBUILD:-}"
+[ -n "$ESBUILD" ] || ESBUILD="$(command -v esbuild 2>/dev/null || true)"
+[ -n "$ESBUILD" ] || ESBUILD="$(ls "$HOME"/.npm/_npx/*/node_modules/.bin/esbuild 2>/dev/null | head -1 || true)"
+if [ -z "$ESBUILD" ] || [ ! -x "$ESBUILD" ]; then
+  echo "esbuild not found: set ESBUILD=/path/to/esbuild (run 'npx esbuild --version' once to fetch one into the npx cache)" >&2
+  exit 2
+fi
 
 COPY="$OUT/pepel"
 rm -rf "$COPY"

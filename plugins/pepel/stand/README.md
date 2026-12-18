@@ -17,12 +17,14 @@ stand/shoot.sh /tmp/pepel-stand /tmp/pepel-shots [state ...]
 `index.html#<state>,<light|dark>` in the build directory.
 
 Needs the plugin's `node_modules` (`npm ci`), `bb` on PATH, and an esbuild:
-`ESBUILD=/path/to/esbuild`, or one on PATH, or one in `~/.npm/_npx/*`. esbuild is
+`ESBUILD=/path/to/esbuild`, or one on PATH, or one in `~/.npm/_npx/*` (run
+`npx esbuild --version` once to put one there). Without any, `build.sh` stops with one message. esbuild is
 not a dependency of the plugin and `package.json` is not changed: `build.sh` edits
 the copy's `package.json` only (`bb.app` -> `./stand.tsx`). Chromium
 (`chrome-headless-shell` from the Playwright cache) must run outside the command
-sandbox. The popover's clock-dependent text ("Auto lowered the limit ... at 11:56 PM")
-follows the time of the run, so compare layouts, not those words.
+sandbox. The page's clock is frozen at 2026-12-19 12:00 UTC and Chromium runs with `TZ=UTC`
+and `--lang=en-US`; animations, transitions and the caret are off. The same build therefore
+gives byte-identical PNGs, which is what a before/after pixel comparison needs.
 
 ## Real and stubbed
 

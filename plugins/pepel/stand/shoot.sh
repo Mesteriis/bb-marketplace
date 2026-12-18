@@ -2,6 +2,8 @@
 # Renders every stand state at widths 1440, 1024 and 390, light theme, to <shots-dir>/<state>-<width>.png;
 # dark theme at 1440 and 390 as <state>-<width>-dark.png.
 # Usage: stand/shoot.sh <built-dir> <shots-dir> [state ...]
+# The page's clock is frozen (runtime-shim.mjs) and Chromium runs with TZ=UTC and --lang=en-US,
+# so the same build gives byte-identical PNGs.
 # Chromium has to run outside the command sandbox.
 set -eu
 BUILT="${1:?built dir (from build.sh)}"
@@ -15,7 +17,7 @@ STATES="$*"
 [ -n "$STATES" ] || STATES="$(node --input-type=module -e "import { NAMES } from '$HERE/states.mjs'; console.log(NAMES.join(' '))")"
 
 shoot() { # state width theme file
-  "$CHROME" --headless --disable-gpu --hide-scrollbars --allow-file-access-from-files --force-device-scale-factor=2 \
+  TZ=UTC LANG=en_US.UTF-8 "$CHROME" --headless --lang=en-US --disable-gpu --hide-scrollbars --allow-file-access-from-files --force-device-scale-factor=2 \
     --window-size="$2",900 --virtual-time-budget=3000 --screenshot="$SHOTS/$4" "file://$BUILT/index.html#$1,$3" >/dev/null 2>&1
 }
 for state in $STATES; do
