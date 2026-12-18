@@ -239,6 +239,44 @@ interface LimitStatus {
 - [ ] **Step 4: Запустить `npm run check`.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(pepel): hold only subthreads at the limit`.
 
+### Task 5a: Правила для тредов
+
+Добавлено владельцем 2026-12-18 через тред планирования (thr_yv4hwjx7ui), после утверждения плана.
+
+**Files:**
+- Create: `src/core/agent-instructions.ts`
+- Create: `src/adapters/bb/agent-instructions.ts` (регистрация провайдера правил)
+- Modify: `server.ts` (только вызов регистрации), описание настроек плагина (новая настройка `agentInstructions`)
+- Test: `test/agent-instructions.test.mjs`, `test/limit-plugin.test.mjs` (или отдельный файл рядом, через тот же фальшивый SDK)
+
+**Interfaces:**
+- Consumes: `ThreadParents` (задача 2), подключённый в `server.ts` (задача 5).
+- Produces:
+
+```ts
+// src/core/agent-instructions.ts — чистая функция, без импортов хоста
+export function agentInstructions(input: { subthread: boolean }): string;
+```
+
+- Механизм: `contributeInstructions((ctx: { threadId; projectId }) => string | null)` из SDK 0.6.132 (в объявлениях SDK он лежит в `bb.agents`; сверить по `node_modules/@get-bb/plugin-sdk/bundled-types/`). Провайдер синхронный и стоит на пути старта треда: никакого ввода-вывода, только память процесса. Сессия держит текст, с которым создана, поэтому текущих чисел (лимит, занято) в текст не вставлять — отсылать к `pepel_limit_status`.
+- Признак субтреда — из справочника родителей: `parentOf(threadId)` вернул строку → субтред; `null` или `undefined` (тред неизвестен) → текст для главного.
+- Новая настройка `agentInstructions` (boolean, по умолчанию `true`, подпись `Tell agents about the subthread limit and Makosh Pepel's tools`); при `false` провайдер возвращает `null`. Значение настройки провайдер читает из памяти процесса.
+- Провайдер никогда не бросает.
+- Текст — английский, не длиннее 900 символов. Для главного треда он обязан сказать:
+  1. Makosh Pepel limits how many subthreads (threads with a parent) run a turn at once on this Mac and moves that limit with the load; a thread without a parent is never held.
+  2. A subthread you spawn or message may wait in the queue with the reason `N of N subthreads running`. That is normal, not a failure: do not respawn it, resend the message or kill anything; it starts when a place frees.
+  3. A reply from your own subthread reaches you without waiting.
+  4. Before fanning out several subthreads, call `pepel_limit_status` and size the batch to the free places.
+  5. Only the user changes the limit, in the Makosh Pepel popover; agents have no tool for it.
+  6. For what loads the machine: `hotspot_history`, `pepel_usage`, `bb makosh-pepel status`.
+- Для субтреда пункты 1–3 короче: «you are a subthread; your turn may have waited in the queue; your reply to the parent is not held»; пункт 4 остаётся.
+
+- [ ] **Step 1: Падающие тесты** (ожидания — литералы): текст для главного содержит `pepel_limit_status`, `N of N subthreads running`, `hotspot_history`, `pepel_usage` и не длиннее 900 символов; текст для субтреда содержит `you are a subthread`, содержит `pepel_limit_status` и не длиннее 900 символов; плагин регистрирует ровно один провайдер правил; при настройке `false` он возвращает `null`; провайдер не бросает, если справочник родителей пуст (возвращает текст для главного); для треда с родителем в справочнике возвращает текст субтреда.
+- [ ] **Step 2: Запустить, убедиться в падении.**
+- [ ] **Step 3: Реализовать.** Текст — в `src/core/agent-instructions.ts`; регистрация — в адаптере; `server.ts` только вызывает.
+- [ ] **Step 4: Запустить `npm run check`.** Expected: PASS.
+- [ ] **Step 5: Commit** `feat(pepel): tell each thread about the subthread limit and the plugin's tools`.
+
 ### Task 6: Интерфейс
 
 **Files:**
@@ -265,7 +303,7 @@ interface LimitStatus {
 - Modify: `package.json` (`version` → `0.2.0`, `bb.description`), запись плагина в корневом `marketplace.json`
 - Modify: описание инструмента `pepel_limit_status` и команды `limit` в `server.ts`
 
-- [ ] **Step 1: Переписать тексты.** Что должно быть сказано: лимит считает только треды с родителем; главный тред не ждёт; родитель получает ответ ребёнка без очереди; встроенный лимит хоста Pepel переводит в `auto`, и он остаётся общим потолком; выключенный Pepel оставляет только этот потолок; агентского инструмента для изменения лимита по-прежнему нет.
+- [ ] **Step 1: Переписать тексты.** Что должно быть сказано: лимит считает только треды с родителем; главный тред не ждёт; родитель получает ответ ребёнка без очереди; встроенный лимит хоста Pepel переводит в `auto`, и он остаётся общим потолком; выключенный Pepel оставляет только этот потолок; агентского инструмента для изменения лимита по-прежнему нет. Плагин добавляет в правила каждого треда короткий раздел о лимите субтредов и своих инструментах; он выключается настройкой `agentInstructions`.
 - [ ] **Step 2: Проверки.** Run: `npm run check && npm run build && node ../../scripts/check-manifests.mjs`. Expected: все три завершаются с кодом 0.
 - [ ] **Step 3: Commit** `docs(pepel): describe the subthread limit; 0.2.0`.
 
